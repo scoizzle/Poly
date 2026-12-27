@@ -24,7 +24,7 @@ public sealed partial class MinimalApiGenerator {
         foreach (var entity in _entities) {
             var actions = GetBehaviorActions(entity)
                 .GroupBy(action => action.Name, StringComparer.Ordinal)
-                .Select(group => group.First())
+                .Select(RepresentativeAction)
                 .ToList();
             var createsDirectly = CreatesDirectHandy(entity);
             if ((actions.Count > 0 || createsDirectly) && BuildActionsType(entity, actions, dbContextName, createsDirectly) is { } actionsType) {
@@ -78,7 +78,7 @@ public sealed partial class MinimalApiGenerator {
         foreach (var entity in _entities) {
             var actions = GetBehaviorActions(entity)
                 .GroupBy(action => action.Name, StringComparer.Ordinal)
-                .Select(group => group.First())
+                .Select(RepresentativeAction)
                 .ToList();
             if (actions.Count > 0 || CreatesDirectHandy(entity))
                 names.Add($"{entity.Name}Actions");
@@ -546,21 +546,42 @@ public sealed partial class MinimalApiGenerator {
                 new Member(new NamedTypeReference("EntityState"), "Modified")));
         }
 
-        var failureVar = new Variable("failure");
+        var failureVar = new Variable("failure") {
+            DeclaredType = detachedReturn is { HasVoidVariants: true }
+                ? new OptionalTypeReference(new NamedTypeReference("DomainFailure", "Poly.Runtime"))
+                : null,
+        };
         locals.Add(failureVar);
-        var saveEntity = entity;
-        Node saveKey = keyParam;
         if (detachedReturn is { } detached) {
             // A by-type `create T` in an action returns a newly minted instance that is not attached
             // to the loaded entity. Add that root to the unit of work and attribute the save to its
             // own key, or the write is silently dropped while callers receive a phantom identity.
-            saveEntity = detached.CreatedEntity;
-            saveKey = CreatedEntityKeyExpression(detached.CreatedEntity, new Member(resultVar, "Value"));
-            nodes.Add(new Invoke(
+            var addDetached = new Invoke(
                 new Member(DbMember(Pluralizer.Pluralize(detached.CreatedEntity.Name)), "Add"),
-                new Member(resultVar, "Value")));
+                new Member(resultVar, "Value"));
+            var detachedKey = CreatedEntityKeyExpression(detached.CreatedEntity, new Member(resultVar, "Value"));
+            if (detached.HasVoidVariants) {
+                // A same-named void stage variant succeeds through the typed method with no value;
+                // save the root for that branch instead of adding a null detached instance.
+                nodes.Add(new IfStatement(
+                    new NotEqual(new Member(resultVar, "Value"), new Constant(null!)),
+                    new Block([
+                        addDetached,
+                        new Assignment(failureVar,
+                            SharedSaveCall(detached.CreatedEntity, detachedKey, new Variable("ct"))),
+                    ]),
+                    new Block([
+                        new Assignment(failureVar, SharedSaveCall(entity, keyParam, new Variable("ct"))),
+                    ])));
+            }
+            else {
+                nodes.Add(addDetached);
+                nodes.Add(new Assignment(failureVar, SharedSaveCall(detached.CreatedEntity, detachedKey, new Variable("ct"))));
+            }
         }
-        nodes.Add(new Assignment(failureVar, SharedSaveCall(saveEntity, saveKey, new Variable("ct"))));
+        else {
+            nodes.Add(new Assignment(failureVar, SharedSaveCall(entity, keyParam, new Variable("ct"))));
+        }
         var successReturn = resultVar;
         var failureReturn = action.IsVoid || action.ResultTypeName is null
             ? new Invoke(new Member(returnType, "Failure"), failureVar)
@@ -575,48 +596,64 @@ public sealed partial class MinimalApiGenerator {
 
     /// <summary>
     /// An action that returns a by-type (detached) created root entity persists it by adding the
-    /// returned value to its DbSet. Actions whose detached create shape cannot be persisted soundly
-    /// (a discarded detached create, a non-root created type, mixed stage definitions, or a
-    /// non-detached final producer) are refused with a positioned <see cref="ArtifactRefusal"/>
-    /// rather than emitting a handler that silently drops the write.
+    /// returned value to its DbSet. Same-named void stage variants return no value and save the
+    /// acting root; every typed variant must return the same detached created root, and a shape
+    /// the handler cannot persist soundly (a discarded detached create, a non-root created type, a
+    /// non-detached final producer, or a typed variant returning something else) is refused with a
+    /// positioned <see cref="ArtifactRefusal"/> rather than silently dropping the write.
     /// </summary>
     private DetachedCreateReturnPlan? PlanDetachedCreateReturn(Entity entity, BehaviorAction action) {
         var definitions = entity.Actions
             .Concat(entity.Stages.SelectMany(stage => stage.Actions))
             .Where(candidate => string.Equals(candidate.Name, action.Name, StringComparison.Ordinal))
             .ToList();
-        var bareCreates = new List<(Poly.DomainModeling.Ontology.Action Definition, CreateEntityInstance Create)>();
+        var hasDetachedCreate = false;
         foreach (var definition in definitions) {
             var creates = new List<CreateEntityInstance>();
             CollectDetachedCreates(definition.Effects, creates);
-            foreach (var create in creates)
-                bareCreates.Add((definition, create));
+            if (creates.Count > 0) {
+                hasDetachedCreate = true;
+                break;
+            }
         }
-        if (bareCreates.Count == 0)
+        if (!hasDetachedCreate)
             return null;
 
-        // A void action's bare create is not a detached-return shape; leave its existing lowering
-        // and handler behavior untouched. Only an action returning a created entity has a returned
-        // root the handler must persist or refuse.
+        // A group whose variants are all void has no returned root; leave its existing lowering
+        // and handler behavior untouched.
         if (action.IsVoid || action.ResultTypeName is null)
             return null;
 
+        var reportedDefinition = definitions.First(definition =>
+            definition.Result.Members.Count > 0
+            && string.Equals(definition.Result.Members[0].Type.TypeName, action.ResultTypeName, StringComparison.Ordinal));
         var createdEntity = _domain.Types.OfType<Entity>()
             .FirstOrDefault(candidate => string.Equals(candidate.Name, action.ResultTypeName, StringComparison.Ordinal));
         if (createdEntity is null) {
-            RefuseDetachedCreateAction(entity, bareCreates[0].Definition, action.Name,
+            RefuseDetachedCreateAction(entity, reportedDefinition, action.Name,
                 $"the returned type '{action.ResultTypeName}' is not an entity");
             return null;
         }
         if (!_storageLookup.TryGetValue(createdEntity.Name, out var createdStore) || !createdStore.IsRoot) {
-            RefuseDetachedCreateAction(entity, bareCreates[0].Definition, action.Name,
+            RefuseDetachedCreateAction(entity, reportedDefinition, action.Name,
                 $"the created entity '{createdEntity.Name}' is not an aggregate root the handler can add directly");
             return null;
         }
 
+        var hasVoidVariants = false;
         foreach (var definition in definitions) {
-            if (definition.Result.Members.Count == 0
-                || !string.Equals(definition.Result.Members[0].Type.TypeName, action.ResultTypeName, StringComparison.Ordinal)) {
+            if (definition.Result.Members.Count == 0) {
+                var voidCreates = new List<CreateEntityInstance>();
+                CollectDetachedCreates(definition.Effects, voidCreates);
+                if (voidCreates.Count > 0) {
+                    RefuseDetachedCreateAction(entity, definition, action.Name,
+                        "a void action definition with the same name creates a detached entity that the handler cannot persist");
+                    return null;
+                }
+                hasVoidVariants = true;
+                continue;
+            }
+            if (!string.Equals(definition.Result.Members[0].Type.TypeName, action.ResultTypeName, StringComparison.Ordinal)) {
                 RefuseDetachedCreateAction(entity, definition, action.Name,
                     "an action definition with the same name does not return the same created entity type");
                 return null;
@@ -642,10 +679,21 @@ public sealed partial class MinimalApiGenerator {
                 return null;
             }
         }
-        return new DetachedCreateReturnPlan(createdEntity);
+        return new DetachedCreateReturnPlan(createdEntity, hasVoidVariants);
     }
 
-    private sealed record DetachedCreateReturnPlan(Entity CreatedEntity);
+    /// <summary>
+    /// The action variant whose signature the generated handler uses. Same-named stage variants
+    /// lower to one merged method that is typed when any variant returns a value, so pick a typed
+    /// variant when one exists rather than letting declaration order decide the handler signature.
+    /// </summary>
+    private static BehaviorAction RepresentativeAction(IEnumerable<BehaviorAction> actions) {
+        var list = actions as IReadOnlyList<BehaviorAction> ?? actions.ToList();
+        return list.FirstOrDefault(action => !action.IsVoid && action.ResultTypeName is not null)
+            ?? list[0];
+    }
+
+    private sealed record DetachedCreateReturnPlan(Entity CreatedEntity, bool HasVoidVariants);
 
     private static void CollectDetachedCreates(IEnumerable<Effect> effects, List<CreateEntityInstance> into) {
         foreach (var effect in effects) {

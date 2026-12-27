@@ -77,6 +77,61 @@ public sealed class DetachedCreateHandlerTests {
         }
         """;
 
+
+    private const string StageMixedFixture = """
+        domain Tickets
+        uses sqlite
+
+        Ticket: entity key(TicketId) {
+          TicketId: Text unique prefixed("tic_")
+          Memo: Text
+          Draft: stage {
+            Cancel: action -> Receipt { create Receipt { Note: "done" } }
+            Activate: action { transition to Active }
+          }
+          Active: stage { Cancel: action { transition to Closed } }
+          Closed: stage { }
+        }
+        Receipt: entity key(ReceiptId) {
+          ReceiptId: Text unique prefixed("rcp_")
+          Note: Text
+        }
+        """;
+
+    private const string VoidFirstStageFixture = """
+        domain Tickets
+        uses sqlite
+
+        Ticket: entity key(TicketId) {
+          TicketId: Text unique prefixed("tic_")
+          Memo: Text
+          Active: stage { Cancel: action { transition to Closed } }
+          Draft: stage { Cancel: action -> Receipt { create Receipt { Note: "done" } } }
+          Closed: stage { }
+        }
+        Receipt: entity key(ReceiptId) {
+          ReceiptId: Text unique prefixed("rcp_")
+          Note: Text
+        }
+        """;
+
+    private const string VoidSiblingDetachedCreateFixture = """
+        domain Tickets
+        uses sqlite
+
+        Ticket: entity key(TicketId) {
+          TicketId: Text unique prefixed("tic_")
+          Memo: Text
+          Draft: stage { Cancel: action -> Receipt { create Receipt { Note: "done" } } }
+          Active: stage { Cancel: action { create Receipt { Note: "dropped" } } }
+          Closed: stage { }
+        }
+        Receipt: entity key(ReceiptId) {
+          ReceiptId: Text unique prefixed("rcp_")
+          Note: Text
+        }
+        """;
+
     private static MinimalApiGenerator GeneratorFor(string poly) {
         var compiled = new PolyCompiler(ProductCatalog.Catalog,
                 new SessionOptions(ProductCatalog.Catalog, ProductCatalog.ImplicitIds))
@@ -128,5 +183,38 @@ public sealed class DetachedCreateHandlerTests {
         var error = result.Diagnostics.Single(diagnostic => diagnostic.IsError && diagnostic.Code == DiagnosticCodes.Refused);
         await Assert.That(error.Placed).IsTrue();
         await Assert.That(error.Path).IsEqualTo("Unsupported/Box/Build");
+    }
+
+    [Test]
+    public async Task StageVariants_TypedDetachedAndVoid_HandlerPersistsTypedRootAndSavesRootForVoid() {
+        var handlers = GeneratorFor(StageMixedFixture).RenderHandlers("TicketsDbContext");
+        var cancel = MethodText(handlers, "CancelAsync");
+
+        await Assert.That(cancel).Contains("Task<DomainResult<Receipt>> CancelAsync(");
+        await Assert.That(cancel).Contains("if (result.Value != null)");
+        await Assert.That(cancel).Contains("_db.Receipts.Add(result.Value)");
+        await Assert.That(cancel).Contains("TicketsHandlerSupport.SaveAsync(_db, \"Receipt\", result.Value.ReceiptId, ct)");
+        await Assert.That(cancel).Contains("TicketsHandlerSupport.SaveAsync(_db, \"Ticket\", ticketId, ct)");
+    }
+
+    [Test]
+    public async Task StageVariants_VoidDeclaredBeforeTyped_HandlerKeepsTypedReturnAndDetachedPersistence() {
+        var handlers = GeneratorFor(VoidFirstStageFixture).RenderHandlers("TicketsDbContext");
+        var cancel = MethodText(handlers, "CancelAsync");
+
+        await Assert.That(cancel).Contains("Task<DomainResult<Receipt>> CancelAsync(");
+        await Assert.That(cancel).Contains("_db.Receipts.Add(result.Value)");
+        await Assert.That(cancel).Contains("TicketsHandlerSupport.SaveAsync(_db, \"Receipt\", result.Value.ReceiptId, ct)");
+    }
+
+    [Test]
+    public async Task VoidStageSibling_WithDiscardedDetachedCreate_IsRefusedWithPositionedRefusal() {
+        var result = new PolyCompiler(ProductCatalog.Catalog,
+                new SessionOptions(ProductCatalog.Catalog, ProductCatalog.ImplicitIds))
+            .Compile(VoidSiblingDetachedCreateFixture, "void-sibling.poly");
+
+        await Assert.That(result.Succeeded).IsFalse();
+        var error = result.Diagnostics.Single(diagnostic => diagnostic.IsError && diagnostic.Code == DiagnosticCodes.Refused);
+        await Assert.That(error.Placed).IsTrue();
     }
 }

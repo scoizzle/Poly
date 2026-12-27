@@ -255,7 +255,7 @@ public sealed partial class MinimalApiGenerator {
             foreach (var entity in _entities) {
                 var actions = GetBehaviorActions(entity)
                     .GroupBy(action => action.Name, StringComparer.Ordinal)
-                    .Select(group => group.First())
+                    .Select(RepresentativeAction)
                     .ToList();
                 _ = ContractDependenciesOf(entity, actions);
                 if (Refusal is not null)

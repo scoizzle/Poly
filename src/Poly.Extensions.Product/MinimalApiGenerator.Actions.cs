@@ -9,12 +9,11 @@ namespace Poly.Extensions.Product;
 public sealed partial class MinimalApiGenerator {
     /// <summary>Builds Syntax IR for action endpoints with try/catch, result switch, and entity-ref lookups.</summary>
     private void AppendActionEndpointStatements(List<Node> statements, Entity entity, string dbContextName) {
-        var emittedActions = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var ia in GetBehaviorActions(entity)) {
-            // One route per action name. Stage copies share the entity method, which
-            // already rejects the wrong stage.
-            if (!emittedActions.Add(ia.Name))
-                continue;
+        // One route per action name. Stage copies share the entity method, which
+        // already rejects the wrong stage; the representative carries the merged return shape.
+        foreach (var ia in GetBehaviorActions(entity)
+            .GroupBy(action => action.Name, StringComparer.Ordinal)
+            .Select(RepresentativeAction)) {
             var store = GetStorageEntity(entity);
             var key = RouteKeyFor(store);
             var keyName = key.Name;

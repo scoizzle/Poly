@@ -1,4 +1,7 @@
+using System.Collections;
 using System.Reflection;
+
+using Microsoft.EntityFrameworkCore;
 
 using Poly.Compilation;
 using Poly.DomainModeling.Runtime;
@@ -56,6 +59,26 @@ public sealed class Wave11DetachedCreateIntegrationTests {
 
         Note: entity {
           Label: Text unique
+        }
+        """;
+
+    private const string StageMixedFixture = """
+        domain Tickets
+        uses sqlite
+
+        Ticket: entity key(TicketId) {
+          TicketId: Text unique prefixed("tic_")
+          Memo: Text
+          Draft: stage {
+            Cancel: action -> Receipt { create Receipt { Note: "done" } }
+            Activate: action { transition to Active }
+          }
+          Active: stage { Cancel: action { transition to Closed } }
+          Closed: stage { }
+        }
+        Receipt: entity key(ReceiptId) {
+          ReceiptId: Text unique prefixed("rcp_")
+          Note: Text unique
         }
         """;
 
@@ -274,5 +297,67 @@ public sealed class Wave11DetachedCreateIntegrationTests {
             await Assert.That(await context.SaveChangesAsync()).IsEqualTo(0);
         }
         await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Notes")).IsEqualTo("1");
+    }
+
+    [Test]
+    public async Task StageVariants_TypedDetachedAndVoid_HandlersPersistPerStageAndMapUniqueFailure() {
+        using var model = EfModel.Create(StageMixedFixture, "StageMixedDetached").EnsureSchema();
+        var draftTicket = GeneratedEntity.Create(model, "Ticket", ("Memo", "draft"));
+        model.Db.Add(draftTicket);
+        var activeTicket = GeneratedEntity.Create(model, "Ticket", ("Memo", "active"));
+        model.Db.Add(activeTicket);
+        await model.Db.SaveChangesAsync();
+        var draftId = Text(draftTicket, "TicketId")!;
+        var activeId = Text(activeTicket, "TicketId")!;
+        model.Db.ChangeTracker.Clear();
+
+        string receiptId;
+        using (var context = model.NewContext()) {
+            var actions = NewHandler(model, context, "TicketActions");
+            var cancelled = await InvokeHandler(actions, "CancelAsync", draftId);
+            await Assert.That(Succeeded(cancelled)).IsTrue()
+                .Because($"Draft Cancel should persist the detached Receipt: {FailureKindOf(cancelled)}");
+            var receipt = ResultValue(cancelled)!;
+            receiptId = Text(receipt, "ReceiptId")!;
+            await Assert.That(Text(receipt, "Note")).IsEqualTo("done");
+            await Assert.That(context.ChangeTracker.HasChanges()).IsFalse();
+        }
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Receipts")).IsEqualTo("1");
+        await Assert.That(Scalar(model, $"SELECT Note FROM Receipts WHERE ReceiptId = '{receiptId}'")).IsEqualTo("done");
+
+        // A duplicate detached root maps the save-time unique violation through the conditional branch.
+        using (var context = model.NewContext()) {
+            var actions = NewHandler(model, context, "TicketActions");
+            var duplicate = await InvokeHandler(actions, "CancelAsync", draftId);
+            await Assert.That(Succeeded(duplicate)).IsFalse();
+            await Assert.That(FailureKindOf(duplicate)).IsEqualTo("Unique");
+            await Assert.That(context.ChangeTracker.HasChanges()).IsFalse();
+        }
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Receipts")).IsEqualTo("1");
+
+        // The void stage variant saves and transitions the acting root without adding a detached entity.
+        using (var context = model.NewContext()) {
+            var actions = NewHandler(model, context, "TicketActions");
+            var activated = await InvokeHandler(actions, "ActivateAsync", activeId);
+            await Assert.That(Succeeded(activated)).IsTrue()
+                .Because($"Activate should transition: {FailureKindOf(activated)}");
+            var cancelled = await InvokeHandler(actions, "CancelAsync", activeId);
+            await Assert.That(Succeeded(cancelled)).IsTrue()
+                .Because($"Active Cancel should succeed as void: {FailureKindOf(cancelled)}");
+            await Assert.That(ResultValue(cancelled)).IsNull();
+            await Assert.That(context.ChangeTracker.HasChanges()).IsFalse();
+        }
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Receipts")).IsEqualTo("1");
+        using (var reload = model.NewContext()) {
+            var setMethod = typeof(DbContext).GetMethods(BindingFlags.Instance | BindingFlags.Public)
+                .Single(method => method.Name == "Set" && method.IsGenericMethodDefinition
+                    && method.GetGenericArguments().Length == 1 && method.GetParameters().Length == 0)
+                .MakeGenericMethod(GeneratedEntity.Type(model, "Ticket"));
+            var persisted = ((IEnumerable)setMethod.Invoke(reload, null)!).Cast<object>().ToList();
+            var persistedDraft = persisted.Single(ticket => Text(ticket, "TicketId") == draftId);
+            var persistedActive = persisted.Single(ticket => Text(ticket, "TicketId") == activeId);
+            await Assert.That(GeneratedEntity.Property(persistedDraft, "CurrentStage")!.ToString()).IsEqualTo("Draft");
+            await Assert.That(GeneratedEntity.Property(persistedActive, "CurrentStage")!.ToString()).IsEqualTo("Closed");
+        }
     }
 }

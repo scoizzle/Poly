@@ -77,6 +77,9 @@ sealed class RecordingStoragePort : Poly.DomainModeling.Runtime.IPort {
         return _inner.Exists(entity, property, value);
     }
 
+    public bool ExistsKey(string entity, IReadOnlyList<string> properties, IReadOnlyList<string> values) =>
+        _inner.ExistsKey(entity, properties, values);
+
     public bool HoldsKey(string entity, string property, string value) =>
         _inner.HoldsKey(entity, property, value);
 

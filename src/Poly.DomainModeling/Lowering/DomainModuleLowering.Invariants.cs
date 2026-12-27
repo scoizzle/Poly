@@ -9,6 +9,8 @@ using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Ontology.Constraints;
+using Poly.DomainModeling.Meaning;
+using Poly.DomainModeling.Runtime.Support;
 
 namespace Poly.DomainModeling.Lowering;
 
@@ -162,4 +164,271 @@ public sealed partial class DomainModuleLowering {
         if (quantifierHelpers is null)
             methods.AddRange(helperSink.Methods);
     }
+    // ── Declared entity keys ────────────────────────────────────────────────
+
+    /// <summary>
+    /// The declared <c>key(...)</c> members that map to scalar entity properties, in key order.
+    /// Null when the entity has no declared key or when a key member is a navigation or value
+    /// type (the storage mapping does not make a column key for it).
+    /// </summary>
+    internal static IReadOnlyList<Property>? DeclaredKeyProperties(Entity entity, Domain domain) {
+        if (entity.KeyProperties.Count == 0)
+            return null;
+        var properties = new List<Property>(entity.KeyProperties.Count);
+        foreach (var name in entity.KeyProperties) {
+            var property = entity.Properties.FirstOrDefault(candidate =>
+                string.Equals(candidate.Name, name, StringComparison.Ordinal));
+            if (property is null)
+                return null;
+            if (domain.Types.OfType<Entity>().Any(candidate =>
+                    string.Equals(candidate.Name, property.Type.TypeName, StringComparison.Ordinal))
+                || domain.Types.OfType<Poly.DomainModeling.Ontology.ValueType>().Any(candidate =>
+                    string.Equals(candidate.Name, property.Type.TypeName, StringComparison.Ordinal)))
+                return null;
+            properties.Add(property);
+        }
+        return properties;
+    }
+
+    /// <summary>
+    /// True when the session lowering this domain carries a storage constraint compiler (the
+    /// library that maps <c>unique</c> to the storage port). Declared-key guards are lowered only
+    /// for storage-backed domains, exactly as unique property guards are.
+    /// </summary>
+    internal static bool DeclaredKeyStorageBacked(Domain domain) {
+        var session = RuntimeAnalysisCache.BoundSession(domain) ?? RuntimeAnalysisCache.Session(domain);
+        return session.ConstraintCompilers.Any(compiler => compiler.Applies(new UniqueConstraint()));
+    }
+
+    /// <summary>The failure text a duplicate declared key produces, matching the handler's save-time mapping.</summary>
+    internal static string DeclaredKeyViolation(string entity, IReadOnlyList<string> keyNames) =>
+        $"Unique constraint violated: '{string.Join(", ", keyNames)}' value is already used on another '{entity}'.";
+
+    /// <summary>The element path a declared-key failure reports: single key at Entity.Property, composite at Entity.</summary>
+    internal static string DeclaredKeyPath(string entity, IReadOnlyList<string> keyNames) =>
+        keyNames.Count == 1 ? $"{entity}.{keyNames[0]}" : entity;
+
+    /// <summary>
+    /// Contributed guards for declared <c>key(...)</c> designations on storage-backed domains: the
+    /// create factory checks the key through <c>IStoragePort</c> before construction (single keys
+    /// through <c>Exists</c>, composite keys through <c>ExistsKey</c>), and every method whose body
+    /// already carries a key-assignment guard receives the threaded storage port parameter.
+    /// </summary>
+    internal static IReadOnlyList<MethodContribution> DeclaredKeyContributions(
+        IReadOnlyList<TypeDefinitionNode> module, Domain domain) {
+        if (!DeclaredKeyStorageBacked(domain))
+            return [];
+        var contributions = new List<MethodContribution>();
+        var portType = new NamedTypeReference("Poly.Runtime.IStoragePort");
+        foreach (var entity in domain.Types.OfType<Entity>().OrderBy(candidate => candidate.Name, StringComparer.Ordinal)) {
+            var keyProperties = DeclaredKeyProperties(entity, domain);
+            if (keyProperties is null || keyProperties.Count == 0)
+                continue;
+            var type = module.FirstOrDefault(candidate =>
+                string.Equals(candidate.Name, entity.Name, StringComparison.Ordinal));
+            if (type is null)
+                continue;
+            var keyNames = keyProperties.Select(static property => property.Name).ToList();
+            var createMethods = new List<string>();
+            var methods = type.Methods ?? [];
+            var bodyOfCreate = ActionBodyPrefix + "Create";
+            if (methods.Any(method => string.Equals(method.Name, bodyOfCreate, StringComparison.Ordinal)))
+                createMethods.Add(bodyOfCreate);
+            else if (methods.Any(method => string.Equals(method.Name, "Create", StringComparison.Ordinal)))
+                createMethods.Add("Create");
+            if (methods.Any(method => string.Equals(method.Name, ActionStateCreateMethodName, StringComparison.Ordinal)))
+                createMethods.Add(ActionStateCreateMethodName);
+
+            foreach (var methodName in createMethods) {
+                var method = methods.First(candidate =>
+                    string.Equals(candidate.Name, methodName, StringComparison.Ordinal));
+                var guard = DeclaredKeyCreateGuard(entity, keyProperties, type, method, domain, portType, keyNames);
+                if (guard is null)
+                    continue;
+                contributions.Add(new MethodContribution(
+                    "storage.key",
+                    entity.Name,
+                    methodName,
+                    ContributionPlacement.BeforeConstruction,
+                    [new ContributedParameter("db", portType, ThreadToCallers: true)],
+                    Statements: [guard],
+                    Provenance: $"{entity.Name}.{methodName} declared key({"(" + string.Join(", ", keyNames) + ")"})"));
+            }
+
+            foreach (var method in methods) {
+                if (createMethods.Contains(method.Name, StringComparer.Ordinal))
+                    continue;
+                if (method.Body is null || !UsesStoragePortParameter(method.Body))
+                    continue;
+                contributions.Add(new MethodContribution(
+                    "storage.key",
+                    entity.Name,
+                    method.Name,
+                    ContributionPlacement.Start,
+                    [new ContributedParameter("db", portType, ThreadToCallers: true)],
+                    Provenance: $"{entity.Name}.{method.Name} declared key assignment"));
+            }
+        }
+        return contributions;
+    }
+
+    /// <summary>A create-minted key component (prefixed or default(Guid)) cannot collide; match unique lowering.</summary>
+    private static bool IsPolyMintedKeyProperty(Property property) =>
+        property.Constraints.Any(static c => c is PrefixedConstraint)
+        || (property.Type.TypeName is "Text" or "String" or "Uuid" or "Guid"
+            && property.Constraints.OfType<DefaultValueConstraint>()
+                .Any(static c => c.Expression is PropertyAccess { Name: "Guid" }));
+
+    private static Node? DeclaredKeyCreateGuard(
+        Entity entity,
+        IReadOnlyList<Property> keyProperties,
+        TypeDefinitionNode type,
+        MethodDefinitionNode method,
+        Domain domain,
+        Node portType,
+        IReadOnlyList<string> keyNames) {
+        if (keyProperties.Any(IsPolyMintedKeyProperty))
+            return null;
+        var canonicalValues = new List<Node>(keyProperties.Count);
+        var presence = new List<Node>();
+        for (var i = 0; i < keyProperties.Count; i++) {
+            var property = keyProperties[i];
+            var camel = DomainTypeMapping.ToCamelCase(property.Name);
+            var slotKind = EntityStructureAnalyzer.SlotKindFor(property);
+            Node value;
+            if (slotKind == CreateSlotKind.Optional) {
+                var parameter = method.Parameters?.FirstOrDefault(candidate =>
+                    string.Equals(candidate.Name, camel, StringComparison.Ordinal))
+                    ?? throw new InvalidOperationException(
+                        $"Declared key property '{entity.Name}.{property.Name}' has no Create parameter on '{method.Name}'.");
+                value = parameter;
+                presence.Add(new NotEqual(parameter, new Constant(null)));
+            }
+            else {
+                value = new Variable(EffectiveLocalName(property.Name));
+            }
+            var propertyDef = type.Properties?.FirstOrDefault(candidate =>
+                string.Equals(candidate.Name, property.Name, StringComparison.Ordinal))
+                ?? throw new InvalidOperationException(
+                    $"Declared key property '{entity.Name}.{property.Name}' is missing from the lowered module.");
+            var typeNode = UnwrapType(propertyDef.MemberType);
+            canonicalValues.Add(DeclaredKeyCanonicalValue(
+                value, typeNode,
+                RuntimeAnalysisCache.ResolveClrType(domain, property.Type.TypeName),
+                domain.Types.OfType<EnumType>().Any(candidate =>
+                    string.Equals(candidate.Name, property.Type.TypeName, StringComparison.Ordinal))));
+        }
+        var db = new Parameter("db", portType);
+        var probe = DeclaredKeyProbeFor(
+            domain, entity, keyNames, canonicalValues, db, names: null);
+        var failure = FailureLowering.Call(new FailureLowering.Spec(
+            FailureKind.Unique,
+            new Constant(DeclaredKeyViolation(entity.Name, keyNames)),
+            DeclaredKeyPath(entity.Name, keyNames)));
+        var resultType = new NamedTypeReference("DomainResult",
+            TypeArguments: [new NamedTypeReference(entity.Name)]);
+        Node guard = new IfStatement(
+            probe.Call,
+            new Block([new Return(new Invoke(new Member(resultType, "Failure"), failure))]));
+        if (presence.Count > 0) {
+            Node condition = presence[0];
+            for (var i = 1; i < presence.Count; i++)
+                condition = new Syntactic.And(condition, presence[i]);
+            guard = new IfStatement(condition, new Block([guard]));
+        }
+        if (probe.Prelude.Count == 0)
+            return guard;
+        return new Block([.. probe.Prelude, guard], [.. probe.Variables]);
+    }
+
+    internal sealed record DeclaredKeyProbe(
+        Node Call, IReadOnlyList<Node> Prelude, IReadOnlyList<Node> Variables);
+
+    /// <summary>
+    /// The port probe for one declared key: a single-column key keeps the existing
+    /// <c>Exists(entity, property, value)</c> contract; a composite key uses
+    /// <c>ExistsKey(entity, properties, values)</c>, with its two lists built explicitly
+    /// (no target-typed collection expression argument the VM's overload resolution cannot bind).
+    /// </summary>
+    internal static DeclaredKeyProbe DeclaredKeyProbeFor(
+        Domain domain,
+        Entity entity,
+        IReadOnlyList<string> keyNames,
+        IReadOnlyList<Node> canonicalValues,
+        Node db,
+        LocalNames? names) {
+        var qualified = string.IsNullOrEmpty(domain.Name) ? entity.Name : $"{domain.Name}.{entity.Name}";
+        if (keyNames.Count == 1) {
+            return new DeclaredKeyProbe(
+                new Invoke(new Member(db, "Exists"),
+                    new Constant(qualified), new Constant(keyNames[0]), canonicalValues[0]),
+                [], []);
+        }
+        var listType = new NamedTypeReference("List",
+            TypeArguments: [TypeReference.To(typeof(string))]);
+        var propertiesVar = names is null ? new Variable("__keyProperties") : names.Next("keyProperties");
+        var valuesVar = names is null ? new Variable("__keyValues") : names.Next("keyValues");
+        var prelude = new List<Node> {
+            new Assignment(propertiesVar, new New(listType)),
+        };
+        foreach (var name in keyNames)
+            prelude.Add(new Invoke(new Member(propertiesVar, "Add"), new Constant(name)));
+        prelude.Add(new Assignment(valuesVar, new New(listType)));
+        foreach (var value in canonicalValues)
+            prelude.Add(new Invoke(new Member(valuesVar, "Add"), value));
+        var call = new Invoke(new Member(db, "ExistsKey"),
+            new Constant(qualified), propertiesVar, valuesVar);
+        return new DeclaredKeyProbe(call, prelude, [propertiesVar, valuesVar]);
+    }
+
+    /// <summary>A cast-free canonical key text for <paramref name="value"/>, matching the generated DbContext's parser.</summary>
+    internal static Node DeclaredKeyCanonicalValue(
+        Node value, Node typeNode, Type? clrType, bool isEnum) {
+        if (clrType == typeof(string)
+            || (clrType is null && typeNode is NamedTypeReference { TypeName: "Text" or "String" }))
+            return value;
+        var invariant = new Member(new TypeReference("System.Globalization.CultureInfo"), "InvariantCulture");
+        if (isEnum)
+            return new Invoke(new Member(new TypeReference("System.Convert"), "ToString"),
+                new TypeCast(value, new NamedTypeReference(EnumTypeName(typeNode, value))), invariant);
+        if (clrType == typeof(DateTime))
+            return new Invoke(new Member(new TypeCast(value, TypeReference.To(typeof(DateTime))), "ToString"),
+                new Constant("O"), invariant);
+        if (clrType == typeof(DateOnly))
+            return new Invoke(new Member(new TypeCast(value, TypeReference.To(typeof(DateOnly))), "ToString"),
+                new Constant("O"), invariant);
+        if (clrType == typeof(TimeOnly))
+            return new Invoke(new Member(new TypeCast(value, TypeReference.To(typeof(TimeOnly))), "ToString"),
+                new Constant("O"), invariant);
+        if (clrType == typeof(TimeSpan))
+            return new Invoke(new Member(new TypeCast(value, TypeReference.To(typeof(TimeSpan))), "ToString"),
+                new Constant("c"), invariant);
+        if (clrType == typeof(byte[]))
+            return new Invoke(
+                new Member(new TypeReference("System.Convert"), "ToBase64String"),
+                new TypeCast(value, TypeReference.To(typeof(byte[]))));
+        return new Invoke(
+            new Member(new TypeReference("System.Convert"), "ToString"),
+            new TypeCast(value, typeNode), invariant);
+
+        static string EnumTypeName(Node typeNode, Node value) => typeNode switch {
+            NamedTypeReference named => named.TypeName,
+            TypeDefinitionReference definition => definition.TypeDefinition.Name,
+            _ => throw new InvalidOperationException("An enum key value needs a named enum type."),
+        };
+    }
+
+    private static Node UnwrapType(Node type) =>
+        type is OptionalTypeReference optional ? optional.InnerType : type;
+
+    private static bool UsesStoragePortParameter(Node node) {
+        if (node is Member { Value: Parameter parameter } && RuntimeSupport.IsStoragePort(parameter.TypeReference))
+            return true;
+        foreach (var child in node.Children) {
+            if (UsesStoragePortParameter(child))
+                return true;
+        }
+        return false;
+    }
+
 }

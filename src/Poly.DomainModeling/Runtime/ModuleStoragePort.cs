@@ -14,6 +14,7 @@ namespace Poly.DomainModeling.Runtime;
 /// </summary>
 internal interface IPort {
     bool Exists(string entity, string property, string value);
+    bool ExistsKey(string entity, IReadOnlyList<string> properties, IReadOnlyList<string> values);
     bool TryReserve(string entity, string property, string value);
     void Release(string entity, string property, string value);
     bool HoldsKey(string entity, string property, string value);
@@ -62,14 +63,27 @@ internal sealed class ModuleStoragePort : IPort {
     }
 
     /// <summary>Live unique-key probe over the executor's current instances and VM heap.</summary>
-    internal Func<string, string, string, bool>? LiveKeyExists { get; set; }
+    internal Func<string, IReadOnlyList<string>, IReadOnlyList<string>, bool>? LiveKeyExists { get; set; }
 
     public bool Exists(string entity, string property, string value) {
         ThrowIfNull(entity, property, value);
         lock (_gate) {
             if (_keys.Exists(entity, property, value))
                 return true;
-            return LiveKeyExists is { } probe && probe(entity, property, value);
+            return LiveKeyExists is { } probe && probe(entity, [property], [value]);
+        }
+    }
+
+    public bool ExistsKey(string entity, IReadOnlyList<string> properties, IReadOnlyList<string> values) {
+        ArgumentNullException.ThrowIfNull(entity);
+        ArgumentNullException.ThrowIfNull(properties);
+        ArgumentNullException.ThrowIfNull(values);
+        if (properties.Count != values.Count)
+            throw new ArgumentException("A key lookup needs one value per property.", nameof(values));
+        lock (_gate) {
+            if (_keys.ExistsKey(entity, properties, values))
+                return true;
+            return LiveKeyExists is { } probe && probe(entity, properties, values);
         }
     }
 
@@ -159,6 +173,15 @@ internal sealed class VmInMemoryStoragePort : IPort {
         ThrowIfNull(entity, property, value);
         lock (_gate)
             return _keys.Contains((entity, property, value));
+    }
+
+    public bool ExistsKey(string entity, IReadOnlyList<string> properties, IReadOnlyList<string> values) {
+        ArgumentNullException.ThrowIfNull(entity);
+        ArgumentNullException.ThrowIfNull(properties);
+        ArgumentNullException.ThrowIfNull(values);
+        if (properties.Count == 1 && values.Count == 1)
+            return Exists(entity, properties[0], values[0]);
+        return false;
     }
 
     public bool HoldsKey(string entity, string property, string value) => Exists(entity, property, value);

@@ -238,6 +238,7 @@ public sealed partial class DbContextGenerator {
         if (_implementsStoragePort) {
             usings.Add("System.Linq");
             methods.Add(ExistsMethod());
+            methods.Add(ExistsKeyMethod());
             interfaces = [new NamedTypeReference("IStoragePort", "Poly.Runtime")];
         }
         usings = usings.Distinct(StringComparer.Ordinal).ToList();

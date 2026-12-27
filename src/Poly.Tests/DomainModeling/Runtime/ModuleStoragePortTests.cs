@@ -261,6 +261,9 @@ public class ModuleStoragePortTests {
                 return _keys.Contains((entity, property, value));
         }
 
+        public bool ExistsKey(string entity, IReadOnlyList<string> properties, IReadOnlyList<string> values) =>
+            properties.Count == 1 && values.Count == 1 && Exists(entity, properties[0], values[0]);
+
         public bool TryReserve(string entity, string property, string value) {
             lock (_gateLock)
                 return _keys.Add((entity, property, value));

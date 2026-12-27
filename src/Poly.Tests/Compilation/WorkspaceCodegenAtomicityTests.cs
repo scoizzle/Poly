@@ -337,6 +337,12 @@ public sealed class WorkspaceCodegenAtomicityTests {
             namespace AtomicityProbe;
             public static class Probe
             {
+                private sealed class Port : IStoragePort
+                {
+                    public bool Exists(string entity, string property, string value) => false;
+                    public bool ExistsKey(string entity, System.Collections.Generic.IReadOnlyList<string> properties, System.Collections.Generic.IReadOnlyList<string> values) => false;
+                }
+
                 private static T Must<T>(DomainResult<T> result) =>
                     result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
 
@@ -388,7 +394,8 @@ public sealed class WorkspaceCodegenAtomicityTests {
 
                 public static string Run()
                 {
-                    var document = Must(Document.Create(id: "doc_1"));
+                    var port = new Port();
+                    var document = Must(Document.Create(id: "doc_1", db: port));
                     var proposal = Must(document.Propose());
                     var payload = new ProposalAcceptedPayload { DocumentId = "doc_1" };
                     var failing = new FailingProposalHandler();
@@ -415,21 +422,21 @@ public sealed class WorkspaceCodegenAtomicityTests {
                     if (document.Revision != 2)
                         return $"successful accept left document revision {document.Revision}";
 
-                    var missing = Must(Must(Document.Create(id: "doc_2")).Propose());
+                    var missing = Must(Must(Document.Create(id: "doc_2", db: port)).Propose());
                     var unwired = missing.Accept(new ProposalAcceptedPayload { DocumentId = "doc_2" }, null);
                     if (unwired.IsSuccess || unwired.Error?.Kind != DomainFailureKind.MissingHandler)
                         return "unwired accept did not fail MissingHandler";
                     if (missing.Accepted || missing.CurrentStage != ProposalStage.Open)
                         return "unwired accept left proposal dirty";
 
-                    var feed = Must(DocumentFeed.Create(id: "feed_1"));
+                    var feed = Must(DocumentFeed.Create(id: "feed_1", db: port));
                     var failedJoin = feed.Join(new FailingEntryHandler());
                     if (failedJoin.IsSuccess)
                         return "failing join handler succeeded";
                     if (feed.EntryCount != 0 || feed.Entries.Count != 0)
                         return $"failed join left count={feed.EntryCount} entries={feed.Entries.Count}";
 
-                    var parity = Must(ParityReport.Create(id: "parity_1"));
+                    var parity = Must(ParityReport.Create(id: "parity_1", db: port));
                     var parityFail = new FailingParityHandler();
                     var failedComplete = parity.Complete(parityFail);
                     if (failedComplete.IsSuccess || parity.Completed)
@@ -441,7 +448,7 @@ public sealed class WorkspaceCodegenAtomicityTests {
                     if (paritySuccess.Versions.Count != 1 || paritySuccess.Versions[0] != 1)
                         return "failed parity complete did not restore the event version";
 
-                    var run = Must(DecompositionRun.Create(id: "decomp_1"));
+                    var run = Must(DecompositionRun.Create(id: "decomp_1", db: port));
                     var draftFail = new FailingDraftHandler();
                     var failedDraft = run.PublishDraft(draftFail);
                     if (failedDraft.IsSuccess || run.Published)

@@ -130,6 +130,21 @@ public sealed partial class ModuleInstanceExecutor {
             if (_port.Exists($"{_domain.Name}.{entityName}", property.Name, text))
                 return $"Unique constraint violated: '{property.Name}' value is already used on another '{entityName}'.";
         }
+        if (entity.KeyProperties.Count > 0
+            && entity.KeyProperties.All(key => entity.Properties.Any(p => string.Equals(p.Name, key, StringComparison.Ordinal)))) {
+            var keyProps = entity.KeyProperties;
+            var texts = new List<string>(keyProps.Count);
+            foreach (var keyProp in keyProps) {
+                if (!bag.TryGetValue(keyProp, out var value) || value is null)
+                    return null;
+                texts.Add(CanonicalKeyText(value));
+            }
+            var exists = keyProps.Count == 1
+                ? _port.Exists($"{_domain.Name}.{entityName}", keyProps[0], texts[0])
+                : _port.ExistsKey($"{_domain.Name}.{entityName}", keyProps, texts);
+            if (exists)
+                return $"Unique constraint violated: '{string.Join(", ", keyProps)}' value is already used on another '{entityName}'.";
+        }
         return null;
     }
 

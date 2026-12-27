@@ -40,9 +40,8 @@ public sealed partial class DbContextGenerator {
         };
 
         foreach (var store in _storageModel.Entities.OrderBy(e => e.Name, StringComparer.Ordinal)) {
-            // The port's Exists(entity, property, value) name is single-column only. A single-column
-            // declared key is enforceable through it; a composite key has no tuple query shape here,
-            // so the database unique index and handler unique-failure mapping enforce it instead.
+            // The port's Exists(entity, property, value) name serves unique properties and a
+            // single-column declared key; composite declared keys use ExistsKey below.
             var keyColumn = store.KeyIndex is { Columns.Count: 1 } singleKey ? singleKey.Columns[0].Name : null;
             var unique = store.Columns
                 .Where(c => c.IsUnique || string.Equals(c.Name, keyColumn, StringComparison.Ordinal))
@@ -78,11 +77,90 @@ public sealed partial class DbContextGenerator {
             Body: new Block(nodes));
     }
 
+    private MethodDefinitionNode ExistsKeyMethod() {
+        var entityParam = new Parameter("entity", TypeReference.To(typeof(string)));
+        var propertiesParam = new Parameter("properties",
+            new NamedTypeReference("IReadOnlyList", "System.Collections.Generic",
+                [TypeReference.To(typeof(string))]));
+        var valuesParam = new Parameter("values",
+            new NamedTypeReference("IReadOnlyList", "System.Collections.Generic",
+                [TypeReference.To(typeof(string))]));
+        var nodes = new List<Node> {
+            new IfStatement(new Equal(entityParam, new Constant(null)),
+                new Block([new ThrowStatement(new New(new NamedTypeReference("ArgumentNullException"), new Constant("entity")))])),
+            new IfStatement(new Equal(propertiesParam, new Constant(null)),
+                new Block([new ThrowStatement(new New(new NamedTypeReference("ArgumentNullException"), new Constant("properties")))])),
+            new IfStatement(new Equal(valuesParam, new Constant(null)),
+                new Block([new ThrowStatement(new New(new NamedTypeReference("ArgumentNullException"), new Constant("values")))])),
+        };
+
+        foreach (var store in _storageModel.Entities.OrderBy(e => e.Name, StringComparer.Ordinal)) {
+            if (store.KeyIndex is not { Columns.Count: > 0 } keyIndex) {
+                nodes.Add(new IfStatement(
+                    new Equal(entityParam, new Constant(QualifiedEntityName(store))),
+                    new Block([new ThrowStatement(ArgumentExceptionCall(
+                        new Constant($"Entity '{store.Name}' has no declared key."),
+                        "entity"))])));
+                continue;
+            }
+            var body = new List<Node>();
+            Node countMismatch = new NotEqual(
+                new Member(propertiesParam, "Count"), new Constant(keyIndex.Columns.Count));
+            body.Add(new IfStatement(countMismatch,
+                new Block([new ThrowStatement(ArgumentExceptionCall(
+                    new Constant($"Unknown key properties for entity '{store.Name}'."),
+                    "properties"))])));
+            Node? nameMismatch = null;
+            for (var i = 0; i < keyIndex.Columns.Count; i++) {
+                var mismatch = new NotEqual(
+                    new IndexAccess(propertiesParam, new Constant(i)),
+                    new Constant(keyIndex.Columns[i].Name));
+                nameMismatch = nameMismatch is null
+                    ? mismatch
+                    : new Poly.AbstractSyntax.Nodes.Or(nameMismatch, mismatch);
+            }
+            if (nameMismatch is not null)
+                body.Add(new IfStatement(nameMismatch,
+                    new Block([new ThrowStatement(ArgumentExceptionCall(
+                        new Constant($"Unknown key properties for entity '{store.Name}'."),
+                        "properties"))])));
+
+            var row = new Parameter("e");
+            Node? match = null;
+            for (var i = 0; i < keyIndex.Columns.Count; i++) {
+                var column = keyIndex.Columns[i];
+                var value = new IndexAccess(valuesParam, new Constant(i));
+                var member = new Member(row, column.Name);
+                Node comparison = string.Equals(column.ClrTypeName, "string", StringComparison.Ordinal) && !column.IsEnum
+                    ? new Equal(member, value)
+                    : new Equal(member, ParsedKey(column, value));
+                match = match is null
+                    ? comparison
+                    : new Poly.AbstractSyntax.Nodes.And(match, comparison);
+            }
+            body.Add(new Return(new Invoke(
+                new Member(new Member(new ThisReference(), Pluralizer.Pluralize(store.Name)), "Any"),
+                new Lambda([row], match!))));
+            nodes.Add(new IfStatement(
+                new Equal(entityParam, new Constant(QualifiedEntityName(store))),
+                new Block(body)));
+        }
+
+        nodes.Add(new ThrowStatement(ArgumentExceptionCall(
+            UnknownEntityMessage(entityParam),
+            "entity")));
+        return new MethodDefinitionNode(
+            "ExistsKey",
+            TypeReference.To(typeof(bool)),
+            Parameters: [entityParam, propertiesParam, valuesParam],
+            Body: new Block(nodes));
+    }
+
     /// <summary>
     /// Parses the port's canonical invariant text back to the column's CLR type for the typed EF comparison.
     /// The module side encodes the same types with the matching invariant format (#1337).
     /// </summary>
-    private static Node ParsedKey(StorageColumn column, Parameter valueParam) {
+    private static Node ParsedKey(StorageColumn column, Node valueParam) {
         if (column.IsEnum) {
             var enumType = new NamedTypeReference(column.ClrTypeName);
             return new TypeCast(

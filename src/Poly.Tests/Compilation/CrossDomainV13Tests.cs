@@ -862,18 +862,33 @@ public sealed class CrossDomainV13Tests {
 
     [Test]
     public async Task Simulator_MissingHandler_PreflightsBeforeAnyHandlerRuns() {
+        const string filteredZeta = """
+            domain Zeta
+            uses authoring
+
+            AuditLog: entity {
+              Id: Text
+              State: Text default("")
+              Accepted: action (request: ProposalAcceptedPayload) require request.documentId == Id {
+                assign State to "zeta"
+              }
+            }
+
+            ObserveProposalAccepted: bind Authoring ProposalAccepted to Accepted request
+            """;
         var compiled = Compile(
             ("authoring.poly", Authoring),
             ("alpha.poly", AlphaCascade),
-            ("zeta.poly", ZetaSuccess));
+            ("zeta.poly", filteredZeta));
         await Assert.That(compiled.Succeeded).IsTrue().Because(
             string.Join("; ", compiled.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
         var simulator = new WorkspaceSimulator(compiled);
         var producer = simulator.Create("authoring", "Proposal", new Dictionary<string, object?> { ["Id"] = "p1" });
         var alpha = simulator.Create("alpha", "AlphaFeed", new Dictionary<string, object?> { ["Id"] = "p1" });
-        await Assert.That(producer.Succeeded && alpha.Succeeded).IsTrue().Because(
-            $"{producer.Message} {alpha.Message}");
-        // zeta has no AuditLog instance: its handler is missing and must stop alpha from running.
+        var zeta = simulator.Create("zeta", "AuditLog", new Dictionary<string, object?> { ["Id"] = "unrelated" });
+        await Assert.That(producer.Succeeded && alpha.Succeeded && zeta.Succeeded).IsTrue().Because(
+            $"{producer.Message} {alpha.Message} {zeta.Message}");
+        // zeta's declared filter matches no AuditLog row: MissingTarget must stop alpha from running.
         var accepted = simulator.Invoke("authoring", producer.InstanceId!, "Accept", new Dictionary<string, object?> {
             ["request"] = new Dictionary<string, object?> { ["documentId"] = "doc_1", ["revision"] = 42L },
         });

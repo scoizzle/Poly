@@ -231,6 +231,39 @@ public sealed class CrossDomainV13Tests {
     }
 
     [Test]
+    public async Task Producer_EventOnKeylessEntityWithoutId_IsDmcon025() {
+        const string invalid = """
+            domain Authoring
+            public value NotePayload { documentId: Text }
+            public entity Proposal {
+              public action Accept (request: NotePayload) { }
+            }
+            Note: event NotePayload on Proposal.Accept
+            """;
+        var result = Compile(("authoring.poly", invalid));
+        var authoring = File(result, "authoring.poly");
+        await Assert.That(authoring.Succeeded).IsFalse();
+        var diagnostic = authoring.Diagnostics.Single(candidate =>
+            candidate.Code == DomainModelDiagnosticCodes.ContractEventProducerKey && candidate.IsError);
+        await Assert.That(diagnostic.Placed).IsTrue();
+        await Assert.That(diagnostic.Message).Contains("Proposal");
+        await Assert.That(diagnostic.Message).Contains("key");
+
+        const string validWithId = """
+            domain Authoring
+            public value NotePayload { documentId: Text }
+            public entity Proposal {
+              Id: Text
+              public action Accept (request: NotePayload) { }
+            }
+            Note: event NotePayload on Proposal.Accept
+            """;
+        var valid = Compile(("authoring.poly", validWithId));
+        await Assert.That(valid.Succeeded).IsTrue().Because(
+            string.Join("; ", valid.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
+    }
+
+    [Test]
     public async Task Consumer_EventBindRecordsEventEndpointKindAndHandlerSignatureIsChecked() {
         var result = Compile(("authoring.poly", Authoring), ("realtime.poly", Realtime));
         await Assert.That(result.Succeeded).IsTrue().Because(

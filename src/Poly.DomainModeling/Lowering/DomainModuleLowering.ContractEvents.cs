@@ -295,7 +295,8 @@ public sealed partial class DomainModuleLowering {
                 ? ["Id"]
                 : [];
         if (keyNames.Count == 0)
-            return new Constant("");
+            throw new InvalidOperationException(
+                $"Entity '{entity.Name}' declares a contract event but has no key(...) designation or Id property to identify its aggregate.");
         Node? result = null;
         foreach (var name in keyNames) {
             var value = KeyValueString(entity, name, subject);

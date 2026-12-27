@@ -107,6 +107,14 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
                         $"Contract event '{declaration.Name}' observable action '{target.Entity.Name}.{declaration.ObservableName}' is internal. Mark the action public to observe its completion.",
                         DomainModelDiagnosticCodes.ContractEventObservable);
                 }
+                if (target.Entity.KeyProperties.Count == 0
+                    && !target.Entity.Properties.Any(property =>
+                        string.Equals(property.Name, "Id", StringComparison.Ordinal))) {
+                    context.ReportError(
+                        declaration,
+                        $"Contract event '{declaration.Name}' producer entity '{target.Entity.Name}' has no key(...) designation and no Id property. Declare key(...) or add an Id property so the event's idempotency key identifies its aggregate.",
+                        DomainModelDiagnosticCodes.ContractEventProducerKey);
+                }
             }
 
             var valueType = domain.Types.OfType<ValueType>().FirstOrDefault(type =>

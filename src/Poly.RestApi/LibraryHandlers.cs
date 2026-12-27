@@ -321,8 +321,8 @@ internal sealed class PatronQueries
 
     public async Task<DomainResult<bool>> HasOverdueLoansAsync(string email, CancellationToken ct = default)
     {
-        var entity = await _db.Patrons.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
-        if (entity == null)
+        var found = await _db.Patrons.AnyAsync(x => x.Email == email, ct).ConfigureAwait(false);
+        if (!found)
         {
             return DomainResult<bool>.Failure(DomainFailure.MissingTarget("Patron not found.", "Patron.email"));
         }

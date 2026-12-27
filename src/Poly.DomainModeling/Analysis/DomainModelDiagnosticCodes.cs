@@ -314,6 +314,14 @@ internal static class DomainModelDiagnosticCodes {
     public const string ContractEventDuplicate = "DMCON024";
 
     /// <summary>
+    /// #1615: a contract event's producer entity has neither a <c>key(...)</c> designation nor
+    /// an <c>Id</c> property, so the event's aggregate id (part of its deterministic idempotency
+    /// key) would be empty and every instance would share the same key. Fail closed: declare a key
+    /// or an Id property on the producer entity.
+    /// </summary>
+    public const string ContractEventProducerKey = "DMCON025";
+
+    /// <summary>
     /// #684 C-05: a constraint no loaded library compiles. <c>unique</c> is the one
     /// shipped record: its guard is the storage port, so a document that lists
     /// <c>uses</c> without <c>persistence</c> or a vendor library would have it

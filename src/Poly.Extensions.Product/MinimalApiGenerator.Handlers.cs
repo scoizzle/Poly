@@ -542,7 +542,6 @@ public sealed partial class MinimalApiGenerator {
             CancellationTokenParameter(),
         };
         var ct = new Variable("ct");
-        var entityVar = new Variable("entity");
         var reads = ReadsOfPolicy(entity, policyName);
         var thisReads = reads.Roots.FirstOrDefault(root => root.Name == "this")?.Children ?? [];
         var keyParam = new Variable(key.Name);
@@ -559,29 +558,25 @@ public sealed partial class MinimalApiGenerator {
         if (quantifier is not null)
             useQuantifier = TryBuildQuantifierQuery(entity, store, key, keyParam, quantifier,
                 out relatedQuery, out quantifierPredicate);
-        var query = useQuantifier
-            ? DbMember(Pluralizer.Pluralize(entity.Name))
-            : BuildLoadedQuery(DbMember(Pluralizer.Pluralize(entity.Name)), thisReads);
-        var load = new Await(new Invoke(
-            new Member(new Invoke(
-                new Member(query, "SingleOrDefaultAsync"),
-                new Lambda([new Parameter("x")], predicate),
-                ct), "ConfigureAwait"),
-            new Constant(false)));
         var missing = new Invoke(new Member(resultType, "Failure"),
             FailureReturnExpression("MissingTarget",
                 new Constant($"{entity.Name} not found."),
                 new Constant($"{entity.Name}.{key.Name}")));
-        var nodes = new List<Node> {
-            new Assignment(entityVar, load),
-            new IfStatement(
-                new Equal(entityVar, new Constant(null!)),
-                new Block([new Return(missing)])),
-        };
-
-        var locals = new List<Node> { entityVar };
+        var nodes = new List<Node>();
+        var locals = new List<Node>();
         if (useQuantifier) {
             _handlersNeedLinq = true;
+            // Existence is an AnyAsync probe; loading the whole entity only to test null wastes hydration.
+            var found = new Variable("found");
+            locals.Add(found);
+            var exists = ConfiguredAwait(new Invoke(
+                new Member(DbMember(Pluralizer.Pluralize(entity.Name)), "AnyAsync"),
+                new Lambda([new Parameter("x")], predicate),
+                ct));
+            nodes.Add(new Assignment(found, exists));
+            nodes.Add(new IfStatement(
+                new Poly.AbstractSyntax.Nodes.Not(found),
+                new Block([new Return(missing)])));
             var match = new Variable("match");
             locals.Add(match);
             var matchLoad = ConfiguredAwait(new Invoke(
@@ -595,8 +590,21 @@ public sealed partial class MinimalApiGenerator {
             nodes.Add(new Return(new Invoke(new Member(resultType, "Success"), successValue)));
         }
         else {
+            var entityVar = new Variable("entity");
+            var query = BuildLoadedQuery(DbMember(Pluralizer.Pluralize(entity.Name)), thisReads);
+            var load = new Await(new Invoke(
+                new Member(new Invoke(
+                    new Member(query, "SingleOrDefaultAsync"),
+                    new Lambda([new Parameter("x")], predicate),
+                    ct), "ConfigureAwait"),
+                new Constant(false)));
+            nodes.Add(new Assignment(entityVar, load));
+            nodes.Add(new IfStatement(
+                new Equal(entityVar, new Constant(null!)),
+                new Block([new Return(missing)])));
             nodes.Add(new Return(new Invoke(new Member(resultType, "Success"),
                 new Invoke(new Member(entityVar, policyName)))));
+            locals.Add(entityVar);
         }
 
         return new MethodDefinitionNode(
@@ -673,6 +681,14 @@ public sealed partial class MinimalApiGenerator {
         }
         if (lowered.Statements.Count > 0 || lowered.Variables.Count > 0)
             return false;
+        // A referenced named policy lowers to an instance method call (y.Late()) that EF Core
+        // cannot translate to SQL; keep the load-and-evaluate path for that shape.
+        var policyNames = targetEntity.Policies
+            .Concat(targetEntity.Stages.SelectMany(stage => stage.Policies))
+            .Select(candidate => candidate.Name)
+            .ToHashSet(StringComparer.Ordinal);
+        if (policyNames.Count > 0 && ContainsPolicyCall(lowered.Value, policyNames))
+            return false;
         var parent = new Variable("x");
         var parentPredicate = RouteKeyPredicate(entity, store, key, parent, keyParam);
         var rows = new Invoke(
@@ -684,6 +700,16 @@ public sealed partial class MinimalApiGenerator {
                 new Member(parent, DomainTypeMapping.ToPascalCase(relationshipName))));
         predicate = lowered.Value;
         return true;
+    }
+
+    private static bool ContainsPolicyCall(Node node, IReadOnlySet<string> policyNames) {
+        if (node is Invoke { Delegate: Member { MemberName: var name } } && policyNames.Contains(name))
+            return true;
+        foreach (var child in node.Children) {
+            if (child is not null && ContainsPolicyCall(child, policyNames))
+                return true;
+        }
+        return false;
     }
 
     private Node HandlerParameterType(string domainTypeName) {

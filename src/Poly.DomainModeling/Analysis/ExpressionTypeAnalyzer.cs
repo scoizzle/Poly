@@ -497,6 +497,10 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
         Dictionary<string, string> callerProps,
         Dictionary<string, string>? parameters,
         Dictionary<string, EnumType> enumTypes) {
+        // A quantifier body's bare names bind to the quantified element (the relationship target),
+        // not to the action owner or its parameters, so the owner/parameter ambiguity rule does not apply.
+        if (expression is AnyExpr or AllExpr or NoneExpr or CountExpr)
+            return;
         if (expression is PropertyAccess property
             && context.GetMetadata<PolicyReferenceMetadata>(property) is null) {
             var name = property.Name;
@@ -684,17 +688,29 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
         };
     }
 
-    private static string PrintedText(AnalysisContext context, DomainExpression expr) {
+    /// <summary>
+    /// Prints one expression as the product spells it. False when no neutral spelling exists (a library
+    /// form): the report still names the node's type, but callers comparing two expressions must not
+    /// mistake two fallback type names for identical source.
+    /// </summary>
+    private static bool TryPrintedText(AnalysisContext context, DomainExpression expr, out string text) {
         var allowTemporal = true;
         if (context.GetTypeLookup()?.Domain is { } domain)
             allowTemporal = RuntimeAnalysisCache.Session(domain).ExpressionForms.TemporalVocabularyLoaded;
         try {
-            return StructuralExpressionPrinter.PrintExpression(expr, allowTemporal);
+            text = StructuralExpressionPrinter.PrintExpression(expr, allowTemporal);
+            return true;
         }
         // BOUNDARY: a library form with no neutral spelling names its type instead of failing the report.
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException) {
-            return expr.GetType().Name;
+            text = expr.GetType().Name;
+            return false;
         }
+    }
+
+    private static string PrintedText(AnalysisContext context, DomainExpression expr) {
+        _ = TryPrintedText(context, expr, out var text);
+        return text;
     }
 
     private void CheckBooleanOperands(

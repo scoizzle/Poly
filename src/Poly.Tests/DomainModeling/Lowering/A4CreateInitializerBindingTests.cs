@@ -1,7 +1,11 @@
 using Poly.AbstractSyntax.Analysis;
+using Poly.DomainModeling;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Lowering;
+using Poly.DomainModeling.Ontology;
+using Poly.DomainModeling.Libraries.Temporal;
 using Poly.Extensions.CSharp;
+using Poly.Tests.TestHelpers;
 
 namespace Poly.Tests.DomainModeling.Lowering;
 
@@ -71,5 +75,54 @@ public sealed class A4CreateInitializerBindingTests {
             .ToList();
         await Assert.That(warnings).HasSingleItem();
         await Assert.That(warnings[0].Node).IsTypeOf<Poly.DomainModeling.Ontology.Comparison>();
+    }
+
+    [Test]
+    public async Task Comparison_UnprintableLibraryOperands_AreNotDmsem009SelfComparison() {
+        static DateOperation DateOp() => new(
+            DomainExpression.Property("DueDate"),
+            DomainExpression.Property("Offset"),
+            DateOperationKind.AddDays);
+        var entity = new Entity(
+            "Item",
+            [
+                new Property("DueDate", new DomainTypeReference("DateTime"), []),
+                new Property("Offset", new DomainTypeReference("Number"), []),
+            ],
+            [],
+            [new Policy("Same", new Comparison(DateOp(), DateOp(), ComparisonKind.Equal))],
+            []);
+        var domain = DomainTestFactory.Create("Test", [entity]);
+        var analysis = TestCatalogs.Analyze(domain);
+        var warnings = analysis.Diagnostics
+            .Where(diagnostic => diagnostic.Code == DomainModelDiagnosticCodes.SelfComparison)
+            .ToList();
+        await Assert.That(warnings).IsEmpty();
+    }
+
+    [Test]
+    public async Task QuantifierBodyBareName_DoesNotCollideWithOwnerMemberAndParameterAsDmsem007() {
+        var (_, analysis) = EvolvedDomain.FromDsl("""
+            domain QuantifierNames
+            Owner: entity {
+              Flag: Boolean default(false)
+              Children: many Child
+              Make(Flag: Boolean): action {
+                create Record { HasFlag: any Children where Flag }
+              }
+            }
+            Child: entity {
+              Flag: Boolean default(false)
+              parent: Owner
+            }
+            Record: entity {
+              HasFlag: Boolean default(false)
+            }
+            """);
+        var ambiguity = analysis.Diagnostics
+            .Where(diagnostic => diagnostic.Code == DomainModelDiagnosticCodes.AmbiguousGuardName)
+            .ToList();
+        await Assert.That(ambiguity).IsEmpty();
+        await Assert.That(analysis.Diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)).IsEmpty();
     }
 }

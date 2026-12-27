@@ -4,6 +4,7 @@ using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
+using Poly.DomainModeling.Ontology.Contract;
 using Poly.DomainModeling.Ontology.Effects;
 using Poly.Extensions.CSharp;
 using Poly.Introspection;
@@ -88,6 +89,21 @@ public sealed partial class DbContextGenerator {
         };
         var concurrencyToken = new Invoke(new Member(versionColumn, "IsConcurrencyToken"));
         bodyNodes.Add(new Invoke(new Member(concurrencyToken, "HasDefaultValue"), new Constant(0L)));
+
+        // A workspace entity that produces contract events keeps its per-transition event version
+        // in the private field the lowered action wrapper increments. Map that field to a real
+        // column so the version survives DbContext reloads (and matches WorkspaceSimulator's
+        // per-invocation version); otherwise every reload restarts at 0 and reuses idempotency keys.
+        if (EntityProducesContractEvents(entity)) {
+            var eventVersion = new Invoke(
+                new Member(bParam, "Property"),
+                new Constant("__eventVersion")) {
+                TypeArguments = [TypeReference.To(typeof(long))]
+            };
+            bodyNodes.Add(new Invoke(
+                new Member(eventVersion, "HasField"),
+                new Constant("__eventVersion")));
+        }
 
         // Column configurations
         foreach (var col in store.Columns)
@@ -232,6 +248,12 @@ public sealed partial class DbContextGenerator {
             new Member(new TypeReference("PropertyAccessMode"), "Field")
         );
     }
+
+    private bool EntityProducesContractEvents(Entity entity) =>
+        DomainAccess.WorkspaceDomainApi(_domain)
+        && _domain.ContractEvents.Any(declaration =>
+            string.Equals(declaration.EntityName, entity.Name, StringComparison.Ordinal)
+            && ContractEventDeclaration.Resolve(_domain, declaration) is not null);
 
     /// <summary>The shadow key's EF property name, shared with the create route's <c>Location</c> (#589).</summary>
     internal static string ShadowKeyName(Entity entity, StorageEntity store) {

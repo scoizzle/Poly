@@ -212,8 +212,6 @@ public sealed class WorkspaceCodegenWave3Tests {
 
                 public static string Run()
                 {
-                    var context = new WorkspaceExecutionContext();
-
                     var quota = Must(QuotaMeter.Create(id: "q1"));
                     var missing = quota.DelegateUsage(1, null);
                     if (missing.IsSuccess || missing.Error?.Kind != DomainFailureKind.MissingHandler)
@@ -226,32 +224,32 @@ public sealed class WorkspaceCodegenWave3Tests {
                     var deniedQuota = Must(QuotaMeter.Create(id: "q2"));
                     var deniedEntitlement = Must(Entitlement.Create(id: "e1", limit: 5, used: 5));
                     typeof(Entitlement).GetProperty("Used")!.GetSetMethod(true)!.Invoke(deniedEntitlement, new object[] { 8L });
-                    var denied = deniedQuota.DelegateUsage(1, new BillingOperationsAdapter(context, deniedEntitlement));
+                    var denied = deniedQuota.DelegateUsage(1, new BillingOperationsAdapter(deniedEntitlement));
                     if (denied.IsSuccess || denied.Error?.Kind != DomainFailureKind.Policy
                         || denied.Error?.ElementPath != "Entitlement.CheckUsage")
                         return $"provider denial wrong: {denied.Error?.Kind} {denied.Error?.ElementPath}";
 
                     var allowedQuota = Must(QuotaMeter.Create(id: "q3"));
                     var allowed = allowedQuota.DelegateUsage(2, new BillingOperationsAdapter(
-                        context, Must(Entitlement.Create(id: "e2", limit: 10, used: 1))));
+                        Must(Entitlement.Create(id: "e2", limit: 10, used: 1))));
                     if (!allowed.IsSuccess)
                         return $"provider success lost: {allowed.ErrorMessage}";
 
                     var missingTarget = new BillingOperationsAdapter(
-                        context, (Func<long, Entitlement?>)(_ => null)).CheckUsage(1);
+                        (Func<long, Entitlement?>)(_ => null)).CheckUsage(1);
                     if (missingTarget.Succeeded || missingTarget.ErrorKind != ContractErrorKind.MissingTarget)
                         return "missing provider target was not MissingTarget";
 
                     var profile = Must(DeploymentProfile.Create(id: "d1"));
                     var plan = Must(CutoverPlan.Create(id: "c1", ready: false));
-                    var cutover = profile.AskCutover("slice", new CutoverOperationsAdapter(context, plan));
+                    var cutover = profile.AskCutover("slice", new CutoverOperationsAdapter(plan));
                     if (cutover.IsSuccess || cutover.Error?.Kind != DomainFailureKind.Policy
                         || cutover.Error?.ElementPath != "CutoverPlan.CheckReady")
                         return $"cutover denial wrong: {cutover.Error?.Kind} {cutover.Error?.ElementPath}";
 
                     var workspace = Must(DecompositionWorkspace.Create(id: "w1"));
                     var limits = new LimitsOperationsAdapter(
-                        context, Must(ResourceLimits.Create(id: "l1", maxEntities: 2)));
+                        Must(ResourceLimits.Create(id: "l1", maxEntities: 2)));
                     var caps = workspace.CheckLimits(5, limits);
                     if (caps.IsSuccess || caps.Error?.Kind != DomainFailureKind.Policy
                         || caps.Error?.ElementPath != "ResourceLimits.CheckCaps")
@@ -294,7 +292,7 @@ public sealed class WorkspaceCodegenWave3Tests {
                 private sealed class Failing : IAcceptedHandler
                 {
                     public int Calls;
-                    public DomainResult Handle(string id)
+                    public DomainResult Handle(string aggregateId, long version, string id)
                     {
                         Calls++;
                         return DomainResult.Failure(DomainFailure.Constraint("downstream unavailable", "Realtime.Accepted"));
@@ -304,7 +302,7 @@ public sealed class WorkspaceCodegenWave3Tests {
                 private sealed class Succeeding : IAcceptedHandler
                 {
                     public int Calls;
-                    public DomainResult Handle(string id)
+                    public DomainResult Handle(string aggregateId, long version, string id)
                     {
                         Calls++;
                         return DomainResult.Success();
@@ -647,7 +645,7 @@ public sealed class WorkspaceCodegenWave3Tests {
                     var pinger = Must(Pinger.Create(id: "p1"));
                     var alpha = Must(Feed.Create(id: "a1"));
                     var zeta = Must(Sink.Create(id: "z1"));
-                    var dispatcher = new ProducerPingedEventDispatcher(new WorkspaceExecutionContext())
+                    var dispatcher = new ProducerPingedEventDispatcher()
                     {
                         AlphaBindAlphaHandler = new AlphaBindAlphaEventHandler(alpha).Handle,
                         ZetaBindZetaHandler = new ZetaBindZetaEventHandler(zeta).Handle,
@@ -745,7 +743,7 @@ public sealed class WorkspaceCodegenWave3Tests {
                 {
                     var tapper = Must(Tapper.Create(id: "t1"));
                     var sink = Must(Sink.Create(id: "s1"));
-                    var dispatcher = new MarkerProducerTappedEventDispatcher(new WorkspaceExecutionContext())
+                    var dispatcher = new MarkerProducerTappedEventDispatcher()
                     {
                         MarkerConsumerBindSinkHandler = new MarkerConsumerBindSinkEventHandler(sink).Handle,
                     };

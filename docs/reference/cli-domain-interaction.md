@@ -6,7 +6,7 @@
 
 **Date:** 2026-08-09
 **Status:** Thinking / design sketch — not a committed plan
-**Companion:** [`rest-api-experiment.md`](rest-api-experiment.md)
+**Companion:** `rest-api-experiment.md` (historical companion, not preserved in this repository)
 
 ## The idea
 

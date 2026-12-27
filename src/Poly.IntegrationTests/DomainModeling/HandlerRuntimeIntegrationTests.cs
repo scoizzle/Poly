@@ -105,6 +105,15 @@ public sealed class HandlerRuntimeIntegrationTests {
     private static bool Succeeded(object? result) =>
         result is not null && (bool)result.GetType().GetProperty("IsSuccess")!.GetValue(result)!;
 
+    private static object? ResultValue(object result) =>
+        result.GetType().GetProperty("Value")!.GetValue(result);
+
+    private static string? FailureKindOf(object result)
+    {
+        var error = result.GetType().GetProperty("Error")!.GetValue(result);
+        return error is null ? null : error.GetType().GetProperty("Kind")!.GetValue(error)?.ToString();
+    }
+
     private static string? Text(object entity, string property) =>
         GeneratedEntity.Property(entity, property) as string;
 
@@ -173,14 +182,22 @@ public sealed class HandlerRuntimeIntegrationTests {
 
         using (var context = model.NewContext()) {
             var queries = NewHandler(model, context, "DocumentQueries");
-            var dirtyAllowed = (bool)(await InvokeHandler(queries, "ProduceAllowedAsync", dirtyId))!;
-            var cleanAllowed = (bool)(await InvokeHandler(queries, "ProduceAllowedAsync", cleanId))!;
-            await Assert.That(dirtyAllowed).IsFalse();
-            await Assert.That(cleanAllowed).IsTrue();
+            var dirtyAllowed = await InvokeHandler(queries, "ProduceAllowedAsync", dirtyId);
+            var cleanAllowed = await InvokeHandler(queries, "ProduceAllowedAsync", cleanId);
+            await Assert.That(Succeeded(dirtyAllowed)).IsTrue();
+            await Assert.That(Succeeded(cleanAllowed)).IsTrue();
+            await Assert.That((bool)ResultValue(dirtyAllowed)!).IsFalse();
+            await Assert.That((bool)ResultValue(cleanAllowed)!).IsTrue();
+            var missing = await InvokeHandler(queries, "ProduceAllowedAsync", "doc_missing");
+            await Assert.That(Succeeded(missing)).IsFalse();
+            await Assert.That(FailureKindOf(missing)).IsEqualTo("MissingTarget");
         }
         var handlers = Sources.Value["SimplerHandlers.cs"];
         var query = MethodSource(handlers, "ProduceAllowedAsync(string id", "\n    }\n}");
-        await Assert.That(query).Contains(".Include(x => x.Contradictions)");
+        await Assert.That(query).Contains("AnyAsync");
+        await Assert.That(query).Contains("SelectMany");
+        await Assert.That(query).DoesNotContain(".Include(x => x.Contradictions)");
+        await Assert.That(query).Contains("DomainResult<bool>.Failure(DomainFailure.MissingTarget(");
     }
 
     [Test]
@@ -359,6 +376,80 @@ public sealed class HandlerRuntimeIntegrationTests {
         await Assert.That(result).IsNull();
         await Assert.That(thrown).IsNotNull();
         await Assert.That(thrown!.GetType().Name).Contains("DbUpdateException");
+    }
+
+    private const string PolicyQuantifierFixture = """
+        domain QueryPolicy
+        uses sqlite
+
+        Borrower: entity key(Id) {
+          Id: Text unique prefixed("bor_")
+          loans: many Loan
+          HasLate: policy { any loans where Late }
+          NoLate: policy { none loans where Late }
+          HasOverdue: policy { any loans where overdue == true }
+          AddLoan: action (overdueFlag: Boolean) {
+            create in loans { overdue: overdueFlag }
+          }
+        }
+
+        Loan: entity key(Id) {
+          Id: Text unique prefixed("loan_")
+          overdue: Boolean default(false)
+          borrower: Borrower
+          Late: policy { overdue == true }
+        }
+        """;
+
+    [Test]
+    public async Task QuantifierPolicyReferencingAnotherPolicy_FallsBackToLoadAndEvaluateOnSqlite() {
+        using var model = EfModel.Create(PolicyQuantifierFixture, "QueryPolicyQuantifier").EnsureSchema();
+        var late = GeneratedEntity.Create(model, "Borrower");
+        var clean = GeneratedEntity.Create(model, "Borrower");
+        var lateId = Text(late, "Id")!;
+        var cleanId = Text(clean, "Id")!;
+        model.Db.AddRange(late, clean);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+
+        using (var context = model.NewContext()) {
+            var actions = NewHandler(model, context, "BorrowerActions");
+            await Assert.That(Succeeded(await InvokeHandler(actions, "AddLoanAsync", lateId, true))).IsTrue();
+            await Assert.That(Succeeded(await InvokeHandler(actions, "AddLoanAsync", cleanId, false))).IsTrue();
+        }
+
+        using (var context = model.NewContext()) {
+            var queries = NewHandler(model, context, "BorrowerQueries");
+            var lateHas = await InvokeHandler(queries, "HasLateAsync", lateId);
+            var lateNone = await InvokeHandler(queries, "NoLateAsync", lateId);
+            var cleanHas = await InvokeHandler(queries, "HasLateAsync", cleanId);
+            var cleanNone = await InvokeHandler(queries, "NoLateAsync", cleanId);
+            var missing = await InvokeHandler(queries, "HasLateAsync", "bor_missing");
+            await Assert.That(Succeeded(lateHas)).IsTrue();
+            await Assert.That((bool)ResultValue(lateHas)!).IsTrue();
+            await Assert.That(Succeeded(lateNone)).IsTrue();
+            await Assert.That((bool)ResultValue(lateNone)!).IsFalse();
+            await Assert.That(Succeeded(cleanHas)).IsTrue();
+            await Assert.That((bool)ResultValue(cleanHas)!).IsFalse();
+            await Assert.That(Succeeded(cleanNone)).IsTrue();
+            await Assert.That((bool)ResultValue(cleanNone)!).IsTrue();
+            await Assert.That(Succeeded(missing)).IsFalse();
+            await Assert.That(FailureKindOf(missing)).IsEqualTo("MissingTarget");
+        }
+
+        var handlers = SourcesFor(PolicyQuantifierFixture, "QueryPolicyHandlers.cs");
+        var hasLate = MethodSource(handlers, "HasLateAsync(string id", "\n    }\n");
+        await Assert.That(hasLate).Contains(".Include(x => x.Loans)");
+        await Assert.That(hasLate).Contains("entity.HasLate()");
+        await Assert.That(hasLate).DoesNotContain("AnyAsync(y => y.Late())");
+        var noLate = MethodSource(handlers, "NoLateAsync(string id", "\n    }\n");
+        await Assert.That(noLate).Contains(".Include(x => x.Loans)");
+        await Assert.That(noLate).Contains("entity.NoLate()");
+        var hasOverdue = MethodSource(handlers, "HasOverdueAsync(string id", "\n    }\n");
+        await Assert.That(hasOverdue).Contains("AnyAsync");
+        await Assert.That(hasOverdue).Contains("SelectMany");
+        await Assert.That(hasOverdue).DoesNotContain("SingleOrDefaultAsync");
+        await Assert.That(hasOverdue).DoesNotContain(".Include(x => x.Loans)");
     }
 
     private static string SourcesFor(string poly, string fileName) {

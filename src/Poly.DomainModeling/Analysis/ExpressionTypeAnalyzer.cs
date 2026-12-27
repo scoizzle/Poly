@@ -334,11 +334,11 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
                 CheckEffectTree(context, composite.Effects, callerEntityName, props, parameters, enumTypes);
                 break;
             case CreateEntityInstance create:
-                CheckCreateInitializers(context, create.Type.TypeName, create.Initializers,
+                CheckCreateInitializers(context, callerEntityName, create.Type.TypeName, create.Initializers,
                     props, parameters, enumTypes);
                 break;
             case CreateEntityInRelationshipEffect createIn:
-                CheckCreateInitializers(context,
+                CheckCreateInitializers(context, callerEntityName,
                     ResolveRelationshipTargetTypeName(context, callerEntityName, createIn.RelationshipName),
                     createIn.Initializers, props, parameters, enumTypes);
                 break;
@@ -456,26 +456,71 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
     /// </summary>
     private void CheckCreateInitializers(
         AnalysisContext context,
+        string callerEntityName,
         string? targetEntityTypeName,
         IReadOnlyList<PropertyBinding> initializers,
         Dictionary<string, string> callerProps,
         Dictionary<string, string>? parameters,
         Dictionary<string, EnumType> enumTypes) {
         if (targetEntityTypeName is null) {
-            foreach (var init in initializers)
+            foreach (var init in initializers) {
+                CheckCreateInitializerNames(context, callerEntityName, init.Expression, null, callerProps, parameters, enumTypes);
                 WalkExpression(context, init.Expression, callerProps, parameters, enumTypes);
+            }
             return;
         }
         var targetProps = ResolveEntityProps(context, targetEntityTypeName);
         foreach (var init in initializers) {
+            string? targetType = null;
             if (targetProps is not null
-                && targetProps.TryGetValue(init.PropertyName, out var targetType)) {
+                && targetProps.TryGetValue(init.PropertyName, out var resolvedTarget)) {
+                targetType = resolvedTarget;
                 StampSite(context, init.Expression, CheckSite.Assign, targetType);
                 CheckCompatible(context, init.Expression, targetType, IsOptionalProperty(init.PropertyName, targetProps), enumTypes,
                     $"create initializer for property '{init.PropertyName}'", callerProps, parameters, consumer: init);
             }
+            CheckCreateInitializerNames(context, callerEntityName, init.Expression, targetType, callerProps, parameters, enumTypes);
             WalkExpression(context, init.Expression, callerProps, parameters, enumTypes);
         }
+    }
+
+    /// <summary>
+    /// A bare name in a create initializer binds to the action owner. If the same name is also an
+    /// action parameter, the reference is ambiguous: fail closed at the name instead of silently
+    /// picking one meaning.
+    /// </summary>
+    private static void CheckCreateInitializerNames(
+        AnalysisContext context,
+        string callerEntityName,
+        DomainExpression expression,
+        string? targetType,
+        Dictionary<string, string> callerProps,
+        Dictionary<string, string>? parameters,
+        Dictionary<string, EnumType> enumTypes) {
+        // A quantifier body's bare names bind to the quantified element (the relationship target),
+        // not to the action owner or its parameters, so the owner/parameter ambiguity rule does not apply.
+        if (expression is AnyExpr or AllExpr or NoneExpr or CountExpr)
+            return;
+        if (expression is PropertyAccess property
+            && context.GetMetadata<PolicyReferenceMetadata>(property) is null) {
+            var name = property.Name;
+            var owner = context.GetTypeLookup()?.Types.TryGetValue(callerEntityName, out var callerType) == true
+                ? callerType as Entity
+                : null;
+            var hasOwnerMember = callerProps.ContainsKey(name)
+                || owner?.Navigations.Any(navigation => string.Equals(navigation.Name, name, StringComparison.Ordinal)) == true;
+            var hasParameter = parameters?.ContainsKey(name) == true;
+            if (hasOwnerMember && hasParameter) {
+                context.ReportError(
+                    property,
+                    $"Create initializer value '{name}' is ambiguous: it is both an action parameter and a member of " +
+                    $"entity '{callerEntityName}'. Rename the parameter or the member.",
+                    DomainModelDiagnosticCodes.AmbiguousGuardName);
+                return;
+            }
+        }
+        foreach (var child in expression.Children.OfType<DomainExpression>())
+            CheckCreateInitializerNames(context, callerEntityName, child, targetType, callerProps, parameters, enumTypes);
     }
 
     private static string? ResolveRelationshipTargetTypeName(
@@ -643,17 +688,29 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
         };
     }
 
-    private static string PrintedText(AnalysisContext context, DomainExpression expr) {
+    /// <summary>
+    /// Prints one expression as the product spells it. False when no neutral spelling exists (a library
+    /// form): the report still names the node's type, but callers comparing two expressions must not
+    /// mistake two fallback type names for identical source.
+    /// </summary>
+    private static bool TryPrintedText(AnalysisContext context, DomainExpression expr, out string text) {
         var allowTemporal = true;
         if (context.GetTypeLookup()?.Domain is { } domain)
             allowTemporal = RuntimeAnalysisCache.Session(domain).ExpressionForms.TemporalVocabularyLoaded;
         try {
-            return StructuralExpressionPrinter.PrintExpression(expr, allowTemporal);
+            text = StructuralExpressionPrinter.PrintExpression(expr, allowTemporal);
+            return true;
         }
         // BOUNDARY: a library form with no neutral spelling names its type instead of failing the report.
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException) {
-            return expr.GetType().Name;
+            text = expr.GetType().Name;
+            return false;
         }
+    }
+
+    private static string PrintedText(AnalysisContext context, DomainExpression expr) {
+        _ = TryPrintedText(context, expr, out var text);
+        return text;
     }
 
     private void CheckBooleanOperands(

@@ -538,7 +538,7 @@ public sealed class WorkspaceCodegenWave6ContractTests {
                         return "unwired event handler did not fail closed";
 
                     var entitlement = Must(Entitlement.Create(id: "e1", limit: 4, used: 1));
-                    var allowed = quota.DelegateUsage(2, new BillingOperationsAdapter(new WorkspaceExecutionContext(), entitlement));
+                    var allowed = quota.DelegateUsage(2, new BillingOperationsAdapter(entitlement));
                     if (!allowed.IsSuccess)
                         return $"threaded operation port failed: {allowed.ErrorMessage}";
                     return "ok";

@@ -94,7 +94,8 @@ public sealed partial class DomainModuleLowering {
             : HooksForAction(contractEventHooks, action);
         var dispatch = BuildContractEventDispatch(
             domain, entity, action, hooks, mappedParameters, new ThisReference(), returnType,
-            stageEnumTypeName, $"{entity.Name}.{action.Name}", methods);
+            stageEnumTypeName, $"{entity.Name}.{action.Name}", methods,
+            trackVersion: contractEventHooks is { Count: > 0 });
         if (body is Block actionBlock)
             body = new Block(DeduplicateVersionCalls([.. actionBlock.Nodes]), actionBlock.Variables);
         AddScopedActionMethods(methods, action.Name, returnType,
@@ -413,7 +414,8 @@ public sealed partial class DomainModuleLowering {
             : HooksForAction(contractEventHooks, representative.Name, [.. variants.Select(variant => variant.Action)]);
         var dispatch = BuildContractEventDispatch(
             domain, entity, representative, hooks, mappedParameters, new ThisReference(), returnType,
-            stageEnumTypeName, $"{entity.Name}.{representative.Name}", methods);
+            stageEnumTypeName, $"{entity.Name}.{representative.Name}", methods,
+            trackVersion: contractEventHooks is { Count: > 0 });
         AddScopedActionMethods(methods, representative.Name, returnType,
             mappedParameters,
             new Block(DeduplicateVersionCalls(nodes), locals),

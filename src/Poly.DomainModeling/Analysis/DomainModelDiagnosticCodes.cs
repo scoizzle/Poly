@@ -117,6 +117,9 @@ internal static class DomainModelDiagnosticCodes {
     /// </summary>
     public const string PolicyReferenceCycle = "DMSEM008";
 
+    /// <summary>A comparison has the same expression on both sides (<c>x == x</c>), so its verdict is constant.</summary>
+    public const string SelfComparison = "DMSEM009";
+
     /// <summary>
     /// An integral division is stored into a Decimal (T-07a, #657): the quotient truncates before it widens, so
     /// <c>assign D to 7 / 2</c> stores 3. A warning; give one operand a Decimal to divide exactly.
@@ -309,6 +312,14 @@ internal static class DomainModelDiagnosticCodes {
     /// public action's exported operation endpoint name on the producer surface.
     /// </summary>
     public const string ContractEventDuplicate = "DMCON024";
+
+    /// <summary>
+    /// #1615: a contract event's producer entity has neither a <c>key(...)</c> designation nor
+    /// an <c>Id</c> property, so the event's aggregate id (part of its deterministic idempotency
+    /// key) would be empty and every instance would share the same key. Fail closed: declare a key
+    /// or an Id property on the producer entity.
+    /// </summary>
+    public const string ContractEventProducerKey = "DMCON025";
 
     /// <summary>
     /// #684 C-05: a constraint no loaded library compiles. <c>unique</c> is the one

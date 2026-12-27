@@ -102,6 +102,11 @@ public sealed partial class DomainModuleLowering {
         // ── Relationships ─────────────────────────────────────────
         AddNavigationMembers(entity, domain, domainRelationships, metadata, subscriberSubs,
             props, fields, methods);
+        if (ContractEventHooks(domain, entity).Count > 0)
+            fields.Add(new FieldDefinitionNode(
+                ContractEventVersionFieldName,
+                TypeReference.To(typeof(long)),
+                AccessModifier: AccessModifier.Private));
 
         // Watched stages get Notify{Stage}Subscribers; EffectLoweringPass captures
         // the previous stage only when a when-all handler reads it.

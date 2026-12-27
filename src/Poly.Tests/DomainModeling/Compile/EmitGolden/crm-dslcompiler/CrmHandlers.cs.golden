@@ -244,14 +244,14 @@ internal sealed class LeadQueries
         _db = db;
     }
 
-    public async Task<bool> HasAccountAsync(string email, CancellationToken ct = default)
+    public async Task<DomainResult<bool>> HasAccountAsync(string email, CancellationToken ct = default)
     {
         var entity = await _db.Leads.Include(x => x.Account).SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return false;
+            return DomainResult<bool>.Failure(DomainFailure.MissingTarget("Lead not found.", "Lead.email"));
         }
-        return entity.HasAccount();
+        return DomainResult<bool>.Success(entity.HasAccount());
     }
 }
 
@@ -418,24 +418,24 @@ internal sealed class AccountQueries
         _db = db;
     }
 
-    public async Task<bool> HasHqAsync(int id, CancellationToken ct = default)
+    public async Task<DomainResult<bool>> HasHqAsync(int id, CancellationToken ct = default)
     {
         var entity = await _db.Accounts.Include(x => x.Hq).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return false;
+            return DomainResult<bool>.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id"));
         }
-        return entity.HasHq();
+        return DomainResult<bool>.Success(entity.HasHq());
     }
 
-    public async Task<bool> IsUrbanAsync(int id, CancellationToken ct = default)
+    public async Task<DomainResult<bool>> IsUrbanAsync(int id, CancellationToken ct = default)
     {
         var entity = await _db.Accounts.Include(x => x.Hq).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return false;
+            return DomainResult<bool>.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id"));
         }
-        return entity.IsUrban();
+        return DomainResult<bool>.Success(entity.IsUrban());
     }
 }
 
@@ -744,14 +744,14 @@ internal sealed class OpportunityQueries
         _db = db;
     }
 
-    public async Task<bool> HasLinesAsync(int id, CancellationToken ct = default)
+    public async Task<DomainResult<bool>> HasLinesAsync(int id, CancellationToken ct = default)
     {
         var entity = await _db.Opportunities.Include(x => x.Lines).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return false;
+            return DomainResult<bool>.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id"));
         }
-        return entity.HasLines();
+        return DomainResult<bool>.Success(entity.HasLines());
     }
 }
 

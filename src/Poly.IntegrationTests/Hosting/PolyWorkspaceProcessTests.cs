@@ -217,7 +217,8 @@ public class PolyWorkspaceProcessTests {
         await Assert.That(File.Exists(Path.Combine(output, "Contracts", "Contracts.csproj"))).IsTrue();
         await Assert.That(File.Exists(Path.Combine(output, "Host", "Host.csproj"))).IsTrue();
         var host = await File.ReadAllTextAsync(Path.Combine(output, "Host", "WorkspaceHost.cs"));
-        await Assert.That(host).Contains("WorkspaceExecutionContext");
+        await Assert.That(host).DoesNotContain("WorkspaceExecutionContext");
+        await Assert.That(host).DoesNotContain("AsyncLocal");
         await Assert.That(host).Contains("AuthoringProposalAcceptedEventDispatcher");
         await Assert.That(host).Contains("BillingOperationsAdapter");
         var integration = await File.ReadAllTextAsync(Path.Combine(output, "Host", "WorkspaceIntegration.cs"));
@@ -271,43 +272,28 @@ public class PolyWorkspaceProcessTests {
 
             internal static class Program {
                 private static int Main() {
-                    var boundaryCalls = 0;
-                    var rollbackSeen = false;
-                    var context = new WorkspaceExecutionContext(action => {
-                        boundaryCalls++;
-                        var result = action();
-                        if (!result.Succeeded)
-                            rollbackSeen = true;
-                        return result;
-                    });
                     var seenKey = "";
-                    var dispatcher = new AuthoringProposalAcceptedEventDispatcher(context) {
+                    var dispatcher = new AuthoringProposalAcceptedEventDispatcher {
                         RealtimeObserveProposalAcceptedHandler = envelope => {
                             seenKey = envelope.IdempotencyKey;
-                            return context.Run(() => ContractCallResult.Success());
+                            return ContractCallResult.Success();
                         },
                     };
                     var payload = new ProposalAcceptedPayload { DocumentId = "doc_1", Revision = 42 };
                     var ok = dispatcher.Dispatch(new EventEnvelope<ProposalAcceptedPayload>("e1", "authoring", "ProposalAccepted", "key1", payload));
-                    if (!ok.Succeeded || seenKey != "key1" || boundaryCalls != 1) {
+                    if (!ok.Succeeded || seenKey != "key1") {
                         Console.Error.WriteLine("synchronous dispatch failed");
                         return 1;
                     }
-                    var failureContext = new WorkspaceExecutionContext(action => {
-                        var result = action();
-                        if (!result.Succeeded)
-                            rollbackSeen = true;
-                        return result;
-                    });
-                    var failed = new AuthoringProposalAcceptedEventDispatcher(failureContext) {
+                    var failed = new AuthoringProposalAcceptedEventDispatcher {
                         RealtimeObserveProposalAcceptedHandler = _ => ContractCallResult.Failure("boom", ContractErrorKind.Constraint),
                     };
                     var failure = failed.Dispatch(new EventEnvelope<ProposalAcceptedPayload>("e2", "authoring", "ProposalAccepted", "key2", payload));
-                    if (failure.Succeeded || failure.ErrorMessage != "boom" || failure.ErrorKind != ContractErrorKind.Constraint || !rollbackSeen) {
+                    if (failure.Succeeded || failure.ErrorMessage != "boom" || failure.ErrorKind != ContractErrorKind.Constraint) {
                         Console.Error.WriteLine("failure propagation failed");
                         return 2;
                     }
-                    var missing = new AuthoringProposalAcceptedEventDispatcher(new WorkspaceExecutionContext()) {
+                    var missing = new AuthoringProposalAcceptedEventDispatcher {
                         RealtimeObserveProposalAcceptedHandler = null!,
                     }.Dispatch(new EventEnvelope<ProposalAcceptedPayload>("e3", "authoring", "ProposalAccepted", "key3", payload));
                     if (missing.Succeeded || missing.ErrorKind != ContractErrorKind.MissingHandler) {
@@ -315,12 +301,11 @@ public class PolyWorkspaceProcessTests {
                         return 3;
                     }
                     var operation = new BillingOperationsAdapter(
-                        context,
                         request => request.Quantity > 0
                             ? ContractCallResult.Success()
                             : ContractCallResult.Failure("bad", ContractErrorKind.Constraint));
                     var opOk = operation.View(new UsageCharge { Meter = Meter.Documents, Quantity = 3 });
-                    if (!opOk.Succeeded || boundaryCalls != 2) {
+                    if (!opOk.Succeeded) {
                         Console.Error.WriteLine("operation dispatch failed");
                         return 4;
                     }
@@ -433,6 +418,8 @@ public class PolyWorkspaceProcessTests {
             """);
         await File.WriteAllTextAsync(Path.Combine(harness, "Program.cs"), """
             using System;
+            using System.IO;
+            using System.Linq;
             using Microsoft.EntityFrameworkCore;
             using Poly.Generated.Authoring;
             using Poly.Generated.Billing;
@@ -463,7 +450,7 @@ public class PolyWorkspaceProcessTests {
 
                     // #1545: producer event -> generated dispatcher -> bound consumer handler action.
                     var targetHandler = new RealtimeObserveProposalAcceptedEventHandler(feed.Value!);
-                    var dispatcher = new AuthoringProposalAcceptedEventDispatcher(new WorkspaceExecutionContext()) {
+                    var dispatcher = new AuthoringProposalAcceptedEventDispatcher {
                         RealtimeObserveProposalAcceptedHandler = targetHandler.Handle,
                     };
                     var accepted = proposal.Value!.Accept(new ProposalAcceptedPayload {
@@ -473,22 +460,53 @@ public class PolyWorkspaceProcessTests {
                     if (!accepted.IsSuccess) return 5;
                     if (feed.Value!.Revision != 7) return 6;
 
-                    // #1578: a failed synchronous handler rolls the producer back atomically.
-                    var failedProposal = Proposal.Create("p2");
-                    if (!failedProposal.IsSuccess) return 15;
-                    var failingDispatcher = new AuthoringProposalAcceptedEventDispatcher(new WorkspaceExecutionContext()) {
+                    // #1578: a failed synchronous handler returns its failure before the caller saves; the
+                    // plain POCO producer's in-memory mutation is discarded with the scoped DbContext and a
+                    // fresh unit of work still sees the committed (Open) row.
+                    var failingDispatcher = new AuthoringProposalAcceptedEventDispatcher {
                         RealtimeObserveProposalAcceptedHandler = _ => ContractCallResult.Failure("boom", ContractErrorKind.Constraint),
                     };
-                    var failedAccept = failedProposal.Value!.Accept(new ProposalAcceptedPayload {
-                        DocumentId = "doc_2",
-                        Revision = 1,
-                    }, failingDispatcher);
-                    if (failedAccept.IsSuccess) return 16;
-                    // Interim behavior (Slice 2, scoizzle/Poly#1609): the plain POCO producer has already
-                    // transitioned in memory when the synchronous handler fails. The failed request returns
-                    // before save and its scoped DbContext is discarded; rolling back the in-memory
-                    // workspace-host aggregate is Slice 2 work.
-                    if (failedProposal.Value!.CurrentStage.ToString() != "Accepted") return 17;
+                    var dbPath = Path.Combine(Path.GetTempPath(), "polyws_" + Guid.NewGuid().ToString("N") + ".sqlite");
+                    var authoringOptions = new DbContextOptionsBuilder<AuthoringDbContext>()
+                        .UseSqlite("Data Source=" + dbPath).Options;
+                    try {
+                        using (var seed = new AuthoringDbContext(authoringOptions)) {
+                            seed.Database.EnsureCreated();
+                            var stored = Proposal.Create("p2");
+                            if (!stored.IsSuccess) return 15;
+                            seed.Set<Proposal>().Add(stored.Value!);
+                            seed.SaveChanges();
+                        }
+                        using (var failedDb = new AuthoringDbContext(authoringOptions)) {
+                            var loaded = failedDb.Set<Proposal>().Single(p => p.Id == "p2");
+                            var failedAccept = loaded.Accept(new ProposalAcceptedPayload {
+                                DocumentId = "doc_2",
+                                Revision = 1,
+                            }, failingDispatcher);
+                            if (failedAccept.IsSuccess || failedAccept.Error?.Message != "boom") return 16;
+                            // The failed unit of work never saves and its scoped DbContext is discarded.
+                        }
+                        using (var verify = new AuthoringDbContext(authoringOptions)) {
+                            var reloaded = verify.Set<Proposal>().Single(p => p.Id == "p2");
+                            if (reloaded.CurrentStage != ProposalStage.Open) return 17;
+                        }
+                        using (var retryDb = new AuthoringDbContext(authoringOptions)) {
+                            var loaded = retryDb.Set<Proposal>().Single(p => p.Id == "p2");
+                            var retry = loaded.Accept(new ProposalAcceptedPayload {
+                                DocumentId = "doc_3",
+                                Revision = 1,
+                            }, dispatcher);
+                            if (!retry.IsSuccess) return 20;
+                            retryDb.SaveChanges();
+                        }
+                        using (var finalDb = new AuthoringDbContext(authoringOptions)) {
+                            var reloaded = finalDb.Set<Proposal>().Single(p => p.Id == "p2");
+                            if (reloaded.CurrentStage != ProposalStage.Accepted) return 21;
+                        }
+                    }
+                    finally {
+                        if (File.Exists(dbPath)) File.Delete(dbPath);
+                    }
 
                     // #1576: the provider adapter targets the producer entity, and a bound consumer
                     // action calls it through the injected IBillingOperations port.
@@ -497,10 +515,9 @@ public class PolyWorkspaceProcessTests {
                     var quota = Quota.Create("q1");
                     if (!quota.IsSuccess) return 8;
                     var request = new UsageCharge { Meter = Meter.Documents, Quantity = 3 };
-                    var provider = new BillingOperationsAdapter(new WorkspaceExecutionContext(), entitlement.Value!);
+                    var provider = new BillingOperationsAdapter(entitlement.Value!);
                     if (!provider.View(request).Succeeded) return 9;
                     var missingProvider = new BillingOperationsAdapter(
-                        new WorkspaceExecutionContext(),
                         (Func<UsageCharge, Billing.Entitlement?>)(_ => null));
                     var missingTarget = missingProvider.View(request);
                     if (missingTarget.Succeeded || missingTarget.ErrorKind != ContractErrorKind.MissingTarget) return 14;

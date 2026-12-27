@@ -1014,7 +1014,8 @@ public class PolyCliTests {
 
         await Assert.That(File.Exists(Path.Combine(outDir, "Host", "Host.csproj"))).IsTrue();
         var host = File.ReadAllText(Path.Combine(outDir, "Host", "WorkspaceHost.cs"));
-        await Assert.That(host).Contains("WorkspaceExecutionContext");
+        await Assert.That(host).DoesNotContain("WorkspaceExecutionContext");
+        await Assert.That(host).Contains("EventDispatcher");
         await Assert.That(host).Contains("AuthoringProposalAcceptedEventDispatcher");
         var integration = File.ReadAllText(Path.Combine(outDir, "Host", "WorkspaceIntegration.cs"));
         await Assert.That(integration).Contains("ObserveProposalAcceptedEventHandler");

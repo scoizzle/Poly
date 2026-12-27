@@ -137,7 +137,7 @@ public sealed class WorkspaceCodegenQualityTests {
         await Assert.That(host.Contains("BillingOperationsAdapter", StringComparison.Ordinal)).IsTrue();
         await Assert.That(host.Split("public sealed partial class BillingOperationsAdapter").Length - 1).IsEqualTo(1);
         await Assert.That(host).Contains("public BillingOperationsAdapter(");
-        await Assert.That(host).Contains("WorkspaceExecutionContext executionContext");
+        await Assert.That(host).DoesNotContain("WorkspaceExecutionContext");
         await Assert.That(host).Contains("Func<UsageCharge, ContractCallResult> viewHandler");
         await Assert.That(host).Contains("Func<long, ContractCallResult> checkCapsHandler");
         await Assert.That(host).DoesNotContain("Update(");
@@ -155,7 +155,7 @@ public sealed class WorkspaceCodegenQualityTests {
         var eventHost = eventPlan.Files.Single(file => file.RelativePath == "Host/WorkspaceHost.cs").Text;
         await Assert.That(eventHost).Contains("AuthoringProposalAcceptedEventDispatcher");
         await Assert.That(eventHost).DoesNotContain("OperationAdapter");
-        await Assert.That(eventHost).Contains("public AuthoringProposalAcceptedEventDispatcher(WorkspaceExecutionContext executionContext)");
+        await Assert.That(eventHost).DoesNotContain("WorkspaceExecutionContext");
         await Assert.That(eventHost).Contains("public required Func<EventEnvelope<ProposalAcceptedPayload>, ContractCallResult> RealtimeObserveProposalAcceptedHandler");
         await Assert.That(eventHost).DoesNotContain("ExecutionContext { get; init; } =");
     }
@@ -258,7 +258,8 @@ public sealed class WorkspaceCodegenQualityTests {
         await Assert.That(contracts).Contains("public sealed record ContractCallResult<T>");
         await Assert.That(contracts).Contains("public static ContractCallResult<T> Success(T value)");
         await Assert.That(contracts).Contains("public T? Value { get; }");
-        await Assert.That(contracts).Contains("public ContractCallResult<T> Run<T>(Func<ContractCallResult<T>> action)");
+        await Assert.That(contracts).DoesNotContain("WorkspaceExecutionContext");
+        await Assert.That(contracts).DoesNotContain("AsyncLocal");
         await Assert.That(contracts).Contains("public enum ContractErrorKind");
         await Assert.That(contracts).Contains("MissingHandler = 14,");
         await Assert.That(contracts).Contains("MissingTarget = 15,");

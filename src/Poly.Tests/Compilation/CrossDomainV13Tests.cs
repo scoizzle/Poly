@@ -231,6 +231,39 @@ public sealed class CrossDomainV13Tests {
     }
 
     [Test]
+    public async Task Producer_EventOnKeylessEntityWithoutId_IsDmcon025() {
+        const string invalid = """
+            domain Authoring
+            public value NotePayload { documentId: Text }
+            public entity Proposal {
+              public action Accept (request: NotePayload) { }
+            }
+            Note: event NotePayload on Proposal.Accept
+            """;
+        var result = Compile(("authoring.poly", invalid));
+        var authoring = File(result, "authoring.poly");
+        await Assert.That(authoring.Succeeded).IsFalse();
+        var diagnostic = authoring.Diagnostics.Single(candidate =>
+            candidate.Code == DomainModelDiagnosticCodes.ContractEventProducerKey && candidate.IsError);
+        await Assert.That(diagnostic.Placed).IsTrue();
+        await Assert.That(diagnostic.Message).Contains("Proposal");
+        await Assert.That(diagnostic.Message).Contains("key");
+
+        const string validWithId = """
+            domain Authoring
+            public value NotePayload { documentId: Text }
+            public entity Proposal {
+              Id: Text
+              public action Accept (request: NotePayload) { }
+            }
+            Note: event NotePayload on Proposal.Accept
+            """;
+        var valid = Compile(("authoring.poly", validWithId));
+        await Assert.That(valid.Succeeded).IsTrue().Because(
+            string.Join("; ", valid.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
+    }
+
+    [Test]
     public async Task Consumer_EventBindRecordsEventEndpointKindAndHandlerSignatureIsChecked() {
         var result = Compile(("authoring.poly", Authoring), ("realtime.poly", Realtime));
         await Assert.That(result.Succeeded).IsTrue().Because(
@@ -283,7 +316,7 @@ public sealed class CrossDomainV13Tests {
         await Assert.That(observed.ObservableName).IsEqualTo("Accepted");
         await Assert.That(Convert.ToString(observed.Payload["documentId"])).IsEqualTo("doc_1");
         await Assert.That(Convert.ToString(observed.Payload["revision"])).IsEqualTo("42");
-        await Assert.That(observed.IdempotencyKey).Contains("authoring:ProposalAccepted:Proposal:p1:");
+        await Assert.That(observed.IdempotencyKey).IsEqualTo("9:authoring16:ProposalAccepted8:Proposal2:p11:1");
         await Assert.That(simulator.PendingEventCount).IsEqualTo(0);
         await Assert.That(accepted.Deliveries.Count).IsEqualTo(1);
         await Assert.That(accepted.Deliveries[0].Succeeded).IsTrue().Because(accepted.Deliveries[0].Message ?? "");
@@ -296,6 +329,37 @@ public sealed class CrossDomainV13Tests {
         await Assert.That(Convert.ToString(consumer.Properties["ProposalId"])).IsEqualTo("doc_1");
         // Owned-domain synchronous mode has no external relay queue to drain.
         await Assert.That(() => simulator.Drain()).Throws<InvalidOperationException>();
+    }
+
+    [Test]
+    public async Task Simulator_EventKeys_IncludeAggregateIdAndPerInstanceTransitionVersion() {
+        var compiled = Compile(("authoring.poly", Authoring), ("realtime.poly", Realtime));
+        await Assert.That(compiled.Succeeded).IsTrue().Because(
+            string.Join("; ", compiled.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
+        var simulator = new WorkspaceSimulator(compiled);
+        var first = simulator.Create("authoring", "Proposal", new Dictionary<string, object?> { ["Id"] = "p1" });
+        var second = simulator.Create("authoring", "Proposal", new Dictionary<string, object?> { ["Id"] = "p2" });
+        var feed = simulator.Create("realtime", "DocumentFeed", new Dictionary<string, object?> { ["Id"] = "f1" });
+        await Assert.That(first.Succeeded && second.Succeeded && feed.Succeeded).IsTrue();
+
+        var payload = new Dictionary<string, object?> {
+            ["request"] = new Dictionary<string, object?> { ["documentId"] = "doc_1", ["revision"] = 41L },
+        };
+        var acceptFirst = simulator.Invoke("authoring", first.InstanceId!, "Accept", payload);
+        var acceptSecond = simulator.Invoke("authoring", second.InstanceId!, "Accept", payload);
+        var reviseFirst = simulator.Invoke("authoring", first.InstanceId!, "Revise", payload);
+        await Assert.That(acceptFirst.Succeeded && acceptSecond.Succeeded && reviseFirst.Succeeded).IsTrue()
+            .Because($"{acceptFirst.Message} {acceptSecond.Message} {reviseFirst.Message}");
+
+        var keys = new[] {
+            acceptFirst.Events.Single().IdempotencyKey,
+            acceptSecond.Events.Single().IdempotencyKey,
+            reviseFirst.Events.Single().IdempotencyKey,
+        };
+        await Assert.That(keys.Distinct().Count()).IsEqualTo(3);
+        await Assert.That(keys[0]).Contains("9:authoring16:ProposalAccepted8:Proposal2:p11:1");
+        await Assert.That(keys[1]).Contains("9:authoring16:ProposalAccepted8:Proposal2:p21:1");
+        await Assert.That(keys[2]).Contains("9:authoring15:ProposalRevised8:Proposal2:p11:2");
     }
 
     [Test]
@@ -960,7 +1024,8 @@ public sealed class CrossDomainV13Tests {
         var plan = WorkspaceCSharpGenerator.Plan(compiled.Documents);
         var host = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceHost.cs").Text;
         var contracts = plan.Files.Single(file => file.RelativePath == "Contracts/Contracts.cs").Text;
-        await Assert.That(host).Contains("WorkspaceExecutionContext");
+        await Assert.That(host).DoesNotContain("WorkspaceExecutionContext");
+        await Assert.That(host).DoesNotContain("AsyncLocal");
         await Assert.That(host).Contains("AuthoringProposalAcceptedEventDispatcher");
         await Assert.That(host).Contains("BillingOperationsAdapter");
         var integration = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceIntegration.cs").Text;
@@ -988,48 +1053,31 @@ public sealed class CrossDomainV13Tests {
             public static class Probe {
                 public static string Run() {
                     var calls = 0;
-                    var boundaryCalls = 0;
-                    var failureBoundaryCalls = 0;
-                    var rollbackSeen = false;
-                    var context = new WorkspaceExecutionContext(action => {
-                        boundaryCalls++;
-                        var result = action();
-                        if (!result.Succeeded) rollbackSeen = true;
-                        return result;
-                    });
                     EventEnvelope<ProposalAcceptedPayload>? seen = null;
-                    var dispatcher = new AuthoringProposalAcceptedEventDispatcher(context) {
+                    var dispatcher = new AuthoringProposalAcceptedEventDispatcher {
                         RealtimeObserveProposalAcceptedHandler = envelope => {
                             calls++;
                             seen = envelope;
-                            return context.Run(() => ContractCallResult.Success());
+                            return ContractCallResult.Success();
                         },
                     };
                     var payload = new ProposalAcceptedPayload { DocumentId = "doc_1", Revision = 42 };
                     var ok = dispatcher.Dispatch(new EventEnvelope<ProposalAcceptedPayload>("e1", "authoring", "ProposalAccepted", "key1", payload));
-                    if (!ok.Succeeded || calls != 1 || boundaryCalls != 1 || seen?.IdempotencyKey != "key1")
-                        return $"sync failed: {ok.ErrorMessage} calls={calls} boundary={boundaryCalls}";
-                    var failureContext = new WorkspaceExecutionContext(action => {
-                        failureBoundaryCalls++;
-                        var result = action();
-                        if (!result.Succeeded) rollbackSeen = true;
-                        return result;
-                    });
-                    var failed = new AuthoringProposalAcceptedEventDispatcher(failureContext) {
+                    if (!ok.Succeeded || calls != 1 || seen?.IdempotencyKey != "key1")
+                        return $"sync failed: {ok.ErrorMessage} calls={calls}";
+                    var failed = new AuthoringProposalAcceptedEventDispatcher {
                         RealtimeObserveProposalAcceptedHandler = _ => ContractCallResult.Failure("boom", ContractErrorKind.Constraint),
                     };
                     var failure = failed.Dispatch(new EventEnvelope<ProposalAcceptedPayload>("e2", "authoring", "ProposalAccepted", "key2", payload));
-                    if (failure.Succeeded || failure.ErrorMessage != "boom" || failure.ErrorKind != ContractErrorKind.Constraint
-                        || failureBoundaryCalls != 1 || !rollbackSeen)
+                    if (failure.Succeeded || failure.ErrorMessage != "boom" || failure.ErrorKind != ContractErrorKind.Constraint)
                         return "failure propagation failed";
-                    var missing = new AuthoringProposalAcceptedEventDispatcher(new WorkspaceExecutionContext()) {
+                    var missing = new AuthoringProposalAcceptedEventDispatcher {
                         RealtimeObserveProposalAcceptedHandler = null!,
                     }.Dispatch(new EventEnvelope<ProposalAcceptedPayload>("e3", "authoring", "ProposalAccepted", "key3", payload));
                     if (missing.Succeeded || missing.ErrorKind != ContractErrorKind.MissingHandler)
                         return "missing handler did not fail closed";
                     var opCalls = 0;
                     var adapter = new BillingOperationsAdapter(
-                        context,
                         request => {
                             opCalls++;
                             return request.Quantity > 0
@@ -1037,10 +1085,10 @@ public sealed class CrossDomainV13Tests {
                                 : ContractCallResult.Failure("bad", ContractErrorKind.Constraint);
                         });
                     var opOk = adapter.View(new UsageCharge { Meter = Meter.Documents, Quantity = 3 });
-                    if (!opOk.Succeeded || opCalls != 1 || boundaryCalls != 2)
+                    if (!opOk.Succeeded || opCalls != 1)
                         return "operation dispatch failed";
                     try {
-                        _ = new BillingOperationsAdapter(context, null!);
+                        _ = new BillingOperationsAdapter(null!);
                         return "null operation handler accepted";
                     }
                     catch (ArgumentNullException) { }
@@ -1112,16 +1160,15 @@ public sealed class CrossDomainV13Tests {
             namespace ProbeCascade;
             public static class Probe {
                 public static string Run() {
-                    var context = new WorkspaceExecutionContext();
                     var order = new List<string>();
                     var payload = new ProposalAcceptedPayload { DocumentId = "doc_1", Revision = 42 };
-                    var alphaDispatcher = new AlphaAcceptedEventDispatcher(context) {
+                    var alphaDispatcher = new AlphaAcceptedEventDispatcher() {
                         BetaObserveAlphaAcceptedHandler = _ => {
                             order.Add("beta");
                             return ContractCallResult.Success();
                         },
                     };
-                    var dispatcher = new AuthoringProposalAcceptedEventDispatcher(context) {
+                    var dispatcher = new AuthoringProposalAcceptedEventDispatcher() {
                         AlphaObserveProposalAcceptedHandler = _ => {
                             order.Add("alpha");
                             return alphaDispatcher.Dispatch(new EventEnvelope<AlphaPing>(
@@ -1137,7 +1184,7 @@ public sealed class CrossDomainV13Tests {
                     if (!ok.Succeeded || string.Join(",", order) != "alpha,beta,zeta")
                         return "cascade failed: " + string.Join(",", order);
                     var failureOrder = new List<string>();
-                    var failing = new AuthoringProposalAcceptedEventDispatcher(context) {
+                    var failing = new AuthoringProposalAcceptedEventDispatcher() {
                         AlphaObserveProposalAcceptedHandler = _ => {
                             failureOrder.Add("alpha");
                             return ContractCallResult.Failure("boom", ContractErrorKind.Constraint);
@@ -1153,7 +1200,7 @@ public sealed class CrossDomainV13Tests {
                         || string.Join(",", failureOrder) != "alpha")
                         return "failure did not stop at first handler: " + string.Join(",", failureOrder);
                     var preflightOrder = new List<string>();
-                    var missing = new AuthoringProposalAcceptedEventDispatcher(context) {
+                    var missing = new AuthoringProposalAcceptedEventDispatcher() {
                         AlphaObserveProposalAcceptedHandler = null!,
                         ZetaObserveProposalAcceptedHandler = _ => {
                             preflightOrder.Add("zeta");

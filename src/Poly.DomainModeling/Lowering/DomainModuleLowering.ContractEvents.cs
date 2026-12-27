@@ -102,11 +102,13 @@ public sealed partial class DomainModuleLowering {
         Domain domain, INodeMetadataProvider metadata, ContractEventDeclaration declaration) {
         var payload = domain.Types.OfType<ValueType>().FirstOrDefault(type =>
             string.Equals(type.Name, declaration.PayloadTypeName, StringComparison.Ordinal));
-        var parameters = payload is null
-            ? []
-            : payload.Properties
-                .Select(property => new Parameter(EventParameterName(property.Name), MapDomainTypeRef(property.Type, domain, metadata)))
-                .ToList();
+        var parameters = new List<Parameter> {
+            new("aggregateId", TypeReference.To(typeof(string))),
+            new("version", TypeReference.To(typeof(long))),
+        };
+        if (payload is not null)
+            parameters.AddRange(payload.Properties
+                .Select(property => new Parameter(EventParameterName(property.Name), MapDomainTypeRef(property.Type, domain, metadata))));
         return new TypeDefinitionNode(
             $"I{declaration.Name}Handler",
             Form: TypeDeclarationForm.Interface,
@@ -114,7 +116,7 @@ public sealed partial class DomainModuleLowering {
                 new MethodDefinitionNode(
                     "Handle",
                     new NamedTypeReference("DomainResult"),
-                    Parameters: parameters.Count == 0 ? null : parameters),
+                    Parameters: parameters),
             ]);
     }
 
@@ -139,6 +141,8 @@ public sealed partial class DomainModuleLowering {
         }
         return hooks;
     }
+
+    internal const string ContractEventVersionFieldName = "__eventVersion";
 
     private static IReadOnlyList<ContractEventHook> HooksForAction(
         IReadOnlyList<ContractEventHook> hooks, Action action) =>
@@ -193,10 +197,18 @@ public sealed partial class DomainModuleLowering {
         Node returnType,
         string? stageEnumTypeName,
         string callerPath,
-        List<MethodDefinitionNode> methods) {
+        List<MethodDefinitionNode> methods,
+        bool trackVersion = false) {
         var prologue = new List<Node>();
         var success = new List<Node>();
         var locals = new List<Node>();
+        if (hooks.Count == 0 && !trackVersion)
+            return (prologue, success, locals);
+        if (trackVersion) {
+            var version = new Member(new ThisReference(), ContractEventVersionFieldName);
+            success.Add(new Assignment(version,
+                new Poly.AbstractSyntax.Nodes.Add(version, new Constant(1L))));
+        }
         if (hooks.Count == 0)
             return (prologue, success, locals);
         // The lowered module's host (the workspace simulator) observes contract events itself, so an
@@ -238,7 +250,11 @@ public sealed partial class DomainModuleLowering {
             }
 
             var eventResult = new Variable($"__eventResult{index}");
-            var arguments = BuildEventArgumentExpressions(domain, entity, action, hook, parameters, subject);
+            var arguments = new List<Node> {
+                BuildAggregateIdNode(entity, subject),
+                new Member(new ThisReference(), ContractEventVersionFieldName),
+            };
+            arguments.AddRange(BuildEventArgumentExpressions(domain, entity, action, hook, parameters, subject));
             var handlerName = HandlerParameterName(hook, action);
             var handlerMember = new Parameter(
                 handlerName, new OptionalTypeReference(new NamedTypeReference(hook.HandlerInterface)));
@@ -265,6 +281,47 @@ public sealed partial class DomainModuleLowering {
                 : [new IfStatement(condition, new Block(dispatch))]);
         }
         return (prologue, success, locals);
+    }
+
+    /// <summary>
+    /// The producing aggregate's identity as one string: declared key properties in order
+    /// (comma-separated, culture-invariant), falling back to an <c>Id</c> property, then empty.
+    /// The simulator's <c>ProducerKey</c> uses the same rule so generated and simulated keys agree.
+    /// </summary>
+    private static Node BuildAggregateIdNode(Entity entity, Node subject) {
+        var keyNames = entity.KeyProperties.Count > 0
+            ? entity.KeyProperties
+            : entity.Properties.Any(property => string.Equals(property.Name, "Id", StringComparison.Ordinal))
+                ? ["Id"]
+                : [];
+        if (keyNames.Count == 0)
+            throw new InvalidOperationException(
+                $"Entity '{entity.Name}' declares a contract event but has no key(...) designation or Id property to identify its aggregate.");
+        Node? result = null;
+        foreach (var name in keyNames) {
+            var value = KeyValueString(entity, name, subject);
+            result = result is null
+                ? value
+                : new Poly.AbstractSyntax.Nodes.Add(
+                    new Poly.AbstractSyntax.Nodes.Add(result, new Constant(",")), value);
+        }
+        return result!;
+    }
+
+    private static Node KeyValueString(Entity entity, string name, Node subject) {
+        var member = new Member(subject, name);
+        var property = entity.Properties.FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, name, StringComparison.Ordinal));
+        if (property is not null && property.Type.TypeName is "Text" or "String") {
+            return property.Constraints.OfType<Poly.DomainModeling.Ontology.Constraints.OptionalConstraint>().Any()
+                ? new Poly.AbstractSyntax.Nodes.Coalesce(member, new Constant(""))
+                : member;
+        }
+        var text = new Invoke(
+            new Member(new NamedTypeReference("Convert", "System"), "ToString"),
+            new TypeCast(member, new OptionalTypeReference(new NamedTypeReference("object"))),
+            new Member(new NamedTypeReference("CultureInfo", "System.Globalization"), "InvariantCulture"));
+        return new Poly.AbstractSyntax.Nodes.Coalesce(text, new Constant(""));
     }
 
     private static List<Node> BuildEventArgumentExpressions(

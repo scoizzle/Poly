@@ -197,8 +197,9 @@ public sealed class HandlerRuntimeIntegrationTests {
         }
         var handlers = Sources.Value["SimplerHandlers.cs"];
         var query = MethodSource(handlers, "ProduceAllowedAsync(string id", "\n    }\n}");
-        await Assert.That(query).Contains("AnyAsync");
-        await Assert.That(query).Contains("SelectMany");
+        await Assert.That(query).Contains("AsNoTracking()");
+        await Assert.That(query).Contains("Select(x => (bool?)");
+        await Assert.That(query).Contains("!x.Contradictions.Any(item0 => item0.Open == true)");
         await Assert.That(query).DoesNotContain(".Include(x => x.Contradictions)");
         await Assert.That(query).Contains("DomainResult<bool>.Failure(DomainFailure.MissingTarget(");
     }
@@ -442,17 +443,20 @@ public sealed class HandlerRuntimeIntegrationTests {
 
         var handlers = SourcesFor(PolicyQuantifierFixture, "QueryPolicyHandlers.cs");
         var hasLate = MethodSource(handlers, "HasLateAsync(string id", "\n    }\n");
-        await Assert.That(hasLate).Contains(".Include(x => x.Loans)");
-        await Assert.That(hasLate).Contains("entity.HasLate()");
-        await Assert.That(hasLate).DoesNotContain("AnyAsync(y => y.Late())");
+        await Assert.That(hasLate).Contains(".AsNoTracking()");
+        await Assert.That(hasLate).Contains("Select(x => (bool?)");
+        await Assert.That(hasLate).Contains("x.Loans.Any(item0 => item0.Overdue == true)");
+        await Assert.That(hasLate).DoesNotContain(".Include(x => x.Loans)");
         var noLate = MethodSource(handlers, "NoLateAsync(string id", "\n    }\n");
-        await Assert.That(noLate).Contains(".Include(x => x.Loans)");
-        await Assert.That(noLate).Contains("entity.NoLate()");
+        await Assert.That(noLate).Contains(".AsNoTracking()");
+        await Assert.That(noLate).Contains("!x.Loans.Any(item0 => item0.Overdue == true)");
+        await Assert.That(noLate).DoesNotContain(".Include(x => x.Loans)");
         var hasOverdue = MethodSource(handlers, "HasOverdueAsync(string id", "\n    }\n");
-        await Assert.That(hasOverdue).Contains("AnyAsync");
-        await Assert.That(hasOverdue).Contains("SelectMany");
-        await Assert.That(hasOverdue).DoesNotContain("SingleOrDefaultAsync");
+        await Assert.That(hasOverdue).Contains(".AsNoTracking()");
+        await Assert.That(hasOverdue).Contains("x.Loans.Any(item0 => item0.Overdue == true)");
         await Assert.That(hasOverdue).DoesNotContain(".Include(x => x.Loans)");
+        foreach (var query in new[] { hasLate, noLate, hasOverdue })
+            await Assert.That(query).Contains("DomainResult<bool>.Failure(DomainFailure.MissingTarget(");
     }
 
 
@@ -560,10 +564,12 @@ public sealed class HandlerRuntimeIntegrationTests {
 
         var handlers = SourcesFor(ReadPlanFixture, "ReadPlanHandlers.cs");
         var evaluate = MethodSource(handlers, "EvaluateAsync(string id", "\n    }\n");
-        await Assert.That(evaluate).Contains(".Include(x => x.Preconditions)");
+        // A guard-only collection is checked by the SQL entity query, not eager-loaded.
+        await Assert.That(evaluate).Contains("!x.Preconditions.Any(item0 => item0.Blocked == true)");
+        await Assert.That(evaluate).DoesNotContain(".Include(x => x.Preconditions)");
         await Assert.That(evaluate).Contains(".Include(x => x.Notes)");
         await Assert.That(evaluate).Contains(".Include(x => x.Entitlement)");
-        await Assert.That(evaluate).Contains(".AsSplitQuery()");
+        await Assert.That(evaluate).DoesNotContain(".AsSplitQuery()");
         await Assert.That(evaluate).DoesNotContain(".Include(x => x.Profiles)");
     }
 

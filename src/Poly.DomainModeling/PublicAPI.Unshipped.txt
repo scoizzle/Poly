@@ -5279,3 +5279,4 @@ virtual Poly.DomainModeling.Dispatch.DomainExpressionDispatch<TResult>.MemberAcc
 Poly.DomainModeling.Lowering.ContractEventVersionNames
 static Poly.DomainModeling.Lowering.ContractEventVersionNames.ColumnName(System.Collections.Generic.IEnumerable<string!>! takenColumns) -> string!
 static Poly.DomainModeling.Lowering.ContractEventVersionNames.FieldName(Poly.DomainModeling.Ontology.Entity! entity) -> string!
+static Poly.DomainModeling.Ontology.StructuralExpressionPrinter.PrintExpression(Poly.DomainModeling.Ontology.DomainExpression! expression) -> string!

@@ -110,19 +110,22 @@ public partial class MinimalApiGeneratorTests {
         var detail = HandlerOf(program, "MapGet", "/api/orders/{id}");
         var list = HandlerOf(program, "MapGet", "/api/orders");
 
-        await Assert.That(detail).Contains("await db.Entry(order).Collection(e => e.Lines).LoadAsync();");
-        await Assert.That(detail).Contains("await db.Entry(order).Reference(e => e.Note).LoadAsync();");
-        await Assert.That(detail).Contains("return Results.Ok(order);");
-        await Assert.That(detail.Contains("LoadAsync")).IsTrue();
+        await Assert.That(detail).Contains("AsNoTracking()");
+        await Assert.That(detail).Contains("new OrderReadDto(");
+        await Assert.That(detail).Contains("__row.Lines.Select(");
+        await Assert.That(detail).Contains("new LineReadDto(");
+        await Assert.That(detail).Contains("new NoteReadDto(");
+        await Assert.That(detail.Contains("LoadAsync")).IsFalse();
 
-        await Assert.That(list).Contains("foreach (var order in orders)");
-        await Assert.That(list).Contains("await db.Entry(order).Collection(e => e.Lines).LoadAsync();");
-        await Assert.That(list).Contains("await db.Entry(order).Reference(e => e.Note).LoadAsync();");
-        await Assert.That(list).Contains("return orders;");
+        await Assert.That(list).Contains("AsNoTracking()");
+        await Assert.That(list).Contains("new OrderReadDto(");
+        await Assert.That(list).Contains("__row.Lines.Select(");
+        await Assert.That(list).Contains("new NoteReadDto(");
+        await Assert.That(list.Contains("LoadAsync")).IsFalse();
 
-        // Nothing to load: the handler stays the single expression it was.
-        await Assert.That(program).Contains(
-            "app.MapGet(\"/api/lines\", async (TDbCtx db) => await db.Lines.ToListAsync());");
+        // No navigation: still a no-tracking read DTO projection, never the tracked entity set.
+        await Assert.That(program).Contains("app.MapGet(\"/api/lines\", async (TDbCtx db) => await db.Lines.AsNoTracking().Select(");
+        await Assert.That(program).Contains("new LineReadDto(");
     }
 
     /// <summary>#594, the to-one child route: a single aggregate child is returned as the reference itself, so its own
@@ -145,9 +148,10 @@ public partial class MinimalApiGeneratorTests {
             """);
         var route = HandlerOf(Render(d), "MapGet", "/api/accounts/{id}/hq");
 
-        await Assert.That(route).Contains("await db.Entry(parent).Reference(e => e.Hq).LoadAsync();");
-        await Assert.That(route).Contains("var address = parent.Hq;");
-        await Assert.That(route).Contains("await db.Entry(address).Reference(e => e.Region).LoadAsync();");
+        await Assert.That(route).Contains("AsNoTracking()");
+        await Assert.That(route).Contains("Select(__parent => (__parent.Hq == null ? null : new AddressReadDto(");
+        await Assert.That(route).Contains("new RegionReadDto(");
+        await Assert.That(route.Contains("LoadAsync")).IsFalse();
         await Assert.That(route.Contains("parent.Hq.ToList()")).IsFalse();
     }
 
@@ -637,8 +641,8 @@ public partial class MinimalApiGeneratorTests {
         await Assert.That(rendered).Contains("FindAsync(id)");
         await Assert.That(rendered.Contains("FindAsync(isbn)")).IsFalse();
         await Assert.That(rendered.Contains("FindAsync(email)")).IsFalse();
-        await Assert.That(rendered).Contains("e.Isbn == isbn");
-        await Assert.That(rendered).Contains("e.Email == email");
+        await Assert.That(rendered).Contains("__row.Isbn == isbn");
+        await Assert.That(rendered).Contains("__row.Email == email");
     }
 
     [Test]
@@ -657,7 +661,7 @@ public partial class MinimalApiGeneratorTests {
             """);
         var rendered = Render(d);
         await Assert.That(rendered).Contains("\"/api/patrons/{email}/fines/{code}\"");
-        await Assert.That(rendered).Contains("e.Code == code");
+        await Assert.That(rendered).Contains("__row.Code == code");
         await Assert.That(rendered.Contains("Fines.FirstOrDefault()")).IsFalse();
     }
 

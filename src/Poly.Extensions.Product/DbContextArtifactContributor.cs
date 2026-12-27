@@ -46,8 +46,9 @@ public sealed class DbContextArtifactContributor : IArtifactContributor {
         var behavior = BehaviorMetadata.From(domain, analysis);
         var aggregate = analysis.GetMetadata<OwnershipAggregateMetadata>(domain)?.Aggregate;
         if (aggregate is not null) {
+            var vendor = storageModel.Dialect.Name is "sqlite" or "sqlserver" ? storageModel.Dialect.Name : null;
             var apiGenerator = new MinimalApiGenerator(domain, analysis, storageModel, behavior, aggregate,
-                catalog: catalogIndex);
+                vendor, catalogIndex);
             if (apiGenerator.GenerateHandlersCompilationUnit(dbContextName) is { } handlerUnit) {
                 var handlerFileName = $"{domain.Name}Handlers.cs";
                 var handlerTree = GeneratedTree.Create(domain, handlerFileName, handlerUnit,

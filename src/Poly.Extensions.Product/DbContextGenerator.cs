@@ -332,15 +332,12 @@ public sealed partial class DbContextGenerator {
     private MethodDefinitionNode BumpVersionsMethod() {
         var entry = new Variable("entry");
         var versionProperty = new Variable("versionProperty");
+        var propertyEntry = new Invoke(new Member(entry, "Property"), versionProperty);
         var bump = new Assignment(
-            new Member(
-                new Invoke(new Member(entry, "Property"), new Constant(_versionProperty)),
-                "CurrentValue"),
+            new Member(propertyEntry, "CurrentValue"),
             new Poly.AbstractSyntax.Nodes.Add(
                 new TypeCast(
-                    new NullForgiving(new Member(
-                        new Invoke(new Member(entry, "Property"), new Constant(_versionProperty)),
-                        "OriginalValue")),
+                    new NullForgiving(new Member(propertyEntry, "OriginalValue")),
                     TypeReference.To(typeof(long))),
                 new Constant(1L)));
         var loopBody = new Block([

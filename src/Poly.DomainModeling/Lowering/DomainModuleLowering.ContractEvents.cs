@@ -227,6 +227,7 @@ public sealed partial class DomainModuleLowering {
         Node returnType,
         string? stageEnumTypeName,
         string callerPath,
+        INodeMetadataProvider analysis,
         List<MethodDefinitionNode> methods,
         bool trackVersion = false) {
         var prologue = new List<Node>();
@@ -235,11 +236,6 @@ public sealed partial class DomainModuleLowering {
         if (hooks.Count == 0)
             return (prologue, success, locals);
         var versionFieldName = ContractEventVersionNames.FieldName(entity);
-        if (trackVersion) {
-            var version = new Member(new ThisReference(), versionFieldName);
-            success.Add(new Assignment(version,
-                new Poly.AbstractSyntax.Nodes.Add(version, new Constant(1L))));
-        }
         // The lowered module's host (the workspace simulator) observes contract events itself, so an
         // unwired handler is a success placeholder here; the C# printer replaces this private body with
         // DomainFailure.MissingHandler (#1599), the same seam operation ports use (#1576).
@@ -262,6 +258,7 @@ public sealed partial class DomainModuleLowering {
             prologue.Add(new Assignment(stageBefore, new Member(new ThisReference(), "CurrentStage")));
         }
 
+        var plans = new List<(Node? Condition, List<Node> Guards, List<Node> Dispatch)>();
         for (var index = 0; index < hooks.Count; index++) {
             var hook = hooks[index];
             Node? condition = null;
@@ -278,6 +275,8 @@ public sealed partial class DomainModuleLowering {
                         new Member(new NamedTypeReference(stageEnumTypeName), hook.Declaration.ObservableName)));
             }
 
+            var guards = BuildContractEventPayloadGuards(
+                domain, entity, action, hook, parameters, subject, analysis, returnType);
             var eventResult = new Variable($"__eventResult{index}");
             var arguments = new List<Node> {
                 BuildAggregateIdNode(entity, subject),
@@ -305,11 +304,49 @@ public sealed partial class DomainModuleLowering {
                             new Block([new Return(unwiredResult)])),
                     ], [unwiredResult])),
             };
-            success.AddRange(condition is null
-                ? dispatch
-                : [new IfStatement(condition, new Block(dispatch))]);
+            plans.Add((condition, guards, dispatch));
+        }
+        // Validate every firing hook's full public payload before bumping the version or invoking
+        // any hook. A stage hook only fires when its stage transition condition holds.
+        foreach (var plan in plans) {
+            if (plan.Guards.Count == 0)
+                continue;
+            if (plan.Condition is null)
+                success.AddRange(plan.Guards);
+            else
+                success.Add(new IfStatement(plan.Condition, new Block(plan.Guards)));
+        }
+        if (trackVersion) {
+            var version = new Member(new ThisReference(), versionFieldName);
+            success.Add(new Assignment(version,
+                new Poly.AbstractSyntax.Nodes.Add(version, new Constant(1L))));
+        }
+        foreach (var plan in plans) {
+            success.AddRange(plan.Condition is null
+                ? plan.Dispatch
+                : [new IfStatement(plan.Condition, new Block(plan.Dispatch))]);
         }
         return (prologue, success, locals);
+    }
+
+    private static List<Node> BuildContractEventPayloadGuards(
+        Domain domain,
+        Entity entity,
+        Action action,
+        ContractEventHook hook,
+        IReadOnlyList<Parameter> parameters,
+        Node subject,
+        INodeMetadataProvider analysis,
+        Node returnType) {
+        var guards = new List<Node>();
+        if (hook.Payload is not { } payload)
+            return guards;
+        var sources = new Dictionary<string, Node>(StringComparer.Ordinal);
+        foreach (var property in payload.Properties)
+            sources[property.Name] = EventPayloadSourceNode(domain, entity, action, hook, payload, property, parameters, subject);
+        guards.AddRange(ValuePayloadGuardWriter.GuardsForResolvedPayload(
+            payload, domain, analysis, returnType, property => sources[property.Name], payload.Name));
+        return guards;
     }
 
     /// <summary>
@@ -363,35 +400,47 @@ public sealed partial class DomainModuleLowering {
         var arguments = new List<Node>();
         if (hook.Payload is not { } payload)
             return arguments;
-        foreach (var property in payload.Properties) {
-            if (!TryResolveEventPayloadSource(domain, entity, action, property, out var source)) {
-                throw new InvalidOperationException(
-                    $"Contract event '{hook.Declaration.Name}' on {entity.Name}.{action.Name} cannot source payload field " +
-                    $"'{property.Name}' of '{payload.Name}'. Add a matching action parameter or entity property.");
-            }
-            switch (source.Kind) {
-                case ContractEventPayloadSourceKind.Parameter: {
-                    var parameter = parameters.First(candidate =>
-                        string.Equals(candidate.Name, source.Name, StringComparison.Ordinal));
-                    arguments.Add(new Parameter(parameter.Name, parameter.TypeReference));
-                    break;
-                }
-                case ContractEventPayloadSourceKind.ParameterProperty: {
-                    var parameter = parameters.First(candidate =>
-                        string.Equals(candidate.Name, source.Name, StringComparison.Ordinal));
-                    arguments.Add(new Member(
-                        new Parameter(parameter.Name, parameter.TypeReference),
-                        source.PropertyName!));
-                    break;
-                }
-                case ContractEventPayloadSourceKind.EntityProperty:
-                    arguments.Add(new Member(subject, source.Name));
-                    break;
-                default:
-                    throw new InvalidOperationException("Unknown contract event payload source kind.");
+        foreach (var property in payload.Properties)
+            arguments.Add(EventPayloadSourceNode(domain, entity, action, hook, payload, property, parameters, subject));
+        return arguments;
+    }
+
+    private static Node EventPayloadSourceNode(
+        Domain domain,
+        Entity entity,
+        Action action,
+        ContractEventHook hook,
+        ValueType payload,
+        Property property,
+        IReadOnlyList<Parameter> parameters,
+        Node subject) {
+        if (!TryResolveEventPayloadSource(domain, entity, action, property, out var source)) {
+            throw new InvalidOperationException(
+                $"Contract event '{hook.Declaration.Name}' on {entity.Name}.{action.Name} cannot source payload field " +
+                $"'{property.Name}' of '{payload.Name}'. Add a matching action parameter or entity property.");
+        }
+        return source.Kind switch {
+            ContractEventPayloadSourceKind.Parameter => ResolveParameter(source.Name, parameters, out var directParameter)
+                ? new Parameter(directParameter.Name, directParameter.TypeReference)
+                : throw new InvalidOperationException($"Contract event payload parameter '{source.Name}' was not mapped."),
+            ContractEventPayloadSourceKind.ParameterProperty => ResolveParameter(source.Name, parameters, out var ownerParameter)
+                ? new Member(new Parameter(ownerParameter.Name, ownerParameter.TypeReference), source.PropertyName!)
+                : throw new InvalidOperationException($"Contract event payload parameter '{source.Name}' was not mapped."),
+            ContractEventPayloadSourceKind.EntityProperty => new Member(subject, source.Name),
+            _ => throw new InvalidOperationException("Unknown contract event payload source kind."),
+        };
+    }
+
+    private static bool ResolveParameter(
+        string name, IReadOnlyList<Parameter> parameters, out Parameter parameter) {
+        foreach (var candidate in parameters) {
+            if (string.Equals(candidate.Name, name, StringComparison.Ordinal)) {
+                parameter = candidate;
+                return true;
             }
         }
-        return arguments;
+        parameter = null!;
+        return false;
     }
 
     private static string HandlerParameterName(ContractEventHook hook, Action action) {

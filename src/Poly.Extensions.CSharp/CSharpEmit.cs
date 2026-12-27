@@ -82,7 +82,46 @@ public static class CSharpEmit {
     public static string RuntimeSource() {
         var unit = new CompilationUnitNode(
             ["System.Diagnostics.CodeAnalysis"], "Poly.Runtime", RuntimeSupport.Types, null);
-        return new CSharpWriter(simplifyGenerated: true).Write(unit);
+        var runtime = new CSharpWriter(simplifyGenerated: true).Write(unit);
+        return runtime + """
+
+
+            /// <summary>Ambient storage transaction shared by synchronous cross-domain event propagation.</summary>
+            public sealed class WorkspaceTransactionScope : System.IDisposable
+            {
+                private static readonly System.Threading.AsyncLocal<System.Data.Common.DbTransaction?> Current = new();
+                private readonly System.Data.Common.DbTransaction? _previous;
+                private bool _disposed;
+
+                private WorkspaceTransactionScope(System.Data.Common.DbTransaction? previous) {
+                    _previous = previous;
+                }
+
+                /// <summary>The transaction enlisted by the current synchronous execution flow, or null outside one.</summary>
+                public static System.Data.Common.DbTransaction? CurrentTransaction => Current.Value;
+
+                /// <summary>Reads the ambient transaction, when one is active.</summary>
+                public static bool TryGetCurrent(out System.Data.Common.DbTransaction? transaction) {
+                    transaction = Current.Value;
+                    return transaction is not null;
+                }
+
+                /// <summary>Enters an ambient scope for <paramref name="transaction"/>; disposing restores the previous scope.</summary>
+                public static WorkspaceTransactionScope Enter(System.Data.Common.DbTransaction transaction) {
+                    System.ArgumentNullException.ThrowIfNull(transaction);
+                    var scope = new WorkspaceTransactionScope(Current.Value);
+                    Current.Value = transaction;
+                    return scope;
+                }
+
+                public void Dispose() {
+                    if (_disposed)
+                        return;
+                    _disposed = true;
+                    Current.Value = _previous;
+                }
+            }
+            """;
     }
 }
 

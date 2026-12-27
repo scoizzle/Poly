@@ -15,6 +15,7 @@ namespace Poly.Extensions.Product;
 // constructor-injected DbContext, explicit per-action loading, and one standard EF unit of work.
 public sealed partial class MinimalApiGenerator {
     private bool _handlersNeedLinq;
+    private bool _handlersNeedSharedTransaction;
 
     /// <summary>The single generated handler file for a persistent domain, or null when the
     /// domain exposes neither actions, creates, nor policies.</summary>
@@ -49,6 +50,8 @@ public sealed partial class MinimalApiGenerator {
             "Microsoft.EntityFrameworkCore",
             "Poly.Runtime",
         };
+        if (_handlersNeedSharedTransaction)
+            usings.Add("Microsoft.EntityFrameworkCore.Storage");
         if (_restoresSubscribers || _handlersNeedLinq)
             usings.Insert(0, "System.Linq");
         return new CompilationUnitNode(
@@ -279,6 +282,11 @@ public sealed partial class MinimalApiGenerator {
             new Equal(new Member(entities, "Count"), new Constant(0)),
             new Block([zeroRows])));
 
+        var sharesTransaction = DomainModuleLowering.ActionDispatchesContractEventHook(_domain, entity, action.Name);
+        if (sharesTransaction)
+            _handlersNeedSharedTransaction = true;
+        var actionNodes = new List<Node>();
+        var actionLocals = new List<Node>();
         var authored = new Dictionary<string, Node>(StringComparer.Ordinal);
         foreach (var parameter in action.Parameters) {
             authored[parameter.Name] = string.Equals(parameter.Name, binding.LocalParameterName, StringComparison.Ordinal)
@@ -297,19 +305,34 @@ public sealed partial class MinimalApiGenerator {
                 new Poly.AbstractSyntax.Nodes.Not(new Member(resultVariable, "IsSuccess")),
                 new Block([new Return(resultVariable)])),
         ], [resultVariable]);
-        nodes.Add(new ForEachLoop(entityVariable, entities, loopBody));
+        actionNodes.Add(new ForEachLoop(entityVariable, entities, loopBody));
 
         if (!IsActionReadOnly(entity, action)) {
             var failure = new Variable("failure") {
                 DeclaredType = new OptionalTypeReference(new NamedTypeReference("DomainFailure", "Poly.Runtime")),
             };
-            locals.Add(failure);
-            nodes.Add(new Assignment(failure, SharedSaveCall(entity, new Constant(null!), new Variable("ct"))));
-            nodes.Add(new IfStatement(
+            if (sharesTransaction)
+                actionLocals.Add(failure);
+            else
+                locals.Add(failure);
+            actionNodes.Add(new Assignment(failure, SharedSaveCall(entity, new Constant(null!), new Variable("ct"))));
+            actionNodes.Add(new IfStatement(
                 new NotEqual(failure, new Constant(null!)),
                 new Block([new Return(new Invoke(new Member(returnType, "Failure"), failure))])));
         }
-        nodes.Add(new Return(SuccessExpression(returnType, isVoid)));
+        actionNodes.Add(new Return(SuccessExpression(returnType, isVoid)));
+        if (sharesTransaction) {
+            var lambda = new Lambda([], new Block(actionNodes, actionLocals)) { IsAsync = true };
+            var call = new Invoke(
+                new Member(new NamedTypeReference(HandlerSupportName()), "RunEventTransactionAsync"),
+                [Db, lambda, new Variable("ct")]);
+            if (!isVoid)
+                call = call with { TypeArguments = [HandlerParameterType(action.ResultTypeName!)] };
+            nodes.Add(new Return(ConfiguredAwait(call)));
+        }
+        else {
+            nodes.AddRange(actionNodes);
+        }
         var method = new MethodDefinitionNode(
             $"__Event{DomainTypeMapping.ToPascalCase(action.Name)}Async",
             taskType,
@@ -729,6 +752,26 @@ public sealed partial class MinimalApiGenerator {
         var locals = new List<Node>();
         var nodes = new List<Node>();
         var entityVar = new Variable("entity");
+        var sharesTransaction = DomainModuleLowering.ActionDispatchesContractEventHook(_domain, entity, action.Name);
+        if (sharesTransaction)
+            _handlersNeedSharedTransaction = true;
+        var actionNodes = new List<Node>();
+        var actionLocals = new List<Node>();
+        MethodDefinitionNode FinishAction() {
+            if (sharesTransaction) {
+                var lambda = new Lambda([], new Block(actionNodes, actionLocals)) { IsAsync = true };
+                var call = new Invoke(
+                    new Member(new NamedTypeReference(HandlerSupportName()), "RunEventTransactionAsync"),
+                    [Db, lambda, new Variable("ct")]);
+                if (!(action.IsVoid || action.ResultTypeName is null))
+                    call = call with { TypeArguments = [HandlerParameterType(action.ResultTypeName!)] };
+                nodes.Add(new Return(ConfiguredAwait(call)));
+            }
+            else {
+                nodes.AddRange(actionNodes);
+            }
+            return DefineHandler(new Block(nodes, locals));
+        }
 
         var safeGuards = FindSafeActionGuards(entity, action);
         if (safeGuards is not null)
@@ -892,19 +935,22 @@ public sealed partial class MinimalApiGenerator {
         if (TryBuildActionInvokeArguments(entity, action, actionParamNodes, dependencies) is not { } invokeArgs)
             return null;
         var resultVar = new Variable("result");
-        locals.Add(resultVar);
-        nodes.Add(new Assignment(resultVar, new Invoke(
+        if (sharesTransaction)
+            actionLocals.Add(resultVar);
+        else
+            locals.Add(resultVar);
+        actionNodes.Add(new Assignment(resultVar, new Invoke(
             new Member(entityVar, action.Name), [.. invokeArgs])));
         if (IsActionReadOnly(entity, action)) {
-            nodes.Add(new Return(resultVar));
-            return DefineHandler(new Block(nodes, locals));
+            actionNodes.Add(new Return(resultVar));
+            return FinishAction();
         }
-        nodes.Add(new IfStatement(
+        actionNodes.Add(new IfStatement(
             new Poly.AbstractSyntax.Nodes.Not(new Member(resultVar, "IsSuccess")),
             new Block([new Return(resultVar)])));
 
         if (!DomainAccess.WorkspaceDomainApi(_domain) && ActionNeedsRootBump(entity, action)) {
-            nodes.Add(new Assignment(
+            actionNodes.Add(new Assignment(
                 new Member(new Invoke(DbMember("Entry"), entityVar), "State"),
                 new Member(new NamedTypeReference("EntityState"), "Modified")));
         }
@@ -914,7 +960,10 @@ public sealed partial class MinimalApiGenerator {
                 ? new OptionalTypeReference(new NamedTypeReference("DomainFailure", "Poly.Runtime"))
                 : null,
         };
-        locals.Add(failureVar);
+        if (sharesTransaction)
+            actionLocals.Add(failureVar);
+        else
+            locals.Add(failureVar);
         if (detachedReturn is { } detached) {
             // A by-type `create T` in an action returns a newly minted instance that is not attached
             // to the loaded entity. Add that root to the unit of work and attribute the save to its
@@ -926,7 +975,7 @@ public sealed partial class MinimalApiGenerator {
             if (detached.HasVoidVariants) {
                 // A same-named void stage variant succeeds through the typed method with no value;
                 // save the root for that branch instead of adding a null detached instance.
-                nodes.Add(new IfStatement(
+                actionNodes.Add(new IfStatement(
                     new NotEqual(new Member(resultVar, "Value"), new Constant(null!)),
                     new Block([
                         addDetached,
@@ -938,23 +987,23 @@ public sealed partial class MinimalApiGenerator {
                     ])));
             }
             else {
-                nodes.Add(addDetached);
-                nodes.Add(new Assignment(failureVar, SharedSaveCall(detached.CreatedEntity, detachedKey, new Variable("ct"))));
+                actionNodes.Add(addDetached);
+                actionNodes.Add(new Assignment(failureVar, SharedSaveCall(detached.CreatedEntity, detachedKey, new Variable("ct"))));
             }
         }
         else {
-            nodes.Add(new Assignment(failureVar, SharedSaveCall(entity, keyParam, new Variable("ct"))));
+            actionNodes.Add(new Assignment(failureVar, SharedSaveCall(entity, keyParam, new Variable("ct"))));
         }
         var successReturn = resultVar;
         var failureReturn = action.IsVoid || action.ResultTypeName is null
             ? new Invoke(new Member(returnType, "Failure"), failureVar)
             : new Invoke(new Member(returnType, "Failure"), failureVar);
-        nodes.Add(new Return(new Conditional(
+        actionNodes.Add(new Return(new Conditional(
             new Equal(failureVar, new Constant(null!)),
             successReturn,
             failureReturn)));
 
-        return DefineHandler(new Block(nodes, locals));
+        return FinishAction();
     }
 
     /// <summary>
@@ -1834,6 +1883,10 @@ public sealed partial class MinimalApiGenerator {
         var methods = new List<MethodDefinitionNode> {
             BuildSharedSaveMethod(stringType, failureType, hasUnique, indexes.Count > 0),
         };
+        if (_handlersNeedSharedTransaction) {
+            methods.AddRange(BuildSharedTransactionMethods());
+            methods.Add(BuildSharedRollbackMethod());
+        }
         if (hasUnique) {
             methods.Add(BuildSharedUniqueFailureMethod(
                 stringType, failureType, columns.Count > 0, indexes.Count > 0));
@@ -1864,6 +1917,116 @@ public sealed partial class MinimalApiGenerator {
             IsStatic = true,
             BlankLineBetweenMembers = true,
         };
+    }
+
+    private IReadOnlyList<MethodDefinitionNode> BuildSharedTransactionMethods() {
+        var resultType = new NamedTypeReference("DomainResult", "Poly.Runtime");
+        var typedResultType = new NamedTypeReference("DomainResult", "Poly.Runtime",
+            TypeArguments: [new NamedTypeReference("T")]);
+        return [
+            BuildSharedTransactionMethod(resultType, null),
+            BuildSharedTransactionMethod(typedResultType, [new Parameter("T")]),
+        ];
+    }
+
+    private MethodDefinitionNode BuildSharedTransactionMethod(Node resultType, IReadOnlyList<Parameter>? genericParameters) {
+        var dbType = new NamedTypeReference("DbContext");
+        var taskType = new NamedTypeReference(TaskTypeName, TypeArguments: [resultType]);
+        var bodyType = new NamedTypeReference("Func", "System", TypeArguments: [taskType]);
+        var parameters = new List<Parameter> {
+            new("db", dbType),
+            new("body", bodyType),
+            new("ct", new NamedTypeReference(CancellationTokenTypeName)),
+        };
+        var db = new Variable("db");
+        var body = new Variable("body");
+        var ct = new Variable("ct");
+        var ambient = new Variable("ambient");
+        var transaction = new Variable("transaction");
+        var scope = new Variable("scope");
+        var result = new Variable("result");
+        var workspaceScopeType = new NamedTypeReference("WorkspaceTransactionScope", "Poly.Runtime");
+        var database = new Member(db, "Database");
+        var currentTransaction = new Member(database, "CurrentTransaction");
+        var databaseConnection = new Invoke(new Member(database, "GetDbConnection"));
+        var sameConnection = new Invoke(
+            new Member(new TypeReference("object"), "ReferenceEquals"),
+            [databaseConnection, new Member(ambient, "Connection")]);
+        var beginTransaction = ConfiguredAwait(new Invoke(new Member(database, "BeginTransactionAsync"), ct));
+        var enterScope = new Invoke(new Member(workspaceScopeType, "Enter"),
+            new Invoke(new Member(transaction, "GetDbTransaction")));
+        var rollback = ConfiguredAwait(new Invoke(new Variable("RollbackSharedTransactionAsync"), transaction));
+        var commit = ConfiguredAwait(new Invoke(new Member(transaction, "CommitAsync"), ct));
+        var disposeScope = new Invoke(new Member(scope, "Dispose"));
+        var disposeTransaction = ConfiguredAwait(new Invoke(new Member(transaction, "DisposeAsync")));
+        var nodes = new List<Node> {
+            new Assignment(ambient, new Member(workspaceScopeType, "CurrentTransaction")),
+            new IfStatement(
+                new NotEqual(ambient, new Constant(null!)),
+                new Block([
+                    new IfStatement(
+                        new Poly.AbstractSyntax.Nodes.And(
+                            new Equal(currentTransaction, new Constant(null!)),
+                            sameConnection),
+                        new Block([
+                            new Invoke(new Member(database, "UseTransaction"), ambient),
+                        ])),
+                    new Return(ConfiguredAwait(new Invoke(body))),
+                ])),
+            new Assignment(transaction, beginTransaction),
+            new Assignment(scope, enterScope),
+            new TryCatchFinally(
+                new Block([
+                    new Assignment(result, ConfiguredAwait(new Invoke(body))),
+                    new IfStatement(
+                        new Poly.AbstractSyntax.Nodes.Not(new Member(result, "IsSuccess")),
+                        new Block([
+                            rollback,
+                            new Return(result),
+                        ])),
+                    commit,
+                    new Return(result),
+                ], [result]),
+                CatchClauses: [
+                    new CatchClause(null, null, new Block([
+                        rollback,
+                        new ThrowStatement(new Constant(null!)) { IsRethrow = true },
+                    ])),
+                ],
+                FinallyBlock: new Block([
+                    disposeScope,
+                    disposeTransaction,
+                ])),
+        };
+        return new MethodDefinitionNode(
+            "RunEventTransactionAsync",
+            taskType,
+            Parameters: parameters,
+            Body: new Block(nodes, [ambient, transaction, scope]),
+            IsAsync: true,
+            IsStatic: true,
+            GenericParameters: genericParameters,
+            AccessModifier: Poly.Introspection.AccessModifier.Internal);
+    }
+
+    private MethodDefinitionNode BuildSharedRollbackMethod() {
+        var transactionType = new NamedTypeReference("IDbContextTransaction", "Microsoft.EntityFrameworkCore.Storage");
+        var transaction = new Parameter("transaction", transactionType);
+        var transactionVar = new Variable("transaction");
+        var rollback = ConfiguredAwait(new Invoke(new Member(transactionVar, "RollbackAsync"),
+            new Member(new NamedTypeReference(CancellationTokenTypeName), "None")));
+        return new MethodDefinitionNode(
+            "RollbackSharedTransactionAsync",
+            new NamedTypeReference(TaskTypeName),
+            Parameters: [transaction],
+            Body: new Block([
+                new TryCatchFinally(
+                    new Block([rollback]),
+                    CatchClauses: [new CatchClause(new NamedTypeReference("Exception", "System"), null, new Block([]))]),
+            ]),
+            IsAsync: true,
+            IsStatic: true,
+            AccessModifier: Poly.Introspection.AccessModifier.Private);
     }
 
     private MethodDefinitionNode BuildSharedSaveMethod(Node stringType, Node failureType, bool withUnique, bool withUniqueIndexFallback) {

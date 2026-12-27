@@ -895,6 +895,8 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine("#nullable enable");
         sb.AppendLine();
         sb.AppendLine("using System;");
+        if (eventBindings.Any(item => item.Consumer.HasHandlers && item.SubscriberPlan is { IsStateless: false }))
+            sb.AppendLine("using Microsoft.EntityFrameworkCore;");
         sb.AppendLine("using Poly.Runtime;");
         sb.AppendLine("using Poly.Generated.Contracts;");
         foreach (var owner in IntegrationOwnerUsings(operationBindings, eventBindings))
@@ -1206,6 +1208,12 @@ public static class WorkspaceCSharpGenerator {
                 }
                 else {
                     sb.AppendLine("        using var db = _dbContextFactory();");
+                    sb.AppendLine("        if (Poly.Runtime.WorkspaceTransactionScope.CurrentTransaction is { } tx");
+                    sb.AppendLine("            && db.Database.CurrentTransaction is null");
+                    sb.AppendLine("            && ReferenceEquals(db.Database.GetDbConnection(), tx.Connection))");
+                    sb.AppendLine("        {");
+                    sb.AppendLine("            db.Database.UseTransaction(tx);");
+                    sb.AppendLine("        }");
                     sb.AppendLine("        var actions = _actionsFactory(db);");
                     sb.AppendLine($"        var result = actions.__Event{actionMethodName}Async({dtoVariable}, global::System.Threading.CancellationToken.None).GetAwaiter().GetResult();");
                     sb.AppendLine("        return WorkspaceContractResults.FromDomainResult(result);");

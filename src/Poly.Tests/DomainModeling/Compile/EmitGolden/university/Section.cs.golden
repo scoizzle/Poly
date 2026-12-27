@@ -96,28 +96,6 @@ internal class Section
                 return DomainResult.Failure(DomainFailure.Policy("'Close' blocked by policy 'HasInstructor'.", "Section.Close", "HasInstructor"));
             }
         }
-        var __savedThisState = this.CaptureActionState();
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfClose();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                this.RestoreActionState(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfClose()
-    {
         this.CurrentStage = SectionStage.Closed;
         return DomainResult.Success();
     }
@@ -151,36 +129,6 @@ internal class Section
                 return DomainResult.Failure(DomainFailure.Policy("'StaffLeave' blocked by policy 'HasInstructor'.", "Section.StaffLeave", "HasInstructor"));
             }
         }
-        var __savedTarget0 = this.Instructor;
-        __InstructorActionState __savedTargetState0 = default(__InstructorActionState);
-        if (__savedTarget0 != null)
-        {
-            __savedTargetState0 = __savedTarget0.CaptureActionState();
-        }
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfStaffLeave();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                if (__savedTarget0 != null)
-                {
-                    __savedTarget0.RestoreActionState(__savedTargetState0);
-                }
-            }
-        }
-    }
-    private DomainResult __BodyOfStaffLeave()
-    {
         if (this.Instructor == null)
         {
             return DomainResult.Failure(DomainFailure.Required("'StaffLeave' requires a linked 'instructor' on entity 'Section'.", "Section.instructor"));
@@ -198,28 +146,6 @@ internal class Section
         {
             return DomainResult.Failure(DomainFailure.Stage("'Reopen' requires stage 'Closed' on entity 'Section'.", "Section.Reopen", "Closed"));
         }
-        var __savedThisState = this.CaptureActionState();
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfReopen();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                this.RestoreActionState(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfReopen()
-    {
         this.CurrentStage = SectionStage.Open;
         return DomainResult.Success();
     }
@@ -324,40 +250,5 @@ internal class Section
         var __waitCleared = waitCleared ?? 0L;
         var __created = new Section(__cap, __seatsTaken, __offeringTerm, __course, instructor, __offeredSeats, __waitCleared);
         return DomainResult<Section>.Success(__created);
-    }
-    internal __SectionActionState CaptureActionState() => new __SectionActionState(this.CurrentStage);
-    internal void RestoreActionState(__SectionActionState state)
-    {
-        this.CurrentStage = state.F0;
-    }
-    internal __SectionActionState_1 CaptureActionState_1() => new __SectionActionState_1(this.OfferedSeats);
-    internal void RestoreActionState_1(__SectionActionState_1 state)
-    {
-        this.OfferedSeats = state.F0;
-    }
-    internal __SectionActionState_2 CaptureActionState_2() => new __SectionActionState_2(this.SeatsTaken);
-    internal void RestoreActionState_2(__SectionActionState_2 state)
-    {
-        this.SeatsTaken = state.F0;
-    }
-    internal __SectionActionState_3 CaptureActionState_3() => new __SectionActionState_3(this.WaitCleared);
-    internal void RestoreActionState_3(__SectionActionState_3 state)
-    {
-        this.WaitCleared = state.F0;
-    }
-    internal __SectionActionState_4 CaptureActionState_4() => new __SectionActionState_4(this._enrollments.Count);
-    internal void RestoreActionState_4(__SectionActionState_4 state)
-    {
-        if (state.F0 == 0)
-        {
-            this._enrollments.Clear();
-        }
-        else
-        {
-            while (this._enrollments.Count > state.F0)
-            {
-                this._enrollments.RemoveAt(this._enrollments.Count - 1);
-            }
-        }
     }
 }

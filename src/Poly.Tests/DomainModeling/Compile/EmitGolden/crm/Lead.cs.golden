@@ -45,28 +45,6 @@ internal class Lead
                 return DomainResult.Failure(DomainFailure.Policy("'Convert' blocked by policy 'HasAccount'.", "Lead.Convert", "HasAccount"));
             }
         }
-        var __savedThisState = this.CaptureActionState();
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfConvert();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                this.RestoreActionState(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfConvert()
-    {
         this.CurrentStage = LeadStage.Converted;
         return DomainResult.Success();
     }
@@ -76,28 +54,6 @@ internal class Lead
         {
             return DomainResult.Failure(DomainFailure.Stage("'Disqualify' requires stage 'New' on entity 'Lead'.", "Lead.Disqualify", "New"));
         }
-        var __savedThisState = this.CaptureActionState();
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfDisqualify();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                this.RestoreActionState(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfDisqualify()
-    {
         this.CurrentStage = LeadStage.Dead;
         return DomainResult.Success();
     }
@@ -129,11 +85,6 @@ internal class Lead
         }
         var __created = new Lead(__name, __email, __company, account);
         return DomainResult<Lead>.Success(__created);
-    }
-    internal __LeadActionState CaptureActionState() => new __LeadActionState(this.CurrentStage);
-    internal void RestoreActionState(__LeadActionState state)
-    {
-        this.CurrentStage = state.F0;
     }
     public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("Crm.Lead", "Email", email);
 }

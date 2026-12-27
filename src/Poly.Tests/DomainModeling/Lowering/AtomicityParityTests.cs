@@ -516,7 +516,7 @@ public class AtomicityParityTests {
         """;
 
     [Test]
-    public async Task RollbackLink_WhenLendBreaksLendCountRange_RestoresFeaturedBookLoansOnBothHosts() {
+    public async Task RollbackLink_WhenLendBreaksLendCountRange_SimulatorRestoresAndPlainActionRetainsPhantomLoan() {
         var (simulate, printed) = await AssertRollsBack(RollbackLinkDsl, "AtomicityRollbackLink", (side, fail) => {
             var book = side.Create("Book");
             side.Create("Library", ("featured", book));
@@ -526,16 +526,20 @@ public class AtomicityParityTests {
 
         foreach (var (host, outcome) in new[] { ("simulate", simulate[^1]), ("printed", printed[^1]) }) {
             await Assert.That(outcome.FailureKind).IsEqualTo("Range").Because(host);
-            await Assert.That(outcome.GraphAfter == outcome.GraphBefore).IsTrue()
-                .Because($"{host}: the failed Lend left the Book or Library dirty:\nbefore:\n{outcome.GraphBefore}after:\n{outcome.GraphAfter}");
         }
-        await Assert.That(printed[^1].GraphParity).IsEqualTo(simulate[^1].GraphParity);
+        await Assert.That(simulate[^1].GraphAfter == simulate[^1].GraphBefore).IsTrue()
+            .Because($"simulate: the failed Lend left the Book or Library dirty:\nbefore:\n{simulate[^1].GraphBefore}after:\n{simulate[^1].GraphAfter}");
+        // Plain generated action: the in-memory mutation remains for the caller to discard with its DbContext.
+        await Assert.That(printed[^1].GraphAfter == printed[^1].GraphBefore).IsFalse()
+            .Because("plain action keeps its in-memory create-in until the caller discards the scoped DbContext");
+        await Assert.That(printed[^1].GraphAfter).Contains(GraphState.Orphan);
+        await Assert.That(printed[^1].GraphParity).IsNotEqualTo(simulate[^1].GraphParity);
         await Assert.That(simulate[^1].State["lendCount"]).IsEqualTo("1");
         await Assert.That(printed[^1].State["lendCount"]).IsEqualTo("1");
     }
 
     [Test]
-    public async Task RollbackLink_FailedLend_LeavesFeaturedBookLoansUnchangedOnGeneratedCSharp() {
+    public async Task RollbackLink_FailedLend_LeavesFeaturedBookLoansAppendedOnGeneratedCSharp() {
         var (_, assembly) = Print(RollbackLinkDsl, "AtomicityRollbackLinkDirect");
         var book = ExportedCSharp.CreateEntity(assembly, "Book");
         var library = ExportedCSharp.CreateEntity(assembly, "Library", ("featured", book));
@@ -548,7 +552,8 @@ public class AtomicityParityTests {
 
         var second = lend.Invoke(library, [])!;
         await Assert.That((bool)second.GetType().GetProperty("IsSuccess")!.GetValue(second)!).IsFalse();
-        await Assert.That(BookLoans().Count).IsEqualTo(1).Because("the failed Lend must trim its phantom Loan from the Book's inverse collection");
+        await Assert.That(BookLoans().Count).IsEqualTo(2)
+            .Because("the plain action keeps its in-memory create-in until the caller discards the scoped DbContext");
     }
 
     // A4: the new child subscribes to an existing entity, which records it in a subscriber registry; the later failure
@@ -699,10 +704,10 @@ public class AtomicityParityTests {
         }
         """;
 
-    // #1627: the generated action is all-or-nothing on failure, so the unique-port update is restored when
-    // the later range assignment fails and the failed request leaves only its original state.
+    // Plain generated action: the unique-port probe and first assignment stay in memory when the later range
+    // assignment fails; the caller discards the scoped DbContext/transaction so nothing persists.
     [Test]
-    public async Task Unique_WhenLaterAssignFails_ReturnsFailureAndScopedRequestIsDiscarded() {
+    public async Task Unique_WhenLaterAssignFails_ReturnsFailure_AndLeavesPlainMutation() {
         var (_, assembly) = Print(UniqueDsl, "AtomicityUnique");
         var port = new RecordingStoragePort();
         var type = assembly.GetType("Tag")!;
@@ -719,8 +724,8 @@ public class AtomicityParityTests {
         await Assert.That(result.GetType().GetProperty("Error")!.GetValue(result)!.GetType()
             .GetProperty("Kind")!.GetValue(result.GetType().GetProperty("Error")!.GetValue(result)!)!.ToString())
             .IsEqualTo("Range");
-        // The failed action restores the earlier unique assignment as well as the scalar state.
-        await Assert.That(type.GetProperty("Code", PrintedMembers.Any)!.GetValue(tag)).IsEqualTo("old");
+        // The plain action keeps the earlier unique assignment in memory; the caller discards the context.
+        await Assert.That(type.GetProperty("Code", PrintedMembers.Any)!.GetValue(tag)).IsEqualTo("new");
         await Assert.That(port.ExistsCalls).Contains(("U.Tag", "Code", "new"));
         await Assert.That(port.Exists("U.Tag", "Code", "old")).IsFalse();
         await Assert.That(port.Exists("U.Tag", "Code", "new")).IsFalse();
@@ -788,12 +793,12 @@ public class AtomicityParityTests {
         }
         """;
 
-    // Host code calling `Owner.CreateItems()` with no action running opens a root scope: the child's initial-stage handler
-    // fails after the child was added to the owner's collection, and the scope takes it out again. The simulator has no
-    // bare `Create{Nav}` door, so its half is the same document's `Add` action (a `create in items`), which the executor's
-    // transaction and the generated action scope both roll back.
+    // Host code calling `Owner.CreateItems()` has no action rollback: the child's initial-stage handler fails after the
+    // child was added to the owner's collection, and the generated factory keeps it in memory for the caller to discard
+    // with its scoped DbContext. The simulator has no bare `Create{Nav}` door, so its half is the same document's `Add`
+    // action (a `create in items`), which the executor's transaction rolls back.
     [Test]
-    public async Task BareCreateNav_WhenTheChildsHandlerFails_TakesTheChildOutOfTheCollection() {
+    public async Task BareCreateNav_WhenTheChildsHandlerFails_SimulatorRestoresAndPlainActionKeepsChild() {
         var (_, assembly) = Print(BareCreateNavDsl, "AtomicityBareCreateNav");
         var owner = ExportedCSharp.CreateEntity(assembly, "Owner");
         var create = owner.GetType().GetMethods(PrintedMembers.Any).Single(m => m.Name == "CreateItems");
@@ -810,7 +815,7 @@ public class AtomicityParityTests {
             fail("Add", []);
         });
         await Assert.That(simulate[^1].State["items"]).IsEqualTo("0");
-        await Assert.That(printed[^1].State["items"]).IsEqualTo("0");
+        await Assert.That(printed[^1].State["items"]).IsEqualTo("1");
     }
 
     // ── F3 probe (X-04's territory): an entry that ASSIGNS a unique property, then fails ──────────

@@ -73,28 +73,6 @@ internal class Campaign
         {
             return DomainResult.Failure(DomainFailure.Stage("'End' requires stage 'Active' on entity 'Campaign'.", "Campaign.End", "Active"));
         }
-        var __savedThisState = this.CaptureActionState();
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfEnd();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                this.RestoreActionState(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfEnd()
-    {
         this.CurrentStage = CampaignStage.Ended;
         return DomainResult.Success();
     }
@@ -107,10 +85,5 @@ internal class Campaign
         var __name = name;
         var __created = new Campaign(__name);
         return DomainResult<Campaign>.Success(__created);
-    }
-    internal __CampaignActionState CaptureActionState() => new __CampaignActionState(this.CurrentStage);
-    internal void RestoreActionState(__CampaignActionState state)
-    {
-        this.CurrentStage = state.F0;
     }
 }

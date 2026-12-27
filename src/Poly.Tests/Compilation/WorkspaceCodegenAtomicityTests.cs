@@ -8,9 +8,10 @@ using Poly.Tests.TestHelpers;
 namespace Poly.Tests.Compilation;
 
 /// <summary>
-/// #1627: generated entity actions are all-or-nothing on failure. A failed action restores scalar
-/// fields, collections, stage, contract-event version and subscriber mutations, matching the simulator;
-/// a seeded lifecycle value in a stage entity keeps CurrentStage consistent.
+/// Plain generated entity actions: a failed action returns its DomainFailure and keeps in-memory
+/// mutations; the caller discards the scoped DbContext/transaction so nothing persists. The simulator
+/// keeps its module/executor snapshot atomicity. A seeded lifecycle value in a stage entity keeps
+/// CurrentStage consistent.
 /// </summary>
 public sealed class WorkspaceCodegenAtomicityTests {
     private const string Atomic = """
@@ -284,7 +285,7 @@ public sealed class WorkspaceCodegenAtomicityTests {
         assembly.GetType("AtomicityProbe.Probe")!.GetMethod("Run")!.Invoke(null, null) as string ?? "";
 
     [Test]
-    public async Task FailedAction_RestoresScalarAndCollection_AndSimulatorAgrees() {
+    public async Task FailedAction_ReturnsFailure_PlainInMemoryMutation_AndSimulatorRollsBack() {
         var compiled = Compile(("atomic.poly", Atomic));
         const string probe = """
             using System;
@@ -304,15 +305,16 @@ public sealed class WorkspaceCodegenAtomicityTests {
                     var failed = store.Mint("", SubstrateKind.InProcess);
                     if (failed.IsSuccess)
                         return "invalid child mint succeeded";
-                    if (store.RunCount != 0)
-                        return $"failed mint changed RunCount to {store.RunCount}";
+                    if (store.RunCount != 1)
+                        return $"plain action did not retain RunCount: {store.RunCount}";
                     if (store.Runs.Count != 0)
                         return $"failed mint left {store.Runs.Count} runs";
 
-                    var good = store.Mint("ok", SubstrateKind.InProcess);
+                    var freshStore = Must(RunStore.Create());
+                    var good = freshStore.Mint("ok", SubstrateKind.InProcess);
                     if (!good.IsSuccess)
                         return "valid mint failed: " + good.ErrorMessage;
-                    if (store.RunCount != 1 || store.Runs.Count != 1 || store.Runs[0].Producer != "ok")
+                    if (freshStore.RunCount != 1 || freshStore.Runs.Count != 1 || freshStore.Runs[0].Producer != "ok")
                         return "successful mint did not commit";
 
                     var feed = Must(DocumentFeed.Create());
@@ -324,8 +326,10 @@ public sealed class WorkspaceCodegenAtomicityTests {
                     var leave = entry.Leave();
                     if (leave.IsSuccess)
                         return "leave succeeded while document already closed";
-                    if (entry.State != PresenceState.Active)
-                        return $"failed leave left state {entry.State}";
+                    if (leave.Error?.Kind != DomainFailureKind.Policy)
+                        return $"wrong leave failure kind: {leave.Error?.Kind}";
+                    if (entry.State != PresenceState.Left)
+                        return $"plain action did not retain the state write: {entry.State}";
                     return "ok";
                 }
             }
@@ -356,7 +360,7 @@ public sealed class WorkspaceCodegenAtomicityTests {
     }
 
     [Test]
-    public async Task FailedContractHandlers_AndSubscriberSideEffects_RestoreAggregateAndEventVersion() {
+    public async Task FailedContractHandlers_ReturnFailure_PlainInMemoryMutations_AndFreshAggregatesSucceed() {
         var compiled = Compile(("events.poly", Events));
         const string probe = """
             using System;
@@ -432,64 +436,91 @@ public sealed class WorkspaceCodegenAtomicityTests {
                     var failed = proposal.Accept(payload, failing);
                     if (failed.IsSuccess)
                         return "failing proposal handler succeeded";
-                    if (proposal.Accepted || proposal.Revision != 0 || proposal.CurrentStage != ProposalStage.Open)
-                        return $"failed accept left proposal dirty: accepted={proposal.Accepted} rev={proposal.Revision} stage={proposal.CurrentStage}";
-                    if (proposal.Decisions.Count != 0)
-                        return $"failed accept left {proposal.Decisions.Count} decisions";
-                    if (document.Revision != 1)
-                        return $"failed accept left document revision {document.Revision}";
-
-                    var succeeding = new SucceedingProposalHandler();
-                    var retried = proposal.Accept(payload, succeeding);
-                    if (!retried.IsSuccess)
-                        return "retry after failed accept failed: " + retried.ErrorMessage;
-                    if (succeeding.Versions.Count != 1 || succeeding.Versions[0] != 1)
-                        return $"event version was not restored: {string.Join(",", succeeding.Versions)}";
+                    if (failed.Error?.Kind != DomainFailureKind.Constraint)
+                        return $"wrong proposal failure kind: {failed.Error?.Kind}";
+                    // Plain action: the in-memory effects and event version stay; the caller discards its scoped context.
                     if (!proposal.Accepted || proposal.Revision != 1 || proposal.CurrentStage != ProposalStage.Accepted)
-                        return "successful accept did not commit proposal";
+                        return $"plain accept did not retain effects: accepted={proposal.Accepted} rev={proposal.Revision} stage={proposal.CurrentStage}";
                     if (proposal.Decisions.Count != 1)
-                        return "successful accept did not add decision";
+                        return $"plain accept did not retain {proposal.Decisions.Count} decisions";
                     if (document.Revision != 2)
-                        return $"successful accept left document revision {document.Revision}";
+                        return $"plain accept did not retain document revision {document.Revision}";
+                    if (failing.Versions.Count != 1 || failing.Versions[0] != 1)
+                        return $"failing handler saw wrong event version: {string.Join(",", failing.Versions)}";
 
-                    var missing = Must(Must(Document.Create(id: "doc_2", db: port)).Propose());
-                    var unwired = missing.Accept(new ProposalAcceptedPayload { DocumentId = "doc_2" }, null);
+                    var freshDocument = Must(Document.Create(id: "doc_2", db: port));
+                    var freshProposal = Must(freshDocument.Propose());
+                    var succeeding = new SucceedingProposalHandler();
+                    var accepted = freshProposal.Accept(new ProposalAcceptedPayload { DocumentId = "doc_2" }, succeeding);
+                    if (!accepted.IsSuccess)
+                        return "fresh accept failed: " + accepted.ErrorMessage;
+                    if (succeeding.Versions.Count != 1 || succeeding.Versions[0] != 1)
+                        return $"fresh event version wrong: {string.Join(",", succeeding.Versions)}";
+                    if (!freshProposal.Accepted || freshProposal.Revision != 1 || freshProposal.CurrentStage != ProposalStage.Accepted)
+                        return "successful accept did not commit proposal";
+                    if (freshProposal.Decisions.Count != 1)
+                        return "successful accept did not add decision";
+                    if (freshDocument.Revision != 2)
+                        return $"successful accept left document revision {freshDocument.Revision}";
+
+                    var missing = Must(Must(Document.Create(id: "doc_3", db: port)).Propose());
+                    var unwired = missing.Accept(new ProposalAcceptedPayload { DocumentId = "doc_3" }, null);
                     if (unwired.IsSuccess || unwired.Error?.Kind != DomainFailureKind.MissingHandler)
                         return "unwired accept did not fail MissingHandler";
-                    if (missing.Accepted || missing.CurrentStage != ProposalStage.Open)
-                        return "unwired accept left proposal dirty";
+                    if (!missing.Accepted || missing.CurrentStage != ProposalStage.Accepted)
+                        return "unwired accept did not retain plain effects";
 
                     var feed = Must(DocumentFeed.Create(id: "feed_1", db: port));
                     var failedJoin = feed.Join(new FailingEntryHandler());
-                    if (failedJoin.IsSuccess)
-                        return "failing join handler succeeded";
-                    if (feed.EntryCount != 0 || feed.Entries.Count != 0)
-                        return $"failed join left count={feed.EntryCount} entries={feed.Entries.Count}";
+                    if (failedJoin.IsSuccess || failedJoin.Error?.Kind != DomainFailureKind.Constraint)
+                        return "failing join handler did not return Constraint failure";
+                    if (feed.EntryCount != 1 || feed.Entries.Count != 1)
+                        return $"failed join did not retain plain effects: count={feed.EntryCount} entries={feed.Entries.Count}";
+                    var okFeed = Must(DocumentFeed.Create(id: "feed_2", db: port));
+                    if (!okFeed.Join(new SucceedingEntryHandler()).IsSuccess
+                        || okFeed.EntryCount != 1 || okFeed.Entries.Count != 1)
+                        return "fresh join did not succeed";
 
                     var parity = Must(ParityReport.Create(id: "parity_1", db: port));
                     var parityFail = new FailingParityHandler();
                     var failedComplete = parity.Complete(parityFail);
-                    if (failedComplete.IsSuccess || parity.Completed)
-                        return "failed parity complete left report completed";
+                    if (failedComplete.IsSuccess || failedComplete.Error?.Kind != DomainFailureKind.Constraint)
+                        return "failed parity complete did not return Constraint failure";
+                    if (!parity.Completed)
+                        return "failed parity complete did not retain plain effect";
+                    if (parityFail.Versions.Count != 1 || parityFail.Versions[0] != 1)
+                        return $"failing parity handler saw wrong version: {string.Join(",", parityFail.Versions)}";
+                    var freshParity = Must(ParityReport.Create(id: "parity_2", db: port));
                     var paritySuccess = new SucceedingParityHandler();
-                    var parityOk = parity.Complete(paritySuccess);
-                    if (!parityOk.IsSuccess || !parity.Completed)
-                        return "parity complete retry failed";
+                    var parityOk = freshParity.Complete(paritySuccess);
+                    if (!parityOk.IsSuccess || !freshParity.Completed)
+                        return "fresh parity complete failed";
                     if (paritySuccess.Versions.Count != 1 || paritySuccess.Versions[0] != 1)
-                        return "failed parity complete did not restore the event version";
+                        return "fresh parity complete saw wrong event version";
 
                     var run = Must(DecompositionRun.Create(id: "decomp_1", db: port));
                     var draftFail = new FailingDraftHandler();
                     var failedDraft = run.PublishDraft(draftFail);
-                    if (failedDraft.IsSuccess || run.Published)
-                        return "failed publish left run published";
+                    if (failedDraft.IsSuccess || failedDraft.Error?.Kind != DomainFailureKind.Constraint)
+                        return "failed publish did not return Constraint failure";
+                    if (!run.Published)
+                        return "failed publish did not retain plain effect";
+                    if (draftFail.Versions.Count != 1 || draftFail.Versions[0] != 1)
+                        return $"failing draft handler saw wrong version: {string.Join(",", draftFail.Versions)}";
+                    var freshRun = Must(DecompositionRun.Create(id: "decomp_2", db: port));
                     var draftSuccess = new SucceedingDraftHandler();
-                    var draftOk = run.PublishDraft(draftSuccess);
-                    if (!draftOk.IsSuccess || !run.Published)
-                        return "publish retry failed";
+                    var draftOk = freshRun.PublishDraft(draftSuccess);
+                    if (!draftOk.IsSuccess || !freshRun.Published)
+                        return "fresh publish failed";
                     if (draftSuccess.Versions.Count != 1 || draftSuccess.Versions[0] != 1)
-                        return "failed publish did not restore the event version";
+                        return "fresh publish saw wrong event version";
                     return "ok";
+                }
+
+                private sealed class SucceedingEntryHandler : IEntryJoinedHandler
+                {
+                    public DomainResult Handle(string aggregateId, long version, long entryCount) =>
+                        DomainResult.Success();
                 }
 
                 private sealed class SucceedingParityHandler : IParityCompletedHandler
@@ -515,13 +546,21 @@ public sealed class WorkspaceCodegenAtomicityTests {
             """;
         var (assembly, files) = CompileWorkspaceAssembly(compiled, probe);
         await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
-        // The event version is captured and restored on failure, not left bumped by a failed handler.
-        await Assert.That(files["Events/Proposal.cs"]).Contains("RestoreActionState");
-        await Assert.That(files["Events/Proposal.cs"]).DoesNotContain("__Restore");
+        var proposalSource = files["Events/Proposal.cs"];
+        await Assert.That(proposalSource).DoesNotContain("CaptureActionState");
+        await Assert.That(proposalSource).DoesNotContain("RestoreActionState");
+        await Assert.That(proposalSource).DoesNotContain("ActionState");
+        await Assert.That(proposalSource).DoesNotContain("__succeeded");
+        var acceptStart = proposalSource.IndexOf("public DomainResult Accept(", StringComparison.Ordinal);
+        var acceptEnd = proposalSource.IndexOf("\n    private DomainResult __BodyOfAccept", acceptStart, StringComparison.Ordinal);
+        var accept = proposalSource[acceptStart..acceptEnd];
+        await Assert.That(accept).DoesNotContain("CaptureActionState");
+        await Assert.That(accept).DoesNotContain("finally");
+        await Assert.That(files["Events/Poly.Types.cs"]).DoesNotContain("ActionState");
     }
 
     [Test]
-    public async Task NestedInvokedActionRelatedMutation_RestoresAcrossParentFailure_AndSimulatorAgrees() {
+    public async Task NestedInvokedActionRelatedMutation_LeavesPlainInMemoryMutation_AndSimulatorRollsBack() {
         var compiled = Compile(("nested-related.poly", NestedRelated));
         const string probe = """
             using System;
@@ -543,9 +582,9 @@ public sealed class WorkspaceCodegenAtomicityTests {
                     if (failed.IsSuccess)
                         return "failing action succeeded";
                     if (parent.Count != 0)
-                        return $"failed action left parent count {parent.Count}";
-                    if (grandchild.Count != 0)
-                        return $"failed action left grandchild count {grandchild.Count}";
+                        return $"failed action changed parent count {parent.Count}";
+                    if (grandchild.Count != 1)
+                        return $"plain action did not retain grandchild count {grandchild.Count}";
                     return "ok";
                 }
             }

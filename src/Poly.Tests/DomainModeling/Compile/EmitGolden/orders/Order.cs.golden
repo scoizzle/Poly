@@ -77,28 +77,6 @@ internal class Order
         {
             return DomainResult.Failure(DomainFailure.Required("'reason' is required.", "Order.Cancel"));
         }
-        var __savedThisState = this.CaptureActionState();
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfCancel(reason);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                this.RestoreActionState(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfCancel(string reason)
-    {
         var __assignValue0 = reason;
         if (__assignValue0.Length > 200)
         {
@@ -129,28 +107,6 @@ internal class Order
         {
             return DomainResult.Failure(DomainFailure.Stage("'Pay' requires stage 'Pending' on entity 'Order'.", "Order.Pay", "Pending"));
         }
-        var __savedThisState = this.CaptureActionState_1();
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfPay();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                this.RestoreActionState_1(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfPay()
-    {
         this.CurrentStage = OrderStage.Paid;
         this.State = OrderState.Paid;
         return DomainResult.Success();
@@ -161,28 +117,6 @@ internal class Order
         {
             return DomainResult.Failure(DomainFailure.Stage("'Ship' requires stage 'Paid' on entity 'Order'.", "Order.Ship", "Paid"));
         }
-        var __savedThisState = this.CaptureActionState_1();
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfShip();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                this.RestoreActionState_1(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfShip()
-    {
         this.CurrentStage = OrderStage.Shipped;
         this.State = OrderState.Shipped;
         return DomainResult.Success();
@@ -230,18 +164,5 @@ internal class Order
         var __created = new Order(__total, __discount, __state, __customer, __cancelReason);
         customer.AttachOrders(__created);
         return DomainResult<Order>.Success(__created);
-    }
-    internal __OrderActionState CaptureActionState() => new __OrderActionState(this.State, this.CancelReason, this.CurrentStage);
-    internal void RestoreActionState(__OrderActionState state)
-    {
-        this.State = state.F0;
-        this.CancelReason = state.F1;
-        this.CurrentStage = state.F2;
-    }
-    internal __OrderActionState_1 CaptureActionState_1() => new __OrderActionState_1(this.State, this.CurrentStage);
-    internal void RestoreActionState_1(__OrderActionState_1 state)
-    {
-        this.State = state.F0;
-        this.CurrentStage = state.F1;
     }
 }

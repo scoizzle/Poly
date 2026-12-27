@@ -206,19 +206,57 @@ public sealed class HandlerUnitOfWorkIntegrationTests {
             var actions = NewHandler(model, context, "HalfActions");
             var failed = await InvokeHandler(actions, "MutateThenFailAsync", id, "changed", 5L);
             await Assert.That(Succeeded(failed)).IsFalse();
+            await Assert.That(FailureKindOf(failed)).IsEqualTo("Range");
             var tracked = context.ChangeTracker.Entries().Single(entry => entry.Entity.GetType().Name == "Half");
-            // #1627: the failed action restores its in-memory mutation, and the scoped context persists nothing.
-            await Assert.That(Text(tracked.Entity, "Title")).IsEqualTo("original");
-            await Assert.That(tracked.State.ToString()).IsEqualTo("Unchanged");
-            await Assert.That(context.ChangeTracker.HasChanges()).IsFalse();
-            await Assert.That(context.ChangeTracker.Entries()
-                .Any(entry => entry.State.ToString() is "Added" or "Modified" or "Deleted")).IsFalse();
+            // Plain entity action: the in-memory mutation stays on the tracked entity until the scoped context is
+            // discarded; the generated handler returns the failure before saving.
+            await Assert.That(Text(tracked.Entity, "Title")).IsEqualTo("changed");
+            await Assert.That(tracked.State.ToString()).IsEqualTo("Modified");
+            await Assert.That(context.ChangeTracker.HasChanges()).IsTrue();
+            await Assert.That(Scalar(model, $"SELECT Title FROM Halfs WHERE Id = '{id}'")).IsEqualTo("original");
         }
 
         using var verify = model.NewContext();
         var persisted = GeneratedEntity.Find(model, verify, "Half", 1);
         await Assert.That(Text(persisted, "Title")).IsEqualTo("original");
         await Assert.That(Convert.ToInt64(GeneratedEntity.Property(persisted, "Count"))).IsEqualTo(0L);
+    }
+
+    [Test]
+    public async Task Handler_MidActionFailureAfterMutation_InsideRolledBackTransaction_LeavesDatabaseOriginal() {
+        using var model = EfModel.Create(Fixture, "AtomicHandlerMidActionTx").EnsureSchema();
+        var half = GeneratedEntity.Create(model, "Half");
+        var id = Text(half, "Id")!;
+        model.Db.Add(half);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+
+        using (var context = model.NewContext()) {
+            await using var transaction = await context.Database.BeginTransactionAsync();
+            var actions = NewHandler(model, context, "HalfActions");
+            var failed = await InvokeHandler(actions, "MutateThenFailAsync", id, "changed", 5L);
+            await Assert.That(Succeeded(failed)).IsFalse();
+            await Assert.That(FailureKindOf(failed)).IsEqualTo("Range");
+            await transaction.RollbackAsync();
+        }
+
+        using var verify = model.NewContext();
+        var persisted = GeneratedEntity.Find(model, verify, "Half", 1);
+        await Assert.That(Text(persisted, "Title")).IsEqualTo("original");
+        await Assert.That(Convert.ToInt64(GeneratedEntity.Property(persisted, "Count"))).IsEqualTo(0L);
+
+        using (var context = model.NewContext()) {
+            await using var transaction = await context.Database.BeginTransactionAsync();
+            var actions = NewHandler(model, context, "HalfActions");
+            var applied = await InvokeHandler(actions, "MutateThenFailAsync", id, "saved", 1L);
+            await Assert.That(Succeeded(applied)).IsTrue();
+            await transaction.CommitAsync();
+        }
+
+        using var reread = model.NewContext();
+        var committed = GeneratedEntity.Find(model, reread, "Half", 1);
+        await Assert.That(Text(committed, "Title")).IsEqualTo("saved");
+        await Assert.That(Convert.ToInt64(GeneratedEntity.Property(committed, "Count"))).IsEqualTo(1L);
     }
 
     [Test]

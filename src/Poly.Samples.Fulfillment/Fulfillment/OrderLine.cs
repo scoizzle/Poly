@@ -69,36 +69,6 @@ public class OrderLine
                 return DomainResult.Failure(DomainFailure.Policy("'Reserve' blocked by policy 'AmountInRange'.", "OrderLine.Reserve", "AmountInRange"));
             }
         }
-        var __savedTarget0 = this.Item;
-        __StockItemActionState __savedTargetState0 = default(__StockItemActionState);
-        if (__savedTarget0 != null)
-        {
-            __savedTargetState0 = __savedTarget0.CaptureActionState();
-        }
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfReserve();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                if (__savedTarget0 != null)
-                {
-                    __savedTarget0.RestoreActionState(__savedTargetState0);
-                }
-            }
-        }
-    }
-    private DomainResult __BodyOfReserve()
-    {
         var __invoke0 = this.Item.Reserve(this.Quantity);
         if (!__invoke0.IsSuccess)
         {
@@ -161,36 +131,6 @@ public class OrderLine
                 return DomainResult.Failure(DomainFailure.Policy("'Release' blocked by policy 'AmountInRange'.", "OrderLine.Release", "AmountInRange"));
             }
         }
-        var __savedTarget0 = this.Item;
-        __StockItemActionState __savedTargetState0 = default(__StockItemActionState);
-        if (__savedTarget0 != null)
-        {
-            __savedTargetState0 = __savedTarget0.CaptureActionState();
-        }
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfRelease();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                if (__savedTarget0 != null)
-                {
-                    __savedTarget0.RestoreActionState(__savedTargetState0);
-                }
-            }
-        }
-    }
-    private DomainResult __BodyOfRelease()
-    {
         var __invoke0 = this.Item.Release(this.Quantity);
         if (!__invoke0.IsSuccess)
         {
@@ -253,36 +193,6 @@ public class OrderLine
                 return DomainResult.Failure(DomainFailure.Policy("'Withdraw' blocked by policy 'AmountInRange'.", "OrderLine.Withdraw", "AmountInRange"));
             }
         }
-        var __savedTarget0 = this.Item;
-        __StockItemActionState_1 __savedTargetState0 = default(__StockItemActionState_1);
-        if (__savedTarget0 != null)
-        {
-            __savedTargetState0 = __savedTarget0.CaptureActionState_1();
-        }
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfWithdraw();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                if (__savedTarget0 != null)
-                {
-                    __savedTarget0.RestoreActionState_1(__savedTargetState0);
-                }
-            }
-        }
-    }
-    private DomainResult __BodyOfWithdraw()
-    {
         var __invoke0 = this.Item.Withdraw(this.Quantity);
         if (!__invoke0.IsSuccess)
         {
@@ -380,39 +290,5 @@ public class OrderLine
             }
         }
         return DomainResult<OrderLine>.Success(__created);
-    }
-    internal __OrderLineActionState CaptureActionState()
-    {
-        var __savedTarget0 = this.Item;
-        __StockItemActionState __savedTargetState0 = default(__StockItemActionState);
-        if (__savedTarget0 != null)
-        {
-            __savedTargetState0 = __savedTarget0.CaptureActionState();
-        }
-        return new __OrderLineActionState(__savedTarget0, __savedTargetState0);
-    }
-    internal void RestoreActionState(__OrderLineActionState state)
-    {
-        if (state.T0 != null)
-        {
-            state.T0.RestoreActionState(state.S0);
-        }
-    }
-    internal __OrderLineActionState_1 CaptureActionState_1()
-    {
-        var __savedTarget0 = this.Item;
-        __StockItemActionState_1 __savedTargetState0 = default(__StockItemActionState_1);
-        if (__savedTarget0 != null)
-        {
-            __savedTargetState0 = __savedTarget0.CaptureActionState_1();
-        }
-        return new __OrderLineActionState_1(__savedTarget0, __savedTargetState0);
-    }
-    internal void RestoreActionState_1(__OrderLineActionState_1 state)
-    {
-        if (state.T0 != null)
-        {
-            state.T0.RestoreActionState_1(state.S0);
-        }
     }
 }

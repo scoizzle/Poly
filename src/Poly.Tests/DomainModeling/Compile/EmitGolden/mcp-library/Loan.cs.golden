@@ -43,38 +43,6 @@ internal class Loan
         {
             return DomainResult.Failure(DomainFailure.Stage("'MarkOverdue' requires stage 'Active' on entity 'Loan'.", "Loan.MarkOverdue", "Active"));
         }
-        var __savedThisState = this.CaptureActionState_1();
-        var __savedTarget0 = this.Patron;
-        __PatronActionState __savedTargetState0 = default(__PatronActionState);
-        if (__savedTarget0 != null)
-        {
-            __savedTargetState0 = __savedTarget0.CaptureActionState();
-        }
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfMarkOverdue();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                if (__savedTarget0 != null)
-                {
-                    __savedTarget0.RestoreActionState(__savedTargetState0);
-                }
-                this.RestoreActionState_1(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfMarkOverdue()
-    {
         this.CurrentStage = LoanStage.Overdue;
         var __notify0 = this.NotifyOverdueSubscribers();
         if (!__notify0.IsSuccess)
@@ -89,28 +57,6 @@ internal class Loan
         {
             return DomainResult.Failure(DomainFailure.Stage("'Return' requires stage 'Overdue' on entity 'Loan'.", "Loan.Return", "Overdue"));
         }
-        var __savedThisState = this.CaptureActionState();
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfReturn();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                this.RestoreActionState(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfReturn()
-    {
         this.Amount = 0L;
         this.CurrentStage = LoanStage.Returned;
         return DomainResult.Success();
@@ -172,17 +118,5 @@ internal class Loan
     private void ExitNotifyCascade(int depth)
     {
         this._notifyDepth = depth;
-    }
-    internal __LoanActionState CaptureActionState() => new __LoanActionState(this.Amount, this.CurrentStage);
-    internal void RestoreActionState(__LoanActionState state)
-    {
-        this.Amount = state.F0;
-        this.CurrentStage = state.F1;
-    }
-    internal __LoanActionState_1 CaptureActionState_1() => new __LoanActionState_1(this.CurrentStage, this._notifyDepth);
-    internal void RestoreActionState_1(__LoanActionState_1 state)
-    {
-        this.CurrentStage = state.F0;
-        this._notifyDepth = state.F1;
     }
 }

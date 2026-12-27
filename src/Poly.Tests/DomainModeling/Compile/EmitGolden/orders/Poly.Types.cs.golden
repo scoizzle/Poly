@@ -12,27 +12,3 @@ public enum OrderState
     Delivered = 3,
     Cancelled = 4
 }
-
-internal readonly struct __OrderActionState
-{
-    internal __OrderActionState(OrderState p0, string p1, OrderStage p2)
-    {
-        this.F0 = p0;
-        this.F1 = p1;
-        this.F2 = p2;
-    }
-    public OrderState F0 { get; }
-    public string F1 { get; }
-    public OrderStage F2 { get; }
-}
-
-internal readonly struct __OrderActionState_1
-{
-    internal __OrderActionState_1(OrderState p0, OrderStage p1)
-    {
-        this.F0 = p0;
-        this.F1 = p1;
-    }
-    public OrderState F0 { get; }
-    public OrderStage F1 { get; }
-}

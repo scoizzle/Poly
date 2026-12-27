@@ -46,28 +46,6 @@ internal class Activity
         {
             return DomainResult.Failure(DomainFailure.Stage("'Complete' requires stage 'Open' on entity 'Activity'.", "Activity.Complete", "Open"));
         }
-        var __savedThisState = this.CaptureActionState();
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfComplete();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                this.RestoreActionState(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfComplete()
-    {
         this.CurrentStage = ActivityStage.Done;
         return DomainResult.Success();
     }
@@ -87,10 +65,5 @@ internal class Activity
         var __created = new Activity(__subject, __dueOn, __opportunity);
         opportunity.AttachActivities(__created);
         return DomainResult<Activity>.Success(__created);
-    }
-    internal __ActivityActionState CaptureActionState() => new __ActivityActionState(this.CurrentStage);
-    internal void RestoreActionState(__ActivityActionState state)
-    {
-        this.CurrentStage = state.F0;
     }
 }

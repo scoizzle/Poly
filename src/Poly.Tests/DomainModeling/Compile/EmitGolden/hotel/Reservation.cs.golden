@@ -85,73 +85,10 @@ internal class Reservation
                 return DomainResult.Failure(DomainFailure.Policy("'Confirm' blocked by policy 'PartyFits'.", "Reservation.Confirm", "PartyFits"));
             }
         }
-        var __savedThisState = this.CaptureActionState();
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfConfirm();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                this.RestoreActionState(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfConfirm()
-    {
         this.CurrentStage = ReservationStage.Confirmed;
         return DomainResult.Success();
     }
     internal DomainResult Cancel()
-    {
-        if (this.CurrentStage == ReservationStage.Requested || this.CurrentStage == ReservationStage.Confirmed)
-        {
-            if (this.CurrentStage == ReservationStage.Requested || this.CurrentStage == ReservationStage.Confirmed)
-            { }
-        }
-        else
-        {
-            return DomainResult.Failure(DomainFailure.Stage("'Cancel' is not valid for the current stage on entity 'Reservation'.", "Reservation.Cancel"));
-        }
-        var __savedThisState = this.CaptureActionState_2();
-        var __savedTarget0 = this.Room;
-        __RoomActionState_2 __savedTargetState0 = default(__RoomActionState_2);
-        if (__savedTarget0 != null)
-        {
-            __savedTargetState0 = __savedTarget0.CaptureActionState_2();
-        }
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfCancel();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                if (__savedTarget0 != null)
-                {
-                    __savedTarget0.RestoreActionState_2(__savedTargetState0);
-                }
-                this.RestoreActionState_2(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfCancel()
     {
         if (this.CurrentStage == ReservationStage.Requested || this.CurrentStage == ReservationStage.Confirmed)
         {
@@ -181,38 +118,6 @@ internal class Reservation
                 return DomainResult.Failure(DomainFailure.Policy("'CheckIn' blocked by policy 'RoomReady'.", "Reservation.CheckIn", "RoomReady"));
             }
         }
-        var __savedThisState = this.CaptureActionState_1();
-        var __savedTarget0 = this.Room;
-        __RoomActionState_2 __savedTargetState0 = default(__RoomActionState_2);
-        if (__savedTarget0 != null)
-        {
-            __savedTargetState0 = __savedTarget0.CaptureActionState_2();
-        }
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfCheckIn();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                if (__savedTarget0 != null)
-                {
-                    __savedTarget0.RestoreActionState_2(__savedTargetState0);
-                }
-                this.RestoreActionState_1(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfCheckIn()
-    {
         if (this.Folio != null)
         {
             return DomainResult.Failure(DomainFailure.Link("Cannot add a second link on 'folio': the source already has a target.", "Reservation.folio"));
@@ -236,38 +141,6 @@ internal class Reservation
         {
             return DomainResult.Failure(DomainFailure.Stage("'MarkNoShow' requires stage 'Confirmed' on entity 'Reservation'.", "Reservation.MarkNoShow", "Confirmed"));
         }
-        var __savedThisState = this.CaptureActionState_2();
-        var __savedTarget0 = this.Room;
-        __RoomActionState_2 __savedTargetState0 = default(__RoomActionState_2);
-        if (__savedTarget0 != null)
-        {
-            __savedTargetState0 = __savedTarget0.CaptureActionState_2();
-        }
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfMarkNoShow();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                if (__savedTarget0 != null)
-                {
-                    __savedTarget0.RestoreActionState_2(__savedTargetState0);
-                }
-                this.RestoreActionState_2(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfMarkNoShow()
-    {
         this.CurrentStage = ReservationStage.NoShow;
         var __notify0 = this.NotifyNoShowSubscribers();
         if (!__notify0.IsSuccess)
@@ -288,36 +161,6 @@ internal class Reservation
                 return DomainResult.Failure(DomainFailure.Policy("'PostStayCharge' blocked by policy 'HasFolio'.", "Reservation.PostStayCharge", "HasFolio"));
             }
         }
-        var __savedTarget0 = this.Folio;
-        __FolioActionState __savedTargetState0 = default(__FolioActionState);
-        if (__savedTarget0 != null)
-        {
-            __savedTargetState0 = __savedTarget0.CaptureActionState();
-        }
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfPostStayCharge();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                if (__savedTarget0 != null)
-                {
-                    __savedTarget0.RestoreActionState(__savedTargetState0);
-                }
-            }
-        }
-    }
-    private DomainResult __BodyOfPostStayCharge()
-    {
         if (this.Folio == null)
         {
             return DomainResult.Failure(DomainFailure.Required("'PostStayCharge' requires a linked 'folio' on entity 'Reservation'.", "Reservation.folio"));
@@ -347,48 +190,6 @@ internal class Reservation
                 return DomainResult.Failure(DomainFailure.Policy("'CheckOut' blocked by policy 'BillSettled'.", "Reservation.CheckOut", "BillSettled"));
             }
         }
-        var __savedThisState = this.CaptureActionState_2();
-        var __savedTarget0 = this.Room;
-        __RoomActionState_1 __savedTargetState0 = default(__RoomActionState_1);
-        if (__savedTarget0 != null)
-        {
-            __savedTargetState0 = __savedTarget0.CaptureActionState_1();
-        }
-        var __savedTarget1 = this.Guest;
-        __GuestActionState_2 __savedTargetState1 = default(__GuestActionState_2);
-        if (__savedTarget1 != null)
-        {
-            __savedTargetState1 = __savedTarget1.CaptureActionState_2();
-        }
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfCheckOut();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                if (__savedTarget0 != null)
-                {
-                    __savedTarget0.RestoreActionState_1(__savedTargetState0);
-                }
-                if (__savedTarget1 != null)
-                {
-                    __savedTarget1.RestoreActionState_2(__savedTargetState1);
-                }
-                this.RestoreActionState_2(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfCheckOut()
-    {
         this.CurrentStage = ReservationStage.Departed;
         var __notify0 = this.NotifyDepartedSubscribers();
         if (!__notify0.IsSuccess)
@@ -566,23 +367,5 @@ internal class Reservation
     private void ExitNotifyCascade(int depth)
     {
         this._notifyDepth = depth;
-    }
-    internal __ReservationActionState CaptureActionState() => new __ReservationActionState(this.CurrentStage);
-    internal void RestoreActionState(__ReservationActionState state)
-    {
-        this.CurrentStage = state.F0;
-    }
-    internal __ReservationActionState_1 CaptureActionState_1() => new __ReservationActionState_1(this.Folio, this.CurrentStage, this._notifyDepth);
-    internal void RestoreActionState_1(__ReservationActionState_1 state)
-    {
-        this.Folio = state.F0;
-        this.CurrentStage = state.F1;
-        this._notifyDepth = state.F2;
-    }
-    internal __ReservationActionState_2 CaptureActionState_2() => new __ReservationActionState_2(this.CurrentStage, this._notifyDepth);
-    internal void RestoreActionState_2(__ReservationActionState_2 state)
-    {
-        this.CurrentStage = state.F0;
-        this._notifyDepth = state.F1;
     }
 }

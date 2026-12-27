@@ -146,16 +146,6 @@ public static class DomainProgramProjection {
 
         // ── Build entity type definitions ─────────────────────────
         var handlerNames = DomainModuleLowering.BuildHandlerNames(subscriptionsBySubscriber);
-        var actionStateEntities = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var entity in entities) {
-            if (!DomainModuleLowering.EntityHasRollbackAction(entity, domain))
-                continue;
-            actionStateEntities.Add(entity.Name);
-            var actions = entity.Actions.Concat(entity.Stages.SelectMany(stage => stage.Actions)).ToList();
-            foreach (var related in DomainModuleLowering.RelatedSnapshotEntityNames(
-                         entity, actions, subscriptionsByTarget.GetValueOrDefault(entity.Name), domain))
-                actionStateEntities.Add(related);
-        }
         foreach (var entity in entities) {
             var targetSubs = subscriptionsByTarget.GetValueOrDefault(entity.Name);
             var subscriberSubs = subscriptionsBySubscriber.GetValueOrDefault(entity.Name);
@@ -163,8 +153,7 @@ public static class DomainProgramProjection {
             result.AddRange(DomainModuleLowering.BuildTypeDefsForEntity(
                 entity, domain, domainRelationships, entityLookup, metadata,
                 targetSubs, subscriberSubs, handlerNames,
-                policyBodies, subscriptionBodies, splice, provenance,
-                needsActionState: actionStateEntities.Contains(entity.Name)));
+                policyBodies, subscriptionBodies, splice, provenance));
         }
 
         return result;

@@ -69,28 +69,6 @@ internal class Quote
         {
             return DomainResult<QuoteLine>.Failure(DomainFailure.Stage("'AddLine' requires stage 'Draft' on entity 'Quote'.", "Quote.AddLine", "Draft"));
         }
-        var __savedThisState = this.CaptureActionState();
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfAddLine(sku, qty);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                this.RestoreActionState(__savedThisState);
-            }
-        }
-    }
-    private DomainResult<QuoteLine> __BodyOfAddLine(Product sku, long qty)
-    {
         var __arithLeft2 = this.Amount;
         var __arithLeft0 = qty;
         var __arithRight1 = sku.ListPrice;
@@ -127,28 +105,6 @@ internal class Quote
         {
             return DomainResult.Failure(DomainFailure.Stage("'Present' requires stage 'Draft' on entity 'Quote'.", "Quote.Present", "Draft"));
         }
-        var __savedThisState = this.CaptureActionState_1();
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfPresent();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                this.RestoreActionState_1(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfPresent()
-    {
         this.CurrentStage = QuoteStage.Presented;
         return DomainResult.Success();
     }
@@ -158,28 +114,6 @@ internal class Quote
         {
             return DomainResult.Failure(DomainFailure.Stage("'Accept' requires stage 'Presented' on entity 'Quote'.", "Quote.Accept", "Presented"));
         }
-        var __savedThisState = this.CaptureActionState_1();
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfAccept();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                this.RestoreActionState_1(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfAccept()
-    {
         this.CurrentStage = QuoteStage.Accepted;
         return DomainResult.Success();
     }
@@ -189,28 +123,6 @@ internal class Quote
         {
             return DomainResult.Failure(DomainFailure.Stage("'Reject' requires stage 'Presented' on entity 'Quote'.", "Quote.Reject", "Presented"));
         }
-        var __savedThisState = this.CaptureActionState_1();
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfReject();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                this.RestoreActionState_1(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfReject()
-    {
         this.CurrentStage = QuoteStage.Rejected;
         return DomainResult.Success();
     }
@@ -238,26 +150,5 @@ internal class Quote
         var __created = new Quote(__title, __amount, __opportunity);
         opportunity.AttachQuotes(__created);
         return DomainResult<Quote>.Success(__created);
-    }
-    internal __QuoteActionState CaptureActionState() => new __QuoteActionState(this.Amount, this._lines.Count);
-    internal void RestoreActionState(__QuoteActionState state)
-    {
-        this.Amount = state.F0;
-        if (state.F1 == 0)
-        {
-            this._lines.Clear();
-        }
-        else
-        {
-            while (this._lines.Count > state.F1)
-            {
-                this._lines.RemoveAt(this._lines.Count - 1);
-            }
-        }
-    }
-    internal __QuoteActionState_1 CaptureActionState_1() => new __QuoteActionState_1(this.CurrentStage);
-    internal void RestoreActionState_1(__QuoteActionState_1 state)
-    {
-        this.CurrentStage = state.F0;
     }
 }

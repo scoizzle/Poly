@@ -547,7 +547,11 @@ public sealed partial class DomainModuleLowering {
 
             var elementType = new NamedTypeReference(target.EntityName);
             var listType = new NamedTypeReference("List", TypeArguments: [elementType]);
-            var targetsVar = new Variable($"__savedTargets{id}") { DeclaredType = listType };
+            // A nullable collection target is assigned in both branches of the capture if/else;
+            // declaring its local nullable keeps the emitted default initialization warning-free.
+            var targetsVar = new Variable($"__savedTargets{id}") {
+                DeclaredType = target.Nullable ? new OptionalTypeReference(listType) : listType,
+            };
             var statesVar = new Variable($"__savedTargetStates{id}");
             var itemVar = new Variable($"__savedItem{id}");
             var fillIndex = new Variable($"__savedIndex{id}") { DeclaredType = TypeReference.To(typeof(int)) };

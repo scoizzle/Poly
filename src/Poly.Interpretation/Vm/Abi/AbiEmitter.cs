@@ -814,7 +814,7 @@ public static partial class AbiEmitter {
                 $"cannot construct '{syntaxType.FullName}' without a closed owner type.", at: n);
         if (syntaxType is not null) {
             seq.Add(Call(null, SyntaxTagHandleInfo, ctx.HeapLocal, ctx.RingVar(slot), Constant(syntaxType, typeof(AstTypeDefinition))));
-            if (syntaxType.Form is TypeDeclarationForm.Record or TypeDeclarationForm.Class) {
+            if (syntaxType.Form is TypeDeclarationForm.Record or TypeDeclarationForm.Class or TypeDeclarationForm.Struct) {
                 var defaultBagObj = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(ctx.RingVar(slot), typeof(int)));
                 AppendDefaultStoredMembers(syntaxType, defaultBagObj, seq);
             }

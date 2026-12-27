@@ -150,7 +150,7 @@ internal class EventHold
         }
         var __savedThisState = this.CaptureActionState();
         var __savedTarget0 = this.Hall;
-        __HallActionState_2 __savedTargetState0 = default(__HallActionState_2)!;
+        __HallActionState_2 __savedTargetState0 = default(__HallActionState_2);
         if (__savedTarget0 != null)
         {
             __savedTargetState0 = __savedTarget0.CaptureActionState_2();
@@ -206,7 +206,7 @@ internal class EventHold
         }
         var __savedThisState = this.CaptureActionState();
         var __savedTarget0 = this.Section;
-        __SectionActionState_1 __savedTargetState0 = default(__SectionActionState_1)!;
+        __SectionActionState_1 __savedTargetState0 = default(__SectionActionState_1);
         if (__savedTarget0 != null)
         {
             __savedTargetState0 = __savedTarget0.CaptureActionState_1();
@@ -262,13 +262,13 @@ internal class EventHold
         }
         var __savedThisState = this.CaptureActionState_1();
         var __savedTarget0 = this.Hall;
-        __HallActionState_2 __savedTargetState0 = default(__HallActionState_2)!;
+        __HallActionState_2 __savedTargetState0 = default(__HallActionState_2);
         if (__savedTarget0 != null)
         {
             __savedTargetState0 = __savedTarget0.CaptureActionState_2();
         }
         var __savedTarget1 = this.Guest;
-        __GuestActionState_1 __savedTargetState1 = default(__GuestActionState_1)!;
+        __GuestActionState_1 __savedTargetState1 = default(__GuestActionState_1);
         if (__savedTarget1 != null)
         {
             __savedTargetState1 = __savedTarget1.CaptureActionState_1();
@@ -333,13 +333,13 @@ internal class EventHold
         }
         var __savedThisState = this.CaptureActionState_1();
         var __savedTarget0 = this.Section;
-        __SectionActionState_1 __savedTargetState0 = default(__SectionActionState_1)!;
+        __SectionActionState_1 __savedTargetState0 = default(__SectionActionState_1);
         if (__savedTarget0 != null)
         {
             __savedTargetState0 = __savedTarget0.CaptureActionState_1();
         }
         var __savedTarget1 = this.Guest;
-        __GuestActionState_1 __savedTargetState1 = default(__GuestActionState_1)!;
+        __GuestActionState_1 __savedTargetState1 = default(__GuestActionState_1);
         if (__savedTarget1 != null)
         {
             __savedTargetState1 = __savedTarget1.CaptureActionState_1();

@@ -239,6 +239,14 @@ public sealed partial class DomainModuleLowering {
             if (methods.Any(method => string.Equals(method.Name, ActionStateCreateMethodName, StringComparison.Ordinal)))
                 createMethods.Add(ActionStateCreateMethodName);
 
+            // A single declared key whose property already carries an explicit unique constraint emits
+            // the storage unique guard (ExistsWith{Property}); the declared-key probe would repeat the
+            // same synchronous Any query on every create.
+            if (keyProperties.Count == 1
+                && !IsPolyMintedKeyProperty(keyProperties[0])
+                && keyProperties[0].Constraints.OfType<UniqueConstraint>().Any())
+                continue;
+
             foreach (var methodName in createMethods) {
                 var method = methods.First(candidate =>
                     string.Equals(candidate.Name, methodName, StringComparison.Ordinal));

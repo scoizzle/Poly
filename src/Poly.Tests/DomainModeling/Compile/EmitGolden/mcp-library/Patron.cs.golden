@@ -79,28 +79,6 @@ internal class Patron
                 return DomainResult<Loan>.Failure(DomainFailure.Policy("'CheckOut' blocked by policy 'GoodStanding'.", "Patron.CheckOut", "GoodStanding"));
             }
         }
-        var __savedThisState = this.CaptureActionState_1();
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfCheckOut(book);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                this.RestoreActionState_1(__savedThisState);
-            }
-        }
-    }
-    private DomainResult<Loan> __BodyOfCheckOut(Book book)
-    {
         var __create0 = this.CreateLoans(book);
         if (!__create0.IsSuccess)
         {
@@ -142,21 +120,6 @@ internal class Patron
             while (this._fines.Count > state.F0)
             {
                 this._fines.RemoveAt(this._fines.Count - 1);
-            }
-        }
-    }
-    internal __PatronActionState_1 CaptureActionState_1() => new __PatronActionState_1(this._loans.Count);
-    internal void RestoreActionState_1(__PatronActionState_1 state)
-    {
-        if (state.F0 == 0)
-        {
-            this._loans.Clear();
-        }
-        else
-        {
-            while (this._loans.Count > state.F0)
-            {
-                this._loans.RemoveAt(this._loans.Count - 1);
             }
         }
     }

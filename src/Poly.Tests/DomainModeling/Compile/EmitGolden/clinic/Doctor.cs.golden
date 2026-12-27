@@ -25,7 +25,7 @@ internal class Doctor
     internal DomainResult StartShift()
     {
         var __savedTarget0 = this.Schedule;
-        __ScheduleActionState __savedTargetState0 = default(__ScheduleActionState)!;
+        __ScheduleActionState __savedTargetState0 = default(__ScheduleActionState);
         if (__savedTarget0 != null)
         {
             __savedTargetState0 = __savedTarget0.CaptureActionState();

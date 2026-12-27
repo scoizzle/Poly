@@ -1,4 +1,5 @@
 using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Libraries.Temporal;
 using Poly.DomainModeling.Meaning;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Constraints;
@@ -167,12 +168,13 @@ public sealed partial class DomainModuleLowering {
             var restoreBody = new List<Node>();
             var restoreLocals = new List<Node>();
 
+            var isStructSnapshot = SnapshotIsStruct(plan);
             void AddField(string propertyName, Node type, Node value) {
                 var parameterIndex = constructorParameters.Count;
                 snapshotProperties.Add(new PropertyDefinitionNode(
                     propertyName, type,
                     Getter: new PropertyGetterDefinitionNode(),
-                    Setter: new PropertySetterDefinitionNode(AccessModifier: AccessModifier.Private)));
+                    Setter: isStructSnapshot ? null : new PropertySetterDefinitionNode(AccessModifier: AccessModifier.Private)));
                 constructorParameters.Add(new Parameter($"p{parameterIndex}", type));
                 constructorBody.Add(new Assignment(
                     new Member(new ThisReference(), propertyName), new Variable($"p{parameterIndex}")));
@@ -204,7 +206,9 @@ public sealed partial class DomainModuleLowering {
                         captureLocals.Add(targetVar);
                         captureLocals.Add(stateVar);
                         captureNodes.Add(new Assignment(targetVar, target.Expression));
-                        captureNodes.Add(new Assignment(stateVar, new NullForgiving(new Default(targetSnapshotType))));
+                        var targetStateDefault = new Default(targetSnapshotType);
+                        captureNodes.Add(new Assignment(stateVar,
+                            SnapshotIsStruct(targetPlan) ? targetStateDefault : new NullForgiving(targetStateDefault)));
                         var nestedArgs = LowerNestedRollbackArguments(
                             target, candidate: null, entity, plan.FreeParameters, domain, analysis);
                         captureNodes.AddRange(nestedArgs.Prelude);
@@ -323,12 +327,22 @@ public sealed partial class DomainModuleLowering {
                 Constructors: [new ConstructorDefinitionNode(
                     constructorParameters, new Block(constructorBody), AccessModifier: AccessModifier.Internal)],
                 Properties: snapshotProperties,
-                AccessModifier: AccessModifier.Internal) {
-                IsSealed = true,
+                AccessModifier: AccessModifier.Internal,
+                Form: isStructSnapshot ? TypeDeclarationForm.Struct : TypeDeclarationForm.Class,
+                Semantics: isStructSnapshot ? TypeDefinitionSemantics.ImmutableValue : null) {
+                IsSealed = !isStructSnapshot,
             });
         }
         return snapshotTypes;
     }
+
+    private const int MaxStructSnapshotFields = 8;
+
+    private static int SnapshotFieldCount(ActionWritePlan plan) =>
+        plan.SelfSlots.Count + plan.Targets.Sum(target => target.IsCollection ? 3 : 2);
+
+    private static bool SnapshotIsStruct(ActionWritePlan plan) =>
+        SnapshotFieldCount(plan) is >= 1 and <= MaxStructSnapshotFields;
 
     private static Node Field(string name) => new Member(new ThisReference(), name);
 
@@ -473,10 +487,11 @@ public sealed partial class DomainModuleLowering {
     /// <summary>True when the action's wrapper needs state capture/restore on failure.</summary>
     internal static bool ActionRequiresStateRollback(Entity entity, Action action, Domain domain) {
         var hooks = HooksForAction(ContractEventHooks(domain, entity), action);
-        return ActionRequiresStateRollback(entity, action, hooks.Count > 0);
+        return ActionRequiresStateRollback(entity, action, hooks.Count > 0, domain, RuntimeAnalysisCache.GetOrAnalyze(domain));
     }
 
-    private static bool ActionRequiresStateRollback(Entity entity, Action action, bool hasActionHooks) {
+    private static bool ActionRequiresStateRollback(
+        Entity entity, Action action, bool hasActionHooks, Domain domain, INodeMetadataProvider analysis) {
         // A hook dispatch bumps the aggregate event version and can fail at the handler, so it needs restore.
         if (hasActionHooks)
             return true;
@@ -487,23 +502,33 @@ public sealed partial class DomainModuleLowering {
         // A single assign evaluates its guards before writing; a failed assign leaves nothing behind.
         if (action.Effects.Count == 1 && action.Effects[0] is AssignEffect)
             return false;
-        return !AllEffectsArePostMutationInfallible(entity, action.Effects);
+        return !AllEffectsArePostMutationInfallible(entity, action, domain, analysis);
     }
 
-    /// <summary>True when the effects are a flat sequence of own scalar assigns and every assign after the
-    /// first (which can fail only before its own write) is a statically infallible literal write.</summary>
+    /// <summary>True when the effects cannot fail after their first mutation: a flat sequence of own scalar
+    /// assigns whose later writes lower without a failure path, or a single append-only create-in whose
+    /// child factory validates before attaching it to the owner.</summary>
     private static bool AllEffectsArePostMutationInfallible(
-        Entity entity, IReadOnlyList<Poly.DomainModeling.Ontology.Effect> effects) {
-        var index = 0;
-        foreach (var effect in FlattenCompositeEffects(effects)) {
-            if (effect is not AssignEffect assign)
-                return false;
-            // The first assign cannot leave state behind when it fails: its guards run before its write.
-            if (index > 0 && !IsInfallibleAssign(entity, assign))
-                return false;
-            index++;
+        Entity entity, Action action, Domain domain, INodeMetadataProvider analysis) {
+        var effects = FlattenCompositeEffects(action.Effects).ToList();
+        if (effects.Count == 0)
+            return false;
+        if (effects.Count == 1) {
+            return effects[0] switch {
+                AssignEffect => true,
+                CreateEntityInRelationshipEffect createIn =>
+                    SingleCreateInIsPostMutationInfallible(entity, createIn, domain, analysis),
+                _ => false,
+            };
         }
-        return index > 0;
+        if (effects.Any(static effect => effect is not AssignEffect))
+            return false;
+        for (var index = 1; index < effects.Count; index++) {
+            // The first assign cannot leave state behind when it fails: its guards run before its write.
+            if (!IsPostMutationInfallibleAssign(entity, action, (AssignEffect)effects[index], domain, analysis))
+                return false;
+        }
+        return true;
     }
 
     private static IEnumerable<Poly.DomainModeling.Ontology.Effect> FlattenCompositeEffects(
@@ -519,7 +544,8 @@ public sealed partial class DomainModuleLowering {
         }
     }
 
-    private static bool IsInfallibleAssign(Entity entity, AssignEffect assign) {
+    private static bool IsPostMutationInfallibleAssign(
+        Entity entity, Action action, AssignEffect assign, Domain domain, INodeMetadataProvider analysis) {
         if (assign.Target is not PropertyAccess target)
             return false;
         var property = entity.Properties.FirstOrDefault(candidate =>
@@ -528,17 +554,164 @@ public sealed partial class DomainModuleLowering {
             return false;
         if (property.Constraints.Any(static constraint => constraint is UniqueConstraint))
             return false;
-        if (assign.Value is not Literal literal)
+        if (DeclaredKeyStorageBacked(domain)
+            && DeclaredKeyProperties(entity, domain) is { } keyProperties
+            && keyProperties.Any(candidate => string.Equals(candidate.Name, property.Name, StringComparison.Ordinal)))
             return false;
-        return literal.Value is not null || !EntityStructureAnalyzer.IsRequired(property);
+        if (!IsPureAssignValue(assign.Value, entity, action, property, domain, analysis))
+            return false;
+        var lowered = TryLowerAssign(entity, action, assign, domain, analysis);
+        return lowered is not null && !ContainsFailurePath(lowered);
     }
+
+    /// <summary>True for the RHS shapes with no hidden fallible operation: constants, clock reads, own scalar or
+    /// parameter reads, and enum members. Lowering decides whether the target's constraints add a failure guard.</summary>
+    private static bool IsPureAssignValue(
+        DomainExpression value, Entity entity, Action action, Property property,
+        Domain domain, INodeMetadataProvider analysis) {
+        switch (value) {
+            case Literal:
+            case Now:
+            case Today:
+                return true;
+            case ParameterAccess parameter:
+                return action.Parameters.Any(candidate =>
+                    string.Equals(candidate.Name, parameter.Name, StringComparison.Ordinal));
+            case PropertyAccess access:
+                if (action.Parameters.Any(candidate =>
+                        string.Equals(candidate.Name, access.Name, StringComparison.Ordinal)))
+                    return true;
+                if (entity.Properties.Any(candidate =>
+                        string.Equals(candidate.Name, access.Name, StringComparison.Ordinal)))
+                    return true;
+                return TryResolveEnumType(domain, analysis, property.Type.TypeName, out var enumType)
+                    && enumType is not null
+                    && enumType.MemberNames.Contains(access.Name, StringComparer.Ordinal);
+            default:
+                return false;
+        }
+    }
+
+    private static Node? TryLowerAssign(
+        Entity entity, Action action, AssignEffect assign, Domain domain, INodeMetadataProvider analysis) {
+        try {
+            var resultType = action.Result is { Members.Count: > 0 }
+                ? new NamedTypeReference("DomainResult",
+                    TypeArguments: [MapDomainTypeRef(action.Result.Members[0].Type, domain, analysis)])
+                : new NamedTypeReference("DomainResult");
+            var context = CreateActionLoweringContext(
+                entity, action, domain, analysis, resultType,
+                action.Parameters.Count > 0
+                    ? action.Parameters.Select(parameter => parameter.Name).ToHashSet(StringComparer.Ordinal)
+                    : null,
+                stageEnumTypeName: null,
+                postTransitionNotifyStages: null,
+                previousStageNotifyStages: null,
+                sourceStageName: null,
+                names: new LocalNames(),
+                hoistedRequiredNavigations: null);
+            return new EffectLoweringPass(entity, context).TryLowerVmNode(assign);
+        }
+        catch (Exception) {
+            return null;
+        }
+    }
+
+    private static bool ContainsFailurePath(Node node) {
+        if (node is Return or ThrowStatement)
+            return true;
+        foreach (var child in node.Children) {
+            if (child is not null && ContainsFailurePath(child))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>A single create-in is post-mutation infallible only when the child factory validates before it
+    /// attaches into the owner's append-only collection, has no other fallible attach, and the owner has no
+    /// subscription handler that runs after that attach.</summary>
+    private static bool SingleCreateInIsPostMutationInfallible(
+        Entity owner, CreateEntityInRelationshipEffect createIn, Domain domain, INodeMetadataProvider analysis) {
+        var relationship = owner.Navigations.FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, createIn.RelationshipName, StringComparison.Ordinal));
+        if (relationship is null || relationship.Cardinality is not RelationshipCardinality.OneToMany)
+            return false;
+        var target = domain.Types.OfType<Entity>().FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, relationship.Target.TypeName, StringComparison.Ordinal));
+        if (target is null)
+            return false;
+        string? filledName;
+        try {
+            filledName = CreateInWiring.FilledNavigationName(analysis, owner.Name, relationship.Name);
+        }
+        catch (Exception) {
+            return false;
+        }
+        if (filledName is null)
+            return false;
+        var filledNav = target.Navigations.FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, filledName, StringComparison.Ordinal));
+        if (filledNav is null)
+            return false;
+        var wiredInverse = CreateInWiring.Inverse(target, filledNav, owner);
+        if (wiredInverse is null
+            || !string.Equals(wiredInverse.Name, relationship.Name, StringComparison.Ordinal))
+            return false;
+        var structure = analysis.GetStructure(target);
+        if (structure is null)
+            return false;
+        foreach (var slot in structure.CreateSlots) {
+            if (slot.Shape != CreateSlotShape.Reference
+                || string.Equals(slot.Name, filledName, StringComparison.Ordinal))
+                continue;
+            var nav = target.Navigations.FirstOrDefault(candidate =>
+                string.Equals(candidate.Name, slot.Name, StringComparison.Ordinal));
+            if (nav is null)
+                return false;
+            var peer = domain.Types.OfType<Entity>().FirstOrDefault(candidate =>
+                string.Equals(candidate.Name, nav.Target.TypeName, StringComparison.Ordinal));
+            if (peer is null)
+                return false;
+            var inverse = CreateInWiring.Inverse(target, nav, peer);
+            if (inverse is not null
+                && CreateInWiring.IsCollection(inverse)
+                && AttachReturnsResult(inverse, target.Name, domain))
+                return false;
+        }
+        if (structure.HasStages && target.InitialStage is { } initialStage) {
+            // CreateNav notifies subscribers watching the initial stage and replays recorded entry
+            // transitions to any subscriber on this relationship; both can fail after the attach.
+            if (OwnerSubscribesToStage(owner, relationship.Name, initialStage.Name))
+                return false;
+            if (initialStage.OnEntryEffects.Count > 0
+                && OwnerSubscribesToRelationship(owner, relationship.Name))
+                return false;
+        }
+        return true;
+    }
+
+    private static IEnumerable<StageSubscription> OwnerSubscriptions(Entity owner) =>
+        owner.Subscriptions.Concat(owner.Stages.SelectMany(stage => stage.Subscriptions));
+
+    private static bool OwnerSubscribesToRelationship(Entity owner, string relationshipName) =>
+        OwnerSubscriptions(owner).Any(subscription =>
+            string.Equals(subscription.RelationshipName, relationshipName, StringComparison.Ordinal));
+
+    private static bool OwnerSubscribesToStage(Entity owner, string relationshipName, string stageName) =>
+        OwnerSubscriptions(owner).Any(subscription =>
+            string.Equals(subscription.RelationshipName, relationshipName, StringComparison.Ordinal)
+            && subscription.StageNames.Contains(stageName, StringComparer.Ordinal));
 
     internal static bool EntityHasRollbackAction(Entity entity, Domain domain) {
         var hooks = ContractEventHooks(domain, entity);
-        return entity.Actions.Any(action => ActionRequiresStateRollback(entity, action, hooks.Count > 0))
+        var analysis = RuntimeAnalysisCache.GetOrAnalyze(domain);
+        return entity.Actions.Any(action => ActionRequiresStateRollback(entity, action, hooks.Count > 0, domain, analysis))
             || entity.Stages.Any(stage => stage.Actions.Any(action =>
-                ActionRequiresStateRollback(entity, action, hooks.Count > 0)));
+                ActionRequiresStateRollback(entity, action, hooks.Count > 0, domain, analysis)));
     }
+
+    internal static bool PlanHasRollbackWork(ActionRollbackPlan plan) =>
+        plan.Capture.Count > 0 || plan.Restore.Count > 0;
 
     internal sealed record ActionRollbackPlan(
         List<Node> Locals, List<Node> Capture, List<Node> Restore) {
@@ -1976,7 +2149,7 @@ public sealed partial class DomainModuleLowering {
             var variants = entity.Actions.Concat(entity.Stages.SelectMany(stage => stage.Actions)).ToList();
             foreach (var group in variants.GroupBy(action => action.Name, StringComparer.Ordinal)) {
                 var groupVariants = group.ToList();
-                if (!ActionGroupRequiresStateRollback(entity, groupVariants, domain))
+                if (!ActionGroupRequiresStateRollback(entity, groupVariants, domain, analysis))
                     continue;
                 var plan = env.ActionPlanFor(entity.Name, group.Key).Plan;
                 catalog.AddActionPlan(entity.Name, group.Key, plan);
@@ -2002,9 +2175,9 @@ public sealed partial class DomainModuleLowering {
     }
 
     private static bool ActionGroupRequiresStateRollback(
-        Entity entity, IReadOnlyList<Action> variants, Domain domain) {
+        Entity entity, IReadOnlyList<Action> variants, Domain domain, INodeMetadataProvider analysis) {
         var hooks = HooksForAction(ContractEventHooks(domain, entity), variants[0].Name, variants);
-        return variants.Any(variant => ActionRequiresStateRollback(entity, variant, hooks.Count > 0));
+        return variants.Any(variant => ActionRequiresStateRollback(entity, variant, hooks.Count > 0, domain, analysis));
     }
 
     private sealed record RollbackFilterCondition(
@@ -2115,7 +2288,8 @@ public sealed partial class DomainModuleLowering {
 
         foreach (var target in writePlan.Targets) {
             var id = index++;
-            var planIndex = catalog.PlanIndex(target.EntityName, TargetPlan(target));
+            var targetPlan = TargetPlan(target);
+            var planIndex = catalog.PlanIndex(target.EntityName, targetPlan);
             var snapshotType = new NamedTypeReference(ActionStateTypeName(target.EntityName, planIndex));
             if (!target.IsCollection) {
                 var targetVar = new Variable($"__savedTarget{id}");
@@ -2125,7 +2299,9 @@ public sealed partial class DomainModuleLowering {
                 locals.Add(targetVar);
                 locals.Add(stateVar);
                 capture.Add(new Assignment(targetVar, target.Expression));
-                capture.Add(new Assignment(stateVar, new NullForgiving(new Default(snapshotType))));
+                var stateDefault = new Default(snapshotType);
+                capture.Add(new Assignment(stateVar,
+                    SnapshotIsStruct(targetPlan) ? stateDefault : new NullForgiving(stateDefault)));
                 var nestedArgs = LowerNestedRollbackArguments(
                     target, candidate: null, entity, writePlan.FreeParameters, domain, analysis);
                 locals.AddRange(nestedArgs.Locals);

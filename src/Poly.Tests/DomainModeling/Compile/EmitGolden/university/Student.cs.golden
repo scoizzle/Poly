@@ -80,7 +80,7 @@ internal class Student
         }
         var __savedThisState = this.CaptureActionState_4();
         var __savedTarget0 = offering;
-        __SectionActionState_4 __savedTargetState0 = default(__SectionActionState_4)!;
+        __SectionActionState_4 __savedTargetState0 = default(__SectionActionState_4);
         if (__savedTarget0 != null)
         {
             __savedTargetState0 = __savedTarget0.CaptureActionState_4();

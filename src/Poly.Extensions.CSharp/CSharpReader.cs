@@ -85,7 +85,8 @@ public static class CSharpReader {
         private bool AtTypeDeclaration() => Current.Kind is
             CSharpTokenKind.KwClass or CSharpTokenKind.KwRecord or CSharpTokenKind.KwInterface
             or CSharpTokenKind.KwEnum or CSharpTokenKind.KwPublic or CSharpTokenKind.KwPrivate
-            or CSharpTokenKind.KwInternal or CSharpTokenKind.KwProtected or CSharpTokenKind.KwSealed or CSharpTokenKind.LBracket;
+            or CSharpTokenKind.KwInternal or CSharpTokenKind.KwProtected or CSharpTokenKind.KwSealed
+            or CSharpTokenKind.KwReadonly or CSharpTokenKind.LBracket;
 
         // ── match plumbing ───────────────────────────────────────────────────
 
@@ -274,6 +275,17 @@ public static class CSharpReader {
                 ValidateModifiers(modifiers, "enum declaration", [.. AccessModifierKinds]);
             else if (isInterface)
                 ValidateModifiers(modifiers, "interface declaration", [.. AccessModifierKinds]);
+            else if (match.PatternName == "struct") {
+                ValidateModifiers(modifiers, "struct declaration", [.. AccessModifierKinds, "readonly"]);
+                if (!modifiers.Readonly) {
+                    var structToken = match.Tokens.FirstOrDefault(token => token.Kind == CSharpTokenKind.KwStruct);
+                    if (structToken.Kind == CSharpTokenKind.KwStruct)
+                        throw GrammarError.Error(
+                            "mutable struct is not supported; only a readonly struct is part of the exported C# subset.",
+                            structToken.Line, structToken.Col);
+                    throw Error("mutable struct is not supported; only a readonly struct is part of the exported C# subset.");
+                }
+            }
             else
                 ValidateModifiers(modifiers, "type declaration", [.. AccessModifierKinds, "static", "sealed"]);
             if (isInterface && body is not null) {
@@ -304,6 +316,7 @@ public static class CSharpReader {
                 "record-semi" or "record" => BuildRecordOrClassBody(body, name, baseType, interfaces, genericParameters, primaryParameters, TypeDeclarationForm.Record, Semantics: TypeDefinitionSemantics.ImmutableValue, modifiers),
                 "record-struct" or "record-struct-semi" => throw Error(
                     "record struct is not supported; only a record class is part of the exported subset."),
+                "struct" => BuildRecordOrClassBody(body, name, baseType, interfaces, genericParameters, null, TypeDeclarationForm.Struct, Semantics: TypeDefinitionSemantics.ImmutableValue, modifiers),
                 "class" => BuildRecordOrClassBody(body, name, baseType, interfaces, genericParameters, null, TypeDeclarationForm.Class, Semantics: null, modifiers),
                 _ => throw new InvalidOperationException($"Cannot fold type-decl '{match.PatternName}'."),
             };

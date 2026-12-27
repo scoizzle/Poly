@@ -72,10 +72,13 @@ public sealed partial class DomainModuleLowering {
         var hooks = contractEventHooks is null
             ? []
             : HooksForAction(contractEventHooks, action);
-        var rollback = ActionRequiresStateRollback(entity, action, hooks.Count > 0)
-            ? BuildActionRollbackPlan(entity, [action], domain, analysis,
-                rollbackCatalog ?? BuildActionRollbackCatalog(domain, analysis))
-            : null;
+        ActionRollbackPlan? rollback = null;
+        if (ActionRequiresStateRollback(entity, action, hooks.Count > 0, domain, analysis)) {
+            var plan = BuildActionRollbackPlan(entity, [action], domain, analysis,
+                rollbackCatalog ?? BuildActionRollbackCatalog(domain, analysis));
+            if (PlanHasRollbackWork(plan))
+                rollback = plan;
+        }
         Block body;
         if (rollback is not null) {
             var split = BuildSplitActionBody(entity, action, stageEnumTypeName,
@@ -545,10 +548,13 @@ public sealed partial class DomainModuleLowering {
             ? []
             : HooksForAction(contractEventHooks, representative.Name, [.. variants.Select(variant => variant.Action)]);
         var hasActionHooks = hooks.Count > 0;
-        var rollback = variants.Any(variant => ActionRequiresStateRollback(entity, variant.Action, hasActionHooks))
-            ? BuildActionRollbackPlan(entity, [.. variants.Select(variant => variant.Action)], domain, analysis,
-                rollbackCatalog ?? BuildActionRollbackCatalog(domain, analysis))
-            : null;
+        ActionRollbackPlan? rollback = null;
+        if (variants.Any(variant => ActionRequiresStateRollback(entity, variant.Action, hasActionHooks, domain, analysis))) {
+            var plan = BuildActionRollbackPlan(entity, [.. variants.Select(variant => variant.Action)], domain, analysis,
+                rollbackCatalog ?? BuildActionRollbackCatalog(domain, analysis));
+            if (PlanHasRollbackWork(plan))
+                rollback = plan;
+        }
 
         // One method holds every stage branch and the entity-level tail, so their
         // locals come from one name source and cannot collide.
@@ -754,15 +760,30 @@ public sealed partial class DomainModuleLowering {
         Node? methodResultType = null,
         IReadOnlySet<string>? hoistedRequiredNavigations = null) {
         if (action.Effects.Count == 0) return null;
+        Node actionResultType = methodResultType ?? (isVoid
+            ? new NamedTypeReference("DomainResult")
+            : new NamedTypeReference("DomainResult",
+                TypeArguments: [MapDomainTypeRef(action.Result.Members[0].Type, domain, analysis)]));
+        var context = CreateActionLoweringContext(
+            entity, action, domain, analysis, actionResultType, paramNames,
+            stageEnumTypeName, postTransitionNotifyStages, previousStageNotifyStages,
+            sourceStageName, names, hoistedRequiredNavigations);
+        var effectPass = new EffectLoweringPass(entity, context);
+        return effectPass.LowerActionBody(action.Effects);
+    }
+
+    internal static LoweringContext CreateActionLoweringContext(
+        Entity entity, Action action, Domain domain, INodeMetadataProvider analysis,
+        Node actionResultType, HashSet<string>? actionParameterNames, string? stageEnumTypeName,
+        IReadOnlySet<string>? postTransitionNotifyStages,
+        IReadOnlySet<string>? previousStageNotifyStages,
+        string? sourceStageName, LocalNames? names,
+        IReadOnlySet<string>? hoistedRequiredNavigations) {
         var enumProps = GetEnumPropertyNames(entity, domain, analysis);
         var esm = analysis.GetStructure(entity);
         var lifecycleStages = esm?.LifecyclePropertyName is { } lifecycleProperty
             ? LifecycleStagesAssignedBy(action.Effects, lifecycleProperty)
             : null;
-        Node actionResultType = methodResultType ?? (isVoid
-            ? new NamedTypeReference("DomainResult")
-            : new NamedTypeReference("DomainResult",
-                TypeArguments: [MapDomainTypeRef(action.Result.Members[0].Type, domain, analysis)]));
         var parameterGuards = ParameterGuardFactsExtractor.FromAction(action, domain);
         var entryGuarded = action.Parameters
             .Where(parameter => NeedsRequiredReferenceEntryGuard(parameter, domain, analysis))
@@ -778,11 +799,11 @@ public sealed partial class DomainModuleLowering {
             }
             parameterGuards = merged;
         }
-        var context = new LoweringContext(
+        return new LoweringContext(
             new ThisReference(),
             analysis,
             domain,
-            ActionParameterNames: paramNames,
+            ActionParameterNames: actionParameterNames,
             StageEnumTypeName: stageEnumTypeName,
             PostTransitionNotifyStages: postTransitionNotifyStages,
             PreviousStageNotifyStages: previousStageNotifyStages,
@@ -801,8 +822,6 @@ public sealed partial class DomainModuleLowering {
             ParameterGuards = parameterGuards,
             HoistedRequiredNavigations = hoistedRequiredNavigations
         };
-        var effectPass = new EffectLoweringPass(entity, context);
-        return effectPass.LowerActionBody(action.Effects);
     }
 
     /// <summary>Entity type name for each action parameter whose declared type is an entity.</summary>

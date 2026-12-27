@@ -186,7 +186,7 @@ internal class Opportunity
         }
         var __savedThisState = this.CaptureActionState_2();
         var __savedTarget0 = this.Account;
-        __AccountActionState_3 __savedTargetState0 = default(__AccountActionState_3)!;
+        __AccountActionState_3 __savedTargetState0 = default(__AccountActionState_3);
         if (__savedTarget0 != null)
         {
             __savedTargetState0 = __savedTarget0.CaptureActionState_3();
@@ -238,7 +238,7 @@ internal class Opportunity
         }
         var __savedThisState = this.CaptureActionState_2();
         var __savedTarget0 = this.Account;
-        __AccountActionState_3 __savedTargetState0 = default(__AccountActionState_3)!;
+        __AccountActionState_3 __savedTargetState0 = default(__AccountActionState_3);
         if (__savedTarget0 != null)
         {
             __savedTargetState0 = __savedTarget0.CaptureActionState_3();
@@ -285,42 +285,10 @@ internal class Opportunity
     {
         if (this.CurrentStage == OpportunityStage.Qualify || this.CurrentStage == OpportunityStage.Propose || this.CurrentStage == OpportunityStage.Commit)
         {
-            if (this.CurrentStage == OpportunityStage.Qualify || this.CurrentStage == OpportunityStage.Propose || this.CurrentStage == OpportunityStage.Commit)
+            if (subject == null)
             {
-                if (subject == null)
-                {
-                    return DomainResult<Activity>.Failure(DomainFailure.Required("'subject' is required.", "Opportunity.Log"));
-                }
+                return DomainResult<Activity>.Failure(DomainFailure.Required("'subject' is required.", "Opportunity.Log"));
             }
-        }
-        else
-        {
-            return DomainResult<Activity>.Failure(DomainFailure.Stage("'Log' is not valid for the current stage on entity 'Opportunity'.", "Opportunity.Log"));
-        }
-        var __savedThisState = this.CaptureActionState_3();
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfLog(subject);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                this.RestoreActionState_3(__savedThisState);
-            }
-        }
-    }
-    private DomainResult<Activity> __BodyOfLog(string subject)
-    {
-        if (this.CurrentStage == OpportunityStage.Qualify || this.CurrentStage == OpportunityStage.Propose || this.CurrentStage == OpportunityStage.Commit)
-        {
             var __create0 = this.CreateActivities(subject);
             if (!__create0.IsSuccess)
             {
@@ -409,28 +377,6 @@ internal class Opportunity
         {
             return DomainResult<Quote>.Failure(DomainFailure.Stage("'QuoteDeal' requires stage 'Qualify' on entity 'Opportunity'.", "Opportunity.QuoteDeal", "Qualify"));
         }
-        var __savedThisState = this.CaptureActionState_4();
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfQuoteDeal();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                this.RestoreActionState_4(__savedThisState);
-            }
-        }
-    }
-    private DomainResult<Quote> __BodyOfQuoteDeal()
-    {
         var __create0 = this.CreateQuotes(this.Title, 0L);
         if (!__create0.IsSuccess)
         {
@@ -485,7 +431,7 @@ internal class Opportunity
         }
         var __savedThisState = this.CaptureActionState_2();
         var __savedTarget0 = this.Account;
-        __AccountActionState_4 __savedTargetState0 = default(__AccountActionState_4)!;
+        __AccountActionState_4 __savedTargetState0 = default(__AccountActionState_4);
         if (__savedTarget0 != null)
         {
             __savedTargetState0 = __savedTarget0.CaptureActionState_4();
@@ -789,35 +735,5 @@ internal class Opportunity
         }
         this.__deferringStageNotifications = state.F3;
         this._notifyDepth = state.F4;
-    }
-    internal __OpportunityActionState_3 CaptureActionState_3() => new __OpportunityActionState_3(this._activities.Count);
-    internal void RestoreActionState_3(__OpportunityActionState_3 state)
-    {
-        if (state.F0 == 0)
-        {
-            this._activities.Clear();
-        }
-        else
-        {
-            while (this._activities.Count > state.F0)
-            {
-                this._activities.RemoveAt(this._activities.Count - 1);
-            }
-        }
-    }
-    internal __OpportunityActionState_4 CaptureActionState_4() => new __OpportunityActionState_4(this._quotes.Count);
-    internal void RestoreActionState_4(__OpportunityActionState_4 state)
-    {
-        if (state.F0 == 0)
-        {
-            this._quotes.Clear();
-        }
-        else
-        {
-            while (this._quotes.Count > state.F0)
-            {
-                this._quotes.RemoveAt(this._quotes.Count - 1);
-            }
-        }
     }
 }

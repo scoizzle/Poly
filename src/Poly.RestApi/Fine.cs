@@ -43,7 +43,7 @@ internal class Fine
         }
         var __savedThisState = this.CaptureActionState_1();
         var __savedTarget0 = this.Patron;
-        __PatronActionState_4 __savedTargetState0 = default(__PatronActionState_4)!;
+        __PatronActionState_4 __savedTargetState0 = default(__PatronActionState_4);
         if (__savedTarget0 != null)
         {
             __savedTargetState0 = __savedTarget0.CaptureActionState_4();
@@ -98,7 +98,7 @@ internal class Fine
         }
         var __savedThisState = this.CaptureActionState();
         var __savedTarget0 = this.Patron;
-        __PatronActionState_4 __savedTargetState0 = default(__PatronActionState_4)!;
+        __PatronActionState_4 __savedTargetState0 = default(__PatronActionState_4);
         if (__savedTarget0 != null)
         {
             __savedTargetState0 = __savedTarget0.CaptureActionState_4();

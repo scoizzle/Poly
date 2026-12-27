@@ -45,7 +45,7 @@ internal class Loan
         }
         var __savedThisState = this.CaptureActionState_1();
         var __savedTarget0 = this.Patron;
-        __PatronActionState __savedTargetState0 = default(__PatronActionState)!;
+        __PatronActionState __savedTargetState0 = default(__PatronActionState);
         if (__savedTarget0 != null)
         {
             __savedTargetState0 = __savedTarget0.CaptureActionState();

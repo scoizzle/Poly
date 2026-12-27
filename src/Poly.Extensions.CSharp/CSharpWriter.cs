@@ -1093,13 +1093,13 @@ public sealed class CSharpWriter {
 
     private void WriteTypeDefinitionCore(StringBuilder sb, TypeDefinitionNode typeDef, int indent, bool nested = false) {
         var form = typeDef.Form;
-        if (form is not (TypeDeclarationForm.Enum or TypeDeclarationForm.Interface or TypeDeclarationForm.Class or TypeDeclarationForm.Record))
+        if (form is not (TypeDeclarationForm.Enum or TypeDeclarationForm.Interface or TypeDeclarationForm.Class or TypeDeclarationForm.Record or TypeDeclarationForm.Struct))
             throw new InvalidOperationException($"Cannot print type '{typeDef.Name}' declared as {form}.");
 
         var attrs = AttributesText(typeDef.Attributes, indent);
         var mods = (AccessModifierText(typeDef.AccessModifier)
             + (typeDef.IsStatic ? "static " : "")
-            + (typeDef.IsSealed ? "sealed " : "")).Trim();
+            + (form is TypeDeclarationForm.Struct ? "readonly " : typeDef.IsSealed ? "sealed " : "")).Trim();
         sb.Append(attrs);
 
         if (form is TypeDeclarationForm.Enum) {
@@ -1140,7 +1140,9 @@ public sealed class CSharpWriter {
             return;
         }
 
-        var isRecord = form is TypeDeclarationForm.Record || typeDef.EffectiveSemantics.HasValueEquality;
+        var isStruct = form is TypeDeclarationForm.Struct;
+        var isRecord = form is TypeDeclarationForm.Record
+            || (!isStruct && typeDef.EffectiveSemantics.HasValueEquality);
         if (isRecord && !TypeDefinitionHasBody(typeDef)) {
             sb.Append(Pad(indent));
             sb.AppendLine(Render(nested ? "member" : "type-decl",
@@ -1177,9 +1179,13 @@ public sealed class CSharpWriter {
             ? Render("type-decl", "record", TypeNameFill(typeDef.Name),
                 null, mods, GenericParamsText(typeDef.GenericParameters),
                 PrimaryParamsText(typeDef.PrimaryConstructorParameters), LineageText(typeDef), bodyText)
-            : Render("type-decl", "class", TypeNameFill(typeDef.Name),
-                null, mods, GenericParamsText(typeDef.GenericParameters),
-                LineageText(typeDef), bodyText));
+            : isStruct
+                ? Render("type-decl", "struct", TypeNameFill(typeDef.Name),
+                    null, mods, GenericParamsText(typeDef.GenericParameters),
+                    LineageText(typeDef), bodyText)
+                : Render("type-decl", "class", TypeNameFill(typeDef.Name),
+                    null, mods, GenericParamsText(typeDef.GenericParameters),
+                    LineageText(typeDef), bodyText));
     }
 
     private static IReadOnlyDictionary<string, string> TypeNameFill(string name) => Fills.Of(("name", EscapeIdent(name)));

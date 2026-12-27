@@ -249,20 +249,5 @@ internal class Room
     {
         this.Occupied = state.F0;
     }
-    internal __RoomActionState_3 CaptureActionState_3() => new __RoomActionState_3(this._stays.Count);
-    internal void RestoreActionState_3(__RoomActionState_3 state)
-    {
-        if (state.F0 == 0)
-        {
-            this._stays.Clear();
-        }
-        else
-        {
-            while (this._stays.Count > state.F0)
-            {
-                this._stays.RemoveAt(this._stays.Count - 1);
-            }
-        }
-    }
     public static bool ExistsWithNumber(IStoragePort db, string number) => db.Exists("Hotel.Room", "Number", number);
 }

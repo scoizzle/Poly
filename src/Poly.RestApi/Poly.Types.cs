@@ -33,16 +33,16 @@ public enum PremiumTier
     Platinum = 2
 }
 
-internal sealed class __PatronActionState
+internal readonly struct __PatronActionState
 {
     internal __PatronActionState(long p0)
     {
         this.F0 = p0;
     }
-    public long F0 { get; private set; }
+    public long F0 { get; }
 }
 
-internal sealed class __PatronActionState_1
+internal readonly struct __PatronActionState_1
 {
     internal __PatronActionState_1(PatronStatus p0, long p1, long p2, PatronStage p3)
     {
@@ -51,24 +51,24 @@ internal sealed class __PatronActionState_1
         this.F2 = p2;
         this.F3 = p3;
     }
-    public PatronStatus F0 { get; private set; }
-    public long F1 { get; private set; }
-    public long F2 { get; private set; }
-    public PatronStage F3 { get; private set; }
+    public PatronStatus F0 { get; }
+    public long F1 { get; }
+    public long F2 { get; }
+    public PatronStage F3 { get; }
 }
 
-internal sealed class __PatronActionState_2
+internal readonly struct __PatronActionState_2
 {
     internal __PatronActionState_2(long p0, int p1)
     {
         this.F0 = p0;
         this.F1 = p1;
     }
-    public long F0 { get; private set; }
-    public int F1 { get; private set; }
+    public long F0 { get; }
+    public int F1 { get; }
 }
 
-internal sealed class __PatronActionState_3
+internal readonly struct __PatronActionState_3
 {
     internal __PatronActionState_3(PatronStatus p0, long p1, PatronStage p2)
     {
@@ -76,32 +76,32 @@ internal sealed class __PatronActionState_3
         this.F1 = p1;
         this.F2 = p2;
     }
-    public PatronStatus F0 { get; private set; }
-    public long F1 { get; private set; }
-    public PatronStage F2 { get; private set; }
+    public PatronStatus F0 { get; }
+    public long F1 { get; }
+    public PatronStage F2 { get; }
 }
 
-internal sealed class __PatronActionState_4
+internal readonly struct __PatronActionState_4
 {
     internal __PatronActionState_4(long p0)
     {
         this.F0 = p0;
     }
-    public long F0 { get; private set; }
+    public long F0 { get; }
 }
 
-internal sealed class __PatronActionState_5
+internal readonly struct __PatronActionState_5
 {
     internal __PatronActionState_5(long p0, int p1)
     {
         this.F0 = p0;
         this.F1 = p1;
     }
-    public long F0 { get; private set; }
-    public int F1 { get; private set; }
+    public long F0 { get; }
+    public int F1 { get; }
 }
 
-internal sealed class __LoanActionState
+internal readonly struct __LoanActionState
 {
     internal __LoanActionState(string? p0, DateTime? p1, LoanStage p2, int? p3, bool p4, int p5)
     {
@@ -112,15 +112,15 @@ internal sealed class __LoanActionState
         this.F4 = p4;
         this.F5 = p5;
     }
-    public string? F0 { get; private set; }
-    public DateTime? F1 { get; private set; }
-    public LoanStage F2 { get; private set; }
-    public int? F3 { get; private set; }
-    public bool F4 { get; private set; }
-    public int F5 { get; private set; }
+    public string? F0 { get; }
+    public DateTime? F1 { get; }
+    public LoanStage F2 { get; }
+    public int? F3 { get; }
+    public bool F4 { get; }
+    public int F5 { get; }
 }
 
-internal sealed class __LoanActionState_1
+internal readonly struct __LoanActionState_1
 {
     internal __LoanActionState_1(string? p0, LoanStage p1, int? p2, bool p3, int p4)
     {
@@ -130,25 +130,25 @@ internal sealed class __LoanActionState_1
         this.F3 = p3;
         this.F4 = p4;
     }
-    public string? F0 { get; private set; }
-    public LoanStage F1 { get; private set; }
-    public int? F2 { get; private set; }
-    public bool F3 { get; private set; }
-    public int F4 { get; private set; }
+    public string? F0 { get; }
+    public LoanStage F1 { get; }
+    public int? F2 { get; }
+    public bool F3 { get; }
+    public int F4 { get; }
 }
 
-internal sealed class __LoanActionState_2
+internal readonly struct __LoanActionState_2
 {
     internal __LoanActionState_2(DateTime p0, long p1)
     {
         this.F0 = p0;
         this.F1 = p1;
     }
-    public DateTime F0 { get; private set; }
-    public long F1 { get; private set; }
+    public DateTime F0 { get; }
+    public long F1 { get; }
 }
 
-internal sealed class __FineActionState
+internal readonly struct __FineActionState
 {
     internal __FineActionState(long p0, bool? p1, FineStage p2, int p3)
     {
@@ -157,13 +157,13 @@ internal sealed class __FineActionState
         this.F2 = p2;
         this.F3 = p3;
     }
-    public long F0 { get; private set; }
-    public bool? F1 { get; private set; }
-    public FineStage F2 { get; private set; }
-    public int F3 { get; private set; }
+    public long F0 { get; }
+    public bool? F1 { get; }
+    public FineStage F2 { get; }
+    public int F3 { get; }
 }
 
-internal sealed class __FineActionState_1
+internal readonly struct __FineActionState_1
 {
     internal __FineActionState_1(bool? p0, FineStage p1, int p2)
     {
@@ -171,7 +171,7 @@ internal sealed class __FineActionState_1
         this.F1 = p1;
         this.F2 = p2;
     }
-    public bool? F0 { get; private set; }
-    public FineStage F1 { get; private set; }
-    public int F2 { get; private set; }
+    public bool? F0 { get; }
+    public FineStage F1 { get; }
+    public int F2 { get; }
 }

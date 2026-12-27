@@ -13,22 +13,22 @@ public enum VisitState
     NoShow = 4
 }
 
-internal sealed class __ScheduleActionState
+internal readonly struct __ScheduleActionState
 {
     internal __ScheduleActionState(string p0)
     {
         this.F0 = p0;
     }
-    public string F0 { get; private set; }
+    public string F0 { get; }
 }
 
-internal sealed class __VisitActionState
+internal readonly struct __VisitActionState
 {
     internal __VisitActionState(VisitState p0, VisitStage p1)
     {
         this.F0 = p0;
         this.F1 = p1;
     }
-    public VisitState F0 { get; private set; }
-    public VisitStage F1 { get; private set; }
+    public VisitState F0 { get; }
+    public VisitStage F1 { get; }
 }

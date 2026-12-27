@@ -75,7 +75,7 @@ internal class Ticket
         }
         var __savedThisState = this.CaptureActionState_1();
         var __savedTarget0 = this.Account;
-        __AccountActionState __savedTargetState0 = default(__AccountActionState)!;
+        __AccountActionState __savedTargetState0 = default(__AccountActionState);
         if (__savedTarget0 != null)
         {
             __savedTargetState0 = __savedTarget0.CaptureActionState();

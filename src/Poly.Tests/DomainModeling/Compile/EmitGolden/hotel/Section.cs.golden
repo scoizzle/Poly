@@ -46,7 +46,7 @@ internal class Section
         }
         var __savedThisState = this.CaptureActionState();
         var __savedTarget0 = this.Hall;
-        __HallActionState __savedTargetState0 = default(__HallActionState)!;
+        __HallActionState __savedTargetState0 = default(__HallActionState);
         if (__savedTarget0 != null)
         {
             __savedTargetState0 = __savedTarget0.CaptureActionState();
@@ -94,7 +94,7 @@ internal class Section
         }
         var __savedThisState = this.CaptureActionState();
         var __savedTarget0 = this.Hall;
-        __HallActionState __savedTargetState0 = default(__HallActionState)!;
+        __HallActionState __savedTargetState0 = default(__HallActionState);
         if (__savedTarget0 != null)
         {
             __savedTargetState0 = __savedTarget0.CaptureActionState();
@@ -191,7 +191,7 @@ internal class Section
     internal __SectionActionState_1 CaptureActionState_1()
     {
         var __savedTarget0 = this.Hall;
-        __HallActionState __savedTargetState0 = default(__HallActionState)!;
+        __HallActionState __savedTargetState0 = default(__HallActionState);
         if (__savedTarget0 != null)
         {
             __savedTargetState0 = __savedTarget0.CaptureActionState();

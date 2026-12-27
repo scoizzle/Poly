@@ -188,13 +188,14 @@ public sealed record DomainResult<T> : Poly.Runtime.IDomainResult
 
 public static class ActionScope
 {
-    private static readonly object Gate = new object();
-    private static readonly System.Threading.AsyncLocal<Poly.Runtime.Frame?> Ambient = new System.Threading.AsyncLocal<Poly.Runtime.Frame?>();
     private static readonly object TouchMarker = new object();
+    private static readonly System.Threading.AsyncLocal<Poly.Runtime.Frame?> Ambient = new System.Threading.AsyncLocal<Poly.Runtime.Frame?>();
     private static readonly object ConsumedMarker = new object();
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, object> PendingTouched = new System.Runtime.CompilerServices.ConditionalWeakTable<object, object>();
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, object> PendingVersion = new System.Runtime.CompilerServices.ConditionalWeakTable<object, object>();
-    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, System.Collections.Generic.List<object>> PendingRequired = new System.Runtime.CompilerServices.ConditionalWeakTable<object, System.Collections.Generic.List<object>>();
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, System.Collections.Generic.List<Poly.Runtime.RequiredCollection>> PendingRequired = new System.Runtime.CompilerServices.ConditionalWeakTable<object, System.Collections.Generic.List<Poly.Runtime.RequiredCollection>>();
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, object> PendingRequiredGate = new System.Runtime.CompilerServices.ConditionalWeakTable<object, object>();
+    private static readonly IReadOnlyList<Poly.Runtime.RequiredCollection> NoRequired = new System.Collections.Generic.List<Poly.Runtime.RequiredCollection>();
     public static IReadOnlyList<Poly.Runtime.CreatedInstance> CreatedInstances
     {
         get => Poly.Runtime.ActionScope.CreatedInstancesCore();
@@ -205,305 +206,312 @@ public static class ActionScope
     }
     public static Poly.Runtime.ActionScopeToken Begin()
     {
-        System.Threading.Monitor.Enter(Poly.Runtime.ActionScope.Gate);
-        try
+        Poly.Runtime.Frame? ambient = Poly.Runtime.ActionScope.Ambient.Value;
+        if (ambient != null && ambient.State == Poly.Runtime.FrameState.RolledBack)
         {
-            Poly.Runtime.Frame? frame = default(Poly.Runtime.Frame?);
-            Poly.Runtime.Frame? ambient = Poly.Runtime.ActionScope.Ambient.Value;
-            if (ambient != null && ambient.State == Poly.Runtime.FrameState.RolledBack)
-            {
-                throw new InvalidOperationException("The ambient action scope was rolled back; roll back its root token before beginning again.");
-            }
-            if (ambient == null || ambient.State != Poly.Runtime.FrameState.Open)
-            {
-                frame = (Poly.Runtime.Frame?)new Poly.Runtime.Frame(null);
-                Poly.Runtime.ActionScope.Ambient.Value = frame;
-                return new Poly.Runtime.ActionScopeToken(frame, 0);
-            }
-            int scopeId = ambient.NextScopeId;
-            ambient.NextScopeId = scopeId + 1;
-            ambient.OpenScopes.Add(scopeId);
-            frame = (Poly.Runtime.Frame?)new Poly.Runtime.Frame(ambient);
-            Poly.Runtime.ActionScope.Ambient.Value = frame;
-            return new Poly.Runtime.ActionScopeToken(frame, scopeId);
+            throw new InvalidOperationException("The ambient action scope was rolled back; roll back its root token before beginning again.");
         }
-        finally
+        if (ambient == null || ambient.State != Poly.Runtime.FrameState.Open)
         {
-            System.Threading.Monitor.Exit(Poly.Runtime.ActionScope.Gate);
+            Poly.Runtime.Frame? frame = new Poly.Runtime.Frame(null);
+            Poly.Runtime.ActionScope.Ambient.Value = frame;
+            return new Poly.Runtime.ActionScopeToken(frame, 0);
+        }
+        {
+            System.Threading.Monitor.Enter(ambient.Sync!);
+            try
+            {
+                int scopeId = ambient.NextScopeId;
+                ambient.NextScopeId = scopeId + 1;
+                ambient.OpenScopes.Add(scopeId);
+                Poly.Runtime.Frame? frame = new Poly.Runtime.Frame(ambient);
+                Poly.Runtime.ActionScope.Ambient.Value = frame;
+                return new Poly.Runtime.ActionScopeToken(frame, scopeId);
+            }
+            finally
+            {
+                System.Threading.Monitor.Exit(ambient.Sync!);
+            }
         }
     }
     public static void Touch(object instance)
     {
-        System.Threading.Monitor.Enter(Poly.Runtime.ActionScope.Gate);
-        try
+        if (instance == null)
         {
-            if (instance == null)
-            {
-                throw new System.ArgumentNullException("instance");
-            }
-            Poly.Runtime.Frame? frame = Poly.Runtime.ActionScope.Ambient.Value;
-            if (frame == null)
-            {
-                return;
-            }
-            if (frame.State != Poly.Runtime.FrameState.Open)
-            {
-                throw new InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
-            }
-            if (frame.TouchedSet.Contains(instance))
-            {
-                return;
-            }
-            if (instance is Poly.Runtime.IActionScoped @scoped)
-            {
-                object snapshot = @scoped.__Snapshot();
-                frame.TouchedSet.Add(instance);
-                frame.Touched.Add(instance);
-                frame.Snapshots.Add(snapshot);
-            }
-            else
-            {
-                throw new System.ArgumentException("ActionScope.Touch cannot snapshot " + instance.GetType().FullName + ": an entity must implement Poly.Runtime.IActionScoped.", "instance");
-            }
+            throw new System.ArgumentNullException("instance");
         }
-        finally
+        Poly.Runtime.Frame? frame = Poly.Runtime.ActionScope.Ambient.Value;
+        if (frame == null)
         {
-            System.Threading.Monitor.Exit(Poly.Runtime.ActionScope.Gate);
+            return;
+        }
+        if (frame.State != Poly.Runtime.FrameState.Open)
+        {
+            throw new InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
+        }
+        {
+            System.Threading.Monitor.Enter(frame.Sync!);
+            try
+            {
+                if (frame.TouchedSet.Contains(instance))
+                {
+                    return;
+                }
+                if (instance is Poly.Runtime.IActionScoped @scoped)
+                {
+                    object snapshot = @scoped.__Snapshot();
+                    frame.TouchedSet.Add(instance);
+                    frame.Touched.Add(instance);
+                    frame.Snapshots.Add(snapshot);
+                }
+                else
+                {
+                    throw new System.ArgumentException("ActionScope.Touch cannot snapshot " + instance.GetType().FullName + ": an entity must implement Poly.Runtime.IActionScoped.", "instance");
+                }
+            }
+            finally
+            {
+                System.Threading.Monitor.Exit(frame.Sync!);
+            }
         }
     }
     public static void RequireCollection(object instance, string navigation, int count)
     {
-        System.Threading.Monitor.Enter(Poly.Runtime.ActionScope.Gate);
-        try
+        if (instance == null)
         {
-            if (instance == null)
-            {
-                throw new System.ArgumentNullException("instance");
-            }
-            if (navigation == null)
-            {
-                throw new System.ArgumentNullException("navigation");
-            }
-            Poly.Runtime.Frame? frame = Poly.Runtime.ActionScope.Ambient.Value;
-            if (frame == null)
-            {
-                return;
-            }
-            if (frame.State != Poly.Runtime.FrameState.Open)
-            {
-                throw new InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
-            }
-            frame.VersionSet.Add(instance);
-            frame.RequiredInstances.Add(instance);
-            frame.RequiredCollections.Add(navigation);
-            frame.RequiredCounts.Add(count);
+            throw new System.ArgumentNullException("instance");
         }
-        finally
+        if (navigation == null)
         {
-            System.Threading.Monitor.Exit(Poly.Runtime.ActionScope.Gate);
+            throw new System.ArgumentNullException("navigation");
+        }
+        Poly.Runtime.Frame? frame = Poly.Runtime.ActionScope.Ambient.Value;
+        if (frame == null)
+        {
+            return;
+        }
+        if (frame.State != Poly.Runtime.FrameState.Open)
+        {
+            throw new InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
+        }
+        {
+            System.Threading.Monitor.Enter(frame.Sync!);
+            try
+            {
+                frame.VersionSet.Add(instance);
+                frame.RequiredInstances.Add(instance);
+                frame.RequiredCollections.Add(new Poly.Runtime.RequiredCollection(navigation, count));
+            }
+            finally
+            {
+                System.Threading.Monitor.Exit(frame.Sync!);
+            }
         }
     }
     public static bool PeekTouched(object instance)
     {
-        System.Threading.Monitor.Enter(Poly.Runtime.ActionScope.Gate);
-        try
+        if (instance == null)
         {
-            if (instance == null)
-            {
-                return false;
-            }
-            if (!Poly.Runtime.ActionScope.PendingTouched.TryGetValue(instance, out var marker))
-            {
-                return false;
-            }
-            return marker == Poly.Runtime.ActionScope.TouchMarker;
+            return false;
         }
-        finally
+        if (!Poly.Runtime.ActionScope.PendingTouched.TryGetValue(instance, out var marker))
         {
-            System.Threading.Monitor.Exit(Poly.Runtime.ActionScope.Gate);
+            return false;
         }
+        return marker == Poly.Runtime.ActionScope.TouchMarker;
     }
-    public static IReadOnlyList<object> RequiredCollections(object instance)
+    public static IReadOnlyList<Poly.Runtime.RequiredCollection> RequiredCollections(object instance)
     {
-        System.Threading.Monitor.Enter(Poly.Runtime.ActionScope.Gate);
-        try
+        if (instance == null)
         {
-            if (instance == null)
-            {
-                return new System.Collections.Generic.List<object>();
-            }
-            if (Poly.Runtime.ActionScope.PendingRequired.TryGetValue(instance, out var list))
-            {
-                return list;
-            }
-            return new System.Collections.Generic.List<object>();
+            return Poly.Runtime.ActionScope.NoRequired;
         }
-        finally
+        if (Poly.Runtime.ActionScope.PendingRequired.TryGetValue(instance, out var list))
         {
-            System.Threading.Monitor.Exit(Poly.Runtime.ActionScope.Gate);
+            return list;
         }
+        return Poly.Runtime.ActionScope.NoRequired;
     }
     public static bool ConsumeTouched(object instance)
     {
-        System.Threading.Monitor.Enter(Poly.Runtime.ActionScope.Gate);
-        try
+        if (instance == null)
         {
-            if (instance == null)
-            {
-                return false;
-            }
-            var touched = false;
-            if (Poly.Runtime.ActionScope.PendingTouched.TryGetValue(instance, out var marker))
-            {
-                touched = marker == Poly.Runtime.ActionScope.TouchMarker;
-            }
-            Poly.Runtime.ActionScope.PendingTouched.AddOrUpdate(instance, Poly.Runtime.ActionScope.ConsumedMarker);
-            Poly.Runtime.ActionScope.PendingVersion.AddOrUpdate(instance, Poly.Runtime.ActionScope.ConsumedMarker);
-            Poly.Runtime.ActionScope.PendingRequired.AddOrUpdate(instance, new System.Collections.Generic.List<object>());
-            return touched;
+            return false;
         }
-        finally
+        var touched = false;
+        if (Poly.Runtime.ActionScope.PendingTouched.TryGetValue(instance, out var marker))
         {
-            System.Threading.Monitor.Exit(Poly.Runtime.ActionScope.Gate);
+            if (marker == Poly.Runtime.ActionScope.TouchMarker)
+            {
+                touched = true;
+                Poly.Runtime.ActionScope.PendingTouched.AddOrUpdate(instance, Poly.Runtime.ActionScope.ConsumedMarker);
+            }
         }
+        if (Poly.Runtime.ActionScope.PendingVersion.TryGetValue(instance, out var versionMarker))
+        {
+            if (versionMarker == Poly.Runtime.ActionScope.TouchMarker)
+            {
+                Poly.Runtime.ActionScope.PendingVersion.AddOrUpdate(instance, Poly.Runtime.ActionScope.ConsumedMarker);
+            }
+        }
+        if (Poly.Runtime.ActionScope.PendingRequired.TryGetValue(instance, out var requiredList))
+        {
+            System.Threading.Monitor.Enter(Poly.Runtime.ActionScope.PendingRequiredGate.GetOrCreateValue(instance));
+            try
+            {
+                requiredList.Clear();
+            }
+            finally
+            {
+                System.Threading.Monitor.Exit(Poly.Runtime.ActionScope.PendingRequiredGate.GetOrCreateValue(instance));
+            }
+        }
+        return touched;
     }
     public static void Create(object instance, string entity)
     {
-        System.Threading.Monitor.Enter(Poly.Runtime.ActionScope.Gate);
-        try
+        if (instance == null)
         {
-            if (instance == null)
-            {
-                throw new System.ArgumentNullException("instance");
-            }
-            if (entity == null)
-            {
-                throw new System.ArgumentNullException("entity");
-            }
-            Poly.Runtime.Frame? frame = Poly.Runtime.ActionScope.Ambient.Value;
-            if (frame == null)
-            {
-                return;
-            }
-            if (frame.State != Poly.Runtime.FrameState.Open)
-            {
-                throw new InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
-            }
-            frame.Created.Add(new Poly.Runtime.CreatedInstance(instance, entity));
+            throw new System.ArgumentNullException("instance");
         }
-        finally
+        if (entity == null)
         {
-            System.Threading.Monitor.Exit(Poly.Runtime.ActionScope.Gate);
+            throw new System.ArgumentNullException("entity");
+        }
+        Poly.Runtime.Frame? frame = Poly.Runtime.ActionScope.Ambient.Value;
+        if (frame == null)
+        {
+            return;
+        }
+        if (frame.State != Poly.Runtime.FrameState.Open)
+        {
+            throw new InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
+        }
+        {
+            System.Threading.Monitor.Enter(frame.Sync!);
+            try
+            {
+                frame.Created.Add(new Poly.Runtime.CreatedInstance(instance, entity));
+            }
+            finally
+            {
+                System.Threading.Monitor.Exit(frame.Sync!);
+            }
         }
     }
     public static void Commit(Poly.Runtime.ActionScopeToken token)
     {
-        System.Threading.Monitor.Enter(Poly.Runtime.ActionScope.Gate);
-        try
+        Poly.Runtime.Frame frame = Poly.Runtime.ActionScope.Resolve(token);
         {
-            Poly.Runtime.Frame frame = Poly.Runtime.ActionScope.Resolve(token);
-            if (frame.State == Poly.Runtime.FrameState.Committed)
+            System.Threading.Monitor.Enter(frame.Sync);
+            try
             {
-                throw new InvalidOperationException("The action scope is already committed.");
-            }
-            if (frame.State == Poly.Runtime.FrameState.RolledBack)
-            {
-                throw new InvalidOperationException("The action scope was rolled back; it cannot be committed.");
-            }
-            if (frame.Parent != null)
-            {
-                if (!frame.Parent!.OpenScopes.Remove(token.ScopeId))
+                if (frame.State == Poly.Runtime.FrameState.Committed)
                 {
-                    throw new InvalidOperationException("The nested action scope is already complete.");
+                    throw new InvalidOperationException("The action scope is already committed.");
                 }
-                Poly.Runtime.ActionScope.MergeInto(frame, frame.Parent!);
+                if (frame.State == Poly.Runtime.FrameState.RolledBack)
+                {
+                    throw new InvalidOperationException("The action scope was rolled back; it cannot be committed.");
+                }
+                if (frame.Parent != null)
+                {
+                    if (!frame.Parent!.OpenScopes.Remove(token.ScopeId))
+                    {
+                        throw new InvalidOperationException("The nested action scope is already complete.");
+                    }
+                    Poly.Runtime.ActionScope.MergeInto(frame, frame.Parent!);
+                    frame.State = Poly.Runtime.FrameState.Committed;
+                    Poly.Runtime.ActionScope.Close(frame);
+                    return;
+                }
+                if (frame.OpenScopes.Count > 1)
+                {
+                    throw new InvalidOperationException("A nested action scope is still open; the root cannot commit.");
+                }
+                foreach (var touched in frame.Touched)
+                {
+                    Poly.Runtime.ActionScope.PendingTouched.AddOrUpdate(touched, Poly.Runtime.ActionScope.TouchMarker);
+                }
+                foreach (var instance in frame.VersionSet)
+                {
+                    Poly.Runtime.ActionScope.PendingVersion.AddOrUpdate(instance, Poly.Runtime.ActionScope.TouchMarker);
+                }
+                foreach (var reservation in frame.Reservations)
+                {
+                    if (((Poly.Runtime.PendingReservation)reservation).Added)
+                    {
+                        ((Poly.Runtime.PendingReservation)reservation).Port.Record(((Poly.Runtime.PendingReservation)reservation).Entity, ((Poly.Runtime.PendingReservation)reservation).Property, ((Poly.Runtime.PendingReservation)reservation).Value);
+                    }
+                    else
+                    {
+                        ((Poly.Runtime.PendingReservation)reservation).Port.Release(((Poly.Runtime.PendingReservation)reservation).Entity, ((Poly.Runtime.PendingReservation)reservation).Property, ((Poly.Runtime.PendingReservation)reservation).Value);
+                    }
+                }
+                Poly.Runtime.ActionScope.MarkRequired(frame);
                 frame.State = Poly.Runtime.FrameState.Committed;
                 Poly.Runtime.ActionScope.Close(frame);
-                return;
             }
-            if (frame.OpenScopes.Count > 1)
+            finally
             {
-                throw new InvalidOperationException("A nested action scope is still open; the root cannot commit.");
+                System.Threading.Monitor.Exit(frame.Sync);
             }
-            foreach (var touched in frame.Touched)
-            {
-                Poly.Runtime.ActionScope.PendingTouched.AddOrUpdate(touched, Poly.Runtime.ActionScope.TouchMarker);
-            }
-            foreach (var instance in frame.VersionSet)
-            {
-                Poly.Runtime.ActionScope.PendingVersion.AddOrUpdate(instance, Poly.Runtime.ActionScope.TouchMarker);
-            }
-            foreach (var reservation in frame.Reservations)
-            {
-                if (((Poly.Runtime.PendingReservation)reservation).Added)
-                {
-                    ((Poly.Runtime.PendingReservation)reservation).Port.Record(((Poly.Runtime.PendingReservation)reservation).Entity, ((Poly.Runtime.PendingReservation)reservation).Property, ((Poly.Runtime.PendingReservation)reservation).Value);
-                }
-                else
-                {
-                    ((Poly.Runtime.PendingReservation)reservation).Port.Release(((Poly.Runtime.PendingReservation)reservation).Entity, ((Poly.Runtime.PendingReservation)reservation).Property, ((Poly.Runtime.PendingReservation)reservation).Value);
-                }
-            }
-            Poly.Runtime.ActionScope.MarkRequired(frame);
-            frame.State = Poly.Runtime.FrameState.Committed;
-            Poly.Runtime.ActionScope.Close(frame);
-        }
-        finally
-        {
-            System.Threading.Monitor.Exit(Poly.Runtime.ActionScope.Gate);
         }
     }
     public static void Rollback(Poly.Runtime.ActionScopeToken token)
     {
-        System.Threading.Monitor.Enter(Poly.Runtime.ActionScope.Gate);
-        try
+        Poly.Runtime.Frame frame = Poly.Runtime.ActionScope.Resolve(token);
         {
-            Poly.Runtime.Frame frame = Poly.Runtime.ActionScope.Resolve(token);
-            if (frame.State == Poly.Runtime.FrameState.RolledBack)
+            System.Threading.Monitor.Enter(frame.Sync);
+            try
             {
-                return;
-            }
-            if (frame.State == Poly.Runtime.FrameState.Committed)
-            {
-                throw new InvalidOperationException("The action scope was committed; it cannot be rolled back.");
-            }
-            var errors = new System.Collections.Generic.List<System.Exception>();
-            int i = frame.Touched.Count - 1;
-            while (i >= 0)
-            {
-                try
+                if (frame.State == Poly.Runtime.FrameState.RolledBack)
                 {
-                    Poly.Runtime.ActionScope.Restore(frame.Touched[i], frame.Snapshots[i]);
+                    return;
                 }
-                catch (System.Exception exception)
+                if (frame.State == Poly.Runtime.FrameState.Committed)
                 {
-                    errors.Add(exception);
+                    throw new InvalidOperationException("The action scope was committed; it cannot be rolled back.");
                 }
-                i = i - 1;
+                {
+                    var errors = new System.Collections.Generic.List<System.Exception>();
+                    int i = frame.Touched.Count - 1;
+                    while (i >= 0)
+                    {
+                        try
+                        {
+                            Poly.Runtime.ActionScope.Restore(frame.Touched[i], frame.Snapshots[i]);
+                        }
+                        catch (System.Exception exception)
+                        {
+                            errors.Add(exception);
+                        }
+                        i = i - 1;
+                    }
+                    frame.State = Poly.Runtime.FrameState.RolledBack;
+                    frame.Touched.Clear();
+                    frame.Snapshots.Clear();
+                    frame.TouchedSet.Clear();
+                    frame.Created.Clear();
+                    frame.RequiredInstances.Clear();
+                    frame.RequiredCollections.Clear();
+                    frame.Reservations.Clear();
+                    frame.VersionSet.Clear();
+                    if (frame.Parent != null)
+                    {
+                        frame.Parent!.OpenScopes.Remove(token.ScopeId);
+                    }
+                    Poly.Runtime.ActionScope.Close(frame);
+                    if (errors.Count > 0)
+                    {
+                        throw new System.AggregateException("ActionScope.Rollback could not restore every touched object.", errors);
+                    }
+                }
             }
-            frame.State = Poly.Runtime.FrameState.RolledBack;
-            frame.Touched.Clear();
-            frame.Snapshots.Clear();
-            frame.TouchedSet.Clear();
-            frame.Created.Clear();
-            frame.RequiredInstances.Clear();
-            frame.RequiredCollections.Clear();
-            frame.RequiredCounts.Clear();
-            frame.Reservations.Clear();
-            frame.VersionSet.Clear();
-            if (frame.Parent != null)
+            finally
             {
-                frame.Parent!.OpenScopes.Remove(token.ScopeId);
+                System.Threading.Monitor.Exit(frame.Sync);
             }
-            Poly.Runtime.ActionScope.Close(frame);
-            if (errors.Count > 0)
-            {
-                throw new System.AggregateException("ActionScope.Rollback could not restore every touched object.", errors);
-            }
-        }
-        finally
-        {
-            System.Threading.Monitor.Exit(Poly.Runtime.ActionScope.Gate);
         }
     }
     private static Poly.Runtime.Frame Resolve(Poly.Runtime.ActionScopeToken token)
@@ -551,7 +559,6 @@ public static class ActionScope
         {
             parent.RequiredInstances.Add(child.RequiredInstances[i]);
             parent.RequiredCollections.Add(child.RequiredCollections[i]);
-            parent.RequiredCounts.Add(child.RequiredCounts[i]);
             i++;
         }
     }
@@ -566,88 +573,95 @@ public static class ActionScope
     }
     private static IReadOnlyList<Poly.Runtime.CreatedInstance> CreatedInstancesCore()
     {
-        System.Threading.Monitor.Enter(Poly.Runtime.ActionScope.Gate);
-        try
+        Poly.Runtime.Frame? frame = Poly.Runtime.ActionScope.Ambient.Value;
+        if (frame == null || frame.State != Poly.Runtime.FrameState.Open)
         {
-            Poly.Runtime.Frame? frame = Poly.Runtime.ActionScope.Ambient.Value;
-            if (frame == null || frame.State != Poly.Runtime.FrameState.Open)
-            {
-                return new List<Poly.Runtime.CreatedInstance>();
-            }
-            return frame.Created;
+            return new List<Poly.Runtime.CreatedInstance>();
         }
-        finally
         {
-            System.Threading.Monitor.Exit(Poly.Runtime.ActionScope.Gate);
+            System.Threading.Monitor.Enter(frame.Sync!);
+            try
+            {
+                return frame.Created;
+            }
+            finally
+            {
+                System.Threading.Monitor.Exit(frame.Sync!);
+            }
         }
     }
     private static bool HasOpenScopeCore()
     {
-        System.Threading.Monitor.Enter(Poly.Runtime.ActionScope.Gate);
-        try
-        {
-            Poly.Runtime.Frame? frame = Poly.Runtime.ActionScope.Ambient.Value;
-            return frame != null && frame.State == Poly.Runtime.FrameState.Open;
-        }
-        finally
-        {
-            System.Threading.Monitor.Exit(Poly.Runtime.ActionScope.Gate);
-        }
+        Poly.Runtime.Frame? frame = Poly.Runtime.ActionScope.Ambient.Value;
+        return frame != null && frame.State == Poly.Runtime.FrameState.Open;
     }
     private static void MarkRequired(Poly.Runtime.Frame frame)
     {
         var requiredIndex = 0;
-        while (requiredIndex < frame.RequiredInstances.Count)
         {
-            Poly.Runtime.ActionScope.PendingRequired.GetOrCreateValue(frame.RequiredInstances[requiredIndex]).Add(frame.RequiredCollections[requiredIndex]);
-            Poly.Runtime.ActionScope.PendingRequired.GetOrCreateValue(frame.RequiredInstances[requiredIndex]).Add(frame.RequiredCounts[requiredIndex]);
-            requiredIndex++;
+            System.Threading.Monitor.Enter(frame.Sync);
+            try
+            {
+                while (requiredIndex < frame.RequiredInstances.Count)
+                {
+                    {
+                        System.Threading.Monitor.Enter(Poly.Runtime.ActionScope.PendingRequiredGate.GetOrCreateValue(frame.RequiredInstances[requiredIndex]));
+                        try
+                        {
+                            Poly.Runtime.ActionScope.PendingRequired.GetOrCreateValue(frame.RequiredInstances[requiredIndex]).Add(frame.RequiredCollections[requiredIndex]);
+                        }
+                        finally
+                        {
+                            System.Threading.Monitor.Exit(Poly.Runtime.ActionScope.PendingRequiredGate.GetOrCreateValue(frame.RequiredInstances[requiredIndex]));
+                        }
+                    }
+                    requiredIndex++;
+                }
+            }
+            finally
+            {
+                System.Threading.Monitor.Exit(frame.Sync);
+            }
         }
     }
     public static void RequireVersion(object instance)
     {
-        System.Threading.Monitor.Enter(Poly.Runtime.ActionScope.Gate);
-        try
+        if (instance == null)
         {
-            if (instance == null)
-            {
-                throw new System.ArgumentNullException("instance");
-            }
-            Poly.Runtime.Frame? frame = Poly.Runtime.ActionScope.Ambient.Value;
-            if (frame == null)
-            {
-                return;
-            }
-            if (frame.State != Poly.Runtime.FrameState.Open)
-            {
-                throw new InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
-            }
-            frame.VersionSet.Add(instance);
+            throw new System.ArgumentNullException("instance");
         }
-        finally
+        Poly.Runtime.Frame? frame = Poly.Runtime.ActionScope.Ambient.Value;
+        if (frame == null)
         {
-            System.Threading.Monitor.Exit(Poly.Runtime.ActionScope.Gate);
+            return;
+        }
+        if (frame.State != Poly.Runtime.FrameState.Open)
+        {
+            throw new InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
+        }
+        {
+            System.Threading.Monitor.Enter(frame.Sync!);
+            try
+            {
+                frame.VersionSet.Add(instance);
+            }
+            finally
+            {
+                System.Threading.Monitor.Exit(frame.Sync!);
+            }
         }
     }
     public static bool PeekVersion(object instance)
     {
-        System.Threading.Monitor.Enter(Poly.Runtime.ActionScope.Gate);
-        try
+        if (instance == null)
         {
-            if (instance == null)
-            {
-                return false;
-            }
-            if (!Poly.Runtime.ActionScope.PendingVersion.TryGetValue(instance, out var marker))
-            {
-                return false;
-            }
-            return marker == Poly.Runtime.ActionScope.TouchMarker;
+            return false;
         }
-        finally
+        if (!Poly.Runtime.ActionScope.PendingVersion.TryGetValue(instance, out var marker))
         {
-            System.Threading.Monitor.Exit(Poly.Runtime.ActionScope.Gate);
+            return false;
         }
+        return marker == Poly.Runtime.ActionScope.TouchMarker;
     }
     public static bool Exists(Poly.Runtime.IStoragePort port, string entity, string property, string value)
     {
@@ -687,120 +701,102 @@ public static class ActionScope
     }
     public static void Record(Poly.Runtime.IStoragePort port, string entity, string property, string value)
     {
-        System.Threading.Monitor.Enter(Poly.Runtime.ActionScope.Gate);
-        try
+        if (port == null)
         {
-            int index = default(int);
-            if (port == null)
+            throw new System.ArgumentNullException("port");
+        }
+        if (entity == null)
+        {
+            throw new System.ArgumentNullException("entity");
+        }
+        if (property == null)
+        {
+            throw new System.ArgumentNullException("property");
+        }
+        if (value == null)
+        {
+            throw new System.ArgumentNullException("value");
+        }
+        Poly.Runtime.Frame? frame = Poly.Runtime.ActionScope.Ambient.Value;
+        if (frame == null)
+        {
+            port.Record(entity, property, value);
+            return;
+        }
+        if (frame.State != Poly.Runtime.FrameState.Open)
+        {
+            throw new InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
+        }
+        Poly.Runtime.Frame? scan = frame;
+        while (scan != null)
+        {
+            int index = scan.Reservations.Count - 1;
+            while (index >= 0)
             {
-                throw new System.ArgumentNullException("port");
-            }
-            if (entity == null)
-            {
-                throw new System.ArgumentNullException("entity");
-            }
-            if (property == null)
-            {
-                throw new System.ArgumentNullException("property");
-            }
-            if (value == null)
-            {
-                throw new System.ArgumentNullException("value");
-            }
-            Poly.Runtime.Frame? frame = Poly.Runtime.ActionScope.Ambient.Value;
-            if (frame == null)
-            {
-                port.Record(entity, property, value);
-                return;
-            }
-            if (frame.State != Poly.Runtime.FrameState.Open)
-            {
-                throw new InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
-            }
-            Poly.Runtime.Frame? scan = frame;
-            while (scan != null)
-            {
-                index = (int)(scan.Reservations.Count - 1);
-                while (index >= 0)
+                if (object.ReferenceEquals(((Poly.Runtime.PendingReservation)scan.Reservations[index]).Port, port) && (((Poly.Runtime.PendingReservation)scan.Reservations[index]).Entity == entity && (((Poly.Runtime.PendingReservation)scan.Reservations[index]).Property == property && ((Poly.Runtime.PendingReservation)scan.Reservations[index]).Value == value)))
                 {
-                    if (object.ReferenceEquals(((Poly.Runtime.PendingReservation)scan.Reservations[index]).Port, port) && (((Poly.Runtime.PendingReservation)scan.Reservations[index]).Entity == entity && (((Poly.Runtime.PendingReservation)scan.Reservations[index]).Property == property && ((Poly.Runtime.PendingReservation)scan.Reservations[index]).Value == value)))
+                    if (((Poly.Runtime.PendingReservation)scan.Reservations[index]).Added)
                     {
-                        if (((Poly.Runtime.PendingReservation)scan.Reservations[index]).Added)
-                        {
-                            return;
-                        }
-                        frame.Reservations.Add(new Poly.Runtime.PendingReservation(port, entity, property, value, true));
                         return;
                     }
-                    index = index - 1;
+                    frame.Reservations.Add(new Poly.Runtime.PendingReservation(port, entity, property, value, true));
+                    return;
                 }
-                scan = scan.Parent;
+                index = index - 1;
             }
-            frame.Reservations.Add(new Poly.Runtime.PendingReservation(port, entity, property, value, true));
+            scan = scan.Parent;
         }
-        finally
-        {
-            System.Threading.Monitor.Exit(Poly.Runtime.ActionScope.Gate);
-        }
+        frame.Reservations.Add(new Poly.Runtime.PendingReservation(port, entity, property, value, true));
     }
     public static void Release(Poly.Runtime.IStoragePort port, string entity, string property, string value)
     {
-        System.Threading.Monitor.Enter(Poly.Runtime.ActionScope.Gate);
-        try
+        if (port == null)
         {
-            int index = default(int);
-            if (port == null)
-            {
-                throw new System.ArgumentNullException("port");
-            }
-            if (entity == null)
-            {
-                throw new System.ArgumentNullException("entity");
-            }
-            if (property == null)
-            {
-                throw new System.ArgumentNullException("property");
-            }
-            if (value == null)
-            {
-                throw new System.ArgumentNullException("value");
-            }
-            Poly.Runtime.Frame? frame = Poly.Runtime.ActionScope.Ambient.Value;
-            if (frame == null)
-            {
-                port.Release(entity, property, value);
-                return;
-            }
-            if (frame.State != Poly.Runtime.FrameState.Open)
-            {
-                throw new InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
-            }
-            Poly.Runtime.Frame? scan = frame;
-            while (scan != null)
-            {
-                index = (int)(scan.Reservations.Count - 1);
-                while (index >= 0)
-                {
-                    if (object.ReferenceEquals(((Poly.Runtime.PendingReservation)scan.Reservations[index]).Port, port) && (((Poly.Runtime.PendingReservation)scan.Reservations[index]).Entity == entity && (((Poly.Runtime.PendingReservation)scan.Reservations[index]).Property == property && ((Poly.Runtime.PendingReservation)scan.Reservations[index]).Value == value)))
-                    {
-                        if (((Poly.Runtime.PendingReservation)scan.Reservations[index]).Added)
-                        {
-                            frame.Reservations.Add(new Poly.Runtime.PendingReservation(port, entity, property, value, false));
-                        }
-                        return;
-                    }
-                    index = index - 1;
-                }
-                scan = scan.Parent;
-            }
-            if (port.Exists(entity, property, value))
-            {
-                frame.Reservations.Add(new Poly.Runtime.PendingReservation(port, entity, property, value, false));
-            }
+            throw new System.ArgumentNullException("port");
         }
-        finally
+        if (entity == null)
         {
-            System.Threading.Monitor.Exit(Poly.Runtime.ActionScope.Gate);
+            throw new System.ArgumentNullException("entity");
+        }
+        if (property == null)
+        {
+            throw new System.ArgumentNullException("property");
+        }
+        if (value == null)
+        {
+            throw new System.ArgumentNullException("value");
+        }
+        Poly.Runtime.Frame? frame = Poly.Runtime.ActionScope.Ambient.Value;
+        if (frame == null)
+        {
+            port.Release(entity, property, value);
+            return;
+        }
+        if (frame.State != Poly.Runtime.FrameState.Open)
+        {
+            throw new InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
+        }
+        Poly.Runtime.Frame? scan = frame;
+        while (scan != null)
+        {
+            int index = scan.Reservations.Count - 1;
+            while (index >= 0)
+            {
+                if (object.ReferenceEquals(((Poly.Runtime.PendingReservation)scan.Reservations[index]).Port, port) && (((Poly.Runtime.PendingReservation)scan.Reservations[index]).Entity == entity && (((Poly.Runtime.PendingReservation)scan.Reservations[index]).Property == property && ((Poly.Runtime.PendingReservation)scan.Reservations[index]).Value == value)))
+                {
+                    if (((Poly.Runtime.PendingReservation)scan.Reservations[index]).Added)
+                    {
+                        frame.Reservations.Add(new Poly.Runtime.PendingReservation(port, entity, property, value, false));
+                    }
+                    return;
+                }
+                index = index - 1;
+            }
+            scan = scan.Parent;
+        }
+        if (port.Exists(entity, property, value))
+        {
+            frame.Reservations.Add(new Poly.Runtime.PendingReservation(port, entity, property, value, false));
         }
     }
 }
@@ -832,6 +828,8 @@ public sealed record CreatedInstance(object Instance, string Entity);
 
 public sealed record PendingReservation(Poly.Runtime.IStoragePort Port, string Entity, string Property, string Value, bool Added);
 
+public sealed record RequiredCollection(string Navigation, int Count);
+
 internal enum FrameState
 {
     Open = 0,
@@ -844,6 +842,7 @@ internal sealed class Frame
     internal Frame(Poly.Runtime.Frame? parent)
     {
         this.Parent = parent;
+        this.Sync = (parent != null ? parent.Sync : new object());
         this.NextScopeId = 1;
         this.OpenScopes = new System.Collections.Generic.HashSet<int>();
         this.OpenScopes.Add(0);
@@ -854,11 +853,11 @@ internal sealed class Frame
         this.Created = new System.Collections.Generic.List<Poly.Runtime.CreatedInstance>();
         this.Reservations = new System.Collections.Generic.List<Poly.Runtime.PendingReservation>();
         this.RequiredInstances = new System.Collections.Generic.List<object>();
-        this.RequiredCollections = new System.Collections.Generic.List<object>();
-        this.RequiredCounts = new System.Collections.Generic.List<object>();
+        this.RequiredCollections = new System.Collections.Generic.List<Poly.Runtime.RequiredCollection>();
         this.State = Poly.Runtime.FrameState.Open;
     }
     internal Poly.Runtime.Frame? Parent { get; }
+    internal object Sync { get; }
     internal int NextScopeId { get; set; }
     internal System.Collections.Generic.HashSet<int> OpenScopes { get; }
     internal Poly.Runtime.FrameState State { get; set; }
@@ -869,8 +868,7 @@ internal sealed class Frame
     internal System.Collections.Generic.List<Poly.Runtime.CreatedInstance> Created { get; }
     internal System.Collections.Generic.List<Poly.Runtime.PendingReservation> Reservations { get; }
     internal System.Collections.Generic.List<object> RequiredInstances { get; }
-    internal System.Collections.Generic.List<object> RequiredCollections { get; }
-    internal System.Collections.Generic.List<object> RequiredCounts { get; }
+    internal System.Collections.Generic.List<Poly.Runtime.RequiredCollection> RequiredCollections { get; }
 }
 
 public interface IStoragePort

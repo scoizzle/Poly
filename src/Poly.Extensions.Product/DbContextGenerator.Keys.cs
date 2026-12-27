@@ -20,8 +20,8 @@ public sealed partial class DbContextGenerator {
     /// persisted unique index is the authority, so a saved row is left for the host to reject at commit.
     /// Unknown entities and properties fail closed with <see cref="ArgumentException"/>.
     /// </summary>
-    private static FieldDefinitionNode PendingKeysField() =>
-        new("_pendingKeys",
+    private static FieldDefinitionNode ReservedKeysField() =>
+        new("_reservedKeys",
             new NamedTypeReference("HashSet", TypeArguments: [TypeReference.To(typeof(string))]),
             DefaultValue: new New(new NamedTypeReference("HashSet", TypeArguments: [TypeReference.To(typeof(string))])),
             IsReadOnly: true,
@@ -89,7 +89,7 @@ public sealed partial class DbContextGenerator {
         var nodes = new List<Node> {
             new IfStatement(
                 new Invoke(
-                    new Member(new Member(new ThisReference(), "_pendingKeys"), "Contains"),
+                    new Member(new Member(new ThisReference(), "_reservedKeys"), "Contains"),
                     PendingKey(entityParam, propertyParam, valueParam)),
                 new Block([new Return(new Constant(true))])),
             new Invoke(new Member(new ThisReference(), "ValidateKey"), entityParam, propertyParam),
@@ -102,17 +102,40 @@ public sealed partial class DbContextGenerator {
                 .ToList();
             var body = new List<Node>();
             foreach (var column in unique) {
-                var row = new Parameter("e");
-                var member = new Member(row, column.Name);
-                Node match = string.Equals(column.ClrTypeName, "string", StringComparison.Ordinal) && !column.IsEnum
+                var entry = new Variable("entry");
+                var pendingName = "pending";
+                var pending = new Variable(pendingName);
+                Node Match(Node member) => string.Equals(column.ClrTypeName, "string", StringComparison.Ordinal) && !column.IsEnum
                     ? new Equal(member, valueParam)
                     : new Equal(member, ParsedKey(column, valueParam));
+                var pendingCheck = new ForEachLoop(
+                    entry,
+                    new Invoke(new Member(new Member(new ThisReference(), "ChangeTracker"), "Entries")),
+                    new Block([
+                        new IfStatement(
+                            new Poly.AbstractSyntax.Nodes.And(
+                                new Equal(
+                                    new Member(entry, "State"),
+                                    new Member(new TypeReference("EntityState"), "Added")),
+                                new TypeIs(new Member(entry, "Entity"), new TypeReference(store.Name)) {
+                                    VariableName = pendingName,
+                                }),
+                            new Block([
+                                new IfStatement(
+                                    Match(new Member(pending, column.Name)),
+                                    new Block([new Return(new Constant(true))])),
+                            ])),
+                    ]));
+                var row = new Parameter("e");
                 var any = new Invoke(
                     new Member(new Member(new ThisReference(), Pluralizer.Pluralize(store.Name)), "Any"),
-                    new Lambda([row], match));
+                    new Lambda([row], Match(new Member(row, column.Name))));
                 body.Add(new IfStatement(
                     new Equal(propertyParam, new Constant(column.Name)),
-                    new Block([new Return(any)])));
+                    new Block([
+                        pendingCheck,
+                        new Return(any),
+                    ])));
             }
             body.Add(new ThrowStatement(ArgumentExceptionCall(
                 UnknownPropertyMessage(propertyParam, store),
@@ -186,7 +209,7 @@ public sealed partial class DbContextGenerator {
                     new Invoke(new Member(new ThisReference(), "Exists"), entityParam, propertyParam, valueParam),
                     new Block([new Return(new Constant(false))])),
                 new Return(new Invoke(
-                    new Member(new Member(new ThisReference(), "_pendingKeys"), "Add"),
+                    new Member(new Member(new ThisReference(), "_reservedKeys"), "Add"),
                     PendingKey(entityParam, propertyParam, valueParam)))
             ]));
     }
@@ -202,7 +225,7 @@ public sealed partial class DbContextGenerator {
             Body: new Block([
                 new Invoke(new Member(new ThisReference(), "ValidateKey"), entityParam, propertyParam),
                 new Invoke(
-                    new Member(new Member(new ThisReference(), "_pendingKeys"), "Add"),
+                    new Member(new Member(new ThisReference(), "_reservedKeys"), "Remove"),
                     PendingKey(entityParam, propertyParam, valueParam))
             ]));
     }
@@ -218,16 +241,16 @@ public sealed partial class DbContextGenerator {
             Body: new Block([
                 new Invoke(new Member(new ThisReference(), "ValidateKey"), entityParam, propertyParam),
                 new Invoke(
-                    new Member(new Member(new ThisReference(), "_pendingKeys"), "Remove"),
+                    new Member(new Member(new ThisReference(), "_reservedKeys"), "Remove"),
                     PendingKey(entityParam, propertyParam, valueParam))
             ]));
     }
 
-    private MethodDefinitionNode ClearPendingKeysMethod() =>
-        new("ClearPendingKeys",
+    private MethodDefinitionNode ClearReservationsMethod() =>
+        new("ClearReservations",
             new TypeReference("void"),
             Body: new Block([
-                new Invoke(new Member(new Member(new ThisReference(), "_pendingKeys"), "Clear")),
+                new Invoke(new Member(new Member(new ThisReference(), "_reservedKeys"), "Clear")),
             ]),
             AccessModifier: AccessModifier.Private);
 

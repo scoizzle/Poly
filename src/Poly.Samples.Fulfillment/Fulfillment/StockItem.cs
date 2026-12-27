@@ -30,6 +30,22 @@ public class StockItem
     public StockItemStage CurrentStage { get; private set; }
     internal DomainResult Reserve(long quantity)
     {
+        if (this.CurrentStage != StockItemStage.Active)
+        {
+            return DomainResult.Failure(DomainFailure.Stage("'Reserve' requires stage 'Active' on entity 'StockItem'.", "StockItem.Reserve", "Active"));
+        }
+        {
+            if (!this.AvailableInRange())
+            {
+                return DomainResult.Failure(DomainFailure.Policy("'Reserve' blocked by policy 'AvailableInRange'.", "StockItem.Reserve", "AvailableInRange"));
+            }
+        }
+        {
+            if (!this.ReservedInRange())
+            {
+                return DomainResult.Failure(DomainFailure.Policy("'Reserve' blocked by policy 'ReservedInRange'.", "StockItem.Reserve", "ReservedInRange"));
+            }
+        }
         var __savedThisState = this.CaptureActionState();
         var __succeeded = false;
         try
@@ -52,22 +68,6 @@ public class StockItem
     }
     private DomainResult __BodyOfReserve(long quantity)
     {
-        if (this.CurrentStage != StockItemStage.Active)
-        {
-            return DomainResult.Failure(DomainFailure.Stage("'Reserve' requires stage 'Active' on entity 'StockItem'.", "StockItem.Reserve", "Active"));
-        }
-        {
-            if (!this.AvailableInRange())
-            {
-                return DomainResult.Failure(DomainFailure.Policy("'Reserve' blocked by policy 'AvailableInRange'.", "StockItem.Reserve", "AvailableInRange"));
-            }
-        }
-        {
-            if (!this.ReservedInRange())
-            {
-                return DomainResult.Failure(DomainFailure.Policy("'Reserve' blocked by policy 'ReservedInRange'.", "StockItem.Reserve", "ReservedInRange"));
-            }
-        }
         var __arithLeft0 = this.Available;
         var __arithRight1 = quantity;
         if (ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
@@ -101,6 +101,22 @@ public class StockItem
     }
     internal DomainResult Release(long quantity)
     {
+        if (this.CurrentStage != StockItemStage.Active)
+        {
+            return DomainResult.Failure(DomainFailure.Stage("'Release' requires stage 'Active' on entity 'StockItem'.", "StockItem.Release", "Active"));
+        }
+        {
+            if (!this.AvailableInRange())
+            {
+                return DomainResult.Failure(DomainFailure.Policy("'Release' blocked by policy 'AvailableInRange'.", "StockItem.Release", "AvailableInRange"));
+            }
+        }
+        {
+            if (!this.ReservedInRange())
+            {
+                return DomainResult.Failure(DomainFailure.Policy("'Release' blocked by policy 'ReservedInRange'.", "StockItem.Release", "ReservedInRange"));
+            }
+        }
         var __savedThisState = this.CaptureActionState();
         var __succeeded = false;
         try
@@ -123,22 +139,6 @@ public class StockItem
     }
     private DomainResult __BodyOfRelease(long quantity)
     {
-        if (this.CurrentStage != StockItemStage.Active)
-        {
-            return DomainResult.Failure(DomainFailure.Stage("'Release' requires stage 'Active' on entity 'StockItem'.", "StockItem.Release", "Active"));
-        }
-        {
-            if (!this.AvailableInRange())
-            {
-                return DomainResult.Failure(DomainFailure.Policy("'Release' blocked by policy 'AvailableInRange'.", "StockItem.Release", "AvailableInRange"));
-            }
-        }
-        {
-            if (!this.ReservedInRange())
-            {
-                return DomainResult.Failure(DomainFailure.Policy("'Release' blocked by policy 'ReservedInRange'.", "StockItem.Release", "ReservedInRange"));
-            }
-        }
         var __arithLeft0 = this.Reserved;
         var __arithRight1 = quantity;
         if (ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
@@ -172,6 +172,22 @@ public class StockItem
     }
     internal DomainResult Withdraw(long quantity)
     {
+        if (this.CurrentStage != StockItemStage.Active)
+        {
+            return DomainResult.Failure(DomainFailure.Stage("'Withdraw' requires stage 'Active' on entity 'StockItem'.", "StockItem.Withdraw", "Active"));
+        }
+        {
+            if (!this.AvailableInRange())
+            {
+                return DomainResult.Failure(DomainFailure.Policy("'Withdraw' blocked by policy 'AvailableInRange'.", "StockItem.Withdraw", "AvailableInRange"));
+            }
+        }
+        {
+            if (!this.ReservedInRange())
+            {
+                return DomainResult.Failure(DomainFailure.Policy("'Withdraw' blocked by policy 'ReservedInRange'.", "StockItem.Withdraw", "ReservedInRange"));
+            }
+        }
         var __savedThisState = this.CaptureActionState();
         var __succeeded = false;
         try
@@ -194,22 +210,6 @@ public class StockItem
     }
     private DomainResult __BodyOfWithdraw(long quantity)
     {
-        if (this.CurrentStage != StockItemStage.Active)
-        {
-            return DomainResult.Failure(DomainFailure.Stage("'Withdraw' requires stage 'Active' on entity 'StockItem'.", "StockItem.Withdraw", "Active"));
-        }
-        {
-            if (!this.AvailableInRange())
-            {
-                return DomainResult.Failure(DomainFailure.Policy("'Withdraw' blocked by policy 'AvailableInRange'.", "StockItem.Withdraw", "AvailableInRange"));
-            }
-        }
-        {
-            if (!this.ReservedInRange())
-            {
-                return DomainResult.Failure(DomainFailure.Policy("'Withdraw' blocked by policy 'ReservedInRange'.", "StockItem.Withdraw", "ReservedInRange"));
-            }
-        }
         var __arithLeft0 = this.Reserved;
         var __arithRight1 = quantity;
         if (ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
@@ -294,25 +294,14 @@ public class StockItem
         }
         return DomainResult<StockItem>.Success(__created);
     }
-    internal object CaptureActionState()
+    internal __StockItemActionState CaptureActionState() => new __StockItemActionState(this.Sku, this.UnitPrice, this.Available, this.Reserved, this.ReorderPoint, this.CurrentStage);
+    internal void RestoreActionState(__StockItemActionState state)
     {
-        var __capturedSlots = new object?[6];
-        __capturedSlots[0] = this.Sku;
-        __capturedSlots[1] = this.UnitPrice;
-        __capturedSlots[2] = this.Available;
-        __capturedSlots[3] = this.Reserved;
-        __capturedSlots[4] = this.ReorderPoint;
-        __capturedSlots[5] = this.CurrentStage;
-        return __capturedSlots;
-    }
-    internal void RestoreActionState(object state)
-    {
-        var __savedSlots = (object?[])state;
-        this.Sku = (string)__savedSlots[0]!;
-        this.UnitPrice = (decimal)__savedSlots[1]!;
-        this.Available = (long)__savedSlots[2]!;
-        this.Reserved = (long)__savedSlots[3]!;
-        this.ReorderPoint = (long)__savedSlots[4]!;
-        this.CurrentStage = (StockItemStage)__savedSlots[5]!;
+        this.Sku = state.F0;
+        this.UnitPrice = state.F1;
+        this.Available = state.F2;
+        this.Reserved = state.F3;
+        this.ReorderPoint = state.F4;
+        this.CurrentStage = state.F5;
     }
 }

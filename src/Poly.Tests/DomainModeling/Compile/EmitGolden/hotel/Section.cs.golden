@@ -28,9 +28,21 @@ internal class Section
     }
     internal DomainResult Occupy()
     {
+        {
+            if (!this.CanBook())
+            {
+                return DomainResult.Failure(DomainFailure.Policy("'Occupy' blocked by policy 'CanBook'.", "Section.Occupy", "CanBook"));
+            }
+        }
+        {
+            if (!this.ParentFree())
+            {
+                return DomainResult.Failure(DomainFailure.Policy("'Occupy' blocked by policy 'ParentFree'.", "Section.Occupy", "ParentFree"));
+            }
+        }
         var __savedThisState = this.CaptureActionState();
         var __savedTarget0 = this.Hall;
-        object __savedTargetState0 = null!;
+        __HallActionState __savedTargetState0 = default(__HallActionState)!;
         if (__savedTarget0 != null)
         {
             __savedTargetState0 = __savedTarget0.CaptureActionState();
@@ -60,18 +72,6 @@ internal class Section
     }
     private DomainResult __BodyOfOccupy()
     {
-        {
-            if (!this.CanBook())
-            {
-                return DomainResult.Failure(DomainFailure.Policy("'Occupy' blocked by policy 'CanBook'.", "Section.Occupy", "CanBook"));
-            }
-        }
-        {
-            if (!this.ParentFree())
-            {
-                return DomainResult.Failure(DomainFailure.Policy("'Occupy' blocked by policy 'ParentFree'.", "Section.Occupy", "ParentFree"));
-            }
-        }
         this.Occupied = true;
         if (this.Hall == null)
         {
@@ -86,9 +86,15 @@ internal class Section
     }
     internal DomainResult Vacate()
     {
+        {
+            if (!this.IsOccupied())
+            {
+                return DomainResult.Failure(DomainFailure.Policy("'Vacate' blocked by policy 'IsOccupied'.", "Section.Vacate", "IsOccupied"));
+            }
+        }
         var __savedThisState = this.CaptureActionState();
         var __savedTarget0 = this.Hall;
-        object __savedTargetState0 = null!;
+        __HallActionState __savedTargetState0 = default(__HallActionState)!;
         if (__savedTarget0 != null)
         {
             __savedTargetState0 = __savedTarget0.CaptureActionState();
@@ -118,12 +124,6 @@ internal class Section
     }
     private DomainResult __BodyOfVacate()
     {
-        {
-            if (!this.IsOccupied())
-            {
-                return DomainResult.Failure(DomainFailure.Policy("'Vacate' blocked by policy 'IsOccupied'.", "Section.Vacate", "IsOccupied"));
-            }
-        }
         this.Occupied = false;
         if (this.Hall == null)
         {
@@ -183,23 +183,13 @@ internal class Section
         hall.AttachSections(__created);
         return DomainResult<Section>.Success(__created);
     }
-    internal object CaptureActionState()
+    internal __SectionActionState CaptureActionState() => new __SectionActionState(this.Name, this.Capacity, this.DayRate, this.Occupied, this.Hall);
+    internal void RestoreActionState(__SectionActionState state)
     {
-        var __capturedSlots = new object?[5];
-        __capturedSlots[0] = this.Name;
-        __capturedSlots[1] = this.Capacity;
-        __capturedSlots[2] = this.DayRate;
-        __capturedSlots[3] = this.Occupied;
-        __capturedSlots[4] = this.Hall;
-        return __capturedSlots;
-    }
-    internal void RestoreActionState(object state)
-    {
-        var __savedSlots = (object?[])state;
-        this.Name = (string)__savedSlots[0]!;
-        this.Capacity = (long)__savedSlots[1]!;
-        this.DayRate = (decimal)__savedSlots[2]!;
-        this.Occupied = (bool)__savedSlots[3]!;
-        this.Hall = (Hotel.Hall)__savedSlots[4]!;
+        this.Name = state.F0;
+        this.Capacity = state.F1;
+        this.DayRate = state.F2;
+        this.Occupied = state.F3;
+        this.Hall = state.F4;
     }
 }

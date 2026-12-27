@@ -26,6 +26,16 @@ public class Customer
     public CustomerStage CurrentStage { get; private set; }
     internal DomainResult Charge(decimal amount)
     {
+        if (this.CurrentStage != CustomerStage.Active)
+        {
+            return DomainResult.Failure(DomainFailure.Stage("'Charge' requires stage 'Active' on entity 'Customer'.", "Customer.Charge", "Active"));
+        }
+        {
+            if (!this.OwedInRange())
+            {
+                return DomainResult.Failure(DomainFailure.Policy("'Charge' blocked by policy 'OwedInRange'.", "Customer.Charge", "OwedInRange"));
+            }
+        }
         var __savedThisState = this.CaptureActionState();
         var __succeeded = false;
         try
@@ -48,16 +58,6 @@ public class Customer
     }
     private DomainResult __BodyOfCharge(decimal amount)
     {
-        if (this.CurrentStage != CustomerStage.Active)
-        {
-            return DomainResult.Failure(DomainFailure.Stage("'Charge' requires stage 'Active' on entity 'Customer'.", "Customer.Charge", "Active"));
-        }
-        {
-            if (!this.OwedInRange())
-            {
-                return DomainResult.Failure(DomainFailure.Policy("'Charge' blocked by policy 'OwedInRange'.", "Customer.Charge", "OwedInRange"));
-            }
-        }
         var __arithLeft0 = this.Owed;
         var __arithRight1 = amount;
         if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
@@ -78,6 +78,16 @@ public class Customer
     }
     internal DomainResult Refund(decimal amount)
     {
+        if (this.CurrentStage != CustomerStage.Active)
+        {
+            return DomainResult.Failure(DomainFailure.Stage("'Refund' requires stage 'Active' on entity 'Customer'.", "Customer.Refund", "Active"));
+        }
+        {
+            if (!this.OwedInRange())
+            {
+                return DomainResult.Failure(DomainFailure.Policy("'Refund' blocked by policy 'OwedInRange'.", "Customer.Refund", "OwedInRange"));
+            }
+        }
         var __savedThisState = this.CaptureActionState();
         var __succeeded = false;
         try
@@ -100,16 +110,6 @@ public class Customer
     }
     private DomainResult __BodyOfRefund(decimal amount)
     {
-        if (this.CurrentStage != CustomerStage.Active)
-        {
-            return DomainResult.Failure(DomainFailure.Stage("'Refund' requires stage 'Active' on entity 'Customer'.", "Customer.Refund", "Active"));
-        }
-        {
-            if (!this.OwedInRange())
-            {
-                return DomainResult.Failure(DomainFailure.Policy("'Refund' blocked by policy 'OwedInRange'.", "Customer.Refund", "OwedInRange"));
-            }
-        }
         var __arithLeft0 = this.Owed;
         var __arithRight1 = amount;
         if (ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
@@ -166,21 +166,12 @@ public class Customer
         }
         return DomainResult<Customer>.Success(__created);
     }
-    internal object CaptureActionState()
+    internal __CustomerActionState CaptureActionState() => new __CustomerActionState(this.Code, this.CreditLimit, this.Owed, this.CurrentStage);
+    internal void RestoreActionState(__CustomerActionState state)
     {
-        var __capturedSlots = new object?[4];
-        __capturedSlots[0] = this.Code;
-        __capturedSlots[1] = this.CreditLimit;
-        __capturedSlots[2] = this.Owed;
-        __capturedSlots[3] = this.CurrentStage;
-        return __capturedSlots;
-    }
-    internal void RestoreActionState(object state)
-    {
-        var __savedSlots = (object?[])state;
-        this.Code = (string)__savedSlots[0]!;
-        this.CreditLimit = (decimal)__savedSlots[1]!;
-        this.Owed = (decimal)__savedSlots[2]!;
-        this.CurrentStage = (CustomerStage)__savedSlots[3]!;
+        this.Code = state.F0;
+        this.CreditLimit = state.F1;
+        this.Owed = state.F2;
+        this.CurrentStage = state.F3;
     }
 }

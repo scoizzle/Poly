@@ -125,6 +125,10 @@ internal class Order
     }
     internal DomainResult Pay()
     {
+        if (this.CurrentStage != OrderStage.Pending)
+        {
+            return DomainResult.Failure(DomainFailure.Stage("'Pay' requires stage 'Pending' on entity 'Order'.", "Order.Pay", "Pending"));
+        }
         var __savedThisState = this.CaptureActionState();
         var __succeeded = false;
         try
@@ -147,16 +151,16 @@ internal class Order
     }
     private DomainResult __BodyOfPay()
     {
-        if (this.CurrentStage != OrderStage.Pending)
-        {
-            return DomainResult.Failure(DomainFailure.Stage("'Pay' requires stage 'Pending' on entity 'Order'.", "Order.Pay", "Pending"));
-        }
         this.CurrentStage = OrderStage.Paid;
         this.State = OrderState.Paid;
         return DomainResult.Success();
     }
     internal DomainResult Ship()
     {
+        if (this.CurrentStage != OrderStage.Paid)
+        {
+            return DomainResult.Failure(DomainFailure.Stage("'Ship' requires stage 'Paid' on entity 'Order'.", "Order.Ship", "Paid"));
+        }
         var __savedThisState = this.CaptureActionState();
         var __succeeded = false;
         try
@@ -179,10 +183,6 @@ internal class Order
     }
     private DomainResult __BodyOfShip()
     {
-        if (this.CurrentStage != OrderStage.Paid)
-        {
-            return DomainResult.Failure(DomainFailure.Stage("'Ship' requires stage 'Paid' on entity 'Order'.", "Order.Ship", "Paid"));
-        }
         this.CurrentStage = OrderStage.Shipped;
         this.State = OrderState.Shipped;
         return DomainResult.Success();
@@ -231,31 +231,24 @@ internal class Order
         customer.AttachOrders(__created);
         return DomainResult<Order>.Success(__created);
     }
-    internal object CaptureActionState()
+    internal __OrderActionState CaptureActionState() => new __OrderActionState(this.Total, this.Discount, this.State, this.CancelReason, this.Customer, this.CurrentStage, this._items.ToArray());
+    internal void RestoreActionState(__OrderActionState state)
     {
-        var __capturedSlots = new object?[7];
-        __capturedSlots[0] = this.Total;
-        __capturedSlots[1] = this.Discount;
-        __capturedSlots[2] = this.State;
-        __capturedSlots[3] = this.CancelReason;
-        __capturedSlots[4] = this.Customer;
-        __capturedSlots[5] = this.CurrentStage;
-        __capturedSlots[6] = this._items.Count;
-        return __capturedSlots;
-    }
-    internal void RestoreActionState(object state)
-    {
-        var __savedSlots = (object?[])state;
-        this.Total = (decimal)__savedSlots[0]!;
-        this.Discount = (decimal)__savedSlots[1]!;
-        this.State = (OrderState)__savedSlots[2]!;
-        this.CancelReason = (string)__savedSlots[3]!;
-        this.Customer = (Logistics.Customer)__savedSlots[4]!;
-        this.CurrentStage = (OrderStage)__savedSlots[5]!;
-        int __savedCount6 = (int)__savedSlots[6]!;
-        while (this._items.Count > __savedCount6)
+        this.Total = state.F0;
+        this.Discount = state.F1;
+        this.State = state.F2;
+        this.CancelReason = state.F3;
+        this.Customer = state.F4;
+        this.CurrentStage = state.F5;
+        while (this._items.Count > 0)
         {
             this._items.RemoveAt(this._items.Count - 1);
+        }
+        int __restoreIndex6 = 0;
+        while (__restoreIndex6 < state.F6.Length)
+        {
+            this._items.Add(state.F6[__restoreIndex6]);
+            __restoreIndex6++;
         }
     }
 }

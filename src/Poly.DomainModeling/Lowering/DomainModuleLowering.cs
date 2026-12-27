@@ -167,8 +167,9 @@ public sealed partial class DomainModuleLowering {
         AddAutomaticTransitionLoopGuard(entity, fields, methods);
         if (targetSubs is { Count: > 0 })
             AddNotifyCascadeDepthGuard(entity, fields, methods);
-        if (needsActionState)
-            AddActionStateMembers(entity, props, fields, methods);
+        var actionStateType = needsActionState
+            ? AddActionStateMembers(entity, props, fields, methods)
+            : null;
 
         typeDefs.Add(new TypeDefinitionNode(
             entity.Name,
@@ -179,6 +180,8 @@ public sealed partial class DomainModuleLowering {
             AccessModifier: DomainAccess.ForEntity(domain, entity),
             Semantics: Syntactic.TypeDefinitionSemantics.MutableReference
         ));
+        if (actionStateType is not null)
+            typeDefs.Add(actionStateType);
 
         return typeDefs;
     }

@@ -69,13 +69,13 @@ internal class Patron
     }
     internal DomainResult<Loan> CheckOut(Book book)
     {
-        var __savedThisState = this.CaptureActionState();
-        var __savedTarget0 = book;
-        object __savedTargetState0 = null!;
-        if (__savedTarget0 != null)
         {
-            __savedTargetState0 = __savedTarget0.CaptureActionState();
+            if (!this.GoodStanding())
+            {
+                return DomainResult<Loan>.Failure(DomainFailure.Policy("'CheckOut' blocked by policy 'GoodStanding'.", "Patron.CheckOut", "GoodStanding"));
+            }
         }
+        var __savedThisState = this.CaptureActionState();
         var __succeeded = false;
         try
         {
@@ -91,22 +91,12 @@ internal class Patron
         {
             if (!__succeeded)
             {
-                if (__savedTarget0 != null)
-                {
-                    __savedTarget0.RestoreActionState(__savedTargetState0);
-                }
                 this.RestoreActionState(__savedThisState);
             }
         }
     }
     private DomainResult<Loan> __BodyOfCheckOut(Book book)
     {
-        {
-            if (!this.GoodStanding())
-            {
-                return DomainResult<Loan>.Failure(DomainFailure.Policy("'CheckOut' blocked by policy 'GoodStanding'.", "Patron.CheckOut", "GoodStanding"));
-            }
-        }
         var __create0 = this.CreateLoans(book);
         if (!__create0.IsSuccess)
         {
@@ -136,29 +126,30 @@ internal class Patron
         var __created = new Patron(__name, __status);
         return DomainResult<Patron>.Success(__created);
     }
-    internal object CaptureActionState()
+    internal __PatronActionState CaptureActionState() => new __PatronActionState(this.Name, this.Status, this._loans.ToArray(), this._fines.ToArray());
+    internal void RestoreActionState(__PatronActionState state)
     {
-        var __capturedSlots = new object?[4];
-        __capturedSlots[0] = this.Name;
-        __capturedSlots[1] = this.Status;
-        __capturedSlots[2] = this._loans.Count;
-        __capturedSlots[3] = this._fines.Count;
-        return __capturedSlots;
-    }
-    internal void RestoreActionState(object state)
-    {
-        var __savedSlots = (object?[])state;
-        this.Name = (string)__savedSlots[0]!;
-        this.Status = (string)__savedSlots[1]!;
-        int __savedCount2 = (int)__savedSlots[2]!;
-        while (this._loans.Count > __savedCount2)
+        this.Name = state.F0;
+        this.Status = state.F1;
+        while (this._loans.Count > 0)
         {
             this._loans.RemoveAt(this._loans.Count - 1);
         }
-        int __savedCount3 = (int)__savedSlots[3]!;
-        while (this._fines.Count > __savedCount3)
+        int __restoreIndex2 = 0;
+        while (__restoreIndex2 < state.F2.Length)
+        {
+            this._loans.Add(state.F2[__restoreIndex2]);
+            __restoreIndex2++;
+        }
+        while (this._fines.Count > 0)
         {
             this._fines.RemoveAt(this._fines.Count - 1);
+        }
+        int __restoreIndex3 = 0;
+        while (__restoreIndex3 < state.F3.Length)
+        {
+            this._fines.Add(state.F3[__restoreIndex3]);
+            __restoreIndex3++;
         }
     }
 }

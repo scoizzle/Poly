@@ -2,6 +2,8 @@
 
 #nullable enable
 
+using System;
+
 namespace University;
 
 public enum Term
@@ -9,4 +11,105 @@ public enum Term
     Fall = 0,
     Spring = 1,
     Summer = 2
+}
+
+internal sealed class __InstructorActionState
+{
+    internal __InstructorActionState(string p0, string p1, InstructorStage p2)
+    {
+        this.F0 = p0;
+        this.F1 = p1;
+        this.F2 = p2;
+    }
+    public string F0 { get; private set; }
+    public string F1 { get; private set; }
+    public InstructorStage F2 { get; private set; }
+}
+
+internal sealed class __StudentActionState
+{
+    internal __StudentActionState(string p0, string p1, long p2, long p3, long p4, long p5, long p6, StudentStage p7, Enrollment[] p8)
+    {
+        this.F0 = p0;
+        this.F1 = p1;
+        this.F2 = p2;
+        this.F3 = p3;
+        this.F4 = p4;
+        this.F5 = p5;
+        this.F6 = p6;
+        this.F7 = p7;
+        this.F8 = p8;
+    }
+    public string F0 { get; private set; }
+    public string F1 { get; private set; }
+    public long F2 { get; private set; }
+    public long F3 { get; private set; }
+    public long F4 { get; private set; }
+    public long F5 { get; private set; }
+    public long F6 { get; private set; }
+    public StudentStage F7 { get; private set; }
+    public Enrollment[] F8 { get; private set; }
+}
+
+internal sealed class __SectionActionState
+{
+    internal __SectionActionState(long p0, long p1, Term p2, long p3, long p4, Course p5, Instructor? p6, SectionStage p7, Enrollment[] p8, WaitOffer[] p9)
+    {
+        this.F0 = p0;
+        this.F1 = p1;
+        this.F2 = p2;
+        this.F3 = p3;
+        this.F4 = p4;
+        this.F5 = p5;
+        this.F6 = p6;
+        this.F7 = p7;
+        this.F8 = p8;
+        this.F9 = p9;
+    }
+    public long F0 { get; private set; }
+    public long F1 { get; private set; }
+    public Term F2 { get; private set; }
+    public long F3 { get; private set; }
+    public long F4 { get; private set; }
+    public Course F5 { get; private set; }
+    public Instructor? F6 { get; private set; }
+    public SectionStage F7 { get; private set; }
+    public Enrollment[] F8 { get; private set; }
+    public WaitOffer[] F9 { get; private set; }
+}
+
+internal sealed class __WaitOfferActionState
+{
+    internal __WaitOfferActionState(Student p0, Section p1, WaitOfferStage p2, int p3)
+    {
+        this.F0 = p0;
+        this.F1 = p1;
+        this.F2 = p2;
+        this.F3 = p3;
+    }
+    public Student F0 { get; private set; }
+    public Section F1 { get; private set; }
+    public WaitOfferStage F2 { get; private set; }
+    public int F3 { get; private set; }
+}
+
+internal sealed class __EnrollmentActionState
+{
+    internal __EnrollmentActionState(DateOnly p0, DateOnly p1, long p2, Section p3, Student p4, EnrollmentStage p5, int p6)
+    {
+        this.F0 = p0;
+        this.F1 = p1;
+        this.F2 = p2;
+        this.F3 = p3;
+        this.F4 = p4;
+        this.F5 = p5;
+        this.F6 = p6;
+    }
+    public DateOnly F0 { get; private set; }
+    public DateOnly F1 { get; private set; }
+    public long F2 { get; private set; }
+    public Section F3 { get; private set; }
+    public Student F4 { get; private set; }
+    public EnrollmentStage F5 { get; private set; }
+    public int F6 { get; private set; }
 }

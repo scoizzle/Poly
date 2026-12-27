@@ -1,5 +1,7 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
+using Poly.DomainModeling.Ontology.Constraints;
+using Poly.DomainModeling.Ontology.Effects;
 using Poly.Interpretation;
 
 using Syntactic = Poly.AbstractSyntax.Nodes;
@@ -17,133 +19,217 @@ public sealed partial class DomainModuleLowering {
     internal const string CaptureActionStateMethodName = "CaptureActionState";
     internal const string RestoreActionStateMethodName = "RestoreActionState";
 
-    private readonly record struct ActionStateSlot(string Name, Node Type);
+    internal static string ActionStateTypeName(string entityName) => $"__{entityName}ActionState";
+
+    private enum ActionStateSlotKind {
+        Scalar,
+        List,
+        Set,
+    }
+
+    /// <summary>One typed slot in an entity's action-state snapshot. List slots hold a full element copy so
+    /// restore can undo removals and reordering as well as trailing appends; set slots hold a copy of the set.</summary>
+    private sealed record ActionStateSlot(
+        string Name,
+        Node Type,
+        ActionStateSlotKind Kind,
+        bool Optional,
+        Node? ElementType,
+        Node? SetType,
+        Node SnapshotType);
 
     /// <summary>
-    /// Emits the private per-entity state capture/restore pair for entities that can be the target of an
-    /// action rollback. A slice captures one slot per auto-property and field in declaration order: a list is
-    /// captured as a count and restored by trimming or clearing/refilling, so its identity survives. The
-    /// cached read-only navigation views are derived from the backing list and are not captured.
+    /// Emits the private per-entity state capture/restore pair and its typed snapshot class for entities that
+    /// can be the target of an action rollback. A snapshot carries one typed property per auto-property and
+    /// field in declaration order: scalars are copied directly (no boxing), lists capture their full member
+    /// array and restore by clearing and refilling the same list instance, and sets copy their entries and
+    /// recreate the set value. Cached read-only navigation views are derived and not captured. An unsupported
+    /// mutable collection shape fails closed instead of emitting an unsound snapshot.
     /// </summary>
-    private static void AddActionStateMembers(
+    private static TypeDefinitionNode AddActionStateMembers(
         Entity entity, List<PropertyDefinitionNode> props, List<FieldDefinitionNode> fields, List<MethodDefinitionNode> methods) {
-        var objectType = TypeReference.To(typeof(object));
-        var optionalObject = new OptionalTypeReference(objectType);
-        var navigationNames = entity.Navigations.Select(navigation => navigation.Name).ToHashSet(StringComparer.Ordinal);
         var slots = new List<ActionStateSlot>();
         foreach (var prop in props.Where(p =>
-                     p.Setter is not null && p.Getter?.Body is null && !p.IsStatic
-                     && !navigationNames.Contains(p.Name)))
-            slots.Add(new ActionStateSlot(prop.Name, prop.MemberType));
+                     p.Setter is not null && p.Getter?.Body is null && !p.IsStatic))
+            slots.Add(ClassifyActionStateSlot(entity, prop.Name, prop.MemberType));
         foreach (var field in fields.Where(static f => !f.IsStatic && !f.IsConst && !IsCachedNavigationView(f)))
-            slots.Add(new ActionStateSlot(field.Name, field.MemberType));
+            slots.Add(ClassifyActionStateSlot(entity, field.Name, field.MemberType));
 
-        static Node Field(string name) => new Member(new ThisReference(), name);
-        static Node ListCount(string name) =>
-            new Member(new TypeCast(Field(name), TypeReference.To(typeof(System.Collections.IList))), "Count");
-
-        var capture = new Variable("__capturedSlots");
-        var captureBody = new List<Node> {
-            new Assignment(capture, new NewArray(optionalObject, new Constant(slots.Count)))
-        };
-        var stateParameter = new Parameter("state", objectType);
-        var saved = new Variable("__savedSlots");
-        var restoreBody = new List<Node> {
-            new Assignment(saved, new TypeCast(stateParameter, new CollectionTypeReference(optionalObject, CollectionKind.Array)))
-        };
-        var restoreLocals = new List<Node> { saved };
+        var snapshotTypeName = ActionStateTypeName(entity.Name);
+        var snapshotTypeRef = new NamedTypeReference(snapshotTypeName);
+        var snapshotProperties = new List<PropertyDefinitionNode>();
+        var constructorParameters = new List<Parameter>();
+        var constructorBody = new List<Node>();
+        var captureArguments = new List<Node>();
+        var restoreBody = new List<Node>();
+        var restoreLocals = new List<Node>();
 
         for (var i = 0; i < slots.Count; i++) {
-            var (name, type) = slots[i];
-            Node Slot(Variable array) => new IndexAccess(array, new Constant(i));
-            Node SavedValue() => new NullForgiving(Slot(saved));
-
-            switch (ListElement(type, out var optionalList)) {
-                case { } element when optionalList: {
-                        var listType = new NamedTypeReference("List", TypeArguments: [element]);
-                        var savedCount = new Variable($"__savedCount{i}") { DeclaredType = TypeReference.To(typeof(int)) };
-                        restoreLocals.Add(savedCount);
-                        captureBody.Add(new Assignment(Slot(capture), new Syntactic.Conditional(
-                            new Equal(Field(name), new Constant(null)),
-                            new Constant(-1),
-                            ListCount(name))));
-                        restoreBody.Add(new Assignment(savedCount, new TypeCast(SavedValue(), TypeReference.To(typeof(int)))));
-                        restoreBody.Add(new IfStatement(
-                            new Equal(savedCount, new Constant(-1)),
-                            new Assignment(Field(name), new Constant(null)),
-                            new Block(
-                                new IfStatement(
-                                    new Equal(Field(name), new Constant(null)),
-                                    new Assignment(Field(name), new New(listType))),
-                                TrimToCount(Field(name), savedCount))));
-                        break;
-                    }
-                case { } element: {
-                        var savedCount = new Variable($"__savedCount{i}") { DeclaredType = TypeReference.To(typeof(int)) };
-                        restoreLocals.Add(savedCount);
-                        captureBody.Add(new Assignment(Slot(capture), ListCount(name)));
-                        restoreBody.Add(new Assignment(savedCount, new TypeCast(SavedValue(), TypeReference.To(typeof(int)))));
-                        restoreBody.Add(TrimToCount(Field(name), savedCount));
-                        break;
-                    }
-                default: {
-                        if (IsOptionalSet(type, out var setType)) {
-                            var enumerable = new NamedTypeReference(
-                                "IEnumerable", TypeArguments: [TypeReference.To(typeof(string))]);
-                            captureBody.Add(new Assignment(Slot(capture), new Syntactic.Conditional(
-                                new Equal(Field(name), new Constant(null)),
-                                new Constant(null),
-                                new New(setType, Field(name)))));
-                            restoreBody.Add(new Assignment(Field(name), new Syntactic.Conditional(
-                                new Equal(Slot(saved), new Constant(null)),
-                                new Constant(null),
-                                new New(setType, new TypeCast(SavedValue(), enumerable)))));
-                            break;
-                        }
-
-                        captureBody.Add(new Assignment(Slot(capture), Field(name)));
-                        restoreBody.Add(new Assignment(Field(name), new TypeCast(SavedValue(), type)));
-                        break;
-                    }
-            }
+            var slot = slots[i];
+            var propertyName = $"F{i}";
+            snapshotProperties.Add(new PropertyDefinitionNode(
+                propertyName, slot.SnapshotType,
+                Getter: new PropertyGetterDefinitionNode(),
+                Setter: new PropertySetterDefinitionNode(AccessModifier: AccessModifier.Private)));
+            constructorParameters.Add(new Parameter($"p{i}", slot.SnapshotType));
+            constructorBody.Add(new Assignment(
+                new Member(new ThisReference(), propertyName), new Variable($"p{i}")));
+            captureArguments.Add(CaptureSlotExpression(slot));
+            restoreBody.AddRange(RestoreSlotStatements(entity, slot, propertyName, i, restoreLocals));
         }
 
-        captureBody.Add(new Return(capture));
         methods.Add(new MethodDefinitionNode(
-            CaptureActionStateMethodName, objectType, Body: new Block(captureBody, [capture]),
+            CaptureActionStateMethodName, snapshotTypeRef,
+            Body: new Block([new Return(new New(snapshotTypeRef, [.. captureArguments]))]),
             AccessModifier: AccessModifier.Internal));
         methods.Add(new MethodDefinitionNode(
-            RestoreActionStateMethodName, new TypeReference("void"), [stateParameter],
+            RestoreActionStateMethodName, new TypeReference("void"),
+            [new Parameter("state", snapshotTypeRef)],
             new Block(restoreBody, restoreLocals), AccessModifier: AccessModifier.Internal));
+
+        return new TypeDefinitionNode(
+            snapshotTypeName,
+            Constructors: [new ConstructorDefinitionNode(
+                constructorParameters, new Block(constructorBody), AccessModifier: AccessModifier.Internal)],
+            Properties: snapshotProperties,
+            AccessModifier: AccessModifier.Internal) {
+            IsSealed = true,
+        };
+    }
+
+    private static Node Field(string name) => new Member(new ThisReference(), name);
+
+    private static Node SnapshotSlot(string fieldName) =>
+        new Member(new Variable("state"), fieldName);
+
+    private static ActionStateSlot ClassifyActionStateSlot(Entity entity, string name, Node type) {
+        var optional = type is OptionalTypeReference;
+        var inner = type is OptionalTypeReference opt ? opt.InnerType : type;
+        if (TryListElement(inner, out var element)) {
+            Node snapshotType = new CollectionTypeReference(element, CollectionKind.Array);
+            if (optional)
+                snapshotType = new OptionalTypeReference(snapshotType);
+            return new ActionStateSlot(name, type, ActionStateSlotKind.List, optional, element, null, snapshotType);
+        }
+        if (TrySetType(inner, out var setType)) {
+            return new ActionStateSlot(name, type, ActionStateSlotKind.Set, optional, null, setType, type);
+        }
+        if (IsUnsupportedMutableCollectionShape(inner)) {
+            throw new InvalidOperationException(
+                $"Cannot emit action-state rollback for entity '{entity.Name}' member '{name}': "
+                + "its collection shape cannot be restored soundly.");
+        }
+        return new ActionStateSlot(name, type, ActionStateSlotKind.Scalar, optional, null, null, type);
     }
 
     private static bool IsCachedNavigationView(FieldDefinitionNode field) =>
         field.Name.EndsWith("View", StringComparison.Ordinal)
         && field.MemberType is OptionalTypeReference { InnerType: NamedTypeReference { TypeName: "IReadOnlyList" } };
 
+    private static Node CaptureSlotExpression(ActionStateSlot slot) {
+        var member = Field(slot.Name);
+        return slot.Kind switch {
+            ActionStateSlotKind.List when slot.Optional => new Syntactic.Conditional(
+                new Equal(member, new Constant(null)),
+                new Constant(null),
+                new Invoke(new Member(new NullForgiving(member), "ToArray"))),
+            ActionStateSlotKind.List =>
+                new Invoke(new Member(member, "ToArray")),
+            ActionStateSlotKind.Set when slot.Optional => new Syntactic.Conditional(
+                new Equal(member, new Constant(null)),
+                new Constant(null),
+                new New(slot.SetType!, member)),
+            ActionStateSlotKind.Set =>
+                new New(slot.SetType!, member),
+            _ => member,
+        };
+    }
+
+    private static IEnumerable<Node> RestoreSlotStatements(
+        Entity entity, ActionStateSlot slot, string fieldName, int slotIndex, List<Node> restoreLocals) {
+        var member = Field(slot.Name);
+        var saved = SnapshotSlot(fieldName);
+        switch (slot.Kind) {
+            case ActionStateSlotKind.List: {
+                var listType = new NamedTypeReference("List", TypeArguments: [slot.ElementType!]);
+                var restoreIndex = new Variable($"__restoreIndex{slotIndex}") {
+                    DeclaredType = TypeReference.To(typeof(int)),
+                };
+                restoreLocals.Add(restoreIndex);
+                Node savedElementSource = slot.Optional ? new NullForgiving(saved) : saved;
+                var refill = new List<Node> {
+                    new Assignment(restoreIndex, new Constant(0)),
+                    new WhileLoop(
+                        new LessThan(restoreIndex, new Member(savedElementSource, "Length")),
+                        new Block([
+                            new Invoke(
+                                new Member(member, "Add"),
+                                new IndexAccess(savedElementSource, restoreIndex)),
+                            new Assignment(restoreIndex, new Syntactic.Add(restoreIndex, new Constant(1))),
+                        ])),
+                };
+                if (slot.Optional) {
+                    yield return new IfStatement(
+                        new Equal(saved, new Constant(null)),
+                        new Assignment(member, new Constant(null)),
+                        new Block([
+                            new IfStatement(
+                                new Equal(member, new Constant(null)),
+                                new Assignment(member, new New(listType))),
+                            ClearStateList(member),
+                            .. refill,
+                        ]));
+                }
+                else {
+                    yield return ClearStateList(member);
+                    foreach (var node in refill)
+                        yield return node;
+                }
+                break;
+            }
+            case ActionStateSlotKind.Set: {
+                if (slot.Optional) {
+                    yield return new Assignment(member, new Syntactic.Conditional(
+                        new Equal(saved, new Constant(null)),
+                        new Constant(null),
+                        new New(slot.SetType!, new NullForgiving(saved))));
+                }
+                else {
+                    yield return new Assignment(member, new New(slot.SetType!, saved));
+                }
+                break;
+            }
+            default:
+                yield return new Assignment(member, saved);
+                break;
+        }
+    }
+
     private static Node StateListCount(Node list) =>
         new Member(new TypeCast(list, TypeReference.To(typeof(System.Collections.IList))), "Count");
 
-    private static Node TrimToCount(Node list, Variable savedCount) =>
+    private static Node ClearStateList(Node list) =>
         new WhileLoop(
-            new GreaterThan(StateListCount(list), savedCount),
+            new GreaterThan(StateListCount(list), new Constant(0)),
             new Invoke(
                 new Member(
                     new TypeCast(list, TypeReference.To(typeof(System.Collections.IList))),
                     "RemoveAt"),
                 new Syntactic.Subtract(StateListCount(list), new Constant(1))));
 
-    private static Node? ListElement(Node type, out bool optional) {
-        optional = type is OptionalTypeReference;
-        var inner = type is OptionalTypeReference opt ? opt.InnerType : type;
-        return inner is NamedTypeReference { TypeArguments: [var element] } named
-            && named.TypeName is "List" or "System.Collections.Generic.List"
-                ? element
-                : null;
+    private static bool TryListElement(Node type, out Node element) {
+        if (type is NamedTypeReference { TypeArguments: [var candidate] } named
+            && named.TypeName is "List" or "System.Collections.Generic.List") {
+            element = candidate;
+            return true;
+        }
+        element = null!;
+        return false;
     }
 
-    private static bool IsOptionalSet(Node type, out NamedTypeReference setType) {
-        if (type is OptionalTypeReference { InnerType: NamedTypeReference { TypeName: "HashSet" } set }) {
+    private static bool TrySetType(Node type, out NamedTypeReference setType) {
+        if (type is NamedTypeReference { TypeName: "HashSet" or "System.Collections.Generic.HashSet" } set
+            && set.TypeArguments is { Count: > 0 }) {
             setType = set;
             return true;
         }
@@ -151,34 +237,88 @@ public sealed partial class DomainModuleLowering {
         return false;
     }
 
+    private static bool IsUnsupportedMutableCollectionShape(Node type) =>
+        type is CollectionTypeReference
+        || type is NamedTypeReference named
+            && named.TypeName is "IList" or "ICollection" or "ISet" or "Dictionary"
+                or "System.Collections.Generic.IList" or "System.Collections.Generic.ICollection"
+                or "System.Collections.Generic.ISet" or "System.Collections.Generic.Dictionary";
+
     /// <summary>True when the action's wrapper needs state capture/restore on failure.</summary>
     internal static bool ActionRequiresStateRollback(Entity entity, Action action, Domain domain) {
-        var hasContractEvents = ContractEventHooks(domain, entity).Count > 0;
-        return ActionRequiresStateRollback(entity, action, hasContractEvents);
+        var hooks = HooksForAction(ContractEventHooks(domain, entity), action);
+        return ActionRequiresStateRollback(entity, action, hooks.Count > 0);
     }
 
-    private static bool ActionRequiresStateRollback(Entity entity, Action action, bool hasContractEvents) {
-        if (hasContractEvents)
+    private static bool ActionRequiresStateRollback(Entity entity, Action action, bool hasActionHooks) {
+        // A hook dispatch bumps the aggregate event version and can fail at the handler, so it needs restore.
+        if (hasActionHooks)
             return true;
         if (IsReadOnlyAction(action))
             return false;
         if (entity.Stages.Any(stage => stage.Policies.Count > 0))
             return true;
         // A single assign evaluates its guards before writing; a failed assign leaves nothing behind.
-        if (action.Effects.Count == 1 && action.Effects[0] is Poly.DomainModeling.Ontology.Effects.AssignEffect)
+        if (action.Effects.Count == 1 && action.Effects[0] is AssignEffect)
             return false;
-        return true;
+        return !AllEffectsArePostMutationInfallible(entity, action.Effects);
+    }
+
+    /// <summary>True when the effects are a flat sequence of own scalar assigns and every assign after the
+    /// first (which can fail only before its own write) is a statically infallible literal write.</summary>
+    private static bool AllEffectsArePostMutationInfallible(
+        Entity entity, IReadOnlyList<Poly.DomainModeling.Ontology.Effect> effects) {
+        var index = 0;
+        foreach (var effect in FlattenCompositeEffects(effects)) {
+            if (effect is not AssignEffect assign)
+                return false;
+            // The first assign cannot leave state behind when it fails: its guards run before its write.
+            if (index > 0 && !IsInfallibleAssign(entity, assign))
+                return false;
+            index++;
+        }
+        return index > 0;
+    }
+
+    private static IEnumerable<Poly.DomainModeling.Ontology.Effect> FlattenCompositeEffects(
+        IReadOnlyList<Poly.DomainModeling.Ontology.Effect> effects) {
+        foreach (var effect in effects) {
+            if (effect is CompositeEffect composite) {
+                foreach (var nested in FlattenCompositeEffects(composite.Effects))
+                    yield return nested;
+            }
+            else {
+                yield return effect;
+            }
+        }
+    }
+
+    private static bool IsInfallibleAssign(Entity entity, AssignEffect assign) {
+        if (assign.Target is not PropertyAccess target)
+            return false;
+        var property = entity.Properties.FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, target.Name, StringComparison.Ordinal));
+        if (property is null)
+            return false;
+        if (property.Constraints.Any(static constraint => constraint is UniqueConstraint))
+            return false;
+        if (assign.Value is not Literal literal)
+            return false;
+        return literal.Value is not null || !EntityStructureAnalyzer.IsRequired(property);
     }
 
     internal static bool EntityHasRollbackAction(Entity entity, Domain domain) {
-        var hasContractEvents = ContractEventHooks(domain, entity).Count > 0;
-        return entity.Actions.Any(action => ActionRequiresStateRollback(entity, action, hasContractEvents))
+        var hooks = ContractEventHooks(domain, entity);
+        return entity.Actions.Any(action => ActionRequiresStateRollback(entity, action, hooks.Count > 0))
             || entity.Stages.Any(stage => stage.Actions.Any(action =>
-                ActionRequiresStateRollback(entity, action, hasContractEvents)));
+                ActionRequiresStateRollback(entity, action, hooks.Count > 0)));
     }
 
     internal sealed record ActionRollbackPlan(
-        List<Node> Locals, List<Node> Capture, List<Node> Restore);
+        List<Node> Locals, List<Node> Capture, List<Node> Restore) {
+        public List<Node> Guards { get; init; } = [];
+        public List<Node> GuardLocals { get; init; } = [];
+    }
 
     private sealed record RelatedSnapshotTarget(
         string Key, Node Expression, string EntityName, bool IsCollection, bool Nullable);
@@ -213,18 +353,9 @@ public sealed partial class DomainModuleLowering {
                 Nullable: !isCollection && navigation.Cardinality is not RelationshipCardinality.OneToOne));
         }
 
-        foreach (var action in actions) {
-            foreach (var parameter in action.Parameters) {
-                if (!entityNames.Contains(parameter.Type.TypeName))
-                    continue;
-                AddTarget(new RelatedSnapshotTarget(
-                    $"param:{parameter.Name}",
-                    new Parameter(parameter.Name),
-                    parameter.Type.TypeName,
-                    IsCollection: false,
-                    Nullable: true));
-            }
-        }
+        // Entity-typed action parameters are read-only unless an effect wires them into a created/linked peer;
+        // those peer mutations are collected below from the create/link expressions, so no blanket parameter
+        // snapshot is taken here.
 
         if (targetSubs is { Count: > 0 } && actions.Any(action => EffectsHaveStageTransition(action.Effects))) {
             foreach (var subscription in targetSubs) {
@@ -493,20 +624,15 @@ public sealed partial class DomainModuleLowering {
         IReadOnlyList<Action> actions,
         IReadOnlyList<SubscriptionInfo>? targetSubs,
         Domain domain) {
-        foreach (var action in actions)
-            foreach (var parameter in action.Parameters)
-                if (domain.Types.OfType<Entity>().Any(candidate =>
-                        string.Equals(candidate.Name, parameter.Type.TypeName, StringComparison.Ordinal)))
-                    yield return parameter.Type.TypeName;
         foreach (var target in BuildRelatedSnapshotTargets(entity, actions, targetSubs, domain))
             yield return target.EntityName;
     }
 
     /// <summary>
     /// Builds the targeted capture/restore statements for an action wrapper. It snapshots this entity and the
-    /// related aggregate objects the action can reach or mutate: entity parameters, notification subscribers
-    /// (inverse navigations and registry lists) when the action reaches a watched stage, and invoked target
-    /// entities/collections.
+    /// related aggregate objects the action can mutate: invoked target entities/collections, notification
+    /// subscribers (inverse navigations and registry lists) when the action reaches a watched stage, and
+    /// created/linked peers. Read-only action parameters are not captured.
     /// </summary>
     private static ActionRollbackPlan BuildActionRollbackPlan(
         Entity entity,
@@ -526,15 +652,16 @@ public sealed partial class DomainModuleLowering {
         var targets = BuildRelatedSnapshotTargets(entity, actions, targetSubs, domain);
         foreach (var target in targets) {
             var id = index++;
+            var snapshotType = new NamedTypeReference(ActionStateTypeName(target.EntityName));
             if (!target.IsCollection) {
                 var targetVar = new Variable($"__savedTarget{id}");
                 var stateVar = new Variable($"__savedTargetState{id}") {
-                    DeclaredType = TypeReference.To(typeof(object)),
+                    DeclaredType = snapshotType,
                 };
                 locals.Add(targetVar);
                 locals.Add(stateVar);
                 capture.Add(new Assignment(targetVar, target.Expression));
-                capture.Add(new Assignment(stateVar, new NullForgiving(new Constant(null))));
+                capture.Add(new Assignment(stateVar, new NullForgiving(new Default(snapshotType))));
                 capture.Add(new IfStatement(
                     new NotEqual(targetVar, new Constant(null)),
                     new Block([new Assignment(stateVar,
@@ -553,7 +680,6 @@ public sealed partial class DomainModuleLowering {
                 DeclaredType = target.Nullable ? new OptionalTypeReference(listType) : listType,
             };
             var statesVar = new Variable($"__savedTargetStates{id}");
-            var itemVar = new Variable($"__savedItem{id}");
             var fillIndex = new Variable($"__savedIndex{id}") { DeclaredType = TypeReference.To(typeof(int)) };
             locals.Add(targetsVar);
             locals.Add(statesVar);
@@ -571,8 +697,7 @@ public sealed partial class DomainModuleLowering {
                 capture.Add(new Assignment(targetsVar, new New(listType, target.Expression)));
             }
             capture.Add(new Assignment(statesVar, new NewArray(
-                new OptionalTypeReference(TypeReference.To(typeof(object))),
-                new Member(targetsVar, "Count"))));
+                snapshotType, new Member(targetsVar, "Count"))));
             capture.Add(new Assignment(fillIndex, new Constant(0)));
             capture.Add(new WhileLoop(
                 new LessThan(fillIndex, new Member(targetsVar, "Count")),
@@ -592,7 +717,7 @@ public sealed partial class DomainModuleLowering {
                 new Block([
                     new Invoke(
                         new Member(new IndexAccess(targetsVar, restoreIndex), RestoreActionStateMethodName),
-                        new NullForgiving(new IndexAccess(statesVar, restoreIndex))),
+                        new IndexAccess(statesVar, restoreIndex)),
                     new Assignment(restoreIndex, new Syntactic.Add(restoreIndex, new Constant(1)))
                 ])));
         }
@@ -633,6 +758,11 @@ public sealed partial class DomainModuleLowering {
                 case Poly.DomainModeling.Ontology.Effects.ForEachInvokeEffect invoke:
                     forEach.Add(invoke.RelationshipName);
                     break;
+                case Poly.DomainModeling.Ontology.Effects.ForEachEffect loop:
+                    if (BodyInvokesBinder(loop.Body, loop.BinderName))
+                        forEach.Add(loop.RelationshipName);
+                    CollectInvokedRelationships(loop.Body, invoked, forEach);
+                    break;
                 case Poly.DomainModeling.Ontology.Effects.CompositeEffect composite:
                     CollectInvokedRelationships(composite.Effects, invoked, forEach);
                     break;
@@ -641,10 +771,30 @@ public sealed partial class DomainModuleLowering {
                     if (conditional.ElseEffects is { Count: > 0 } otherwise)
                         CollectInvokedRelationships(otherwise, invoked, forEach);
                     break;
-                case Poly.DomainModeling.Ontology.Effects.ForEachEffect loop:
-                    CollectInvokedRelationships(loop.Body, invoked, forEach);
-                    break;
             }
         }
+    }
+
+    private static bool BodyInvokesBinder(
+        IReadOnlyList<Poly.DomainModeling.Ontology.Effect> effects, string binderName) {
+        foreach (var effect in effects) {
+            switch (effect) {
+                case Poly.DomainModeling.Ontology.Effects.InvokeActionEffect invoke
+                    when string.Equals(invoke.TargetRelationship, binderName, StringComparison.Ordinal):
+                    return true;
+                case Poly.DomainModeling.Ontology.Effects.CompositeEffect composite
+                    when BodyInvokesBinder(composite.Effects, binderName):
+                    return true;
+                case Poly.DomainModeling.Ontology.Effects.ConditionalEffect conditional
+                    when BodyInvokesBinder(conditional.ThenEffects, binderName)
+                        || (conditional.ElseEffects is { Count: > 0 } otherwise
+                            && BodyInvokesBinder(otherwise, binderName)):
+                    return true;
+                case Poly.DomainModeling.Ontology.Effects.ForEachEffect loop
+                    when BodyInvokesBinder(loop.Body, binderName):
+                    return true;
+            }
+        }
+        return false;
     }
 }

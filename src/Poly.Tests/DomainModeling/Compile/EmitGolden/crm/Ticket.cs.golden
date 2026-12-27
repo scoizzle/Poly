@@ -33,6 +33,10 @@ internal class Ticket
     }
     internal DomainResult Work()
     {
+        if (this.CurrentStage != TicketStage.New)
+        {
+            return DomainResult.Failure(DomainFailure.Stage("'Work' requires stage 'New' on entity 'Ticket'.", "Ticket.Work", "New"));
+        }
         var __savedThisState = this.CaptureActionState();
         var __succeeded = false;
         try
@@ -55,18 +59,23 @@ internal class Ticket
     }
     private DomainResult __BodyOfWork()
     {
-        if (this.CurrentStage != TicketStage.New)
-        {
-            return DomainResult.Failure(DomainFailure.Stage("'Work' requires stage 'New' on entity 'Ticket'.", "Ticket.Work", "New"));
-        }
         this.CurrentStage = TicketStage.Working;
         return DomainResult.Success();
     }
     internal DomainResult Close()
     {
+        if (this.CurrentStage == TicketStage.New || this.CurrentStage == TicketStage.Working)
+        {
+            if (this.CurrentStage == TicketStage.New || this.CurrentStage == TicketStage.Working)
+            { }
+        }
+        else
+        {
+            return DomainResult.Failure(DomainFailure.Stage("'Close' is not valid for the current stage on entity 'Ticket'.", "Ticket.Close"));
+        }
         var __savedThisState = this.CaptureActionState();
         var __savedTarget0 = this.Account;
-        object __savedTargetState0 = null!;
+        __AccountActionState __savedTargetState0 = default(__AccountActionState)!;
         if (__savedTarget0 != null)
         {
             __savedTargetState0 = __savedTarget0.CaptureActionState();
@@ -157,21 +166,12 @@ internal class Ticket
     {
         this._notifyDepth = depth;
     }
-    internal object CaptureActionState()
+    internal __TicketActionState CaptureActionState() => new __TicketActionState(this.Subject, this.Account, this.CurrentStage, this._notifyDepth);
+    internal void RestoreActionState(__TicketActionState state)
     {
-        var __capturedSlots = new object?[4];
-        __capturedSlots[0] = this.Subject;
-        __capturedSlots[1] = this.Account;
-        __capturedSlots[2] = this.CurrentStage;
-        __capturedSlots[3] = this._notifyDepth;
-        return __capturedSlots;
-    }
-    internal void RestoreActionState(object state)
-    {
-        var __savedSlots = (object?[])state;
-        this.Subject = (string)__savedSlots[0]!;
-        this.Account = (Crm.Account)__savedSlots[1]!;
-        this.CurrentStage = (TicketStage)__savedSlots[2]!;
-        this._notifyDepth = (int)__savedSlots[3]!;
+        this.Subject = state.F0;
+        this.Account = state.F1;
+        this.CurrentStage = state.F2;
+        this._notifyDepth = state.F3;
     }
 }

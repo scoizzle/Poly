@@ -40,7 +40,7 @@ internal class Customer
         int __restoreIndex0 = default(int);
         var __savedThisState = this.CaptureActionState();
         List<Order> __savedTargets0 = new List<Order>(this.Orders);
-        var __savedTargetStates0 = new object?[__savedTargets0.Count];
+        var __savedTargetStates0 = new __OrderActionState[__savedTargets0.Count];
         int __savedIndex0 = 0;
         while (__savedIndex0 < __savedTargets0.Count)
         {
@@ -65,7 +65,7 @@ internal class Customer
                 __restoreIndex0 = 0;
                 while (__restoreIndex0 < __savedTargets0.Count)
                 {
-                    __savedTargets0[__restoreIndex0].RestoreActionState(__savedTargetStates0[__restoreIndex0]!);
+                    __savedTargets0[__restoreIndex0].RestoreActionState(__savedTargetStates0[__restoreIndex0]);
                     __restoreIndex0++;
                 }
                 this.RestoreActionState(__savedThisState);
@@ -93,7 +93,7 @@ internal class Customer
         int __restoreIndex0 = default(int);
         var __savedThisState = this.CaptureActionState();
         List<Order> __savedTargets0 = new List<Order>(this.Orders);
-        var __savedTargetStates0 = new object?[__savedTargets0.Count];
+        var __savedTargetStates0 = new __OrderActionState[__savedTargets0.Count];
         int __savedIndex0 = 0;
         while (__savedIndex0 < __savedTargets0.Count)
         {
@@ -118,7 +118,7 @@ internal class Customer
                 __restoreIndex0 = 0;
                 while (__restoreIndex0 < __savedTargets0.Count)
                 {
-                    __savedTargets0[__restoreIndex0].RestoreActionState(__savedTargetStates0[__restoreIndex0]!);
+                    __savedTargets0[__restoreIndex0].RestoreActionState(__savedTargetStates0[__restoreIndex0]);
                     __restoreIndex0++;
                 }
                 this.RestoreActionState(__savedThisState);
@@ -169,25 +169,21 @@ internal class Customer
         var __created = new Customer(__email, __name, __tier);
         return DomainResult<Customer>.Success(__created);
     }
-    internal object CaptureActionState()
+    internal __CustomerActionState CaptureActionState() => new __CustomerActionState(this.Email, this.Name, this.Tier, this._orders.ToArray());
+    internal void RestoreActionState(__CustomerActionState state)
     {
-        var __capturedSlots = new object?[4];
-        __capturedSlots[0] = this.Email;
-        __capturedSlots[1] = this.Name;
-        __capturedSlots[2] = this.Tier;
-        __capturedSlots[3] = this._orders.Count;
-        return __capturedSlots;
-    }
-    internal void RestoreActionState(object state)
-    {
-        var __savedSlots = (object?[])state;
-        this.Email = (string)__savedSlots[0]!;
-        this.Name = (string)__savedSlots[1]!;
-        this.Tier = (string)__savedSlots[2]!;
-        int __savedCount3 = (int)__savedSlots[3]!;
-        while (this._orders.Count > __savedCount3)
+        this.Email = state.F0;
+        this.Name = state.F1;
+        this.Tier = state.F2;
+        while (this._orders.Count > 0)
         {
             this._orders.RemoveAt(this._orders.Count - 1);
+        }
+        int __restoreIndex3 = 0;
+        while (__restoreIndex3 < state.F3.Length)
+        {
+            this._orders.Add(state.F3[__restoreIndex3]);
+            __restoreIndex3++;
         }
     }
     public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("Logistics.Customer", "Email", email);

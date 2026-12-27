@@ -37,9 +37,13 @@ internal class Fine
     }
     internal DomainResult Pay()
     {
+        if (this.CurrentStage != FineStage.Unpaid)
+        {
+            return DomainResult.Failure(DomainFailure.Stage("'Pay' requires stage 'Unpaid' on entity 'Fine'.", "Fine.Pay", "Unpaid"));
+        }
         var __savedThisState = this.CaptureActionState();
         var __savedTarget0 = this.Patron;
-        object __savedTargetState0 = null!;
+        __PatronActionState __savedTargetState0 = default(__PatronActionState)!;
         if (__savedTarget0 != null)
         {
             __savedTargetState0 = __savedTarget0.CaptureActionState();
@@ -69,10 +73,6 @@ internal class Fine
     }
     private DomainResult __BodyOfPay()
     {
-        if (this.CurrentStage != FineStage.Unpaid)
-        {
-            return DomainResult.Failure(DomainFailure.Stage("'Pay' requires stage 'Unpaid' on entity 'Fine'.", "Fine.Pay", "Unpaid"));
-        }
         if (this.Amount <= 0L)
         {
             this.Paid = true;
@@ -92,9 +92,13 @@ internal class Fine
     }
     internal DomainResult Waive()
     {
+        if (this.CurrentStage != FineStage.Unpaid)
+        {
+            return DomainResult.Failure(DomainFailure.Stage("'Waive' requires stage 'Unpaid' on entity 'Fine'.", "Fine.Waive", "Unpaid"));
+        }
         var __savedThisState = this.CaptureActionState();
         var __savedTarget0 = this.Patron;
-        object __savedTargetState0 = null!;
+        __PatronActionState __savedTargetState0 = default(__PatronActionState)!;
         if (__savedTarget0 != null)
         {
             __savedTargetState0 = __savedTarget0.CaptureActionState();
@@ -124,10 +128,6 @@ internal class Fine
     }
     private DomainResult __BodyOfWaive()
     {
-        if (this.CurrentStage != FineStage.Unpaid)
-        {
-            return DomainResult.Failure(DomainFailure.Stage("'Waive' requires stage 'Unpaid' on entity 'Fine'.", "Fine.Waive", "Unpaid"));
-        }
         this.Amount = 0L;
         this.Paid = true;
         this.CurrentStage = FineStage.Resolved;
@@ -190,27 +190,15 @@ internal class Fine
     {
         this._notifyDepth = depth;
     }
-    internal object CaptureActionState()
+    internal __FineActionState CaptureActionState() => new __FineActionState(this.Amount, this.Reason, this.DateIssued, this.Paid, this.Patron, this.CurrentStage, this._notifyDepth);
+    internal void RestoreActionState(__FineActionState state)
     {
-        var __capturedSlots = new object?[7];
-        __capturedSlots[0] = this.Amount;
-        __capturedSlots[1] = this.Reason;
-        __capturedSlots[2] = this.DateIssued;
-        __capturedSlots[3] = this.Paid;
-        __capturedSlots[4] = this.Patron;
-        __capturedSlots[5] = this.CurrentStage;
-        __capturedSlots[6] = this._notifyDepth;
-        return __capturedSlots;
-    }
-    internal void RestoreActionState(object state)
-    {
-        var __savedSlots = (object?[])state;
-        this.Amount = (long)__savedSlots[0]!;
-        this.Reason = (string)__savedSlots[1]!;
-        this.DateIssued = (DateTime)__savedSlots[2]!;
-        this.Paid = (bool?)__savedSlots[3];
-        this.Patron = (Library.Patron)__savedSlots[4]!;
-        this.CurrentStage = (FineStage)__savedSlots[5]!;
-        this._notifyDepth = (int)__savedSlots[6]!;
+        this.Amount = state.F0;
+        this.Reason = state.F1;
+        this.DateIssued = state.F2;
+        this.Paid = state.F3;
+        this.Patron = state.F4;
+        this.CurrentStage = state.F5;
+        this._notifyDepth = state.F6;
     }
 }

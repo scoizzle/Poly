@@ -84,10 +84,10 @@ public sealed class ContractSpliceLoweringTests {
 
         var cs = new CSharpGenerator().Generate(module);
         await Assert.That(cs).Contains("System.Diagnostics.Debug.WriteLine");
-        await Assert.That(cs).Contains("var __adapterResult2 = DomainResult.Success();");
-        await Assert.That(cs).Contains("if (!__adapterResult2.IsSuccess)");
+        await Assert.That(cs).Contains("var __adapterResult = DomainResult.Success();");
+        await Assert.That(cs).Contains("if (!__adapterResult.IsSuccess)");
         await Assert.That(cs).Contains(
-            "return DomainResult<Line>.Failure(__adapterResult2.Error!.At(\"Order.Pay\"))");
+            "return DomainResult<Line>.Failure(__adapterResult.Error!.At(\"Order.Pay\"))");
         await Assert.That(cs.Contains("StripeAdapters", StringComparison.Ordinal)).IsFalse();
 
         var asm = ExportedCSharp.CompileAndLoad(cs);

@@ -135,12 +135,12 @@ public class GeneralForExecutionTests {
         var printed = ExportedCSharp.CreateEntity(invoiceType, ("lines", lines));
         var printedResult = invoiceType.GetMethod("Touch", PrintedMembers.Any)!.Invoke(printed, null)!;
         await Assert.That((bool)printedResult.GetType().GetProperty("IsSuccess", PrintedMembers.Any)!.GetValue(printedResult)!).IsFalse();
-        // Plain POCO: the loop stops at the first failure; the earlier in-memory mark and no later mark are
-        // discarded with the caller's scoped context rather than rolled back by an ambient action scope.
+        // Generated action is all-or-nothing (#1627/#1648): the failed loop restores earlier in-memory marks too,
+        // matching the simulator's rollback.
         var printedLines = ((System.Collections.IEnumerable)invoiceType.GetProperty("Lines", PrintedMembers.Any)!.GetValue(printed)!)
             .Cast<object>().Select(line => Convert.ToInt64(lineType.GetProperty("Marks", PrintedMembers.Any)!.GetValue(line)))
             .ToList();
-        await Assert.That(printedLines).IsEquivalentTo(new List<long> { 1L, 0L, 0L });
+        await Assert.That(printedLines).IsEquivalentTo(new List<long> { 0L, 0L, 0L });
     }
 
     [Test]

@@ -131,7 +131,7 @@ internal class Section
         {
             return DomainResult<WaitOffer>.Failure(DomainFailure.Stage("'Queue' requires stage 'Open' on entity 'Section'.", "Section.Queue", "Open"));
         }
-        var __savedThisState = this.CaptureActionState();
+        var __savedThisState = this.CaptureActionState_5();
         var __succeeded = false;
         try
         {
@@ -147,7 +147,7 @@ internal class Section
         {
             if (!__succeeded)
             {
-                this.RestoreActionState(__savedThisState);
+                this.RestoreActionState_5(__savedThisState);
             }
         }
     }
@@ -173,7 +173,6 @@ internal class Section
                 return DomainResult.Failure(DomainFailure.Policy("'StaffLeave' blocked by policy 'HasInstructor'.", "Section.StaffLeave", "HasInstructor"));
             }
         }
-        var __savedThisState = this.CaptureActionState();
         var __savedTarget0 = this.Instructor;
         __InstructorActionState __savedTargetState0 = default(__InstructorActionState)!;
         if (__savedTarget0 != null)
@@ -199,7 +198,6 @@ internal class Section
                 {
                     __savedTarget0.RestoreActionState(__savedTargetState0);
                 }
-                this.RestoreActionState(__savedThisState);
             }
         }
     }
@@ -349,36 +347,54 @@ internal class Section
         var __created = new Section(__cap, __seatsTaken, __offeringTerm, __course, instructor, __offeredSeats, __waitCleared);
         return DomainResult<Section>.Success(__created);
     }
-    internal __SectionActionState CaptureActionState() => new __SectionActionState(this.Cap, this.SeatsTaken, this.OfferingTerm, this.OfferedSeats, this.WaitCleared, this.Course, this.Instructor, this.CurrentStage, this._enrollments.ToArray(), this._waitlist.ToArray());
+    internal __SectionActionState CaptureActionState() => new __SectionActionState(this.CurrentStage);
     internal void RestoreActionState(__SectionActionState state)
     {
-        this.Cap = state.F0;
-        this.SeatsTaken = state.F1;
-        this.OfferingTerm = state.F2;
-        this.OfferedSeats = state.F3;
-        this.WaitCleared = state.F4;
-        this.Course = state.F5;
-        this.Instructor = state.F6;
-        this.CurrentStage = state.F7;
-        while (this._enrollments.Count > 0)
+        this.CurrentStage = state.F0;
+    }
+    internal __SectionActionState_1 CaptureActionState_1() => new __SectionActionState_1(this.OfferedSeats);
+    internal void RestoreActionState_1(__SectionActionState_1 state)
+    {
+        this.OfferedSeats = state.F0;
+    }
+    internal __SectionActionState_2 CaptureActionState_2() => new __SectionActionState_2(this.SeatsTaken);
+    internal void RestoreActionState_2(__SectionActionState_2 state)
+    {
+        this.SeatsTaken = state.F0;
+    }
+    internal __SectionActionState_3 CaptureActionState_3() => new __SectionActionState_3(this.WaitCleared);
+    internal void RestoreActionState_3(__SectionActionState_3 state)
+    {
+        this.WaitCleared = state.F0;
+    }
+    internal __SectionActionState_4 CaptureActionState_4() => new __SectionActionState_4(this._enrollments.Count);
+    internal void RestoreActionState_4(__SectionActionState_4 state)
+    {
+        if (state.F0 == 0)
         {
-            this._enrollments.RemoveAt(this._enrollments.Count - 1);
+            this._enrollments.Clear();
         }
-        int __restoreIndex8 = 0;
-        while (__restoreIndex8 < state.F8.Length)
+        else
         {
-            this._enrollments.Add(state.F8[__restoreIndex8]);
-            __restoreIndex8++;
+            while (this._enrollments.Count > state.F0)
+            {
+                this._enrollments.RemoveAt(this._enrollments.Count - 1);
+            }
         }
-        while (this._waitlist.Count > 0)
+    }
+    internal __SectionActionState_5 CaptureActionState_5() => new __SectionActionState_5(this._waitlist.Count);
+    internal void RestoreActionState_5(__SectionActionState_5 state)
+    {
+        if (state.F0 == 0)
         {
-            this._waitlist.RemoveAt(this._waitlist.Count - 1);
+            this._waitlist.Clear();
         }
-        int __restoreIndex9 = 0;
-        while (__restoreIndex9 < state.F9.Length)
+        else
         {
-            this._waitlist.Add(state.F9[__restoreIndex9]);
-            __restoreIndex9++;
+            while (this._waitlist.Count > state.F0)
+            {
+                this._waitlist.RemoveAt(this._waitlist.Count - 1);
+            }
         }
     }
 }

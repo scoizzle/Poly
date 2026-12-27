@@ -133,7 +133,7 @@ internal class Hall
                 return DomainResult.Failure(DomainFailure.Policy("'TakeOffline' blocked by policy 'ChildrenFree'.", "Hall.TakeOffline", "ChildrenFree"));
             }
         }
-        var __savedThisState = this.CaptureActionState();
+        var __savedThisState = this.CaptureActionState_1();
         var __succeeded = false;
         try
         {
@@ -149,7 +149,7 @@ internal class Hall
         {
             if (!__succeeded)
             {
-                this.RestoreActionState(__savedThisState);
+                this.RestoreActionState_1(__savedThisState);
             }
         }
     }
@@ -165,7 +165,7 @@ internal class Hall
         {
             return DomainResult.Failure(DomainFailure.Stage("'ReturnToService' requires stage 'OutOfService' on entity 'Hall'.", "Hall.ReturnToService", "OutOfService"));
         }
-        var __savedThisState = this.CaptureActionState();
+        var __savedThisState = this.CaptureActionState_1();
         var __succeeded = false;
         try
         {
@@ -181,7 +181,7 @@ internal class Hall
         {
             if (!__succeeded)
             {
-                this.RestoreActionState(__savedThisState);
+                this.RestoreActionState_1(__savedThisState);
             }
         }
     }
@@ -240,26 +240,20 @@ internal class Hall
         property.AttachHalls(__created);
         return DomainResult<Hall>.Success(__created);
     }
-    internal __HallActionState CaptureActionState() => new __HallActionState(this.Name, this.Capacity, this.DayRate, this.Occupied, this.Offline, this.BusySections, this.Property, this.CurrentStage, this._sections.ToArray());
+    internal __HallActionState CaptureActionState() => new __HallActionState(this.BusySections);
     internal void RestoreActionState(__HallActionState state)
     {
-        this.Name = state.F0;
-        this.Capacity = state.F1;
-        this.DayRate = state.F2;
-        this.Occupied = state.F3;
-        this.Offline = state.F4;
-        this.BusySections = state.F5;
-        this.Property = state.F6;
-        this.CurrentStage = state.F7;
-        while (this._sections.Count > 0)
-        {
-            this._sections.RemoveAt(this._sections.Count - 1);
-        }
-        int __restoreIndex8 = 0;
-        while (__restoreIndex8 < state.F8.Length)
-        {
-            this._sections.Add(state.F8[__restoreIndex8]);
-            __restoreIndex8++;
-        }
+        this.BusySections = state.F0;
+    }
+    internal __HallActionState_1 CaptureActionState_1() => new __HallActionState_1(this.Offline, this.CurrentStage);
+    internal void RestoreActionState_1(__HallActionState_1 state)
+    {
+        this.Offline = state.F0;
+        this.CurrentStage = state.F1;
+    }
+    internal __HallActionState_2 CaptureActionState_2() => new __HallActionState_2(this.Occupied);
+    internal void RestoreActionState_2(__HallActionState_2 state)
+    {
+        this.Occupied = state.F0;
     }
 }

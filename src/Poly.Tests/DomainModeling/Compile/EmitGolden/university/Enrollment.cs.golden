@@ -60,10 +60,10 @@ internal class Enrollment
         }
         var __savedThisState = this.CaptureActionState();
         var __savedTarget0 = this.Section;
-        __SectionActionState __savedTargetState0 = default(__SectionActionState)!;
+        __SectionActionState_2 __savedTargetState0 = default(__SectionActionState_2)!;
         if (__savedTarget0 != null)
         {
-            __savedTargetState0 = __savedTarget0.CaptureActionState();
+            __savedTargetState0 = __savedTarget0.CaptureActionState_2();
         }
         var __succeeded = false;
         try
@@ -82,7 +82,7 @@ internal class Enrollment
             {
                 if (__savedTarget0 != null)
                 {
-                    __savedTarget0.RestoreActionState(__savedTargetState0);
+                    __savedTarget0.RestoreActionState_2(__savedTargetState0);
                 }
                 this.RestoreActionState(__savedThisState);
             }
@@ -105,18 +105,18 @@ internal class Enrollment
         {
             return DomainResult.Failure(DomainFailure.Stage("'Withdraw' requires stage 'Pending' on entity 'Enrollment'.", "Enrollment.Withdraw", "Pending"));
         }
-        var __savedThisState = this.CaptureActionState();
+        var __savedThisState = this.CaptureActionState_1();
         var __savedTarget0 = this.Student;
-        __StudentActionState __savedTargetState0 = default(__StudentActionState)!;
+        __StudentActionState_3 __savedTargetState0 = default(__StudentActionState_3)!;
         if (__savedTarget0 != null)
         {
-            __savedTargetState0 = __savedTarget0.CaptureActionState();
+            __savedTargetState0 = __savedTarget0.CaptureActionState_3();
         }
         var __savedTarget1 = this.Section;
-        __SectionActionState __savedTargetState1 = default(__SectionActionState)!;
+        __SectionActionState_2 __savedTargetState1 = default(__SectionActionState_2)!;
         if (__savedTarget1 != null)
         {
-            __savedTargetState1 = __savedTarget1.CaptureActionState();
+            __savedTargetState1 = __savedTarget1.CaptureActionState_2();
         }
         var __succeeded = false;
         try
@@ -135,13 +135,13 @@ internal class Enrollment
             {
                 if (__savedTarget0 != null)
                 {
-                    __savedTarget0.RestoreActionState(__savedTargetState0);
+                    __savedTarget0.RestoreActionState_3(__savedTargetState0);
                 }
                 if (__savedTarget1 != null)
                 {
-                    __savedTarget1.RestoreActionState(__savedTargetState1);
+                    __savedTarget1.RestoreActionState_2(__savedTargetState1);
                 }
-                this.RestoreActionState(__savedThisState);
+                this.RestoreActionState_1(__savedThisState);
             }
         }
     }
@@ -161,7 +161,7 @@ internal class Enrollment
         {
             return DomainResult.Failure(DomainFailure.Stage("'RecordGrade' requires stage 'Registered' on entity 'Enrollment'.", "Enrollment.RecordGrade", "Registered"));
         }
-        var __savedThisState = this.CaptureActionState();
+        var __savedThisState = this.CaptureActionState_2();
         var __succeeded = false;
         try
         {
@@ -177,7 +177,7 @@ internal class Enrollment
         {
             if (!__succeeded)
             {
-                this.RestoreActionState(__savedThisState);
+                this.RestoreActionState_2(__savedThisState);
             }
         }
     }
@@ -208,7 +208,7 @@ internal class Enrollment
         {
             return DomainResult.Failure(DomainFailure.Stage("'Complete' requires stage 'Registered' on entity 'Enrollment'.", "Enrollment.Complete", "Registered"));
         }
-        var __savedThisState = this.CaptureActionState();
+        var __savedThisState = this.CaptureActionState_1();
         var __savedTarget0 = this.Student;
         __StudentActionState __savedTargetState0 = default(__StudentActionState)!;
         if (__savedTarget0 != null)
@@ -234,7 +234,7 @@ internal class Enrollment
                 {
                     __savedTarget0.RestoreActionState(__savedTargetState0);
                 }
-                this.RestoreActionState(__savedThisState);
+                this.RestoreActionState_1(__savedThisState);
             }
         }
     }
@@ -254,18 +254,18 @@ internal class Enrollment
         {
             return DomainResult.Failure(DomainFailure.Stage("'Drop' requires stage 'Registered' on entity 'Enrollment'.", "Enrollment.Drop", "Registered"));
         }
-        var __savedThisState = this.CaptureActionState();
+        var __savedThisState = this.CaptureActionState_1();
         var __savedTarget0 = this.Student;
-        __StudentActionState __savedTargetState0 = default(__StudentActionState)!;
+        __StudentActionState_3 __savedTargetState0 = default(__StudentActionState_3)!;
         if (__savedTarget0 != null)
         {
-            __savedTargetState0 = __savedTarget0.CaptureActionState();
+            __savedTargetState0 = __savedTarget0.CaptureActionState_3();
         }
         var __savedTarget1 = this.Section;
-        __SectionActionState __savedTargetState1 = default(__SectionActionState)!;
+        __SectionActionState_2 __savedTargetState1 = default(__SectionActionState_2)!;
         if (__savedTarget1 != null)
         {
-            __savedTargetState1 = __savedTarget1.CaptureActionState();
+            __savedTargetState1 = __savedTarget1.CaptureActionState_2();
         }
         var __succeeded = false;
         try
@@ -284,13 +284,13 @@ internal class Enrollment
             {
                 if (__savedTarget0 != null)
                 {
-                    __savedTarget0.RestoreActionState(__savedTargetState0);
+                    __savedTarget0.RestoreActionState_3(__savedTargetState0);
                 }
                 if (__savedTarget1 != null)
                 {
-                    __savedTarget1.RestoreActionState(__savedTargetState1);
+                    __savedTarget1.RestoreActionState_2(__savedTargetState1);
                 }
-                this.RestoreActionState(__savedThisState);
+                this.RestoreActionState_1(__savedThisState);
             }
         }
     }
@@ -420,15 +420,22 @@ internal class Enrollment
     {
         this._notifyDepth = depth;
     }
-    internal __EnrollmentActionState CaptureActionState() => new __EnrollmentActionState(this.EnrolledOn, this.DueDate, this.Grade, this.Section, this.Student, this.CurrentStage, this._notifyDepth);
+    internal __EnrollmentActionState CaptureActionState() => new __EnrollmentActionState(this.DueDate, this.CurrentStage, this._notifyDepth);
     internal void RestoreActionState(__EnrollmentActionState state)
     {
-        this.EnrolledOn = state.F0;
-        this.DueDate = state.F1;
-        this.Grade = state.F2;
-        this.Section = state.F3;
-        this.Student = state.F4;
-        this.CurrentStage = state.F5;
-        this._notifyDepth = state.F6;
+        this.DueDate = state.F0;
+        this.CurrentStage = state.F1;
+        this._notifyDepth = state.F2;
+    }
+    internal __EnrollmentActionState_1 CaptureActionState_1() => new __EnrollmentActionState_1(this.CurrentStage, this._notifyDepth);
+    internal void RestoreActionState_1(__EnrollmentActionState_1 state)
+    {
+        this.CurrentStage = state.F0;
+        this._notifyDepth = state.F1;
+    }
+    internal __EnrollmentActionState_2 CaptureActionState_2() => new __EnrollmentActionState_2(this.Grade);
+    internal void RestoreActionState_2(__EnrollmentActionState_2 state)
+    {
+        this.Grade = state.F0;
     }
 }

@@ -129,7 +129,7 @@ internal class Order
         {
             return DomainResult.Failure(DomainFailure.Stage("'Pay' requires stage 'Pending' on entity 'Order'.", "Order.Pay", "Pending"));
         }
-        var __savedThisState = this.CaptureActionState();
+        var __savedThisState = this.CaptureActionState_1();
         var __succeeded = false;
         try
         {
@@ -145,7 +145,7 @@ internal class Order
         {
             if (!__succeeded)
             {
-                this.RestoreActionState(__savedThisState);
+                this.RestoreActionState_1(__savedThisState);
             }
         }
     }
@@ -161,7 +161,7 @@ internal class Order
         {
             return DomainResult.Failure(DomainFailure.Stage("'Ship' requires stage 'Paid' on entity 'Order'.", "Order.Ship", "Paid"));
         }
-        var __savedThisState = this.CaptureActionState();
+        var __savedThisState = this.CaptureActionState_1();
         var __succeeded = false;
         try
         {
@@ -177,7 +177,7 @@ internal class Order
         {
             if (!__succeeded)
             {
-                this.RestoreActionState(__savedThisState);
+                this.RestoreActionState_1(__savedThisState);
             }
         }
     }
@@ -231,24 +231,17 @@ internal class Order
         customer.AttachOrders(__created);
         return DomainResult<Order>.Success(__created);
     }
-    internal __OrderActionState CaptureActionState() => new __OrderActionState(this.Total, this.Discount, this.State, this.CancelReason, this.Customer, this.CurrentStage, this._items.ToArray());
+    internal __OrderActionState CaptureActionState() => new __OrderActionState(this.State, this.CancelReason, this.CurrentStage);
     internal void RestoreActionState(__OrderActionState state)
     {
-        this.Total = state.F0;
-        this.Discount = state.F1;
-        this.State = state.F2;
-        this.CancelReason = state.F3;
-        this.Customer = state.F4;
-        this.CurrentStage = state.F5;
-        while (this._items.Count > 0)
-        {
-            this._items.RemoveAt(this._items.Count - 1);
-        }
-        int __restoreIndex6 = 0;
-        while (__restoreIndex6 < state.F6.Length)
-        {
-            this._items.Add(state.F6[__restoreIndex6]);
-            __restoreIndex6++;
-        }
+        this.State = state.F0;
+        this.CancelReason = state.F1;
+        this.CurrentStage = state.F2;
+    }
+    internal __OrderActionState_1 CaptureActionState_1() => new __OrderActionState_1(this.State, this.CurrentStage);
+    internal void RestoreActionState_1(__OrderActionState_1 state)
+    {
+        this.State = state.F0;
+        this.CurrentStage = state.F1;
     }
 }

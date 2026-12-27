@@ -59,8 +59,8 @@ public class StageEntryFactsParityTests {
                     break;
                 case Invoke { Delegate: Member { Value: ThisReference } callee }
                     when methods.Contains(callee.MemberName) && visited.Add(callee.MemberName)
-                        && callee.MemberName is not (DomainModuleLowering.CaptureActionStateMethodName
-                            or DomainModuleLowering.RestoreActionStateMethodName):
+                        && !callee.MemberName.StartsWith(DomainModuleLowering.CaptureActionStateMethodName, StringComparison.Ordinal)
+                        && !callee.MemberName.StartsWith(DomainModuleLowering.RestoreActionStateMethodName, StringComparison.Ordinal):
                     foreach (var method in methods[callee.MemberName])
                         Collect(method.Body);
                     break;

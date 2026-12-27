@@ -1,6 +1,10 @@
 using System.Reflection;
 
 using Poly.Compilation;
+using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Lowering;
+using Poly.DomainModeling.Ontology;
+using Poly.DomainModeling.Ontology.Effects;
 using Poly.Extensions.Product;
 using Poly.Tests.Hosting;
 using Poly.Tests.TestHelpers;
@@ -54,6 +58,10 @@ public sealed class ActionRollbackEmissionTests {
           }
           Add: action () -> Kid {
             create in kids { }
+          }
+          AddThenFail: action {
+            create in kids { }
+            invoke Fail
           }
         }
         """;
@@ -212,11 +220,19 @@ public sealed class ActionRollbackEmissionTests {
             """;
         var (assembly, files) = CompileWorkspaceAssembly(compiled, probe);
         await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
-        // The snapshot is typed: no object-slot array and no boxing of values.
+        // The snapshot is typed: no object-slot array, no boxing, and no full collection copy.
         var bag = files["Rollback/Bag.cs"];
-        await Assert.That(bag).Contains("internal __BagActionState CaptureActionState()");
+        await Assert.That(bag).Contains("CaptureActionState_");
         await Assert.That(bag).DoesNotContain("object?[]");
         await Assert.That(bag).DoesNotContain("new object");
+        await Assert.That(bag).DoesNotContain("ToArray");
+        await Assert.That(bag).Contains("this._kids.Count");
+        // MutateKids mutates only the derived Flag and the kids' Value slots.
+        var mutateKids = MethodSlice(bag, "public DomainResult MutateKids(");
+        await Assert.That(mutateKids).Contains("this.CaptureActionState()");
+        await Assert.That(bag).Contains("CaptureActionState() => new __BagActionState(this.Flag)");
+        var kid = files["Rollback/Kid.cs"];
+        await Assert.That(kid).Contains("CaptureActionState() => new __KidActionState(this.Value)");
 
         var simulator = new WorkspaceSimulator(compiled);
         var created = simulator.Create("rollback", "Bag");
@@ -237,7 +253,7 @@ public sealed class ActionRollbackEmissionTests {
     }
 
     [Test]
-    public async Task CollectionSnapshot_RestoresRemovedAndReorderedMembership_PreservingListIdentity() {
+    public async Task AppendOnlyCollectionSnapshot_RestoresAppendedMembership_PreservingListIdentity() {
         var compiled = Compile(("rollback.poly", Rollback));
         const string probe = """
             using System;
@@ -263,24 +279,64 @@ public sealed class ActionRollbackEmissionTests {
                     var field = typeof(Bag).GetField("_kids", BindingFlags.Instance | BindingFlags.NonPublic)!;
                     var list = (List<Kid>)field.GetValue(bag)!;
                     var originalIds = bag.Kids.Select(kid => kid.Id).ToList();
-                    var state = typeof(Bag).GetMethod("CaptureActionState", BindingFlags.Instance | BindingFlags.NonPublic)!
-                        .Invoke(bag, null)!;
-                    list.RemoveAt(0);
-                    list.Reverse();
-                    list.Add(Must(Kid.Create()));
-                    typeof(Bag).GetMethod("RestoreActionState", BindingFlags.Instance | BindingFlags.NonPublic)!
-                        .Invoke(bag, new[] { state });
+                    var failed = bag.AddThenFail();
+                    if (failed.IsSuccess)
+                        return "append-and-fail succeeded";
                     if (!ReferenceEquals(list, field.GetValue(bag)))
                         return "collection identity changed";
                     var restoredIds = bag.Kids.Select(kid => kid.Id).ToList();
                     if (!restoredIds.SequenceEqual(originalIds))
-                        return "membership/order not restored: " + string.Join(",", restoredIds) + " vs " + string.Join(",", originalIds);
+                        return "membership not restored: " + string.Join(",", restoredIds) + " vs " + string.Join(",", originalIds);
                     return "ok";
                 }
             }
             """;
-        var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
+        var (assembly, files) = CompileWorkspaceAssembly(compiled, probe);
         await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        var bag = files["Rollback/Bag.cs"];
+        await Assert.That(bag).DoesNotContain("ToArray");
+        await Assert.That(bag).Contains("this._kids.Count");
+        await Assert.That(bag).Contains("this._kids.Clear()");
+        await Assert.That(bag).Contains("this._kids.RemoveAt(this._kids.Count - 1)");
+    }
+
+    [Test]
+    public async Task SelectiveSnapshot_SkipsUnmutatedSelfAndFiltersUntouchedChildren() {
+        const string selective = """
+            domain Selective
+
+            Task: entity {
+              Name: Text
+              Open: stage {
+                Done: action { transition to Done }
+              }
+              Done: stage { }
+            }
+
+            Project: entity {
+              Name: Text
+              Count: Number default(0)
+              tasks: many Task
+
+              FinishOpen: action {
+                for tasks as t where t in Open invoke t.Done
+              }
+            }
+            """;
+        var compiled = Compile(("selective.poly", selective));
+        const string probe = """
+            namespace RollbackProbe;
+            public static class Probe { public static string Run() => "ok"; }
+            """;
+        var (_, files) = CompileWorkspaceAssembly(compiled, probe);
+        var project = files["Selective/Project.cs"];
+        var finishOpen = MethodSlice(project, "public DomainResult FinishOpen(");
+        await Assert.That(finishOpen).DoesNotContain("this.CaptureActionState");
+        await Assert.That(finishOpen).Contains("TaskStage.Open");
+        var task = files["Selective/Task.cs"];
+        await Assert.That(task).Contains("CaptureActionState() => new __TaskActionState(this.CurrentStage)");
+        await Assert.That(task).DoesNotContain("ToArray");
+        await Assert.That(project).DoesNotContain("ToArray");
     }
 
     [Test]
@@ -293,17 +349,20 @@ public sealed class ActionRollbackEmissionTests {
             """;
         var (_, files) = CompileWorkspaceAssembly(compiled, probe);
         var holder = files["Params/Holder.cs"];
-        await Assert.That(holder).Contains("internal __HolderActionState CaptureActionState()");
+        await Assert.That(holder).Contains("CaptureActionState_");
         // ReadOnlyParam never mutates peer: only this entity's state is captured (no related target locals).
         var readOnly = MethodSlice(holder, "public DomainResult ReadOnlyParam(");
-        await Assert.That(readOnly).Contains("this.CaptureActionState()");
+        await Assert.That(readOnly).Contains("this.CaptureActionState_");
         await Assert.That(readOnly).DoesNotContain("__savedTarget");
-        await Assert.That(readOnly).DoesNotContain("CaptureActionState();\n        if (__savedTarget");
         // LinkPeer wires peer into a created child, so the peer inverse collection is a real mutation target.
         var linker = MethodSlice(holder, "public DomainResult LinkPeer(");
         await Assert.That(linker).Contains("__savedTargetState0");
+        // LinkPeer writes only Count on this and appends to the peer's kids collection.
+        await Assert.That(linker).Contains("this.CaptureActionState()");
+        await Assert.That(holder).Contains("CaptureActionState() => new __HolderActionState(this.Count)");
         await Assert.That(holder).DoesNotContain("object?[]");
         await Assert.That(holder).DoesNotContain("new object");
+        await Assert.That(holder).DoesNotContain("ToArray");
     }
 
     [Test]
@@ -319,14 +378,14 @@ public sealed class ActionRollbackEmissionTests {
         await Assert.That(safe).DoesNotContain("CaptureActionState");
         await Assert.That(safe).DoesNotContain("__BodyOfSafe");
         var risky = MethodSlice(bag, "public DomainResult Risky(");
-        await Assert.That(risky).Contains("CaptureActionState");
+        await Assert.That(risky).Contains("CaptureActionState_");
         var guardedWrite = MethodSlice(bag, "public DomainResult GuardedWrite(");
         var guardLine = guardedWrite
             .Split('\n')
             .FirstOrDefault(line => line.Contains("blocked by guard", StringComparison.Ordinal));
         await Assert.That(guardLine).IsNotNull();
         var guardPos = guardedWrite.IndexOf(guardLine!, StringComparison.Ordinal);
-        var capturePos = guardedWrite.IndexOf("this.CaptureActionState()", StringComparison.Ordinal);
+        var capturePos = guardedWrite.IndexOf("this.CaptureActionState_", StringComparison.Ordinal);
         await Assert.That(guardPos).IsGreaterThanOrEqualTo(0);
         await Assert.That(capturePos).IsGreaterThan(guardPos)
             .Because("validation runs before the rollback snapshot is captured");
@@ -398,5 +457,29 @@ public sealed class ActionRollbackEmissionTests {
         await Assert.That(compiled.Succeeded).IsFalse();
         var diagnostic = compiled.Diagnostics.First(d => d.Code == "DMEFF020");
         await Assert.That(diagnostic.Message).Contains("link Active to t");
+    }
+
+    [Test]
+    public async Task LoweringUnrestorableCollectionMutation_FailsClosed() {
+        var (domain, analysis) = Poly.Tests.TestHelpers.EvolvedDomain.FromDsl("""
+            domain Board
+            Task: entity { Name: Text }
+            Board: entity {
+              Name: Text
+              tasks: many Task
+              Move: action { assign Name to "moved" }
+            }
+            """);
+        var board = domain.Types.OfType<Entity>().Single(entity => entity.Name == "Board");
+        var move = board.Actions.Single(action => action.Name == "Move");
+        Effect[] effects = [new LinkEffect("tasks", new PropertyAccess("t"))];
+        var modifiedBoard = board with {
+            Actions = [move with { Effects = effects }],
+        };
+        var modified = domain with {
+            Types = [.. domain.Types.Select(type => ReferenceEquals(type, board) ? modifiedBoard : type)],
+        };
+        await Assert.That(() => DomainProgramProjection.ToSyntax(modified, analysis.RequireClean()))
+            .Throws<InvalidOperationException>();
     }
 }

@@ -2,8 +2,6 @@
 
 #nullable enable
 
-using System;
-
 namespace Crm;
 
 public enum Industry
@@ -22,154 +20,216 @@ public record ChargeRequest
 
 internal sealed class __LeadActionState
 {
-    internal __LeadActionState(string p0, string p1, string p2, Account? p3, LeadStage p4)
+    internal __LeadActionState(LeadStage p0)
     {
         this.F0 = p0;
-        this.F1 = p1;
-        this.F2 = p2;
-        this.F3 = p3;
-        this.F4 = p4;
     }
-    public string F0 { get; private set; }
-    public string F1 { get; private set; }
-    public string F2 { get; private set; }
-    public Account? F3 { get; private set; }
-    public LeadStage F4 { get; private set; }
+    public LeadStage F0 { get; private set; }
 }
 
 internal sealed class __AccountActionState
 {
-    internal __AccountActionState(string p0, Industry p1, long p2, decimal p3, long p4, Account? p5, Site? p6, AccountStage p7, Contact[] p8, Opportunity[] p9, Ticket[] p10)
+    internal __AccountActionState(long p0)
+    {
+        this.F0 = p0;
+    }
+    public long F0 { get; private set; }
+}
+
+internal sealed class __AccountActionState_1
+{
+    internal __AccountActionState_1(AccountStage p0)
+    {
+        this.F0 = p0;
+    }
+    public AccountStage F0 { get; private set; }
+}
+
+internal sealed class __AccountActionState_2
+{
+    internal __AccountActionState_2(Site? p0)
+    {
+        this.F0 = p0;
+    }
+    public Site? F0 { get; private set; }
+}
+
+internal sealed class __AccountActionState_3
+{
+    internal __AccountActionState_3(decimal p0)
+    {
+        this.F0 = p0;
+    }
+    public decimal F0 { get; private set; }
+}
+
+internal sealed class __AccountActionState_4
+{
+    internal __AccountActionState_4(long p0, decimal p1)
     {
         this.F0 = p0;
         this.F1 = p1;
-        this.F2 = p2;
-        this.F3 = p3;
-        this.F4 = p4;
-        this.F5 = p5;
-        this.F6 = p6;
-        this.F7 = p7;
-        this.F8 = p8;
-        this.F9 = p9;
-        this.F10 = p10;
     }
-    public string F0 { get; private set; }
-    public Industry F1 { get; private set; }
-    public long F2 { get; private set; }
-    public decimal F3 { get; private set; }
-    public long F4 { get; private set; }
-    public Account? F5 { get; private set; }
-    public Site? F6 { get; private set; }
-    public AccountStage F7 { get; private set; }
-    public Contact[] F8 { get; private set; }
-    public Opportunity[] F9 { get; private set; }
-    public Ticket[] F10 { get; private set; }
+    public long F0 { get; private set; }
+    public decimal F1 { get; private set; }
+}
+
+internal sealed class __AccountActionState_5
+{
+    internal __AccountActionState_5(int p0)
+    {
+        this.F0 = p0;
+    }
+    public int F0 { get; private set; }
+}
+
+internal sealed class __AccountActionState_6
+{
+    internal __AccountActionState_6(int p0)
+    {
+        this.F0 = p0;
+    }
+    public int F0 { get; private set; }
+}
+
+internal sealed class __AccountActionState_7
+{
+    internal __AccountActionState_7(int p0)
+    {
+        this.F0 = p0;
+    }
+    public int F0 { get; private set; }
 }
 
 internal sealed class __ContactActionState
 {
-    internal __ContactActionState(string p0, string p1, Account p2, ContactStage p3)
+    internal __ContactActionState(ContactStage p0)
     {
         this.F0 = p0;
-        this.F1 = p1;
-        this.F2 = p2;
-        this.F3 = p3;
     }
-    public string F0 { get; private set; }
-    public string F1 { get; private set; }
-    public Account F2 { get; private set; }
-    public ContactStage F3 { get; private set; }
+    public ContactStage F0 { get; private set; }
 }
 
 internal sealed class __OpportunityActionState
 {
-    internal __OpportunityActionState(string p0, decimal p1, DateOnly p2, long p3, Account p4, Contact? p5, OpportunityStage p6, Activity[] p7, Line[] p8, Quote[] p9, string[]? p10, bool p11, int p12)
+    internal __OpportunityActionState(decimal p0, int p1)
+    {
+        this.F0 = p0;
+        this.F1 = p1;
+    }
+    public decimal F0 { get; private set; }
+    public int F1 { get; private set; }
+}
+
+internal sealed class __OpportunityActionState_1
+{
+    internal __OpportunityActionState_1(long p0, OpportunityStage p1)
+    {
+        this.F0 = p0;
+        this.F1 = p1;
+    }
+    public long F0 { get; private set; }
+    public OpportunityStage F1 { get; private set; }
+}
+
+internal sealed class __OpportunityActionState_2
+{
+    internal __OpportunityActionState_2(long p0, OpportunityStage p1, int? p2, bool p3, int p4)
     {
         this.F0 = p0;
         this.F1 = p1;
         this.F2 = p2;
         this.F3 = p3;
         this.F4 = p4;
-        this.F5 = p5;
-        this.F6 = p6;
-        this.F7 = p7;
-        this.F8 = p8;
-        this.F9 = p9;
-        this.F10 = p10;
-        this.F11 = p11;
-        this.F12 = p12;
     }
-    public string F0 { get; private set; }
-    public decimal F1 { get; private set; }
-    public DateOnly F2 { get; private set; }
-    public long F3 { get; private set; }
-    public Account F4 { get; private set; }
-    public Contact? F5 { get; private set; }
-    public OpportunityStage F6 { get; private set; }
-    public Activity[] F7 { get; private set; }
-    public Line[] F8 { get; private set; }
-    public Quote[] F9 { get; private set; }
-    public string[]? F10 { get; private set; }
-    public bool F11 { get; private set; }
-    public int F12 { get; private set; }
+    public long F0 { get; private set; }
+    public OpportunityStage F1 { get; private set; }
+    public int? F2 { get; private set; }
+    public bool F3 { get; private set; }
+    public int F4 { get; private set; }
+}
+
+internal sealed class __OpportunityActionState_3
+{
+    internal __OpportunityActionState_3(int p0)
+    {
+        this.F0 = p0;
+    }
+    public int F0 { get; private set; }
+}
+
+internal sealed class __OpportunityActionState_4
+{
+    internal __OpportunityActionState_4(int p0)
+    {
+        this.F0 = p0;
+    }
+    public int F0 { get; private set; }
 }
 
 internal sealed class __ActivityActionState
 {
-    internal __ActivityActionState(string p0, DateOnly p1, Opportunity p2, ActivityStage p3)
+    internal __ActivityActionState(ActivityStage p0)
     {
         this.F0 = p0;
-        this.F1 = p1;
-        this.F2 = p2;
-        this.F3 = p3;
     }
-    public string F0 { get; private set; }
-    public DateOnly F1 { get; private set; }
-    public Opportunity F2 { get; private set; }
-    public ActivityStage F3 { get; private set; }
+    public ActivityStage F0 { get; private set; }
 }
 
 internal sealed class __QuoteActionState
 {
-    internal __QuoteActionState(string p0, decimal p1, Opportunity p2, QuoteStage p3, QuoteLine[] p4)
+    internal __QuoteActionState(decimal p0, int p1)
     {
         this.F0 = p0;
         this.F1 = p1;
-        this.F2 = p2;
-        this.F3 = p3;
-        this.F4 = p4;
     }
-    public string F0 { get; private set; }
-    public decimal F1 { get; private set; }
-    public Opportunity F2 { get; private set; }
-    public QuoteStage F3 { get; private set; }
-    public QuoteLine[] F4 { get; private set; }
+    public decimal F0 { get; private set; }
+    public int F1 { get; private set; }
+}
+
+internal sealed class __QuoteActionState_1
+{
+    internal __QuoteActionState_1(QuoteStage p0)
+    {
+        this.F0 = p0;
+    }
+    public QuoteStage F0 { get; private set; }
 }
 
 internal sealed class __CampaignActionState
 {
-    internal __CampaignActionState(string p0, CampaignStage p1, CampaignMember[] p2)
+    internal __CampaignActionState(CampaignStage p0)
     {
         this.F0 = p0;
-        this.F1 = p1;
-        this.F2 = p2;
     }
-    public string F0 { get; private set; }
-    public CampaignStage F1 { get; private set; }
-    public CampaignMember[] F2 { get; private set; }
+    public CampaignStage F0 { get; private set; }
+}
+
+internal sealed class __CampaignActionState_1
+{
+    internal __CampaignActionState_1(int p0)
+    {
+        this.F0 = p0;
+    }
+    public int F0 { get; private set; }
 }
 
 internal sealed class __TicketActionState
 {
-    internal __TicketActionState(string p0, Account p1, TicketStage p2, int p3)
+    internal __TicketActionState(TicketStage p0)
+    {
+        this.F0 = p0;
+    }
+    public TicketStage F0 { get; private set; }
+}
+
+internal sealed class __TicketActionState_1
+{
+    internal __TicketActionState_1(TicketStage p0, int p1)
     {
         this.F0 = p0;
         this.F1 = p1;
-        this.F2 = p2;
-        this.F3 = p3;
     }
-    public string F0 { get; private set; }
-    public Account F1 { get; private set; }
-    public TicketStage F2 { get; private set; }
-    public int F3 { get; private set; }
+    public TicketStage F0 { get; private set; }
+    public int F1 { get; private set; }
 }

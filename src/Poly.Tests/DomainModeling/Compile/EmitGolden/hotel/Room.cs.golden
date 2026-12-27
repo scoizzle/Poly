@@ -232,28 +232,36 @@ internal class Room
         property.AttachRooms(__created);
         return DomainResult<Room>.Success(__created);
     }
-    internal __RoomActionState CaptureActionState() => new __RoomActionState(this.Number, this.Floor, this.NightlyRate, this.MaxOccupancy, this.Occupied, this.Dirty, this.Offline, this.Property, this.RoomType, this.CurrentStage, this._stays.ToArray());
+    internal __RoomActionState CaptureActionState() => new __RoomActionState(this.Offline, this.CurrentStage);
     internal void RestoreActionState(__RoomActionState state)
     {
-        this.Number = state.F0;
-        this.Floor = state.F1;
-        this.NightlyRate = state.F2;
-        this.MaxOccupancy = state.F3;
-        this.Occupied = state.F4;
-        this.Dirty = state.F5;
-        this.Offline = state.F6;
-        this.Property = state.F7;
-        this.RoomType = state.F8;
-        this.CurrentStage = state.F9;
-        while (this._stays.Count > 0)
+        this.Offline = state.F0;
+        this.CurrentStage = state.F1;
+    }
+    internal __RoomActionState_1 CaptureActionState_1() => new __RoomActionState_1(this.Occupied, this.Dirty);
+    internal void RestoreActionState_1(__RoomActionState_1 state)
+    {
+        this.Occupied = state.F0;
+        this.Dirty = state.F1;
+    }
+    internal __RoomActionState_2 CaptureActionState_2() => new __RoomActionState_2(this.Occupied);
+    internal void RestoreActionState_2(__RoomActionState_2 state)
+    {
+        this.Occupied = state.F0;
+    }
+    internal __RoomActionState_3 CaptureActionState_3() => new __RoomActionState_3(this._stays.Count);
+    internal void RestoreActionState_3(__RoomActionState_3 state)
+    {
+        if (state.F0 == 0)
         {
-            this._stays.RemoveAt(this._stays.Count - 1);
+            this._stays.Clear();
         }
-        int __restoreIndex10 = 0;
-        while (__restoreIndex10 < state.F10.Length)
+        else
         {
-            this._stays.Add(state.F10[__restoreIndex10]);
-            __restoreIndex10++;
+            while (this._stays.Count > state.F0)
+            {
+                this._stays.RemoveAt(this._stays.Count - 1);
+            }
         }
     }
     public static bool ExistsWithNumber(IStoragePort db, string number) => db.Exists("Hotel.Room", "Number", number);

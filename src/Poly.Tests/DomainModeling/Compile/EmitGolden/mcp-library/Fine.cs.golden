@@ -74,11 +74,9 @@ internal class Fine
         var __created = new Fine(__amount, __reason);
         return DomainResult<Fine>.Success(__created);
     }
-    internal __FineActionState CaptureActionState() => new __FineActionState(this.Amount, this.Reason, this.CurrentStage);
+    internal __FineActionState CaptureActionState() => new __FineActionState(this.CurrentStage);
     internal void RestoreActionState(__FineActionState state)
     {
-        this.Amount = state.F0;
-        this.Reason = state.F1;
-        this.CurrentStage = state.F2;
+        this.CurrentStage = state.F0;
     }
 }

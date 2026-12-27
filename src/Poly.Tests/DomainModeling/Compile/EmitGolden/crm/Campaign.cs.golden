@@ -59,7 +59,7 @@ internal class Campaign
         {
             return DomainResult<CampaignMember>.Failure(DomainFailure.Stage("'Enroll' requires stage 'Active' on entity 'Campaign'.", "Campaign.Enroll", "Active"));
         }
-        var __savedThisState = this.CaptureActionState();
+        var __savedThisState = this.CaptureActionState_1();
         var __succeeded = false;
         try
         {
@@ -75,7 +75,7 @@ internal class Campaign
         {
             if (!__succeeded)
             {
-                this.RestoreActionState(__savedThisState);
+                this.RestoreActionState_1(__savedThisState);
             }
         }
     }
@@ -130,20 +130,24 @@ internal class Campaign
         var __created = new Campaign(__name);
         return DomainResult<Campaign>.Success(__created);
     }
-    internal __CampaignActionState CaptureActionState() => new __CampaignActionState(this.Name, this.CurrentStage, this._members.ToArray());
+    internal __CampaignActionState CaptureActionState() => new __CampaignActionState(this.CurrentStage);
     internal void RestoreActionState(__CampaignActionState state)
     {
-        this.Name = state.F0;
-        this.CurrentStage = state.F1;
-        while (this._members.Count > 0)
+        this.CurrentStage = state.F0;
+    }
+    internal __CampaignActionState_1 CaptureActionState_1() => new __CampaignActionState_1(this._members.Count);
+    internal void RestoreActionState_1(__CampaignActionState_1 state)
+    {
+        if (state.F0 == 0)
         {
-            this._members.RemoveAt(this._members.Count - 1);
+            this._members.Clear();
         }
-        int __restoreIndex2 = 0;
-        while (__restoreIndex2 < state.F2.Length)
+        else
         {
-            this._members.Add(state.F2[__restoreIndex2]);
-            __restoreIndex2++;
+            while (this._members.Count > state.F0)
+            {
+                this._members.RemoveAt(this._members.Count - 1);
+            }
         }
     }
 }

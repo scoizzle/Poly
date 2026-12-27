@@ -109,12 +109,10 @@ internal class Instructor
         var __created = new Instructor(__name, __email);
         return DomainResult<Instructor>.Success(__created);
     }
-    internal __InstructorActionState CaptureActionState() => new __InstructorActionState(this.Name, this.Email, this.CurrentStage);
+    internal __InstructorActionState CaptureActionState() => new __InstructorActionState(this.CurrentStage);
     internal void RestoreActionState(__InstructorActionState state)
     {
-        this.Name = state.F0;
-        this.Email = state.F1;
-        this.CurrentStage = state.F2;
+        this.CurrentStage = state.F0;
     }
     public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("University.Instructor", "Email", email);
 }

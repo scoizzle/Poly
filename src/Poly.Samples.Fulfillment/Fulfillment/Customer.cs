@@ -166,12 +166,9 @@ public class Customer
         }
         return DomainResult<Customer>.Success(__created);
     }
-    internal __CustomerActionState CaptureActionState() => new __CustomerActionState(this.Code, this.CreditLimit, this.Owed, this.CurrentStage);
+    internal __CustomerActionState CaptureActionState() => new __CustomerActionState(this.Owed);
     internal void RestoreActionState(__CustomerActionState state)
     {
-        this.Code = state.F0;
-        this.CreditLimit = state.F1;
-        this.Owed = state.F2;
-        this.CurrentStage = state.F3;
+        this.Owed = state.F0;
     }
 }

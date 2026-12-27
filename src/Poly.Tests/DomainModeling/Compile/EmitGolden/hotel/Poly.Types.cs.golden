@@ -2,188 +2,229 @@
 
 #nullable enable
 
-using System;
-
 namespace Hotel;
 
 internal sealed class __PropertyActionState
 {
-    internal __PropertyActionState(string p0, string p1, PropertyStage p2, Hall[] p3, Room[] p4)
+    internal __PropertyActionState(PropertyStage p0)
     {
         this.F0 = p0;
-        this.F1 = p1;
-        this.F2 = p2;
-        this.F3 = p3;
-        this.F4 = p4;
     }
-    public string F0 { get; private set; }
-    public string F1 { get; private set; }
-    public PropertyStage F2 { get; private set; }
-    public Hall[] F3 { get; private set; }
-    public Room[] F4 { get; private set; }
+    public PropertyStage F0 { get; private set; }
+}
+
+internal sealed class __PropertyActionState_1
+{
+    internal __PropertyActionState_1(int p0)
+    {
+        this.F0 = p0;
+    }
+    public int F0 { get; private set; }
 }
 
 internal sealed class __RoomActionState
 {
-    internal __RoomActionState(string p0, long p1, decimal p2, long p3, bool p4, bool p5, bool p6, Property p7, RoomType p8, RoomStage p9, Reservation[] p10)
+    internal __RoomActionState(bool p0, RoomStage p1)
     {
         this.F0 = p0;
         this.F1 = p1;
-        this.F2 = p2;
-        this.F3 = p3;
-        this.F4 = p4;
-        this.F5 = p5;
-        this.F6 = p6;
-        this.F7 = p7;
-        this.F8 = p8;
-        this.F9 = p9;
-        this.F10 = p10;
     }
-    public string F0 { get; private set; }
-    public long F1 { get; private set; }
-    public decimal F2 { get; private set; }
-    public long F3 { get; private set; }
-    public bool F4 { get; private set; }
-    public bool F5 { get; private set; }
-    public bool F6 { get; private set; }
-    public Property F7 { get; private set; }
-    public RoomType F8 { get; private set; }
-    public RoomStage F9 { get; private set; }
-    public Reservation[] F10 { get; private set; }
+    public bool F0 { get; private set; }
+    public RoomStage F1 { get; private set; }
+}
+
+internal sealed class __RoomActionState_1
+{
+    internal __RoomActionState_1(bool p0, bool p1)
+    {
+        this.F0 = p0;
+        this.F1 = p1;
+    }
+    public bool F0 { get; private set; }
+    public bool F1 { get; private set; }
+}
+
+internal sealed class __RoomActionState_2
+{
+    internal __RoomActionState_2(bool p0)
+    {
+        this.F0 = p0;
+    }
+    public bool F0 { get; private set; }
+}
+
+internal sealed class __RoomActionState_3
+{
+    internal __RoomActionState_3(int p0)
+    {
+        this.F0 = p0;
+    }
+    public int F0 { get; private set; }
 }
 
 internal sealed class __HallActionState
 {
-    internal __HallActionState(string p0, long p1, decimal p2, bool p3, bool p4, long p5, Property p6, HallStage p7, Section[] p8)
+    internal __HallActionState(long p0)
+    {
+        this.F0 = p0;
+    }
+    public long F0 { get; private set; }
+}
+
+internal sealed class __HallActionState_1
+{
+    internal __HallActionState_1(bool p0, HallStage p1)
     {
         this.F0 = p0;
         this.F1 = p1;
-        this.F2 = p2;
-        this.F3 = p3;
-        this.F4 = p4;
-        this.F5 = p5;
-        this.F6 = p6;
-        this.F7 = p7;
-        this.F8 = p8;
     }
-    public string F0 { get; private set; }
-    public long F1 { get; private set; }
-    public decimal F2 { get; private set; }
-    public bool F3 { get; private set; }
-    public bool F4 { get; private set; }
-    public long F5 { get; private set; }
-    public Property F6 { get; private set; }
-    public HallStage F7 { get; private set; }
-    public Section[] F8 { get; private set; }
+    public bool F0 { get; private set; }
+    public HallStage F1 { get; private set; }
+}
+
+internal sealed class __HallActionState_2
+{
+    internal __HallActionState_2(bool p0)
+    {
+        this.F0 = p0;
+    }
+    public bool F0 { get; private set; }
 }
 
 internal sealed class __SectionActionState
 {
-    internal __SectionActionState(string p0, long p1, decimal p2, bool p3, Hall p4)
+    internal __SectionActionState(bool p0)
     {
         this.F0 = p0;
-        this.F1 = p1;
-        this.F2 = p2;
-        this.F3 = p3;
-        this.F4 = p4;
     }
-    public string F0 { get; private set; }
-    public long F1 { get; private set; }
-    public decimal F2 { get; private set; }
-    public bool F3 { get; private set; }
-    public Hall F4 { get; private set; }
+    public bool F0 { get; private set; }
 }
 
 internal sealed class __GuestActionState
 {
-    internal __GuestActionState(string p0, string p1, string p2, long p3, long p4, long p5, GuestStage p6, EventHold[] p7, Reservation[] p8)
+    internal __GuestActionState(GuestStage p0)
+    {
+        this.F0 = p0;
+    }
+    public GuestStage F0 { get; private set; }
+}
+
+internal sealed class __GuestActionState_1
+{
+    internal __GuestActionState_1(long p0)
+    {
+        this.F0 = p0;
+    }
+    public long F0 { get; private set; }
+}
+
+internal sealed class __GuestActionState_2
+{
+    internal __GuestActionState_2(long p0, long p1)
     {
         this.F0 = p0;
         this.F1 = p1;
-        this.F2 = p2;
-        this.F3 = p3;
-        this.F4 = p4;
-        this.F5 = p5;
-        this.F6 = p6;
-        this.F7 = p7;
-        this.F8 = p8;
     }
-    public string F0 { get; private set; }
-    public string F1 { get; private set; }
-    public string F2 { get; private set; }
-    public long F3 { get; private set; }
-    public long F4 { get; private set; }
-    public long F5 { get; private set; }
-    public GuestStage F6 { get; private set; }
-    public EventHold[] F7 { get; private set; }
-    public Reservation[] F8 { get; private set; }
+    public long F0 { get; private set; }
+    public long F1 { get; private set; }
+}
+
+internal sealed class __GuestActionState_3
+{
+    internal __GuestActionState_3(int p0)
+    {
+        this.F0 = p0;
+    }
+    public int F0 { get; private set; }
+}
+
+internal sealed class __GuestActionState_4
+{
+    internal __GuestActionState_4(int p0)
+    {
+        this.F0 = p0;
+    }
+    public int F0 { get; private set; }
 }
 
 internal sealed class __ReservationActionState
 {
-    internal __ReservationActionState(long p0, long p1, decimal p2, long p3, DateOnly p4, DateOnly p5, Folio? p6, Guest p7, Room p8, ReservationStage p9, int p10)
+    internal __ReservationActionState(ReservationStage p0)
+    {
+        this.F0 = p0;
+    }
+    public ReservationStage F0 { get; private set; }
+}
+
+internal sealed class __ReservationActionState_1
+{
+    internal __ReservationActionState_1(Folio? p0, ReservationStage p1, int p2)
     {
         this.F0 = p0;
         this.F1 = p1;
         this.F2 = p2;
-        this.F3 = p3;
-        this.F4 = p4;
-        this.F5 = p5;
-        this.F6 = p6;
-        this.F7 = p7;
-        this.F8 = p8;
-        this.F9 = p9;
-        this.F10 = p10;
     }
-    public long F0 { get; private set; }
-    public long F1 { get; private set; }
-    public decimal F2 { get; private set; }
-    public long F3 { get; private set; }
-    public DateOnly F4 { get; private set; }
-    public DateOnly F5 { get; private set; }
-    public Folio? F6 { get; private set; }
-    public Guest F7 { get; private set; }
-    public Room F8 { get; private set; }
-    public ReservationStage F9 { get; private set; }
-    public int F10 { get; private set; }
+    public Folio? F0 { get; private set; }
+    public ReservationStage F1 { get; private set; }
+    public int F2 { get; private set; }
+}
+
+internal sealed class __ReservationActionState_2
+{
+    internal __ReservationActionState_2(ReservationStage p0, int p1)
+    {
+        this.F0 = p0;
+        this.F1 = p1;
+    }
+    public ReservationStage F0 { get; private set; }
+    public int F1 { get; private set; }
 }
 
 internal sealed class __FolioActionState
 {
-    internal __FolioActionState(decimal p0, Reservation p1, FolioStage p2)
+    internal __FolioActionState(decimal p0)
+    {
+        this.F0 = p0;
+    }
+    public decimal F0 { get; private set; }
+}
+
+internal sealed class __FolioActionState_1
+{
+    internal __FolioActionState_1(decimal p0, FolioStage p1)
     {
         this.F0 = p0;
         this.F1 = p1;
-        this.F2 = p2;
     }
     public decimal F0 { get; private set; }
-    public Reservation F1 { get; private set; }
-    public FolioStage F2 { get; private set; }
+    public FolioStage F1 { get; private set; }
+}
+
+internal sealed class __FolioActionState_2
+{
+    internal __FolioActionState_2(FolioStage p0)
+    {
+        this.F0 = p0;
+    }
+    public FolioStage F0 { get; private set; }
 }
 
 internal sealed class __EventHoldActionState
 {
-    internal __EventHoldActionState(long p0, long p1, decimal p2, DateOnly p3, DateOnly p4, Guest p5, Hall p6, Section? p7, EventHoldStage p8, int p9)
+    internal __EventHoldActionState(EventHoldStage p0)
+    {
+        this.F0 = p0;
+    }
+    public EventHoldStage F0 { get; private set; }
+}
+
+internal sealed class __EventHoldActionState_1
+{
+    internal __EventHoldActionState_1(EventHoldStage p0, int p1)
     {
         this.F0 = p0;
         this.F1 = p1;
-        this.F2 = p2;
-        this.F3 = p3;
-        this.F4 = p4;
-        this.F5 = p5;
-        this.F6 = p6;
-        this.F7 = p7;
-        this.F8 = p8;
-        this.F9 = p9;
     }
-    public long F0 { get; private set; }
-    public long F1 { get; private set; }
-    public decimal F2 { get; private set; }
-    public DateOnly F3 { get; private set; }
-    public DateOnly F4 { get; private set; }
-    public Guest F5 { get; private set; }
-    public Hall F6 { get; private set; }
-    public Section? F7 { get; private set; }
-    public EventHoldStage F8 { get; private set; }
-    public int F9 { get; private set; }
+    public EventHoldStage F0 { get; private set; }
+    public int F1 { get; private set; }
 }

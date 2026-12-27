@@ -41,6 +41,10 @@ public class OrderLine
         {
             return DomainResult.Failure(DomainFailure.Stage("'Reserve' requires stage 'Priced' on entity 'OrderLine'.", "OrderLine.Reserve", "Priced"));
         }
+        if (this.Item == null)
+        {
+            return DomainResult.Failure(DomainFailure.Required("'Reserve' requires a linked 'item' on entity 'OrderLine'.", "OrderLine.item"));
+        }
         {
             if (!this.StockAvailable())
             {
@@ -65,7 +69,6 @@ public class OrderLine
                 return DomainResult.Failure(DomainFailure.Policy("'Reserve' blocked by policy 'AmountInRange'.", "OrderLine.Reserve", "AmountInRange"));
             }
         }
-        var __savedThisState = this.CaptureActionState();
         var __savedTarget0 = this.Item;
         __StockItemActionState __savedTargetState0 = default(__StockItemActionState)!;
         if (__savedTarget0 != null)
@@ -91,16 +94,11 @@ public class OrderLine
                 {
                     __savedTarget0.RestoreActionState(__savedTargetState0);
                 }
-                this.RestoreActionState(__savedThisState);
             }
         }
     }
     private DomainResult __BodyOfReserve()
     {
-        if (this.Item == null)
-        {
-            return DomainResult.Failure(DomainFailure.Required("'Reserve' requires a linked 'item' on entity 'OrderLine'.", "OrderLine.item"));
-        }
         var __invoke0 = this.Item.Reserve(this.Quantity);
         if (!__invoke0.IsSuccess)
         {
@@ -135,6 +133,10 @@ public class OrderLine
         {
             return DomainResult.Failure(DomainFailure.Stage("'Release' requires stage 'Priced' on entity 'OrderLine'.", "OrderLine.Release", "Priced"));
         }
+        if (this.Item == null)
+        {
+            return DomainResult.Failure(DomainFailure.Required("'Release' requires a linked 'item' on entity 'OrderLine'.", "OrderLine.item"));
+        }
         {
             if (!this.StockReserved())
             {
@@ -159,7 +161,6 @@ public class OrderLine
                 return DomainResult.Failure(DomainFailure.Policy("'Release' blocked by policy 'AmountInRange'.", "OrderLine.Release", "AmountInRange"));
             }
         }
-        var __savedThisState = this.CaptureActionState();
         var __savedTarget0 = this.Item;
         __StockItemActionState __savedTargetState0 = default(__StockItemActionState)!;
         if (__savedTarget0 != null)
@@ -185,16 +186,11 @@ public class OrderLine
                 {
                     __savedTarget0.RestoreActionState(__savedTargetState0);
                 }
-                this.RestoreActionState(__savedThisState);
             }
         }
     }
     private DomainResult __BodyOfRelease()
     {
-        if (this.Item == null)
-        {
-            return DomainResult.Failure(DomainFailure.Required("'Release' requires a linked 'item' on entity 'OrderLine'.", "OrderLine.item"));
-        }
         var __invoke0 = this.Item.Release(this.Quantity);
         if (!__invoke0.IsSuccess)
         {
@@ -229,6 +225,10 @@ public class OrderLine
         {
             return DomainResult.Failure(DomainFailure.Stage("'Withdraw' requires stage 'Priced' on entity 'OrderLine'.", "OrderLine.Withdraw", "Priced"));
         }
+        if (this.Item == null)
+        {
+            return DomainResult.Failure(DomainFailure.Required("'Withdraw' requires a linked 'item' on entity 'OrderLine'.", "OrderLine.item"));
+        }
         {
             if (!this.StockReserved())
             {
@@ -253,12 +253,11 @@ public class OrderLine
                 return DomainResult.Failure(DomainFailure.Policy("'Withdraw' blocked by policy 'AmountInRange'.", "OrderLine.Withdraw", "AmountInRange"));
             }
         }
-        var __savedThisState = this.CaptureActionState();
         var __savedTarget0 = this.Item;
-        __StockItemActionState __savedTargetState0 = default(__StockItemActionState)!;
+        __StockItemActionState_1 __savedTargetState0 = default(__StockItemActionState_1)!;
         if (__savedTarget0 != null)
         {
-            __savedTargetState0 = __savedTarget0.CaptureActionState();
+            __savedTargetState0 = __savedTarget0.CaptureActionState_1();
         }
         var __succeeded = false;
         try
@@ -277,18 +276,13 @@ public class OrderLine
             {
                 if (__savedTarget0 != null)
                 {
-                    __savedTarget0.RestoreActionState(__savedTargetState0);
+                    __savedTarget0.RestoreActionState_1(__savedTargetState0);
                 }
-                this.RestoreActionState(__savedThisState);
             }
         }
     }
     private DomainResult __BodyOfWithdraw()
     {
-        if (this.Item == null)
-        {
-            return DomainResult.Failure(DomainFailure.Required("'Withdraw' requires a linked 'item' on entity 'OrderLine'.", "OrderLine.item"));
-        }
         var __invoke0 = this.Item.Withdraw(this.Quantity);
         if (!__invoke0.IsSuccess)
         {
@@ -386,15 +380,5 @@ public class OrderLine
             }
         }
         return DomainResult<OrderLine>.Success(__created);
-    }
-    internal __OrderLineActionState CaptureActionState() => new __OrderLineActionState(this.Quantity, this.UnitPrice, this.Amount, this.Item, this.Order, this.CurrentStage);
-    internal void RestoreActionState(__OrderLineActionState state)
-    {
-        this.Quantity = state.F0;
-        this.UnitPrice = state.F1;
-        this.Amount = state.F2;
-        this.Item = state.F3;
-        this.Order = state.F4;
-        this.CurrentStage = state.F5;
     }
 }

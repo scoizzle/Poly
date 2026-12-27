@@ -191,24 +191,19 @@ internal class Warehouse
         var __created = new Warehouse(__code, __name, __zip, __capacity, __safetyStock, __status);
         return DomainResult<Warehouse>.Success(__created);
     }
-    internal __WarehouseActionState CaptureActionState() => new __WarehouseActionState(this.Code, this.Name, this.Zip, this.Capacity, this.SafetyStock, this.Status, this._trucks.ToArray());
+    internal __WarehouseActionState CaptureActionState() => new __WarehouseActionState(this._trucks.Count);
     internal void RestoreActionState(__WarehouseActionState state)
     {
-        this.Code = state.F0;
-        this.Name = state.F1;
-        this.Zip = state.F2;
-        this.Capacity = state.F3;
-        this.SafetyStock = state.F4;
-        this.Status = state.F5;
-        while (this._trucks.Count > 0)
+        if (state.F0 == 0)
         {
-            this._trucks.RemoveAt(this._trucks.Count - 1);
+            this._trucks.Clear();
         }
-        int __restoreIndex6 = 0;
-        while (__restoreIndex6 < state.F6.Length)
+        else
         {
-            this._trucks.Add(state.F6[__restoreIndex6]);
-            __restoreIndex6++;
+            while (this._trucks.Count > state.F0)
+            {
+                this._trucks.RemoveAt(this._trucks.Count - 1);
+            }
         }
     }
     public static bool ExistsWithCode(IStoragePort db, string code) => db.Exists("Fleet.Warehouse", "Code", code);

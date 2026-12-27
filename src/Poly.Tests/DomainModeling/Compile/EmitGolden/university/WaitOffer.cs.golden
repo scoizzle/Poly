@@ -43,10 +43,10 @@ internal class WaitOffer
         }
         var __savedThisState = this.CaptureActionState();
         var __savedTarget0 = this.Section;
-        __SectionActionState __savedTargetState0 = default(__SectionActionState)!;
+        __SectionActionState_1 __savedTargetState0 = default(__SectionActionState_1)!;
         if (__savedTarget0 != null)
         {
-            __savedTargetState0 = __savedTarget0.CaptureActionState();
+            __savedTargetState0 = __savedTarget0.CaptureActionState_1();
         }
         var __succeeded = false;
         try
@@ -65,7 +65,7 @@ internal class WaitOffer
             {
                 if (__savedTarget0 != null)
                 {
-                    __savedTarget0.RestoreActionState(__savedTargetState0);
+                    __savedTarget0.RestoreActionState_1(__savedTargetState0);
                 }
                 this.RestoreActionState(__savedThisState);
             }
@@ -94,10 +94,10 @@ internal class WaitOffer
         }
         var __savedThisState = this.CaptureActionState();
         var __savedTarget0 = this.Section;
-        __SectionActionState __savedTargetState0 = default(__SectionActionState)!;
+        __SectionActionState_3 __savedTargetState0 = default(__SectionActionState_3)!;
         if (__savedTarget0 != null)
         {
-            __savedTargetState0 = __savedTarget0.CaptureActionState();
+            __savedTargetState0 = __savedTarget0.CaptureActionState_3();
         }
         var __succeeded = false;
         try
@@ -116,7 +116,7 @@ internal class WaitOffer
             {
                 if (__savedTarget0 != null)
                 {
-                    __savedTarget0.RestoreActionState(__savedTargetState0);
+                    __savedTarget0.RestoreActionState_3(__savedTargetState0);
                 }
                 this.RestoreActionState(__savedThisState);
             }
@@ -206,12 +206,10 @@ internal class WaitOffer
     {
         this._notifyDepth = depth;
     }
-    internal __WaitOfferActionState CaptureActionState() => new __WaitOfferActionState(this.Student, this.Section, this.CurrentStage, this._notifyDepth);
+    internal __WaitOfferActionState CaptureActionState() => new __WaitOfferActionState(this.CurrentStage, this._notifyDepth);
     internal void RestoreActionState(__WaitOfferActionState state)
     {
-        this.Student = state.F0;
-        this.Section = state.F1;
-        this.CurrentStage = state.F2;
-        this._notifyDepth = state.F3;
+        this.CurrentStage = state.F0;
+        this._notifyDepth = state.F1;
     }
 }

@@ -24,7 +24,8 @@ public sealed partial class DomainModuleLowering {
         LoweringProvenance? provenance = null,
         IReadOnlyList<ContractEventHook>? contractEventHooks = null,
         QuantifierHelperSink? quantifierHelpers = null,
-        IReadOnlyList<SubscriptionInfo>? targetSubs = null) {
+        IReadOnlyList<SubscriptionInfo>? targetSubs = null,
+        ActionRollbackCatalog? rollbackCatalog = null) {
         var variants = new List<(Action Action, string? SourceStage)>();
         foreach (var action in entity.Actions)
             variants.Add((action, null));
@@ -40,13 +41,13 @@ public sealed partial class DomainModuleLowering {
                     postTransitionNotifyStages, previousStageNotifyStages,
                     source, domain, analysis, splice, provenance: provenance,
                     contractEventHooks: contractEventHooks, quantifierHelpers: quantifierHelpers,
-                    targetSubs: targetSubs);
+                    targetSubs: targetSubs, rollbackCatalog: rollbackCatalog);
                 continue;
             }
 
             AddStageDispatchedActionMethod(entity, items, methods, stageEnumTypeName,
                 postTransitionNotifyStages, previousStageNotifyStages, domain, analysis, splice, provenance,
-                contractEventHooks, quantifierHelpers, targetSubs);
+                contractEventHooks, quantifierHelpers, targetSubs, rollbackCatalog);
         }
     }
 
@@ -65,13 +66,15 @@ public sealed partial class DomainModuleLowering {
         AccessModifier? access = null, LoweringProvenance? provenance = null,
         IReadOnlyList<ContractEventHook>? contractEventHooks = null,
         QuantifierHelperSink? quantifierHelpers = null,
-        IReadOnlyList<SubscriptionInfo>? targetSubs = null) {
+        IReadOnlyList<SubscriptionInfo>? targetSubs = null,
+        ActionRollbackCatalog? rollbackCatalog = null) {
         var isVoid = action.Result is not { Members.Count: > 0 };
         var hooks = contractEventHooks is null
             ? []
             : HooksForAction(contractEventHooks, action);
         var rollback = ActionRequiresStateRollback(entity, action, hooks.Count > 0)
-            ? BuildActionRollbackPlan(entity, [action], targetSubs, domain)
+            ? BuildActionRollbackPlan(entity, [action], domain, analysis,
+                rollbackCatalog ?? BuildActionRollbackCatalog(domain, analysis))
             : null;
         Block body;
         if (rollback is not null) {
@@ -488,7 +491,8 @@ public sealed partial class DomainModuleLowering {
         LoweringProvenance? provenance = null,
         IReadOnlyList<ContractEventHook>? contractEventHooks = null,
         QuantifierHelperSink? quantifierHelpers = null,
-        IReadOnlyList<SubscriptionInfo>? targetSubs = null) {
+        IReadOnlyList<SubscriptionInfo>? targetSubs = null,
+        ActionRollbackCatalog? rollbackCatalog = null) {
         var representative = variants[0].Action;
         var paramSignature = DomainAnalysis.ParameterSignature(representative);
         foreach (var (action, _) in variants) {
@@ -530,7 +534,8 @@ public sealed partial class DomainModuleLowering {
             : HooksForAction(contractEventHooks, representative.Name, [.. variants.Select(variant => variant.Action)]);
         var hasActionHooks = hooks.Count > 0;
         var rollback = variants.Any(variant => ActionRequiresStateRollback(entity, variant.Action, hasActionHooks))
-            ? BuildActionRollbackPlan(entity, [.. variants.Select(variant => variant.Action)], targetSubs, domain)
+            ? BuildActionRollbackPlan(entity, [.. variants.Select(variant => variant.Action)], domain, analysis,
+                rollbackCatalog ?? BuildActionRollbackCatalog(domain, analysis))
             : null;
 
         // One method holds every stage branch and the entity-level tail, so their

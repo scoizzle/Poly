@@ -157,25 +157,11 @@ internal class Truck
         warehouse.AttachTrucks(__created);
         return DomainResult<Truck>.Success(__created);
     }
-    internal __TruckActionState CaptureActionState() => new __TruckActionState(this.Vin, this.MaxLoad, this.CurrentLoad, this.Status, this.Warehouse, this.CurrentStage, this._deliveries.ToArray());
+    internal __TruckActionState CaptureActionState() => new __TruckActionState(this.Status, this.CurrentStage);
     internal void RestoreActionState(__TruckActionState state)
     {
-        this.Vin = state.F0;
-        this.MaxLoad = state.F1;
-        this.CurrentLoad = state.F2;
-        this.Status = state.F3;
-        this.Warehouse = state.F4;
-        this.CurrentStage = state.F5;
-        while (this._deliveries.Count > 0)
-        {
-            this._deliveries.RemoveAt(this._deliveries.Count - 1);
-        }
-        int __restoreIndex6 = 0;
-        while (__restoreIndex6 < state.F6.Length)
-        {
-            this._deliveries.Add(state.F6[__restoreIndex6]);
-            __restoreIndex6++;
-        }
+        this.Status = state.F0;
+        this.CurrentStage = state.F1;
     }
     public static bool ExistsWithVin(IStoragePort db, string vin) => db.Exists("Fleet.Truck", "Vin", vin);
 }

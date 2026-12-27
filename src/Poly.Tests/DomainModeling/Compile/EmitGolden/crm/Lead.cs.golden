@@ -130,14 +130,10 @@ internal class Lead
         var __created = new Lead(__name, __email, __company, account);
         return DomainResult<Lead>.Success(__created);
     }
-    internal __LeadActionState CaptureActionState() => new __LeadActionState(this.Name, this.Email, this.Company, this.Account, this.CurrentStage);
+    internal __LeadActionState CaptureActionState() => new __LeadActionState(this.CurrentStage);
     internal void RestoreActionState(__LeadActionState state)
     {
-        this.Name = state.F0;
-        this.Email = state.F1;
-        this.Company = state.F2;
-        this.Account = state.F3;
-        this.CurrentStage = state.F4;
+        this.CurrentStage = state.F0;
     }
     public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("Crm.Lead", "Email", email);
 }

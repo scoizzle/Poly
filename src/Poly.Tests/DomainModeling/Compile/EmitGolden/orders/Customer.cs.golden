@@ -38,14 +38,19 @@ internal class Customer
     internal DomainResult ShipAll()
     {
         int __restoreIndex0 = default(int);
-        var __savedThisState = this.CaptureActionState();
-        List<Order> __savedTargets0 = new List<Order>(this.Orders);
-        var __savedTargetStates0 = new __OrderActionState[__savedTargets0.Count];
-        int __savedIndex0 = 0;
-        while (__savedIndex0 < __savedTargets0.Count)
+        var __savedCollection0 = this.Orders;
+        int __savedCount0 = 0;
+        Order[] __savedTargets0 = new Order[__savedCollection0.Count];
+        __OrderActionState_1[] __savedTargetStates0 = new __OrderActionState_1[__savedCollection0.Count];
+        foreach (var __savedTarget0 in __savedCollection0)
         {
-            __savedTargetStates0[__savedIndex0] = __savedTargets0[__savedIndex0].CaptureActionState();
-            __savedIndex0++;
+            if (!__savedTarget0.IsPaid())
+            {
+                continue;
+            }
+            __savedTargets0[__savedCount0] = __savedTarget0;
+            __savedTargetStates0[__savedCount0] = __savedTarget0.CaptureActionState_1();
+            __savedCount0++;
         }
         var __succeeded = false;
         try
@@ -63,12 +68,11 @@ internal class Customer
             if (!__succeeded)
             {
                 __restoreIndex0 = 0;
-                while (__restoreIndex0 < __savedTargets0.Count)
+                while (__restoreIndex0 < __savedCount0)
                 {
-                    __savedTargets0[__restoreIndex0].RestoreActionState(__savedTargetStates0[__restoreIndex0]);
+                    __savedTargets0[__restoreIndex0].RestoreActionState_1(__savedTargetStates0[__restoreIndex0]);
                     __restoreIndex0++;
                 }
-                this.RestoreActionState(__savedThisState);
             }
         }
     }
@@ -91,14 +95,19 @@ internal class Customer
     internal DomainResult CancelPending()
     {
         int __restoreIndex0 = default(int);
-        var __savedThisState = this.CaptureActionState();
-        List<Order> __savedTargets0 = new List<Order>(this.Orders);
-        var __savedTargetStates0 = new __OrderActionState[__savedTargets0.Count];
-        int __savedIndex0 = 0;
-        while (__savedIndex0 < __savedTargets0.Count)
+        var __savedCollection0 = this.Orders;
+        int __savedCount0 = 0;
+        Order[] __savedTargets0 = new Order[__savedCollection0.Count];
+        __OrderActionState[] __savedTargetStates0 = new __OrderActionState[__savedCollection0.Count];
+        foreach (var __savedTarget0 in __savedCollection0)
         {
-            __savedTargetStates0[__savedIndex0] = __savedTargets0[__savedIndex0].CaptureActionState();
-            __savedIndex0++;
+            if (__savedTarget0.CurrentStage != OrderStage.Pending)
+            {
+                continue;
+            }
+            __savedTargets0[__savedCount0] = __savedTarget0;
+            __savedTargetStates0[__savedCount0] = __savedTarget0.CaptureActionState();
+            __savedCount0++;
         }
         var __succeeded = false;
         try
@@ -116,12 +125,11 @@ internal class Customer
             if (!__succeeded)
             {
                 __restoreIndex0 = 0;
-                while (__restoreIndex0 < __savedTargets0.Count)
+                while (__restoreIndex0 < __savedCount0)
                 {
                     __savedTargets0[__restoreIndex0].RestoreActionState(__savedTargetStates0[__restoreIndex0]);
                     __restoreIndex0++;
                 }
-                this.RestoreActionState(__savedThisState);
             }
         }
     }
@@ -168,23 +176,6 @@ internal class Customer
         }
         var __created = new Customer(__email, __name, __tier);
         return DomainResult<Customer>.Success(__created);
-    }
-    internal __CustomerActionState CaptureActionState() => new __CustomerActionState(this.Email, this.Name, this.Tier, this._orders.ToArray());
-    internal void RestoreActionState(__CustomerActionState state)
-    {
-        this.Email = state.F0;
-        this.Name = state.F1;
-        this.Tier = state.F2;
-        while (this._orders.Count > 0)
-        {
-            this._orders.RemoveAt(this._orders.Count - 1);
-        }
-        int __restoreIndex3 = 0;
-        while (__restoreIndex3 < state.F3.Length)
-        {
-            this._orders.Add(state.F3[__restoreIndex3]);
-            __restoreIndex3++;
-        }
     }
     public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("Logistics.Customer", "Email", email);
 }

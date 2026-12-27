@@ -29,7 +29,6 @@ internal class Patron
     }
     internal DomainResult<Fine> AssessByType()
     {
-        var __savedThisState = this.CaptureActionState();
         var __succeeded = false;
         try
         {
@@ -44,9 +43,7 @@ internal class Patron
         finally
         {
             if (!__succeeded)
-            {
-                this.RestoreActionState(__savedThisState);
-            }
+            { }
         }
     }
     private DomainResult<Fine> __BodyOfAssessByType()
@@ -80,20 +77,5 @@ internal class Patron
         var __name = name;
         var __created = new Patron(__name);
         return DomainResult<Patron>.Success(__created);
-    }
-    internal __PatronActionState CaptureActionState() => new __PatronActionState(this.Name, this._fines.ToArray());
-    internal void RestoreActionState(__PatronActionState state)
-    {
-        this.Name = state.F0;
-        while (this._fines.Count > 0)
-        {
-            this._fines.RemoveAt(this._fines.Count - 1);
-        }
-        int __restoreIndex1 = 0;
-        while (__restoreIndex1 < state.F1.Length)
-        {
-            this._fines.Add(state.F1[__restoreIndex1]);
-            __restoreIndex1++;
-        }
     }
 }

@@ -18,45 +18,59 @@ public sealed partial class EffectLoweringPass {
         var nodes = new List<Node>();
         var variables = new List<Node>();
         foreach (var sub in c.Effects) {
+            nodes.AddRange(RequiredNavigationGuardNodesForEffect(sub));
             var lowered = RoutePlaced(sub);
             CollectNode(nodes, variables, lowered);
         }
         return new Block(nodes, variables);
     }
     protected override Node Conditional(ConditionalEffect c) {
+        var conditionGuards = RequiredNavigationGuardNodesForExpressions([c.Condition]);
         var condition = _expressionPass.LowerCondition(c.Condition, Subject);
+        if (conditionGuards.Count > 0)
+            condition = condition with { Statements = [.. conditionGuards, .. condition.Statements] };
         var canTransition = CanChangeStage(c.ThenEffects)
             || (c.ElseEffects is { Count: > 0 } && CanChangeStage(c.ElseEffects));
         var entryStage = _sourceStageName;
-        var thenNodes = new List<Node>();
-        var thenVars = new List<Node>();
-        foreach (var sub in c.ThenEffects) {
-            var lowered = RoutePlaced(sub);
-            CollectNode(thenNodes, thenVars, lowered);
-        }
+        var outerGuarded = _guardedRequiredNavigations;
+        _guardedRequiredNavigations = new HashSet<string>(outerGuarded, StringComparer.Ordinal);
+        try {
+            var thenNodes = new List<Node>();
+            var thenVars = new List<Node>();
+            foreach (var sub in c.ThenEffects) {
+                thenNodes.AddRange(RequiredNavigationGuardNodesForEffect(sub));
+                var lowered = RoutePlaced(sub);
+                CollectNode(thenNodes, thenVars, lowered);
+            }
 
-        if (c.ElseEffects is not { Count: > 0 }) {
+            if (c.ElseEffects is not { Count: > 0 }) {
+                ClearCursorIf(canTransition);
+                if (_inSourceExitInline && thenNodes.Count == 0)
+                    return new Block(condition.Statements, condition.Variables);
+                return condition.Before(new IfStatement(condition.Value, new Block(thenNodes, thenVars)));
+            }
+
+            // The else branch runs only when the then-branch did not, so it starts from the
+            // stage the conditional was entered in, not the one a then-hop advanced to.
+            _sourceStageName = entryStage;
+            _guardedRequiredNavigations = new HashSet<string>(outerGuarded, StringComparer.Ordinal);
+            var elseNodes = new List<Node>();
+            var elseVars = new List<Node>();
+            foreach (var sub in c.ElseEffects) {
+                elseNodes.AddRange(RequiredNavigationGuardNodesForEffect(sub));
+                var lowered = RoutePlaced(sub);
+                CollectNode(elseNodes, elseVars, lowered);
+            }
+
             ClearCursorIf(canTransition);
-            if (_inSourceExitInline && thenNodes.Count == 0)
+            if (_inSourceExitInline && thenNodes.Count == 0 && elseNodes.Count == 0)
                 return new Block(condition.Statements, condition.Variables);
-            return condition.Before(new IfStatement(condition.Value, new Block(thenNodes, thenVars)));
+            return condition.Before(new IfStatement(
+                condition.Value, new Block(thenNodes, thenVars), new Block(elseNodes, elseVars)));
         }
-
-        // The else branch runs only when the then-branch did not, so it starts from the
-        // stage the conditional was entered in, not the one a then-hop advanced to.
-        _sourceStageName = entryStage;
-        var elseNodes = new List<Node>();
-        var elseVars = new List<Node>();
-        foreach (var sub in c.ElseEffects) {
-            var lowered = RoutePlaced(sub);
-            CollectNode(elseNodes, elseVars, lowered);
+        finally {
+            _guardedRequiredNavigations = outerGuarded;
         }
-
-        ClearCursorIf(canTransition);
-        if (_inSourceExitInline && thenNodes.Count == 0 && elseNodes.Count == 0)
-            return new Block(condition.Statements, condition.Variables);
-        return condition.Before(new IfStatement(
-            condition.Value, new Block(thenNodes, thenVars), new Block(elseNodes, elseVars)));
     }
 
     /// <summary>

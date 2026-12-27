@@ -403,7 +403,8 @@ public sealed class WorkspaceSimulator {
             if (!local.Succeeded)
                 return StepFailure("invoke", state.Id, instanceId, local.Failure, local.Error ?? "Action failed.");
             state.Revision++;
-            state.AdvanceVersion(target.Id);
+            if (ActionDispatchesContractEvent(state, target, actionName))
+                state.AdvanceVersion(target.Id);
             var events = triggerEvents
                 ? RecordEvents(producerEvents.Concat(ObserveEvents(state, target, actionName, declaredArgs, stageBefore)), queueEvents)
                 : [];
@@ -416,13 +417,22 @@ public sealed class WorkspaceSimulator {
         if (!outcome.Succeeded)
             return StepFailure("invoke", state.Id, instanceId, outcome.Failure, outcome.Error ?? "Action failed.");
         state.Revision++;
-        state.AdvanceVersion(target.Id);
+        if (ActionDispatchesContractEvent(state, target, actionName))
+            state.AdvanceVersion(target.Id);
         var observed = triggerEvents
             ? RecordEvents(ObserveEvents(state, target, actionName, declaredArgs, stageBefore), queueEvents)
             : [];
         return new WorkspaceSimStep("invoke", true, state.Id, target.Id, null,
             $"Action '{actionName}' succeeded on '{target.EntityName}'.",
             observed, [], outcome.Instance);
+    }
+
+    private static bool ActionDispatchesContractEvent(
+        DomainState state, ModuleInstance target, string actionName) {
+        var entity = state.Domain.Types.OfType<Entity>().FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, target.EntityName, StringComparison.Ordinal));
+        return entity is not null
+            && DomainModuleLowering.ActionDispatchesContractEventHook(state.Domain, entity, actionName);
     }
 
     private ModuleOutcome RunLocalAction(
@@ -541,7 +551,9 @@ public sealed class WorkspaceSimulator {
             return outcome.Failure ?? new ModuleFailure(FailureKind.Constraint,
                 outcome.Error ?? "Producer operation failed.", $"{targetEntityName}.{info.ProducerAction.Name}", null);
         producer.Revision++;
-        producer.AdvanceVersion(target.Id);
+        if (DomainModuleLowering.ActionDispatchesContractEventHook(
+            producer.Domain, entityType, info.ProducerAction.Name))
+            producer.AdvanceVersion(target.Id);
         producerEvents = ObserveEvents(producer, target, info.ProducerAction.Name, producerArgs, stageBefore);
         return null;
     }

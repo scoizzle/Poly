@@ -40,21 +40,27 @@ public sealed partial class EffectLoweringPass {
 
         if (i.TargetRelationship is not null) {
             var navMember = new Member(Subject, DomainModuleLowering.ToPascalCase(i.TargetRelationship));
-            var guard = new IfStatement(
-                new Equal(navMember, new Constant(null!)),
-                new Block([FailureLowering.Return(CallerResultType, new FailureLowering.Spec(
-                    FailureKind.Required,
-                    new Constant($"'{_context.ActionName ?? i.ActionName}' requires a linked '{i.TargetRelationship}' on entity '{_entity.Name}'."),
-                    $"{_entity.Name}.{i.TargetRelationship}"))]));
             var resultVar = _names.Next("invoke");
             var invokeCall = new Invoke(new Member(navMember, i.ActionName), [.. args]);
-            return LoweredExpression.Before(loweredArgs, new Block([
-                guard,
-                new Assignment(resultVar, invokeCall),
-                new IfStatement(
-                    new Poly.AbstractSyntax.Nodes.Not(new Member(resultVar, "IsSuccess")),
-                    new Block([ReturnCallerFailureFrom(resultVar)]))
-            ], [resultVar]));
+            var body = new List<Node>();
+            var guarded = _trackRequiredNavigations
+                ? _guardedRequiredNavigations.Contains(i.TargetRelationship)
+                : _context.HoistedRequiredNavigations?.Contains(i.TargetRelationship) == true;
+            if (!guarded) {
+                body.Add(new IfStatement(
+                    new Equal(navMember, new Constant(null!)),
+                    new Block([FailureLowering.Return(CallerResultType, new FailureLowering.Spec(
+                        FailureKind.Required,
+                        new Constant($"'{_context.ActionName ?? i.ActionName}' requires a linked '{i.TargetRelationship}' on entity '{_entity.Name}'."),
+                        $"{_entity.Name}.{i.TargetRelationship}"))])));
+                if (_trackRequiredNavigations)
+                    _guardedRequiredNavigations.Add(i.TargetRelationship);
+            }
+            body.Add(new Assignment(resultVar, invokeCall));
+            body.Add(new IfStatement(
+                new Poly.AbstractSyntax.Nodes.Not(new Member(resultVar, "IsSuccess")),
+                new Block([ReturnCallerFailureFrom(resultVar)])));
+            return LoweredExpression.Before(loweredArgs, new Block(body, [resultVar]));
         }
 
         // A callee may transition — directly, or through its own invokes — and the
@@ -134,6 +140,11 @@ public sealed partial class EffectLoweringPass {
         var resultVar = _names.Next("result");
         var loopBody = new List<Node>();
         if (predicateGuard is not null) loopBody.Add(predicateGuard);
+        var outerGuarded = _guardedRequiredNavigations;
+        _guardedRequiredNavigations = new HashSet<string>(outerGuarded, StringComparer.Ordinal);
+        loopBody.AddRange(RequiredNavigationGuardNodesForExpressions(
+            e.ParameterBindings.Select(binding => binding.Expression)));
+        _guardedRequiredNavigations = outerGuarded;
         loopBody.AddRange(loweredArgs.SelectMany(a => a.Statements));
         loopBody.Add(new Assignment(resultVar, invokeCall));
         loopBody.Add(new IfStatement(new Poly.AbstractSyntax.Nodes.Not(new Member(resultVar, "IsSuccess")),

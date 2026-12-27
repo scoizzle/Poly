@@ -34,14 +34,19 @@ internal class Patient
     internal DomainResult CheckInAll()
     {
         int __restoreIndex0 = default(int);
-        var __savedThisState = this.CaptureActionState();
-        List<Visit> __savedTargets0 = new List<Visit>(this.Visits);
-        var __savedTargetStates0 = new object?[__savedTargets0.Count];
-        int __savedIndex0 = 0;
-        while (__savedIndex0 < __savedTargets0.Count)
+        var __savedCollection0 = this.Visits;
+        int __savedCount0 = 0;
+        Visit[] __savedTargets0 = new Visit[__savedCollection0.Count];
+        __VisitActionState[] __savedTargetStates0 = new __VisitActionState[__savedCollection0.Count];
+        foreach (var __savedTarget0 in __savedCollection0)
         {
-            __savedTargetStates0[__savedIndex0] = __savedTargets0[__savedIndex0].CaptureActionState();
-            __savedIndex0++;
+            if (__savedTarget0.CurrentStage != VisitStage.Scheduled)
+            {
+                continue;
+            }
+            __savedTargets0[__savedCount0] = __savedTarget0;
+            __savedTargetStates0[__savedCount0] = __savedTarget0.CaptureActionState();
+            __savedCount0++;
         }
         var __succeeded = false;
         try
@@ -59,12 +64,11 @@ internal class Patient
             if (!__succeeded)
             {
                 __restoreIndex0 = 0;
-                while (__restoreIndex0 < __savedTargets0.Count)
+                while (__restoreIndex0 < __savedCount0)
                 {
-                    __savedTargets0[__restoreIndex0].RestoreActionState(__savedTargetStates0[__restoreIndex0]!);
+                    __savedTargets0[__restoreIndex0].RestoreActionState(__savedTargetStates0[__restoreIndex0]);
                     __restoreIndex0++;
                 }
-                this.RestoreActionState(__savedThisState);
             }
         }
     }
@@ -93,22 +97,5 @@ internal class Patient
         var __name = name;
         var __created = new Patient(__name);
         return DomainResult<Patient>.Success(__created);
-    }
-    internal object CaptureActionState()
-    {
-        var __capturedSlots = new object?[2];
-        __capturedSlots[0] = this.Name;
-        __capturedSlots[1] = this._visits.Count;
-        return __capturedSlots;
-    }
-    internal void RestoreActionState(object state)
-    {
-        var __savedSlots = (object?[])state;
-        this.Name = (string)__savedSlots[0]!;
-        int __savedCount1 = (int)__savedSlots[1]!;
-        while (this._visits.Count > __savedCount1)
-        {
-            this._visits.RemoveAt(this._visits.Count - 1);
-        }
     }
 }

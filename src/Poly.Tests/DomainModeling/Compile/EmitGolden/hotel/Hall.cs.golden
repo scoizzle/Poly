@@ -117,28 +117,6 @@ internal class Hall
     }
     internal DomainResult TakeOffline()
     {
-        var __savedThisState = this.CaptureActionState();
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfTakeOffline();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                this.RestoreActionState(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfTakeOffline()
-    {
         if (this.CurrentStage != HallStage.InService)
         {
             return DomainResult.Failure(DomainFailure.Stage("'TakeOffline' requires stage 'InService' on entity 'Hall'.", "Hall.TakeOffline", "InService"));
@@ -155,13 +133,39 @@ internal class Hall
                 return DomainResult.Failure(DomainFailure.Policy("'TakeOffline' blocked by policy 'ChildrenFree'.", "Hall.TakeOffline", "ChildrenFree"));
             }
         }
+        var __savedThisState = this.CaptureActionState_1();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfTakeOffline();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState_1(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfTakeOffline()
+    {
         this.Offline = true;
         this.CurrentStage = HallStage.OutOfService;
         return DomainResult.Success();
     }
     internal DomainResult ReturnToService()
     {
-        var __savedThisState = this.CaptureActionState();
+        if (this.CurrentStage != HallStage.OutOfService)
+        {
+            return DomainResult.Failure(DomainFailure.Stage("'ReturnToService' requires stage 'OutOfService' on entity 'Hall'.", "Hall.ReturnToService", "OutOfService"));
+        }
+        var __savedThisState = this.CaptureActionState_1();
         var __succeeded = false;
         try
         {
@@ -177,16 +181,12 @@ internal class Hall
         {
             if (!__succeeded)
             {
-                this.RestoreActionState(__savedThisState);
+                this.RestoreActionState_1(__savedThisState);
             }
         }
     }
     private DomainResult __BodyOfReturnToService()
     {
-        if (this.CurrentStage != HallStage.OutOfService)
-        {
-            return DomainResult.Failure(DomainFailure.Stage("'ReturnToService' requires stage 'OutOfService' on entity 'Hall'.", "Hall.ReturnToService", "OutOfService"));
-        }
         this.Offline = false;
         this.CurrentStage = HallStage.InService;
         return DomainResult.Success();
@@ -240,35 +240,20 @@ internal class Hall
         property.AttachHalls(__created);
         return DomainResult<Hall>.Success(__created);
     }
-    internal object CaptureActionState()
+    internal __HallActionState CaptureActionState() => new __HallActionState(this.BusySections);
+    internal void RestoreActionState(__HallActionState state)
     {
-        var __capturedSlots = new object?[9];
-        __capturedSlots[0] = this.Name;
-        __capturedSlots[1] = this.Capacity;
-        __capturedSlots[2] = this.DayRate;
-        __capturedSlots[3] = this.Occupied;
-        __capturedSlots[4] = this.Offline;
-        __capturedSlots[5] = this.BusySections;
-        __capturedSlots[6] = this.Property;
-        __capturedSlots[7] = this.CurrentStage;
-        __capturedSlots[8] = this._sections.Count;
-        return __capturedSlots;
+        this.BusySections = state.F0;
     }
-    internal void RestoreActionState(object state)
+    internal __HallActionState_1 CaptureActionState_1() => new __HallActionState_1(this.Offline, this.CurrentStage);
+    internal void RestoreActionState_1(__HallActionState_1 state)
     {
-        var __savedSlots = (object?[])state;
-        this.Name = (string)__savedSlots[0]!;
-        this.Capacity = (long)__savedSlots[1]!;
-        this.DayRate = (decimal)__savedSlots[2]!;
-        this.Occupied = (bool)__savedSlots[3]!;
-        this.Offline = (bool)__savedSlots[4]!;
-        this.BusySections = (long)__savedSlots[5]!;
-        this.Property = (Hotel.Property)__savedSlots[6]!;
-        this.CurrentStage = (HallStage)__savedSlots[7]!;
-        int __savedCount8 = (int)__savedSlots[8]!;
-        while (this._sections.Count > __savedCount8)
-        {
-            this._sections.RemoveAt(this._sections.Count - 1);
-        }
+        this.Offline = state.F0;
+        this.CurrentStage = state.F1;
+    }
+    internal __HallActionState_2 CaptureActionState_2() => new __HallActionState_2(this.Occupied);
+    internal void RestoreActionState_2(__HallActionState_2 state)
+    {
+        this.Occupied = state.F0;
     }
 }

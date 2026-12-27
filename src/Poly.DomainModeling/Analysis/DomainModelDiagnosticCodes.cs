@@ -91,6 +91,14 @@ internal static class DomainModelDiagnosticCodes {
     /// </summary>
     public const string UncreatableEntity = "DMSTR012";
 
+    /// <summary>
+    /// A workspace entity policy has a construction-invariant shape and reads a navigation Create
+    /// cannot soundly enforce: a cross-entity path beyond a constructor-supplied to-one reference, or
+    /// a collection/quantifier, owned access or parameter read through a navigation. An error positioned
+    /// on the policy; express the invariant over constructor inputs or keep the policy as an action predicate.
+    /// </summary>
+    public const string UnsupportedConstructionInvariant = "DMSTR013";
+
     public const string SemanticTypeCompatibility = "DMSEM003";
     public const string SemanticConstraintMismatch = "DMSEM004";
     public const string SemanticReferenceResolution = "DMSEM005";

@@ -67,38 +67,6 @@ public class Order
     }
     public DomainResult AddLine(StockItem item, long quantity)
     {
-        var __savedThisState = this.CaptureActionState();
-        var __savedTarget0 = item;
-        object __savedTargetState0 = null!;
-        if (__savedTarget0 != null)
-        {
-            __savedTargetState0 = __savedTarget0.CaptureActionState();
-        }
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfAddLine(item, quantity);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                if (__savedTarget0 != null)
-                {
-                    __savedTarget0.RestoreActionState(__savedTargetState0);
-                }
-                this.RestoreActionState(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfAddLine(StockItem item, long quantity)
-    {
         if (item == null)
         {
             return DomainResult.Failure(DomainFailure.Required("'item' is required.", "Order.AddLine"));
@@ -125,6 +93,28 @@ public class Order
                 return DomainResult.Failure(DomainFailure.Policy("'AddLine' blocked by policy 'TotalInRange'.", "Order.AddLine", "TotalInRange"));
             }
         }
+        var __savedThisState = this.CaptureActionState_3();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfAddLine(item, quantity);
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState_3(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfAddLine(StockItem item, long quantity)
+    {
         var __create0 = this.CreateLines(quantity, item.UnitPrice, item);
         if (!__create0.IsSuccess)
         {
@@ -169,29 +159,6 @@ public class Order
     }
     internal DomainResult Reprice()
     {
-        var __savedThisState = this.CaptureActionState();
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfReprice();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                this.RestoreActionState(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfReprice()
-    {
-        decimal __match6 = default(decimal);
         if (this.CurrentStage != OrderStage.Draft)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Reprice' requires stage 'Draft' on entity 'Order'.", "Order.Reprice", "Draft"));
@@ -214,6 +181,29 @@ public class Order
                 return DomainResult.Failure(DomainFailure.Policy("'Reprice' blocked by policy 'TotalInRange'.", "Order.Reprice", "TotalInRange"));
             }
         }
+        var __savedThisState = this.CaptureActionState_2();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfReprice();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState_2(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfReprice()
+    {
+        decimal __match6 = default(decimal);
         var __result1 = 0m;
         foreach (var __item0 in this.Lines)
         {
@@ -311,38 +301,6 @@ public class Order
     }
     public DomainResult Submit()
     {
-        var __savedThisState = this.CaptureActionState();
-        var __savedTarget0 = this.Customer;
-        object __savedTargetState0 = null!;
-        if (__savedTarget0 != null)
-        {
-            __savedTargetState0 = __savedTarget0.CaptureActionState();
-        }
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfSubmit();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                if (__savedTarget0 != null)
-                {
-                    __savedTarget0.RestoreActionState(__savedTargetState0);
-                }
-                this.RestoreActionState(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfSubmit()
-    {
         if (this.CurrentStage != OrderStage.Draft)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Submit' requires stage 'Draft' on entity 'Order'.", "Order.Submit", "Draft"));
@@ -352,6 +310,10 @@ public class Order
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Submit' blocked by policy 'HasLines'.", "Order.Submit", "HasLines"));
             }
+        }
+        if (this.Customer == null)
+        {
+            return DomainResult.Failure(DomainFailure.Required("'Submit' requires a linked 'customer' on entity 'Order'.", "Order.customer"));
         }
         {
             var policyResult = this.__ResultOfWithinCredit();
@@ -382,10 +344,38 @@ public class Order
                 return DomainResult.Failure(DomainFailure.Policy("'Submit' blocked by policy 'TotalInRange'.", "Order.Submit", "TotalInRange"));
             }
         }
-        if (this.Customer == null)
+        var __savedThisState = this.CaptureActionState();
+        var __savedTarget0 = this.Customer;
+        __CustomerActionState __savedTargetState0 = default(__CustomerActionState)!;
+        if (__savedTarget0 != null)
         {
-            return DomainResult.Failure(DomainFailure.Required("'Submit' requires a linked 'customer' on entity 'Order'.", "Order.customer"));
+            __savedTargetState0 = __savedTarget0.CaptureActionState();
         }
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfSubmit();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                if (__savedTarget0 != null)
+                {
+                    __savedTarget0.RestoreActionState(__savedTargetState0);
+                }
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfSubmit()
+    {
         var __invoke0 = this.Customer.Charge(this.Total);
         if (!__invoke0.IsSuccess)
         {
@@ -434,7 +424,15 @@ public class Order
     }
     public DomainResult Ship(string tracking)
     {
-        var __savedThisState = this.CaptureActionState();
+        if (tracking == null)
+        {
+            return DomainResult.Failure(DomainFailure.Required("'tracking' is required.", "Order.Ship"));
+        }
+        if (this.CurrentStage != OrderStage.Allocated)
+        {
+            return DomainResult.Failure(DomainFailure.Stage("'Ship' requires stage 'Allocated' on entity 'Order'.", "Order.Ship", "Allocated"));
+        }
+        var __savedThisState = this.CaptureActionState_1();
         var __succeeded = false;
         try
         {
@@ -450,16 +448,12 @@ public class Order
         {
             if (!__succeeded)
             {
-                this.RestoreActionState(__savedThisState);
+                this.RestoreActionState_1(__savedThisState);
             }
         }
     }
     private DomainResult __BodyOfShip(string tracking)
     {
-        if (this.CurrentStage != OrderStage.Allocated)
-        {
-            return DomainResult.Failure(DomainFailure.Stage("'Ship' requires stage 'Allocated' on entity 'Order'.", "Order.Ship", "Allocated"));
-        }
         this.Tracking = tracking;
         foreach (var __target0 in new List<OrderLine>(this.Lines))
         {
@@ -504,9 +498,13 @@ public class Order
     }
     public DomainResult Cancel()
     {
+        if (this.CurrentStage != OrderStage.Allocated)
+        {
+            return DomainResult.Failure(DomainFailure.Stage("'Cancel' requires stage 'Allocated' on entity 'Order'.", "Order.Cancel", "Allocated"));
+        }
         var __savedThisState = this.CaptureActionState();
         var __savedTarget0 = this.Customer;
-        object __savedTargetState0 = null!;
+        __CustomerActionState __savedTargetState0 = default(__CustomerActionState)!;
         if (__savedTarget0 != null)
         {
             __savedTargetState0 = __savedTarget0.CaptureActionState();
@@ -536,10 +534,6 @@ public class Order
     }
     private DomainResult __BodyOfCancel()
     {
-        if (this.CurrentStage != OrderStage.Allocated)
-        {
-            return DomainResult.Failure(DomainFailure.Stage("'Cancel' requires stage 'Allocated' on entity 'Order'.", "Order.Cancel", "Allocated"));
-        }
         if (this.Customer == null)
         {
             return DomainResult.Failure(DomainFailure.Required("'Cancel' requires a linked 'customer' on entity 'Order'.", "Order.customer"));
@@ -688,37 +682,42 @@ public class Order
         }
         return DomainResult<Order>.Success(__created);
     }
-    internal object CaptureActionState()
+    internal __OrderActionState CaptureActionState() => new __OrderActionState(this.CurrentStage);
+    internal void RestoreActionState(__OrderActionState state)
     {
-        var __capturedSlots = new object?[10];
-        __capturedSlots[0] = this.Reference;
-        __capturedSlots[1] = this.Level;
-        __capturedSlots[2] = this.Subtotal;
-        __capturedSlots[3] = this.Discount;
-        __capturedSlots[4] = this.Shipping;
-        __capturedSlots[5] = this.Total;
-        __capturedSlots[6] = this.Tracking;
-        __capturedSlots[7] = this.Customer;
-        __capturedSlots[8] = this.CurrentStage;
-        __capturedSlots[9] = this._lines.Count;
-        return __capturedSlots;
+        this.CurrentStage = state.F0;
     }
-    internal void RestoreActionState(object state)
+    internal __OrderActionState_1 CaptureActionState_1() => new __OrderActionState_1(this.Tracking, this.CurrentStage);
+    internal void RestoreActionState_1(__OrderActionState_1 state)
     {
-        var __savedSlots = (object?[])state;
-        this.Reference = (string)__savedSlots[0]!;
-        this.Level = (ServiceLevel)__savedSlots[1]!;
-        this.Subtotal = (decimal)__savedSlots[2]!;
-        this.Discount = (decimal)__savedSlots[3]!;
-        this.Shipping = (decimal)__savedSlots[4]!;
-        this.Total = (decimal)__savedSlots[5]!;
-        this.Tracking = (string?)__savedSlots[6];
-        this.Customer = (Fulfillment.Customer)__savedSlots[7]!;
-        this.CurrentStage = (OrderStage)__savedSlots[8]!;
-        int __savedCount9 = (int)__savedSlots[9]!;
-        while (this._lines.Count > __savedCount9)
+        this.Tracking = state.F0;
+        this.CurrentStage = state.F1;
+    }
+    internal __OrderActionState_2 CaptureActionState_2() => new __OrderActionState_2(this.Subtotal, this.Discount, this.Shipping, this.Total);
+    internal void RestoreActionState_2(__OrderActionState_2 state)
+    {
+        this.Subtotal = state.F0;
+        this.Discount = state.F1;
+        this.Shipping = state.F2;
+        this.Total = state.F3;
+    }
+    internal __OrderActionState_3 CaptureActionState_3() => new __OrderActionState_3(this.Subtotal, this.Discount, this.Shipping, this.Total, this._lines.Count);
+    internal void RestoreActionState_3(__OrderActionState_3 state)
+    {
+        this.Subtotal = state.F0;
+        this.Discount = state.F1;
+        this.Shipping = state.F2;
+        this.Total = state.F3;
+        if (state.F4 == 0)
         {
-            this._lines.RemoveAt(this._lines.Count - 1);
+            this._lines.Clear();
+        }
+        else
+        {
+            while (this._lines.Count > state.F4)
+            {
+                this._lines.RemoveAt(this._lines.Count - 1);
+            }
         }
     }
 }

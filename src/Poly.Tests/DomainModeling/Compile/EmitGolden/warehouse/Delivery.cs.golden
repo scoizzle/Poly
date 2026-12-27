@@ -26,12 +26,11 @@ internal class Delivery
     }
     internal DomainResult Confirm(string notes)
     {
-        var __assignValue0 = notes;
-        if (__assignValue0 == null)
+        if (notes == null)
         {
-            return DomainResult.Failure(DomainFailure.Required("'Notes' is required.", "Delivery.Notes"));
+            return DomainResult.Failure(DomainFailure.Required("'notes' is required.", "Delivery.Confirm"));
         }
-        this.Notes = __assignValue0;
+        this.Notes = notes;
         return DomainResult.Success();
     }
     internal static DomainResult<Delivery> Create(string reference, long weight, Fleet.Truck truck, string notes)

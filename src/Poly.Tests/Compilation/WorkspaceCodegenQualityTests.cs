@@ -233,7 +233,10 @@ public sealed class WorkspaceCodegenQualityTests {
         var readStart = page.IndexOf("public DomainResult Read(", StringComparison.Ordinal);
         var renameStart = page.IndexOf("public DomainResult Rename(", StringComparison.Ordinal);
         var read = page[readStart..renameStart];
-        await Assert.That(read).Contains("public DomainResult Read(string query) => DomainResult.Success();");
+        await Assert.That(read).Contains("public DomainResult Read(string query)");
+        await Assert.That(read).DoesNotContain("__BodyOf");
+        await Assert.That(read).Contains("if (query == null)");
+        await Assert.That(read).Contains("DomainFailure.Required(\"'query' is required.\", \"Page.Read\")");
         var rename = page[renameStart..];
         await Assert.That(rename).Contains("public DomainResult Rename(string title)");
 

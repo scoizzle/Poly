@@ -174,6 +174,10 @@ public sealed record LoweringContext(
     /// <summary>Constraints the action's inline <c>require</c> guards already prove for its parameters;
     /// an assign of that parameter into a constrained property need not re-check them (#1591).</summary>
     internal IReadOnlyDictionary<string, ParameterGuardFacts>? ParameterGuards { get; init; }
+
+    /// <summary>Required to-one navigations already guarded before an invoke in the action body; the
+    /// invoke-site guard is skipped for these so the emitted null check is not duplicated.</summary>
+    internal IReadOnlySet<string>? HoistedRequiredNavigations { get; init; }
 }
 
 /// <summary>Collects private helper methods extracted for policy quantifiers.</summary>

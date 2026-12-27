@@ -67,7 +67,15 @@ internal class Property
     }
     internal DomainResult<Hall> AddHall(string name, long seats, long rate)
     {
-        var __savedThisState = this.CaptureActionState();
+        if (name == null)
+        {
+            return DomainResult<Hall>.Failure(DomainFailure.Required("'name' is required.", "Property.AddHall"));
+        }
+        if (this.CurrentStage != PropertyStage.Open)
+        {
+            return DomainResult<Hall>.Failure(DomainFailure.Stage("'AddHall' requires stage 'Open' on entity 'Property'.", "Property.AddHall", "Open"));
+        }
+        var __savedThisState = this.CaptureActionState_1();
         var __succeeded = false;
         try
         {
@@ -83,16 +91,12 @@ internal class Property
         {
             if (!__succeeded)
             {
-                this.RestoreActionState(__savedThisState);
+                this.RestoreActionState_1(__savedThisState);
             }
         }
     }
     private DomainResult<Hall> __BodyOfAddHall(string name, long seats, long rate)
     {
-        if (this.CurrentStage != PropertyStage.Open)
-        {
-            return DomainResult<Hall>.Failure(DomainFailure.Stage("'AddHall' requires stage 'Open' on entity 'Property'.", "Property.AddHall", "Open"));
-        }
         var __create0 = this.CreateHalls(name, seats, rate);
         if (!__create0.IsSuccess)
         {
@@ -103,6 +107,10 @@ internal class Property
     }
     internal DomainResult Close()
     {
+        if (this.CurrentStage != PropertyStage.Open)
+        {
+            return DomainResult.Failure(DomainFailure.Stage("'Close' requires stage 'Open' on entity 'Property'.", "Property.Close", "Open"));
+        }
         var __savedThisState = this.CaptureActionState();
         var __succeeded = false;
         try
@@ -125,15 +133,15 @@ internal class Property
     }
     private DomainResult __BodyOfClose()
     {
-        if (this.CurrentStage != PropertyStage.Open)
-        {
-            return DomainResult.Failure(DomainFailure.Stage("'Close' requires stage 'Open' on entity 'Property'.", "Property.Close", "Open"));
-        }
         this.CurrentStage = PropertyStage.Closed;
         return DomainResult.Success();
     }
     internal DomainResult Reopen()
     {
+        if (this.CurrentStage != PropertyStage.Closed)
+        {
+            return DomainResult.Failure(DomainFailure.Stage("'Reopen' requires stage 'Closed' on entity 'Property'.", "Property.Reopen", "Closed"));
+        }
         var __savedThisState = this.CaptureActionState();
         var __succeeded = false;
         try
@@ -156,10 +164,6 @@ internal class Property
     }
     private DomainResult __BodyOfReopen()
     {
-        if (this.CurrentStage != PropertyStage.Closed)
-        {
-            return DomainResult.Failure(DomainFailure.Stage("'Reopen' requires stage 'Closed' on entity 'Property'.", "Property.Reopen", "Closed"));
-        }
         this.CurrentStage = PropertyStage.Open;
         return DomainResult.Success();
     }
@@ -200,31 +204,24 @@ internal class Property
         var __created = new Property(__name, __city);
         return DomainResult<Property>.Success(__created);
     }
-    internal object CaptureActionState()
+    internal __PropertyActionState CaptureActionState() => new __PropertyActionState(this.CurrentStage);
+    internal void RestoreActionState(__PropertyActionState state)
     {
-        var __capturedSlots = new object?[5];
-        __capturedSlots[0] = this.Name;
-        __capturedSlots[1] = this.City;
-        __capturedSlots[2] = this.CurrentStage;
-        __capturedSlots[3] = this._halls.Count;
-        __capturedSlots[4] = this._rooms.Count;
-        return __capturedSlots;
+        this.CurrentStage = state.F0;
     }
-    internal void RestoreActionState(object state)
+    internal __PropertyActionState_1 CaptureActionState_1() => new __PropertyActionState_1(this._halls.Count);
+    internal void RestoreActionState_1(__PropertyActionState_1 state)
     {
-        var __savedSlots = (object?[])state;
-        this.Name = (string)__savedSlots[0]!;
-        this.City = (string)__savedSlots[1]!;
-        this.CurrentStage = (PropertyStage)__savedSlots[2]!;
-        int __savedCount3 = (int)__savedSlots[3]!;
-        while (this._halls.Count > __savedCount3)
+        if (state.F0 == 0)
         {
-            this._halls.RemoveAt(this._halls.Count - 1);
+            this._halls.Clear();
         }
-        int __savedCount4 = (int)__savedSlots[4]!;
-        while (this._rooms.Count > __savedCount4)
+        else
         {
-            this._rooms.RemoveAt(this._rooms.Count - 1);
+            while (this._halls.Count > state.F0)
+            {
+                this._halls.RemoveAt(this._halls.Count - 1);
+            }
         }
     }
 }

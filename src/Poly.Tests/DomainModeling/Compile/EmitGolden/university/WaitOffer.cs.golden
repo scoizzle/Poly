@@ -37,12 +37,16 @@ internal class WaitOffer
     }
     internal DomainResult Seat()
     {
+        if (this.CurrentStage != WaitOfferStage.Queued)
+        {
+            return DomainResult.Failure(DomainFailure.Stage("'Seat' requires stage 'Queued' on entity 'WaitOffer'.", "WaitOffer.Seat", "Queued"));
+        }
         var __savedThisState = this.CaptureActionState();
         var __savedTarget0 = this.Section;
-        object __savedTargetState0 = null!;
+        __SectionActionState_1 __savedTargetState0 = default(__SectionActionState_1)!;
         if (__savedTarget0 != null)
         {
-            __savedTargetState0 = __savedTarget0.CaptureActionState();
+            __savedTargetState0 = __savedTarget0.CaptureActionState_1();
         }
         var __succeeded = false;
         try
@@ -61,7 +65,7 @@ internal class WaitOffer
             {
                 if (__savedTarget0 != null)
                 {
-                    __savedTarget0.RestoreActionState(__savedTargetState0);
+                    __savedTarget0.RestoreActionState_1(__savedTargetState0);
                 }
                 this.RestoreActionState(__savedThisState);
             }
@@ -69,10 +73,6 @@ internal class WaitOffer
     }
     private DomainResult __BodyOfSeat()
     {
-        if (this.CurrentStage != WaitOfferStage.Queued)
-        {
-            return DomainResult.Failure(DomainFailure.Stage("'Seat' requires stage 'Queued' on entity 'WaitOffer'.", "WaitOffer.Seat", "Queued"));
-        }
         this.CurrentStage = WaitOfferStage.Offered;
         var __notify0 = this.NotifyOfferedSubscribers();
         if (!__notify0.IsSuccess)
@@ -83,12 +83,21 @@ internal class WaitOffer
     }
     internal DomainResult Cancel()
     {
+        if (this.CurrentStage == WaitOfferStage.Queued || this.CurrentStage == WaitOfferStage.Offered)
+        {
+            if (this.CurrentStage == WaitOfferStage.Queued || this.CurrentStage == WaitOfferStage.Offered)
+            { }
+        }
+        else
+        {
+            return DomainResult.Failure(DomainFailure.Stage("'Cancel' is not valid for the current stage on entity 'WaitOffer'.", "WaitOffer.Cancel"));
+        }
         var __savedThisState = this.CaptureActionState();
         var __savedTarget0 = this.Section;
-        object __savedTargetState0 = null!;
+        __SectionActionState_3 __savedTargetState0 = default(__SectionActionState_3)!;
         if (__savedTarget0 != null)
         {
-            __savedTargetState0 = __savedTarget0.CaptureActionState();
+            __savedTargetState0 = __savedTarget0.CaptureActionState_3();
         }
         var __succeeded = false;
         try
@@ -107,7 +116,7 @@ internal class WaitOffer
             {
                 if (__savedTarget0 != null)
                 {
-                    __savedTarget0.RestoreActionState(__savedTargetState0);
+                    __savedTarget0.RestoreActionState_3(__savedTargetState0);
                 }
                 this.RestoreActionState(__savedThisState);
             }
@@ -197,21 +206,10 @@ internal class WaitOffer
     {
         this._notifyDepth = depth;
     }
-    internal object CaptureActionState()
+    internal __WaitOfferActionState CaptureActionState() => new __WaitOfferActionState(this.CurrentStage, this._notifyDepth);
+    internal void RestoreActionState(__WaitOfferActionState state)
     {
-        var __capturedSlots = new object?[4];
-        __capturedSlots[0] = this.Student;
-        __capturedSlots[1] = this.Section;
-        __capturedSlots[2] = this.CurrentStage;
-        __capturedSlots[3] = this._notifyDepth;
-        return __capturedSlots;
-    }
-    internal void RestoreActionState(object state)
-    {
-        var __savedSlots = (object?[])state;
-        this.Student = (University.Student)__savedSlots[0]!;
-        this.Section = (University.Section)__savedSlots[1]!;
-        this.CurrentStage = (WaitOfferStage)__savedSlots[2]!;
-        this._notifyDepth = (int)__savedSlots[3]!;
+        this.CurrentStage = state.F0;
+        this._notifyDepth = state.F1;
     }
 }

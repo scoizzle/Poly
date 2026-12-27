@@ -1224,9 +1224,16 @@ project, a newly created instance is additionally checked against the entity's c
 a relation between two distinct own members (`startLine <= endLine`), a value-shape constraint through a
 pure function such as `Length` (`Length(sha) == 40 or Length(sha) == 64`), an implication guarded by a
 state flag (`not hasRun or run is not null`), or a conjunction of own-field predicates
-(`confidence is Inferred and coverage is Partial`). Classification predicates (`Available: policy { implemented }`),
-collection/aggregate policies and cross-entity predicates stay predicates and are enforced only by an action's
-`require`; a policy that reads action-initialized state is a construction invariant only in implication shape.
+(`confidence is Inferred and coverage is Partial`). A construction invariant may also read a constructor-supplied
+to-one reference through one hop (for example `not mayMove or plan containerVerified == true`, or a policy on the
+target), evaluated after the constructor stored the references and before peers are attached. Classification
+predicates (`Available: policy { implemented }`), collection/aggregate policies on the entity's own collections,
+owned/parameter reads and policies referencing another same-entity policy stay predicates and are enforced
+only by an action's `require`; a policy that reads action-initialized state is a construction invariant only in
+implication shape. Boolean logic is normalized (De Morgan and negation) so logically equivalent spellings classify
+the same. A construction-invariant shape that reads a navigation and cannot be soundly enforced — a cross-entity
+path beyond the supplied to-one reference, or a collection/quantifier, owned access or parameter read through a
+navigation — is refused at analysis with `DMSTR013` instead of being silently skipped.
 The same checks run in both the public `Create` and the internal `__CreateWithState` factory. Workspace
 action-assigned properties (including defaulted ones such
 as `published` or `used`) are never public `Create` inputs; `Create` starts them at their declared default, a

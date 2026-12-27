@@ -130,9 +130,10 @@ public sealed partial class DomainModuleLowering {
         // CurrentStage. Emitting one method per stage produced illegal duplicate members
         // (FieldService WorkOrder.Cancel on Draft/Scheduled/Blocked).
         var quantifierHelpers = new QuantifierHelperSink();
+        var rollbackCatalog = BuildActionRollbackCatalog(domain, metadata);
         AddActionMethods(entity, methods, stageEnumTypeName, postTransitionNotifyStages,
             previousStageNotifyStages, domain, metadata, splice, provenance, contractEventHooks,
-            quantifierHelpers, targetSubs);
+            quantifierHelpers, targetSubs, rollbackCatalog);
         AddOperationBindMethods(entity, domain, metadata, methods);
 
         // ── Policies as bool methods ──────────────────────────────
@@ -167,8 +168,10 @@ public sealed partial class DomainModuleLowering {
         AddAutomaticTransitionLoopGuard(entity, fields, methods);
         if (targetSubs is { Count: > 0 })
             AddNotifyCascadeDepthGuard(entity, fields, methods);
-        if (needsActionState)
-            AddActionStateMembers(entity, props, fields, methods);
+        var actionStateTypes = rollbackCatalog.PlansFor(entity.Name).Count > 0
+            ? AddActionStateMembers(entity, props, fields, methods, rollbackCatalog)
+            : [];
+        _ = needsActionState;
 
         typeDefs.Add(new TypeDefinitionNode(
             entity.Name,
@@ -179,6 +182,7 @@ public sealed partial class DomainModuleLowering {
             AccessModifier: DomainAccess.ForEntity(domain, entity),
             Semantics: Syntactic.TypeDefinitionSemantics.MutableReference
         ));
+        typeDefs.AddRange(actionStateTypes);
 
         return typeDefs;
     }

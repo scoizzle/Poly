@@ -74,9 +74,10 @@ public class DateTimeKindComparisonParityTests {
             side.EvaluatePolicy("InFuture");
         });
 
-        await Assert.That(outcomes[0].State["StartsAt"]).IsEqualTo(startsAt.ToString())
-            .Because($"{kind} + {fractionTicks} ticks must round-trip on both hosts");
-        await Assert.That(outcomes[1].State["Delta"]).IsEqualTo(TimeSpan.FromTicks(fractionTicks).ToString())
+        var storedStartsAt = startsAt.Kind == DateTimeKind.Local ? startsAt.ToUniversalTime() : startsAt;
+        await Assert.That(outcomes[0].State["StartsAt"]).IsEqualTo(storedStartsAt.ToString())
+            .Because($"{kind} + {fractionTicks} ticks must round-trip on both hosts as its UTC instant (#1644)");
+        await Assert.That(outcomes[1].State["Delta"]).IsEqualTo((storedStartsAt - ProbeBase).ToString())
             .Because($"{kind} + {fractionTicks} ticks must stay tick-exact through the stored value");
         await Assert.That(outcomes[^1].State["InFuture"]).IsEqualTo("True")
             .Because("the probe base is at least a day ahead of the clock");

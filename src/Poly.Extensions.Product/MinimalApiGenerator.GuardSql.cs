@@ -733,7 +733,9 @@ public sealed partial class MinimalApiGenerator {
                 NavigationNameResolver: name => DomainTypeMapping.ToPascalCase(name),
                 IsCollectionNavigation: name => IsCollectionOf(entity, name),
                 PropertyTypeResolver: name => entity.Properties
-                    .FirstOrDefault(property => string.Equals(property.Name, name, StringComparison.Ordinal))?.Type.TypeName,
+                        .FirstOrDefault(property => string.Equals(property.Name, name, StringComparison.Ordinal))?.Type.TypeName
+                    ?? action.Parameters
+                        .FirstOrDefault(parameter => string.Equals(parameter.Name, name, StringComparison.Ordinal))?.Type.TypeName,
                 SourceEntityName: entity.Name,
                 Names: names);
             return new DomainExpressionLoweringPass(context).LowerExpression(expression, new ThisReference());
@@ -746,116 +748,11 @@ public sealed partial class MinimalApiGenerator {
         }
     }
 
-    /// <summary>The required-reference entry guards the entity method runs before its policy guards.</summary>
-    private IReadOnlyList<Poly.DomainModeling.Ontology.Property> RequiredEntryGuardParameters(Entity entity, Action action) {
-        var result = new List<Poly.DomainModeling.Ontology.Property>();
-        foreach (var parameter in action.Parameters) {
-            if (parameter.Constraints.Any(static constraint => constraint is OptionalConstraint))
-                continue;
-            if (IsValuePayloadType(parameter.Type.TypeName)
-                || _enumLookup.ContainsKey(parameter.Type.TypeName)
-                || TypeMappingRegistry.IsNonNullableClrValueType(StorageTypeName(parameter.Type.TypeName)))
-                continue;
-            if (!RequiredReferenceParameterNeedsEntryGuard(action, parameter.Name))
-                continue;
-            result.Add(parameter);
-        }
-        return result;
-    }
-
     private bool IsValuePayloadType(string typeName) =>
         _domain.Types.OfType<ValueType>().Any(type => string.Equals(type.Name, typeName, StringComparison.Ordinal))
         || _domain.ImportedContracts.SelectMany(contract => contract.Types)
             .OfType<ValueType>()
             .Any(type => string.Equals(type.Name, typeName, StringComparison.Ordinal));
-
-    private static bool RequiredReferenceParameterNeedsEntryGuard(Action action, string name) {
-        if (action.Policies.Any(policy => DomainExpressionReferences(policy.Expression, name)))
-            return true;
-        return EffectsNeedEntryGuard(action.Effects, name);
-    }
-
-    private static bool EffectsNeedEntryGuard(IEnumerable<Effect> effects, string name) {
-        foreach (var effect in effects) {
-            switch (effect) {
-                case AssignEffect assign when ExpressionNeedsEntryGuard(assign.Value, name):
-                    return true;
-                case ConditionalEffect conditional:
-                    if (DomainExpressionReferences(conditional.Condition, name)
-                        || EffectsNeedEntryGuard(conditional.ThenEffects, name)
-                        || (conditional.ElseEffects is { Count: > 0 } elseEffects
-                            && EffectsNeedEntryGuard(elseEffects, name)))
-                        return true;
-                    break;
-                case CompositeEffect composite:
-                    if (EffectsNeedEntryGuard(composite.Effects, name))
-                        return true;
-                    break;
-                case ForEachEffect loop:
-                    if ((loop.Where is not null && DomainExpressionReferences(loop.Where, name))
-                        || EffectsNeedEntryGuard(loop.Body, name))
-                        return true;
-                    break;
-                case CreateEntityInstance create:
-                    if (create.Initializers.Any(binding => ExpressionNeedsEntryGuard(binding.Expression, name)))
-                        return true;
-                    break;
-                case CreateEntityInRelationshipEffect createIn:
-                    if (createIn.Initializers.Any(binding => ExpressionNeedsEntryGuard(binding.Expression, name)))
-                        return true;
-                    break;
-                case InvokeActionEffect invoke:
-                    if (invoke.ParameterBindings.Any(binding => ExpressionNeedsEntryGuard(binding.Expression, name)))
-                        return true;
-                    break;
-            }
-        }
-        return false;
-    }
-
-    private static bool ExpressionNeedsEntryGuard(DomainExpression expression, string name) {
-        if (!DomainExpressionReferences(expression, name))
-            return false;
-        if (expression is Poly.DomainModeling.Ontology.ParameterAccess { Name: var parameterName }
-            && string.Equals(parameterName, name, StringComparison.Ordinal))
-            return false;
-        if (expression is Poly.DomainModeling.Ontology.PropertyAccess { Name: var propertyName }
-            && string.Equals(propertyName, name, StringComparison.Ordinal))
-            return false;
-        return true;
-    }
-
-    private static bool DomainExpressionReferences(DomainExpression expression, string name) {
-        if (expression is Poly.DomainModeling.Ontology.ParameterAccess { Name: var parameterName }
-            && string.Equals(parameterName, name, StringComparison.Ordinal))
-            return true;
-        if (expression is Poly.DomainModeling.Ontology.PropertyAccess { Name: var propertyName }
-            && string.Equals(propertyName, name, StringComparison.Ordinal))
-            return true;
-        if (expression is RelationshipNavigation navigation
-            && string.Equals(navigation.RelationshipName, name, StringComparison.Ordinal))
-            return true;
-        if (expression is AnyExpr any
-            && string.Equals(any.RelationshipName, name, StringComparison.Ordinal))
-            return true;
-        if (expression is AllExpr all
-            && string.Equals(all.RelationshipName, name, StringComparison.Ordinal))
-            return true;
-        if (expression is NoneExpr none
-            && string.Equals(none.RelationshipName, name, StringComparison.Ordinal))
-            return true;
-        if (expression is CountExpr count
-            && string.Equals(count.RelationshipName, name, StringComparison.Ordinal))
-            return true;
-        if (expression is SumExpr sum
-            && string.Equals(sum.RelationshipName, name, StringComparison.Ordinal))
-            return true;
-        foreach (var child in expression.Children) {
-            if (child is DomainExpression nested && DomainExpressionReferences(nested, name))
-                return true;
-        }
-        return false;
-    }
 
     private static bool ReferencesEntityParameter(Node predicate, IReadOnlySet<string> parameterNames) {
         if (predicate is Variable variable && parameterNames.Contains(variable.Name))

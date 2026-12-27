@@ -19,3 +19,23 @@ public enum CargoKind
     Hazardous = 2,
     Oversize = 3
 }
+
+internal sealed class __WarehouseActionState
+{
+    internal __WarehouseActionState(int p0)
+    {
+        this.F0 = p0;
+    }
+    public int F0 { get; private set; }
+}
+
+internal sealed class __TruckActionState
+{
+    internal __TruckActionState(TruckStatus p0, TruckStage p1)
+    {
+        this.F0 = p0;
+        this.F1 = p1;
+    }
+    public TruckStatus F0 { get; private set; }
+    public TruckStage F1 { get; private set; }
+}

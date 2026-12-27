@@ -62,10 +62,12 @@ public sealed partial class EffectLoweringPass {
             _inSourceExitInline = _inSourceExitInline,
             _enclosingHopTarget = _enclosingHopTarget
         };
+        bodyPass._guardedRequiredNavigations = new HashSet<string>(_guardedRequiredNavigations, StringComparer.Ordinal);
 
         var loopBody = new List<Node>();
         var loopLocals = new List<Node>();
         if (e.Where is not null) {
+            loopBody.AddRange(bodyPass.RequiredNavigationGuardNodesForExpressions([e.Where]));
             var where = new DomainExpressionLoweringPass(bodyContext).LowerCondition(e.Where, Subject);
             loopBody.AddRange(where.Statements);
             loopLocals.AddRange(where.Variables);
@@ -74,6 +76,7 @@ public sealed partial class EffectLoweringPass {
                 new Block([new ContinueStatement()])));
         }
         foreach (var sub in e.Body) {
+            loopBody.AddRange(bodyPass.RequiredNavigationGuardNodesForEffect(sub));
             var lowered = bodyPass.RoutePlaced(sub);
             CollectNode(loopBody, loopLocals, lowered);
         }

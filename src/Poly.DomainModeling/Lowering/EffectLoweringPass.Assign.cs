@@ -72,12 +72,16 @@ public sealed partial class EffectLoweringPass {
             && !SatisfiesAssignConstraints(assignProp, value.Value)
             && !CopiesStrongerGuardClosedProperty(assignProp, a, value)
             && !(guardFacts is not null && GuardsDischargeAll(assignProp, guardFacts));
+        // #1644: normalize a DateTime property write to its UTC instant at the assignment boundary.
+        var storedValue = assignProp is not null && DateTimeNormalization.IsDateTimeType(assignProp.Type.TypeName)
+            ? DateTimeNormalization.ToUtc(value.Value)
+            : value.Value;
         Node assignment = uniqueName is null && declaredKeyTarget is null && !needsConstraintWrap
-            ? new Assignment(target.Value, value.Value)
+            ? new Assignment(target.Value, storedValue)
             : WrapConstrainedAssign(
                 target.Value,
                 needsConstraintWrap ? assignProp : null,
-                value.Value,
+                storedValue,
                 uniqueName,
                 declaredKeyTarget,
                 declaredKey,

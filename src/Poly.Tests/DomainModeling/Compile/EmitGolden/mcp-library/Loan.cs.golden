@@ -39,9 +39,13 @@ internal class Loan
     }
     internal DomainResult MarkOverdue()
     {
-        var __savedThisState = this.CaptureActionState();
+        if (this.CurrentStage != LoanStage.Active)
+        {
+            return DomainResult.Failure(DomainFailure.Stage("'MarkOverdue' requires stage 'Active' on entity 'Loan'.", "Loan.MarkOverdue", "Active"));
+        }
+        var __savedThisState = this.CaptureActionState_1();
         var __savedTarget0 = this.Patron;
-        object __savedTargetState0 = null!;
+        __PatronActionState __savedTargetState0 = default(__PatronActionState)!;
         if (__savedTarget0 != null)
         {
             __savedTargetState0 = __savedTarget0.CaptureActionState();
@@ -65,16 +69,12 @@ internal class Loan
                 {
                     __savedTarget0.RestoreActionState(__savedTargetState0);
                 }
-                this.RestoreActionState(__savedThisState);
+                this.RestoreActionState_1(__savedThisState);
             }
         }
     }
     private DomainResult __BodyOfMarkOverdue()
     {
-        if (this.CurrentStage != LoanStage.Active)
-        {
-            return DomainResult.Failure(DomainFailure.Stage("'MarkOverdue' requires stage 'Active' on entity 'Loan'.", "Loan.MarkOverdue", "Active"));
-        }
         this.CurrentStage = LoanStage.Overdue;
         var __notify0 = this.NotifyOverdueSubscribers();
         if (!__notify0.IsSuccess)
@@ -85,6 +85,10 @@ internal class Loan
     }
     internal DomainResult Return()
     {
+        if (this.CurrentStage != LoanStage.Overdue)
+        {
+            return DomainResult.Failure(DomainFailure.Stage("'Return' requires stage 'Overdue' on entity 'Loan'.", "Loan.Return", "Overdue"));
+        }
         var __savedThisState = this.CaptureActionState();
         var __succeeded = false;
         try
@@ -107,10 +111,6 @@ internal class Loan
     }
     private DomainResult __BodyOfReturn()
     {
-        if (this.CurrentStage != LoanStage.Overdue)
-        {
-            return DomainResult.Failure(DomainFailure.Stage("'Return' requires stage 'Overdue' on entity 'Loan'.", "Loan.Return", "Overdue"));
-        }
         this.Amount = 0L;
         this.CurrentStage = LoanStage.Returned;
         return DomainResult.Success();
@@ -173,23 +173,16 @@ internal class Loan
     {
         this._notifyDepth = depth;
     }
-    internal object CaptureActionState()
+    internal __LoanActionState CaptureActionState() => new __LoanActionState(this.Amount, this.CurrentStage);
+    internal void RestoreActionState(__LoanActionState state)
     {
-        var __capturedSlots = new object?[5];
-        __capturedSlots[0] = this.Amount;
-        __capturedSlots[1] = this.Book;
-        __capturedSlots[2] = this.Patron;
-        __capturedSlots[3] = this.CurrentStage;
-        __capturedSlots[4] = this._notifyDepth;
-        return __capturedSlots;
+        this.Amount = state.F0;
+        this.CurrentStage = state.F1;
     }
-    internal void RestoreActionState(object state)
+    internal __LoanActionState_1 CaptureActionState_1() => new __LoanActionState_1(this.CurrentStage, this._notifyDepth);
+    internal void RestoreActionState_1(__LoanActionState_1 state)
     {
-        var __savedSlots = (object?[])state;
-        this.Amount = (long)__savedSlots[0]!;
-        this.Book = (Library.Book)__savedSlots[1]!;
-        this.Patron = (Library.Patron)__savedSlots[2]!;
-        this.CurrentStage = (LoanStage)__savedSlots[3]!;
-        this._notifyDepth = (int)__savedSlots[4]!;
+        this.CurrentStage = state.F0;
+        this._notifyDepth = state.F1;
     }
 }

@@ -91,21 +91,19 @@ internal class Patron
         var __created = new Patron(__name);
         return DomainResult<Patron>.Success(__created);
     }
-    internal object CaptureActionState()
+    internal __PatronActionState CaptureActionState() => new __PatronActionState(this._fines.Count);
+    internal void RestoreActionState(__PatronActionState state)
     {
-        var __capturedSlots = new object?[2];
-        __capturedSlots[0] = this.Name;
-        __capturedSlots[1] = this._fines.Count;
-        return __capturedSlots;
-    }
-    internal void RestoreActionState(object state)
-    {
-        var __savedSlots = (object?[])state;
-        this.Name = (string)__savedSlots[0]!;
-        int __savedCount1 = (int)__savedSlots[1]!;
-        while (this._fines.Count > __savedCount1)
+        if (state.F0 == 0)
         {
-            this._fines.RemoveAt(this._fines.Count - 1);
+            this._fines.Clear();
+        }
+        else
+        {
+            while (this._fines.Count > state.F0)
+            {
+                this._fines.RemoveAt(this._fines.Count - 1);
+            }
         }
     }
 }

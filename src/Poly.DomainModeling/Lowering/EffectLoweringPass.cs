@@ -51,6 +51,10 @@ public sealed partial class EffectLoweringPass : EffectDispatch<Node> {
     private string? _enclosingHopTarget;
     /// <summary>Stages whose entry is already being inlined — nested transitions must not re-enter.</summary>
     private readonly HashSet<string> _entriesInlining = new(StringComparer.Ordinal);
+    /// <summary>True for action bodies: required to-one navigations read by an effect are guarded right before
+    /// that effect (or inside the branch/iteration that reads them), never hoisted out of untaken control flow.</summary>
+    private readonly bool _trackRequiredNavigations;
+    private HashSet<string> _guardedRequiredNavigations = new(StringComparer.Ordinal);
 
     /// <summary>Pre-computed analysis metadata provider, when available.</summary>
     public INodeMetadataProvider Analysis => _analysis;
@@ -74,6 +78,9 @@ public sealed partial class EffectLoweringPass : EffectDispatch<Node> {
         _context = (context.Names is null ? context with { Names = new LocalNames() } : context)
             with { SourceEntityName = entity.Name };
         _names = _context.Names!;
+        _trackRequiredNavigations = context.HoistedRequiredNavigations is not null;
+        if (context.HoistedRequiredNavigations is not null)
+            _guardedRequiredNavigations.UnionWith(context.HoistedRequiredNavigations);
         _domain = context.Domain;
         _analysis = context.Analysis;
         _stageEnumTypeName = context.StageEnumTypeName;
@@ -309,6 +316,67 @@ public sealed partial class EffectLoweringPass : EffectDispatch<Node> {
         }
         else
             nodes.Add(lowered);
+    }
+
+    /// <summary>
+    /// Required to-one navigation guards for the expressions of one non-control effect, emitted at that
+    /// effect's position. Control-flow effects emit their own guards inside the condition/branch/loop.
+    /// </summary>
+    private List<Node> RequiredNavigationGuardNodesForEffect(Effect effect) {
+        if (!_trackRequiredNavigations)
+            return [];
+        var expressions = new List<DomainExpression>();
+        switch (effect) {
+            case AssignEffect assign:
+                expressions.Add(assign.Target);
+                expressions.Add(assign.Value);
+                break;
+            case CreateEntityInstance create:
+                foreach (var binding in create.Initializers)
+                    expressions.Add(binding.Expression);
+                break;
+            case CreateEntityInRelationshipEffect createIn:
+                foreach (var binding in createIn.Initializers)
+                    expressions.Add(binding.Expression);
+                break;
+            case InvokeActionEffect invoke:
+                foreach (var binding in invoke.ParameterBindings)
+                    expressions.Add(binding.Expression);
+                break;
+            case LinkEffect link:
+                expressions.Add(link.Target);
+                break;
+            case UnlinkEffect unlink:
+                expressions.Add(unlink.Target);
+                break;
+        }
+        return RequiredNavigationGuardNodesForExpressions(expressions);
+    }
+
+    private List<Node> RequiredNavigationGuardNodesForExpressions(IEnumerable<DomainExpression> expressions) {
+        if (!_trackRequiredNavigations)
+            return [];
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        var visitedPolicies = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var expression in expressions) {
+            DomainModuleLowering.CollectRequiredNavigationNames(
+                expression, _context.ActionParameterNames, _entity, _analysis, names, visitedPolicies);
+        }
+        var guards = new List<Node>();
+        foreach (var name in names) {
+            if (_guardedRequiredNavigations.Contains(name))
+                continue;
+            var navigation = DomainModuleLowering.RequiredToOneNavigation(_entity, name);
+            if (navigation is null)
+                continue;
+            _guardedRequiredNavigations.Add(name);
+            guards.Add(DomainModuleLowering.RequiredNavigationGuardNode(
+                _context.ActionName ?? throw new InvalidOperationException(
+                    $"Required navigation guard for '{_entity.Name}.{name}' needs an action name."),
+                _entity, navigation,
+                spec => FailureLowering.Return(CallerResultType, spec)));
+        }
+        return guards;
     }
 
     /// <summary>

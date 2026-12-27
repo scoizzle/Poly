@@ -145,8 +145,9 @@ public sealed class NameScopeTests {
         var domain = evolved.Root!;
         var analysis = TestCatalogs.Analyze(domain);
 
+        var entityNames = domain.Types.OfType<Entity>().Select(e => e.Name).ToHashSet(StringComparer.Ordinal);
         var entityTypes = DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())
-            .Where(t => t.Form != Poly.AbstractSyntax.Nodes.TypeDeclarationForm.Enum)
+            .Where(t => entityNames.Contains(t.Name))
             .ToList();
         await Assert.That(string.Join(",", entityTypes.Select(t => t.Name).Order(StringComparer.Ordinal)))
             .IsEqualTo("Group,Item");
@@ -461,9 +462,13 @@ public sealed class NameScopeTests {
         emitted.AddRange(typeDef.Methods?.Select(m => m.Name) ?? Enumerable.Empty<string>());
         emitted.AddRange(typeDef.Fields?.Select(f => f.Name) ?? Enumerable.Empty<string>());
 
+        static bool IsActionStatePlanHelper(string name) =>
+            name.StartsWith(DomainModuleLowering.CaptureActionStateMethodName, StringComparison.Ordinal)
+            || name.StartsWith(DomainModuleLowering.RestoreActionStateMethodName, StringComparison.Ordinal);
         var unexplained = emitted
             .Where(name => !authored.Contains(name) && !reserved.Contains(name) && !subscriptionGap.Contains(name)
-                && !IsBodyOfAuthoredAction(name, actionNames, reserved))
+                && !IsBodyOfAuthoredAction(name, actionNames, reserved)
+                && !IsActionStatePlanHelper(name))
             .ToList();
         await Assert.That(string.Join(",", unexplained)).IsEqualTo("");
 

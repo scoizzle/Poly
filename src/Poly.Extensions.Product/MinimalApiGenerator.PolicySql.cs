@@ -297,11 +297,8 @@ public sealed partial class MinimalApiGenerator {
             var entity = EntityNamed(entityName) ?? throw new SqlPolicyRefusal($"Unknown entity '{entityName}'.");
             var declared = entity.Properties.FirstOrDefault(p =>
                 string.Equals(p.Name, property.Name, StringComparison.Ordinal));
-            if (declared is not null) {
-                if (_parameters.TryGetValue(property.Name, out var parameter))
-                    return parameter;
+            if (declared is not null)
                 return PropertyValue(entity, subject, declared);
-            }
             if (TryResolvePolicy(entity, property.Name, out var policy, out var owner)) {
                 return ExpandPolicy(owner, policy, subject);
             }
@@ -315,8 +312,11 @@ public sealed partial class MinimalApiGenerator {
                     !navigation.IsRequiredToOne(),
                     navigation.Target.TypeName);
             }
-            if (_parameters.TryGetValue(property.Name, out var parameter2))
-                return parameter2;
+            // An outer action parameter only resolves a name the current entity or quantifier item
+            // does not declare (#1643): a collection-item property such as ExcludedRow.factPresent
+            // must not lose to an action parameter with the same name.
+            if (_parameters.TryGetValue(property.Name, out var parameter))
+                return parameter;
             throw new SqlPolicyRefusal($"Property or policy '{property.Name}' not found on '{entityName}'.");
         }
 

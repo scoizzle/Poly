@@ -994,7 +994,7 @@ public static class WorkspaceCSharpGenerator {
             sb.AppendLine($"        var payload = new {payload}");
             sb.AppendLine("        {");
             foreach (var property in item.PayloadProperties)
-                sb.AppendLine($"            {Escape(property.Name)} = {Escape(DomainTypeMapping.ToCamelCase(property.Name))},");
+                sb.AppendLine($"            {Escape(property.Name)} = {PayloadAssignmentValue(property)},");
             sb.AppendLine("        };");
             var entityName = item.Endpoint.ObservableEntity ?? item.Endpoint.TargetEntity ?? "";
             sb.AppendLine($"        var __idempotencyKey = KeyCodec.Canonical(\"{item.ProducerDomainId}\", \"{item.Endpoint.Name}\", \"{entityName}\", aggregateId, version);");
@@ -1032,7 +1032,7 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine($"        var payload = new {payloadType}");
         sb.AppendLine("        {");
         foreach (var property in first.PayloadProperties)
-            sb.AppendLine($"            {Escape(property.Name)} = {Escape(DomainTypeMapping.ToCamelCase(property.Name))},");
+            sb.AppendLine($"            {Escape(property.Name)} = {PayloadAssignmentValue(property)},");
         sb.AppendLine("        };");
         var entityName = first.Endpoint.ObservableEntity ?? first.Endpoint.TargetEntity ?? "";
         sb.AppendLine($"        var __idempotencyKey = KeyCodec.Canonical(\"{first.ProducerDomainId}\", \"{first.Endpoint.Name}\", \"{entityName}\", aggregateId, version);");
@@ -1066,6 +1066,17 @@ public static class WorkspaceCSharpGenerator {
 
     private static string PayloadMemberType(ContractValueMember member, string owner) =>
         MapType(member.TypeName, owner) + (member.IsEnum ? "?" : "");
+
+    /// <summary>
+    /// A payload field copied at the Host bridge is normalized to its UTC instant (#1644), the same
+    /// clock semantics the domain store and action guards use.
+    /// </summary>
+    private static string PayloadAssignmentValue(ContractValueMember member) {
+        var parameter = Escape(DomainTypeMapping.ToCamelCase(member.Name));
+        return member.TypeName is "DateTime" or "Timestamp"
+            ? $"DateTimeInstant.ToUtc({parameter})"
+            : parameter;
+    }
 
     private static string MapType(string typeName, string owner) =>
         ContractValueShape.IsBuiltInClrType(typeName)

@@ -1,5 +1,8 @@
 using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Meaning;
 using Poly.DomainModeling.Ontology;
+using Poly.DomainModeling.Ontology.Constraints;
+using Poly.DomainModeling.Ontology.Effects;
 using Poly.Interpretation;
 
 using Syntactic = Poly.AbstractSyntax.Nodes;
@@ -17,133 +20,230 @@ public sealed partial class DomainModuleLowering {
     internal const string CaptureActionStateMethodName = "CaptureActionState";
     internal const string RestoreActionStateMethodName = "RestoreActionState";
 
-    private readonly record struct ActionStateSlot(string Name, Node Type);
+    internal static string ActionStateTypeName(string entityName, int planIndex) =>
+        planIndex == 0 ? $"__{entityName}ActionState" : $"__{entityName}ActionState_{planIndex}";
+    internal static string ActionStateCaptureMethodName(int planIndex) =>
+        planIndex == 0 ? CaptureActionStateMethodName : $"{CaptureActionStateMethodName}_{planIndex}";
+    internal static string ActionStateRestoreMethodName(int planIndex) =>
+        planIndex == 0 ? RestoreActionStateMethodName : $"{RestoreActionStateMethodName}_{planIndex}";
+
+    private enum ActionStateSlotKind {
+        Scalar,
+        List,
+        Set,
+    }
+
+    /// <summary>One typed slot in an entity's action-state snapshot. List slots hold their element count and
+    /// restore only the trailing append; set slots hold a copy of the set.</summary>
+    private sealed record ActionStateSlot(
+        string Name,
+        Node Type,
+        ActionStateSlotKind Kind,
+        bool Optional,
+        Node? ElementType,
+        Node? SetType,
+        Node SnapshotType);
 
     /// <summary>
-    /// Emits the private per-entity state capture/restore pair for entities that can be the target of an
-    /// action rollback. A slice captures one slot per auto-property and field in declaration order: a list is
-    /// captured as a count and restored by trimming or clearing/refilling, so its identity survives. The
-    /// cached read-only navigation views are derived from the backing list and are not captured.
+    /// Emits the private per-entity state capture/restore pair and its typed snapshot class for entities that
+    /// can be the target of an action rollback. A snapshot carries one typed property per auto-property and
+    /// field in declaration order: scalars are copied directly (no boxing), lists capture their full member
+    /// array and restore by clearing and refilling the same list instance, and sets copy their entries and
+    /// recreate the set value. Cached read-only navigation views are derived and not captured. An unsupported
+    /// mutable collection shape fails closed instead of emitting an unsound snapshot.
     /// </summary>
-    private static void AddActionStateMembers(
-        Entity entity, List<PropertyDefinitionNode> props, List<FieldDefinitionNode> fields, List<MethodDefinitionNode> methods) {
-        var objectType = TypeReference.To(typeof(object));
-        var optionalObject = new OptionalTypeReference(objectType);
-        var navigationNames = entity.Navigations.Select(navigation => navigation.Name).ToHashSet(StringComparer.Ordinal);
+    private static List<TypeDefinitionNode> AddActionStateMembers(
+        Entity entity, List<PropertyDefinitionNode> props, List<FieldDefinitionNode> fields,
+        List<MethodDefinitionNode> methods, ActionRollbackCatalog catalog) {
         var slots = new List<ActionStateSlot>();
         foreach (var prop in props.Where(p =>
-                     p.Setter is not null && p.Getter?.Body is null && !p.IsStatic
-                     && !navigationNames.Contains(p.Name)))
-            slots.Add(new ActionStateSlot(prop.Name, prop.MemberType));
+                     p.Setter is not null && p.Getter?.Body is null && !p.IsStatic))
+            slots.Add(ClassifyActionStateSlot(entity, prop.Name, prop.MemberType));
         foreach (var field in fields.Where(static f => !f.IsStatic && !f.IsConst && !IsCachedNavigationView(f)))
-            slots.Add(new ActionStateSlot(field.Name, field.MemberType));
+            slots.Add(ClassifyActionStateSlot(entity, field.Name, field.MemberType));
 
-        static Node Field(string name) => new Member(new ThisReference(), name);
-        static Node ListCount(string name) =>
-            new Member(new TypeCast(Field(name), TypeReference.To(typeof(System.Collections.IList))), "Count");
-
-        var capture = new Variable("__capturedSlots");
-        var captureBody = new List<Node> {
-            new Assignment(capture, new NewArray(optionalObject, new Constant(slots.Count)))
-        };
-        var stateParameter = new Parameter("state", objectType);
-        var saved = new Variable("__savedSlots");
-        var restoreBody = new List<Node> {
-            new Assignment(saved, new TypeCast(stateParameter, new CollectionTypeReference(optionalObject, CollectionKind.Array)))
-        };
-        var restoreLocals = new List<Node> { saved };
-
-        for (var i = 0; i < slots.Count; i++) {
-            var (name, type) = slots[i];
-            Node Slot(Variable array) => new IndexAccess(array, new Constant(i));
-            Node SavedValue() => new NullForgiving(Slot(saved));
-
-            switch (ListElement(type, out var optionalList)) {
-                case { } element when optionalList: {
-                        var listType = new NamedTypeReference("List", TypeArguments: [element]);
-                        var savedCount = new Variable($"__savedCount{i}") { DeclaredType = TypeReference.To(typeof(int)) };
-                        restoreLocals.Add(savedCount);
-                        captureBody.Add(new Assignment(Slot(capture), new Syntactic.Conditional(
-                            new Equal(Field(name), new Constant(null)),
-                            new Constant(-1),
-                            ListCount(name))));
-                        restoreBody.Add(new Assignment(savedCount, new TypeCast(SavedValue(), TypeReference.To(typeof(int)))));
-                        restoreBody.Add(new IfStatement(
-                            new Equal(savedCount, new Constant(-1)),
-                            new Assignment(Field(name), new Constant(null)),
-                            new Block(
-                                new IfStatement(
-                                    new Equal(Field(name), new Constant(null)),
-                                    new Assignment(Field(name), new New(listType))),
-                                TrimToCount(Field(name), savedCount))));
-                        break;
-                    }
-                case { } element: {
-                        var savedCount = new Variable($"__savedCount{i}") { DeclaredType = TypeReference.To(typeof(int)) };
-                        restoreLocals.Add(savedCount);
-                        captureBody.Add(new Assignment(Slot(capture), ListCount(name)));
-                        restoreBody.Add(new Assignment(savedCount, new TypeCast(SavedValue(), TypeReference.To(typeof(int)))));
-                        restoreBody.Add(TrimToCount(Field(name), savedCount));
-                        break;
-                    }
-                default: {
-                        if (IsOptionalSet(type, out var setType)) {
-                            var enumerable = new NamedTypeReference(
-                                "IEnumerable", TypeArguments: [TypeReference.To(typeof(string))]);
-                            captureBody.Add(new Assignment(Slot(capture), new Syntactic.Conditional(
-                                new Equal(Field(name), new Constant(null)),
-                                new Constant(null),
-                                new New(setType, Field(name)))));
-                            restoreBody.Add(new Assignment(Field(name), new Syntactic.Conditional(
-                                new Equal(Slot(saved), new Constant(null)),
-                                new Constant(null),
-                                new New(setType, new TypeCast(SavedValue(), enumerable)))));
-                            break;
-                        }
-
-                        captureBody.Add(new Assignment(Slot(capture), Field(name)));
-                        restoreBody.Add(new Assignment(Field(name), new TypeCast(SavedValue(), type)));
-                        break;
-                    }
+        var snapshotTypes = new List<TypeDefinitionNode>();
+        var plans = catalog.PlansFor(entity.Name);
+        for (var planIndex = 0; planIndex < plans.Count; planIndex++) {
+            var plan = plans[planIndex];
+            var planSet = new HashSet<string>(plan, StringComparer.Ordinal);
+            var selected = slots.Where(slot => planSet.Contains(slot.Name)).ToList();
+            if (selected.Count != planSet.Count) {
+                var known = slots.Select(slot => slot.Name).ToHashSet(StringComparer.Ordinal);
+                var missing = planSet.First(name => !known.Contains(name));
+                throw new InvalidOperationException(
+                    $"Action-state plan for entity '{entity.Name}' names unknown slot '{missing}'.");
             }
-        }
+            var snapshotTypeName = ActionStateTypeName(entity.Name, planIndex);
+            var snapshotTypeRef = new NamedTypeReference(snapshotTypeName);
+            var snapshotProperties = new List<PropertyDefinitionNode>();
+            var constructorParameters = new List<Parameter>();
+            var constructorBody = new List<Node>();
+            var captureArguments = new List<Node>();
+            var restoreBody = new List<Node>();
+            var restoreLocals = new List<Node>();
 
-        captureBody.Add(new Return(capture));
-        methods.Add(new MethodDefinitionNode(
-            CaptureActionStateMethodName, objectType, Body: new Block(captureBody, [capture]),
-            AccessModifier: AccessModifier.Internal));
-        methods.Add(new MethodDefinitionNode(
-            RestoreActionStateMethodName, new TypeReference("void"), [stateParameter],
-            new Block(restoreBody, restoreLocals), AccessModifier: AccessModifier.Internal));
+            for (var i = 0; i < selected.Count; i++) {
+                var slot = selected[i];
+                var propertyName = $"F{i}";
+                snapshotProperties.Add(new PropertyDefinitionNode(
+                    propertyName, slot.SnapshotType,
+                    Getter: new PropertyGetterDefinitionNode(),
+                    Setter: new PropertySetterDefinitionNode(AccessModifier: AccessModifier.Private)));
+                constructorParameters.Add(new Parameter($"p{i}", slot.SnapshotType));
+                constructorBody.Add(new Assignment(
+                    new Member(new ThisReference(), propertyName), new Variable($"p{i}")));
+                captureArguments.Add(CaptureSlotExpression(slot));
+                restoreBody.AddRange(RestoreSlotStatements(entity, slot, propertyName, i, restoreLocals));
+            }
+
+            methods.Add(new MethodDefinitionNode(
+                ActionStateCaptureMethodName(planIndex), snapshotTypeRef,
+                Body: new Block([new Return(new New(snapshotTypeRef, [.. captureArguments]))]),
+                AccessModifier: AccessModifier.Internal));
+            methods.Add(new MethodDefinitionNode(
+                ActionStateRestoreMethodName(planIndex), new TypeReference("void"),
+                [new Parameter("state", snapshotTypeRef)],
+                new Block(restoreBody, restoreLocals), AccessModifier: AccessModifier.Internal));
+
+            snapshotTypes.Add(new TypeDefinitionNode(
+                snapshotTypeName,
+                Constructors: [new ConstructorDefinitionNode(
+                    constructorParameters, new Block(constructorBody), AccessModifier: AccessModifier.Internal)],
+                Properties: snapshotProperties,
+                AccessModifier: AccessModifier.Internal) {
+                IsSealed = true,
+            });
+        }
+        return snapshotTypes;
+    }
+
+    private static Node Field(string name) => new Member(new ThisReference(), name);
+
+    private static Node SnapshotSlot(string fieldName) =>
+        new Member(new Variable("state"), fieldName);
+
+    private static ActionStateSlot ClassifyActionStateSlot(Entity entity, string name, Node type) {
+        var optional = type is OptionalTypeReference;
+        var inner = type is OptionalTypeReference opt ? opt.InnerType : type;
+        if (TryListElement(inner, out var element)) {
+            Node snapshotType = TypeReference.To(typeof(int));
+            if (optional)
+                snapshotType = new OptionalTypeReference(snapshotType);
+            return new ActionStateSlot(name, type, ActionStateSlotKind.List, optional, element, null, snapshotType);
+        }
+        if (TrySetType(inner, out var setType)) {
+            return new ActionStateSlot(name, type, ActionStateSlotKind.Set, optional, null, setType, type);
+        }
+        if (IsUnsupportedMutableCollectionShape(inner)) {
+            throw new InvalidOperationException(
+                $"Cannot emit action-state rollback for entity '{entity.Name}' member '{name}': "
+                + "its collection shape cannot be restored soundly.");
+        }
+        return new ActionStateSlot(name, type, ActionStateSlotKind.Scalar, optional, null, null, type);
     }
 
     private static bool IsCachedNavigationView(FieldDefinitionNode field) =>
         field.Name.EndsWith("View", StringComparison.Ordinal)
         && field.MemberType is OptionalTypeReference { InnerType: NamedTypeReference { TypeName: "IReadOnlyList" } };
 
+    private static Node CaptureSlotExpression(ActionStateSlot slot) {
+        var member = Field(slot.Name);
+        return slot.Kind switch {
+            ActionStateSlotKind.List when slot.Optional => new Syntactic.Conditional(
+                new Equal(member, new Constant(null)),
+                new TypeCast(new Constant(null), slot.SnapshotType),
+                new Member(new NullForgiving(member), "Count")),
+            ActionStateSlotKind.List =>
+                new Member(member, "Count"),
+            ActionStateSlotKind.Set when slot.Optional => new Syntactic.Conditional(
+                new Equal(member, new Constant(null)),
+                new Constant(null),
+                new New(slot.SetType!, member)),
+            ActionStateSlotKind.Set =>
+                new New(slot.SetType!, member),
+            _ => member,
+        };
+    }
+
+    private static IEnumerable<Node> RestoreSlotStatements(
+        Entity entity, ActionStateSlot slot, string fieldName, int slotIndex, List<Node> restoreLocals) {
+        var member = Field(slot.Name);
+        var saved = SnapshotSlot(fieldName);
+        switch (slot.Kind) {
+            case ActionStateSlotKind.List: {
+                var listType = new NamedTypeReference("List", TypeArguments: [slot.ElementType!]);
+                var savedCount = slot.Optional ? new Member(saved, "Value") : saved;
+                var overflow = new IfStatement(
+                    new Equal(savedCount, new Constant(0)),
+                    new Block([ClearStateList(member)]),
+                    new Block([
+                        new WhileLoop(
+                            new GreaterThan(StateListCount(member), savedCount),
+                            new Block([
+                                new Invoke(
+                                    new Member(
+                                        new TypeCast(member, TypeReference.To(typeof(System.Collections.IList))),
+                                        "RemoveAt"),
+                                    new Syntactic.Subtract(StateListCount(member), new Constant(1)))
+                            ]))
+                    ]));
+                if (slot.Optional) {
+                    yield return new IfStatement(
+                        new Equal(saved, new Constant(null)),
+                        new Assignment(member, new Constant(null)),
+                        new Block([
+                            new IfStatement(
+                                new Equal(member, new Constant(null)),
+                                new Assignment(member, new New(listType))),
+                            overflow,
+                        ]));
+                }
+                else {
+                    yield return overflow;
+                }
+                break;
+            }
+            case ActionStateSlotKind.Set: {
+                if (slot.Optional) {
+                    yield return new Assignment(member, new Syntactic.Conditional(
+                        new Equal(saved, new Constant(null)),
+                        new Constant(null),
+                        new New(slot.SetType!, new NullForgiving(saved))));
+                }
+                else {
+                    yield return new Assignment(member, new New(slot.SetType!, saved));
+                }
+                break;
+            }
+            default:
+                yield return new Assignment(member, saved);
+                break;
+        }
+    }
+
     private static Node StateListCount(Node list) =>
         new Member(new TypeCast(list, TypeReference.To(typeof(System.Collections.IList))), "Count");
 
-    private static Node TrimToCount(Node list, Variable savedCount) =>
-        new WhileLoop(
-            new GreaterThan(StateListCount(list), savedCount),
-            new Invoke(
-                new Member(
-                    new TypeCast(list, TypeReference.To(typeof(System.Collections.IList))),
-                    "RemoveAt"),
-                new Syntactic.Subtract(StateListCount(list), new Constant(1))));
+    private static Node ClearStateList(Node list) =>
+        new Invoke(
+            new Member(
+                new TypeCast(list, TypeReference.To(typeof(System.Collections.IList))),
+                "Clear"));
 
-    private static Node? ListElement(Node type, out bool optional) {
-        optional = type is OptionalTypeReference;
-        var inner = type is OptionalTypeReference opt ? opt.InnerType : type;
-        return inner is NamedTypeReference { TypeArguments: [var element] } named
-            && named.TypeName is "List" or "System.Collections.Generic.List"
-                ? element
-                : null;
+    private static bool TryListElement(Node type, out Node element) {
+        if (type is NamedTypeReference { TypeArguments: [var candidate] } named
+            && named.TypeName is "List" or "System.Collections.Generic.List") {
+            element = candidate;
+            return true;
+        }
+        element = null!;
+        return false;
     }
 
-    private static bool IsOptionalSet(Node type, out NamedTypeReference setType) {
-        if (type is OptionalTypeReference { InnerType: NamedTypeReference { TypeName: "HashSet" } set }) {
+    private static bool TrySetType(Node type, out NamedTypeReference setType) {
+        if (type is NamedTypeReference { TypeName: "HashSet" or "System.Collections.Generic.HashSet" } set
+            && set.TypeArguments is { Count: > 0 }) {
             setType = set;
             return true;
         }
@@ -151,34 +251,88 @@ public sealed partial class DomainModuleLowering {
         return false;
     }
 
+    private static bool IsUnsupportedMutableCollectionShape(Node type) =>
+        type is CollectionTypeReference
+        || type is NamedTypeReference named
+            && named.TypeName is "IList" or "ICollection" or "ISet" or "Dictionary"
+                or "System.Collections.Generic.IList" or "System.Collections.Generic.ICollection"
+                or "System.Collections.Generic.ISet" or "System.Collections.Generic.Dictionary";
+
     /// <summary>True when the action's wrapper needs state capture/restore on failure.</summary>
     internal static bool ActionRequiresStateRollback(Entity entity, Action action, Domain domain) {
-        var hasContractEvents = ContractEventHooks(domain, entity).Count > 0;
-        return ActionRequiresStateRollback(entity, action, hasContractEvents);
+        var hooks = HooksForAction(ContractEventHooks(domain, entity), action);
+        return ActionRequiresStateRollback(entity, action, hooks.Count > 0);
     }
 
-    private static bool ActionRequiresStateRollback(Entity entity, Action action, bool hasContractEvents) {
-        if (hasContractEvents)
+    private static bool ActionRequiresStateRollback(Entity entity, Action action, bool hasActionHooks) {
+        // A hook dispatch bumps the aggregate event version and can fail at the handler, so it needs restore.
+        if (hasActionHooks)
             return true;
         if (IsReadOnlyAction(action))
             return false;
         if (entity.Stages.Any(stage => stage.Policies.Count > 0))
             return true;
         // A single assign evaluates its guards before writing; a failed assign leaves nothing behind.
-        if (action.Effects.Count == 1 && action.Effects[0] is Poly.DomainModeling.Ontology.Effects.AssignEffect)
+        if (action.Effects.Count == 1 && action.Effects[0] is AssignEffect)
             return false;
-        return true;
+        return !AllEffectsArePostMutationInfallible(entity, action.Effects);
+    }
+
+    /// <summary>True when the effects are a flat sequence of own scalar assigns and every assign after the
+    /// first (which can fail only before its own write) is a statically infallible literal write.</summary>
+    private static bool AllEffectsArePostMutationInfallible(
+        Entity entity, IReadOnlyList<Poly.DomainModeling.Ontology.Effect> effects) {
+        var index = 0;
+        foreach (var effect in FlattenCompositeEffects(effects)) {
+            if (effect is not AssignEffect assign)
+                return false;
+            // The first assign cannot leave state behind when it fails: its guards run before its write.
+            if (index > 0 && !IsInfallibleAssign(entity, assign))
+                return false;
+            index++;
+        }
+        return index > 0;
+    }
+
+    private static IEnumerable<Poly.DomainModeling.Ontology.Effect> FlattenCompositeEffects(
+        IReadOnlyList<Poly.DomainModeling.Ontology.Effect> effects) {
+        foreach (var effect in effects) {
+            if (effect is CompositeEffect composite) {
+                foreach (var nested in FlattenCompositeEffects(composite.Effects))
+                    yield return nested;
+            }
+            else {
+                yield return effect;
+            }
+        }
+    }
+
+    private static bool IsInfallibleAssign(Entity entity, AssignEffect assign) {
+        if (assign.Target is not PropertyAccess target)
+            return false;
+        var property = entity.Properties.FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, target.Name, StringComparison.Ordinal));
+        if (property is null)
+            return false;
+        if (property.Constraints.Any(static constraint => constraint is UniqueConstraint))
+            return false;
+        if (assign.Value is not Literal literal)
+            return false;
+        return literal.Value is not null || !EntityStructureAnalyzer.IsRequired(property);
     }
 
     internal static bool EntityHasRollbackAction(Entity entity, Domain domain) {
-        var hasContractEvents = ContractEventHooks(domain, entity).Count > 0;
-        return entity.Actions.Any(action => ActionRequiresStateRollback(entity, action, hasContractEvents))
+        var hooks = ContractEventHooks(domain, entity);
+        return entity.Actions.Any(action => ActionRequiresStateRollback(entity, action, hooks.Count > 0))
             || entity.Stages.Any(stage => stage.Actions.Any(action =>
-                ActionRequiresStateRollback(entity, action, hasContractEvents)));
+                ActionRequiresStateRollback(entity, action, hooks.Count > 0)));
     }
 
     internal sealed record ActionRollbackPlan(
-        List<Node> Locals, List<Node> Capture, List<Node> Restore);
+        List<Node> Locals, List<Node> Capture, List<Node> Restore) {
+        public List<Node> Guards { get; init; } = [];
+        public List<Node> GuardLocals { get; init; } = [];
+    }
 
     private sealed record RelatedSnapshotTarget(
         string Key, Node Expression, string EntityName, bool IsCollection, bool Nullable);
@@ -213,18 +367,9 @@ public sealed partial class DomainModuleLowering {
                 Nullable: !isCollection && navigation.Cardinality is not RelationshipCardinality.OneToOne));
         }
 
-        foreach (var action in actions) {
-            foreach (var parameter in action.Parameters) {
-                if (!entityNames.Contains(parameter.Type.TypeName))
-                    continue;
-                AddTarget(new RelatedSnapshotTarget(
-                    $"param:{parameter.Name}",
-                    new Parameter(parameter.Name),
-                    parameter.Type.TypeName,
-                    IsCollection: false,
-                    Nullable: true));
-            }
-        }
+        // Entity-typed action parameters are read-only unless an effect wires them into a created/linked peer;
+        // those peer mutations are collected below from the create/link expressions, so no blanket parameter
+        // snapshot is taken here.
 
         if (targetSubs is { Count: > 0 } && actions.Any(action => EffectsHaveStageTransition(action.Effects))) {
             foreach (var subscription in targetSubs) {
@@ -379,12 +524,13 @@ public sealed partial class DomainModuleLowering {
     /// null for non-entity or unsupported shapes; the analyzer already refuses those initializers.
     /// </summary>
     private static EntityExpressionTarget? ResolveEntityExpression(
-        DomainExpression expression, Entity owner, Action action, Domain domain) {
+        DomainExpression expression, Entity owner, Action? action, Domain domain) {
+        var parameters = action?.Parameters ?? [];
         switch (expression) {
             case PropertyAccess access: {
                     var navigation = owner.Navigations.FirstOrDefault(candidate =>
                         string.Equals(candidate.Name, access.Name, StringComparison.Ordinal));
-                    var parameter = action.Parameters.FirstOrDefault(candidate =>
+                    var parameter = parameters.FirstOrDefault(candidate =>
                         string.Equals(candidate.Name, access.Name, StringComparison.Ordinal));
                     if (navigation is not null)
                         return parameter is null ? NavigationTarget(navigation) : null;
@@ -393,7 +539,7 @@ public sealed partial class DomainModuleLowering {
                     return null;
                 }
             case ParameterAccess access: {
-                    var parameter = action.Parameters.FirstOrDefault(candidate =>
+                    var parameter = parameters.FirstOrDefault(candidate =>
                         string.Equals(candidate.Name, access.Name, StringComparison.Ordinal));
                     if (parameter is not null && FindEntity(domain, parameter.Type.TypeName) is { } parameterEntity)
                         return ParameterTarget(parameter.Name, parameterEntity.Name);
@@ -420,7 +566,7 @@ public sealed partial class DomainModuleLowering {
         new($"param:{name}", new Parameter(name), entityName, IsCollection: false, Nullable: true);
 
     private static EntityExpressionTarget? ResolveNavigationPath(
-        RelationshipNavigation path, Entity owner, Action action, Domain domain) {
+        RelationshipNavigation path, Entity owner, Action? action, Domain domain) {
         string keyPrefix;
         List<string> segments;
         Node current;
@@ -439,7 +585,8 @@ public sealed partial class DomainModuleLowering {
             mayBeNull = !rootNavigation.IsRequiredToOne();
         }
         else {
-            var parameter = action.Parameters.FirstOrDefault(candidate =>
+            var parameters = action?.Parameters ?? [];
+            var parameter = parameters.FirstOrDefault(candidate =>
                 string.Equals(candidate.Name, path.RelationshipName, StringComparison.Ordinal));
             if (parameter is null || FindEntity(domain, parameter.Type.TypeName) is not { } parameterEntity)
                 return null;
@@ -493,113 +640,876 @@ public sealed partial class DomainModuleLowering {
         IReadOnlyList<Action> actions,
         IReadOnlyList<SubscriptionInfo>? targetSubs,
         Domain domain) {
-        foreach (var action in actions)
-            foreach (var parameter in action.Parameters)
-                if (domain.Types.OfType<Entity>().Any(candidate =>
-                        string.Equals(candidate.Name, parameter.Type.TypeName, StringComparison.Ordinal)))
-                    yield return parameter.Type.TypeName;
         foreach (var target in BuildRelatedSnapshotTargets(entity, actions, targetSubs, domain))
             yield return target.EntityName;
     }
 
+    private sealed record ActionWriteTarget(
+        string Key,
+        Node Expression,
+        string EntityName,
+        bool IsCollection,
+        bool Nullable,
+        IReadOnlyList<string> Slots,
+        RollbackCaptureFilter Filter);
+
+    private sealed record ActionWritePlan(
+        IReadOnlyList<string> SelfSlots,
+        IReadOnlyList<ActionWriteTarget> Targets);
+
+    private abstract record RollbackCaptureFilter;
+    private sealed record AlwaysCaptureFilter : RollbackCaptureFilter {
+        public static readonly AlwaysCaptureFilter Instance = new();
+    }
+    private sealed record StageCaptureFilter(string EntityName, string StageName) : RollbackCaptureFilter;
+    private sealed record PolicyCaptureFilter(string PolicyName) : RollbackCaptureFilter;
+    private sealed record WhereCaptureFilter(
+        DomainExpression Expression, string BinderName, string EntityName) : RollbackCaptureFilter;
+    private sealed record OrCaptureFilter(IReadOnlyList<RollbackCaptureFilter> Filters) : RollbackCaptureFilter;
+
+    private sealed class TargetAccumulator(
+        string key, Node expression, string entityName, bool isCollection, bool nullable,
+        RollbackCaptureFilter filter) {
+        public string Key { get; } = key;
+        public Node Expression { get; } = expression;
+        public string EntityName { get; } = entityName;
+        public bool IsCollection { get; } = isCollection;
+        public bool Nullable { get; } = nullable;
+        public HashSet<string> Slots { get; } = new(StringComparer.Ordinal);
+        public RollbackCaptureFilter Filter { get; set; } = filter;
+    }
+
+    private sealed class ActionRollbackCatalog {
+        private readonly Dictionary<string, Dictionary<string, IReadOnlyList<string>>> _registered =
+            new(StringComparer.Ordinal);
+        private readonly Dictionary<string, List<IReadOnlyList<string>>> _plans = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, Dictionary<string, int>> _indices = new(StringComparer.Ordinal);
+        private readonly Dictionary<(string Entity, string Action), ActionWritePlan> _actionPlans = [];
+
+        private static string PlanKey(IReadOnlyList<string> sortedSlots) =>
+            string.Join("\u001f", sortedSlots);
+
+        public void AddActionPlan(string entityName, string actionName, ActionWritePlan plan) =>
+            _actionPlans[(entityName, actionName)] = plan;
+
+        public void RegisterPlan(string entityName, IEnumerable<string> slots) {
+            var sorted = slots.Distinct(StringComparer.Ordinal)
+                .OrderBy(slot => slot, StringComparer.Ordinal).ToList();
+            if (sorted.Count == 0)
+                return;
+            if (!_registered.TryGetValue(entityName, out var entityPlans))
+                _registered[entityName] = entityPlans = new(StringComparer.Ordinal);
+            entityPlans[PlanKey(sorted)] = sorted;
+        }
+
+        public void Seal() {
+            foreach (var (entityName, entries) in _registered) {
+                var plans = new List<IReadOnlyList<string>>();
+                var indices = new Dictionary<string, int>(StringComparer.Ordinal);
+                foreach (var key in entries.Keys.OrderBy(key => key, StringComparer.Ordinal)) {
+                    indices[key] = plans.Count;
+                    plans.Add(entries[key]);
+                }
+                _plans[entityName] = plans;
+                _indices[entityName] = indices;
+            }
+        }
+
+        public IReadOnlyList<IReadOnlyList<string>> PlansFor(string entityName) =>
+            _plans.TryGetValue(entityName, out var plans) ? plans : [];
+
+        public int PlanIndex(string entityName, IEnumerable<string> slots) {
+            var sorted = slots.Distinct(StringComparer.Ordinal)
+                .OrderBy(slot => slot, StringComparer.Ordinal).ToList();
+            var key = PlanKey(sorted);
+            if (_indices.TryGetValue(entityName, out var indices) && indices.TryGetValue(key, out var index))
+                return index;
+            throw new InvalidOperationException(
+                $"Missing action-state snapshot plan for entity '{entityName}' with slots [{string.Join(", ", sorted)}].");
+        }
+
+        public ActionWritePlan ActionPlan(string entityName, string actionName) {
+            if (_actionPlans.TryGetValue((entityName, actionName), out var plan))
+                return plan;
+            throw new InvalidOperationException(
+                $"Missing action-state rollback plan for action '{entityName}.{actionName}'.");
+        }
+    }
+
+    private sealed class RollbackPlanEnvironment {
+        private readonly Dictionary<string, Entity> _entities;
+        private readonly Dictionary<string, List<SubscriptionInfo>> _targetSubs = new(StringComparer.Ordinal);
+        private readonly Dictionary<SubscriptionDispatchPlanEntry, HashSet<string>> _subscriptionSlots =
+            new(System.Collections.Generic.ReferenceEqualityComparer.Instance);
+        private readonly HashSet<SubscriptionDispatchPlanEntry> _computingSubscriptions =
+            new(System.Collections.Generic.ReferenceEqualityComparer.Instance);
+
+        public Domain Domain { get; }
+        public INodeMetadataProvider Analysis { get; }
+
+        public RollbackPlanEnvironment(Domain domain, INodeMetadataProvider analysis) {
+            Domain = domain;
+            Analysis = analysis;
+            _entities = domain.Types.OfType<Entity>()
+                .ToDictionary(entity => entity.Name, StringComparer.Ordinal);
+            foreach (var entity in domain.Types.OfType<Entity>()) {
+                var subList = new List<SubscriptionInfo>();
+                var entityPlan = analysis.GetMetadata<SubscriptionDispatchPlanMetadata>(entity);
+                if (entityPlan is null && (entity.Subscriptions.Count > 0
+                    || entity.Stages.Any(stage => stage.Subscriptions.Count > 0))) {
+                    throw new InvalidOperationException(
+                        $"Subscription dispatch plan metadata is missing for entity '{entity.Name}'.");
+                }
+                if (entityPlan is not null)
+                    CollectSubscriptionInfo(entityPlan, entity, null, _entities, subList, _targetSubs);
+                foreach (var stage in entity.Stages) {
+                    var stagePlan = analysis.GetMetadata<SubscriptionDispatchPlanMetadata>(stage);
+                    if (stagePlan is null && stage.Subscriptions.Count > 0) {
+                        throw new InvalidOperationException(
+                            $"Subscription dispatch plan metadata is missing for stage '{stage.Name}' on entity '{entity.Name}'.");
+                    }
+                    if (stagePlan is not null)
+                        CollectSubscriptionInfo(stagePlan, entity, stage.Name, _entities, subList, _targetSubs);
+                }
+            }
+        }
+
+        public Entity FindEntity(string name) =>
+            _entities.TryGetValue(name, out var entity)
+                ? entity
+                : throw new InvalidOperationException($"Unknown entity '{name}' while planning action rollback.");
+
+        public IReadOnlyList<SubscriptionInfo> TargetSubs(string entityName) =>
+            _targetSubs.TryGetValue(entityName, out var subs) ? subs : [];
+
+        public IReadOnlyList<Action> ActionsNamed(Entity entity, string actionName) {
+            var actions = entity.Actions.Concat(entity.Stages.SelectMany(stage => stage.Actions))
+                .Where(action => string.Equals(action.Name, actionName, StringComparison.Ordinal))
+                .ToList();
+            if (actions.Count == 0)
+                throw new InvalidOperationException(
+                    $"Action '{entity.Name}.{actionName}' was not found while planning action rollback.");
+            return actions;
+        }
+
+        public IReadOnlySet<string> SubscriptionSelfSlots(SubscriptionInfo info) {
+            var entry = info.Subscription;
+            if (_subscriptionSlots.TryGetValue(entry, out var cached))
+                return cached;
+            var slots = new HashSet<string>(StringComparer.Ordinal);
+            _subscriptionSlots[entry] = slots;
+            if (!_computingSubscriptions.Add(entry))
+                return slots;
+            try {
+                var collector = new RollbackWriteCollector(this, info.SourceEntity, captureRelatedTargets: false);
+                collector.CollectEffectList(entry.Effects, action: null, binders: null);
+                slots.UnionWith(collector.SelfSlots);
+            }
+            finally {
+                _computingSubscriptions.Remove(entry);
+            }
+            return slots;
+        }
+    }
+
+    private sealed class RollbackWriteCollector {
+        private readonly RollbackPlanEnvironment _env;
+        private readonly Entity _owner;
+        private readonly bool _captureRelatedTargets;
+        private readonly HashSet<string> _selfSlots = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, TargetAccumulator> _targets = new(StringComparer.Ordinal);
+        private readonly List<string> _targetOrder = [];
+        private readonly HashSet<string> _visitedActions = new(StringComparer.Ordinal);
+        private readonly HashSet<string> _visitedStageEffects = new(StringComparer.Ordinal);
+        private readonly HashSet<string> _reachedStages = new(StringComparer.Ordinal);
+
+        public RollbackWriteCollector(RollbackPlanEnvironment env, Entity owner, bool captureRelatedTargets) {
+            _env = env;
+            _owner = owner;
+            _captureRelatedTargets = captureRelatedTargets;
+        }
+
+        public IReadOnlySet<string> SelfSlots => _selfSlots;
+        public IReadOnlySet<string> ReachedStages => _reachedStages;
+
+        public void CollectActionByName(string actionName) {
+            var visitKey = _owner.Name + "\u001f" + actionName;
+            if (!_visitedActions.Add(visitKey))
+                return;
+            var variants = _env.ActionsNamed(_owner, actionName);
+            var hooks = HooksForAction(ContractEventHooks(_env.Domain, _owner), actionName, variants);
+            if (hooks.Count > 0)
+                _selfSlots.Add(ContractEventVersionNames.FieldName(_owner));
+            foreach (var variant in variants)
+                CollectEffectList(variant.Effects, variant, binders: null);
+        }
+
+        public void CollectEffectList(
+            IReadOnlyList<Poly.DomainModeling.Ontology.Effect> effects,
+            Action? action,
+            IReadOnlyDictionary<string, Entity>? binders) {
+            foreach (var effect in effects)
+                CollectEffect(effect, action, binders);
+        }
+
+        private void CollectEffect(
+            Poly.DomainModeling.Ontology.Effect effect,
+            Action? action,
+            IReadOnlyDictionary<string, Entity>? binders) {
+            switch (effect) {
+                case CompositeEffect composite:
+                    CollectEffectList(composite.Effects, action, binders);
+                    break;
+                case ConditionalEffect conditional:
+                    CollectEffectList(conditional.ThenEffects, action, binders);
+                    if (conditional.ElseEffects is { Count: > 0 } otherwise)
+                        CollectEffectList(otherwise, action, binders);
+                    break;
+                case AssignEffect assign:
+                    CollectAssignedSlot(assign);
+                    break;
+                case StageTransitionEffect transition:
+                    CollectStageTransition(transition.TargetStage.StageName, action);
+                    break;
+                case CreateEntityInstance create:
+                    if (create.RelationshipName is { Length: > 0 } relationshipName) {
+                        var relationship = _owner.Navigations.FirstOrDefault(candidate =>
+                            string.Equals(candidate.Name, relationshipName, StringComparison.Ordinal))
+                            ?? throw new InvalidOperationException(
+                                $"Create on '{_owner.Name}' names unknown relationship '{relationshipName}'.");
+                        AddRelationshipWrite(relationship);
+                    }
+                    if (_captureRelatedTargets)
+                        CollectCreatePeers(create.Type.TypeName, create.Initializers, action);
+                    break;
+                case CreateEntityInRelationshipEffect createIn: {
+                        var relationship = _owner.Navigations.FirstOrDefault(candidate =>
+                            string.Equals(candidate.Name, createIn.RelationshipName, StringComparison.Ordinal))
+                            ?? throw new InvalidOperationException(
+                                $"Create-in on '{_owner.Name}' names unknown relationship '{createIn.RelationshipName}'.");
+                        AddRelationshipWrite(relationship);
+                        if (_captureRelatedTargets)
+                            CollectCreatePeers(relationship.Target.TypeName, createIn.Initializers, action);
+                        CollectCreatedEntryWrites(_env.FindEntity(relationship.Target.TypeName), relationship);
+                        break;
+                    }
+                case LinkEffect:
+                    throw new InvalidOperationException(
+                        $"Cannot emit action-state rollback for entity '{_owner.Name}': link can remove or reorder a collection and cannot be restored soundly.");
+                case UnlinkEffect:
+                    throw new InvalidOperationException(
+                        $"Cannot emit action-state rollback for entity '{_owner.Name}': unlink can remove or reorder a collection and cannot be restored soundly.");
+                case InvokeActionEffect invoke: {
+                        if (invoke.TargetRelationship is null) {
+                            CollectActionByName(invoke.ActionName);
+                            break;
+                        }
+                        if (binders is not null && binders.ContainsKey(invoke.TargetRelationship))
+                            break;
+                        var navigation = _owner.Navigations.FirstOrDefault(candidate =>
+                            string.Equals(candidate.Name, invoke.TargetRelationship, StringComparison.Ordinal));
+                        if (navigation is null) {
+                            if (!_captureRelatedTargets)
+                                break;
+                            throw new InvalidOperationException(
+                                $"Invoke on '{_owner.Name}' names unknown relationship '{invoke.TargetRelationship}'.");
+                        }
+                        var targetEntity = _env.FindEntity(navigation.Target.TypeName);
+                        var target = ComputeActionSelfSlots(targetEntity, [invoke.ActionName]);
+                        if (_captureRelatedTargets && target.Slots.Count > 0) {
+                            AddTarget(
+                                $"nav:{navigation.Name}",
+                                new Member(new ThisReference(), ToPascalCase(navigation.Name)),
+                                targetEntity.Name,
+                                isCollection: false,
+                                nullable: !navigation.IsRequiredToOne(),
+                                target.Slots,
+                                AlwaysCaptureFilter.Instance);
+                        }
+                        AddOwnerSubscriptionsTriggeredBy(targetEntity, target.Stages);
+                        break;
+                    }
+                case ForEachInvokeEffect forEachInvoke: {
+                        var navigation = _owner.Navigations.FirstOrDefault(candidate =>
+                            string.Equals(candidate.Name, forEachInvoke.RelationshipName, StringComparison.Ordinal))
+                            ?? throw new InvalidOperationException(
+                                $"For-each invoke on '{_owner.Name}' names unknown relationship '{forEachInvoke.RelationshipName}'.");
+                        var targetEntity = _env.FindEntity(navigation.Target.TypeName);
+                        var target = ComputeActionSelfSlots(targetEntity, [forEachInvoke.ActionName]);
+                        var filter = forEachInvoke.Predicate switch {
+                            null => (RollbackCaptureFilter)AlwaysCaptureFilter.Instance,
+                            ForEachStageMembership membership => new StageCaptureFilter(targetEntity.Name, membership.StageName),
+                            ForEachNamedPolicy policy => new PolicyCaptureFilter(policy.PolicyName),
+                            _ => throw new NotSupportedException(
+                                $"Unsupported ForEachInvoke predicate '{forEachInvoke.Predicate.GetType().Name}'."),
+                        };
+                        if (_captureRelatedTargets && target.Slots.Count > 0) {
+                            AddTarget(
+                                $"coll:{navigation.Name}",
+                                new Member(new ThisReference(), ToPascalCase(navigation.Name)),
+                                targetEntity.Name,
+                                isCollection: true,
+                                nullable: false,
+                                target.Slots,
+                                filter);
+                        }
+                        AddOwnerSubscriptionsTriggeredBy(targetEntity, target.Stages);
+                        break;
+                    }
+                case ForEachEffect loop: {
+                        var navigation = _owner.Navigations.FirstOrDefault(candidate =>
+                            string.Equals(candidate.Name, loop.RelationshipName, StringComparison.Ordinal))
+                            ?? throw new InvalidOperationException(
+                                $"For-each on '{_owner.Name}' names unknown relationship '{loop.RelationshipName}'.");
+                        var targetEntity = _env.FindEntity(navigation.Target.TypeName);
+                        var invokedActions = new HashSet<string>(StringComparer.Ordinal);
+                        CollectBinderInvocations(loop.Body, loop.BinderName, invokedActions);
+                        if (invokedActions.Count > 0) {
+                            var target = ComputeActionSelfSlots(targetEntity, invokedActions);
+                            var filter = loop.Where is null
+                                ? (RollbackCaptureFilter)AlwaysCaptureFilter.Instance
+                                : new WhereCaptureFilter(loop.Where, loop.BinderName, targetEntity.Name);
+                            if (_captureRelatedTargets && target.Slots.Count > 0) {
+                                AddTarget(
+                                    $"coll:{navigation.Name}",
+                                    new Member(new ThisReference(), ToPascalCase(navigation.Name)),
+                                    targetEntity.Name,
+                                    isCollection: true,
+                                    nullable: false,
+                                    target.Slots,
+                                    filter);
+                            }
+                            AddOwnerSubscriptionsTriggeredBy(targetEntity, target.Stages);
+                        }
+                        var innerBinders = binders is null
+                            ? new Dictionary<string, Entity>(StringComparer.Ordinal)
+                            : new Dictionary<string, Entity>(binders, StringComparer.Ordinal);
+                        innerBinders[loop.BinderName] = targetEntity;
+                        CollectEffectList(loop.Body, action, innerBinders);
+                        break;
+                    }
+                default:
+                    throw new InvalidOperationException(
+                        $"Unsupported effect '{effect.GetType().Name}' while planning action rollback for '{_owner.Name}'.");
+            }
+        }
+
+        private void CollectAssignedSlot(AssignEffect assign) {
+            if (assign.Target is not PropertyAccess target) {
+                throw new InvalidOperationException(
+                    $"Assign target on '{_owner.Name}' is not a plain property and cannot be restored soundly.");
+            }
+            var property = _owner.Properties.FirstOrDefault(candidate =>
+                string.Equals(candidate.Name, target.Name, StringComparison.Ordinal));
+            if (property is not null) {
+                if (IsUnsupportedMutableCollectionShapeName(property.Type.TypeName)) {
+                    throw new InvalidOperationException(
+                        $"Cannot emit action-state rollback for entity '{_owner.Name}' property '{property.Name}': "
+                        + "assigning a collection cannot be restored soundly.");
+                }
+                _selfSlots.Add(property.Name);
+                return;
+            }
+            if (string.Equals(target.Name, "CurrentStage", StringComparison.Ordinal) && _owner.Stages.Count > 0) {
+                _selfSlots.Add("CurrentStage");
+                return;
+            }
+            throw new InvalidOperationException(
+                $"Assign target '{target.Name}' on entity '{_owner.Name}' cannot be restored soundly.");
+        }
+
+        private static bool IsUnsupportedMutableCollectionShapeName(string typeName) =>
+            typeName is "List" or "HashSet" or "IList" or "ICollection" or "ISet" or "Dictionary"
+                or "System.Collections.Generic.List" or "System.Collections.Generic.HashSet"
+                or "System.Collections.Generic.IList" or "System.Collections.Generic.ICollection"
+                or "System.Collections.Generic.ISet" or "System.Collections.Generic.Dictionary";
+
+        private void AddRelationshipWrite(Relationship navigation) {
+            if (navigation.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany)
+                _selfSlots.Add("_" + DomainTypeMapping.ToCamelCase(ToPascalCase(navigation.Name)));
+            else
+                _selfSlots.Add(ToPascalCase(navigation.Name));
+        }
+
+        private void CollectCreatePeers(
+            string createdTypeName,
+            IReadOnlyList<Poly.DomainModeling.Ontology.Effects.PropertyBinding> initializers,
+            Action? action) {
+            var created = _env.FindEntity(createdTypeName);
+            foreach (var initializer in initializers) {
+                var navigation = created.Navigations.FirstOrDefault(candidate =>
+                    string.Equals(candidate.Name, initializer.PropertyName, StringComparison.Ordinal));
+                if (navigation is null)
+                    continue;
+                var peer = _env.FindEntity(navigation.Target.TypeName);
+                var inverse = CreateInWiring.Inverse(created, navigation, peer);
+                if (inverse is null)
+                    continue;
+                var isCollection = navigation.Cardinality is RelationshipCardinality.OneToMany
+                    or RelationshipCardinality.ManyToMany;
+                if (isCollection && CreateInWiring.IsCollection(inverse))
+                    continue;
+                var target = ResolveEntityExpression(initializer.Expression, _owner, action, _env.Domain);
+                if (target is null
+                    || target.IsCollection != isCollection
+                    || !string.Equals(target.EntityName, peer.Name, StringComparison.Ordinal))
+                    continue;
+                var slot = CreateInWiring.IsCollection(inverse)
+                    ? "_" + DomainTypeMapping.ToCamelCase(ToPascalCase(inverse.Name))
+                    : ToPascalCase(inverse.Name);
+                AddTarget(
+                    target.Key,
+                    target.Expression,
+                    peer.Name,
+                    target.IsCollection,
+                    target.Nullable,
+                    [slot],
+                    AlwaysCaptureFilter.Instance);
+            }
+        }
+
+        private void CollectCreatedEntryWrites(Entity created, Relationship ownerNavigation) {
+            if (created.InitialStage is not { OnEntryEffects.Count: > 0 } initial)
+                return;
+            var filled = CreateInWiring.FilledNavigation(_owner, ownerNavigation, created);
+            if (filled is null)
+                return;
+            var entryCollector = new RollbackWriteCollector(_env, created, captureRelatedTargets: true);
+            entryCollector.CollectEffectList(initial.OnEntryEffects, action: null, binders: null);
+            var ownerKey = "nav:" + filled.Name;
+            if (entryCollector._targets.TryGetValue(ownerKey, out var ownerTarget)
+                && string.Equals(ownerTarget.EntityName, _owner.Name, StringComparison.Ordinal))
+                _selfSlots.UnionWith(ownerTarget.Slots);
+        }
+
+        private void CollectStageTransition(string stageName, Action? action) {
+            if (_owner.Stages.Count > 0)
+                _selfSlots.Add("CurrentStage");
+            var esm = _env.Analysis.GetStructure(_owner);
+            if (esm?.LifecyclePropertyName is { } lifecycle
+                && _owner.Properties.Any(property => string.Equals(property.Name, lifecycle, StringComparison.Ordinal))) {
+                _selfSlots.Add(lifecycle);
+            }
+            if (EffectHelpers.HasAutomaticTransitions(_owner))
+                _selfSlots.Add("_automaticStageChain");
+            _reachedStages.Add(stageName);
+            var targetSubs = _env.TargetSubs(_owner.Name);
+            var watched = targetSubs.Any(info =>
+                string.Equals(info.StageName, stageName, StringComparison.Ordinal));
+            if (watched) {
+                _selfSlots.Add("_notifyDepth");
+                var notifyStages = targetSubs.Select(info => info.StageName)
+                    .ToHashSet(StringComparer.Ordinal);
+                if (esm is not null && DefersCreationNotifications(_owner, esm, notifyStages)) {
+                    _selfSlots.Add(PendingStageNotificationsFieldName);
+                    _selfSlots.Add(DeferringStageNotificationsFieldName);
+                }
+            }
+
+            var targetStage = _owner.Stages.FirstOrDefault(stage =>
+                string.Equals(stage.Name, stageName, StringComparison.Ordinal));
+            if (targetStage is not null)
+                CollectStageEffects("entry", targetStage, targetStage.OnEntryEffects, action);
+            foreach (var sourceStage in _owner.Stages)
+                CollectStageEffects("exit", sourceStage, sourceStage.OnExitEffects, action);
+
+            foreach (var info in targetSubs.Where(info =>
+                         string.Equals(info.StageName, stageName, StringComparison.Ordinal))) {
+                var slots = _env.SubscriptionSelfSlots(info);
+                if (info.SourceEntity.Name == _owner.Name) {
+                    _selfSlots.UnionWith(slots);
+                    continue;
+                }
+                if (!_captureRelatedTargets || slots.Count == 0)
+                    continue;
+                var inverse = SubscriptionInverse(info.SourceEntity, info.Relationship, _owner);
+                if (inverse is not null) {
+                    var isCollection = inverse.Cardinality is RelationshipCardinality.OneToMany
+                        or RelationshipCardinality.ManyToMany;
+                    AddTarget(
+                        (isCollection ? "coll:" : "nav:") + inverse.Name,
+                        new Member(new ThisReference(), ToPascalCase(inverse.Name)),
+                        info.SourceEntity.Name,
+                        isCollection,
+                        nullable: !isCollection && !inverse.IsRequiredToOne(),
+                        slots,
+                        AlwaysCaptureFilter.Instance);
+                }
+                else {
+                    var fieldName = SubscriberRegistryFieldName(info);
+                    AddTarget(
+                        "reg:" + fieldName,
+                        new Member(new ThisReference(), fieldName),
+                        info.SourceEntity.Name,
+                        isCollection: true,
+                        nullable: true,
+                        slots,
+                        AlwaysCaptureFilter.Instance);
+                }
+            }
+        }
+
+        private void CollectStageEffects(
+            string kind, Stage stage, IReadOnlyList<Poly.DomainModeling.Ontology.Effect> effects, Action? action) {
+            if (effects.Count == 0)
+                return;
+            if (!_visitedStageEffects.Add($"{_owner.Name}\u001f{kind}\u001f{stage.Name}"))
+                return;
+            CollectEffectList(effects, action, binders: null);
+        }
+
+        private void AddOwnerSubscriptionsTriggeredBy(Entity targetEntity, IReadOnlySet<string> stages) {
+            if (stages.Count == 0)
+                return;
+            foreach (var info in _env.TargetSubs(targetEntity.Name)) {
+                if (!string.Equals(info.SourceEntity.Name, _owner.Name, StringComparison.Ordinal))
+                    continue;
+                if (!stages.Contains(info.StageName))
+                    continue;
+                _selfSlots.UnionWith(_env.SubscriptionSelfSlots(info));
+            }
+        }
+
+        private (IReadOnlyList<string> Slots, IReadOnlySet<string> Stages) ComputeActionSelfSlots(
+            Entity targetEntity, IEnumerable<string> actionNames) {
+            var collector = new RollbackWriteCollector(_env, targetEntity, captureRelatedTargets: false);
+            foreach (var actionName in actionNames)
+                collector.CollectActionByName(actionName);
+            return (
+                collector.SelfSlots.OrderBy(slot => slot, StringComparer.Ordinal).ToList(),
+                collector.ReachedStages);
+        }
+
+        private void AddTarget(
+            string key,
+            Node expression,
+            string entityName,
+            bool isCollection,
+            bool nullable,
+            IEnumerable<string> slots,
+            RollbackCaptureFilter filter) {
+            if (!_targets.TryGetValue(key, out var target)) {
+                target = new TargetAccumulator(key, expression, entityName, isCollection, nullable, filter);
+                _targets[key] = target;
+                _targetOrder.Add(key);
+            }
+            else {
+                if (!string.Equals(target.EntityName, entityName, StringComparison.Ordinal)
+                    || target.IsCollection != isCollection)
+                    throw new InvalidOperationException(
+                        $"Rollback target '{key}' on '{_owner.Name}' resolved inconsistently.");
+                target.Filter = MergeFilters(target.Filter, filter);
+            }
+            target.Slots.UnionWith(slots);
+        }
+
+        private static RollbackCaptureFilter MergeFilters(
+            RollbackCaptureFilter left, RollbackCaptureFilter right) {
+            if (left is AlwaysCaptureFilter || right is AlwaysCaptureFilter)
+                return AlwaysCaptureFilter.Instance;
+            var filters = new List<RollbackCaptureFilter>();
+            AddFilterParts(left, filters);
+            AddFilterParts(right, filters);
+            var distinct = new List<RollbackCaptureFilter>();
+            foreach (var filter in filters) {
+                if (!distinct.Contains(filter))
+                    distinct.Add(filter);
+            }
+            return distinct.Count == 1 ? distinct[0] : new OrCaptureFilter(distinct);
+        }
+
+        private static void AddFilterParts(
+            RollbackCaptureFilter filter, List<RollbackCaptureFilter> into) {
+            if (filter is OrCaptureFilter or) {
+                foreach (var part in or.Filters)
+                    AddFilterParts(part, into);
+            }
+            else {
+                into.Add(filter);
+            }
+        }
+
+        private static void CollectBinderInvocations(
+            IReadOnlyList<Poly.DomainModeling.Ontology.Effect> effects,
+            string binderName,
+            HashSet<string> into) {
+            foreach (var effect in effects) {
+                switch (effect) {
+                    case InvokeActionEffect invoke
+                        when string.Equals(invoke.TargetRelationship, binderName, StringComparison.Ordinal):
+                        into.Add(invoke.ActionName);
+                        break;
+                    case CompositeEffect composite:
+                        CollectBinderInvocations(composite.Effects, binderName, into);
+                        break;
+                    case ConditionalEffect conditional:
+                        CollectBinderInvocations(conditional.ThenEffects, binderName, into);
+                        if (conditional.ElseEffects is { Count: > 0 } otherwise)
+                            CollectBinderInvocations(otherwise, binderName, into);
+                        break;
+                    case ForEachEffect loop:
+                        CollectBinderInvocations(loop.Body, binderName, into);
+                        break;
+                }
+            }
+        }
+
+        public ActionWritePlan BuildPlan() {
+            var self = _selfSlots.OrderBy(slot => slot, StringComparer.Ordinal).ToList();
+            var targets = new List<ActionWriteTarget>();
+            foreach (var key in _targetOrder) {
+                var target = _targets[key];
+                targets.Add(new ActionWriteTarget(
+                    target.Key,
+                    target.Expression,
+                    target.EntityName,
+                    target.IsCollection,
+                    target.Nullable,
+                    target.Slots.OrderBy(slot => slot, StringComparer.Ordinal).ToList(),
+                    target.Filter));
+            }
+            return new ActionWritePlan(self, targets);
+        }
+    }
+
+    private static ActionRollbackCatalog BuildActionRollbackCatalog(
+        Domain domain, INodeMetadataProvider analysis) {
+        var env = new RollbackPlanEnvironment(domain, analysis);
+        var catalog = new ActionRollbackCatalog();
+        foreach (var entity in domain.Types.OfType<Entity>()) {
+            var variants = entity.Actions.Concat(entity.Stages.SelectMany(stage => stage.Actions)).ToList();
+            foreach (var group in variants.GroupBy(action => action.Name, StringComparer.Ordinal)) {
+                var groupVariants = group.ToList();
+                if (!ActionGroupRequiresStateRollback(entity, groupVariants, domain))
+                    continue;
+                var collector = new RollbackWriteCollector(env, entity, captureRelatedTargets: true);
+                collector.CollectActionByName(group.Key);
+                var plan = collector.BuildPlan();
+                catalog.AddActionPlan(entity.Name, group.Key, plan);
+                catalog.RegisterPlan(entity.Name, plan.SelfSlots);
+                foreach (var target in plan.Targets)
+                    catalog.RegisterPlan(target.EntityName, target.Slots);
+            }
+        }
+        catalog.Seal();
+        return catalog;
+    }
+
+    private static bool ActionGroupRequiresStateRollback(
+        Entity entity, IReadOnlyList<Action> variants, Domain domain) {
+        var hooks = HooksForAction(ContractEventHooks(domain, entity), variants[0].Name, variants);
+        return variants.Any(variant => ActionRequiresStateRollback(entity, variant, hooks.Count > 0));
+    }
+
+    private sealed record RollbackFilterCondition(
+        Node Condition, List<Node> Prelude, List<Variable> Locals);
+
+    private static RollbackFilterCondition BuildCaptureFilterCondition(
+        RollbackCaptureFilter filter,
+        Variable candidate,
+        Entity owner,
+        Entity target,
+        IReadOnlyList<Action> actions,
+        Domain domain,
+        INodeMetadataProvider analysis) {
+        switch (filter) {
+            case AlwaysCaptureFilter:
+                return new RollbackFilterCondition(new Constant(true), [], []);
+            case StageCaptureFilter stage: {
+                    var enumName = analysis.GetStructure(target)?.StageEnumTypeName
+                        ?? StageEnumName.Of(analysis.GetStructure(target), target.Name);
+                    return new RollbackFilterCondition(
+                        new Equal(
+                            new Member(candidate, "CurrentStage"),
+                            new Member(new NamedTypeReference(enumName), stage.StageName)),
+                        [], []);
+                }
+            case PolicyCaptureFilter policy:
+                return new RollbackFilterCondition(
+                    new Invoke(new Member(candidate, policy.PolicyName)), [], []);
+            case WhereCaptureFilter where: {
+                    var parameters = new Dictionary<string, Node>(StringComparer.Ordinal) {
+                        [where.BinderName] = candidate,
+                    };
+                    var actionParameterNames = actions
+                        .SelectMany(action => action.Parameters)
+                        .Select(parameter => parameter.Name)
+                        .ToHashSet(StringComparer.Ordinal);
+                    var context = new LoweringContext(
+                        new ThisReference(),
+                        analysis,
+                        domain,
+                        Parameters: parameters,
+                        ActionParameterNames: actionParameterNames,
+                        EnumPropertyNames: GetEnumPropertyNames(owner, domain, analysis),
+                        PropertyTypeResolver: EffectLoweringPass.BuildPropertyTypeResolver(owner),
+                        SourceEntityName: owner.Name) {
+                        ParameterEntityTypes = new Dictionary<string, string>(StringComparer.Ordinal) {
+                            [where.BinderName] = target.Name,
+                        },
+                    };
+                    var lowered = new DomainExpressionLoweringPass(context)
+                        .LowerCondition(where.Expression, new ThisReference());
+                    return new RollbackFilterCondition(
+                        lowered.Value,
+                        [.. lowered.Statements],
+                        [.. lowered.Variables]);
+                }
+            case OrCaptureFilter or: {
+                    var prelude = new List<Node>();
+                    var locals = new List<Variable>();
+                    Node? condition = null;
+                    foreach (var part in or.Filters) {
+                        var lowered = BuildCaptureFilterCondition(
+                            part, candidate, owner, target, actions, domain, analysis);
+                        prelude.AddRange(lowered.Prelude);
+                        locals.AddRange(lowered.Locals);
+                        condition = condition is null
+                            ? lowered.Condition
+                            : new Syntactic.Or(condition, lowered.Condition);
+                    }
+                    return new RollbackFilterCondition(
+                        condition ?? new Constant(true), prelude, locals);
+                }
+            default:
+                throw new InvalidOperationException(
+                    $"Unsupported rollback capture filter '{filter.GetType().Name}'.");
+        }
+    }
+
     /// <summary>
-    /// Builds the targeted capture/restore statements for an action wrapper. It snapshots this entity and the
-    /// related aggregate objects the action can reach or mutate: entity parameters, notification subscribers
-    /// (inverse navigations and registry lists) when the action reaches a watched stage, and invoked target
-    /// entities/collections.
+    /// Builds the selective capture/restore statements for an action wrapper. Only the slots the action's
+    /// transitive effects can write are captured: scalars assigned, collections appended, list counts for
+    /// append-only restore, and related targets the action invokes or notifies. Guard-rejected calls capture
+    /// nothing because validation runs before these statements.
     /// </summary>
     private static ActionRollbackPlan BuildActionRollbackPlan(
         Entity entity,
         IReadOnlyList<Action> actions,
-        IReadOnlyList<SubscriptionInfo>? targetSubs,
-        Domain domain) {
+        Domain domain,
+        INodeMetadataProvider analysis,
+        ActionRollbackCatalog catalog) {
         ArgumentNullException.ThrowIfNull(domain);
+        ArgumentNullException.ThrowIfNull(analysis);
+        ArgumentNullException.ThrowIfNull(catalog);
+        var writePlan = catalog.ActionPlan(entity.Name, actions[0].Name);
         var locals = new List<Node>();
         var capture = new List<Node>();
         var restore = new List<Node>();
         var index = 0;
 
-        var thisState = new Variable("__savedThisState");
-        locals.Add(thisState);
-        capture.Add(new Assignment(thisState, new Invoke(new Member(new ThisReference(), CaptureActionStateMethodName))));
+        int selfPlanIndex = -1;
+        Variable? thisState = null;
+        if (writePlan.SelfSlots.Count > 0) {
+            selfPlanIndex = catalog.PlanIndex(entity.Name, writePlan.SelfSlots);
+            thisState = new Variable("__savedThisState");
+            locals.Add(thisState);
+            capture.Add(new Assignment(
+                thisState,
+                new Invoke(new Member(new ThisReference(), ActionStateCaptureMethodName(selfPlanIndex)))));
+        }
 
-        var targets = BuildRelatedSnapshotTargets(entity, actions, targetSubs, domain);
-        foreach (var target in targets) {
+        foreach (var target in writePlan.Targets) {
             var id = index++;
+            var planIndex = catalog.PlanIndex(target.EntityName, target.Slots);
+            var snapshotType = new NamedTypeReference(ActionStateTypeName(target.EntityName, planIndex));
             if (!target.IsCollection) {
                 var targetVar = new Variable($"__savedTarget{id}");
                 var stateVar = new Variable($"__savedTargetState{id}") {
-                    DeclaredType = TypeReference.To(typeof(object)),
+                    DeclaredType = snapshotType,
                 };
                 locals.Add(targetVar);
                 locals.Add(stateVar);
                 capture.Add(new Assignment(targetVar, target.Expression));
-                capture.Add(new Assignment(stateVar, new NullForgiving(new Constant(null))));
+                capture.Add(new Assignment(stateVar, new NullForgiving(new Default(snapshotType))));
                 capture.Add(new IfStatement(
                     new NotEqual(targetVar, new Constant(null)),
                     new Block([new Assignment(stateVar,
-                        new Invoke(new Member(targetVar, CaptureActionStateMethodName)))])));
+                        new Invoke(new Member(targetVar, ActionStateCaptureMethodName(planIndex))))])));
                 restore.Add(new IfStatement(
                     new NotEqual(targetVar, new Constant(null)),
-                    new Block([new Invoke(new Member(targetVar, RestoreActionStateMethodName), stateVar)])));
+                    new Block([new Invoke(
+                        new Member(targetVar, ActionStateRestoreMethodName(planIndex)), stateVar)])));
                 continue;
             }
 
             var elementType = new NamedTypeReference(target.EntityName);
-            var listType = new NamedTypeReference("List", TypeArguments: [elementType]);
-            // A nullable collection target is assigned in both branches of the capture if/else;
-            // declaring its local nullable keeps the emitted default initialization warning-free.
-            var targetsVar = new Variable($"__savedTargets{id}") {
-                DeclaredType = target.Nullable ? new OptionalTypeReference(listType) : listType,
-            };
-            var statesVar = new Variable($"__savedTargetStates{id}");
-            var itemVar = new Variable($"__savedItem{id}");
-            var fillIndex = new Variable($"__savedIndex{id}") { DeclaredType = TypeReference.To(typeof(int)) };
+            var targetsArrayType = new CollectionTypeReference(elementType, CollectionKind.Array);
+            var statesArrayType = new CollectionTypeReference(snapshotType, CollectionKind.Array);
+            var targetsVar = new Variable($"__savedTargets{id}") { DeclaredType = targetsArrayType };
+            var statesVar = new Variable($"__savedTargetStates{id}") { DeclaredType = statesArrayType };
+            var countVar = new Variable($"__savedCount{id}") { DeclaredType = TypeReference.To(typeof(int)) };
+            var restoreIndex = new Variable($"__restoreIndex{id}") { DeclaredType = TypeReference.To(typeof(int)) };
+            var collectionVar = new Variable($"__savedCollection{id}");
+            locals.Add(collectionVar);
             locals.Add(targetsVar);
             locals.Add(statesVar);
-            locals.Add(fillIndex);
+            locals.Add(countVar);
+            locals.Add(restoreIndex);
+            capture.Add(new Assignment(collectionVar, target.Expression));
+            capture.Add(new Assignment(countVar, new Constant(0)));
+            Node CountExpression() => target.Nullable
+                ? new Syntactic.Conditional(
+                    new Equal(collectionVar, new Constant(null)),
+                    new Constant(0),
+                    new Member(collectionVar, "Count"))
+                : new Member(collectionVar, "Count");
+            capture.Add(new Assignment(targetsVar, new NewArray(elementType, CountExpression())));
+            capture.Add(new Assignment(statesVar, new NewArray(snapshotType, CountExpression())));
+
+            var candidate = new Variable($"__savedTarget{id}");
+            var filter = BuildCaptureFilterCondition(
+                target.Filter, candidate,
+                entity, envEntity(domain, target.EntityName), actions, domain, analysis);
+            var loopNodes = new List<Node>();
+            var loopLocals = new List<Variable>();
+            if (target.Filter is not AlwaysCaptureFilter) {
+                loopNodes.AddRange(filter.Prelude);
+                loopLocals.AddRange(filter.Locals);
+                loopNodes.Add(new IfStatement(
+                    new Syntactic.Not(filter.Condition),
+                    new Block([new ContinueStatement()])));
+            }
+            loopNodes.Add(new Assignment(
+                new IndexAccess(targetsVar, countVar), candidate));
+            loopNodes.Add(new Assignment(
+                new IndexAccess(statesVar, countVar),
+                new Invoke(new Member(candidate, ActionStateCaptureMethodName(planIndex)))));
+            loopNodes.Add(new Assignment(countVar, new Syntactic.Add(countVar, new Constant(1))));
+            var loop = new ForEachLoop(candidate, collectionVar, new Block(loopNodes, loopLocals));
+
             if (target.Nullable) {
-                var collectionVar = new Variable($"__savedCollection{id}");
-                locals.Add(collectionVar);
-                capture.Add(new Assignment(collectionVar, target.Expression));
                 capture.Add(new IfStatement(
                     new NotEqual(collectionVar, new Constant(null)),
-                    new Block([new Assignment(targetsVar, new New(listType, collectionVar))]),
-                    new Block([new Assignment(targetsVar, new New(listType))])));
+                    new Block([loop])));
             }
             else {
-                capture.Add(new Assignment(targetsVar, new New(listType, target.Expression)));
+                capture.Add(loop);
             }
-            capture.Add(new Assignment(statesVar, new NewArray(
-                new OptionalTypeReference(TypeReference.To(typeof(object))),
-                new Member(targetsVar, "Count"))));
-            capture.Add(new Assignment(fillIndex, new Constant(0)));
-            capture.Add(new WhileLoop(
-                new LessThan(fillIndex, new Member(targetsVar, "Count")),
-                new Block([
-                    new Assignment(
-                        new IndexAccess(statesVar, fillIndex),
-                        new Invoke(new Member(
-                            new IndexAccess(targetsVar, fillIndex), CaptureActionStateMethodName))),
-                    new Assignment(fillIndex, new Syntactic.Add(fillIndex, new Constant(1)))
-                ])));
 
-            var restoreIndex = new Variable($"__restoreIndex{id}") { DeclaredType = TypeReference.To(typeof(int)) };
-            locals.Add(restoreIndex);
             restore.Add(new Assignment(restoreIndex, new Constant(0)));
             restore.Add(new WhileLoop(
-                new LessThan(restoreIndex, new Member(targetsVar, "Count")),
+                new LessThan(restoreIndex, countVar),
                 new Block([
                     new Invoke(
-                        new Member(new IndexAccess(targetsVar, restoreIndex), RestoreActionStateMethodName),
-                        new NullForgiving(new IndexAccess(statesVar, restoreIndex))),
+                        new Member(
+                            new IndexAccess(targetsVar, restoreIndex), ActionStateRestoreMethodName(planIndex)),
+                        new IndexAccess(statesVar, restoreIndex)),
                     new Assignment(restoreIndex, new Syntactic.Add(restoreIndex, new Constant(1)))
                 ])));
         }
 
-        restore.Add(new Invoke(new Member(new ThisReference(), RestoreActionStateMethodName), thisState));
+        if (thisState is not null) {
+            restore.Add(new Invoke(
+                new Member(new ThisReference(), ActionStateRestoreMethodName(selfPlanIndex)), thisState));
+        }
         return new ActionRollbackPlan(locals, capture, restore);
     }
+
+    private static Entity envEntity(Domain domain, string entityName) =>
+        domain.Types.OfType<Entity>().FirstOrDefault(entity =>
+            string.Equals(entity.Name, entityName, StringComparison.Ordinal))
+        ?? throw new InvalidOperationException($"Unknown rollback target entity '{entityName}'.");
 
     private static bool EffectsHaveStageTransition(IReadOnlyList<Poly.DomainModeling.Ontology.Effect> effects) {
         foreach (var effect in effects) {
@@ -633,6 +1543,11 @@ public sealed partial class DomainModuleLowering {
                 case Poly.DomainModeling.Ontology.Effects.ForEachInvokeEffect invoke:
                     forEach.Add(invoke.RelationshipName);
                     break;
+                case Poly.DomainModeling.Ontology.Effects.ForEachEffect loop:
+                    if (BodyInvokesBinder(loop.Body, loop.BinderName))
+                        forEach.Add(loop.RelationshipName);
+                    CollectInvokedRelationships(loop.Body, invoked, forEach);
+                    break;
                 case Poly.DomainModeling.Ontology.Effects.CompositeEffect composite:
                     CollectInvokedRelationships(composite.Effects, invoked, forEach);
                     break;
@@ -641,10 +1556,30 @@ public sealed partial class DomainModuleLowering {
                     if (conditional.ElseEffects is { Count: > 0 } otherwise)
                         CollectInvokedRelationships(otherwise, invoked, forEach);
                     break;
-                case Poly.DomainModeling.Ontology.Effects.ForEachEffect loop:
-                    CollectInvokedRelationships(loop.Body, invoked, forEach);
-                    break;
             }
         }
+    }
+
+    private static bool BodyInvokesBinder(
+        IReadOnlyList<Poly.DomainModeling.Ontology.Effect> effects, string binderName) {
+        foreach (var effect in effects) {
+            switch (effect) {
+                case Poly.DomainModeling.Ontology.Effects.InvokeActionEffect invoke
+                    when string.Equals(invoke.TargetRelationship, binderName, StringComparison.Ordinal):
+                    return true;
+                case Poly.DomainModeling.Ontology.Effects.CompositeEffect composite
+                    when BodyInvokesBinder(composite.Effects, binderName):
+                    return true;
+                case Poly.DomainModeling.Ontology.Effects.ConditionalEffect conditional
+                    when BodyInvokesBinder(conditional.ThenEffects, binderName)
+                        || (conditional.ElseEffects is { Count: > 0 } otherwise
+                            && BodyInvokesBinder(otherwise, binderName)):
+                    return true;
+                case Poly.DomainModeling.Ontology.Effects.ForEachEffect loop
+                    when BodyInvokesBinder(loop.Body, binderName):
+                    return true;
+            }
+        }
+        return false;
     }
 }

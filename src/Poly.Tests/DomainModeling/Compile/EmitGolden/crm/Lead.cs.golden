@@ -35,6 +35,16 @@ internal class Lead
     }
     internal DomainResult Convert()
     {
+        if (this.CurrentStage != LeadStage.New)
+        {
+            return DomainResult.Failure(DomainFailure.Stage("'Convert' requires stage 'New' on entity 'Lead'.", "Lead.Convert", "New"));
+        }
+        {
+            if (!this.HasAccount())
+            {
+                return DomainResult.Failure(DomainFailure.Policy("'Convert' blocked by policy 'HasAccount'.", "Lead.Convert", "HasAccount"));
+            }
+        }
         var __savedThisState = this.CaptureActionState();
         var __succeeded = false;
         try
@@ -57,21 +67,15 @@ internal class Lead
     }
     private DomainResult __BodyOfConvert()
     {
-        if (this.CurrentStage != LeadStage.New)
-        {
-            return DomainResult.Failure(DomainFailure.Stage("'Convert' requires stage 'New' on entity 'Lead'.", "Lead.Convert", "New"));
-        }
-        {
-            if (!this.HasAccount())
-            {
-                return DomainResult.Failure(DomainFailure.Policy("'Convert' blocked by policy 'HasAccount'.", "Lead.Convert", "HasAccount"));
-            }
-        }
         this.CurrentStage = LeadStage.Converted;
         return DomainResult.Success();
     }
     internal DomainResult Disqualify()
     {
+        if (this.CurrentStage != LeadStage.New)
+        {
+            return DomainResult.Failure(DomainFailure.Stage("'Disqualify' requires stage 'New' on entity 'Lead'.", "Lead.Disqualify", "New"));
+        }
         var __savedThisState = this.CaptureActionState();
         var __succeeded = false;
         try
@@ -94,10 +98,6 @@ internal class Lead
     }
     private DomainResult __BodyOfDisqualify()
     {
-        if (this.CurrentStage != LeadStage.New)
-        {
-            return DomainResult.Failure(DomainFailure.Stage("'Disqualify' requires stage 'New' on entity 'Lead'.", "Lead.Disqualify", "New"));
-        }
         this.CurrentStage = LeadStage.Dead;
         return DomainResult.Success();
     }
@@ -130,24 +130,10 @@ internal class Lead
         var __created = new Lead(__name, __email, __company, account);
         return DomainResult<Lead>.Success(__created);
     }
-    internal object CaptureActionState()
+    internal __LeadActionState CaptureActionState() => new __LeadActionState(this.CurrentStage);
+    internal void RestoreActionState(__LeadActionState state)
     {
-        var __capturedSlots = new object?[5];
-        __capturedSlots[0] = this.Name;
-        __capturedSlots[1] = this.Email;
-        __capturedSlots[2] = this.Company;
-        __capturedSlots[3] = this.Account;
-        __capturedSlots[4] = this.CurrentStage;
-        return __capturedSlots;
-    }
-    internal void RestoreActionState(object state)
-    {
-        var __savedSlots = (object?[])state;
-        this.Name = (string)__savedSlots[0]!;
-        this.Email = (string)__savedSlots[1]!;
-        this.Company = (string)__savedSlots[2]!;
-        this.Account = (Crm.Account?)__savedSlots[3];
-        this.CurrentStage = (LeadStage)__savedSlots[4]!;
+        this.CurrentStage = state.F0;
     }
     public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("Crm.Lead", "Email", email);
 }

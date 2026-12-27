@@ -55,6 +55,22 @@ internal class EventHold
     }
     internal DomainResult Confirm()
     {
+        if (this.CurrentStage != EventHoldStage.Requested)
+        {
+            return DomainResult.Failure(DomainFailure.Stage("'Confirm' requires stage 'Requested' on entity 'EventHold'.", "EventHold.Confirm", "Requested"));
+        }
+        {
+            if (!this.DatesValid())
+            {
+                return DomainResult.Failure(DomainFailure.Policy("'Confirm' blocked by policy 'DatesValid'.", "EventHold.Confirm", "DatesValid"));
+            }
+        }
+        {
+            if (!this.PartyFits())
+            {
+                return DomainResult.Failure(DomainFailure.Policy("'Confirm' blocked by policy 'PartyFits'.", "EventHold.Confirm", "PartyFits"));
+            }
+        }
         var __savedThisState = this.CaptureActionState();
         var __succeeded = false;
         try
@@ -77,27 +93,20 @@ internal class EventHold
     }
     private DomainResult __BodyOfConfirm()
     {
-        if (this.CurrentStage != EventHoldStage.Requested)
-        {
-            return DomainResult.Failure(DomainFailure.Stage("'Confirm' requires stage 'Requested' on entity 'EventHold'.", "EventHold.Confirm", "Requested"));
-        }
-        {
-            if (!this.DatesValid())
-            {
-                return DomainResult.Failure(DomainFailure.Policy("'Confirm' blocked by policy 'DatesValid'.", "EventHold.Confirm", "DatesValid"));
-            }
-        }
-        {
-            if (!this.PartyFits())
-            {
-                return DomainResult.Failure(DomainFailure.Policy("'Confirm' blocked by policy 'PartyFits'.", "EventHold.Confirm", "PartyFits"));
-            }
-        }
         this.CurrentStage = EventHoldStage.Confirmed;
         return DomainResult.Success();
     }
     internal DomainResult Cancel()
     {
+        if (this.CurrentStage == EventHoldStage.Requested || this.CurrentStage == EventHoldStage.Confirmed)
+        {
+            if (this.CurrentStage == EventHoldStage.Requested || this.CurrentStage == EventHoldStage.Confirmed)
+            { }
+        }
+        else
+        {
+            return DomainResult.Failure(DomainFailure.Stage("'Cancel' is not valid for the current stage on entity 'EventHold'.", "EventHold.Cancel"));
+        }
         var __savedThisState = this.CaptureActionState();
         var __succeeded = false;
         try
@@ -129,12 +138,22 @@ internal class EventHold
     }
     internal DomainResult StartHall()
     {
+        if (this.CurrentStage != EventHoldStage.Confirmed)
+        {
+            return DomainResult.Failure(DomainFailure.Stage("'StartHall' requires stage 'Confirmed' on entity 'EventHold'.", "EventHold.StartHall", "Confirmed"));
+        }
+        {
+            if (this.HasSection())
+            {
+                return DomainResult.Failure(DomainFailure.Policy("'StartHall' blocked by policy 'HasSection'.", "EventHold.StartHall", "HasSection"));
+            }
+        }
         var __savedThisState = this.CaptureActionState();
         var __savedTarget0 = this.Hall;
-        object __savedTargetState0 = null!;
+        __HallActionState_2 __savedTargetState0 = default(__HallActionState_2)!;
         if (__savedTarget0 != null)
         {
-            __savedTargetState0 = __savedTarget0.CaptureActionState();
+            __savedTargetState0 = __savedTarget0.CaptureActionState_2();
         }
         var __succeeded = false;
         try
@@ -153,7 +172,7 @@ internal class EventHold
             {
                 if (__savedTarget0 != null)
                 {
-                    __savedTarget0.RestoreActionState(__savedTargetState0);
+                    __savedTarget0.RestoreActionState_2(__savedTargetState0);
                 }
                 this.RestoreActionState(__savedThisState);
             }
@@ -161,16 +180,6 @@ internal class EventHold
     }
     private DomainResult __BodyOfStartHall()
     {
-        if (this.CurrentStage != EventHoldStage.Confirmed)
-        {
-            return DomainResult.Failure(DomainFailure.Stage("'StartHall' requires stage 'Confirmed' on entity 'EventHold'.", "EventHold.StartHall", "Confirmed"));
-        }
-        {
-            if (this.HasSection())
-            {
-                return DomainResult.Failure(DomainFailure.Policy("'StartHall' blocked by policy 'HasSection'.", "EventHold.StartHall", "HasSection"));
-            }
-        }
         if (this.Hall == null)
         {
             return DomainResult.Failure(DomainFailure.Required("'StartHall' requires a linked 'hall' on entity 'EventHold'.", "EventHold.hall"));
@@ -185,9 +194,19 @@ internal class EventHold
     }
     internal DomainResult StartSection()
     {
+        if (this.CurrentStage != EventHoldStage.Confirmed)
+        {
+            return DomainResult.Failure(DomainFailure.Stage("'StartSection' requires stage 'Confirmed' on entity 'EventHold'.", "EventHold.StartSection", "Confirmed"));
+        }
+        {
+            if (!this.HasSection())
+            {
+                return DomainResult.Failure(DomainFailure.Policy("'StartSection' blocked by policy 'HasSection'.", "EventHold.StartSection", "HasSection"));
+            }
+        }
         var __savedThisState = this.CaptureActionState();
         var __savedTarget0 = this.Section;
-        object __savedTargetState0 = null!;
+        __SectionActionState __savedTargetState0 = default(__SectionActionState)!;
         if (__savedTarget0 != null)
         {
             __savedTargetState0 = __savedTarget0.CaptureActionState();
@@ -217,16 +236,6 @@ internal class EventHold
     }
     private DomainResult __BodyOfStartSection()
     {
-        if (this.CurrentStage != EventHoldStage.Confirmed)
-        {
-            return DomainResult.Failure(DomainFailure.Stage("'StartSection' requires stage 'Confirmed' on entity 'EventHold'.", "EventHold.StartSection", "Confirmed"));
-        }
-        {
-            if (!this.HasSection())
-            {
-                return DomainResult.Failure(DomainFailure.Policy("'StartSection' blocked by policy 'HasSection'.", "EventHold.StartSection", "HasSection"));
-            }
-        }
         if (this.Section == null)
         {
             return DomainResult.Failure(DomainFailure.Required("'StartSection' requires a linked 'section' on entity 'EventHold'.", "EventHold.section"));
@@ -241,18 +250,28 @@ internal class EventHold
     }
     internal DomainResult ReleaseHall()
     {
-        var __savedThisState = this.CaptureActionState();
-        var __savedTarget0 = this.Guest;
-        object __savedTargetState0 = null!;
+        if (this.CurrentStage != EventHoldStage.InUse)
+        {
+            return DomainResult.Failure(DomainFailure.Stage("'ReleaseHall' requires stage 'InUse' on entity 'EventHold'.", "EventHold.ReleaseHall", "InUse"));
+        }
+        {
+            if (this.HasSection())
+            {
+                return DomainResult.Failure(DomainFailure.Policy("'ReleaseHall' blocked by policy 'HasSection'.", "EventHold.ReleaseHall", "HasSection"));
+            }
+        }
+        var __savedThisState = this.CaptureActionState_1();
+        var __savedTarget0 = this.Hall;
+        __HallActionState_2 __savedTargetState0 = default(__HallActionState_2)!;
         if (__savedTarget0 != null)
         {
-            __savedTargetState0 = __savedTarget0.CaptureActionState();
+            __savedTargetState0 = __savedTarget0.CaptureActionState_2();
         }
-        var __savedTarget1 = this.Hall;
-        object __savedTargetState1 = null!;
+        var __savedTarget1 = this.Guest;
+        __GuestActionState_1 __savedTargetState1 = default(__GuestActionState_1)!;
         if (__savedTarget1 != null)
         {
-            __savedTargetState1 = __savedTarget1.CaptureActionState();
+            __savedTargetState1 = __savedTarget1.CaptureActionState_1();
         }
         var __succeeded = false;
         try
@@ -271,28 +290,18 @@ internal class EventHold
             {
                 if (__savedTarget0 != null)
                 {
-                    __savedTarget0.RestoreActionState(__savedTargetState0);
+                    __savedTarget0.RestoreActionState_2(__savedTargetState0);
                 }
                 if (__savedTarget1 != null)
                 {
-                    __savedTarget1.RestoreActionState(__savedTargetState1);
+                    __savedTarget1.RestoreActionState_1(__savedTargetState1);
                 }
-                this.RestoreActionState(__savedThisState);
+                this.RestoreActionState_1(__savedThisState);
             }
         }
     }
     private DomainResult __BodyOfReleaseHall()
     {
-        if (this.CurrentStage != EventHoldStage.InUse)
-        {
-            return DomainResult.Failure(DomainFailure.Stage("'ReleaseHall' requires stage 'InUse' on entity 'EventHold'.", "EventHold.ReleaseHall", "InUse"));
-        }
-        {
-            if (this.HasSection())
-            {
-                return DomainResult.Failure(DomainFailure.Policy("'ReleaseHall' blocked by policy 'HasSection'.", "EventHold.ReleaseHall", "HasSection"));
-            }
-        }
         if (this.Hall == null)
         {
             return DomainResult.Failure(DomainFailure.Required("'ReleaseHall' requires a linked 'hall' on entity 'EventHold'.", "EventHold.hall"));
@@ -312,18 +321,28 @@ internal class EventHold
     }
     internal DomainResult ReleaseSection()
     {
-        var __savedThisState = this.CaptureActionState();
-        var __savedTarget0 = this.Guest;
-        object __savedTargetState0 = null!;
+        if (this.CurrentStage != EventHoldStage.InUse)
+        {
+            return DomainResult.Failure(DomainFailure.Stage("'ReleaseSection' requires stage 'InUse' on entity 'EventHold'.", "EventHold.ReleaseSection", "InUse"));
+        }
+        {
+            if (!this.HasSection())
+            {
+                return DomainResult.Failure(DomainFailure.Policy("'ReleaseSection' blocked by policy 'HasSection'.", "EventHold.ReleaseSection", "HasSection"));
+            }
+        }
+        var __savedThisState = this.CaptureActionState_1();
+        var __savedTarget0 = this.Section;
+        __SectionActionState __savedTargetState0 = default(__SectionActionState)!;
         if (__savedTarget0 != null)
         {
             __savedTargetState0 = __savedTarget0.CaptureActionState();
         }
-        var __savedTarget1 = this.Section;
-        object __savedTargetState1 = null!;
+        var __savedTarget1 = this.Guest;
+        __GuestActionState_1 __savedTargetState1 = default(__GuestActionState_1)!;
         if (__savedTarget1 != null)
         {
-            __savedTargetState1 = __savedTarget1.CaptureActionState();
+            __savedTargetState1 = __savedTarget1.CaptureActionState_1();
         }
         var __succeeded = false;
         try
@@ -346,24 +365,14 @@ internal class EventHold
                 }
                 if (__savedTarget1 != null)
                 {
-                    __savedTarget1.RestoreActionState(__savedTargetState1);
+                    __savedTarget1.RestoreActionState_1(__savedTargetState1);
                 }
-                this.RestoreActionState(__savedThisState);
+                this.RestoreActionState_1(__savedThisState);
             }
         }
     }
     private DomainResult __BodyOfReleaseSection()
     {
-        if (this.CurrentStage != EventHoldStage.InUse)
-        {
-            return DomainResult.Failure(DomainFailure.Stage("'ReleaseSection' requires stage 'InUse' on entity 'EventHold'.", "EventHold.ReleaseSection", "InUse"));
-        }
-        {
-            if (!this.HasSection())
-            {
-                return DomainResult.Failure(DomainFailure.Policy("'ReleaseSection' blocked by policy 'HasSection'.", "EventHold.ReleaseSection", "HasSection"));
-            }
-        }
         if (this.Section == null)
         {
             return DomainResult.Failure(DomainFailure.Required("'ReleaseSection' requires a linked 'section' on entity 'EventHold'.", "EventHold.section"));
@@ -462,33 +471,15 @@ internal class EventHold
     {
         this._notifyDepth = depth;
     }
-    internal object CaptureActionState()
+    internal __EventHoldActionState CaptureActionState() => new __EventHoldActionState(this.CurrentStage);
+    internal void RestoreActionState(__EventHoldActionState state)
     {
-        var __capturedSlots = new object?[10];
-        __capturedSlots[0] = this.Headcount;
-        __capturedSlots[1] = this.Capacity;
-        __capturedSlots[2] = this.DayRate;
-        __capturedSlots[3] = this.StartDate;
-        __capturedSlots[4] = this.EndDate;
-        __capturedSlots[5] = this.Guest;
-        __capturedSlots[6] = this.Hall;
-        __capturedSlots[7] = this.Section;
-        __capturedSlots[8] = this.CurrentStage;
-        __capturedSlots[9] = this._notifyDepth;
-        return __capturedSlots;
+        this.CurrentStage = state.F0;
     }
-    internal void RestoreActionState(object state)
+    internal __EventHoldActionState_1 CaptureActionState_1() => new __EventHoldActionState_1(this.CurrentStage, this._notifyDepth);
+    internal void RestoreActionState_1(__EventHoldActionState_1 state)
     {
-        var __savedSlots = (object?[])state;
-        this.Headcount = (long)__savedSlots[0]!;
-        this.Capacity = (long)__savedSlots[1]!;
-        this.DayRate = (decimal)__savedSlots[2]!;
-        this.StartDate = (DateOnly)__savedSlots[3]!;
-        this.EndDate = (DateOnly)__savedSlots[4]!;
-        this.Guest = (Hotel.Guest)__savedSlots[5]!;
-        this.Hall = (Hotel.Hall)__savedSlots[6]!;
-        this.Section = (Hotel.Section?)__savedSlots[7];
-        this.CurrentStage = (EventHoldStage)__savedSlots[8]!;
-        this._notifyDepth = (int)__savedSlots[9]!;
+        this.CurrentStage = state.F0;
+        this._notifyDepth = state.F1;
     }
 }

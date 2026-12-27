@@ -317,11 +317,6 @@ public sealed class WorkspaceCodegenWave5Tests {
                         error?.GetType().GetProperty("Guard")?.GetValue(error)?.ToString());
                 }
 
-                private sealed class ProbePort : IStoragePort
-                {
-                    public bool Exists(string entity, string property, string value) => false;
-                }
-
                 public static string Run()
                 {
                     // #1596: every child factory that links into an owning aggregate is internal.
@@ -339,18 +334,17 @@ public sealed class WorkspaceCodegenWave5Tests {
                     if (quotaParams.Contains("used") || quotaParams.Contains("seeded"))
                         return "QuotaMeter.Create still accepts used/seeded: " + string.Join(",", quotaParams);
 
-                    var port = new ProbePort();
                     var tenant = Must(Tenant.Create(id: "ten_a"));
                     var other = Must(Tenant.Create(id: "ten_b"));
                     var principal = Must(Principal.Create(id: "prin_1", kind: PrincipalKind.Human, role: Role.Owner, tenant: tenant));
 
                     // #1596: cross-tenant authorization cannot be forged; the action's denial is the only path.
-                    var denied = Must(principal.Authorize(AuthorizationAction.Apply, other, port));
+                    var denied = Must(principal.Authorize(AuthorizationAction.Apply, other));
                     if (denied.Allowed || denied.Reason != DenyReason.TenantMismatch)
                         return $"cross-tenant decision was allowed={denied.Allowed} reason={denied.Reason}";
                     if (principal.Decisions.Count != 1)
                         return "Anchor decision count mismatch";
-                    var allowed = Must(principal.Authorize(AuthorizationAction.List, tenant, port));
+                    var allowed = Must(principal.Authorize(AuthorizationAction.List, tenant));
                     if (!allowed.Allowed || allowed.Reason != DenyReason.None)
                         return "same-tenant decision was not allowed";
 
@@ -359,19 +353,19 @@ public sealed class WorkspaceCodegenWave5Tests {
                     var end = new DateTime(2026, 1, 11, 0, 0, 0, DateTimeKind.Utc);
                     var unordered = InvokeInternalCreate(typeof(QuotaMeter),
                         ("meter", Meter.Documents), ("limit", 10L), ("periodStart", end), ("periodEnd", start),
-                        ("tenant", tenant), ("db", port));
+                        ("tenant", tenant));
                     if (unordered.Success || unordered.Kind != "Policy" || unordered.Guard != "PeriodOrdered")
                         return $"unordered QuotaMeter was not refused by PeriodOrdered: {unordered.Kind}/{unordered.Guard}";
-                    var opened = Must(tenant.OpenQuotaMeter(Meter.Documents, 10L, start, end, port));
+                    var opened = Must(tenant.OpenQuotaMeter(Meter.Documents, 10L, start, end));
                     if (opened.Used != 0L || opened.Seeded)
                         return $"action-created QuotaMeter had forged state used={opened.Used} seeded={opened.Seeded}";
 
                     // #1596: PolyRun is minted only through RunStore.Mint, which enforces capacity and attests.
                     var store = Must(RunStore.Create(id: "rs1", capacity: 1L));
-                    var first = Must(store.Mint("p1", port));
+                    var first = Must(store.Mint("p1"));
                     if (!first.Attested || store.Runs.Count != 1)
                         return "Mint did not attest the first run";
-                    var second = store.Mint("p2", port);
+                    var second = store.Mint("p2");
                     if (second.IsSuccess || store.Runs.Count != 1)
                         return "Mint bypassed the run capacity guard";
 
@@ -955,7 +949,7 @@ public sealed class WorkspaceCodegenWave5Tests {
                         {
                         }
                     }
-                    var created = page.Add("y", port);
+                    var created = page.Add("y");
                     if (!created.IsSuccess)
                         return "Add failed: " + created.ErrorMessage;
                     if (property.GetValue(page) is not IReadOnlyList<Entry> entries || entries.Count != 1)

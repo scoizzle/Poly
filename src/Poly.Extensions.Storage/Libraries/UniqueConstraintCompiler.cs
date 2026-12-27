@@ -35,6 +35,12 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
 
     public bool Applies(Constraint constraint) => constraint is UniqueConstraint;
 
+    bool IConstraintCompiler.NeedsContribution(ConstraintCompileRequest request) {
+        ArgumentNullException.ThrowIfNull(request);
+        _ = request.RequireStorage();
+        return !IsPolyMinted(request.Property);
+    }
+
     public ConstraintContribution Compile(ConstraintCompileRequest request) {
         ArgumentNullException.ThrowIfNull(request);
         var storage = request.RequireStorage();
@@ -97,14 +103,17 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
             guard = new IfStatement(present, new Block([guard]));
         }
 
+        // The port parameter is implied only when the guard actually probes it; a minted
+        // identity emits no guard and no ExistsWith method, so threading db would leave an
+        // unused parameter on Create and every caller.
         return new ConstraintContribution(
             LibraryId,
             request.Entity.Name,
             new ConstraintAnchor.Create(),
             guard is null ? [] : [guard],
             [],
-            [new ImpliedParameter("db", portType, ThreadToCallers: true)],
-            minted ? null : [exists]);
+            guard is null ? [] : [new ImpliedParameter("db", portType, ThreadToCallers: true)],
+            guard is null ? null : [exists]);
     }
 
     private static string Qualify(string? domainName, string entityName) =>

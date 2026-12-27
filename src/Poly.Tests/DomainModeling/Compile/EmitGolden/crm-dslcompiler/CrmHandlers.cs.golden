@@ -497,7 +497,7 @@ internal sealed class OpportunityQueries
 
     public async Task<DomainResult<bool>> HasLinesAsync(int id, CancellationToken ct = default)
     {
-        var value = await _db.Opportunities.AsNoTracking().Where(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id).Select(x => (bool?)((long)x.Lines.Count > 0L)).SingleOrDefaultAsync(ct).ConfigureAwait(false);
+        var value = await _db.Opportunities.AsNoTracking().Where(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id).Select(x => (bool?)(x.Lines.Count > 0L)).SingleOrDefaultAsync(ct).ConfigureAwait(false);
         if (value == null)
         {
             return DomainResult<bool>.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id"));

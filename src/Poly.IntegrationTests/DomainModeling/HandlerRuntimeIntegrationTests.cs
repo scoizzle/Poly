@@ -69,6 +69,10 @@ public sealed class HandlerRuntimeIntegrationTests {
         AuditEntry: entity {
           Message: Text
         }
+
+        Account: entity key(Id) {
+          Id: Text unique length(1, 40)
+        }
         """;
 
     private static readonly Lazy<IReadOnlyDictionary<string, string>> Sources = new(() => {

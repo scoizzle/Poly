@@ -210,6 +210,14 @@ public sealed partial class DbContextGenerator {
         var trackedMethod = TrackedSubscriptionsMethod();
         if (trackedMethod is not null)
             methods.Add(trackedMethod);
+        var sharedTransactionVendor = Poly.DomainModeling.Lowering.DomainAccess.WorkspaceDomainApi(_domain)
+            && _dialect.Name is "sqlite" or "sqlserver"
+            ? _dialect.Name
+            : null;
+        if (sharedTransactionVendor is not null) {
+            methods.Add(BuildCreateSharedTransactionOptionsMethod(sharedTransactionVendor));
+            methods.Add(BuildCanJoinSharedTransactionMethod(sharedTransactionVendor));
+        }
         var fields = new List<FieldDefinitionNode>();
         var versionCacheType = new NamedTypeReference("Dictionary",
             TypeArguments: [
@@ -239,6 +247,8 @@ public sealed partial class DbContextGenerator {
             "System.Threading",
             "System.Threading.Tasks",
         };
+        if (sharedTransactionVendor is not null)
+            usings.Add("Poly.Runtime");
         if (_entities.Any(e => _storageLookup.TryGetValue(e.Name, out var store)
                 && store.Columns.Any(c => string.Equals(c.ClrTypeName, "DateTime", StringComparison.Ordinal))))
             usings.Add("System");
@@ -289,6 +299,57 @@ public sealed partial class DbContextGenerator {
     }
 
     // ── Helpers ────────────────────────────────────────────────
+
+    private MethodDefinitionNode BuildCreateSharedTransactionOptionsMethod(string vendor) {
+        const string connectionName = "connection";
+        var connectionParam = new Parameter(connectionName,
+            new NamedTypeReference("DbConnection", "System.Data.Common"));
+        var builderType = new NamedTypeReference("DbContextOptionsBuilder", "Microsoft.EntityFrameworkCore",
+            TypeArguments: [new NamedTypeReference(_contextName)]);
+        var providerMethod = vendor switch {
+            "sqlite" => "UseSqlite",
+            "sqlserver" => "UseSqlServer",
+            _ => throw new InvalidOperationException($"Unknown shared transaction vendor '{vendor}'."),
+        };
+        var options = new Member(
+            new Invoke(
+                new Member(new New(builderType), providerMethod),
+                new Variable(connectionName),
+                new Constant(false)),
+            "Options");
+        return new MethodDefinitionNode(
+            "CreateSharedTransactionOptions",
+            new NamedTypeReference("DbContextOptions", "Microsoft.EntityFrameworkCore",
+                TypeArguments: [new NamedTypeReference(_contextName)]),
+            Parameters: [connectionParam],
+            Body: new Block([
+                new Invoke(
+                    new Member(new NamedTypeReference("ArgumentNullException", "System"), "ThrowIfNull"),
+                    new Variable(connectionName)),
+                new Return(options),
+            ]),
+            IsStatic: true,
+            AccessModifier: AccessModifier.Public);
+    }
+
+    private MethodDefinitionNode BuildCanJoinSharedTransactionMethod(string vendor) {
+        var transactionName = "transaction";
+        var transactionParam = new Parameter(transactionName,
+            new NamedTypeReference("DbTransaction", "System.Data.Common"));
+        var currentConnection = new Invoke(new Member(
+            new Member(new ThisReference(), "Database"), "GetDbConnection"));
+        var sameTarget = new Invoke(
+            new Member(new NamedTypeReference("WorkspaceTransactionDatabase", "Poly.Runtime"), "IsSameTarget"),
+            new Constant(vendor),
+            currentConnection,
+            new Variable(transactionName));
+        return new MethodDefinitionNode(
+            "CanJoinSharedTransaction",
+            TypeReference.To(typeof(bool)),
+            Parameters: [transactionParam],
+            Body: new Block([new Return(sameTarget)]),
+            AccessModifier: AccessModifier.Public);
+    }
 
     /// <summary>
     /// <c>BumpVersions</c>: the optimistic-concurrency step. It detects changes first, because a

@@ -1942,6 +1942,7 @@ public sealed partial class MinimalApiGenerator {
         var body = new Variable("body");
         var ct = new Variable("ct");
         var ambient = new Variable("ambient");
+        var callerTransaction = new Variable("callerTransaction");
         var transaction = new Variable("transaction");
         var scope = new Variable("scope");
         var result = new Variable("result");
@@ -1955,6 +1956,8 @@ public sealed partial class MinimalApiGenerator {
         var beginTransaction = ConfiguredAwait(new Invoke(new Member(database, "BeginTransactionAsync"), ct));
         var enterScope = new Invoke(new Member(workspaceScopeType, "Enter"),
             new Invoke(new Member(transaction, "GetDbTransaction")));
+        var enterCallerScope = new Invoke(new Member(workspaceScopeType, "Enter"),
+            new Invoke(new Member(callerTransaction, "GetDbTransaction")));
         var rollback = ConfiguredAwait(new Invoke(new Variable("RollbackSharedTransactionAsync"), transaction));
         var commit = ConfiguredAwait(new Invoke(new Member(transaction, "CommitAsync"), ct));
         var disposeScope = new Invoke(new Member(scope, "Dispose"));
@@ -1972,6 +1975,14 @@ public sealed partial class MinimalApiGenerator {
                             new Invoke(new Member(database, "UseTransaction"), ambient),
                         ])),
                     new Return(ConfiguredAwait(new Invoke(body))),
+                ])),
+            new Assignment(callerTransaction, currentTransaction),
+            new IfStatement(
+                new NotEqual(callerTransaction, new Constant(null!)),
+                new Block([
+                    new UsingStatement(
+                        new Assignment(new Variable("callerScope"), enterCallerScope),
+                        new Block([new Return(ConfiguredAwait(new Invoke(body)))])),
                 ])),
             new Assignment(transaction, beginTransaction),
             new Assignment(scope, enterScope),
@@ -2002,7 +2013,7 @@ public sealed partial class MinimalApiGenerator {
             "RunEventTransactionAsync",
             taskType,
             Parameters: parameters,
-            Body: new Block(nodes, [ambient, transaction, scope]),
+            Body: new Block(nodes, [ambient, callerTransaction, transaction, scope]),
             IsAsync: true,
             IsStatic: true,
             GenericParameters: genericParameters,

@@ -1208,12 +1208,33 @@ public static class WorkspaceCSharpGenerator {
                 }
                 else {
                     sb.AppendLine("        using var db = _dbContextFactory();");
-                    sb.AppendLine("        if (Poly.Runtime.WorkspaceTransactionScope.CurrentTransaction is { } tx");
-                    sb.AppendLine("            && db.Database.CurrentTransaction is null");
-                    sb.AppendLine("            && ReferenceEquals(db.Database.GetDbConnection(), tx.Connection))");
-                    sb.AppendLine("        {");
-                    sb.AppendLine("            db.Database.UseTransaction(tx);");
-                    sb.AppendLine("        }");
+                    if (SupportsSharedTransactionJoin(item.Consumer)) {
+                        sb.AppendLine("        if (Poly.Runtime.WorkspaceTransactionScope.CurrentTransaction is { } tx");
+                        sb.AppendLine("            && db.Database.CurrentTransaction is null)");
+                        sb.AppendLine("        {");
+                        sb.AppendLine("            if (ReferenceEquals(db.Database.GetDbConnection(), tx.Connection))");
+                        sb.AppendLine("            {");
+                        sb.AppendLine("                db.Database.UseTransaction(tx);");
+                        sb.AppendLine("            }");
+                        sb.AppendLine("            else if (db.CanJoinSharedTransaction(tx))");
+                        sb.AppendLine("            {");
+                        sb.AppendLine($"                using var sharedDb = new {dbContextType}(");
+                        sb.AppendLine($"                    {dbContextType}.CreateSharedTransactionOptions(tx.Connection!));");
+                        sb.AppendLine("                sharedDb.Database.UseTransaction(tx);");
+                        sb.AppendLine("                var sharedActions = _actionsFactory(sharedDb);");
+                        sb.AppendLine($"                var sharedResult = sharedActions.__Event{actionMethodName}Async({dtoVariable}, global::System.Threading.CancellationToken.None).GetAwaiter().GetResult();");
+                        sb.AppendLine("                return WorkspaceContractResults.FromDomainResult(sharedResult);");
+                        sb.AppendLine("            }");
+                        sb.AppendLine("        }");
+                    }
+                    else {
+                        sb.AppendLine("        if (Poly.Runtime.WorkspaceTransactionScope.CurrentTransaction is { } tx");
+                        sb.AppendLine("            && db.Database.CurrentTransaction is null");
+                        sb.AppendLine("            && ReferenceEquals(db.Database.GetDbConnection(), tx.Connection))");
+                        sb.AppendLine("        {");
+                        sb.AppendLine("            db.Database.UseTransaction(tx);");
+                        sb.AppendLine("        }");
+                    }
                     sb.AppendLine("        var actions = _actionsFactory(db);");
                     sb.AppendLine($"        var result = actions.__Event{actionMethodName}Async({dtoVariable}, global::System.Threading.CancellationToken.None).GetAwaiter().GetResult();");
                     sb.AppendLine("        return WorkspaceContractResults.FromDomainResult(result);");
@@ -1227,6 +1248,13 @@ public static class WorkspaceCSharpGenerator {
         }
         sb.AppendLine("}");
         sb.AppendLine();
+    }
+
+    private static bool SupportsSharedTransactionJoin(DomainEntry entry) {
+        if (!Poly.DomainModeling.Lowering.DomainAccess.WorkspaceDomainApi(entry.Domain))
+            return false;
+        var vendor = entry.Analysis?.GetMetadata<StorageMappingMetadata>(entry.Domain)?.Storage.Dialect.Name;
+        return vendor is "sqlite" or "sqlserver";
     }
 
     private static string EscapeString(string value) => value.Replace("\\", "\\\\").Replace("\"", "\\\"");

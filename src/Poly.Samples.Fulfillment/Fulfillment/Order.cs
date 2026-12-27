@@ -19,7 +19,7 @@ public enum OrderStage
 public class Order
 {
     private readonly List<OrderLine> _lines;
-    private readonly IReadOnlyList<OrderLine> _linesView;
+    private IReadOnlyList<OrderLine>? _linesView;
     private Order(string reference, ServiceLevel level, Fulfillment.Customer customer)
     {
         this._lines = new List<OrderLine>();
@@ -27,7 +27,6 @@ public class Order
         this.Level = level;
         this.Customer = customer;
         this.CurrentStage = OrderStage.Draft;
-        this._linesView = this._lines.AsReadOnly();
     }
     public string Reference { get; private set; } = default!;
     public ServiceLevel Level { get; private set; }
@@ -39,7 +38,7 @@ public class Order
     public Fulfillment.Customer Customer { get; private set; } = null!;
     public IReadOnlyList<OrderLine> Lines
     {
-        get => this._linesView;
+        get => this._linesView ?? (this._linesView = this._lines.AsReadOnly());
     }
     public OrderStage CurrentStage { get; private set; }
     internal void AttachCustomer(Fulfillment.Customer child)

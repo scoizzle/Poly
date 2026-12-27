@@ -88,6 +88,44 @@ public sealed partial class MinimalApiGenerator {
         return names;
     }
 
+    private HashSet<string>? _eventHandlerActionNames;
+
+    private bool IsEventHandlerAction(string actionName) {
+        _eventHandlerActionNames ??= [.. _domain.ContractBindings
+            .Where(binding => _analysis.GetMetadata<ContractBindingMetadata>(binding) is {
+                Status: ContractBindingStatus.Bound,
+                EndpointKind: ContractEndpointKind.Event,
+            })
+            .Select(binding => binding.ActionName)];
+        return _eventHandlerActionNames.Contains(actionName);
+    }
+
+    private static Poly.DomainModeling.Ontology.Action? FindActionDefinition(Entity entity, string actionName) =>
+        entity.Actions.FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, actionName, StringComparison.Ordinal))
+        ?? entity.Stages.SelectMany(stage => stage.Actions).FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, actionName, StringComparison.Ordinal));
+
+    private MethodDefinitionNode? BuildStatelessEventHandlerMethod(
+        Entity entity, BehaviorAction action, Poly.DomainModeling.Ontology.Action definition) {
+        var parameters = new List<Parameter>();
+        foreach (var parameter in action.Parameters) {
+            if (parameter.IsEntityRef)
+                return null;
+            parameters.Add(new Parameter(parameter.Name, HandlerParameterType(parameter.DomainType)));
+        }
+        var call = new Invoke(
+            new Member(new NamedTypeReference(entity.Name), StatelessActionFacts.EntityMethodName(definition.Name)),
+            [.. parameters.Select(parameter => (Node)new Variable(parameter.Name))]);
+        return new MethodDefinitionNode(
+            $"__Event{DomainTypeMapping.ToPascalCase(action.Name)}",
+            new NamedTypeReference("DomainResult", "Poly.Runtime"),
+            parameters,
+            new Block([new Return(call)]),
+            IsStatic: true,
+            AccessModifier: Poly.Introspection.AccessModifier.Public);
+    }
+
     private static IReadOnlyList<string> PolicyNamesOf(Entity entity) =>
         [.. entity.Policies
             .Concat(entity.Stages.SelectMany(stage => stage.Policies))
@@ -107,6 +145,20 @@ public sealed partial class MinimalApiGenerator {
                 methods.Add(method);
             if (Refusal is not null)
                 return null;
+            if (DomainAccess.WorkspaceDomainApi(_domain) && IsEventHandlerAction(action.Name)) {
+                var definition = FindActionDefinition(entity, action.Name);
+                if (definition is not null) {
+                    if (StatelessActionFacts.IsStateless(_domain, entity, definition)) {
+                        if (BuildStatelessEventHandlerMethod(entity, action, definition) is { } statelessMethod)
+                            methods.Add(statelessMethod);
+                    }
+                    else if (BuildActionHandlerMethod(entity, action, dbContextName, dependencies, guardStateTypes, eventRouting: true) is { } eventMethod) {
+                        methods.Add(eventMethod);
+                    }
+                }
+                if (Refusal is not null)
+                    return null;
+            }
         }
         if (methods.Count == 0)
             return null;
@@ -305,7 +357,8 @@ public sealed partial class MinimalApiGenerator {
     }
 
     private MethodDefinitionNode? BuildActionHandlerMethod(Entity entity, BehaviorAction action, string dbContextName,
-        IReadOnlyDictionary<string, ContractDependency> dependencies, ICollection<TypeDefinitionNode> guardStateTypes) {
+        IReadOnlyDictionary<string, ContractDependency> dependencies, ICollection<TypeDefinitionNode> guardStateTypes,
+        bool eventRouting = false) {
         var detachedReturn = PlanDetachedCreateReturn(entity, action);
         if (Refusal is not null)
             return null;
@@ -355,8 +408,11 @@ public sealed partial class MinimalApiGenerator {
             : new NamedTypeReference("DomainResult", "Poly.Runtime",
                 TypeArguments: [HandlerParameterType(action.ResultTypeName)]);
         var taskType = new NamedTypeReference(TaskTypeName, TypeArguments: [returnType]);
+        var handlerMethodName = eventRouting
+            ? $"__Event{DomainTypeMapping.ToPascalCase(action.Name)}Async"
+            : $"{DomainTypeMapping.ToPascalCase(action.Name)}Async";
         MethodDefinitionNode DefineHandler(Block body) => new(
-            $"{DomainTypeMapping.ToPascalCase(action.Name)}Async",
+            handlerMethodName,
             taskType,
             parameters,
             body,
@@ -366,11 +422,16 @@ public sealed partial class MinimalApiGenerator {
         var nodes = new List<Node>();
         var entityVar = new Variable("entity");
 
-        var safeGuards = FindSafeActionGuards(entity, action);
+        // The event-routed overload keeps the payload entry guards but loads through one plain
+        // key/singleton query path instead of the SQL guard prefix of the direct action route.
+        if (eventRouting)
+            _handlersNeedLinq = true;
+        var safeGuards = eventRouting ? null : FindSafeActionGuards(entity, action);
         if (safeGuards is not null)
             _handlersNeedLinq = true;
-        var guardPlan = safeGuards is null ? FindActionGuardPlan(entity, action) : null;
-        var actionDefinition = safeGuards?.Definition ?? guardPlan?.Definition;
+        var guardPlan = safeGuards is null && !eventRouting ? FindActionGuardPlan(entity, action) : null;
+        var actionDefinition = safeGuards?.Definition ?? guardPlan?.Definition
+            ?? (eventRouting ? ResolveActionDefinition(entity, action)?.Definition : null);
         var leadingClientTerms = safeGuards is not null
             ? safeGuards.Terms.TakeWhile(term => term.ClientOnly).ToList()
             : guardPlan?.ClientTerms ?? [];
@@ -449,6 +510,23 @@ public sealed partial class MinimalApiGenerator {
         locals.Add(entityVar);
         nodes.Add(new Assignment(entityVar, BuildEntityLoad()));
         if (safeGuards is null) {
+            if (eventRouting) {
+                var candidatesVar = new Variable("__candidates");
+                var candidatesQuery = new Invoke(new Member(query, "Take"), new Constant(2));
+                var candidatesLoad = ConfiguredAwait(new Invoke(
+                    new Member(candidatesQuery, "ToListAsync"), new Variable("ct")));
+                nodes.Add(new IfStatement(
+                    new Equal(entityVar, new Constant(null!)),
+                    new Block([
+                        new Assignment(candidatesVar, candidatesLoad),
+                        new IfStatement(
+                            new Equal(new Member(candidatesVar, "Count"), new Constant(1)),
+                            new Block([
+                                new Assignment(entityVar, new IndexAccess(candidatesVar, new Constant(0))),
+                                new Assignment(keyParam, RouteKeyValue(entity, store, key, entityVar)),
+                            ])),
+                    ], [candidatesVar])));
+            }
             nodes.Add(new IfStatement(
                 new Equal(entityVar, new Constant(null!)),
                 new Block([FailureReturn(returnType, "MissingTarget",
@@ -1053,6 +1131,18 @@ public sealed partial class MinimalApiGenerator {
             || _domain.Types.OfType<Poly.DomainModeling.Ontology.ValueType>().Any(t => string.Equals(t.Name, domainTypeName, StringComparison.Ordinal)))
             return new NamedTypeReference(domainTypeName);
         return ClrTypeNode(GetClrTypeName(domainTypeName));
+    }
+
+    private Node RouteKeyValue(Entity entity, StorageEntity store, RouteKey key, Node row) {
+        if (key.Property is { } property)
+            return new Member(row, property.Name);
+        var shadow = DbContextGenerator.ShadowKeyName(entity, store);
+        return new Invoke(
+            new Member(new NamedTypeReference("Microsoft.EntityFrameworkCore.EF"), "Property"),
+            row,
+            new Constant(shadow)) {
+            TypeArguments = [ClrTypeNode(key.ClrType)],
+        };
     }
 
     private Node RouteKeyPredicate(Entity entity, StorageEntity store, RouteKey key, Node row, Node keyValue) {

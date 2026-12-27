@@ -463,7 +463,9 @@ public sealed class WorkspaceSimulator {
         DomainState Consumer,
         ContractBinding Binding,
         IReadOnlyList<ModuleInstance> Targets,
-        IReadOnlyDictionary<string, object?> Payload);
+        IReadOnlyDictionary<string, object?> Payload,
+        string OwnerEntity,
+        bool Stateless);
 
     private OperationBindingInfo? FindOperationBinding(DomainState consumer, string actionName) {
         foreach (var binding in consumer.Domain.ContractBindings) {
@@ -666,18 +668,8 @@ public sealed class WorkspaceSimulator {
         return recorded;
     }
 
-    private static IReadOnlyList<string>? HandlerKeyProperties(Entity entity) {
-        if (entity.KeyProperties.Count == 1
-            && entity.Properties.Any(property => string.Equals(property.Name, entity.KeyProperties[0], StringComparison.Ordinal)))
-            return [entity.KeyProperties[0]];
-        var unique = entity.Properties.FirstOrDefault(property =>
-            property.Constraints.Any(constraint => constraint is Poly.DomainModeling.Ontology.Constraints.UniqueConstraint));
-        if (unique is not null)
-            return [unique.Name];
-        if (entity.Properties.Any(property => string.Equals(property.Name, "Id", StringComparison.Ordinal)))
-            return ["Id"];
-        return null;
-    }
+    private static IReadOnlyList<string>? HandlerKeyProperties(Entity entity) =>
+        HandlerKeyProperty(entity) is { } property ? [property.Name] : null;
 
     private static string InstanceKey(DomainState state, ModuleInstance target, Entity entity) {
         var keyNames = HandlerKeyProperties(entity);
@@ -828,37 +820,15 @@ public sealed class WorkspaceSimulator {
                     continue;
                 if (!string.Equals(endpoint.Name, workspaceEvent.EventName, StringComparison.Ordinal))
                     continue;
-                var owner = FindActionOwner(consumer.Domain, binding.ActionName);
-                if (owner is null) {
+                var found = FindActionOwner(consumer.Domain, binding.ActionName);
+                if (found is null) {
                     failures.Add(DeliveryFailure(workspaceEvent, consumer, binding, ownerName: null, instanceId: null,
                         new ModuleFailure(FailureKind.Argument,
                             $"Consumer action '{binding.ActionName}' was not found in domain '{consumer.Domain.Name}'.",
                             $"{consumer.Domain.Name}.{binding.ActionName}", null)));
                     continue;
                 }
-                if (!consumer.HasExecutor) {
-                    failures.Add(DeliveryFailure(workspaceEvent, consumer, binding, owner.Name, instanceId: null,
-                        new ModuleFailure(FailureKind.Argument,
-                            $"Consumer domain '{consumer.Domain.Name}' has no instance of '{owner.Name}' to handle event '{workspaceEvent.EventName}'.",
-                            $"{owner.Name}.{binding.ActionName}", null)));
-                    continue;
-                }
-                var instances = consumer.Executor.Instances
-                    .Where(instance => string.Equals(instance.EntityName, owner.Name, StringComparison.Ordinal))
-                    .ToList();
-                var targets = instances
-                    .Where(instance => string.Equals(
-                        InstanceKey(consumer, instance, owner), workspaceEvent.AggregateId, StringComparison.Ordinal))
-                    .ToList();
-                if (targets.Count == 0) {
-                    var message = instances.Count == 0
-                        ? $"Consumer domain '{consumer.Domain.Name}' has no instance of '{owner.Name}' to handle event '{workspaceEvent.EventName}'."
-                        : $"Consumer domain '{consumer.Domain.Name}' has no '{owner.Name}' instance with key '{workspaceEvent.AggregateId}' to handle event '{workspaceEvent.EventName}'.";
-                    failures.Add(DeliveryFailure(workspaceEvent, consumer, binding, owner.Name, instanceId: null,
-                        new ModuleFailure(FailureKind.MissingTarget, message,
-                            $"{owner.Name}.{binding.ActionName}", null)));
-                    continue;
-                }
+                var (owner, action) = found.Value;
                 var eventFieldMap = new Dictionary<string, string>(StringComparer.Ordinal);
                 foreach (var map in binding.FieldMaps)
                     eventFieldMap[map.RemoteFieldName] = map.LocalFieldName;
@@ -866,7 +836,45 @@ public sealed class WorkspaceSimulator {
                     ? new Dictionary<string, object?>(workspaceEvent.Payload, StringComparer.Ordinal)
                     : MapPayload(workspaceEvent.Payload, eventFieldMap) as IReadOnlyDictionary<string, object?>
                         ?? new Dictionary<string, object?>(workspaceEvent.Payload, StringComparer.Ordinal);
-                plans.Add(new EventDeliveryPlan(consumer, binding, targets, deliveredPayload));
+                if (StatelessActionFacts.IsStateless(consumer.Domain, owner, action)) {
+                    plans.Add(new EventDeliveryPlan(consumer, binding, [], deliveredPayload, owner.Name, Stateless: true));
+                    continue;
+                }
+                var instances = consumer.HasExecutor
+                    ? consumer.Executor.Instances
+                        .Where(instance => string.Equals(instance.EntityName, owner.Name, StringComparison.Ordinal))
+                        .ToList()
+                    : [];
+                var targets = instances
+                    .Where(instance => string.Equals(
+                        InstanceKey(consumer, instance, owner), workspaceEvent.AggregateId, StringComparison.Ordinal))
+                    .ToList();
+                if (targets.Count == 0) {
+                    var keyProperty = HandlerKeyProperty(owner);
+                    if (!AggregateKeyParses(keyProperty, workspaceEvent.AggregateId)) {
+                        var clr = keyProperty is null
+                            ? "int"
+                            : ContractValueShape.ClrTypeName(keyProperty.Type.TypeName);
+                        failures.Add(DeliveryFailure(workspaceEvent, consumer, binding, owner.Name, instanceId: null,
+                            new ModuleFailure(FailureKind.MissingTarget,
+                                $"Consumer aggregate id '{workspaceEvent.AggregateId}' is not a valid {clr} key.",
+                                $"{owner.Name}.{binding.ActionName}", null)));
+                        continue;
+                    }
+                    if (instances.Count == 1) {
+                        targets = [instances[0]];
+                    }
+                    else {
+                        var message = instances.Count == 0
+                            ? $"Consumer domain '{consumer.Domain.Name}' has no instance of '{owner.Name}' to handle event '{workspaceEvent.EventName}'."
+                            : $"Consumer domain '{consumer.Domain.Name}' has no '{owner.Name}' instance with key '{workspaceEvent.AggregateId}' to handle event '{workspaceEvent.EventName}'.";
+                        failures.Add(DeliveryFailure(workspaceEvent, consumer, binding, owner.Name, instanceId: null,
+                            new ModuleFailure(FailureKind.MissingTarget, message,
+                                $"{owner.Name}.{binding.ActionName}", null)));
+                        continue;
+                    }
+                }
+                plans.Add(new EventDeliveryPlan(consumer, binding, targets, deliveredPayload, owner.Name, Stateless: false));
             }
         }
         if (failures.Count > 0) {
@@ -875,6 +883,27 @@ public sealed class WorkspaceSimulator {
             yield break;
         }
         foreach (var plan in plans) {
+            if (plan.Stateless) {
+                var handlerArgs = new Dictionary<string, object?>(StringComparer.Ordinal) {
+                    [plan.Binding.LocalParameterName] = new Dictionary<string, object?>(plan.Payload, StringComparer.Ordinal),
+                };
+                var outcome = InvokeStatelessAction(plan.Consumer, plan.OwnerEntity, plan.Binding.ActionName, handlerArgs);
+                if (outcome.Succeeded) {
+                    plan.Consumer.Revision++;
+                    yield return (new WorkspaceDeliveryTrace(
+                        workspaceEvent.EventId, workspaceEvent.ProducerDomain, workspaceEvent.EventName,
+                        plan.Consumer.Id, plan.Binding.Name, plan.Binding.ActionName, null, true, null,
+                        $"Action '{plan.Binding.ActionName}' succeeded on '{plan.OwnerEntity}'."),
+                        []);
+                }
+                else {
+                    yield return (DeliveryFailure(workspaceEvent, plan.Consumer, plan.Binding, plan.OwnerEntity, null,
+                        outcome.Failure ?? new ModuleFailure(FailureKind.Constraint,
+                            outcome.Error ?? "Handler failed.", $"{plan.OwnerEntity}.{plan.Binding.ActionName}", null)),
+                        []);
+                }
+                continue;
+            }
             foreach (var target in plan.Targets) {
                 var handlerArgs = new Dictionary<string, object?>(StringComparer.Ordinal) {
                     [plan.Binding.LocalParameterName] = new Dictionary<string, object?>(plan.Payload, StringComparer.Ordinal),
@@ -906,14 +935,64 @@ public sealed class WorkspaceSimulator {
         new(workspaceEvent.EventId, workspaceEvent.ProducerDomain, workspaceEvent.EventName,
             consumer.Id, binding.Name, binding.ActionName, instanceId, false, failure, failure.Message);
 
-    private static Entity? FindActionOwner(Domain domain, string actionName) {
+    private static (Entity Entity, Action Action)? FindActionOwner(Domain domain, string actionName) {
         foreach (var entity in domain.Types.OfType<Entity>()) {
-            if (entity.Actions.Any(action => string.Equals(action.Name, actionName, StringComparison.Ordinal))
-                || entity.Stages.Any(stage => stage.Actions.Any(action =>
-                    string.Equals(action.Name, actionName, StringComparison.Ordinal))))
-                return entity;
+            var action = entity.Actions.FirstOrDefault(candidate =>
+                string.Equals(candidate.Name, actionName, StringComparison.Ordinal));
+            if (action is not null)
+                return (entity, action);
+            foreach (var stage in entity.Stages) {
+                action = stage.Actions.FirstOrDefault(candidate =>
+                    string.Equals(candidate.Name, actionName, StringComparison.Ordinal));
+                if (action is not null)
+                    return (entity, action);
+            }
         }
         return null;
+    }
+
+    private ModuleOutcome InvokeStatelessAction(
+        DomainState state, string entityName, string actionName, IReadOnlyDictionary<string, object?> args) {
+        try {
+            return state.Executor.InvokeStateless(entityName, actionName, args);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException) {
+            return new ModuleOutcome(false,
+                new ModuleFailure(FailureKind.Argument, ex.Message, $"{entityName}.{actionName}", null),
+                null, []);
+        }
+    }
+
+    private static Property? HandlerKeyProperty(Entity entity) {
+        if (entity.KeyProperties.Count == 1) {
+            var declared = entity.Properties.FirstOrDefault(candidate =>
+                string.Equals(candidate.Name, entity.KeyProperties[0], StringComparison.Ordinal));
+            if (declared is not null)
+                return declared;
+        }
+        var unique = entity.Properties.FirstOrDefault(candidate =>
+            candidate.Constraints.Any(constraint => constraint is Poly.DomainModeling.Ontology.Constraints.UniqueConstraint));
+        if (unique is not null)
+            return unique;
+        return entity.Properties.FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, "Id", StringComparison.Ordinal));
+    }
+
+    private static bool AggregateKeyParses(Property? keyProperty, string aggregateId) {
+        var clr = keyProperty is null ? "int" : ContractValueShape.ClrTypeName(keyProperty.Type.TypeName);
+        return clr switch {
+            "string" => true,
+            "int" => int.TryParse(aggregateId, NumberStyles.Integer, CultureInfo.InvariantCulture, out _),
+            "long" => long.TryParse(aggregateId, NumberStyles.Integer, CultureInfo.InvariantCulture, out _),
+            "short" => short.TryParse(aggregateId, NumberStyles.Integer, CultureInfo.InvariantCulture, out _),
+            "byte" => byte.TryParse(aggregateId, NumberStyles.Integer, CultureInfo.InvariantCulture, out _),
+            "bool" => bool.TryParse(aggregateId, out _),
+            "decimal" => decimal.TryParse(aggregateId, NumberStyles.Number, CultureInfo.InvariantCulture, out _),
+            "double" => double.TryParse(aggregateId, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out _),
+            "float" => float.TryParse(aggregateId, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out _),
+            "Guid" => Guid.TryParse(aggregateId, out _),
+            _ => true,
+        };
     }
 
     private static string? StageOf(Domain domain, ModuleInstance target) {

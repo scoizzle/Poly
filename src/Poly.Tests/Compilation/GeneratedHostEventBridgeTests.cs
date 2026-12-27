@@ -139,7 +139,7 @@ public sealed class GeneratedHostEventBridgeTests {
         await Assert.That(integration).Contains("using var db = _dbContextFactory();");
         await Assert.That(integration).Contains("new global::Consumer.ProjectionResultActions(db)");
         await Assert.That(integration).Contains(
-            "actions.OnDraftRecordedAsync(envelope.AggregateId, envelope.Payload, global::System.Threading.CancellationToken.None)");
+            "actions.__EventOnDraftRecordedAsync(envelope.AggregateId, envelope.Payload, global::System.Threading.CancellationToken.None)");
         await Assert.That(contracts).Contains("string AggregateId = \"\"");
         await Assert.That(handlers).Contains("public sealed class ProjectionResultActions");
         await Assert.That(handlers).Contains("public async Task<DomainResult> OnDraftRecordedAsync(string id, DraftRecordedPayload request, CancellationToken ct = default)");

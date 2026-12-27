@@ -114,6 +114,18 @@ public sealed partial class DomainModuleLowering {
         var mappedParameters = action.Parameters
             .Select(p => new Parameter(p.Name, MapDomainTypeRef(p.Type, domain, analysis)))
             .ToList();
+        if (DomainAccess.WorkspaceDomainApi(domain)
+            && StatelessActionFacts.IsStateless(domain, entity, action)) {
+            // Receiver-independent payload validation: emit the same body as a static invoker beside
+            // the unchanged instance method, so the Host event bridge can run it with no target row.
+            // The instance method stays the key-addressed action/VM entry and keeps its inline guards.
+            var helperName = StatelessActionFacts.EntityMethodName(action.Name);
+            AddScopedActionMethods(methods, helperName, returnType, mappedParameters, body,
+                AccessModifier.Internal,
+                staticReceiver: new NamedTypeReference(entity.Name),
+                requireScope: false);
+            provenance?.AddMethod(entity.Name, helperName, actionPath, actionLocation);
+        }
         var dispatch = BuildContractEventDispatch(
             domain, entity, action, hooks, mappedParameters, new ThisReference(), returnType,
             stageEnumTypeName, $"{entity.Name}.{action.Name}", methods,

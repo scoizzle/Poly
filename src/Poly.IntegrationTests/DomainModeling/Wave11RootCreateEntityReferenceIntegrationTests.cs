@@ -53,6 +53,46 @@ public sealed class Wave11RootCreateEntityReferenceIntegrationTests {
         }
         """;
 
+    // A bidirectional Hold <-> Shipment navigation graph whose structural load depth reaches the
+    // back-edge (Hold -> Shipment -> Holds -> Shipment); the required Audit.hold link must load the
+    // existing Hold without an EF include that walks back over an inverse navigation.
+    private const string CyclicFixture = """
+        domain ParityCyclicRootCreate
+        uses sqlite
+
+        Zone: entity key(Id) {
+          Id: Text unique prefixed("zone_")
+          name: Text length(1, 64)
+        }
+
+        Carrier: entity key(Id) {
+          Id: Text unique prefixed("car_")
+          name: Text length(1, 64)
+          zone: Zone optional
+        }
+
+        Shipment: entity key(Id) {
+          Id: Text unique prefixed("ship_")
+          code: Text unique length(1, 64)
+          carrier: Carrier optional
+          holds: many Hold
+        }
+
+        Hold: entity key(Id) {
+          Id: Text unique prefixed("hold_")
+          code: Text unique length(1, 64)
+          qty: Number
+          shipment: Shipment optional
+          DeepCheck: policy { shipment carrier zone name is "z" }
+        }
+
+        Audit: entity key(Id) {
+          Id: Text unique prefixed("aud_")
+          code: Text unique length(1, 64)
+          hold: Hold
+        }
+        """;
+
     private static object NewHandler(EfModel model, object db, string name) {
         var type = model.Assembly.GetTypes().Single(t => t.Name == name);
         return Activator.CreateInstance(type, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
@@ -184,6 +224,45 @@ public sealed class Wave11RootCreateEntityReferenceIntegrationTests {
 
         await Assert.That(Scalar(model, "SELECT COUNT(*) FROM ProcedureSeeds")).IsEqualTo("1");
         await Assert.That(Scalar(model, "SELECT COUNT(*) FROM ExtractedActions")).IsEqualTo("1");
+    }
+
+    [Test]
+    public async Task Handler_RootCreate_RequiredLinkIntoCyclicGraph_LoadsExistingTargetWithoutEfIncludeCycle() {
+        using var model = EfModel.Create(CyclicFixture, "RootCreateCyclic").EnsureSchema();
+        var zone = GeneratedEntity.Create(model, "Zone", ("name", "z"));
+        var carrier = GeneratedEntity.Create(model, "Carrier", ("name", "c"), ("zone", zone));
+        var shipment = GeneratedEntity.Create(model, "Shipment", ("code", "s1"), ("carrier", carrier));
+        var hold = GeneratedEntity.Create(model, "Hold",
+            ("code", "h1"), ("qty", 3), ("shipment", shipment));
+        var holdId = Text(hold, "Id")!;
+        model.Db.AddRange(zone, carrier, shipment, hold);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+
+        using (var context = model.NewContext()) {
+            var actions = NewHandler(model, context, "AuditActions");
+            var result = await InvokeHandler(actions, "CreateAsync", "a1", holdId);
+            await Assert.That(Succeeded(result)).IsTrue()
+                .Because(FailureProperty(result, "Message") ?? "");
+            var created = ResultValue(result)!;
+            await Assert.That(Text(created, "Id")).StartsWith("aud_");
+            await Assert.That(context.ChangeTracker.Entries()
+                .Single(entry => entry.Metadata.ClrType.Name == "Hold").State.ToString())
+                .IsEqualTo("Unchanged");
+            await Assert.That(context.ChangeTracker.Entries()
+                .Count(entry => entry.Metadata.ClrType.Name == "Hold")).IsEqualTo(1);
+        }
+
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Zones")).IsEqualTo("1");
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Carriers")).IsEqualTo("1");
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Shipments")).IsEqualTo("1");
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Holds")).IsEqualTo("1");
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Audits")).IsEqualTo("1");
+        using (var reload = model.NewContext()) {
+            var audit = GeneratedEntity.LoadWithInclude(model, reload, "Audit", "Hold");
+            var loadedHold = GeneratedEntity.Property(audit, "Hold");
+            await Assert.That(Text(loadedHold, "code")).IsEqualTo("h1");
+        }
     }
 
     [Test]

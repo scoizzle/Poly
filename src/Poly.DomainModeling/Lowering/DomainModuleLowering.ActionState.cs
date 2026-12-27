@@ -909,7 +909,11 @@ public sealed partial class DomainModuleLowering {
         public List<RollbackArgumentBinding> NestedArguments { get; } = [];
 
         public ActionWriteTarget Build() {
-            var nestedPlan = NestedPlans.Count == 0 ? null : MergeWritePlans(NestedPlans);
+            ActionWritePlan? nestedPlan = null;
+            if (NestedPlans.Count == 1 && SameSlots(NestedPlans[0]))
+                nestedPlan = NestedPlans[0];
+            else if (NestedPlans.Count > 0)
+                nestedPlan = MergeWritePlans(NestedPlans);
             return new(
                 Key,
                 Expression,
@@ -921,6 +925,10 @@ public sealed partial class DomainModuleLowering {
                 nestedPlan,
                 MergeNestedArgumentBindings(nestedPlan, NestedArguments));
         }
+
+        private bool SameSlots(ActionWritePlan plan) =>
+            plan.SelfSlots.Count == Slots.Count
+            && plan.SelfSlots.All(Slots.Contains);
     }
 
     private static IReadOnlyList<RollbackArgumentBinding>? MergeNestedArgumentBindings(
@@ -1005,7 +1013,31 @@ public sealed partial class DomainModuleLowering {
         }
     }
 
-    private static string PlanKey(ActionWritePlan plan) {
+    private static string PlanKey(ActionWritePlan root) {
+        // Iterative so a deep nested rollback plan cannot overflow the stack.
+        var keys = new Dictionary<ActionWritePlan, string>(
+            System.Collections.Generic.ReferenceEqualityComparer.Instance);
+        var pending = new Stack<(ActionWritePlan Plan, bool Expanded)>();
+        pending.Push((root, false));
+        while (pending.Count > 0) {
+            var (plan, expanded) = pending.Pop();
+            if (keys.ContainsKey(plan))
+                continue;
+            if (!expanded) {
+                pending.Push((plan, true));
+                foreach (var target in plan.Targets) {
+                    if (target.NestedPlan is { } nested && !keys.ContainsKey(nested))
+                        pending.Push((nested, false));
+                }
+                continue;
+            }
+            keys[plan] = BuildPlanKey(plan, keys);
+        }
+        return keys[root];
+    }
+
+    private static string BuildPlanKey(
+        ActionWritePlan plan, Dictionary<ActionWritePlan, string> keys) {
         var slots = plan.SelfSlots.Distinct(StringComparer.Ordinal)
             .OrderBy(slot => slot, StringComparer.Ordinal);
         var builder = new System.Text.StringBuilder(string.Join("\u001f", slots));
@@ -1016,12 +1048,17 @@ public sealed partial class DomainModuleLowering {
                     .Select(parameter => parameter.Name + ":" + parameter.Type.TypeName)));
         }
         foreach (var target in plan.Targets) {
+            var nested = target.NestedPlan;
+            var nestedKey = nested is not null
+                ? keys[nested]
+                : string.Join("\u001f", target.Slots.Distinct(StringComparer.Ordinal)
+                    .OrderBy(slot => slot, StringComparer.Ordinal));
             builder.Append("\u001e").Append(target.Key)
                 .Append('\u001d').Append(target.EntityName)
                 .Append('\u001d').Append(target.IsCollection ? '1' : '0')
                 .Append('\u001d').Append(target.Nullable ? '1' : '0')
                 .Append('\u001d').Append(FilterKey(target.Filter))
-                .Append('\u001d').Append(PlanKey(target.NestedPlan ?? ActionWritePlan.SelfOnly(target.Slots)));
+                .Append('\u001d').Append(nestedKey);
             if (target.NestedArguments is { Count: > 0 } arguments) {
                 builder.Append('\u001b');
                 foreach (var argument in arguments) {
@@ -1104,9 +1141,12 @@ public sealed partial class DomainModuleLowering {
         private readonly HashSet<SubscriptionDispatchPlanEntry> _computingSubscriptions =
             new(System.Collections.Generic.ReferenceEqualityComparer.Instance);
         private readonly Dictionary<(string Entity, string Action), ActionPlanResult> _actionPlans = [];
-        private readonly HashSet<(string Entity, string Action)> _computingActionPlans = [];
 
         public sealed record ActionPlanResult(ActionWritePlan Plan, IReadOnlySet<string> Stages);
+
+        private sealed class ActionPlanPendingException((string Entity, string Action) key) : Exception {
+            public (string Entity, string Action) Key { get; } = key;
+        }
 
         public Domain Domain { get; }
         public INodeMetadataProvider Analysis { get; }
@@ -1156,31 +1196,56 @@ public sealed partial class DomainModuleLowering {
             return actions;
         }
 
+        /// <summary>
+        /// Builds an action's rollback plan and every nested plan it depends on. Dependencies are resolved
+        /// on an explicit stack so a long acyclic invoke chain does not recurse through the CLR stack; an
+        /// edge back into the active path fails closed as a recursive action rollback plan.
+        /// </summary>
         public ActionPlanResult ActionPlanFor(string entityName, string actionName) {
-            var key = (entityName, actionName);
-            if (_actionPlans.TryGetValue(key, out var cached))
+            var root = (Entity: entityName, Action: actionName);
+            if (_actionPlans.TryGetValue(root, out var cached))
                 return cached;
-            if (!_computingActionPlans.Add(key))
-                throw new InvalidOperationException(
-                    $"Recursive action rollback plan for action '{entityName}.{actionName}'.");
-            try {
-                var entity = FindEntity(entityName);
-                var collector = new RollbackWriteCollector(this, entity, captureRelatedTargets: true);
-                collector.CollectActionByName(actionName);
-                var result = new ActionPlanResult(collector.BuildPlan(), collector.ReachedStages);
-                _actionPlans[key] = result;
-                return result;
+            var active = new List<(string Entity, string Action)> { root };
+            var activeSet = new HashSet<(string Entity, string Action)> { root };
+            while (active.Count > 0) {
+                var key = active[^1];
+                try {
+                    var entity = FindEntity(key.Entity);
+                    var collector = new RollbackWriteCollector(this, entity, captureRelatedTargets: true);
+                    collector.CollectActionByName(key.Action);
+                    _actionPlans[key] = new ActionPlanResult(collector.BuildPlan(), collector.ReachedStages);
+                    active.RemoveAt(active.Count - 1);
+                    activeSet.Remove(key);
+                }
+                catch (ActionPlanPendingException pending) {
+                    if (_actionPlans.ContainsKey(pending.Key))
+                        continue;
+                    if (!activeSet.Add(pending.Key))
+                        throw new InvalidOperationException(
+                            $"Recursive action rollback plan for action '{pending.Key.Entity}.{pending.Key.Action}'.");
+                    active.Add(pending.Key);
+                }
+                catch {
+                    active.Clear();
+                    activeSet.Clear();
+                    throw;
+                }
             }
-            finally {
-                _computingActionPlans.Remove(key);
-            }
+            return _actionPlans[root];
         }
 
-        public ActionPlanResult ActionPlanFor(string entityName, IReadOnlyList<string> actionNames) {
+        /// <summary>The cached plan, or a pending signal the planner frame resolves and retries on.</summary>
+        public ActionPlanResult RequireActionPlan(string entityName, string actionName) {
+            if (_actionPlans.TryGetValue((entityName, actionName), out var cached))
+                return cached;
+            throw new ActionPlanPendingException((entityName, actionName));
+        }
+
+        public ActionPlanResult RequireActionPlans(string entityName, IReadOnlyList<string> actionNames) {
             var plans = new List<ActionWritePlan>();
             var stages = new HashSet<string>(StringComparer.Ordinal);
             foreach (var actionName in actionNames) {
-                var result = ActionPlanFor(entityName, actionName);
+                var result = RequireActionPlan(entityName, actionName);
                 plans.Add(result.Plan);
                 stages.UnionWith(result.Stages);
             }
@@ -1200,6 +1265,10 @@ public sealed partial class DomainModuleLowering {
                 collector.CollectEffectList(entry.Effects, action: null, binders: null);
                 slots.UnionWith(collector.SelfSlots);
             }
+            catch {
+                _subscriptionSlots.Remove(entry);
+                throw;
+            }
             finally {
                 _computingSubscriptions.Remove(entry);
             }
@@ -1218,6 +1287,17 @@ public sealed partial class DomainModuleLowering {
         private readonly HashSet<string> _visitedStageEffects = new(StringComparer.Ordinal);
         private readonly HashSet<string> _reachedStages = new(StringComparer.Ordinal);
         private readonly Dictionary<string, DomainTypeReference> _freeParameters = new(StringComparer.Ordinal);
+        private readonly Stack<CollectWork> _work = new();
+
+        private abstract record CollectWork;
+        private sealed record ActionWork(string ActionName) : CollectWork;
+        private sealed record EffectWork(
+            Poly.DomainModeling.Ontology.Effect Effect, Action? Action,
+            IReadOnlyDictionary<string, Entity>? Binders) : CollectWork;
+        private sealed record StageEffectsWork(
+            string Kind, Stage Stage, IReadOnlyList<Poly.DomainModeling.Ontology.Effect> Effects,
+            Action? Action) : CollectWork;
+        private sealed record StageSubscribersWork(string StageName) : CollectWork;
 
         public RollbackWriteCollector(RollbackPlanEnvironment env, Entity owner, bool captureRelatedTargets) {
             _env = env;
@@ -1339,6 +1419,51 @@ public sealed partial class DomainModuleLowering {
         }
 
         public void CollectActionByName(string actionName) {
+            _work.Push(new ActionWork(actionName));
+            DrainWork();
+        }
+
+        public void CollectEffectList(
+            IReadOnlyList<Poly.DomainModeling.Ontology.Effect> effects,
+            Action? action,
+            IReadOnlyDictionary<string, Entity>? binders) {
+            PushEffects(effects, action, binders);
+            DrainWork();
+        }
+
+        private void PushEffects(
+            IReadOnlyList<Poly.DomainModeling.Ontology.Effect> effects,
+            Action? action,
+            IReadOnlyDictionary<string, Entity>? binders) {
+            for (var i = effects.Count - 1; i >= 0; i--)
+                _work.Push(new EffectWork(effects[i], action, binders));
+        }
+
+        private void DrainWork() {
+            while (_work.TryPop(out var work)) {
+                switch (work) {
+                    case ActionWork actionWork:
+                        CollectAction(actionWork.ActionName);
+                        break;
+                    case EffectWork effectWork:
+                        CollectEffect(effectWork.Effect, effectWork.Action, effectWork.Binders);
+                        break;
+                    case StageEffectsWork stageWork:
+                        if (stageWork.Effects.Count == 0)
+                            break;
+                        if (!_visitedStageEffects.Add(
+                                $"{_owner.Name}\u001f{stageWork.Kind}\u001f{stageWork.Stage.Name}"))
+                            break;
+                        PushEffects(stageWork.Effects, stageWork.Action, binders: null);
+                        break;
+                    case StageSubscribersWork subscribersWork:
+                        CollectStageSubscribers(subscribersWork.StageName);
+                        break;
+                }
+            }
+        }
+
+        private void CollectAction(string actionName) {
             var visitKey = _owner.Name + "\u001f" + actionName;
             if (!_visitedActions.Add(visitKey))
                 return;
@@ -1346,16 +1471,12 @@ public sealed partial class DomainModuleLowering {
             var hooks = HooksForAction(ContractEventHooks(_env.Domain, _owner), actionName, variants);
             if (hooks.Count > 0)
                 _selfSlots.Add(ContractEventVersionNames.FieldName(_owner));
+            var effects = new List<(Poly.DomainModeling.Ontology.Effect Effect, Action Variant)>();
             foreach (var variant in variants)
-                CollectEffectList(variant.Effects, variant, binders: null);
-        }
-
-        public void CollectEffectList(
-            IReadOnlyList<Poly.DomainModeling.Ontology.Effect> effects,
-            Action? action,
-            IReadOnlyDictionary<string, Entity>? binders) {
-            foreach (var effect in effects)
-                CollectEffect(effect, action, binders);
+                foreach (var effect in variant.Effects)
+                    effects.Add((effect, variant));
+            for (var i = effects.Count - 1; i >= 0; i--)
+                _work.Push(new EffectWork(effects[i].Effect, effects[i].Variant, Binders: null));
         }
 
         private void CollectEffect(
@@ -1364,12 +1485,12 @@ public sealed partial class DomainModuleLowering {
             IReadOnlyDictionary<string, Entity>? binders) {
             switch (effect) {
                 case CompositeEffect composite:
-                    CollectEffectList(composite.Effects, action, binders);
+                    PushEffects(composite.Effects, action, binders);
                     break;
                 case ConditionalEffect conditional:
-                    CollectEffectList(conditional.ThenEffects, action, binders);
                     if (conditional.ElseEffects is { Count: > 0 } otherwise)
-                        CollectEffectList(otherwise, action, binders);
+                        PushEffects(otherwise, action, binders);
+                    PushEffects(conditional.ThenEffects, action, binders);
                     break;
                 case AssignEffect assign:
                     CollectAssignedSlot(assign);
@@ -1407,10 +1528,10 @@ public sealed partial class DomainModuleLowering {
                         $"Cannot emit action-state rollback for entity '{_owner.Name}': unlink can remove or reorder a collection and cannot be restored soundly.");
                 case InvokeActionEffect invoke: {
                         if (invoke.TargetRelationship is null) {
-                            var selfPlanResult = _env.ActionPlanFor(_owner.Name, invoke.ActionName);
+                            var selfPlanResult = _env.RequireActionPlan(_owner.Name, invoke.ActionName);
                             var selfPlan = selfPlanResult.Plan;
                             if (selfPlan.FreeParameters.Count == 0) {
-                                CollectActionByName(invoke.ActionName);
+                                _work.Push(new ActionWork(invoke.ActionName));
                                 break;
                             }
                             if (binders is { Count: > 0 }) {
@@ -1460,7 +1581,7 @@ public sealed partial class DomainModuleLowering {
                             }
                         }
                         var targetEntity = _env.FindEntity(navigation.Target.TypeName);
-                        var targetPlan = _env.ActionPlanFor(targetEntity.Name, invoke.ActionName);
+                        var targetPlan = _env.RequireActionPlan(targetEntity.Name, invoke.ActionName);
                         var target = targetPlan.Plan;
                         var targetArgs = BindNestedArguments(target,
                             [new NestedInvocationEdge(invoke.ActionName, action, null, invoke.ParameterBindings)]);
@@ -1486,7 +1607,7 @@ public sealed partial class DomainModuleLowering {
                             ?? throw new InvalidOperationException(
                                 $"For-each invoke on '{_owner.Name}' names unknown relationship '{forEachInvoke.RelationshipName}'.");
                         var targetEntity = _env.FindEntity(navigation.Target.TypeName);
-                        var targetPlan = _env.ActionPlanFor(targetEntity.Name, forEachInvoke.ActionName);
+                        var targetPlan = _env.RequireActionPlan(targetEntity.Name, forEachInvoke.ActionName);
                         var target = targetPlan.Plan;
                         var targetArgs = BindNestedArguments(target,
                             [
@@ -1528,7 +1649,7 @@ public sealed partial class DomainModuleLowering {
                         if (invocations.Count > 0) {
                             var invokedActions = invocations.Select(edge => edge.ActionName)
                                 .Distinct(StringComparer.Ordinal).ToList();
-                            var targetPlanResult = _env.ActionPlanFor(targetEntity.Name, invokedActions);
+                            var targetPlanResult = _env.RequireActionPlans(targetEntity.Name, invokedActions);
                             var targetPlan = targetPlanResult.Plan;
                             var targetArgs = BindNestedArguments(targetPlan, invocations);
                             if (loop.Where is not null)
@@ -1555,7 +1676,7 @@ public sealed partial class DomainModuleLowering {
                             ? new Dictionary<string, Entity>(StringComparer.Ordinal)
                             : new Dictionary<string, Entity>(binders, StringComparer.Ordinal);
                         innerBinders[loop.BinderName] = targetEntity;
-                        CollectEffectList(loop.Body, action, innerBinders);
+                        PushEffects(loop.Body, action, innerBinders);
                         break;
                     }
                 default:
@@ -1677,14 +1798,21 @@ public sealed partial class DomainModuleLowering {
                 }
             }
 
+            _work.Push(new StageSubscribersWork(stageName));
             var targetStage = _owner.Stages.FirstOrDefault(stage =>
                 string.Equals(stage.Name, stageName, StringComparison.Ordinal));
+            for (var i = _owner.Stages.Count - 1; i >= 0; i--) {
+                var sourceStage = _owner.Stages[i];
+                _work.Push(new StageEffectsWork(
+                    "exit", sourceStage, sourceStage.OnExitEffects, action));
+            }
             if (targetStage is not null)
-                CollectStageEffects("entry", targetStage, targetStage.OnEntryEffects, action);
-            foreach (var sourceStage in _owner.Stages)
-                CollectStageEffects("exit", sourceStage, sourceStage.OnExitEffects, action);
+                _work.Push(new StageEffectsWork(
+                    "entry", targetStage, targetStage.OnEntryEffects, action));
+        }
 
-            foreach (var info in targetSubs.Where(info =>
+        private void CollectStageSubscribers(string stageName) {
+            foreach (var info in _env.TargetSubs(_owner.Name).Where(info =>
                          string.Equals(info.StageName, stageName, StringComparison.Ordinal))) {
                 var slots = _env.SubscriptionSelfSlots(info);
                 if (info.SourceEntity.Name == _owner.Name) {
@@ -1718,15 +1846,6 @@ public sealed partial class DomainModuleLowering {
                         AlwaysCaptureFilter.Instance);
                 }
             }
-        }
-
-        private void CollectStageEffects(
-            string kind, Stage stage, IReadOnlyList<Poly.DomainModeling.Ontology.Effect> effects, Action? action) {
-            if (effects.Count == 0)
-                return;
-            if (!_visitedStageEffects.Add($"{_owner.Name}\u001f{kind}\u001f{stage.Name}"))
-                return;
-            CollectEffectList(effects, action, binders: null);
         }
 
         private void AddOwnerSubscriptionsTriggeredBy(Entity targetEntity, IReadOnlySet<string> stages) {
@@ -1871,10 +1990,15 @@ public sealed partial class DomainModuleLowering {
     }
 
     private static void RegisterTargetPlan(ActionRollbackCatalog catalog, ActionWriteTarget target) {
-        var plan = TargetPlan(target);
-        catalog.RegisterPlan(target.EntityName, plan);
-        foreach (var nested in plan.Targets)
-            RegisterTargetPlan(catalog, nested);
+        var pending = new Stack<ActionWriteTarget>();
+        pending.Push(target);
+        while (pending.Count > 0) {
+            var current = pending.Pop();
+            var plan = TargetPlan(current);
+            catalog.RegisterPlan(current.EntityName, plan);
+            foreach (var nested in plan.Targets)
+                pending.Push(nested);
+        }
     }
 
     private static bool ActionGroupRequiresStateRollback(

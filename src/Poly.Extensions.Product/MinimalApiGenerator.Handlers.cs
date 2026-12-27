@@ -1006,7 +1006,7 @@ public sealed partial class MinimalApiGenerator {
                     keyIndex.Columns.Select(column => column.Name)));
             }
         }
-        foreach (var scoped in DbContextGenerator.ScopedUniqueIndexesOf(_domain, _storageModel)) {
+        foreach (var scoped in _storageModel.ScopedUniqueIndexes) {
             result.Add(Candidate(
                 scoped.EntityName,
                 scoped.TableName,

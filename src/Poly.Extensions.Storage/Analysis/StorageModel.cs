@@ -22,7 +22,24 @@ public sealed record StorageModel(
 ) {
     /// <summary>The storage pack's SQL dialect facts; generic/SQLite-compatible when no vendor dialect was loaded.</summary>
     public StorageDialect Dialect { get; init; } = StorageDialect.Generic;
+
+    /// <summary>
+    /// Composite unique indexes derived from scoped uniqueness guards (<c>require none children
+    /// where key == value</c> paired with <c>create in children</c>): child key properties plus the
+    /// owning foreign-key property (#1626). Derived once here so every consumer agrees; a guard
+    /// with an uncovered write path or an unindexable column emits no index and stays on loaded
+    /// data plus parent optimistic concurrency.
+    /// </summary>
+    public IReadOnlyList<ScopedUniqueIndex> ScopedUniqueIndexes { get; init; } = [];
 }
+
+/// <summary>A composite unique index over a child entity's scoped key and owning foreign key.</summary>
+public sealed record ScopedUniqueIndex(
+    string EntityName,
+    string TableName,
+    IReadOnlyList<string> Properties,
+    IReadOnlyList<string> Columns,
+    IReadOnlyList<string> KeyProperties);
 
 /// <summary>
 /// Storage-level view of an entity — how it maps to a persistent store.

@@ -4,6 +4,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 
 using Poly.Compilation;
+using Poly.DomainModeling.Compile;
+using Poly.Extensions.CSharp;
+using Poly.Extensions.Product;
+using Poly.Extensions.Storage;
+using Poly.Extensions.Storage.MySql;
 using Poly.Tests.TestHelpers;
 
 namespace Poly.IntegrationTests.DomainModeling;
@@ -108,6 +113,21 @@ public sealed class Wave9Slice4IntegrationTests {
                 await using var command = connection.CreateCommand();
                 command.CommandText = sql;
                 await command.ExecuteNonQueryAsync(cancellationToken);
+            }
+            return result;
+        }
+    }
+
+    private sealed class RunCompetingOnSave(Func<Task> compete) : SaveChangesInterceptor {
+        private bool _ran;
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default) {
+            if (!_ran) {
+                _ran = true;
+                await compete();
             }
             return result;
         }
@@ -233,13 +253,15 @@ public sealed class Wave9Slice4IntegrationTests {
     }
 
     [Test]
-    public async Task ScopedUniqueness_UnindexableColumn_FailsClosedWithStorageDiagnostic() {
-        const string dsl = """
+    [Arguments("sqlserver")]
+    [Arguments("mysql")]
+    public async Task ScopedUniqueness_UnindexableColumn_SkipsDerivedIndexAndHandlerRemainsFailClosed(string provider) {
+        var dsl = """
             domain Wave9Unindexable
-            uses sqlserver
+            uses PROVIDER
 
             Ledger: entity key(Id) {
-              Id: Text unique length(1, 20)
+              Id: Text unique prefixed("led_") column("Id", "varchar(50)")
               entries: many Entry
               AddEntry: action (codeText: Text)
                 require none entries where code == codeText
@@ -249,17 +271,132 @@ public sealed class Wave9Slice4IntegrationTests {
             }
 
             Entry: entity key(Id) {
-              Id: Text unique length(1, 20)
+              Id: Text unique prefixed("ent_") column("Id", "varchar(50)")
               code: Text
+              ledger: Ledger
             }
-            """;
-        var result = new PolyCompiler(ProductCatalog.Catalog,
-                new SessionOptions(ProductCatalog.Catalog, ProductCatalog.ImplicitIds))
-            .Compile(dsl, "Fixture.poly");
-        await Assert.That(result.Succeeded).IsFalse();
-        var diagnostic = result.Diagnostics.Single(d => d.IsError && d.Code == "DMSTG004"
-            && string.Equals(d.Path, "Wave9Unindexable/Entry/code", StringComparison.Ordinal));
-        await Assert.That(diagnostic.Message).Contains("scoped uniqueness");
+            """.Replace("PROVIDER", provider, StringComparison.Ordinal);
+        CompileResult result;
+        if (provider == "mysql") {
+            var catalog = new LibraryCatalog()
+                .With(new StorageFacetLibrary())
+                .With(new MySqlLibrary(new DbContextArtifactContributor()))
+                .WithTargetTypeSystem(CSharpTypeSystem.Shared);
+            result = new PolyCompiler(catalog, SessionOptions.Bare(catalog)).Compile(dsl, "mysql.poly");
+        }
+        else {
+            result = new PolyCompiler(ProductCatalog.Catalog,
+                    new SessionOptions(ProductCatalog.Catalog, ProductCatalog.ImplicitIds))
+                .Compile(dsl, "Fixture.poly");
+        }
+        await Assert.That(result.Succeeded).IsTrue()
+            .Because(string.Join("; ", result.Diagnostics.Where(d => d.IsError).Select(d => d.Message)));
+        await Assert.That(result.Diagnostics.Any(d => d.IsError && d.Code == "DMSTG004")).IsFalse();
+        var contextSource = result.Files!.Single(file => file.FileName.EndsWith("DbContext.cs", StringComparison.Ordinal)).Source;
+        await Assert.That(contextSource).DoesNotContain("HasIndex(\"Code\"");
+
+        // SQL Server's generated handler LINQ needs the SQL Server provider's EF.Functions.DataLength,
+        // which the SQLite test host cannot bind; MySQL's provider-neutral handler runs here.
+        if (provider != "mysql")
+            return;
+        using var model = EfModel.CreateFromFiles(result.Files).EnsureSchema();
+        await Assert.That(model.Entity("Entry").GetIndexes()
+            .Any(index => index.IsUnique && index.Properties.Count > 1)).IsFalse();
+
+        var ledger = GeneratedEntity.Create(model, "Ledger");
+        var ledgerId = (string)GeneratedEntity.Property(ledger, "Id")!;
+        model.Db.Add(ledger);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+
+        // The entity/loaded-data guard still refuses a duplicate sequentially.
+        using (var context = model.NewContext()) {
+            var actions = NewHandler(model, context, "LedgerActions");
+            var first = await InvokeHandler(actions, "AddEntryAsync", ledgerId, "a");
+            await Assert.That(Succeeded(first)).IsTrue();
+            var duplicate = await InvokeHandler(actions, "AddEntryAsync", ledgerId, "a");
+            await Assert.That(Succeeded(duplicate)).IsFalse();
+            await Assert.That(FailureKindOf(duplicate)).IsEqualTo("Policy");
+        }
+
+        // Two racing handlers: the second commits while the first is saving; parent optimistic
+        // concurrency refuses the stale save and its child insert rolls back, leaving one row.
+        async Task Compete() {
+            using var other = model.NewContext();
+            var raced = await InvokeHandler(NewHandler(model, other, "LedgerActions"), "AddEntryAsync", ledgerId, "b");
+            await Assert.That(Succeeded(raced)).IsTrue();
+        }
+        using (var context = NewContextWithInterceptor(model, new RunCompetingOnSave(Compete))) {
+            var raced = await InvokeHandler(NewHandler(model, context, "LedgerActions"), "AddEntryAsync", ledgerId, "b");
+            await Assert.That(Succeeded(raced)).IsFalse();
+            await Assert.That(FailureKindOf(raced)).IsEqualTo("Conflict");
+        }
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Entries")).IsEqualTo("2");
+    }
+
+    private const string RenameFixture = """
+        domain Wave9Rename
+        uses sqlite
+
+        Entry: entity key(Id) {
+          Id: Text unique prefixed("ent_")
+          code: Text default("")
+          ledger: Ledger
+          Rename: action (newCode: Text) {
+            assign code to newCode
+          }
+        }
+
+        Ledger: entity key(Id) {
+          Id: Text unique prefixed("led_")
+          entries: many Entry
+          AddEntry: action (label: Text)
+            require none entries where code == label
+          {
+            create in entries { code: label }
+          }
+        }
+        """;
+
+    [Test]
+    public async Task ScopedUniqueIndex_ChildRenameTheDomainAllows_HandlerAgreesWithSimulator() {
+        var scenario = ParityScenario.FromDsl(
+            RenameFixture.Replace("uses sqlite", "uses persistence", StringComparison.Ordinal),
+            "Wave9RenameParity");
+        var (simulate, printed) = scenario.Run(side => {
+            var ledger = side.Create("Ledger");
+            side.Use(ledger);
+            side.Invoke("AddEntry", ("label", "a"));
+            side.Invoke("AddEntry", ("label", "b"));
+            side.UseLinked("entries", 1);
+            side.Invoke("Rename", ("newCode", "a"));
+        });
+        var differences = ParityScenario.Differences(simulate, printed)
+            .Where(difference => !difference.Contains("'Id' differs", StringComparison.Ordinal))
+            .ToList();
+        await Assert.That(differences).IsEmpty();
+        await Assert.That(simulate[^1].Success).IsTrue();
+
+        using var model = EfModel.Create(RenameFixture, "Wave9Rename").EnsureSchema();
+        await Assert.That(model.Entity("Entry").GetIndexes()
+            .Any(index => index.IsUnique && index.Properties.Count > 1)).IsFalse();
+        var ledgerEntity = GeneratedEntity.Create(model, "Ledger");
+        var ledgerId = (string)GeneratedEntity.Property(ledgerEntity, "Id")!;
+        model.Db.Add(ledgerEntity);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+
+        using (var context = model.NewContext()) {
+            var actions = NewHandler(model, context, "LedgerActions");
+            await Assert.That(Succeeded(await InvokeHandler(actions, "AddEntryAsync", ledgerId, "a"))).IsTrue();
+            await Assert.That(Succeeded(await InvokeHandler(actions, "AddEntryAsync", ledgerId, "b"))).IsTrue();
+        }
+        var entryIdB = Scalar(model, "SELECT Id FROM Entries WHERE code = 'b'");
+        using (var context = model.NewContext()) {
+            var renamed = await InvokeHandler(NewHandler(model, context, "EntryActions"), "RenameAsync", entryIdB, "a");
+            await Assert.That(Succeeded(renamed)).IsTrue();
+        }
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Entries WHERE code = 'a'")).IsEqualTo("2");
     }
 
     [Test]

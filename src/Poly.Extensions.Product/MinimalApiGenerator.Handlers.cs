@@ -1165,8 +1165,13 @@ public sealed partial class MinimalApiGenerator {
             new InterpolatedString(
                 ["Concurrency conflict on '", "' '", "': the row changed after this request read it, so the request was not applied; retry it."],
                 [entityVar, keyVar])));
+        // A failed save must not leave pending Added/Modified/Deleted entries in the context: a retry,
+        // a later SaveChanges or handler reuse on the same scoped context would otherwise persist them.
+        Node ClearTrackedState() =>
+            new Invoke(new Member(new Member(dbVar, "ChangeTracker"), "Clear"));
         var catches = new List<CatchClause> {
-            new(new NamedTypeReference("DbUpdateConcurrencyException"), null, new Block([concurrencyReturn])),
+            new(new NamedTypeReference("DbUpdateConcurrencyException"), null,
+                new Block([ClearTrackedState(), concurrencyReturn])),
         };
         if (withUnique) {
             var fallbackMessage = new Poly.AbstractSyntax.Nodes.Add(
@@ -1177,6 +1182,7 @@ public sealed partial class MinimalApiGenerator {
                 new NamedTypeReference("DbUpdateException"),
                 "ex",
                 Stmts([
+                    ClearTrackedState(),
                     new Assignment(failureVar, new Invoke(
                         new Variable("UniqueFailure"), exVar)),
                     new IfStatement(
@@ -1192,6 +1198,15 @@ public sealed partial class MinimalApiGenerator {
                                 new Block([new Return(FailureReturnExpression("Unique", fallbackMessage, entityVar))])),
                         }
                         : []),
+                    new ThrowStatement(new Constant(null!)) { IsRethrow = true },
+                ])));
+        }
+        else {
+            catches.Add(new CatchClause(
+                new NamedTypeReference("DbUpdateException"),
+                null,
+                new Block([
+                    ClearTrackedState(),
                     new ThrowStatement(new Constant(null!)) { IsRethrow = true },
                 ])));
         }

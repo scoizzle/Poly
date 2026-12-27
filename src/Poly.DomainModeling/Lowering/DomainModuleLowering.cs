@@ -169,7 +169,7 @@ public sealed partial class DomainModuleLowering {
         if (targetSubs is { Count: > 0 })
             AddNotifyCascadeDepthGuard(entity, fields, methods);
         var actionStateTypes = rollbackCatalog.PlansFor(entity.Name).Count > 0
-            ? AddActionStateMembers(entity, props, fields, methods, rollbackCatalog)
+            ? AddActionStateMembers(entity, props, fields, methods, rollbackCatalog, domain, metadata)
             : [];
         _ = needsActionState;
 

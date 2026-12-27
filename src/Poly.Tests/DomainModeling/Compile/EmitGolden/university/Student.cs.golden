@@ -136,7 +136,7 @@ internal class Student
         var __savedCollection0 = this.Enrollments;
         int __savedCount0 = 0;
         Enrollment[] __savedTargets0 = new Enrollment[__savedCollection0.Count];
-        __EnrollmentActionState_1[] __savedTargetStates0 = new __EnrollmentActionState_1[__savedCollection0.Count];
+        __EnrollmentActionState_3[] __savedTargetStates0 = new __EnrollmentActionState_3[__savedCollection0.Count];
         foreach (var __savedTarget0 in __savedCollection0)
         {
             if (__savedTarget0.CurrentStage != EnrollmentStage.Registered)
@@ -144,7 +144,7 @@ internal class Student
                 continue;
             }
             __savedTargets0[__savedCount0] = __savedTarget0;
-            __savedTargetStates0[__savedCount0] = __savedTarget0.CaptureActionState_1();
+            __savedTargetStates0[__savedCount0] = __savedTarget0.CaptureActionState_3();
             __savedCount0++;
         }
         var __succeeded = false;
@@ -165,7 +165,7 @@ internal class Student
                 __restoreIndex0 = 0;
                 while (__restoreIndex0 < __savedCount0)
                 {
-                    __savedTargets0[__restoreIndex0].RestoreActionState_1(__savedTargetStates0[__restoreIndex0]);
+                    __savedTargets0[__restoreIndex0].RestoreActionState_3(__savedTargetStates0[__restoreIndex0]);
                     __restoreIndex0++;
                 }
                 this.RestoreActionState_3(__savedThisState);
@@ -199,7 +199,7 @@ internal class Student
         var __savedCollection0 = this.Enrollments;
         int __savedCount0 = 0;
         Enrollment[] __savedTargets0 = new Enrollment[__savedCollection0.Count];
-        __EnrollmentActionState_1[] __savedTargetStates0 = new __EnrollmentActionState_1[__savedCollection0.Count];
+        __EnrollmentActionState_3[] __savedTargetStates0 = new __EnrollmentActionState_3[__savedCollection0.Count];
         foreach (var __savedTarget0 in __savedCollection0)
         {
             if (__savedTarget0.CurrentStage != EnrollmentStage.Registered)
@@ -207,7 +207,7 @@ internal class Student
                 continue;
             }
             __savedTargets0[__savedCount0] = __savedTarget0;
-            __savedTargetStates0[__savedCount0] = __savedTarget0.CaptureActionState_1();
+            __savedTargetStates0[__savedCount0] = __savedTarget0.CaptureActionState_3();
             __savedCount0++;
         }
         var __succeeded = false;
@@ -228,7 +228,7 @@ internal class Student
                 __restoreIndex0 = 0;
                 while (__restoreIndex0 < __savedCount0)
                 {
-                    __savedTargets0[__restoreIndex0].RestoreActionState_1(__savedTargetStates0[__restoreIndex0]);
+                    __savedTargets0[__restoreIndex0].RestoreActionState_3(__savedTargetStates0[__restoreIndex0]);
                     __restoreIndex0++;
                 }
                 this.RestoreActionState_3(__savedThisState);
@@ -255,7 +255,7 @@ internal class Student
         var __savedCollection0 = this.Enrollments;
         int __savedCount0 = 0;
         Enrollment[] __savedTargets0 = new Enrollment[__savedCollection0.Count];
-        __EnrollmentActionState_1[] __savedTargetStates0 = new __EnrollmentActionState_1[__savedCollection0.Count];
+        __EnrollmentActionState_2[] __savedTargetStates0 = new __EnrollmentActionState_2[__savedCollection0.Count];
         foreach (var __savedTarget0 in __savedCollection0)
         {
             if (__savedTarget0.CurrentStage != EnrollmentStage.Registered)
@@ -263,7 +263,7 @@ internal class Student
                 continue;
             }
             __savedTargets0[__savedCount0] = __savedTarget0;
-            __savedTargetStates0[__savedCount0] = __savedTarget0.CaptureActionState_1();
+            __savedTargetStates0[__savedCount0] = __savedTarget0.CaptureActionState_2();
             __savedCount0++;
         }
         var __succeeded = false;
@@ -284,7 +284,7 @@ internal class Student
                 __restoreIndex0 = 0;
                 while (__restoreIndex0 < __savedCount0)
                 {
-                    __savedTargets0[__restoreIndex0].RestoreActionState_1(__savedTargetStates0[__restoreIndex0]);
+                    __savedTargets0[__restoreIndex0].RestoreActionState_2(__savedTargetStates0[__restoreIndex0]);
                     __restoreIndex0++;
                 }
                 this.RestoreActionState(__savedThisState);
@@ -318,7 +318,7 @@ internal class Student
         var __savedCollection0 = this.Enrollments;
         int __savedCount0 = 0;
         Enrollment[] __savedTargets0 = new Enrollment[__savedCollection0.Count];
-        __EnrollmentActionState_1[] __savedTargetStates0 = new __EnrollmentActionState_1[__savedCollection0.Count];
+        __EnrollmentActionState_2[] __savedTargetStates0 = new __EnrollmentActionState_2[__savedCollection0.Count];
         foreach (var __savedTarget0 in __savedCollection0)
         {
             if (!__savedTarget0.IsPassing())
@@ -326,7 +326,7 @@ internal class Student
                 continue;
             }
             __savedTargets0[__savedCount0] = __savedTarget0;
-            __savedTargetStates0[__savedCount0] = __savedTarget0.CaptureActionState_1();
+            __savedTargetStates0[__savedCount0] = __savedTarget0.CaptureActionState_2();
             __savedCount0++;
         }
         var __succeeded = false;
@@ -347,7 +347,7 @@ internal class Student
                 __restoreIndex0 = 0;
                 while (__restoreIndex0 < __savedCount0)
                 {
-                    __savedTargets0[__restoreIndex0].RestoreActionState_1(__savedTargetStates0[__restoreIndex0]);
+                    __savedTargets0[__restoreIndex0].RestoreActionState_2(__savedTargetStates0[__restoreIndex0]);
                     __restoreIndex0++;
                 }
                 this.RestoreActionState(__savedThisState);

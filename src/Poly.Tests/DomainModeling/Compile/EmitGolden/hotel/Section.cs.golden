@@ -188,4 +188,22 @@ internal class Section
     {
         this.Occupied = state.F0;
     }
+    internal __SectionActionState_1 CaptureActionState_1()
+    {
+        var __savedTarget0 = this.Hall;
+        __HallActionState __savedTargetState0 = default(__HallActionState)!;
+        if (__savedTarget0 != null)
+        {
+            __savedTargetState0 = __savedTarget0.CaptureActionState();
+        }
+        return new __SectionActionState_1(this.Occupied, __savedTarget0, __savedTargetState0);
+    }
+    internal void RestoreActionState_1(__SectionActionState_1 state)
+    {
+        if (state.T0 != null)
+        {
+            state.T0.RestoreActionState(state.S0);
+        }
+        this.Occupied = state.F0;
+    }
 }

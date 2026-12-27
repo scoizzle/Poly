@@ -1,6 +1,9 @@
 using System.Collections;
 using System.Reflection;
 
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+
 using Poly.Tests.TestHelpers;
 
 namespace Poly.IntegrationTests.DomainModeling;
@@ -37,6 +40,66 @@ public sealed class HandlerUnitOfWorkIntegrationTests {
         }
         """;
 
+    private const string SaveFailureFixture = """
+        domain SaveFailure
+        uses sqlite
+
+        Tag: entity key(Id) {
+          Id: Text unique prefixed("tag_")
+          code: Text unique length(1, 20)
+          Rename: action (nextCode: Text) {
+            assign code to nextCode
+          }
+        }
+
+        Doc: entity key(Id) {
+          Id: Text unique prefixed("doc_")
+          title: Text default("v1")
+          Apply: action (nextTitle: Text) {
+            assign title to nextTitle
+          }
+        }
+
+        Plain: entity {
+          title: Text default("v1")
+          ApplyPlain: action (nextTitle: Text) {
+            assign title to nextTitle
+          }
+        }
+        """;
+
+    private sealed class RunSqlOnSave(string sql) : SaveChangesInterceptor {
+        private bool _ran;
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default) {
+            if (!_ran) {
+                _ran = true;
+                await using var command = eventData.Context!.Database.GetDbConnection().CreateCommand();
+                command.CommandText = sql;
+                await command.ExecuteNonQueryAsync(cancellationToken);
+            }
+            return result;
+        }
+    }
+
+    private static DbContext NewContextWithInterceptor(EfModel model, IInterceptor interceptor) {
+        var contextType = model.Db.GetType();
+        var builderType = typeof(DbContextOptionsBuilder<>).MakeGenericType(contextType);
+        var builder = (DbContextOptionsBuilder)Activator.CreateInstance(builderType)!;
+        builder.UseSqlite(model.Connection);
+        builder.AddInterceptors(interceptor);
+        return (DbContext)Activator.CreateInstance(contextType, builder.Options)!;
+    }
+
+    private static string Scalar(EfModel model, string sql) {
+        using var command = model.Connection.CreateCommand();
+        command.CommandText = sql;
+        return Convert.ToString(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) ?? "null";
+    }
+
     private static object NewHandler(EfModel model, object db, string name) {
         var type = model.Assembly.GetTypes().Single(t => t.Name == name);
         return Activator.CreateInstance(type, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
@@ -60,6 +123,10 @@ public sealed class HandlerUnitOfWorkIntegrationTests {
 
     private static bool Succeeded(object result) =>
         (bool)result.GetType().GetProperty("IsSuccess")!.GetValue(result)!;
+
+    private static string? FailureKindOf(object result) =>
+        result.GetType().GetProperty("Error")!.GetValue(result)?.GetType().GetProperty("Kind")!.GetValue(
+            result.GetType().GetProperty("Error")!.GetValue(result))?.ToString();
 
     private static string? Text(object entity, string property) =>
         GeneratedEntity.Property(entity, property) as string;
@@ -127,12 +194,109 @@ public sealed class HandlerUnitOfWorkIntegrationTests {
             // #1627: the failed action restores its in-memory mutation, and the scoped context persists nothing.
             await Assert.That(Text(tracked.Entity, "Title")).IsEqualTo("original");
             await Assert.That(tracked.State.ToString()).IsEqualTo("Unchanged");
+            await Assert.That(context.ChangeTracker.HasChanges()).IsFalse();
+            await Assert.That(context.ChangeTracker.Entries()
+                .Any(entry => entry.State.ToString() is "Added" or "Modified" or "Deleted")).IsFalse();
         }
 
         using var verify = model.NewContext();
         var persisted = GeneratedEntity.Find(model, verify, "Half", 1);
         await Assert.That(Text(persisted, "Title")).IsEqualTo("original");
         await Assert.That(Convert.ToInt64(GeneratedEntity.Property(persisted, "Count"))).IsEqualTo(0L);
+    }
+
+    [Test]
+    public async Task Handler_SaveAsyncUniqueFailure_ClearsTrackedState_AndSameContextRetrySucceeds() {
+        using var model = EfModel.Create(SaveFailureFixture, "SaveFailureUnique").EnsureSchema();
+        var tag = GeneratedEntity.Create(model, "Tag", ("code", "orig"));
+        var id = Text(tag, "Id")!;
+        model.Db.Add(tag);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+
+        var interceptor = new RunSqlOnSave(
+            "INSERT INTO Tags (Id, code, Version) VALUES ('tag_competing', 'dup', 0)");
+        using (var context = NewContextWithInterceptor(model, interceptor)) {
+            var actions = NewHandler(model, context, "TagActions");
+            var failed = await InvokeHandler(actions, "RenameAsync", id, "dup");
+            await Assert.That(Succeeded(failed)).IsFalse();
+            await Assert.That(FailureKindOf(failed)).IsEqualTo("Unique");
+            await Assert.That(context.ChangeTracker.HasChanges()).IsFalse();
+            await Assert.That(context.ChangeTracker.Entries().Any()).IsFalse();
+            // A later SaveChanges on the same context must not persist the failed rename.
+            await Assert.That(await context.SaveChangesAsync()).IsEqualTo(0);
+
+            var retryActions = NewHandler(model, context, "TagActions");
+            var retried = await InvokeHandler(retryActions, "RenameAsync", id, "fresh");
+            await Assert.That(Succeeded(retried)).IsTrue();
+            await Assert.That(context.ChangeTracker.HasChanges()).IsFalse();
+        }
+
+        await Assert.That(Scalar(model, "SELECT code FROM Tags WHERE Id = '" + id + "'")).IsEqualTo("fresh");
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Tags")).IsEqualTo("2");
+    }
+
+    [Test]
+    public async Task Handler_SaveAsyncConcurrencyFailure_ClearsTrackedState_AndSameContextRetrySucceeds() {
+        using var model = EfModel.Create(SaveFailureFixture, "SaveFailureConcurrency").EnsureSchema();
+        var doc = GeneratedEntity.Create(model, "Doc", ("title", "v1"));
+        var id = Text(doc, "Id")!;
+        model.Db.Add(doc);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+
+        var interceptor = new RunSqlOnSave(
+            "UPDATE Docs SET Version = Version + 1, title = 'raced' WHERE Id = '" + id + "'");
+        using (var context = NewContextWithInterceptor(model, interceptor)) {
+            var actions = NewHandler(model, context, "DocActions");
+            var failed = await InvokeHandler(actions, "ApplyAsync", id, "v2");
+            await Assert.That(Succeeded(failed)).IsFalse();
+            await Assert.That(FailureKindOf(failed)).IsEqualTo("Conflict");
+            await Assert.That(context.ChangeTracker.HasChanges()).IsFalse();
+            await Assert.That(context.ChangeTracker.Entries().Any()).IsFalse();
+            await Assert.That(await context.SaveChangesAsync()).IsEqualTo(0);
+            await Assert.That(Scalar(model, "SELECT title FROM Docs WHERE Id = '" + id + "'")).IsEqualTo("raced");
+
+            var retryActions = NewHandler(model, context, "DocActions");
+            var retried = await InvokeHandler(retryActions, "ApplyAsync", id, "v3");
+            await Assert.That(Succeeded(retried)).IsTrue();
+            await Assert.That(context.ChangeTracker.HasChanges()).IsFalse();
+        }
+
+        await Assert.That(Scalar(model, "SELECT title FROM Docs WHERE Id = '" + id + "'")).IsEqualTo("v3");
+    }
+
+    [Test]
+    public async Task Handler_SaveAsyncOtherDbUpdateFailure_ClearsTrackedState_AndRethrows() {
+        using var model = EfModel.Create(SaveFailureFixture, "SaveFailureOtherDbUpdate").EnsureSchema();
+        var plain = GeneratedEntity.Create(model, "Plain", ("title", "v1"));
+        model.Db.Add(plain);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+
+        var interceptor = new RunSqlOnSave(
+            "CREATE TRIGGER fail_plain_update BEFORE UPDATE ON Plains BEGIN SELECT RAISE(ABORT, 'boom'); END;");
+        using (var context = NewContextWithInterceptor(model, interceptor)) {
+            var actions = NewHandler(model, context, "PlainActions");
+            var method = actions.GetType().GetMethod("ApplyPlainAsync")!;
+            var keyType = method.GetParameters()[0].ParameterType;
+            var key = Convert.ChangeType(1, keyType, System.Globalization.CultureInfo.InvariantCulture);
+            await Assert.ThrowsAsync<DbUpdateException>(() => InvokeHandler(actions, "ApplyPlainAsync", key, "v2"));
+            await Assert.That(context.ChangeTracker.HasChanges()).IsFalse();
+            await Assert.That(context.ChangeTracker.Entries().Any()).IsFalse();
+            await Assert.That(await context.SaveChangesAsync()).IsEqualTo(0);
+
+            using (var drop = model.Connection.CreateCommand()) {
+                drop.CommandText = "DROP TRIGGER fail_plain_update";
+                await drop.ExecuteNonQueryAsync();
+            }
+            var retryActions = NewHandler(model, context, "PlainActions");
+            var retried = await InvokeHandler(retryActions, "ApplyPlainAsync", key, "v3");
+            await Assert.That(Succeeded(retried)).IsTrue();
+            await Assert.That(context.ChangeTracker.HasChanges()).IsFalse();
+        }
+
+        await Assert.That(Scalar(model, "SELECT title FROM Plains WHERE Id = 1")).IsEqualTo("v3");
     }
 
 }

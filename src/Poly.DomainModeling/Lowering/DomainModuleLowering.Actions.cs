@@ -334,7 +334,7 @@ public sealed partial class DomainModuleLowering {
 
         var actionPath = $"{entity.Name}.{action.Name}";
         foreach (var parameter in action.Parameters) {
-            if (!NeedsRequiredReferenceEntryGuard(action, parameter, domain, analysis))
+            if (!NeedsRequiredReferenceEntryGuard(parameter, domain, analysis))
                 continue;
             guardNodes.Add(new IfStatement(
                 new Equal(new Parameter(parameter.Name), new Constant(null)),

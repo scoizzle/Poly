@@ -201,9 +201,11 @@ public sealed partial class MinimalApiGenerator {
         new("ct", new NamedTypeReference(CancellationTokenTypeName), new Default());
 
     /// <summary>Every non-optional reference/Text action parameter is guarded before any query, in model
-    /// declaration order; contract value/reference structs, enums and value types cannot be null.</summary>
-    private IReadOnlyList<Property> RequiredEntryGuardParametersForHandler(Poly.DomainModeling.Ontology.Action action) {
-        var result = new List<Property>();
+    /// declaration order; contract value/reference structs, enums and value types cannot be null. An entity
+    /// reference parameter's guard tests the handler's key parameter instead of an entity instance.</summary>
+    private IReadOnlyList<(Property Parameter, string VariableName)> RequiredEntryGuardParametersForHandler(
+        Poly.DomainModeling.Ontology.Action action, IReadOnlyDictionary<string, string> entityRefKeyParameters) {
+        var result = new List<(Property Parameter, string VariableName)>();
         foreach (var parameter in action.Parameters) {
             if (parameter.Constraints.Any(static constraint =>
                     constraint is Poly.DomainModeling.Ontology.Constraints.OptionalConstraint))
@@ -214,7 +216,10 @@ public sealed partial class MinimalApiGenerator {
                 || _enumLookup.ContainsKey(parameter.Type.TypeName)
                 || TypeMappingRegistry.IsNonNullableClrValueType(StorageTypeName(parameter.Type.TypeName)))
                 continue;
-            result.Add(parameter);
+            var variableName = entityRefKeyParameters.TryGetValue(parameter.Name, out var keyParameterName)
+                ? keyParameterName
+                : parameter.Name;
+            result.Add((parameter, variableName));
         }
         return result;
     }
@@ -314,7 +319,28 @@ public sealed partial class MinimalApiGenerator {
             new(keyParamName, ClrTypeNode(key.ClrType)),
         };
         var actionParamNodes = new List<Parameter>();
+        var entityRefParameters = new List<EntityRefHandlerParameter>();
+        var entityRefKeyParameters = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var parameter in action.Parameters) {
+            if (parameter.IsEntityRef) {
+                var target = _entities.FirstOrDefault(e =>
+                    string.Equals(e.Name, parameter.DomainType, StringComparison.Ordinal))
+                    ?? throw new InvalidOperationException(
+                        $"Action '{entity.Name}.{action.Name}' has entity-reference parameter '{parameter.Name}' of unknown entity '{parameter.DomainType}'.");
+                var targetStore = _storageLookup[parameter.DomainType];
+                var targetKey = RouteKeyFor(targetStore);
+                var preferredName = DomainTypeMapping.ToCamelCase(ActionDtoPropertyName(parameter));
+                var keyParameterName = preferredName;
+                for (var suffix = 2; !takenNames.Add(keyParameterName); suffix++)
+                    keyParameterName = preferredName + suffix;
+                var keyParameter = new Parameter(keyParameterName, NullableClrTypeNode(targetKey.ClrType));
+                parameters.Add(keyParameter);
+                actionParamNodes.Add(new Parameter(parameter.Name, HandlerParameterType(parameter.DomainType)));
+                entityRefKeyParameters[parameter.Name] = keyParameterName;
+                entityRefParameters.Add(new EntityRefHandlerParameter(
+                    parameter, target, targetStore, targetKey, keyParameterName, parameter.IsRequired));
+                continue;
+            }
             var parameterNode = new Parameter(parameter.Name, HandlerParameterType(parameter.DomainType));
             parameters.Add(parameterNode);
             actionParamNodes.Add(parameterNode);
@@ -374,12 +400,44 @@ public sealed partial class MinimalApiGenerator {
         if (actionDefinition is not null)
             nodes.AddRange(ValuePayloadGuardWriter.Guards(entity, actionDefinition, _domain, _analysis, returnType));
         if (actionDefinition is not null) {
-            foreach (var parameter in RequiredEntryGuardParametersForHandler(actionDefinition)) {
+            foreach (var (parameter, variableName) in RequiredEntryGuardParametersForHandler(actionDefinition, entityRefKeyParameters)) {
                 nodes.Add(new IfStatement(
-                    new Equal(new Variable(parameter.Name), new Constant(null!)),
+                    new Equal(new Variable(variableName), new Constant(null!)),
                     new Block([FailureReturn(returnType, "Required",
                         new Constant($"'{parameter.Name}' is required."),
                         new Constant($"{entity.Name}.{actionDefinition.Name}"))])));
+            }
+        }
+        // Entity-reference action parameters arrive as their target's route key. Resolve each one inside
+        // this DbContext, loading the navigations the action reads through it, so the domain action always
+        // receives a tracked graph (a missing key is a typed MissingTarget, never a fabricated instance).
+        var entityRefReads = entityRefParameters.Count == 0
+            ? null
+            : safeGuards is null ? reads : ReadsOf(entity, action);
+        foreach (var entityRef in entityRefParameters) {
+            var keyValue = new Variable(entityRef.KeyParameterName);
+            var localVar = new Variable(entityRef.Parameter.Name);
+            locals.Add(localVar);
+            if (!entityRef.IsRequired) {
+                nodes.Add(new Assignment(localVar, new Conditional(
+                    new Equal(keyValue, new Constant(null!)),
+                    new Constant(null!),
+                    BuildEntityRefLoad(entityRef, entity, action, entityRefReads!))));
+                nodes.Add(new IfStatement(
+                    new Poly.AbstractSyntax.Nodes.And(
+                        new NotEqual(keyValue, new Constant(null!)),
+                        new Equal(new Variable(entityRef.Parameter.Name), new Constant(null!))),
+                    new Block([FailureReturn(returnType, "MissingTarget",
+                        new Constant($"{entityRef.Target.Name} not found."),
+                        new Constant($"{entityRef.Target.Name}.{entityRef.Key.Name}"))])));
+            }
+            else {
+                nodes.Add(new Assignment(localVar, BuildEntityRefLoad(entityRef, entity, action, entityRefReads!)));
+                nodes.Add(new IfStatement(
+                    new Equal(new Variable(entityRef.Parameter.Name), new Constant(null!)),
+                    new Block([FailureReturn(returnType, "MissingTarget",
+                        new Constant($"{entityRef.Target.Name} not found."),
+                        new Constant($"{entityRef.Target.Name}.{entityRef.Key.Name}"))])));
             }
         }
         foreach (var term in leadingClientTerms) {
@@ -994,6 +1052,23 @@ public sealed partial class MinimalApiGenerator {
             return null;
         }
         return arguments;
+    }
+
+    private sealed record EntityRefHandlerParameter(
+        BehaviorParameter Parameter, Entity Target, StorageEntity Store, RouteKey Key, string KeyParameterName, bool IsRequired);
+
+    private Node BuildEntityRefLoad(EntityRefHandlerParameter entityRef, Entity entity, BehaviorAction action, ActionReads reads) {
+        var parameterReads = reads.Roots.FirstOrDefault(root =>
+            string.Equals(root.Name, entityRef.Parameter.Name, StringComparison.Ordinal))?.Children ?? [];
+        var query = BuildLoadedQuery(DbMember(Pluralizer.Pluralize(entityRef.Target.Name)), parameterReads);
+        if (IsReadOnlyBehaviorAction(entity, action))
+            query = new Invoke(new Member(query, "AsNoTracking"));
+        var predicate = RouteKeyPredicate(
+            entityRef.Target, entityRef.Store, entityRef.Key, new Variable("x"), new Variable(entityRef.KeyParameterName));
+        return ConfiguredAwait(new Invoke(
+            new Member(query, "SingleOrDefaultAsync"),
+            new Lambda([new Parameter("x")], predicate),
+            new Variable("ct")));
     }
 
     private sealed record ContractDependency(string InterfaceName, string ParameterName, string FieldName);

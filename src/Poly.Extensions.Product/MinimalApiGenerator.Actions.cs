@@ -112,42 +112,52 @@ public sealed partial class MinimalApiGenerator {
             foreach (var routeParameter in actionParams)
                 locals.Add(routeParameter.Name);
 
-            // ── Try body: entity-ref lookups + handler invoke + result switch ──
+            // ── Try body: handler invoke + result switch. The handler resolves entity-reference
+            // parameters by their key in its own DbContext, so the endpoint passes the key once. ──
             var tryBody = new List<Node>();
             var invokeArgs = new List<Node>();
-            var loadedRoots = new HashSet<string>(StringComparer.Ordinal) { "this" };
             foreach (var param in ia.Parameters) {
                 if (param.IsEntityRef) {
-                    // Two parameters of one entity type each get their own local: the first keeps the type's name.
-                    var lv = FreshLocal(locals, DomainTypeMapping.ToCamelCase(param.DomainType));
-                    // An absent key is no target, as the create route treats a missing link: a shadow key's
-                    // `FindAsync(null)` throws, and a natural key's null finds nothing either way.
                     Node given = new Member(new Variable("dto"), ActionDtoPropertyName(param));
-                    tryBody.Add(Init(lv, new Conditional(
-                        new Equal(given, new Constant(null!)),
-                        new Constant(null!),
-                        LoadByRouteKey(
-                            Pluralizer.Pluralize(param.DomainType),
-                            _storageLookup[param.DomainType],
-                            given))));
-                    tryBody.Add(new IfStatement(new Equal(new Variable(lv), new Constant(null!)),
-                        new Block(new Return(ProblemResponse(404, "Not Found", $"{param.DomainType} not found")))));
-                    if (reads?.Roots.FirstOrDefault(r => r.Name == param.Name) is { } parameterReads) {
-                        loadedRoots.Add(param.Name);
-                        AppendReadLoads(tryBody, lv, parameterReads.Children, new HashSet<string>(), locals);
+                    // An absent key for a required reference is no target: 404 before the handler, whose
+                    // own null-key answer is the action's typed Required failure.
+                    if (param.IsRequired) {
+                        tryBody.Add(new IfStatement(new Equal(given, new Constant(null!)),
+                            new Block(new Return(ProblemResponse(404, "Not Found", $"{param.DomainType} not found")))));
                     }
-                    invokeArgs.Add(new Variable(lv));
+                    invokeArgs.Add(given);
                 }
                 else invokeArgs.Add(new Member(new Variable("dto"), ActionDtoPropertyName(param)));
             }
-            if (reads is not null)
-                RequireEveryRootLoaded(reads, loadedRoots);
+            if (reads is not null) {
+                // The handler loads "this" and every entity-reference parameter's reads.
+                var handlerRoots = new HashSet<string>(StringComparer.Ordinal) { "this" };
+                foreach (var param in ia.Parameters)
+                    if (param.IsEntityRef)
+                        handlerRoots.Add(param.Name);
+                RequireEveryRootLoaded(reads, handlerRoots);
+            }
             var handlerCall = new Invoke(
                 new Member(new Variable(handlerParamName), $"{DomainTypeMapping.ToPascalCase(ia.Name)}Async"),
                 [handlerKeyExpression ?? new Variable(routeKeyName), .. invokeArgs]);
             tryBody.Add(Init("result", ConfiguredAwait(handlerCall)));
 
-            var failure = new Block(DomainFailureReturn(new Variable("result")));
+            var failureNodes = new List<Node>();
+            if (ia.Parameters.Any(param => param.IsEntityRef)) {
+                // A key that names no row is the host's 404, not the generic 500 for MissingTarget.
+                var resultError = new NullForgiving(new Member(new Variable("result"), "Error"));
+                failureNodes.Add(new IfStatement(
+                    new Equal(
+                        new Member(resultError, "Kind"),
+                        new Member(new NamedTypeReference("DomainFailureKind", "Poly.Runtime"), "MissingTarget")),
+                    new Block([new Return(new Invoke(
+                        new Variable("StatusProblem"),
+                        new Constant(404),
+                        new Constant("Not Found"),
+                        new Member(new NullForgiving(new Member(new Variable("result"), "Error")), "Message")))])));
+            }
+            failureNodes.Add(DomainFailureReturn(new Variable("result")));
+            var failure = new Block(failureNodes);
             if (ia.IsVoid) {
                 tryBody.Add(new IfStatement(
                     new Member(new Variable("result"), "IsSuccess"),

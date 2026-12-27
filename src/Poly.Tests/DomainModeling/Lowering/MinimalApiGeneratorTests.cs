@@ -1117,9 +1117,10 @@ public partial class MinimalApiGeneratorTests {
         await Assert.That(rendered.Contains("dto.leadId")).IsFalse();
     }
 
-    /// <summary>#940: an action's entity argument is typed as the target's route key, not a string. A shadow key is
+    /// <summary>#940/#1646: an action's entity argument is typed as the target's route key, not a string. A shadow key is
     /// <c>int?</c> and a Number key <c>long?</c>, so the lookup compares and binds against the column; and an absent
-    /// key short-circuits to null (the host's 404) instead of reaching <c>FindAsync(null)</c>.</summary>
+    /// key is the host's 404 instead of reaching <c>FindAsync(null)</c>. The handler takes the nullable key once and
+    /// resolves the tracked entity in its own DbContext; the endpoint forwards the DTO key without loading the entity.</summary>
     [Test]
     public async Task ActionDto_EntityArgumentIsTheTargetsRouteKey() {
         var rendered = Render(ParseDomain("""
@@ -1135,8 +1136,12 @@ public partial class MinimalApiGeneratorTests {
         await Assert.That(rendered).Contains("public long? TicketId");
         await Assert.That(rendered).Contains("public int? MemberId");
         await Assert.That(rendered.Contains("public string TicketId")).IsFalse();
-        await Assert.That(rendered).Contains("dto.TicketId == null ? null : await db.Tickets.FirstOrDefaultAsync");
-        await Assert.That(rendered).Contains("dto.MemberId == null ? null : await db.Members.FindAsync");
+        await Assert.That(rendered).Contains("if (dto.TicketId == null)");
+        await Assert.That(rendered).Contains("if (dto.MemberId == null)");
+        await Assert.That(rendered).Contains("await actions.JoinAsync(email, dto.TicketId)");
+        await Assert.That(rendered).Contains("await actions.PassAsync(email, dto.MemberId)");
+        await Assert.That(rendered).DoesNotContain("await db.Tickets.FirstOrDefaultAsync(e => e.Seq == dto.TicketId)");
+        await Assert.That(rendered).DoesNotContain("await db.Members.FindAsync(dto.MemberId)");
     }
 
     [Test]

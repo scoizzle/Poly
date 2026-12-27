@@ -1284,7 +1284,8 @@ public partial class MinimalApiGeneratorTests {
         await Assert.That(SchemaIdOf(CounterHeader + b)).IsNotEqualTo(SchemaIdOf(CounterHeader + a)).Because(change);
     }
 
-    /// <summary>A <c>key(...)</c> designation changes routes, not a table or an index (the key index is never printed).</summary>
+    /// <summary>A single-column <c>key(...)</c> over an already-unique column changes no table or index:
+    /// the column's own unique index already enforces it, so the schema id stays.</summary>
     [Test]
     public async Task SchemaId_KeyDesignationChange_HasNoDatabaseEffect_SoTheIdStays() {
         var a = CounterHeader + "Tally: entity key(Name) {\n  Name: Text unique length(1, 20)\n  Code: Text unique length(1, 20)\n}";

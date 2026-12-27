@@ -246,6 +246,63 @@ public class DbContextGeneratorTests {
     }
 
     [Test]
+    public async Task CompositeKey_EmitsOneUniqueIndexInKeyOrder() {
+        var domain = ParseSqliteDomain("""
+            domain Test
+            uses sqlite
+            Reference: entity key(Region, Seq) {
+              Seq: Text length(1, 20)
+              Region: Text length(1, 20)
+              Note: Text
+            }
+            """);
+        var rendered = new CSharpWriter().Write(DbContextIr(domain));
+
+        await Assert.That(rendered).Contains("""b.HasIndex("Region", "Seq").IsUnique();""");
+        await Assert.That(CountOccurrences(rendered, "HasIndex(")).IsEqualTo(1);
+        await Assert.That(CountOccurrences(rendered, "IsUnique()")).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task SingleColumnKey_DoesNotDuplicateAnAlreadyUniqueColumnIndex() {
+        var domain = ParseSqliteDomain("""
+            domain Test
+            uses sqlite
+            Reference: entity key(Code) {
+              Code: Text unique length(1, 20)
+              Note: Text
+            }
+            """);
+        var rendered = new CSharpWriter().Write(DbContextIr(domain));
+
+        await Assert.That(rendered).Contains("b.HasIndex(x => x.Code).IsUnique();");
+        await Assert.That(CountOccurrences(rendered, "HasIndex(")).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task SingleColumnKey_OnNonUniqueColumn_EmitsItsUniqueIndex() {
+        var domain = ParseSqliteDomain("""
+            domain Test
+            uses sqlite
+            Reference: entity key(Code) {
+              Code: Text length(1, 20)
+              Note: Text
+            }
+            """);
+        var rendered = new CSharpWriter().Write(DbContextIr(domain));
+
+        await Assert.That(rendered).Contains("b.HasIndex(x => x.Code).IsUnique();");
+        await Assert.That(CountOccurrences(rendered, "HasIndex(")).IsEqualTo(1);
+    }
+
+    private static int CountOccurrences(string text, string value) {
+        var count = 0;
+        for (var index = 0; (index = text.IndexOf(value, index, StringComparison.Ordinal)) >= 0; index += value.Length)
+            count++;
+        return count;
+    }
+
+    [Test]
     public async Task ColumnNameWithQuote_EscapesCSharpLiteral() {
         var domain = ParseDomain("""
             domain Test

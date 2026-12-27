@@ -40,8 +40,12 @@ public sealed partial class DbContextGenerator {
         };
 
         foreach (var store in _storageModel.Entities.OrderBy(e => e.Name, StringComparer.Ordinal)) {
+            // The port's Exists(entity, property, value) name is single-column only. A single-column
+            // declared key is enforceable through it; a composite key has no tuple query shape here,
+            // so the database unique index and handler unique-failure mapping enforce it instead.
+            var keyColumn = store.KeyIndex is { Columns.Count: 1 } singleKey ? singleKey.Columns[0].Name : null;
             var unique = store.Columns
-                .Where(c => c.IsUnique)
+                .Where(c => c.IsUnique || string.Equals(c.Name, keyColumn, StringComparison.Ordinal))
                 .OrderBy(c => c.Name, StringComparer.Ordinal)
                 .ToList();
             var body = new List<Node>();

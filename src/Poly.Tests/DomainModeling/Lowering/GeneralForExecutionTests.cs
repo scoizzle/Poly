@@ -123,9 +123,7 @@ public class GeneralForExecutionTests {
         await Assert.That(Marks(bad)).IsEqualTo(0L);
         await Assert.That(Marks(later)).IsEqualTo(0L);
 
-        // L-03c: generated C# rolls the failed action back too. Each record's Mark wrapper touched it, so the record
-        // that ran before the failure is restored and no record keeps a mark, as on the simulator; where the loop
-        // stopped is no longer visible in the state, because nothing the action did survives it.
+        // Plain POCO printed method: the failure is returned before any save; the caller discards the scoped DbContext.
         var asm = ExportedCSharp.CompileAndLoad(
             new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())));
         var lineType = asm.GetType("Line")!;
@@ -137,9 +135,12 @@ public class GeneralForExecutionTests {
         var printed = ExportedCSharp.CreateEntity(invoiceType, ("lines", lines));
         var printedResult = invoiceType.GetMethod("Touch", PrintedMembers.Any)!.Invoke(printed, null)!;
         await Assert.That((bool)printedResult.GetType().GetProperty("IsSuccess", PrintedMembers.Any)!.GetValue(printedResult)!).IsFalse();
-        var after = ((System.Collections.IEnumerable)invoiceType.GetProperty("Lines", PrintedMembers.Any)!.GetValue(printed)!)
-            .Cast<object>().Select(l => Convert.ToInt64(lineType.GetProperty("Marks", PrintedMembers.Any)!.GetValue(l))).ToList();
-        await Assert.That(after).IsEquivalentTo(new List<long> { 0L, 0L, 0L });
+        // Plain POCO: the loop stops at the first failure; the earlier in-memory mark and no later mark are
+        // discarded with the caller's scoped context rather than rolled back by an ambient action scope.
+        var printedLines = ((System.Collections.IEnumerable)invoiceType.GetProperty("Lines", PrintedMembers.Any)!.GetValue(printed)!)
+            .Cast<object>().Select(line => Convert.ToInt64(lineType.GetProperty("Marks", PrintedMembers.Any)!.GetValue(line)))
+            .ToList();
+        await Assert.That(printedLines).IsEquivalentTo(new List<long> { 1L, 0L, 0L });
     }
 
     [Test]

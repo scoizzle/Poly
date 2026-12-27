@@ -14,7 +14,7 @@ internal enum AccountStage
     Archived = 1
 }
 
-internal class Account : IActionScoped
+internal class Account
 {
     private readonly List<Contact> _contacts;
     private readonly List<Opportunity> _opportunities;
@@ -70,36 +70,11 @@ internal class Account : IActionScoped
     public AccountStage CurrentStage { get; private set; }
     internal void AttachParent(Account child)
     {
-        ActionScope.Touch(this);
         this.Parent = child;
     }
     internal DomainResult<Site> CreateHq(string city, string region)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfCreateHq(city, region);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult<Site> __BodyOfCreateHq(string city, string region)
-    {
-        var __siteResult = Site.__BodyOfCreate(city, region);
+        var __siteResult = Site.Create(city, region);
         if (!__siteResult.IsSuccess)
         {
             return DomainResult<Site>.Failure(__siteResult.Error!);
@@ -110,36 +85,11 @@ internal class Account : IActionScoped
     }
     internal void AttachHq(Site child)
     {
-        ActionScope.Touch(this);
         this.Hq = child;
     }
     internal DomainResult<Contact> CreateContacts(string name, string email, IStoragePort db)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfCreateContacts(name, email, db);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult<Contact> __BodyOfCreateContacts(string name, string email, IStoragePort db)
-    {
-        var __contactResult = Contact.__BodyOfCreate(name, email, this, db);
+        var __contactResult = Contact.Create(name, email, this, db);
         if (!__contactResult.IsSuccess)
         {
             return DomainResult<Contact>.Failure(__contactResult.Error!);
@@ -149,38 +99,13 @@ internal class Account : IActionScoped
     }
     internal DomainResult AttachContacts(Contact child)
     {
-        ActionScope.Touch(this);
         this._contacts.Add(child);
         child.AttachAccount(this);
         return DomainResult.Success();
     }
     internal DomainResult<Opportunity> CreateOpportunities(string title, decimal amount, DateOnly? closeBy = default, Contact? contact = default)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfCreateOpportunities(title, amount, closeBy, contact);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult<Opportunity> __BodyOfCreateOpportunities(string title, decimal amount, DateOnly? closeBy, Contact? contact)
-    {
-        var __opportunityResult = Opportunity.__BodyOfCreate(title, amount, this, closeBy, contact);
+        var __opportunityResult = Opportunity.Create(title, amount, this, closeBy, contact);
         if (!__opportunityResult.IsSuccess)
         {
             return DomainResult<Opportunity>.Failure(__opportunityResult.Error!);
@@ -195,38 +120,13 @@ internal class Account : IActionScoped
     }
     internal DomainResult AttachOpportunities(Opportunity child)
     {
-        ActionScope.Touch(this);
         this._opportunities.Add(child);
         child.AttachAccount(this);
         return DomainResult.Success();
     }
     internal DomainResult<Ticket> CreateTickets(string subject)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfCreateTickets(subject);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult<Ticket> __BodyOfCreateTickets(string subject)
-    {
-        var __ticketResult = Ticket.__BodyOfCreate(subject, this);
+        var __ticketResult = Ticket.Create(subject, this);
         if (!__ticketResult.IsSuccess)
         {
             return DomainResult<Ticket>.Failure(__ticketResult.Error!);
@@ -236,38 +136,12 @@ internal class Account : IActionScoped
     }
     internal DomainResult AttachTickets(Ticket child)
     {
-        ActionScope.Touch(this);
         this._tickets.Add(child);
         child.AttachAccount(this);
         return DomainResult.Success();
     }
     internal DomainResult<Site> PlaceHq(string city, string region)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfPlaceHq(city, region);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult<Site> __BodyOfPlaceHq(string city, string region)
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != AccountStage.Open)
         {
             return DomainResult<Site>.Failure(DomainFailure.Stage("'PlaceHq' requires stage 'Open' on entity 'Account'.", "Account.PlaceHq", "Open"));
@@ -286,31 +160,6 @@ internal class Account : IActionScoped
     }
     internal DomainResult<Contact> AddContact(string name, string email, IStoragePort db)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfAddContact(name, email, db);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult<Contact> __BodyOfAddContact(string name, string email, IStoragePort db)
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != AccountStage.Open)
         {
             return DomainResult<Contact>.Failure(DomainFailure.Stage("'AddContact' requires stage 'Open' on entity 'Account'.", "Account.AddContact", "Open"));
@@ -325,35 +174,10 @@ internal class Account : IActionScoped
     }
     internal DomainResult<Contact> ConvertLead(Lead lead, IStoragePort db)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfConvertLead(lead, db);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult<Contact> __BodyOfConvertLead(Lead lead, IStoragePort db)
-    {
         if (lead == null)
         {
             return DomainResult<Contact>.Failure(DomainFailure.Required("'lead' is required.", "Account.ConvertLead"));
         }
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != AccountStage.Open)
         {
             return DomainResult<Contact>.Failure(DomainFailure.Stage("'ConvertLead' requires stage 'Open' on entity 'Account'.", "Account.ConvertLead", "Open"));
@@ -368,31 +192,6 @@ internal class Account : IActionScoped
     }
     internal DomainResult<Opportunity> OpenDeal(string title, long amount)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfOpenDeal(title, amount);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult<Opportunity> __BodyOfOpenDeal(string title, long amount)
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != AccountStage.Open)
         {
             return DomainResult<Opportunity>.Failure(DomainFailure.Stage("'OpenDeal' requires stage 'Open' on entity 'Account'.", "Account.OpenDeal", "Open"));
@@ -407,31 +206,6 @@ internal class Account : IActionScoped
     }
     internal DomainResult Archive()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfArchive();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfArchive()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != AccountStage.Open)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Archive' requires stage 'Open' on entity 'Account'.", "Account.Archive", "Open"));
@@ -441,31 +215,6 @@ internal class Account : IActionScoped
     }
     internal DomainResult<Ticket> OpenTicket(string subject)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfOpenTicket(subject);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult<Ticket> __BodyOfOpenTicket(string subject)
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != AccountStage.Open)
         {
             return DomainResult<Ticket>.Failure(DomainFailure.Stage("'OpenTicket' requires stage 'Open' on entity 'Account'.", "Account.OpenTicket", "Open"));
@@ -480,31 +229,6 @@ internal class Account : IActionScoped
     }
     internal DomainResult Restore()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfRestore();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfRestore()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != AccountStage.Archived)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Restore' requires stage 'Archived' on entity 'Account'.", "Account.Restore", "Archived"));
@@ -513,17 +237,9 @@ internal class Account : IActionScoped
         return DomainResult.Success();
     }
     public bool HasHq() => this.Hq != null;
-    public bool IsUrban()
-    {
-        if (this.Hq != null)
-        {
-            ActionScope.RequireVersion(this.Hq);
-        }
-        return this.Hq != null && this.Hq.City == "Metropolis";
-    }
+    public bool IsUrban() => this.Hq != null && this.Hq.City == "Metropolis";
     internal DomainResult WhenEachOpportunityWon()
     {
-        ActionScope.Touch(this);
         var __arithLeft0 = this.WonCount;
         var __arithRight1 = 1L;
         if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
@@ -535,7 +251,6 @@ internal class Account : IActionScoped
     }
     internal DomainResult WhenEachOpportunityPropose(Opportunity deal)
     {
-        ActionScope.Touch(this);
         var __arithLeft0 = this.OpenPipeline;
         var __arithRight1 = deal.Amount;
         if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
@@ -547,7 +262,6 @@ internal class Account : IActionScoped
     }
     internal DomainResult WhenEachOpportunityWon(Opportunity deal)
     {
-        ActionScope.Touch(this);
         var __arithLeft0 = this.OpenPipeline;
         var __arithRight1 = deal.Amount;
         if (ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
@@ -559,7 +273,6 @@ internal class Account : IActionScoped
     }
     internal DomainResult WhenEachOpportunityLost(Opportunity deal)
     {
-        ActionScope.Touch(this);
         var __arithLeft0 = this.OpenPipeline;
         var __arithRight1 = deal.Amount;
         if (ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
@@ -571,7 +284,6 @@ internal class Account : IActionScoped
     }
     internal DomainResult WhenEachTicketClosed()
     {
-        ActionScope.Touch(this);
         var __arithLeft0 = this.ClosedTickets;
         var __arithRight1 = 1L;
         if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
@@ -582,29 +294,6 @@ internal class Account : IActionScoped
         return DomainResult.Success();
     }
     internal static DomainResult<Account> Create(string name, Crm.Industry industry, Account? parent = default, long? wonCount = default, decimal? openPipeline = default, Site? hq = default, long? closedTickets = default)
-    {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            var __result = Account.__BodyOfCreate(name, industry, parent, wonCount, openPipeline, hq, closedTickets);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    internal static DomainResult<Account> __BodyOfCreate(string name, Crm.Industry industry, Account? parent, long? wonCount, decimal? openPipeline, Site? hq, long? closedTickets)
     {
         if (name == null)
         {
@@ -620,34 +309,6 @@ internal class Account : IActionScoped
         var __openPipeline = openPipeline ?? 0m;
         var __closedTickets = closedTickets ?? 0L;
         var __created = new Account(__name, __industry, parent, __wonCount, __openPipeline, hq, __closedTickets);
-        ActionScope.Create(__created, "Account");
         return DomainResult<Account>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __AccountSnapshotState(this.Name, this.Industry, this.WonCount, this.OpenPipeline, this.ClosedTickets, this.Parent, this.Hq, this.CurrentStage, this._contacts.Count, this._opportunities.Count, this._tickets.Count);
-    void IActionScoped.__Restore(object state)
-    {
-        __AccountSnapshotState __state = (__AccountSnapshotState)state;
-        this.Name = __state.Slot0;
-        this.Industry = __state.Slot1;
-        this.WonCount = __state.Slot2;
-        this.OpenPipeline = __state.Slot3;
-        this.ClosedTickets = __state.Slot4;
-        this.Parent = __state.Slot5;
-        this.Hq = __state.Slot6;
-        this.CurrentStage = __state.Slot7;
-        if (this._contacts.Count > __state.Slot8)
-        {
-            this._contacts.RemoveRange(__state.Slot8, this._contacts.Count - __state.Slot8);
-        }
-        if (this._opportunities.Count > __state.Slot9)
-        {
-            this._opportunities.RemoveRange(__state.Slot9, this._opportunities.Count - __state.Slot9);
-        }
-        if (this._tickets.Count > __state.Slot10)
-        {
-            this._tickets.RemoveRange(__state.Slot10, this._tickets.Count - __state.Slot10);
-        }
-    }
-    private sealed record __AccountSnapshotState(string Slot0, Crm.Industry Slot1, long Slot2, decimal Slot3, long Slot4, Account? Slot5, Site? Slot6, AccountStage Slot7, int Slot8, int Slot9, int Slot10);
-
 }

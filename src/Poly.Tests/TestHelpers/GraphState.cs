@@ -52,8 +52,11 @@ public static class GraphState {
 
         const BindingFlags Declared = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
 
-        public override bool IsEntity(object value) =>
-            value.GetType().GetInterfaces().Any(static i => i.FullName == "Poly.Runtime.IActionScoped");
+        public override bool IsEntity(object value) {
+            var type = value.GetType();
+            return !type.IsPrimitive && !type.IsEnum && type != typeof(string)
+                && type.IsClass && type.Namespace?.StartsWith("System", StringComparison.Ordinal) != true;
+        }
 
         public override IEnumerable<KeyValuePair<string, object?>> Members(object entity) {
             for (var type = entity.GetType(); type is not null && type != typeof(object); type = type.BaseType) {

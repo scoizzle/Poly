@@ -6,7 +6,7 @@ using Poly.Runtime;
 
 namespace Crm;
 
-internal class CampaignMember : IActionScoped
+internal class CampaignMember
 {
     private CampaignMember() { }
     private CampaignMember(Crm.Contact contact, Crm.Campaign campaign)
@@ -18,38 +18,13 @@ internal class CampaignMember : IActionScoped
     public Crm.Campaign Campaign { get; private set; } = null!;
     internal void AttachContact(Crm.Contact child)
     {
-        ActionScope.Touch(this);
         this.Contact = child;
     }
     internal void AttachCampaign(Crm.Campaign child)
     {
-        ActionScope.Touch(this);
         this.Campaign = child;
     }
     internal static DomainResult<CampaignMember> Create(Crm.Contact contact, Crm.Campaign campaign)
-    {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            var __result = CampaignMember.__BodyOfCreate(contact, campaign);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    internal static DomainResult<CampaignMember> __BodyOfCreate(Crm.Contact contact, Crm.Campaign campaign)
     {
         if (contact == null)
         {
@@ -62,17 +37,7 @@ internal class CampaignMember : IActionScoped
         }
         var __campaign = campaign;
         var __created = new CampaignMember(__contact, __campaign);
-        ActionScope.Create(__created, "CampaignMember");
         campaign.AttachMembers(__created);
         return DomainResult<CampaignMember>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __CampaignMemberSnapshotState(this.Contact, this.Campaign);
-    void IActionScoped.__Restore(object state)
-    {
-        __CampaignMemberSnapshotState __state = (__CampaignMemberSnapshotState)state;
-        this.Contact = __state.Slot0;
-        this.Campaign = __state.Slot1;
-    }
-    private sealed record __CampaignMemberSnapshotState(Crm.Contact Slot0, Crm.Campaign Slot1);
-
 }

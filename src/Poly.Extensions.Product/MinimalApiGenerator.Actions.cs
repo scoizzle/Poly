@@ -104,22 +104,9 @@ public sealed partial class MinimalApiGenerator {
             foreach (var routeParameter in actionParams)
                 locals.Add(routeParameter.Name);
 
-            // The one-hop floor: every collection and single link of the entity, loaded whether or not the action reads it. It is
-            // a safety net for the read tree's assumptions, not the plan: the tree below is the truth about what is read.
-            foreach (var nav in store.CollectionNavigations)
-                preActionNodes.Add(LoadCollection("entity", nav.PropertyName));
-
-            // The module sees a stored link only through the loaded navigation.
-            foreach (var nav in store.ReferenceNavigations)
-                preActionNodes.Add(LoadReference("entity", nav.PropertyName));
-
-            // Everything beyond the floor: the structural plan expands links transitively. The route parent is the
-            // entity's back-reference node, so what is read through it loads on the parent variable.
-            var entityLoaded = store.CollectionNavigations.Concat(store.ReferenceNavigations)
-                .Select(n => n.PropertyName).ToHashSet(StringComparer.Ordinal);
-            AppendReadLoads(preActionNodes, "entity", thisReads.Where(n => n.Navigation != backReference).ToList(), entityLoaded, locals);
-            if (thisReads.FirstOrDefault(n => n.Navigation == backReference) is { } parentReads)
-                AppendReadLoads(preActionNodes, "parentEntity", parentReads.Children, parentLoaded, locals);
+            // Exact per-action read plan: guards, effect conditions, referenced policies and called
+            // actions decide the loaded navigation graph; there is no one-hop floor.
+            AppendReadLoads(preActionNodes, "entity", thisReads, new HashSet<string>(), locals);
 
             // ── Try body: entity-ref lookups + invoke + result switch ──
             var tryBody = new List<Node>();

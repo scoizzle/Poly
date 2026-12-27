@@ -13,7 +13,7 @@ internal enum FineStage
     Resolved = 1
 }
 
-internal class Fine : IActionScoped
+internal class Fine
 {
     private int _notifyDepth;
     private Fine() { }
@@ -33,36 +33,10 @@ internal class Fine : IActionScoped
     public FineStage CurrentStage { get; private set; }
     internal void AttachPatron(Library.Patron child)
     {
-        ActionScope.Touch(this);
         this.Patron = child;
     }
     internal DomainResult Pay()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfPay();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfPay()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != FineStage.Unpaid)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Pay' requires stage 'Unpaid' on entity 'Fine'.", "Fine.Pay", "Unpaid"));
@@ -86,31 +60,6 @@ internal class Fine : IActionScoped
     }
     internal DomainResult Waive()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfWaive();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfWaive()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != FineStage.Unpaid)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Waive' requires stage 'Unpaid' on entity 'Fine'.", "Fine.Waive", "Unpaid"));
@@ -148,29 +97,6 @@ internal class Fine : IActionScoped
     }
     internal static DomainResult<Fine> Create(long amount, string reason, Library.Patron patron, DateTime? dateIssued = default)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            var __result = Fine.__BodyOfCreate(amount, reason, patron, dateIssued);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    internal static DomainResult<Fine> __BodyOfCreate(long amount, string reason, Library.Patron patron, DateTime? dateIssued)
-    {
         var __amount = amount;
         if (reason == null)
         {
@@ -184,7 +110,6 @@ internal class Fine : IActionScoped
         }
         var __patron = patron;
         var __created = new Fine(__amount, __reason, __dateIssued, __patron);
-        ActionScope.Create(__created, "Fine");
         patron.AttachFines(__created);
         return DomainResult<Fine>.Success(__created);
     }
@@ -201,18 +126,4 @@ internal class Fine : IActionScoped
     {
         this._notifyDepth = depth;
     }
-    object IActionScoped.__Snapshot() => new __FineSnapshotState(this.Amount, this.Reason, this.DateIssued, this.Paid, this.Patron, this.CurrentStage, this._notifyDepth);
-    void IActionScoped.__Restore(object state)
-    {
-        __FineSnapshotState __state = (__FineSnapshotState)state;
-        this.Amount = __state.Slot0;
-        this.Reason = __state.Slot1;
-        this.DateIssued = __state.Slot2;
-        this.Paid = __state.Slot3;
-        this.Patron = __state.Slot4;
-        this.CurrentStage = __state.Slot5;
-        this._notifyDepth = __state.Slot6;
-    }
-    private sealed record __FineSnapshotState(long Slot0, string Slot1, DateTime Slot2, bool? Slot3, Library.Patron Slot4, FineStage Slot5, int Slot6);
-
 }

@@ -15,7 +15,7 @@ internal enum LoanStage
     Returned = 2
 }
 
-internal class Loan : IActionScoped
+internal class Loan
 {
     private List<string>? __pendingStageNotifications;
     private bool __deferringStageNotifications;
@@ -39,41 +39,14 @@ internal class Loan : IActionScoped
     public LoanStage CurrentStage { get; private set; }
     internal void AttachBook(Library.Book child)
     {
-        ActionScope.Touch(this);
         this.Book = child;
     }
     internal void AttachBorrower(Patron child)
     {
-        ActionScope.Touch(this);
         this.Borrower = child;
     }
     internal DomainResult Renew()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfRenew();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfRenew()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != LoanStage.Active)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Renew' requires stage 'Active' on entity 'Loan'.", "Loan.Renew", "Active"));
@@ -90,37 +63,11 @@ internal class Loan : IActionScoped
     }
     internal DomainResult MarkOverdue()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfMarkOverdue();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfMarkOverdue()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != LoanStage.Active)
         {
             return DomainResult.Failure(DomainFailure.Stage("'MarkOverdue' requires stage 'Active' on entity 'Loan'.", "Loan.MarkOverdue", "Active"));
         }
         this.CurrentStage = LoanStage.Overdue;
-        ActionScope.RequireVersion(this.Borrower);
         this.Status = "Overdue";
         var __notify0 = this.NotifyOverdueSubscribers();
         if (!__notify0.IsSuccess)
@@ -131,35 +78,9 @@ internal class Loan : IActionScoped
     }
     internal DomainResult Return()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfReturn();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfReturn()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage == LoanStage.Active || this.CurrentStage == LoanStage.Overdue)
         {
             this.ReturnedAt = DateTime.UtcNow;
-            ActionScope.RequireVersion(this.Borrower);
             this.Status = "Returned";
             this.CurrentStage = LoanStage.Returned;
             var __notify0 = this.NotifyReturnedSubscribers();
@@ -223,7 +144,6 @@ internal class Loan : IActionScoped
     }
     private void __DeferStageNotification(string stage)
     {
-        ActionScope.Touch(this);
         if (this.__pendingStageNotifications == null)
         {
             this.__pendingStageNotifications = new List<string>();
@@ -232,7 +152,6 @@ internal class Loan : IActionScoped
     }
     internal DomainResult __ReplayStageNotifications()
     {
-        ActionScope.Touch(this);
         if (this.__pendingStageNotifications == null)
         {
             return DomainResult.Success();
@@ -262,14 +181,10 @@ internal class Loan : IActionScoped
     }
     private DomainResult __EnterInitialStage()
     {
-        ActionScope.Touch(this);
         this.__deferringStageNotifications = true;
         try
         {
-            {
-                ActionScope.RequireVersion(this.Borrower);
-                this.Status = "Active";
-            }
+            this.Status = "Active";
             this.CheckedOutAt = DateTime.UtcNow;
         }
         finally
@@ -279,29 +194,6 @@ internal class Loan : IActionScoped
         return DomainResult.Success();
     }
     internal static DomainResult<Loan> Create(Library.Book book, Patron borrower, DateTime? dueDate = default, long? timesRenewed = default)
-    {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            var __result = Loan.__BodyOfCreate(book, borrower, dueDate, timesRenewed);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    internal static DomainResult<Loan> __BodyOfCreate(Library.Book book, Patron borrower, DateTime? dueDate, long? timesRenewed)
     {
         var __dueDate = dueDate ?? DateTime.UtcNow;
         var __timesRenewed = timesRenewed ?? 0L;
@@ -316,7 +208,6 @@ internal class Loan : IActionScoped
         }
         var __borrower = borrower;
         var __created = new Loan(__dueDate, __timesRenewed, __book, __borrower);
-        ActionScope.Create(__created, "Loan");
         var __entry = __created.__EnterInitialStage();
         if (!__entry.IsSuccess)
         {
@@ -338,36 +229,4 @@ internal class Loan : IActionScoped
     {
         this._notifyDepth = depth;
     }
-    object IActionScoped.__Snapshot() => new __LoanSnapshotState(this.Status, this.CheckedOutAt, this.DueDate, this.ReturnedAt, this.TimesRenewed, this.Book, this.Borrower, this.CurrentStage, (this.__pendingStageNotifications == null ? -1 : this.__pendingStageNotifications.Count), this.__deferringStageNotifications, this._notifyDepth);
-    void IActionScoped.__Restore(object state)
-    {
-        __LoanSnapshotState __state = (__LoanSnapshotState)state;
-        this.Status = __state.Slot0;
-        this.CheckedOutAt = __state.Slot1;
-        this.DueDate = __state.Slot2;
-        this.ReturnedAt = __state.Slot3;
-        this.TimesRenewed = __state.Slot4;
-        this.Book = __state.Slot5;
-        this.Borrower = __state.Slot6;
-        this.CurrentStage = __state.Slot7;
-        if (__state.Slot8 == -1)
-        {
-            this.__pendingStageNotifications = null;
-        }
-        else
-        {
-            if (this.__pendingStageNotifications == null)
-            {
-                this.__pendingStageNotifications = new List<string>();
-            }
-            if (this.__pendingStageNotifications.Count > __state.Slot8)
-            {
-                this.__pendingStageNotifications.RemoveRange(__state.Slot8, this.__pendingStageNotifications.Count - __state.Slot8);
-            }
-        }
-        this.__deferringStageNotifications = __state.Slot9;
-        this._notifyDepth = __state.Slot10;
-    }
-    private sealed record __LoanSnapshotState(string? Slot0, DateTime Slot1, DateTime Slot2, DateTime? Slot3, long Slot4, Library.Book Slot5, Patron Slot6, LoanStage Slot7, int Slot8, bool Slot9, int Slot10);
-
 }

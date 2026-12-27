@@ -152,7 +152,7 @@ public static class SupportSides {
 
     public static string HarnessUnitText() =>
         new CSharpWriter().Write(new CompilationUnitNode(["System.Diagnostics.CodeAnalysis"], "Poly.Runtime",
-            [.. RuntimeSupport.Types, ScopedEntityType()], null));
+            RuntimeSupport.Types, null));
 
     /// <summary>The Roslyn diagnostics of the support unit, BCL-only and warnings as errors.</summary>
     public static IReadOnlyList<RoslynDiagnostic> SupportUnitDiagnostics() => SupportOnly.Value.Diagnostics;
@@ -226,7 +226,7 @@ public static class SupportSides {
     private const BindingFlags AnyStatic = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
     private const BindingFlags AnyInstance = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
 
-    private static string Ns => RuntimeSupport.Type("ActionScope").Namespace!;
+    private static string Ns => "Poly.Runtime";
 
     private static NamedTypeReference T(string name, params Node[] args) =>
         new(name, Ns, args.Length == 0 ? null : args);
@@ -510,6 +510,8 @@ public static class SupportSides {
         }
 
         internal void ResetLogsCore() {
+            if (_assembly.GetType("Poly.Runtime.SupportScopedEntity") is null)
+                return;
             SetStaticField("SupportScopedEntity", "SnapshotLog", "");
             SetStaticField("SupportScopedEntity", "RestoreLog", "");
         }
@@ -750,10 +752,6 @@ public static class SupportSides {
 
         public VmSide() {
             var fields = new List<FieldDefinitionNode>();
-            for (var i = 0; i < 16; i++)
-                fields.Add(new FieldDefinitionNode("Entity" + i, N("SupportScopedEntity"), IsStatic: true));
-            for (var i = 0; i < 16; i++)
-                fields.Add(new FieldDefinitionNode("Token" + i, N("ActionScopeToken"), IsStatic: true));
             for (var i = 0; i < 8; i++)
                 fields.Add(new FieldDefinitionNode("Port" + i, N("InMemoryStoragePort"), IsStatic: true));
             for (var i = 0; i < 128; i++)
@@ -768,7 +766,7 @@ public static class SupportSides {
             fields.Add(new FieldDefinitionNode("OutInt", IntType, IsStatic: true));
             fields.Add(new FieldDefinitionNode("OutBool", BoolType, IsStatic: true));
             var stateType = new TypeDefinitionNode("SupportTestState", Ns, Fields: fields);
-            _source = Declare([.. RuntimeSupport.Types, ScopedEntityType(), stateType]);
+            _source = Declare([.. RuntimeSupport.Types, stateType]);
         }
 
         public string Name => "vm";

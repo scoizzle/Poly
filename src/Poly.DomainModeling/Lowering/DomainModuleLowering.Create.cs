@@ -69,10 +69,7 @@ public sealed partial class DomainModuleLowering {
         var targetHasActionState = CreateSlotsOf(targetEntity, metadata)
             .Any(slot => slot.Kind == CreateSlotKind.ActionInitialized);
         var targetFactory = targetHasActionState ? ActionStateCreateMethodName : "Create";
-        // Create{Nav} owns the one action scope for the whole create-in: call the target's
-        // unscoped factory body rather than its wrapper, so a create-in does not open a
-        // nested savepoint just to delegate to the child factory.
-        var targetBody = ActionBodyPrefix + targetFactory;
+        var targetBody = targetFactory;
 
         // One argument per target Create slot, in the target's slot order (the
         // published CreateSlots). Every slot the caller supplies is a `T? x = default`
@@ -126,8 +123,6 @@ public sealed partial class DomainModuleLowering {
         }
 
         var bodyNodes = new List<Node>();
-        if (ConcurrencyDependencyFacts.For(domain).IsGuardedCollection(entity.Name, rel.Name))
-            bodyNodes.Add(ActionScopeCall("RequireVersion", new ThisReference()));
         var localResult = new Variable($"__{DomainTypeMapping.ToCamelCase(targetTypeName)}Result");
         var local = new Variable($"__{DomainTypeMapping.ToCamelCase(targetTypeName)}");
         var locals = new List<Node> { localResult, local };
@@ -627,9 +622,9 @@ public sealed partial class DomainModuleLowering {
     /// </summary>
     internal const string EnterInitialStageMethodName = "__EnterInitialStage";
 
-    /// <summary>The internal factory a declared action's <c>create</c>/<c>create in</c> calls when the target has
-    /// action-initialized state (#1596); the public <c>Create</c> never accepts those slots.</summary>
-    internal const string ActionStateCreateMethodName = "__CreateWithState";
+    /// <summary>The internal factory a declared action calls when the target has action-initialized
+    /// state (#1596); the public <c>Create</c> never accepts those slots.</summary>
+    internal const string ActionStateCreateMethodName = "CreateWithState";
 
     /// <summary>
     /// Emits the private constructor (assignments and the initial stage only) and the public static <c>Create</c>
@@ -746,7 +741,7 @@ public sealed partial class DomainModuleLowering {
                 var entryNodes = new List<Node>();
                 entryPass.AppendInlinedStageEffects(initialStage.OnEntryEffects, entryNodes);
                 if (entryNodes.Count > 0) {
-                    var entryBody = new List<Node> { TouchThis() };
+                    var entryBody = new List<Node>();
                     Node effects = new Block(entryNodes);
                     if (defersCreationNotifications) {
                         // #630: the window in which a watched stage's notify is recorded instead of delivered. The
@@ -764,13 +759,11 @@ public sealed partial class DomainModuleLowering {
                         new NamedTypeReference("DomainResult"),
                         Body: WithSuccessTail(new Block(entryBody)),
                         AccessModifier: AccessModifier.Private);
-                    if (!actionStateFactory) {
-                        methods.Add(entryMethod);
-                        var entryPath = LoweringSourceLocations.Path(domain, initialStage);
-                        var entryLocation = LoweringSourceLocations.FirstEffect(initialStage.OnEntryEffects);
-                        provenance?.AddMethod(entity.Name, EnterInitialStageMethodName, entryPath, entryLocation);
-                        provenance?.AnchorSubtree(entryMethod.Body, entryPath, entryLocation);
-                    }
+                    methods.Add(entryMethod);
+                    var entryPath = LoweringSourceLocations.Path(domain, initialStage);
+                    var entryLocation = LoweringSourceLocations.FirstEffect(initialStage.OnEntryEffects);
+                    provenance?.AddMethod(entity.Name, EnterInitialStageMethodName, entryPath, entryLocation);
+                    provenance?.AnchorSubtree(entryMethod.Body, entryPath, entryLocation);
                 }
             }
         }
@@ -814,9 +807,6 @@ public sealed partial class DomainModuleLowering {
             new New(
                 new NamedTypeReference(entity.Name),
                 ctorArgs.ToArray())));
-        // The open action scope records what it created, after `new` and before any peer attach (L-03c F3; L-04's
-        // initial-stage entry follows this line). A no-op with no scope open.
-        createSuccessNodes.Add(ActionScopeCall("Create", createdLocal, new Constant(entity.Name)));
 
         // The initial entry runs before the instance is attached or registered anywhere, and its failure is returned
         // as-is: a failed create leaves the instance in no collection and no registry. `__entry` is reserved, and
@@ -1006,14 +996,11 @@ public sealed partial class DomainModuleLowering {
                 : DomainAccess.Demote(
                     AccessModifier.Public, domain,
                     [.. createParams.Select(p => p.TypeReference), createResultType]);
-        // A bare `Create` (no action running) opens a root scope, so a failure after another entity changed rolls
-        // everything back (L-04b); inside an action it joins that action's scope.
         AddScopedActionMethods(methods, factoryName, createResultType, createParams,
             new Block(DeduplicateVersionCalls(createSuccessNodes), createLocals),
             createAccess,
             staticReceiver: new NamedTypeReference(entity.Name));
         provenance?.AddMethod(entity.Name, factoryName, entityPath, entityLocation);
-        provenance?.AddMethod(entity.Name, ActionBodyPrefix + factoryName, entityPath, entityLocation);
         provenance?.AnchorNodes(createSuccessNodes, entityPath, entityLocation);
 
         if (!actionStateFactory
@@ -1027,11 +1014,11 @@ public sealed partial class DomainModuleLowering {
 
         return ctors;
     }
+
     /// <summary>
     /// True when some effect in the domain creates <paramref name="entity"/> by type or through a
-    /// relationship, so the internal action-state factory (<c>__CreateWithState</c>) has a caller.
-    /// A workspace entity with action-initialized state that no action creates emits only the public
-    /// factory and does not carry the dead internal factory.
+    /// relationship, so the internal action-state factory has a caller. A workspace entity with
+    /// action-initialized state that no action creates emits only the public factory.
     /// </summary>
     private static bool ActionStateFactoryNeeded(Entity entity, Domain domain) {
         static bool Targets(Effect effect, Domain domain, string entityName) {
@@ -1070,7 +1057,6 @@ public sealed partial class DomainModuleLowering {
         }
         return false;
     }
-
     /// <summary>A lowered expression already fixed to a declared member of the property's enum.</summary>
     private static bool IsKnownEnumMember(
         Domain domain, INodeMetadataProvider analysis, Property prop, Node value) =>

@@ -16,7 +16,7 @@ internal enum VisitStage
     NoShow = 4
 }
 
-internal class Visit : IActionScoped
+internal class Visit
 {
     private Visit() { }
     private Visit(string reason, VisitState state, Clinic.Patient patient, Doctor primaryDoctor)
@@ -34,71 +34,20 @@ internal class Visit : IActionScoped
     public VisitStage CurrentStage { get; private set; }
     internal void AttachPatient(Clinic.Patient child)
     {
-        ActionScope.Touch(this);
         this.Patient = child;
     }
     internal void AttachPrimaryDoctor(Doctor child)
     {
-        ActionScope.Touch(this);
         this.PrimaryDoctor = child;
     }
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Public DSL action signature preserves authored parameter(s): doctor.")]
     internal DomainResult AssignDoctor(Doctor doctor)
-    {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfAssignDoctor();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfAssignDoctor()
     {
         this.Reason = "assigned";
         return DomainResult.Success();
     }
     internal DomainResult CheckIn()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfCheckIn();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfCheckIn()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != VisitStage.Scheduled)
         {
             return DomainResult.Failure(DomainFailure.Stage("'CheckIn' requires stage 'Scheduled' on entity 'Visit'.", "Visit.CheckIn", "Scheduled"));
@@ -108,29 +57,6 @@ internal class Visit : IActionScoped
         return DomainResult.Success();
     }
     internal static DomainResult<Visit> Create(string reason, Clinic.Patient patient, Doctor primaryDoctor, VisitState? state = default)
-    {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            var __result = Visit.__BodyOfCreate(reason, patient, primaryDoctor, state);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    internal static DomainResult<Visit> __BodyOfCreate(string reason, Clinic.Patient patient, Doctor primaryDoctor, VisitState? state)
     {
         if (reason == null)
         {
@@ -161,20 +87,7 @@ internal class Visit : IActionScoped
         }
         var __primaryDoctor = primaryDoctor;
         var __created = new Visit(__reason, __state, __patient, __primaryDoctor);
-        ActionScope.Create(__created, "Visit");
         patient.AttachVisits(__created);
         return DomainResult<Visit>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __VisitSnapshotState(this.Reason, this.State, this.Patient, this.PrimaryDoctor, this.CurrentStage);
-    void IActionScoped.__Restore(object state)
-    {
-        __VisitSnapshotState __state = (__VisitSnapshotState)state;
-        this.Reason = __state.Slot0;
-        this.State = __state.Slot1;
-        this.Patient = __state.Slot2;
-        this.PrimaryDoctor = __state.Slot3;
-        this.CurrentStage = __state.Slot4;
-    }
-    private sealed record __VisitSnapshotState(string Slot0, VisitState Slot1, Clinic.Patient Slot2, Doctor Slot3, VisitStage Slot4);
-
 }

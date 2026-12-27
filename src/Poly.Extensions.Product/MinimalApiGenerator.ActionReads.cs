@@ -22,19 +22,21 @@ public sealed partial class MinimalApiGenerator {
     internal ActionReads ReadsOf(Entity entity, BehaviorAction action) {
         ArgumentNullException.ThrowIfNull(entity);
         ArgumentNullException.ThrowIfNull(action);
-        var roots = new List<ReadRoot> {
-            new("this", entity.Name, StructuralChildren(entity.Name, MaxNavigationDepth(), referencedOnly: true)),
-        };
-        foreach (var parameter in action.Parameters) {
-            if (!parameter.IsEntityRef)
-                continue;
-            roots.Add(new ReadRoot(parameter.Name, parameter.TypeName,
-                StructuralChildren(parameter.TypeName, MaxNavigationDepth(), referencedOnly: true)));
-        }
-        return new ActionReads(entity.Name, action.Name, roots);
+        var builder = new ActionReadPlanBuilder(this, entity);
+        builder.AddAction(entity, action.Name);
+        return builder.Build(action.Name);
     }
 
     /// <summary><see cref="ReadsOf(Entity, BehaviorAction)"/> by name.</summary>
+    /// <summary>The read plan of one public read-only policy: every navigation and called
+    /// policy its expression reads, so the generated query loads the graph before evaluating.</summary>
+    internal ActionReads ReadsOfPolicy(Entity entity, string policyName) {
+        ArgumentNullException.ThrowIfNull(entity);
+        var builder = new ActionReadPlanBuilder(this, entity);
+        builder.AddPolicy(entity, policyName);
+        return builder.Build(policyName);
+    }
+
     internal ActionReads ReadsOf(string entityName, string actionName) {
         var entity = _entities.Single(e => e.Name == entityName);
         return ReadsOf(entity, GetBehaviorActions(entity).First(a => a.Name == actionName));
@@ -65,6 +67,450 @@ public sealed partial class MinimalApiGenerator {
                 StructuralChildren(slot.Type.TypeName, createDepth, referencedOnly: false)));
         }
         return new ActionReads(entity.Name, "Create", roots);
+    }
+
+    /// <summary>Precise per-action read plan: guards, effect conditions, referenced policies and
+    /// called actions, without the old domain-wide structural walk.</summary>
+    private sealed class ActionReadPlanBuilder {
+        private readonly MinimalApiGenerator _gen;
+        private readonly Domain _domain;
+        private readonly Entity _entity;
+        private readonly Dictionary<string, Entity> _entities;
+        private readonly Dictionary<string, MutableRoot> _roots = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, ScanContext> _binders = new(StringComparer.Ordinal);
+        private readonly HashSet<(string Entity, string Action, string Path)> _actions = [];
+        private readonly HashSet<(string Entity, string Policy, string Path)> _policies = [];
+
+        public ActionReadPlanBuilder(MinimalApiGenerator gen, Entity entity) {
+            _gen = gen;
+            _domain = gen._domain;
+            _entity = entity;
+            _entities = _domain.Types.OfType<Entity>().ToDictionary(e => e.Name, StringComparer.Ordinal);
+        }
+
+        public void AddAction(Entity entity, string actionName) {
+            var root = Root("this", entity.Name);
+            var ctx = new ScanContext(root, null, entity.Name, "this");
+            var actions = entity.Actions
+                .Concat(entity.Stages.SelectMany(stage => stage.Actions))
+                .Where(action => string.Equals(action.Name, actionName, StringComparison.Ordinal))
+                .ToList();
+            if (actions.Count == 0)
+                return;
+            foreach (var action in actions) {
+                var parameterRoots = new Dictionary<string, ScanContext>(StringComparer.Ordinal);
+                foreach (var parameter in action.Parameters) {
+                    if (!_entities.TryGetValue(parameter.Type.TypeName, out var parameterEntity))
+                        continue;
+                    var parameterRoot = Root(parameter.Name, parameterEntity.Name);
+                    parameterRoots[parameter.Name] = new ScanContext(parameterRoot, null, parameterEntity.Name, parameter.Name);
+                }
+                foreach (var (name, parameterCtx) in parameterRoots)
+                    _binders[name] = parameterCtx;
+                try {
+                    foreach (var policy in action.Policies)
+                        ScanPolicyExpression(entity, policy, ctx);
+                    ScanEffects(entity, action.Effects, ctx);
+                    foreach (var stage in entity.Stages)
+                        foreach (var policy in stage.Policies)
+                            ScanPolicyExpression(entity, policy, ctx);
+                }
+                finally {
+                    foreach (var name in parameterRoots.Keys)
+                        _binders.Remove(name);
+                }
+            }
+        }
+
+        public void AddPolicy(Entity entity, string policyName) {
+            var root = Root("this", entity.Name);
+            var ctx = new ScanContext(root, null, entity.Name, "this");
+            foreach (var policy in entity.Policies
+                         .Concat(entity.Stages.SelectMany(stage => stage.Policies))
+                         .Where(policy => string.Equals(policy.Name, policyName, StringComparison.Ordinal))) {
+                ScanPolicy(entity, policy, ctx);
+            }
+        }
+
+        public ActionReads Build(string actionName) {
+            var roots = _roots.Values
+                .Select(root => new ReadRoot(root.Name, root.Entity, [.. root.Children.Select(ToNode)]))
+                .ToList();
+            return new ActionReads(_entity.Name, actionName, roots);
+        }
+
+        private static ReadNode ToNode(MutableBranch branch) => new(
+            branch.Navigation,
+            branch.IsCollection,
+            branch.TargetEntity,
+            [.. branch.Children.Select(ToNode)],
+            branch.IsCollection && branch.Children.Count > 0);
+
+        private MutableRoot Root(string name, string entityName) {
+            if (!_roots.TryGetValue(name, out var root))
+                _roots[name] = root = new MutableRoot(name, entityName);
+            return root;
+        }
+
+        private void ScanPolicyExpression(Entity owner, Policy policy, ScanContext ctx) {
+            var name = policy.Name;
+            if (PolicyNegation.TryGetNegated(name, out var real))
+                name = real;
+            if (_entities.TryGetValue(owner.Name, out var ownerEntity)) {
+                var definition = ownerEntity.Policies
+                    .Concat(ownerEntity.Stages.SelectMany(stage => stage.Policies))
+                    .FirstOrDefault(candidate => string.Equals(candidate.Name, name, StringComparison.Ordinal))
+                    ?? policy;
+                ScanPolicy(ownerEntity, definition, ctx);
+            }
+        }
+
+        private void ScanPolicy(Entity owner, Policy policy, ScanContext ctx) {
+            var key = (owner.Name, policy.Name, ctx.Path);
+            if (!_policies.Add(key))
+                return;
+            var policyCtx = ctx with { Entity = owner.Name };
+            ScanExpression(owner, policy.Expression, policyCtx);
+        }
+
+        private void ScanExpression(Entity scope, DomainExpression expression, ScanContext ctx) {
+            switch (expression) {
+                case PropertyAccess property: {
+                        if (scope.Navigations.Any(n => string.Equals(n.Name, property.Name, StringComparison.Ordinal))) {
+                            TryAddNavigation(ctx, property.Name, out _);
+                            return;
+                        }
+                        if (scope.Properties.Any(p => string.Equals(p.Name, property.Name, StringComparison.Ordinal)))
+                            return;
+                        var policy = scope.Policies
+                            .Concat(scope.Stages.SelectMany(stage => stage.Policies))
+                            .FirstOrDefault(candidate => string.Equals(candidate.Name, property.Name, StringComparison.Ordinal));
+                        if (policy is not null)
+                            ScanPolicy(scope, policy, ctx);
+                        return;
+                    }
+                case RelationshipNavigation navigation: {
+                        if (_binders.TryGetValue(navigation.RelationshipName, out var bound)) {
+                            ScanExpression(scope, navigation.TargetProperty, bound);
+                            return;
+                        }
+                        if (TryAddNavigation(ctx, navigation.RelationshipName, out var child))
+                            ScanExpression(EntityOf(ChildEntity(ctx, navigation.RelationshipName)), navigation.TargetProperty, child);
+                        else
+                            ScanExpression(scope, navigation.TargetProperty, ctx);
+                        return;
+                    }
+                case OwnedAccess owned: {
+                        if (TryAddNavigation(ctx, owned.OwnedName, out var child))
+                            ScanExpression(EntityOf(ChildEntity(ctx, owned.OwnedName)), owned.Inner, child);
+                        else
+                            ScanExpression(scope, owned.Inner, ctx);
+                        return;
+                    }
+                case AnyExpr any: {
+                        if (TryAddNavigation(ctx, any.RelationshipName, out var child))
+                            ScanExpression(EntityOf(ChildEntity(ctx, any.RelationshipName)), any.Body, child);
+                        return;
+                    }
+                case AllExpr all: {
+                        if (TryAddNavigation(ctx, all.RelationshipName, out var child))
+                            ScanExpression(EntityOf(ChildEntity(ctx, all.RelationshipName)), all.Body, child);
+                        return;
+                    }
+                case NoneExpr none: {
+                        if (TryAddNavigation(ctx, none.RelationshipName, out var child))
+                            ScanExpression(EntityOf(ChildEntity(ctx, none.RelationshipName)), none.Body, child);
+                        return;
+                    }
+                case CountExpr count: {
+                        if (TryAddNavigation(ctx, count.RelationshipName, out var child) && count.Body is not null)
+                            ScanExpression(EntityOf(ChildEntity(ctx, count.RelationshipName)), count.Body, child);
+                        return;
+                    }
+                case SumExpr sum: {
+                        TryAddNavigation(ctx, sum.RelationshipName, out _);
+                        return;
+                    }
+                case Exists exists:
+                    ScanExpression(scope, exists.Target, ctx);
+                    return;
+                case NotExists notExists:
+                    ScanExpression(scope, notExists.Target, ctx);
+                    return;
+                default:
+                    foreach (var child in expression.Children.OfType<DomainExpression>())
+                        ScanExpression(scope, child, ctx);
+                    return;
+            }
+        }
+
+        private void ScanEffects(Entity entity, IEnumerable<Effect> effects, ScanContext ctx) {
+            foreach (var effect in effects) {
+                switch (effect) {
+                    case AssignEffect assign:
+                        ScanExpression(entity, assign.Value, ctx);
+                        ScanExpression(entity, assign.Target, ctx);
+                        break;
+                    case CompositeEffect composite:
+                        ScanEffects(entity, composite.Effects, ctx);
+                        break;
+                    case ConditionalEffect conditional:
+                        ScanExpression(entity, conditional.Condition, ctx);
+                        ScanEffects(entity, conditional.ThenEffects, ctx);
+                        if (conditional.ElseEffects is { Count: > 0 } otherwise)
+                            ScanEffects(entity, otherwise, ctx);
+                        break;
+                    case ForEachEffect forEach:
+                        if (TryAddNavigation(ctx, forEach.RelationshipName, out var forEachChild)) {
+                            var targetName = ChildEntity(ctx, forEach.RelationshipName);
+                            var previous = _binders.TryGetValue(forEach.BinderName, out var old) ? old : (ScanContext?)null;
+                            var binder = forEachChild with { Entity = targetName, Path = forEachChild.Path };
+                            _binders[forEach.BinderName] = binder;
+                            try {
+                                if (forEach.Where is not null)
+                                    ScanExpression(entity, forEach.Where, ctx);
+                                ScanEffects(entity, forEach.Body, ctx);
+                            }
+                            finally {
+                                if (previous is { } p) _binders[forEach.BinderName] = p;
+                                else _binders.Remove(forEach.BinderName);
+                            }
+                        }
+                        break;
+                    case ForEachInvokeEffect forEachInvoke:
+                        if (TryAddNavigation(ctx, forEachInvoke.RelationshipName, out var invokeChild)) {
+                            var targetName = ChildEntity(ctx, forEachInvoke.RelationshipName);
+                            if (forEachInvoke.Predicate is ForEachNamedPolicy named
+                                && _entities.TryGetValue(targetName, out var targetEntity)) {
+                                var policy = targetEntity.Policies.FirstOrDefault(candidate =>
+                                    string.Equals(candidate.Name, named.PolicyName, StringComparison.Ordinal));
+                                if (policy is not null)
+                                    ScanPolicy(targetEntity, policy, invokeChild with { Entity = targetName });
+                            }
+                            var previous = _binders.TryGetValue(forEachInvoke.BinderName, out var old) ? old : (ScanContext?)null;
+                            _binders[forEachInvoke.BinderName] = invokeChild with { Entity = targetName };
+                            try {
+                                foreach (var binding in forEachInvoke.ParameterBindings)
+                                    ScanExpression(entity, binding.Expression, ctx);
+                            }
+                            finally {
+                                if (previous is { } p) _binders[forEachInvoke.BinderName] = p;
+                                else _binders.Remove(forEachInvoke.BinderName);
+                            }
+                            ScanInvokedAction(entity, targetName, forEachInvoke.ActionName, invokeChild with { Entity = targetName });
+                        }
+                        break;
+                    case InvokeActionEffect invoke:
+                        foreach (var binding in invoke.ParameterBindings)
+                            ScanExpression(entity, binding.Expression, ctx);
+                        if (invoke.TargetRelationship is null) {
+                            ScanInvokedAction(entity, ctx.Entity, invoke.ActionName, ctx);
+                        }
+                        else if (_binders.TryGetValue(invoke.TargetRelationship, out var bound)) {
+                            ScanInvokedAction(_entity, bound.Entity, invoke.ActionName, bound);
+                        }
+                        else if (TryAddNavigation(ctx, invoke.TargetRelationship, out var invokeTarget)) {
+                            var targetName = ChildEntity(ctx, invoke.TargetRelationship);
+                            ScanInvokedAction(entity, targetName, invoke.ActionName, invokeTarget with { Entity = targetName });
+                        }
+                        break;
+                    case StageTransitionEffect transition:
+                        if (_entities.TryGetValue(ctx.Entity, out var transitionEntity)) {
+                            foreach (var stage in transitionEntity.Stages) {
+                                if (string.Equals(stage.Name, transition.TargetStage.StageName, StringComparison.Ordinal)) {
+                                    foreach (var entryEffect in stage.OnEntryEffects)
+                                        ScanSingleEffect(transitionEntity, entryEffect, ctx);
+                                    foreach (var policy in stage.Policies)
+                                        ScanPolicy(transitionEntity, policy, ctx);
+                                }
+                                foreach (var exitEffect in stage.OnExitEffects)
+                                    ScanSingleEffect(transitionEntity, exitEffect, ctx);
+                            }
+                            ScanTransitionSubscriptions(transitionEntity, transition.TargetStage.StageName, ctx);
+                        }
+                        break;
+                    case CreateEntityInstance create:
+                        foreach (var binding in create.Initializers)
+                            ScanExpression(entity, binding.Expression, ctx);
+                        ScanCreatedEntity(create.Type.TypeName, create.Initializers, ctx);
+                        break;
+                    case CreateEntityInRelationshipEffect createIn:
+                        foreach (var binding in createIn.Initializers)
+                            ScanExpression(entity, binding.Expression, ctx);
+                        if (!IsCollectionNavigation(ctx.Entity, createIn.RelationshipName))
+                            TryAddNavigation(ctx, createIn.RelationshipName, out _);
+                        if (createIn.ResolvedTargetType is { } createdType)
+                            ScanCreatedEntity(createdType.TypeName, createIn.Initializers, ctx);
+                        break;
+                    case LinkEffect link:
+                        ScanExpression(entity, link.Target, ctx);
+                        break;
+                    case UnlinkEffect unlink:
+                        ScanExpression(entity, unlink.Target, ctx);
+                        break;
+                }
+            }
+        }
+
+        private void ScanTransitionSubscriptions(Entity target, string stageName, ScanContext targetCtx) {
+            foreach (var subscriber in _entities.Values) {
+                foreach (var subscription in subscriber.Subscriptions
+                             .Concat(subscriber.Stages.SelectMany(stage => stage.Subscriptions))) {
+                    if (!subscription.StageNames.Contains(stageName, StringComparer.Ordinal))
+                        continue;
+                    var nav = subscriber.Navigations.FirstOrDefault(candidate =>
+                        string.Equals(candidate.Name, subscription.RelationshipName, StringComparison.Ordinal));
+                    if (nav is null || !string.Equals(nav.Target.TypeName, target.Name, StringComparison.Ordinal))
+                        continue;
+                    foreach (var effect in subscription.Effects) {
+                        switch (effect) {
+                            case InvokeActionEffect invoke when invoke.TargetRelationship is not null:
+                                ScanInvokedAction(subscriber, target.Name, invoke.ActionName, targetCtx);
+                                break;
+                            case CompositeEffect composite:
+                                foreach (var nested in composite.Effects)
+                                    if (nested is InvokeActionEffect nestedInvoke && nestedInvoke.TargetRelationship is not null)
+                                        ScanInvokedAction(subscriber, target.Name, nestedInvoke.ActionName, targetCtx);
+                                break;
+                        }
+                    }
+                }
+            }
+        }
+
+        private void ScanSingleEffect(Entity entity, Effect effect, ScanContext ctx) =>
+            ScanEffects(entity, [effect], ctx);
+
+        private void ScanCreatedEntity(string typeName, IReadOnlyList<PropertyBinding> initializers, ScanContext ctx) {
+            if (!_entities.TryGetValue(typeName, out var created))
+                return;
+            foreach (var policy in created.Policies)
+                ScanPolicy(created, policy, ctx with { Entity = created.Name });
+        }
+
+        private void ScanInvokedAction(Entity source, string targetEntityName, string actionName, ScanContext ctx) {
+            if (!_entities.TryGetValue(targetEntityName, out var target))
+                return;
+            var key = (target.Name, actionName, ctx.Path);
+            if (!_actions.Add(key))
+                return;
+            foreach (var action in target.Actions
+                         .Concat(target.Stages.SelectMany(stage => stage.Actions))
+                         .Where(action => string.Equals(action.Name, actionName, StringComparison.Ordinal))) {
+                foreach (var policy in action.Policies)
+                    ScanPolicyExpression(target, policy, ctx);
+                ScanEffects(target, action.Effects, ctx);
+            }
+        }
+
+        private bool IsCollectionNavigation(string entityName, string relationshipName) {
+            var pascal = DomainTypeMapping.ToPascalCase(relationshipName);
+            if (_gen._storageLookup.TryGetValue(entityName, out var store)) {
+                if (store.CollectionNavigations.Any(nav => string.Equals(nav.PropertyName, pascal, StringComparison.Ordinal)))
+                    return true;
+                if (store.ReferenceNavigations.Any(nav => string.Equals(nav.PropertyName, pascal, StringComparison.Ordinal)))
+                    return false;
+            }
+            if (_entities.TryGetValue(entityName, out var entity)) {
+                var nav = entity.Navigations.FirstOrDefault(candidate =>
+                    string.Equals(candidate.Name, relationshipName, StringComparison.Ordinal)
+                    || string.Equals(candidate.Name, pascal, StringComparison.Ordinal));
+                if (nav is not null)
+                    return nav.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany;
+            }
+            return false;
+        }
+
+        private bool TryAddNavigation(ScanContext ctx, string relationshipName, out ScanContext child) {
+            var pascal = DomainTypeMapping.ToPascalCase(relationshipName);
+            bool isCollection = false;
+            string? target = null;
+            if (_gen._storageLookup.TryGetValue(ctx.Entity, out var store)) {
+                var collection = store.CollectionNavigations.FirstOrDefault(nav =>
+                    string.Equals(nav.PropertyName, pascal, StringComparison.Ordinal));
+                if (collection is not null) {
+                    isCollection = true;
+                    target = collection.TargetEntityName;
+                }
+                else {
+                    var reference = store.ReferenceNavigations.FirstOrDefault(nav =>
+                        string.Equals(nav.PropertyName, pascal, StringComparison.Ordinal));
+                    if (reference is not null) {
+                        isCollection = false;
+                        target = reference.TargetEntityName;
+                    }
+                }
+            }
+            if (target is null && _entities.TryGetValue(ctx.Entity, out var entity)) {
+                var nav = entity.Navigations.FirstOrDefault(candidate =>
+                    string.Equals(candidate.Name, relationshipName, StringComparison.Ordinal)
+                    || string.Equals(candidate.Name, pascal, StringComparison.Ordinal));
+                if (nav is not null) {
+                    isCollection = nav.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany;
+                    target = nav.Target.TypeName;
+                }
+            }
+            if (target is null) {
+                child = ctx;
+                return false;
+            }
+            var branch = FindOrAdd(ctx, pascal, isCollection, target);
+            var path = ctx.Path + "/" + pascal;
+            child = new ScanContext(ctx.Root, branch, target, path);
+            return true;
+        }
+
+        private MutableBranch FindOrAdd(ScanContext ctx, string navigation, bool isCollection, string target) {
+            var siblings = ctx.Parent?.Children ?? ctx.Root.Children;
+            var branch = siblings.FirstOrDefault(candidate =>
+                string.Equals(candidate.Navigation, navigation, StringComparison.Ordinal));
+            if (branch is null) {
+                branch = new MutableBranch(navigation, isCollection, target);
+                siblings.Add(branch);
+            }
+            return branch;
+        }
+
+        private Entity EntityOf(string name) =>
+            _entities.TryGetValue(name, out var entity) ? entity : _entity;
+
+        private string ChildEntity(ScanContext ctx, string relationshipName) {
+            var pascal = DomainTypeMapping.ToPascalCase(relationshipName);
+            var branch = ctx.Parent?.Children.Concat(ctx.Root.Children).FirstOrDefault(candidate =>
+                string.Equals(candidate.Navigation, pascal, StringComparison.Ordinal));
+            if (branch is not null && !ReferenceEquals(branch, ctx.Parent))
+                return branch.TargetEntity;
+            if (_gen._storageLookup.TryGetValue(ctx.Entity, out var store)) {
+                var collection = store.CollectionNavigations.FirstOrDefault(nav =>
+                    string.Equals(nav.PropertyName, pascal, StringComparison.Ordinal));
+                if (collection is not null) return collection.TargetEntityName;
+                var reference = store.ReferenceNavigations.FirstOrDefault(nav =>
+                    string.Equals(nav.PropertyName, pascal, StringComparison.Ordinal));
+                if (reference is not null) return reference.TargetEntityName;
+            }
+            if (_entities.TryGetValue(ctx.Entity, out var entity)) {
+                var nav = entity.Navigations.FirstOrDefault(candidate =>
+                    string.Equals(candidate.Name, relationshipName, StringComparison.Ordinal)
+                    || string.Equals(candidate.Name, pascal, StringComparison.Ordinal));
+                if (nav is not null) return nav.Target.TypeName;
+            }
+            return ctx.Entity;
+        }
+
+        private sealed class MutableRoot(string name, string entity) {
+            public string Name { get; } = name;
+            public string Entity { get; } = entity;
+            public List<MutableBranch> Children { get; } = [];
+        }
+
+        private sealed class MutableBranch(string navigation, bool isCollection, string targetEntity) {
+            public string Navigation { get; } = navigation;
+            public bool IsCollection { get; } = isCollection;
+            public string TargetEntity { get; } = targetEntity;
+            public List<MutableBranch> Children { get; } = [];
+        }
+
+        private sealed record ScanContext(MutableRoot Root, MutableBranch? Parent, string Entity, string Path);
     }
 
     private int? _maxNavigationDepth;

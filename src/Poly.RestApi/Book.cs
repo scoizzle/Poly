@@ -7,7 +7,7 @@ using Poly.Runtime;
 
 namespace Library;
 
-internal class Book : IActionScoped
+internal class Book
 {
     private Book() { }
     private Book(string title, string author, string isbn, long pages, Library.Genre genre)
@@ -24,29 +24,6 @@ internal class Book : IActionScoped
     public long Pages { get; private set; }
     public Library.Genre Genre { get; private set; }
     internal static DomainResult<Book> Create(string title, string author, string isbn, long pages, Library.Genre genre, IStoragePort db)
-    {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            var __result = Book.__BodyOfCreate(title, author, isbn, pages, genre, db);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    internal static DomainResult<Book> __BodyOfCreate(string title, string author, string isbn, long pages, Library.Genre genre, IStoragePort db)
     {
         if (title == null)
         {
@@ -90,21 +67,8 @@ internal class Book : IActionScoped
             return DomainResult<Book>.Failure(DomainFailure.Unique("Unique constraint violated: 'ISBN' value is already used on another 'Book'.", "Book.ISBN"));
         }
         var __created = new Book(__title, __author, __isbn, __pages, __genre);
-        ActionScope.Create(__created, "Book");
-        ActionScope.Record(db, "Library.Book", "ISBN", __isbn);
+        db.Record("Library.Book", "ISBN", __isbn);
         return DomainResult<Book>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __BookSnapshotState(this.Title, this.Author, this.ISBN, this.Pages, this.Genre);
-    void IActionScoped.__Restore(object state)
-    {
-        __BookSnapshotState __state = (__BookSnapshotState)state;
-        this.Title = __state.Slot0;
-        this.Author = __state.Slot1;
-        this.ISBN = __state.Slot2;
-        this.Pages = __state.Slot3;
-        this.Genre = __state.Slot4;
-    }
-    public static bool ExistsWithISBN(IStoragePort db, string isbn) => ActionScope.Exists(db, "Library.Book", "ISBN", isbn);
-    private sealed record __BookSnapshotState(string Slot0, string Slot1, string Slot2, long Slot3, Library.Genre Slot4);
-
+    public static bool ExistsWithISBN(IStoragePort db, string isbn) => db.Exists("Library.Book", "ISBN", isbn);
 }

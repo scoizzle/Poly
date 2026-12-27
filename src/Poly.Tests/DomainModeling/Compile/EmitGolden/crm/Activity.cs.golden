@@ -13,7 +13,7 @@ internal enum ActivityStage
     Done = 1
 }
 
-internal class Activity : IActionScoped
+internal class Activity
 {
     private Activity() { }
     private Activity(string subject, DateOnly dueOn, Crm.Opportunity opportunity)
@@ -29,36 +29,10 @@ internal class Activity : IActionScoped
     public ActivityStage CurrentStage { get; private set; }
     internal void AttachOpportunity(Crm.Opportunity child)
     {
-        ActionScope.Touch(this);
         this.Opportunity = child;
     }
     internal DomainResult Snooze()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfSnooze();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfSnooze()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != ActivityStage.Open)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Snooze' requires stage 'Open' on entity 'Activity'.", "Activity.Snooze", "Open"));
@@ -68,31 +42,6 @@ internal class Activity : IActionScoped
     }
     internal DomainResult Complete()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfComplete();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfComplete()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != ActivityStage.Open)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Complete' requires stage 'Open' on entity 'Activity'.", "Activity.Complete", "Open"));
@@ -101,29 +50,6 @@ internal class Activity : IActionScoped
         return DomainResult.Success();
     }
     internal static DomainResult<Activity> Create(string subject, Crm.Opportunity opportunity, DateOnly? dueOn = default)
-    {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            var __result = Activity.__BodyOfCreate(subject, opportunity, dueOn);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    internal static DomainResult<Activity> __BodyOfCreate(string subject, Crm.Opportunity opportunity, DateOnly? dueOn)
     {
         if (subject == null)
         {
@@ -137,19 +63,7 @@ internal class Activity : IActionScoped
         }
         var __opportunity = opportunity;
         var __created = new Activity(__subject, __dueOn, __opportunity);
-        ActionScope.Create(__created, "Activity");
         opportunity.AttachActivities(__created);
         return DomainResult<Activity>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __ActivitySnapshotState(this.Subject, this.DueOn, this.Opportunity, this.CurrentStage);
-    void IActionScoped.__Restore(object state)
-    {
-        __ActivitySnapshotState __state = (__ActivitySnapshotState)state;
-        this.Subject = __state.Slot0;
-        this.DueOn = __state.Slot1;
-        this.Opportunity = __state.Slot2;
-        this.CurrentStage = __state.Slot3;
-    }
-    private sealed record __ActivitySnapshotState(string Slot0, DateOnly Slot1, Crm.Opportunity Slot2, ActivityStage Slot3);
-
 }

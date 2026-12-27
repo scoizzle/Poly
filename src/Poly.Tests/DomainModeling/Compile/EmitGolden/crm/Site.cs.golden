@@ -6,7 +6,7 @@ using Poly.Runtime;
 
 namespace Crm;
 
-internal class Site : IActionScoped
+internal class Site
 {
     private Site() { }
     private Site(string city, string region)
@@ -17,29 +17,6 @@ internal class Site : IActionScoped
     public string City { get; private set; } = default!;
     public string Region { get; private set; } = default!;
     internal static DomainResult<Site> Create(string city, string region)
-    {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            var __result = Site.__BodyOfCreate(city, region);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    internal static DomainResult<Site> __BodyOfCreate(string city, string region)
     {
         if (city == null)
         {
@@ -52,16 +29,6 @@ internal class Site : IActionScoped
         }
         var __region = region;
         var __created = new Site(__city, __region);
-        ActionScope.Create(__created, "Site");
         return DomainResult<Site>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __SiteSnapshotState(this.City, this.Region);
-    void IActionScoped.__Restore(object state)
-    {
-        __SiteSnapshotState __state = (__SiteSnapshotState)state;
-        this.City = __state.Slot0;
-        this.Region = __state.Slot1;
-    }
-    private sealed record __SiteSnapshotState(string Slot0, string Slot1);
-
 }

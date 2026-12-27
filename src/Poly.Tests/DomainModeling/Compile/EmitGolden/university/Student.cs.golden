@@ -14,7 +14,7 @@ internal enum StudentStage
     Suspended = 1
 }
 
-internal class Student : IActionScoped
+internal class Student
 {
     private readonly List<Enrollment> _enrollments;
     private readonly IReadOnlyList<Enrollment> _enrollmentsView;
@@ -50,32 +50,7 @@ internal class Student : IActionScoped
     public StudentStage CurrentStage { get; private set; }
     internal DomainResult<Enrollment> CreateEnrollments(Section section, DateOnly? enrolledOn = default, DateOnly? dueDate = default, long? grade = default)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfCreateEnrollments(section, enrolledOn, dueDate, grade);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult<Enrollment> __BodyOfCreateEnrollments(Section section, DateOnly? enrolledOn, DateOnly? dueDate, long? grade)
-    {
-        ActionScope.RequireVersion(this);
-        var __enrollmentResult = Enrollment.__BodyOfCreate(section, this, enrolledOn, dueDate, grade);
+        var __enrollmentResult = Enrollment.Create(section, this, enrolledOn, dueDate, grade);
         if (!__enrollmentResult.IsSuccess)
         {
             return DomainResult<Enrollment>.Failure(__enrollmentResult.Error!);
@@ -85,39 +60,12 @@ internal class Student : IActionScoped
     }
     internal DomainResult AttachEnrollments(Enrollment child)
     {
-        ActionScope.Touch(this);
-        ActionScope.RequireVersion(this);
         this._enrollments.Add(child);
         child.AttachStudent(this);
         return DomainResult.Success();
     }
     internal DomainResult<Enrollment> Enroll(Section offering)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfEnroll(offering);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult<Enrollment> __BodyOfEnroll(Section offering)
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != StudentStage.Active)
         {
             return DomainResult<Enrollment>.Failure(DomainFailure.Stage("'Enroll' requires stage 'Active' on entity 'Student'.", "Student.Enroll", "Active"));
@@ -145,36 +93,10 @@ internal class Student : IActionScoped
     }
     internal DomainResult DropRegistered()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfDropRegistered();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfDropRegistered()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != StudentStage.Active)
         {
             return DomainResult.Failure(DomainFailure.Stage("'DropRegistered' requires stage 'Active' on entity 'Student'.", "Student.DropRegistered", "Active"));
         }
-        ActionScope.RequireCollection(this, "Enrollments", this.Enrollments.Count);
         foreach (var __target0 in new List<Enrollment>(this.Enrollments))
         {
             if (__target0.CurrentStage != EnrollmentStage.Registered)
@@ -191,31 +113,6 @@ internal class Student : IActionScoped
     }
     internal DomainResult DropAllRegistered()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfDropAllRegistered();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfDropAllRegistered()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != StudentStage.Active)
         {
             return DomainResult.Failure(DomainFailure.Stage("'DropAllRegistered' requires stage 'Active' on entity 'Student'.", "Student.DropAllRegistered", "Active"));
@@ -229,36 +126,10 @@ internal class Student : IActionScoped
     }
     internal DomainResult CompleteRegistered()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfCompleteRegistered();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfCompleteRegistered()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != StudentStage.Active)
         {
             return DomainResult.Failure(DomainFailure.Stage("'CompleteRegistered' requires stage 'Active' on entity 'Student'.", "Student.CompleteRegistered", "Active"));
         }
-        ActionScope.RequireCollection(this, "Enrollments", this.Enrollments.Count);
         foreach (var __target0 in new List<Enrollment>(this.Enrollments))
         {
             if (__target0.CurrentStage != EnrollmentStage.Registered)
@@ -275,36 +146,10 @@ internal class Student : IActionScoped
     }
     internal DomainResult CompletePassing()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfCompletePassing();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfCompletePassing()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != StudentStage.Active)
         {
             return DomainResult.Failure(DomainFailure.Stage("'CompletePassing' requires stage 'Active' on entity 'Student'.", "Student.CompletePassing", "Active"));
         }
-        ActionScope.RequireCollection(this, "Enrollments", this.Enrollments.Count);
         foreach (var __target0 in new List<Enrollment>(this.Enrollments))
         {
             if (!__target0.IsPassing())
@@ -321,31 +166,6 @@ internal class Student : IActionScoped
     }
     internal DomainResult Suspend()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfSuspend();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfSuspend()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != StudentStage.Active)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Suspend' requires stage 'Active' on entity 'Student'.", "Student.Suspend", "Active"));
@@ -362,31 +182,6 @@ internal class Student : IActionScoped
     }
     internal DomainResult Reinstate()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfReinstate();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfReinstate()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != StudentStage.Suspended)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Reinstate' requires stage 'Suspended' on entity 'Student'.", "Student.Reinstate", "Suspended"));
@@ -400,14 +195,9 @@ internal class Student : IActionScoped
         var __count0 = this.__CountEnrollments0();
         return __count0 > 0L;
     }
-    private int __CountEnrollments0()
-    {
-        ActionScope.RequireCollection(this, "Enrollments", this.Enrollments.Count);
-        return this.Enrollments.Count;
-    }
+    private int __CountEnrollments0() => this.Enrollments.Count;
     internal DomainResult WhenEachEnrollmentDropped()
     {
-        ActionScope.Touch(this);
         var __arithLeft0 = this.OpenCredits;
         var __arithRight1 = 3L;
         if (ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
@@ -419,7 +209,6 @@ internal class Student : IActionScoped
     }
     internal DomainResult WhenEachEnrollmentCompleted()
     {
-        ActionScope.Touch(this);
         var __arithLeft0 = this.OpenCredits;
         var __arithRight1 = 3L;
         if (ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
@@ -431,7 +220,6 @@ internal class Student : IActionScoped
     }
     internal DomainResult WhenEachEnrollmentCompleted(Enrollment done)
     {
-        ActionScope.Touch(this);
         var __arithLeft0 = this.Completions;
         var __arithRight1 = 1L;
         if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
@@ -443,29 +231,6 @@ internal class Student : IActionScoped
         return DomainResult.Success();
     }
     internal static DomainResult<Student> Create(string name, string email, IStoragePort db, long? maxCredits = default, long? openCredits = default, long? holds = default, long? completions = default, long? lastGrade = default)
-    {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            var __result = Student.__BodyOfCreate(name, email, maxCredits, openCredits, holds, completions, lastGrade, db);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    internal static DomainResult<Student> __BodyOfCreate(string name, string email, long? maxCredits, long? openCredits, long? holds, long? completions, long? lastGrade, IStoragePort db)
     {
         if (name == null)
         {
@@ -499,28 +264,8 @@ internal class Student : IActionScoped
             return DomainResult<Student>.Failure(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Student'.", "Student.Email"));
         }
         var __created = new Student(__name, __email, __maxCredits, __openCredits, __holds, __completions, __lastGrade);
-        ActionScope.Create(__created, "Student");
-        ActionScope.Record(db, "University.Student", "Email", __email);
+        db.Record("University.Student", "Email", __email);
         return DomainResult<Student>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __StudentSnapshotState(this.Name, this.Email, this.MaxCredits, this.OpenCredits, this.Holds, this.Completions, this.LastGrade, this.CurrentStage, this._enrollments.Count);
-    void IActionScoped.__Restore(object state)
-    {
-        __StudentSnapshotState __state = (__StudentSnapshotState)state;
-        this.Name = __state.Slot0;
-        this.Email = __state.Slot1;
-        this.MaxCredits = __state.Slot2;
-        this.OpenCredits = __state.Slot3;
-        this.Holds = __state.Slot4;
-        this.Completions = __state.Slot5;
-        this.LastGrade = __state.Slot6;
-        this.CurrentStage = __state.Slot7;
-        if (this._enrollments.Count > __state.Slot8)
-        {
-            this._enrollments.RemoveRange(__state.Slot8, this._enrollments.Count - __state.Slot8);
-        }
-    }
-    public static bool ExistsWithEmail(IStoragePort db, string email) => ActionScope.Exists(db, "University.Student", "Email", email);
-    private sealed record __StudentSnapshotState(string Slot0, string Slot1, long Slot2, long Slot3, long Slot4, long Slot5, long Slot6, StudentStage Slot7, int Slot8);
-
+    public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("University.Student", "Email", email);
 }

@@ -139,16 +139,6 @@ public sealed partial class DomainModuleLowering {
     private static bool IsRequireVersion(Node node) =>
         node is Member { MemberName: "RequireVersion" };
 
-    private static Node ActionScopeCall(string member, params Node[] arguments) =>
-        new Invoke(new Member(new TypeReference("Poly.Runtime.ActionScope"), member), arguments);
-
-    /// <summary>
-    /// <c>ActionScope.Touch(this)</c>, the first statement of every mutator (L-03c): the action wrapper, a subscription
-    /// handler, <c>Attach*</c> and <c>Register*Subscriber</c>. A no-op outside a scope; inside one it snapshots the
-    /// receiver once, so a rollback restores it.
-    /// </summary>
-    private static Node TouchThis() => ActionScopeCall("Touch", new ThisReference());
-
     /// <summary>
     /// Collects every <see cref="Parameter"/> node the lowered body (or its wrapper prologue/success
     /// effects) references, so the body method declares only the parameters it actually uses and the
@@ -164,12 +154,9 @@ public sealed partial class DomainModuleLowering {
     }
 
     /// <summary>
-    /// An action is atomic: the action's method (at the action's own access) is a wrapper that opens an <see cref="ActionScope"/>,
-    /// touches <c>this</c> (L-03c: every mutator touches its receiver at entry, so the scope snapshots it before the
-    /// body writes it), calls the private body method that holds the lowered action, and commits on success.
-    /// A failed result, an exception, or a throwing commit leaves <c>__done</c> false, so the
-    /// <c>finally</c> rolls the still-open frame back. The wrapper's locals begin with <c>__</c>,
-    /// which the DSL reserves, and the body is a separate method, so no authored name can collide.
+    /// Emits one action method. The authored action body is a plain POCO method when no
+    /// contract-event dispatch wraps it; a contract event dispatch keeps the internal body
+    /// helper so prologue/success effects run only around a successful domain transition.
     /// </summary>
     private static void AddScopedActionMethods(List<MethodDefinitionNode> methods, string name,
         Node returnType, List<Parameter> parameters, Block body, AccessModifier access,
@@ -178,21 +165,21 @@ public sealed partial class DomainModuleLowering {
         IReadOnlyList<Node>? success = null,
         IReadOnlyList<Node>? extraLocals = null,
         bool requireScope = true) {
-        var bodyName = ActionBodyPrefix + name;
-        var scope = new Variable("__scope");
-        var done = new Variable("__done");
-        var result = new Variable("__result");
+        _ = requireScope;
         var isStatic = staticReceiver is not null;
+        var hasPrologue = prologue is { Count: > 0 };
+        var hasSuccess = success is { Count: > 0 };
+        var hasExtraLocals = extraLocals is { Count: > 0 };
+        var hasWrapper = hasPrologue || hasSuccess || hasExtraLocals;
         var bodyParameterNames = new HashSet<string>(StringComparer.Ordinal);
         CollectParameterNames(body, bodyParameterNames);
-        var bodyParameters = parameters.Where(p => bodyParameterNames.Contains(p.Name)).ToList();
-        var wrapperParameterNames = new HashSet<string>(bodyParameters.Select(p => p.Name), StringComparer.Ordinal);
+        var usedParameterNames = new HashSet<string>(bodyParameterNames, StringComparer.Ordinal);
         foreach (var extra in prologue ?? [])
-            CollectParameterNames(extra, wrapperParameterNames);
+            CollectParameterNames(extra, usedParameterNames);
         foreach (var extra in success ?? [])
-            CollectParameterNames(extra, wrapperParameterNames);
+            CollectParameterNames(extra, usedParameterNames);
         var unusedWrapperParameters = parameters
-            .Where(p => !wrapperParameterNames.Contains(p.Name))
+            .Where(p => !usedParameterNames.Contains(p.Name))
             .Select(p => p.Name)
             .ToList();
         IReadOnlyList<AttributeNode> wrapperAttributes = unusedWrapperParameters.Count == 0
@@ -202,74 +189,45 @@ public sealed partial class DomainModuleLowering {
                     $"System.Diagnostics.CodeAnalysis.SuppressMessage(\"Style\", \"IDE0060:Remove unused parameter\", Justification = \"Public DSL action signature preserves authored parameter(s): {string.Join(", ", unusedWrapperParameters)}.\")",
                     [])
             };
+        if (!hasWrapper) {
+            methods.Add(new MethodDefinitionNode(
+                name,
+                returnType,
+                Parameters: parameters,
+                Body: body,
+                IsStatic: isStatic,
+                AccessModifier: access) {
+                Attributes = wrapperAttributes,
+            });
+            return;
+        }
+
+        var bodyName = ActionBodyPrefix + name;
+        var bodyParameters = parameters.Where(p => bodyParameterNames.Contains(p.Name)).ToList();
+        var result = new Variable("__result");
         var call = new Invoke(new Member(staticReceiver ?? new ThisReference(), bodyName), [.. bodyParameters]);
         var tryNodes = new List<Node>();
-        if (requireScope && !isStatic)
-            tryNodes.Add(TouchThis());
         if (prologue is { Count: > 0 })
             tryNodes.AddRange(prologue);
         tryNodes.Add(new Assignment(result, call));
         tryNodes.Add(new IfStatement(
             new Poly.AbstractSyntax.Nodes.Not(new Member(result, "IsSuccess")),
             new Block([new Return(result)])));
-        // Contract event delivery runs inside the action scope, before commit: a failed handler
-        // returns its failure and leaves __done false, so the finally rolls the producer and any
-        // touched consumer back atomically (#1578).
         if (success is { Count: > 0 })
             tryNodes.AddRange(success);
-        if (requireScope)
-            tryNodes.Add(ActionScopeCall("Commit", scope));
-        if (requireScope)
-            tryNodes.Add(new Assignment(done, new Constant(true)));
         tryNodes.Add(new Return(result));
         var tryLocals = new List<Node> { result };
         if (extraLocals is { Count: > 0 })
             tryLocals.AddRange(extraLocals);
-        if (requireScope) {
-            var wrapper = new Block([
-                new Assignment(scope, ActionScopeCall("Begin")),
-                new Assignment(done, new Constant(false)),
-                new TryCatchFinally(
-                    new Block(tryNodes, tryLocals),
-                    FinallyBlock: new Block([
-                        new IfStatement(new Poly.AbstractSyntax.Nodes.Not(done), ActionScopeCall("Rollback", scope))
-                    ]))
-            ], [scope, done]);
-            methods.Add(new MethodDefinitionNode(
-                name,
-                returnType,
-                Parameters: parameters,
-                Body: wrapper,
-                IsStatic: isStatic,
-                AccessModifier: access) {
-                Attributes = wrapperAttributes,
-            });
-        }
-        else if ((prologue is null || prologue.Count == 0)
-            && (success is null || success.Count == 0)
-            && (extraLocals is null || extraLocals.Count == 0)) {
-            methods.Add(new MethodDefinitionNode(
-                name,
-                returnType,
-                Parameters: parameters,
-                Body: new Block([new Return(call)]),
-                IsStatic: isStatic,
-                AccessModifier: access) {
-                Attributes = wrapperAttributes,
-            });
-        }
-        else {
-            methods.Add(new MethodDefinitionNode(
-                name,
-                returnType,
-                Parameters: parameters,
-                Body: new Block(tryNodes, tryLocals),
-                IsStatic: isStatic,
-                AccessModifier: access) {
-                Attributes = wrapperAttributes,
-            });
-        }
-
+        methods.Add(new MethodDefinitionNode(
+            name,
+            returnType,
+            Parameters: parameters,
+            Body: new Block(tryNodes, tryLocals),
+            IsStatic: isStatic,
+            AccessModifier: access) {
+            Attributes = wrapperAttributes,
+        });
         methods.Add(new MethodDefinitionNode(
             bodyName,
             returnType,
@@ -405,8 +363,6 @@ public sealed partial class DomainModuleLowering {
             }
         }
 
-        if (stageEnumTypeName is not null)
-            nodes.Add(ActionScopeCall("RequireVersion", new ThisReference()));
         foreach (var group in groups) {
             var branchBody = BuildFullActionBody(entity, group.Action, stageEnumTypeName,
                 postTransitionNotifyStages, previousStageNotifyStages,

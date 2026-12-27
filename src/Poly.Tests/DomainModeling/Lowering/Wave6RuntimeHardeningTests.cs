@@ -156,27 +156,21 @@ public sealed class Wave6RuntimeHardeningTests {
     }
 
     [Test]
-    public async Task AppendOnlySnapshot_UsesCountWatermark_AndRestoresOnlyAppendedTail() {
+    public async Task AppendOnlyAction_IsPlainPoco_WithoutSnapshotOrScope() {
         var (cs, assembly) = Print(SnapshotDsl, "Wave6Snapshot");
-        var log = ExportedCSharp.CreateEntity(assembly, "AuditLog");
-        await Assert.That(cs).Contains("__state[0] = ((System.Collections.IList)this._entries).Count;");
-        await Assert.That(cs).DoesNotContain("__state[0] = new List<Entry>(this._entries)");
-        await Assert.That(cs).Contains("while (((System.Collections.IList)this._entries).Count > __saved0Count)");
-        await Assert.That(cs).Contains("((System.Collections.IList)this._entries).RemoveAt(((System.Collections.IList)this._entries).Count - 1)");
+        await Assert.That(cs).DoesNotContain("__Snapshot");
+        await Assert.That(cs).DoesNotContain("__Restore");
+        await Assert.That(cs).DoesNotContain("ActionScope");
+        await Assert.That(cs).Contains("this._entries.Add(");
 
+        var log = ExportedCSharp.CreateEntity(assembly, "AuditLog");
         var backingField = log.GetType().GetField("_entries", AnyInstance)!;
         var list = backingField.GetValue(log)!;
         var record = log.GetType().GetMethod("Record", AnyInstance)!;
         record.Invoke(log, ["d1"]);
         record.Invoke(log, ["d2"]);
-        var before = ((IList)list).Cast<object?>().ToList();
-        var snapshot = PrintedSupport.SnapshotEntity(log);
         record.Invoke(log, ["d3"]);
-        record.Invoke(log, ["d4"]);
-        await Assert.That(((IList)list).Count).IsEqualTo(4);
-        PrintedSupport.RestoreEntity(log, snapshot);
-        await Assert.That(((IList)list).Count).IsEqualTo(2);
-        await Assert.That(ReferenceEquals(backingField.GetValue(log), list)).IsTrue();
-        await Assert.That(((IList)list).Cast<object?>().SequenceEqual(before)).IsTrue();
+        await Assert.That(((IList)list).Count).IsEqualTo(3);
     }
+
 }

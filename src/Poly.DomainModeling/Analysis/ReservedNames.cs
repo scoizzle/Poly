@@ -100,11 +100,6 @@ internal static class ReservedNames {
         // Stages.cs:41 — the chain field the guard nulls.
         new("_automaticStageChain", ReservedKind.GeneratedMember, "the automatic-transition chain field",
             static (entity, _) => EffectHelpers.HasAutomaticTransitions(entity)),
-        // DomainModuleLowering.cs — every entity implements Poly.Runtime.IActionScoped with these two
-        // members. The `__` prefix rule (ActionScopePrefix) reserves the whole surface; the fixed rows keep
-        // the emitter-parity tests closed over the two names the emitter writes today.
-        new("__Snapshot", ReservedKind.GeneratedMember, ActionScopeReason),
-        new("__Restore", ReservedKind.GeneratedMember, ActionScopeReason),
         // The Poly.Runtime result type the generated C# imports. A member of that name is
         // fine on its own; the member-scope row below covers the shapes whose generated
         // bodies call the non-generic form unqualified (probes b and b2).

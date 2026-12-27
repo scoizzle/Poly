@@ -559,11 +559,11 @@ public class ConstraintAssignLoweringTests {
         var errors = Poly.Tests.TestHelpers.ExportedCSharp.CompileWithWarningsAsErrors("T06aWarn",
             [("T06aWarn.cs", "#nullable enable\n" + Poly.Tests.TestHelpers.ExportedCSharp.MissingPolyRuntimeUsings(cs) + cs)]);
         await Assert.That(string.Join("\n", errors.Select(e => e.ToString()))).IsEqualTo("");
-        await Assert.That(ExtractBody(cs, "__BodyOfCopyOpt")).Contains("!= null");
-        await Assert.That(ExtractBody(cs, "__BodyOfArmRngN")).Contains("!= null");
-        await Assert.That(ExtractBody(cs, "__BodyOfSetEqN")).DoesNotContain("!= null");
-        await Assert.That(ExtractBody(cs, "__BodyOfForCopy")).DoesNotContain("!= null");
-        await Assert.That(ExtractBody(cs, "__BodyOfForCopyOpt")).Contains("!= null");
+        await Assert.That(ExtractBody(cs, "CopyOpt")).Contains("!= null");
+        await Assert.That(ExtractBody(cs, "ArmRngN")).Contains("!= null");
+        await Assert.That(ExtractBody(cs, "SetEqN")).DoesNotContain("!= null");
+        await Assert.That(ExtractBody(cs, "ForCopy")).DoesNotContain("!= null");
+        await Assert.That(ExtractBody(cs, "ForCopyOpt")).Contains("!= null");
     }
 
     private static string ExtractBody(string cs, string method) {

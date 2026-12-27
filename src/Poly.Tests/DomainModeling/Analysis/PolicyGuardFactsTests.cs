@@ -721,7 +721,7 @@ public class PolicyGuardFactsTests {
             var action = ActionNamed(order, name);
             var rule = open.Policies.Where(p => !PolicyGuardFacts.SuppressesStageGate(action, p)).Select(p => p.Name);
             var guards = PolicyGuardFacts.Guards(action, open).Where(g => open.Policies.Contains(g.Policy)).Select(g => g.Policy.Name);
-            var start = cs.IndexOf($"private DomainResult __BodyOf{name}()", StringComparison.Ordinal);
+            var start = cs.IndexOf($"DomainResult {name}()", StringComparison.Ordinal);
             var body = cs[start..cs.IndexOf("return DomainResult.Success();", start, StringComparison.Ordinal)];
             // Distinct: the same policy is now checked before AND after the body (the stage-require
             // post-check, #577/#518), and this row asserts the SET the three consumers agree on.

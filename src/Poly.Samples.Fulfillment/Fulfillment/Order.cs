@@ -16,7 +16,7 @@ public enum OrderStage
     Cancelled = 3
 }
 
-public class Order : IActionScoped
+public class Order
 {
     private readonly List<OrderLine> _lines;
     private readonly IReadOnlyList<OrderLine> _linesView;
@@ -44,37 +44,11 @@ public class Order : IActionScoped
     public OrderStage CurrentStage { get; private set; }
     internal void AttachCustomer(Fulfillment.Customer child)
     {
-        ActionScope.Touch(this);
         this.Customer = child;
     }
     internal DomainResult<OrderLine> CreateLines(long quantity, decimal unitPrice, StockItem item)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfCreateLines(quantity, unitPrice, item);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult<OrderLine> __BodyOfCreateLines(long quantity, decimal unitPrice, StockItem item)
-    {
-        ActionScope.RequireVersion(this);
-        var __orderLineResult = OrderLine.__BodyOfCreate(quantity, unitPrice, item, this);
+        var __orderLineResult = OrderLine.Create(quantity, unitPrice, item, this);
         if (!__orderLineResult.IsSuccess)
         {
             return DomainResult<OrderLine>.Failure(__orderLineResult.Error!);
@@ -84,8 +58,6 @@ public class Order : IActionScoped
     }
     internal DomainResult AttachLines(OrderLine child)
     {
-        ActionScope.Touch(this);
-        ActionScope.RequireVersion(this);
         if (child.Order != this)
         {
             return DomainResult.Failure(DomainFailure.Link("Cannot add a link on 'lines': the owned 'OrderLine' already has an owner ('Order'), so another 'Order' cannot own it.", "Order.lines"));
@@ -96,35 +68,10 @@ public class Order : IActionScoped
     }
     public DomainResult AddLine(StockItem item, long quantity)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfAddLine(item, quantity);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfAddLine(StockItem item, long quantity)
-    {
         if (item == null)
         {
             return DomainResult.Failure(DomainFailure.Required("'item' is required.", "Order.AddLine"));
         }
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != OrderStage.Draft)
         {
             return DomainResult.Failure(DomainFailure.Stage("'AddLine' requires stage 'Draft' on entity 'Order'.", "Order.AddLine", "Draft"));
@@ -191,32 +138,7 @@ public class Order : IActionScoped
     }
     internal DomainResult Reprice()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfReprice();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfReprice()
-    {
         decimal __match6 = default(decimal);
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != OrderStage.Draft)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Reprice' requires stage 'Draft' on entity 'Order'.", "Order.Reprice", "Draft"));
@@ -239,7 +161,6 @@ public class Order : IActionScoped
                 return DomainResult.Failure(DomainFailure.Policy("'Reprice' blocked by policy 'TotalInRange'.", "Order.Reprice", "TotalInRange"));
             }
         }
-        ActionScope.RequireCollection(this, "Lines", this.Lines.Count);
         var __result1 = 0m;
         foreach (var __item0 in this.Lines)
         {
@@ -337,31 +258,6 @@ public class Order : IActionScoped
     }
     public DomainResult Submit()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfSubmit();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfSubmit()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != OrderStage.Draft)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Submit' requires stage 'Draft' on entity 'Order'.", "Order.Submit", "Draft"));
@@ -410,7 +306,6 @@ public class Order : IActionScoped
         {
             return DomainResult.Failure(__invoke0.Error!.At("Order.Submit"));
         }
-        ActionScope.RequireCollection(this, "Lines", this.Lines.Count);
         foreach (var __target1 in new List<OrderLine>(this.Lines))
         {
             var __invoke2 = __target1.Reserve();
@@ -454,37 +349,11 @@ public class Order : IActionScoped
     }
     public DomainResult Ship(string tracking)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfShip(tracking);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfShip(string tracking)
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != OrderStage.Allocated)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Ship' requires stage 'Allocated' on entity 'Order'.", "Order.Ship", "Allocated"));
         }
         this.Tracking = tracking;
-        ActionScope.RequireCollection(this, "Lines", this.Lines.Count);
         foreach (var __target0 in new List<OrderLine>(this.Lines))
         {
             var __invoke1 = __target0.Withdraw();
@@ -528,31 +397,6 @@ public class Order : IActionScoped
     }
     public DomainResult Cancel()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfCancel();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfCancel()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != OrderStage.Allocated)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Cancel' requires stage 'Allocated' on entity 'Order'.", "Order.Cancel", "Allocated"));
@@ -566,7 +410,6 @@ public class Order : IActionScoped
         {
             return DomainResult.Failure(__invoke0.Error!.At("Order.Cancel"));
         }
-        ActionScope.RequireCollection(this, "Lines", this.Lines.Count);
         foreach (var __target1 in new List<OrderLine>(this.Lines))
         {
             var __invoke2 = __target1.Release();
@@ -615,7 +458,6 @@ public class Order : IActionScoped
     }
     internal DomainResult<bool> __ResultOfWithinCredit()
     {
-        ActionScope.RequireVersion(this.Customer);
         var __arithLeft0 = this.Customer.Owed;
         var __arithRight1 = this.Total;
         if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
@@ -633,14 +475,9 @@ public class Order : IActionScoped
     public bool DiscountInRange() => this.Discount >= 0L && this.Discount <= 1000000L;
     public bool TotalInRange() => this.Total >= 0L && this.Total <= 1000000L;
     public bool TrackingValid() => this.Tracking != null && (this.Tracking ?? "").Length >= 4 && (this.Tracking ?? "").Length <= 40;
-    private int __CountLines0()
-    {
-        ActionScope.RequireCollection(this, "Lines", this.Lines.Count);
-        return this.Lines.Count;
-    }
+    private int __CountLines0() => this.Lines.Count;
     private DomainResult __EnterInitialStage()
     {
-        ActionScope.Touch(this);
         {
             this.Subtotal = 0L;
             this.Discount = 0L;
@@ -650,29 +487,6 @@ public class Order : IActionScoped
         return DomainResult.Success();
     }
     public static DomainResult<Order> Create(string reference, Fulfillment.Customer customer, ServiceLevel? level = default)
-    {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            var __result = Order.__BodyOfCreate(reference, customer, level);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    internal static DomainResult<Order> __BodyOfCreate(string reference, Fulfillment.Customer customer, ServiceLevel? level)
     {
         if (reference == null)
         {
@@ -698,7 +512,6 @@ public class Order : IActionScoped
         }
         var __customer = customer;
         var __created = new Order(__reference, __level, __customer);
-        ActionScope.Create(__created, "Order");
         var __entry = __created.__EnterInitialStage();
         if (!__entry.IsSuccess)
         {
@@ -736,24 +549,4 @@ public class Order : IActionScoped
         }
         return DomainResult<Order>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __OrderSnapshotState(this.Reference, this.Level, this.Subtotal, this.Discount, this.Shipping, this.Total, this.Tracking, this.Customer, this.CurrentStage, this._lines.Count);
-    void IActionScoped.__Restore(object state)
-    {
-        __OrderSnapshotState __state = (__OrderSnapshotState)state;
-        this.Reference = __state.Slot0;
-        this.Level = __state.Slot1;
-        this.Subtotal = __state.Slot2;
-        this.Discount = __state.Slot3;
-        this.Shipping = __state.Slot4;
-        this.Total = __state.Slot5;
-        this.Tracking = __state.Slot6;
-        this.Customer = __state.Slot7;
-        this.CurrentStage = __state.Slot8;
-        if (this._lines.Count > __state.Slot9)
-        {
-            this._lines.RemoveRange(__state.Slot9, this._lines.Count - __state.Slot9);
-        }
-    }
-    private sealed record __OrderSnapshotState(string Slot0, ServiceLevel Slot1, decimal Slot2, decimal Slot3, decimal Slot4, decimal Slot5, string? Slot6, Fulfillment.Customer Slot7, OrderStage Slot8, int Slot9);
-
 }

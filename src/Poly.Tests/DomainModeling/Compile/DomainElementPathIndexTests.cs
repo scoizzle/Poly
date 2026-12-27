@@ -22,7 +22,7 @@ public class DomainElementPathIndexTests {
                 continue;
             }
             var paths = DomainElementPath.Index(domain);
-            foreach (var node in ActionScopeTouchShapeTests.PreOrder(domain)) {
+            foreach (var node in LoweredModuleTestHelpers.PreOrder(domain)) {
                 checkedNodes++;
                 var expected = DomainElementPath.Resolve(domain, node);
                 var actual = paths.Resolve(node);

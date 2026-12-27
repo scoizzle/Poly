@@ -6,7 +6,7 @@ using Poly.Runtime;
 
 namespace Fleet;
 
-internal class Delivery : IActionScoped
+internal class Delivery
 {
     private Delivery() { }
     private Delivery(string reference, long weight, Fleet.Truck truck, string notes)
@@ -22,34 +22,9 @@ internal class Delivery : IActionScoped
     public Fleet.Truck Truck { get; private set; } = null!;
     internal void AttachTruck(Fleet.Truck child)
     {
-        ActionScope.Touch(this);
         this.Truck = child;
     }
     internal DomainResult Confirm(string notes)
-    {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfConfirm(notes);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfConfirm(string notes)
     {
         var __assignValue0 = notes;
         if (__assignValue0 == null)
@@ -60,29 +35,6 @@ internal class Delivery : IActionScoped
         return DomainResult.Success();
     }
     internal static DomainResult<Delivery> Create(string reference, long weight, Fleet.Truck truck, string notes)
-    {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            var __result = Delivery.__BodyOfCreate(reference, weight, truck, notes);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    internal static DomainResult<Delivery> __BodyOfCreate(string reference, long weight, Fleet.Truck truck, string notes)
     {
         if (reference == null)
         {
@@ -117,19 +69,7 @@ internal class Delivery : IActionScoped
         }
         var __notes = notes;
         var __created = new Delivery(__reference, __weight, __truck, __notes);
-        ActionScope.Create(__created, "Delivery");
         truck.AttachDeliveries(__created);
         return DomainResult<Delivery>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __DeliverySnapshotState(this.Reference, this.Weight, this.Notes, this.Truck);
-    void IActionScoped.__Restore(object state)
-    {
-        __DeliverySnapshotState __state = (__DeliverySnapshotState)state;
-        this.Reference = __state.Slot0;
-        this.Weight = __state.Slot1;
-        this.Notes = __state.Slot2;
-        this.Truck = __state.Slot3;
-    }
-    private sealed record __DeliverySnapshotState(string Slot0, long Slot1, string Slot2, Fleet.Truck Slot3);
-
 }

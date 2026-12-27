@@ -12,7 +12,7 @@ internal enum FolioStage
     Settled = 1
 }
 
-internal class Folio : IActionScoped
+internal class Folio
 {
     private Folio() { }
     private Folio(decimal balance, Hotel.Reservation reservation)
@@ -26,36 +26,10 @@ internal class Folio : IActionScoped
     public FolioStage CurrentStage { get; private set; }
     internal void AttachReservation(Hotel.Reservation child)
     {
-        ActionScope.Touch(this);
         this.Reservation = child;
     }
     internal DomainResult PostRoomNight(decimal amount)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfPostRoomNight(amount);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfPostRoomNight(decimal amount)
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != FolioStage.Open)
         {
             return DomainResult.Failure(DomainFailure.Stage("'PostRoomNight' requires stage 'Open' on entity 'Folio'.", "Folio.PostRoomNight", "Open"));
@@ -80,31 +54,6 @@ internal class Folio : IActionScoped
     }
     internal DomainResult PostCharge(long amount)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfPostCharge(amount);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfPostCharge(long amount)
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != FolioStage.Open)
         {
             return DomainResult.Failure(DomainFailure.Stage("'PostCharge' requires stage 'Open' on entity 'Folio'.", "Folio.PostCharge", "Open"));
@@ -129,31 +78,6 @@ internal class Folio : IActionScoped
     }
     internal DomainResult Settle()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfSettle();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfSettle()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != FolioStage.Open)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Settle' requires stage 'Open' on entity 'Folio'.", "Folio.Settle", "Open"));
@@ -170,31 +94,6 @@ internal class Folio : IActionScoped
     }
     internal DomainResult CloseEmpty()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfCloseEmpty();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfCloseEmpty()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != FolioStage.Open)
         {
             return DomainResult.Failure(DomainFailure.Stage("'CloseEmpty' requires stage 'Open' on entity 'Folio'.", "Folio.CloseEmpty", "Open"));
@@ -212,29 +111,6 @@ internal class Folio : IActionScoped
     public bool IsSettled() => this.Balance == 0L;
     internal static DomainResult<Folio> Create(Hotel.Reservation reservation, decimal? balance = default)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            var __result = Folio.__BodyOfCreate(reservation, balance);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    internal static DomainResult<Folio> __BodyOfCreate(Hotel.Reservation reservation, decimal? balance)
-    {
         var __balance = balance ?? 0m;
         if (__balance < 0m)
         {
@@ -250,18 +126,7 @@ internal class Folio : IActionScoped
         }
         var __reservation = reservation;
         var __created = new Folio(__balance, __reservation);
-        ActionScope.Create(__created, "Folio");
         reservation.AttachFolio(__created);
         return DomainResult<Folio>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __FolioSnapshotState(this.Balance, this.Reservation, this.CurrentStage);
-    void IActionScoped.__Restore(object state)
-    {
-        __FolioSnapshotState __state = (__FolioSnapshotState)state;
-        this.Balance = __state.Slot0;
-        this.Reservation = __state.Slot1;
-        this.CurrentStage = __state.Slot2;
-    }
-    private sealed record __FolioSnapshotState(decimal Slot0, Hotel.Reservation Slot1, FolioStage Slot2);
-
 }

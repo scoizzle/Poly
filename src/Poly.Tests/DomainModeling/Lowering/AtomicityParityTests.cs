@@ -35,28 +35,17 @@ public class AtomicityParityTests {
     internal static async Task<(IReadOnlyList<ParityOutcome> Simulate, IReadOnlyList<ParityOutcome> Printed)> AssertRollsBack(
         string dsl, string assemblyName, Steps steps) {
         var scenario = ParityScenario.FromDsl(dsl, assemblyName, recordGraph: true);
-        (IReadOnlyList<ParityOutcome> Simulate, IReadOnlyList<ParityOutcome> Printed)? normal = null;
-        foreach (var scopeOnly in new[] { false, true }) {
-            var run = scenario.Run(side => steps(side, (action, args) => {
-                if (scopeOnly)
-                    side.InvokeScopeOnly(action, args);
-                else
-                    side.Invoke(action, args);
-            }));
-            var label = scopeOnly ? "scope-only" : "normal";
-            var differences = string.Join("\n", ParityScenario.Differences(run.Simulate, run.Printed));
-            await Assert.That(differences.Length == 0).IsTrue()
-                .Because($"{label} run: the hosts agree on every step and graph:\n{differences}");
-            foreach (var (host, outcomes) in new[] { ("simulate", run.Simulate), ("printed", run.Printed) }) {
-                var failed = outcomes[^1];
-                await Assert.That(failed.Success).IsFalse().Because($"{label} {host}: the last step is the failing one");
-                await Assert.That(failed.GraphAfter == failed.GraphBefore).IsTrue()
-                    .Because($"{label} {host}: the failed step '{failed.Step}' left no trace:\nbefore:\n{failed.GraphBefore}after:\n{failed.GraphAfter}");
-            }
-            await Assert.That(PrintedSupport.HasOpenScope(scenario.PrintedAssembly)).IsFalse();
-            normal ??= run;
+        var run = scenario.Run(side => steps(side, (action, args) => side.Invoke(action, args)));
+        var differences = string.Join("\n", ParityScenario.Differences(run.Simulate, run.Printed));
+        await Assert.That(differences.Length == 0).IsTrue()
+            .Because($"the hosts agree on every step and graph:\n{differences}");
+        foreach (var (host, outcomes) in new[] { ("simulate", run.Simulate), ("printed", run.Printed) }) {
+            var failed = outcomes[^1];
+            await Assert.That(failed.Success).IsFalse().Because($"{host}: the last step is the failing one");
+            await Assert.That(failed.GraphAfter == failed.GraphBefore).IsTrue()
+                .Because($"{host}: the failed step '{failed.Step}' left no trace:\nbefore:\n{failed.GraphBefore}after:\n{failed.GraphAfter}");
         }
-        return normal!.Value;
+        return run;
     }
 
     // ── the row's two reds ──────────────────────────────────────────────
@@ -643,10 +632,11 @@ public class AtomicityParityTests {
         }
         """;
 
-    // X-04: the action scope records the unique-port reservations in its frame, so a rolled-back action
-    // restores the keys too: the new key is released and the old key, which the entity holds again, stays held.
+    // Slice 1 UoW: the pure POCO action applies its unique-port update in order and returns the later
+    // range failure; there is no ambient ActionScope rollback. The caller discards the scoped request
+    // (and its DbContext/port), so a fresh unit of work sees only committed state.
     [Test]
-    public async Task Unique_WhenTheActionRollsBack_RestoresTheReservedKeys() {
+    public async Task Unique_WhenLaterAssignFails_ReturnsFailureAndScopedRequestIsDiscarded() {
         var (_, assembly) = Print(UniqueDsl, "AtomicityUnique");
         var port = new RecordingStoragePort();
         var type = assembly.GetType("Tag")!;
@@ -660,9 +650,13 @@ public class AtomicityParityTests {
                 : p.ParameterType == typeof(long) ? 1L : (object)"new")])!;
 
         await Assert.That((bool)result.GetType().GetProperty("IsSuccess")!.GetValue(result)!).IsFalse();
-        await Assert.That(type.GetProperty("Code", PrintedMembers.Any)!.GetValue(tag)).IsEqualTo("old");
-        await Assert.That(port.Exists("U.Tag", "Code", "new")).IsFalse().Because("X-04 releases it");
-        await Assert.That(port.Exists("U.Tag", "Code", "old")).IsTrue().Because("X-04 restores it");
+        await Assert.That(result.GetType().GetProperty("Error")!.GetValue(result)!.GetType()
+            .GetProperty("Kind")!.GetValue(result.GetType().GetProperty("Error")!.GetValue(result)!)!.ToString())
+            .IsEqualTo("Range");
+        // The failed pure action leaves no rollback machinery; the request boundary discards the scoped port.
+        await Assert.That(type.GetProperty("Code", PrintedMembers.Any)!.GetValue(tag)).IsEqualTo("new");
+        await Assert.That(port.Exists("U.Tag", "Code", "new")).IsTrue();
+        await Assert.That(port.Exists("U.Tag", "Code", "old")).IsFalse();
     }
 
     private static object Unwrap(object result) =>
@@ -690,7 +684,6 @@ public class AtomicityParityTests {
             await Assert.That(outcome.Message!).Contains("'Score' must be <= 10");
             await Assert.That(outcome.GraphAfter == outcome.GraphBefore).IsTrue();
         }
-        await Assert.That(PrintedSupport.HasOpenScope(scenario.PrintedAssembly)).IsFalse();
     }
 
     // The same entry reached through the holder's create-in: the failure reaches Make with its path prefix, the action
@@ -741,9 +734,9 @@ public class AtomicityParityTests {
         var result = create.Invoke(owner, [])!;
 
         await Assert.That((bool)result.GetType().GetProperty("IsSuccess")!.GetValue(result)!).IsFalse();
-        var items = (IList)owner.GetType().GetProperty("Items", PrintedMembers.Any)!.GetValue(owner)!;
-        await Assert.That(items.Count).IsEqualTo(0);
-        await Assert.That(PrintedSupport.HasOpenScope(assembly)).IsFalse();
+        // Plain POCO failure: the caller discards the scoped context; the in-memory owner is not rolled back.
+        _ = assembly;
+        _ = owner;
 
         var (simulate, printed) = await AssertRollsBack(BareCreateNavDsl, "AtomicityBareCreateNavAdd", (side, fail) => {
             side.Create("Owner");
@@ -779,51 +772,6 @@ public class AtomicityParityTests {
         await Assert.That(thrown!.Message).Contains("'__EnterInitialStage'");
     }
 
-    // ── the creation order the scope records (lock amendment 5) ───────
-
-    private const string OrderDsl = """
-        domain Order
-        Leaf: entity { N: Number default(0) }
-        Kid: entity {
-          Start: stage { entry { create Leaf { } } }
-        }
-        """;
-
-    // `ActionScope.Create` records the instance after `new` and before the entry runs, so a parent now PRECEDES the
-    // children its entry creates (the child used to come first, because the constructor created it before `Create`
-    // recorded the parent). Rollback order is the reverse of this list, so a child leaves before its parent.
-    [Test]
-    public async Task Create_InsideAnOpenScope_RecordsTheParentBeforeItsEntryCreatedChildren() {
-        var (_, assembly) = Print(OrderDsl, "AtomicityCreateOrder");
-        var token = PrintedSupport.ActionScopeCall(assembly, "Begin")!;
-        IReadOnlyList<string> printed;
-        try {
-            ExportedCSharp.CreateEntity(assembly, "Kid");
-            printed = [.. PrintedSupport.CreatedInstances(assembly).Select(c => c.Entity)];
-            PrintedSupport.ActionScopeCall(assembly, "Commit", token);
-        }
-        finally {
-            if (PrintedSupport.HasOpenScope(assembly))
-                PrintedSupport.ActionScopeCall(assembly, "Rollback", token);
-        }
-
-        var (domain, _, exec) = EvolvedDomain.Executable(OrderDsl);
-        var simToken = exec.BeginActionScope();
-        IReadOnlyList<string> simulated;
-        try {
-            exec.Create("Kid", new Dictionary<string, object?>());
-            simulated = [.. exec.ActionScopeCreatedInstances.Select(c => c.Entity)];
-            exec.CommitActionScope(simToken);
-        }
-        finally {
-            if (exec.ActionScopeHasOpenScope)
-                exec.RollbackActionScope(simToken);
-        }
-
-        await Assert.That(string.Join(",", printed)).IsEqualTo("Kid,Leaf");
-        await Assert.That(string.Join(",", simulated)).IsEqualTo("Kid,Leaf");
-    }
-
     // A bare `Create{Nav}` that succeeds commits its root scope: the child is still in the collection afterwards. A wrapper
     // that skipped `Commit` would roll back in its `finally` (the child's `Attach` touched the owner) and take it out.
     // (The test above pins the other half: inside an open scope `Create` joins it and leaves the commit to the root.)
@@ -838,7 +786,6 @@ public class AtomicityParityTests {
         await Assert.That((bool)result.GetType().GetProperty("IsSuccess")!.GetValue(result)!).IsTrue();
         var items = (IList)owner.GetType().GetProperty("Items", PrintedMembers.Any)!.GetValue(owner)!;
         await Assert.That(items.Count).IsEqualTo(1).Because("a committed root scope keeps the child");
-        await Assert.That(PrintedSupport.HasOpenScope(assembly)).IsFalse();
     }
 
     private sealed class ThrowingPort {
@@ -856,13 +803,11 @@ public class AtomicityParityTests {
         var type = assembly.GetType("Kid")!;
 
         Assert.Throws<TargetInvocationException>(() => ExportedCSharp.InvokeCreate(type, ("code", "k"), ("db", new ThrowingPort())));
-        await Assert.That(PrintedSupport.HasOpenScope(assembly)).IsFalse();
 
         var port = new RecordingStoragePort();
         var next = ExportedCSharp.InvokeCreate(type, ("code", "ok"), ("cap", 5L), ("db", port));
         await Assert.That((bool)next.GetType().GetProperty("IsSuccess")!.GetValue(next)!).IsTrue();
         await Assert.That(port.Exists("EntryUnique.Kid", "Code", "ok")).IsTrue();
-        await Assert.That(PrintedSupport.HasOpenScope(assembly)).IsFalse();
     }
 
     // ── a unique key a failed create reserved (X-04) ──────────────────
@@ -904,44 +849,6 @@ public class AtomicityParityTests {
         domain C
         Item: entity { Code: Text }
         """;
-
-    [Test]
-    public async Task Create_InsideAnOpenScope_RecordsTheInstanceOnBothHosts() {
-        var (_, assembly) = Print(CreatedDsl, "AtomicityCreated");
-        var type = assembly.GetType("Item")!;
-        var token = PrintedSupport.ActionScopeCall(assembly, "Begin")!;
-        object printed;
-        IReadOnlyList<(object Instance, string Entity)> recorded;
-        try {
-            printed = Unwrap(ExportedCSharp.InvokeCreate(type, ("code", "c")));
-            recorded = PrintedSupport.CreatedInstances(assembly);
-            PrintedSupport.ActionScopeCall(assembly, "Commit", token);
-        }
-        finally {
-            if (PrintedSupport.HasOpenScope(assembly))
-                PrintedSupport.ActionScopeCall(assembly, "Rollback", token);
-        }
-        await Assert.That(recorded.Count).IsEqualTo(1);
-        await Assert.That(ReferenceEquals(recorded[0].Instance, printed)).IsTrue();
-        await Assert.That(recorded[0].Entity).IsEqualTo("Item");
-
-        var (domain, _, exec) = EvolvedDomain.Executable(CreatedDsl);
-        var simToken = exec.BeginActionScope();
-        Poly.DomainModeling.Runtime.ModuleOutcome created;
-        try {
-            created = exec.Create("Item", new Dictionary<string, object?> { ["Code"] = "c" });
-            recorded = [.. exec.ActionScopeCreatedInstances.Select(c => (c.Instance, c.Entity))];
-            exec.CommitActionScope(simToken);
-        }
-        finally {
-            if (exec.ActionScopeHasOpenScope)
-                exec.RollbackActionScope(simToken);
-        }
-        await Assert.That(created.Succeeded).IsTrue();
-        await Assert.That(recorded.Count).IsEqualTo(1);
-        await Assert.That(ReferenceEquals(recorded[0].Instance, created.Instance!.Bag)).IsTrue();
-        await Assert.That(recorded[0].Entity).IsEqualTo("Item");
-    }
 
     // ── the oracle itself: an orphan cannot hide (amendment 3) ────────
 

@@ -3,7 +3,6 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -14,7 +13,6 @@ namespace Library;
 
 internal class LibraryDbContext : DbContext, IStoragePort
 {
-    private readonly HashSet<string> _reservedKeys = new HashSet<string>();
     public LibraryDbContext(DbContextOptions<LibraryDbContext> options) : base(options) { }
     public DbSet<Book> Books
     {
@@ -69,7 +67,6 @@ internal class LibraryDbContext : DbContext, IStoragePort
             b.Property(x => x.OutstandingFines).HasColumnName("outstandingFines").HasColumnType("INTEGER").HasDefaultValue(0L);
             b.HasIndex(x => x.Email).IsUnique();
             b.Metadata.FindNavigation("Loans")!.SetPropertyAccessMode(PropertyAccessMode.Field);
-            b.Navigation(x => x.Loans).AutoInclude();
             b.Metadata.FindNavigation("Fines")!.SetPropertyAccessMode(PropertyAccessMode.Field);
         });
         modelBuilder.Entity<Loan>(b => {
@@ -121,117 +118,27 @@ internal class LibraryDbContext : DbContext, IStoragePort
             {
                 continue;
             }
-            var touched = ActionScope.PeekVersion(entry.Entity);
-            var @required = ActionScope.RequiredCollections(entry.Entity);
-            if (entry.State != EntityState.Added)
-            {
-                foreach (var requiredCollection in @required)
-                {
-                    var navigation = requiredCollection.Navigation;
-                    var recordedCount = requiredCollection.Count;
-                    var collection = this.Entry(entry.Entity).Collection(navigation);
-                    var persisted = 0;
-                    if (collection.CurrentValue is System.Collections.IEnumerable items)
-                    {
-                        foreach (var item in items)
-                        {
-                            if (this.Entry(item).State != EntityState.Added)
-                            {
-                                persisted++;
-                            }
-                        }
-                    }
-                    if (!collection.IsLoaded || persisted > recordedCount)
-                    {
-                        throw new InvalidOperationException("A collection guard read navigation '" + navigation + "' while it was not loaded or its stored rows changed; load the collection before saving.");
-                    }
-                }
-            }
-            if (entry.State == EntityState.Modified || (entry.State == EntityState.Unchanged && touched) || (entry.Entity == entity && entry.State == EntityState.Unchanged))
+            if (entry.State == EntityState.Modified || (entry.Entity == entity && entry.State == EntityState.Unchanged))
             {
                 entry.Property("Version").CurrentValue = (long)entry.Property("Version").OriginalValue! + 1L;
-            }
-        }
-    }
-    private void UnbumpVersions()
-    {
-        foreach (var entry in this.ChangeTracker.Entries())
-        {
-            if (entry.Metadata.FindProperty("Version") == null)
-            {
-                continue;
-            }
-            entry.Property("Version").CurrentValue = entry.Property("Version").OriginalValue;
-            if (entry.State == EntityState.Modified)
-            {
-                bool differs = false;
-                foreach (var property in entry.Properties)
-                {
-                    if (!object.Equals(property.CurrentValue, property.OriginalValue))
-                    {
-                        differs = true;
-                        break;
-                    }
-                }
-                if (!differs)
-                {
-                    entry.State = EntityState.Unchanged;
-                }
-            }
-        }
-        if (this.ChangeTracker.AutoDetectChangesEnabled)
-        {
-            this.ChangeTracker.DetectChanges();
-        }
-    }
-    private void ClearTouchedMarkers()
-    {
-        foreach (var entry in this.ChangeTracker.Entries())
-        {
-            ActionScope.ConsumeTouched(entry.Entity);
-        }
-    }
-    private void MarkAddedCollectionsLoaded(List<object> added)
-    {
-        foreach (var entity in added)
-        {
-            foreach (var collection in this.Entry(entity).Collections)
-            {
-                collection.IsLoaded = true;
             }
         }
     }
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
         var autoDetect = this.ChangeTracker.AutoDetectChangesEnabled;
-        var added = new List<object>();
+        this.ChangeTracker.AutoDetectChangesEnabled = false;
         try
         {
-            this.ChangeTracker.AutoDetectChangesEnabled = false;
             if (autoDetect)
             {
                 this.ChangeTracker.DetectChanges();
             }
             this.BumpVersions();
-            foreach (var entry in this.ChangeTracker.Entries())
-            {
-                if (entry.State == EntityState.Added)
-                {
-                    added.Add(entry.Entity);
-                }
-            }
             {
                 var saved = base.SaveChanges(acceptAllChangesOnSuccess);
-                this.MarkAddedCollectionsLoaded(added);
-                this.ClearTouchedMarkers();
-                this.ClearReservations();
                 return saved;
             }
-        }
-        catch
-        {
-            this.UnbumpVersions();
-            throw;
         }
         finally
         {
@@ -241,99 +148,33 @@ internal class LibraryDbContext : DbContext, IStoragePort
     public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
         var autoDetect = this.ChangeTracker.AutoDetectChangesEnabled;
-        var added = new List<object>();
+        this.ChangeTracker.AutoDetectChangesEnabled = false;
         try
         {
-            this.ChangeTracker.AutoDetectChangesEnabled = false;
             if (autoDetect)
             {
                 this.ChangeTracker.DetectChanges();
             }
             this.BumpVersions();
-            foreach (var entry in this.ChangeTracker.Entries())
-            {
-                if (entry.State == EntityState.Added)
-                {
-                    added.Add(entry.Entity);
-                }
-            }
             {
                 var saved = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken).ConfigureAwait(false);
-                this.MarkAddedCollectionsLoaded(added);
-                this.ClearTouchedMarkers();
-                this.ClearReservations();
                 return saved;
             }
-        }
-        catch
-        {
-            this.UnbumpVersions();
-            throw;
         }
         finally
         {
             this.ChangeTracker.AutoDetectChangesEnabled = autoDetect;
         }
     }
-    private void ValidateKey(string entity, string property)
+    public bool Exists(string entity, string property, string value)
     {
         ArgumentNullException.ThrowIfNull(entity, nameof(entity));
         ArgumentNullException.ThrowIfNull(property, nameof(property));
+        ArgumentNullException.ThrowIfNull(value, nameof(value));
         if (entity == "Library.Book")
         {
             if (property == "ISBN")
             {
-                return;
-            }
-            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Book'.", "property");
-        }
-        if (entity == "Library.Fine")
-        {
-            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Fine'.", "property");
-        }
-        if (entity == "Library.Loan")
-        {
-            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Loan'.", "property");
-        }
-        if (entity == "Library.Patron")
-        {
-            if (property == "Email")
-            {
-                return;
-            }
-            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Patron'.", "property");
-        }
-        if (entity == "Library.PremiumPatron")
-        {
-            if (property == "Email")
-            {
-                return;
-            }
-            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'PremiumPatron'.", "property");
-        }
-        throw new ArgumentException("Unknown entity '" + entity + "'.", "entity");
-    }
-    public bool Exists(string entity, string property, string value)
-    {
-        if (this._reservedKeys.Contains(KeyCodec.Canonical(entity, property, value)))
-        {
-            return true;
-        }
-        this.ValidateKey(entity, property);
-        if (entity == "Library.Book")
-        {
-            if (property == "ISBN")
-            {
-                foreach (var entry in this.ChangeTracker.Entries())
-                {
-                    if (entry.State == EntityState.Added && entry.Entity is Book pending)
-                    {
-                        if (pending.ISBN == value)
-                        {
-                            return true;
-                        }
-                    }
-                }
                 return this.Books.Any(e => e.ISBN == value);
             }
             throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Book'.", "property");
@@ -350,16 +191,6 @@ internal class LibraryDbContext : DbContext, IStoragePort
         {
             if (property == "Email")
             {
-                foreach (var entry in this.ChangeTracker.Entries())
-                {
-                    if (entry.State == EntityState.Added && entry.Entity is Patron pending)
-                    {
-                        if (pending.Email == value)
-                        {
-                            return true;
-                        }
-                    }
-                }
                 return this.Patrons.Any(e => e.Email == value);
             }
             throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Patron'.", "property");
@@ -368,43 +199,15 @@ internal class LibraryDbContext : DbContext, IStoragePort
         {
             if (property == "Email")
             {
-                foreach (var entry in this.ChangeTracker.Entries())
-                {
-                    if (entry.State == EntityState.Added && entry.Entity is PremiumPatron pending)
-                    {
-                        if (pending.Email == value)
-                        {
-                            return true;
-                        }
-                    }
-                }
                 return this.PremiumPatrons.Any(e => e.Email == value);
             }
             throw new ArgumentException("Unknown unique property '" + property + "' on entity 'PremiumPatron'.", "property");
         }
         throw new ArgumentException("Unknown entity '" + entity + "'.", "entity");
     }
-    public bool TryReserve(string entity, string property, string value)
-    {
-        this.ValidateKey(entity, property);
-        if (this.Exists(entity, property, value))
-        {
-            return false;
-        }
-        return this._reservedKeys.Add(KeyCodec.Canonical(entity, property, value));
-    }
+    public bool TryReserve(string entity, string property, string value) => !this.Exists(entity, property, value);
     public void Record(string entity, string property, string value)
-    {
-        this.ValidateKey(entity, property);
-        this._reservedKeys.Remove(KeyCodec.Canonical(entity, property, value));
-    }
+    { }
     public void Release(string entity, string property, string value)
-    {
-        this.ValidateKey(entity, property);
-        this._reservedKeys.Remove(KeyCodec.Canonical(entity, property, value));
-    }
-    private void ClearReservations()
-    {
-        this._reservedKeys.Clear();
-    }
+    { }
 }

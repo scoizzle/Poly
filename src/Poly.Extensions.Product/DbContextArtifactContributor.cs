@@ -26,14 +26,15 @@ public sealed class DbContextArtifactContributor : IArtifactContributor {
 
         var dbContextName = $"{domain.Name}DbContext";
         var fileName = $"{dbContextName}.cs";
-        var implementsStoragePort = new CatalogIndex(catalog).RequiresStoragePort;
+        var catalogIndex = new CatalogIndex(catalog);
+        var implementsStoragePort = catalogIndex.RequiresStoragePort;
         var unit = new DbContextGenerator(domain, storageModel, implementsStoragePort: implementsStoragePort)
             .GenerateCompilationUnit();
         var tree = GeneratedTree.Create(domain, fileName, unit, nameof(DbContextArtifactContributor));
         var source = new CSharpWriter(
                 DomainSessionEmitExtensions.MemberNameMap(domain), CSharpEmit.CSharpNamespace(domain), CSharpEmit.DomainTypeNames(domain))
             .Write(unit);
-        return ArtifactContribution.From([
+        var artifacts = new List<Artifact> {
             tree,
             ContributedFile.Create(
                 domain,
@@ -41,6 +42,28 @@ public sealed class DbContextArtifactContributor : IArtifactContributor {
                 source,
                 nameof(DbContextArtifactContributor),
                 [tree.Descriptor.Id]),
-        ]);
+        };
+        var behavior = BehaviorMetadata.From(domain, analysis);
+        var aggregate = analysis.GetMetadata<OwnershipAggregateMetadata>(domain)?.Aggregate;
+        if (aggregate is not null) {
+            var apiGenerator = new MinimalApiGenerator(domain, analysis, storageModel, behavior, aggregate,
+                catalog: catalogIndex);
+            if (apiGenerator.GenerateHandlersCompilationUnit(dbContextName) is { } handlerUnit) {
+                var handlerFileName = $"{domain.Name}Handlers.cs";
+                var handlerTree = GeneratedTree.Create(domain, handlerFileName, handlerUnit,
+                    nameof(DbContextArtifactContributor));
+                var handlerSource = new CSharpWriter(
+                        DomainSessionEmitExtensions.MemberNameMap(domain), CSharpEmit.CSharpNamespace(domain), CSharpEmit.DomainTypeNames(domain))
+                    .Write(handlerUnit);
+                artifacts.Add(handlerTree);
+                artifacts.Add(ContributedFile.Create(
+                    domain,
+                    handlerFileName,
+                    handlerSource,
+                    nameof(DbContextArtifactContributor),
+                    [handlerTree.Descriptor.Id]));
+            }
+        }
+        return ArtifactContribution.From(artifacts);
     }
 }

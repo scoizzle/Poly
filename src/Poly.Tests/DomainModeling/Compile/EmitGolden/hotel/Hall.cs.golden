@@ -13,7 +13,7 @@ internal enum HallStage
     OutOfService = 1
 }
 
-internal class Hall : IActionScoped
+internal class Hall
 {
     private readonly List<Section> _sections;
     private readonly IReadOnlyList<Section> _sectionsView;
@@ -49,43 +49,16 @@ internal class Hall : IActionScoped
     public HallStage CurrentStage { get; private set; }
     internal void AttachProperty(Hotel.Property child)
     {
-        ActionScope.Touch(this);
         this.Property = child;
     }
     internal DomainResult AttachSections(Section child)
     {
-        ActionScope.Touch(this);
         this._sections.Add(child);
         child.AttachHall(this);
         return DomainResult.Success();
     }
     internal DomainResult Occupy()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfOccupy();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfOccupy()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != HallStage.InService)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Occupy' requires stage 'InService' on entity 'Hall'.", "Hall.Occupy", "InService"));
@@ -101,31 +74,6 @@ internal class Hall : IActionScoped
     }
     internal DomainResult Vacate()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfVacate();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfVacate()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != HallStage.InService)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Vacate' requires stage 'InService' on entity 'Hall'.", "Hall.Vacate", "InService"));
@@ -141,31 +89,6 @@ internal class Hall : IActionScoped
     }
     internal DomainResult MarkChildBusy()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfMarkChildBusy();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfMarkChildBusy()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != HallStage.InService)
         {
             return DomainResult.Failure(DomainFailure.Stage("'MarkChildBusy' requires stage 'InService' on entity 'Hall'.", "Hall.MarkChildBusy", "InService"));
@@ -181,31 +104,6 @@ internal class Hall : IActionScoped
     }
     internal DomainResult ClearChildBusy()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfClearChildBusy();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfClearChildBusy()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != HallStage.InService)
         {
             return DomainResult.Failure(DomainFailure.Stage("'ClearChildBusy' requires stage 'InService' on entity 'Hall'.", "Hall.ClearChildBusy", "InService"));
@@ -221,31 +119,6 @@ internal class Hall : IActionScoped
     }
     internal DomainResult TakeOffline()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfTakeOffline();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfTakeOffline()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != HallStage.InService)
         {
             return DomainResult.Failure(DomainFailure.Stage("'TakeOffline' requires stage 'InService' on entity 'Hall'.", "Hall.TakeOffline", "InService"));
@@ -268,31 +141,6 @@ internal class Hall : IActionScoped
     }
     internal DomainResult ReturnToService()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfReturnToService();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfReturnToService()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != HallStage.OutOfService)
         {
             return DomainResult.Failure(DomainFailure.Stage("'ReturnToService' requires stage 'OutOfService' on entity 'Hall'.", "Hall.ReturnToService", "OutOfService"));
@@ -306,29 +154,6 @@ internal class Hall : IActionScoped
     public bool CanBook() => !this.Occupied && !this.Offline && this.BusySections == 0L;
     public bool IsOccupied() => this.Occupied;
     internal static DomainResult<Hall> Create(string name, long capacity, decimal dayRate, Hotel.Property property, bool? occupied = default, bool? offline = default, long? busySections = default)
-    {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            var __result = Hall.__BodyOfCreate(name, capacity, dayRate, property, occupied, offline, busySections);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    internal static DomainResult<Hall> __BodyOfCreate(string name, long capacity, decimal dayRate, Hotel.Property property, bool? occupied, bool? offline, long? busySections)
     {
         if (name == null)
         {
@@ -370,27 +195,7 @@ internal class Hall : IActionScoped
         }
         var __property = property;
         var __created = new Hall(__name, __capacity, __dayRate, __occupied, __offline, __busySections, __property);
-        ActionScope.Create(__created, "Hall");
         property.AttachHalls(__created);
         return DomainResult<Hall>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __HallSnapshotState(this.Name, this.Capacity, this.DayRate, this.Occupied, this.Offline, this.BusySections, this.Property, this.CurrentStage, this._sections.Count);
-    void IActionScoped.__Restore(object state)
-    {
-        __HallSnapshotState __state = (__HallSnapshotState)state;
-        this.Name = __state.Slot0;
-        this.Capacity = __state.Slot1;
-        this.DayRate = __state.Slot2;
-        this.Occupied = __state.Slot3;
-        this.Offline = __state.Slot4;
-        this.BusySections = __state.Slot5;
-        this.Property = __state.Slot6;
-        this.CurrentStage = __state.Slot7;
-        if (this._sections.Count > __state.Slot8)
-        {
-            this._sections.RemoveRange(__state.Slot8, this._sections.Count - __state.Slot8);
-        }
-    }
-    private sealed record __HallSnapshotState(string Slot0, long Slot1, decimal Slot2, bool Slot3, bool Slot4, long Slot5, Hotel.Property Slot6, HallStage Slot7, int Slot8);
-
 }

@@ -7,7 +7,7 @@ using Poly.Runtime;
 
 namespace Logistics;
 
-internal class Customer : IActionScoped
+internal class Customer
 {
     private readonly List<Order> _orders;
     private readonly IReadOnlyList<Order> _ordersView;
@@ -33,39 +33,12 @@ internal class Customer : IActionScoped
     }
     internal DomainResult AttachOrders(Order child)
     {
-        ActionScope.Touch(this);
-        ActionScope.RequireVersion(this);
         this._orders.Add(child);
         child.AttachCustomer(this);
         return DomainResult.Success();
     }
     internal DomainResult ShipAll()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfShipAll();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfShipAll()
-    {
-        ActionScope.RequireCollection(this, "Orders", this.Orders.Count);
         foreach (var __target0 in new List<Order>(this.Orders))
         {
             if (!__target0.IsPaid())
@@ -82,31 +55,6 @@ internal class Customer : IActionScoped
     }
     internal DomainResult CancelPending()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfCancelPending();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfCancelPending()
-    {
-        ActionScope.RequireCollection(this, "Orders", this.Orders.Count);
         foreach (var __target0 in new List<Order>(this.Orders))
         {
             if (__target0.CurrentStage != OrderStage.Pending)
@@ -122,29 +70,6 @@ internal class Customer : IActionScoped
         return DomainResult.Success();
     }
     internal static DomainResult<Customer> Create(string email, string name, IStoragePort db, string? tier = default)
-    {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            var __result = Customer.__BodyOfCreate(email, name, tier, db);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    internal static DomainResult<Customer> __BodyOfCreate(string email, string name, string? tier, IStoragePort db)
     {
         if (email == null)
         {
@@ -170,23 +95,8 @@ internal class Customer : IActionScoped
             return DomainResult<Customer>.Failure(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Customer'.", "Customer.Email"));
         }
         var __created = new Customer(__email, __name, __tier);
-        ActionScope.Create(__created, "Customer");
-        ActionScope.Record(db, "Logistics.Customer", "Email", __email);
+        db.Record("Logistics.Customer", "Email", __email);
         return DomainResult<Customer>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __CustomerSnapshotState(this.Email, this.Name, this.Tier, this._orders.Count);
-    void IActionScoped.__Restore(object state)
-    {
-        __CustomerSnapshotState __state = (__CustomerSnapshotState)state;
-        this.Email = __state.Slot0;
-        this.Name = __state.Slot1;
-        this.Tier = __state.Slot2;
-        if (this._orders.Count > __state.Slot3)
-        {
-            this._orders.RemoveRange(__state.Slot3, this._orders.Count - __state.Slot3);
-        }
-    }
-    public static bool ExistsWithEmail(IStoragePort db, string email) => ActionScope.Exists(db, "Logistics.Customer", "Email", email);
-    private sealed record __CustomerSnapshotState(string Slot0, string Slot1, string Slot2, int Slot3);
-
+    public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("Logistics.Customer", "Email", email);
 }

@@ -36,7 +36,6 @@ public class InitialEntryFailureTests {
         string dsl, string name, Action<ParitySide> steps) {
         var scenario = ParityScenario.FromDsl(dsl, name, recordGraph: true);
         var result = scenario.Run(steps);
-        await Assert.That(PrintedSupport.HasOpenScope(scenario.PrintedAssembly)).IsFalse();
         return result;
     }
 

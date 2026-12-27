@@ -11,7 +11,7 @@ public enum OrderLineStage
     Priced = 0
 }
 
-public class OrderLine : IActionScoped
+public class OrderLine
 {
     private OrderLine(long quantity, decimal unitPrice, StockItem item, Fulfillment.Order order)
     {
@@ -29,41 +29,14 @@ public class OrderLine : IActionScoped
     public OrderLineStage CurrentStage { get; private set; }
     internal void AttachItem(StockItem child)
     {
-        ActionScope.Touch(this);
         this.Item = child;
     }
     internal void AttachOrder(Fulfillment.Order child)
     {
-        ActionScope.Touch(this);
         this.Order = child;
     }
     internal DomainResult Reserve()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfReserve();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfReserve()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != OrderLineStage.Priced)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Reserve' requires stage 'Priced' on entity 'OrderLine'.", "OrderLine.Reserve", "Priced"));
@@ -126,31 +99,6 @@ public class OrderLine : IActionScoped
     }
     internal DomainResult Release()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfRelease();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfRelease()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != OrderLineStage.Priced)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Release' requires stage 'Priced' on entity 'OrderLine'.", "OrderLine.Release", "Priced"));
@@ -213,31 +161,6 @@ public class OrderLine : IActionScoped
     }
     internal DomainResult Withdraw()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfWithdraw();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfWithdraw()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != OrderLineStage.Priced)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Withdraw' requires stage 'Priced' on entity 'OrderLine'.", "OrderLine.Withdraw", "Priced"));
@@ -301,19 +224,10 @@ public class OrderLine : IActionScoped
     public bool QuantityInRange() => this.Quantity >= 1L && this.Quantity <= 10000L;
     public bool UnitPriceInRange() => this.UnitPrice >= 0L && this.UnitPrice <= 100000L;
     public bool AmountInRange() => this.Amount >= 0L && this.Amount <= 1000000000L;
-    public bool StockAvailable()
-    {
-        ActionScope.RequireVersion(this.Item);
-        return this.Quantity <= this.Item.Available;
-    }
-    public bool StockReserved()
-    {
-        ActionScope.RequireVersion(this.Item);
-        return this.Quantity <= this.Item.Reserved;
-    }
+    public bool StockAvailable() => this.Quantity <= this.Item.Available;
+    public bool StockReserved() => this.Quantity <= this.Item.Reserved;
     private DomainResult __EnterInitialStage()
     {
-        ActionScope.Touch(this);
         {
             {
                 var __arithLeft0 = this.Quantity;
@@ -322,36 +236,12 @@ public class OrderLine : IActionScoped
                 {
                     return DomainResult.Failure(DomainFailure.Arithmetic("decimal overflow in multiplication", "OrderLine"));
                 }
-                ActionScope.RequireVersion(this.Order);
                 this.Amount = __arithLeft0 * __arithRight1;
             }
         }
         return DomainResult.Success();
     }
     internal static DomainResult<OrderLine> Create(long quantity, decimal unitPrice, StockItem item, Fulfillment.Order order)
-    {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            var __result = OrderLine.__BodyOfCreate(quantity, unitPrice, item, order);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    internal static DomainResult<OrderLine> __BodyOfCreate(long quantity, decimal unitPrice, StockItem item, Fulfillment.Order order)
     {
         var __quantity = quantity;
         var __unitPrice = unitPrice;
@@ -366,7 +256,6 @@ public class OrderLine : IActionScoped
         }
         var __order = order;
         var __created = new OrderLine(__quantity, __unitPrice, __item, __order);
-        ActionScope.Create(__created, "OrderLine");
         var __entry = __created.__EnterInitialStage();
         if (!__entry.IsSuccess)
         {
@@ -402,17 +291,4 @@ public class OrderLine : IActionScoped
         }
         return DomainResult<OrderLine>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __OrderLineSnapshotState(this.Quantity, this.UnitPrice, this.Amount, this.Item, this.Order, this.CurrentStage);
-    void IActionScoped.__Restore(object state)
-    {
-        __OrderLineSnapshotState __state = (__OrderLineSnapshotState)state;
-        this.Quantity = __state.Slot0;
-        this.UnitPrice = __state.Slot1;
-        this.Amount = __state.Slot2;
-        this.Item = __state.Slot3;
-        this.Order = __state.Slot4;
-        this.CurrentStage = __state.Slot5;
-    }
-    private sealed record __OrderLineSnapshotState(long Slot0, decimal Slot1, decimal Slot2, StockItem Slot3, Fulfillment.Order Slot4, OrderLineStage Slot5);
-
 }

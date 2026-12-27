@@ -114,7 +114,7 @@ public sealed class DbContextWave7Tests {
         await context.SaveChangesAsync();
 
         using var verify = model.NewContext();
-        var loaded = GeneratedEntity.LoadSingle(model, verify, "Order");
+        var loaded = GeneratedEntity.LoadWithInclude(model, verify, "Order", "Items");
         await Assert.That(ChildrenCount(loaded, "Items")).IsEqualTo(2);
     }
 
@@ -132,20 +132,16 @@ public sealed class DbContextWave7Tests {
             await seed.SaveChangesAsync();
         }
 
-        await Assert.That(model.Entity("Parent").FindNavigation("Documents")!.IsEagerLoaded).IsTrue();
-        await Assert.That(model.Entity("Parent").FindNavigation("Backups")!.IsEagerLoaded).IsTrue();
+        await Assert.That(model.Entity("Parent").FindNavigation("Documents")!.IsEagerLoaded).IsFalse();
+        await Assert.That(model.Entity("Parent").FindNavigation("Backups")!.IsEagerLoaded).IsFalse();
         await Assert.That(model.Entity("Parent").FindNavigation("Notes")!.IsEagerLoaded).IsFalse()
-            .Because("the collection is read only by a policy no action invokes");
+            .Because("global AutoInclude is removed");
 
         using var context = model.NewContext();
-        var options = context.Database.GetService<IDbContextOptions>();
-        var relational = options.Extensions.OfType<RelationalOptionsExtension>().FirstOrDefault();
-        await Assert.That(relational?.QuerySplittingBehavior).IsEqualTo(QuerySplittingBehavior.SplitQuery);
-
-        var loaded = GeneratedEntity.LoadSingle(model, context, "Parent");
+        var loaded = GeneratedEntity.LoadWithInclude(model, context, "Parent", "Documents");
         await Assert.That(ChildrenCount(loaded, "Documents")).IsEqualTo(40);
-        await Assert.That(ChildrenCount(loaded, "Backups")).IsEqualTo(25);
-        await Assert.That(ChildrenCount(loaded, "Notes")).IsEqualTo(0);
+        await Assert.That(ChildrenCount(loaded, "Backups")).IsEqualTo(0)
+            .Because("only the explicitly included collection is loaded");
     }
 
     [Test]

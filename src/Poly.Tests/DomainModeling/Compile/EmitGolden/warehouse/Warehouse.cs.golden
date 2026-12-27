@@ -8,7 +8,7 @@ using Poly.Runtime;
 
 namespace Fleet;
 
-internal class Warehouse : IActionScoped
+internal class Warehouse
 {
     private readonly List<Truck> _trucks;
     private readonly IReadOnlyList<Truck> _trucksView;
@@ -40,31 +40,7 @@ internal class Warehouse : IActionScoped
     }
     internal DomainResult<Truck> CreateTrucks(string vin, long maxLoad, IStoragePort db, long? currentLoad = default, TruckStatus? status = default)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfCreateTrucks(vin, maxLoad, currentLoad, status, db);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult<Truck> __BodyOfCreateTrucks(string vin, long maxLoad, long? currentLoad, TruckStatus? status, IStoragePort db)
-    {
-        var __truckResult = Truck.__BodyOfCreate(vin, maxLoad, this, currentLoad, status, db);
+        var __truckResult = Truck.Create(vin, maxLoad, this, db, currentLoad, status);
         if (!__truckResult.IsSuccess)
         {
             return DomainResult<Truck>.Failure(__truckResult.Error!);
@@ -74,38 +50,12 @@ internal class Warehouse : IActionScoped
     }
     internal DomainResult AttachTrucks(Truck child)
     {
-        ActionScope.Touch(this);
         this._trucks.Add(child);
         child.AttachWarehouse(this);
         return DomainResult.Success();
     }
     internal DomainResult AdjustCapacity(long delta)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfAdjustCapacity(delta);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfAdjustCapacity(long delta)
-    {
-        ActionScope.RequireVersion(this);
         var __arithLeft0 = this.Capacity;
         var __arithRight1 = delta;
         if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
@@ -126,30 +76,6 @@ internal class Warehouse : IActionScoped
     }
     internal DomainResult SetStatus(TruckStatus status)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfSetStatus(status);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfSetStatus(TruckStatus status)
-    {
         var __assignValue0 = status;
         if (!Enum.IsDefined<TruckStatus>(__assignValue0))
         {
@@ -159,30 +85,6 @@ internal class Warehouse : IActionScoped
         return DomainResult.Success();
     }
     internal DomainResult<Truck> RegisterTruck(string vin, long maxLoad, IStoragePort db)
-    {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfRegisterTruck(vin, maxLoad, db);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult<Truck> __BodyOfRegisterTruck(string vin, long maxLoad, IStoragePort db)
     {
         var __create0 = this.CreateTrucks(vin, maxLoad, db);
         if (!__create0.IsSuccess)
@@ -195,29 +97,6 @@ internal class Warehouse : IActionScoped
     public bool IsOperational() => this.Capacity > 0L;
     public bool HasCapacity() => this.Capacity > 0L;
     internal static DomainResult<Warehouse> Create(string code, string name, string zip, long capacity, IStoragePort db, long? safetyStock = default, TruckStatus? status = default)
-    {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            var __result = Warehouse.__BodyOfCreate(code, name, zip, capacity, safetyStock, status, db);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    internal static DomainResult<Warehouse> __BodyOfCreate(string code, string name, string zip, long capacity, long? safetyStock, TruckStatus? status, IStoragePort db)
     {
         if (code == null)
         {
@@ -286,26 +165,8 @@ internal class Warehouse : IActionScoped
             return DomainResult<Warehouse>.Failure(DomainFailure.Unique("Unique constraint violated: 'Code' value is already used on another 'Warehouse'.", "Warehouse.Code"));
         }
         var __created = new Warehouse(__code, __name, __zip, __capacity, __safetyStock, __status);
-        ActionScope.Create(__created, "Warehouse");
-        ActionScope.Record(db, "Fleet.Warehouse", "Code", __code);
+        db.Record("Fleet.Warehouse", "Code", __code);
         return DomainResult<Warehouse>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __WarehouseSnapshotState(this.Code, this.Name, this.Zip, this.Capacity, this.SafetyStock, this.Status, this._trucks.Count);
-    void IActionScoped.__Restore(object state)
-    {
-        __WarehouseSnapshotState __state = (__WarehouseSnapshotState)state;
-        this.Code = __state.Slot0;
-        this.Name = __state.Slot1;
-        this.Zip = __state.Slot2;
-        this.Capacity = __state.Slot3;
-        this.SafetyStock = __state.Slot4;
-        this.Status = __state.Slot5;
-        if (this._trucks.Count > __state.Slot6)
-        {
-            this._trucks.RemoveRange(__state.Slot6, this._trucks.Count - __state.Slot6);
-        }
-    }
-    public static bool ExistsWithCode(IStoragePort db, string code) => ActionScope.Exists(db, "Fleet.Warehouse", "Code", code);
-    private sealed record __WarehouseSnapshotState(string Slot0, string Slot1, string Slot2, long Slot3, long Slot4, TruckStatus Slot5, int Slot6);
-
+    public static bool ExistsWithCode(IStoragePort db, string code) => db.Exists("Fleet.Warehouse", "Code", code);
 }

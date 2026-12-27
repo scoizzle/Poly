@@ -11,7 +11,7 @@ public enum CustomerStage
     Active = 0
 }
 
-public class Customer : IActionScoped
+public class Customer
 {
     private Customer(string code, decimal creditLimit, decimal owed)
     {
@@ -26,31 +26,6 @@ public class Customer : IActionScoped
     public CustomerStage CurrentStage { get; private set; }
     internal DomainResult Charge(decimal amount)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfCharge(amount);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfCharge(decimal amount)
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != CustomerStage.Active)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Charge' requires stage 'Active' on entity 'Customer'.", "Customer.Charge", "Active"));
@@ -81,31 +56,6 @@ public class Customer : IActionScoped
     }
     internal DomainResult Refund(decimal amount)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfRefund(amount);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfRefund(decimal amount)
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != CustomerStage.Active)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Refund' requires stage 'Active' on entity 'Customer'.", "Customer.Refund", "Active"));
@@ -137,29 +87,6 @@ public class Customer : IActionScoped
     public bool OwedInRange() => this.Owed >= 0L && this.Owed <= 1000000L;
     public static DomainResult<Customer> Create(string code, decimal creditLimit, decimal? owed = default)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            var __result = Customer.__BodyOfCreate(code, creditLimit, owed);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    internal static DomainResult<Customer> __BodyOfCreate(string code, decimal creditLimit, decimal? owed)
-    {
         if (code == null)
         {
             return DomainResult<Customer>.Failure(DomainFailure.Required("'Code' is required.", "Customer.Code"));
@@ -184,7 +111,6 @@ public class Customer : IActionScoped
         }
         var __owed = owed ?? 0m;
         var __created = new Customer(__code, __creditLimit, __owed);
-        ActionScope.Create(__created, "Customer");
         if (__created.CurrentStage == CustomerStage.Active)
         {
             {
@@ -196,15 +122,4 @@ public class Customer : IActionScoped
         }
         return DomainResult<Customer>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __CustomerSnapshotState(this.Code, this.CreditLimit, this.Owed, this.CurrentStage);
-    void IActionScoped.__Restore(object state)
-    {
-        __CustomerSnapshotState __state = (__CustomerSnapshotState)state;
-        this.Code = __state.Slot0;
-        this.CreditLimit = __state.Slot1;
-        this.Owed = __state.Slot2;
-        this.CurrentStage = __state.Slot3;
-    }
-    private sealed record __CustomerSnapshotState(string Slot0, decimal Slot1, decimal Slot2, CustomerStage Slot3);
-
 }

@@ -484,7 +484,10 @@ public class PolyWorkspaceProcessTests {
                         Revision = 1,
                     }, failingDispatcher);
                     if (failedAccept.IsSuccess) return 16;
-                    if (failedProposal.Value!.CurrentStage.ToString() != "Open") return 17;
+                    // Plain POCO: the failed request returns before save and its context is discarded;
+                    // a fresh producer starts in Open (no ambient ActionScope rollback).
+                    var freshProposal = Proposal.Create("p3");
+                    if (!freshProposal.IsSuccess || freshProposal.Value!.CurrentStage.ToString() != "Open") return 17;
 
                     // #1576: the provider adapter targets the producer entity, and a bound consumer
                     // action calls it through the injected IBillingOperations port.
@@ -561,7 +564,7 @@ public class PolyWorkspaceProcessTests {
         await Assert.That(transition).Contains("ActorKind.Human");
         await Assert.That(transition).Contains("ActorKind.Agent");
         var document = await File.ReadAllTextAsync(Path.Combine(output, "Authoring", "Document.cs"));
-        await Assert.That(document).Contains("Authoring.Revision.__BodyOfCreate(");
+        await Assert.That(document).Contains("Authoring.Revision.Create(");
 
         await EmittedProjectTests.SdkBuild(output);
     }

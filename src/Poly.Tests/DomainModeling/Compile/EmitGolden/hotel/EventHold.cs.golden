@@ -16,7 +16,7 @@ internal enum EventHoldStage
     Cancelled = 4
 }
 
-internal class EventHold : IActionScoped
+internal class EventHold
 {
     private int _notifyDepth;
     private EventHold() { }
@@ -43,46 +43,18 @@ internal class EventHold : IActionScoped
     public EventHoldStage CurrentStage { get; private set; }
     internal void AttachGuest(Hotel.Guest child)
     {
-        ActionScope.Touch(this);
         this.Guest = child;
     }
     internal void AttachHall(Hotel.Hall child)
     {
-        ActionScope.Touch(this);
         this.Hall = child;
     }
     internal void AttachSection(Hotel.Section child)
     {
-        ActionScope.Touch(this);
         this.Section = child;
     }
     internal DomainResult Confirm()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfConfirm();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfConfirm()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != EventHoldStage.Requested)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Confirm' requires stage 'Requested' on entity 'EventHold'.", "EventHold.Confirm", "Requested"));
@@ -104,31 +76,6 @@ internal class EventHold : IActionScoped
     }
     internal DomainResult Cancel()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfCancel();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfCancel()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage == EventHoldStage.Requested || this.CurrentStage == EventHoldStage.Confirmed)
         {
             this.CurrentStage = EventHoldStage.Cancelled;
@@ -138,31 +85,6 @@ internal class EventHold : IActionScoped
     }
     internal DomainResult StartHall()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfStartHall();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfStartHall()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != EventHoldStage.Confirmed)
         {
             return DomainResult.Failure(DomainFailure.Stage("'StartHall' requires stage 'Confirmed' on entity 'EventHold'.", "EventHold.StartHall", "Confirmed"));
@@ -187,31 +109,6 @@ internal class EventHold : IActionScoped
     }
     internal DomainResult StartSection()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfStartSection();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfStartSection()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != EventHoldStage.Confirmed)
         {
             return DomainResult.Failure(DomainFailure.Stage("'StartSection' requires stage 'Confirmed' on entity 'EventHold'.", "EventHold.StartSection", "Confirmed"));
@@ -236,31 +133,6 @@ internal class EventHold : IActionScoped
     }
     internal DomainResult ReleaseHall()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfReleaseHall();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfReleaseHall()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != EventHoldStage.InUse)
         {
             return DomainResult.Failure(DomainFailure.Stage("'ReleaseHall' requires stage 'InUse' on entity 'EventHold'.", "EventHold.ReleaseHall", "InUse"));
@@ -290,31 +162,6 @@ internal class EventHold : IActionScoped
     }
     internal DomainResult ReleaseSection()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfReleaseSection();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfReleaseSection()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != EventHoldStage.InUse)
         {
             return DomainResult.Failure(DomainFailure.Stage("'ReleaseSection' requires stage 'InUse' on entity 'EventHold'.", "EventHold.ReleaseSection", "InUse"));
@@ -367,29 +214,6 @@ internal class EventHold : IActionScoped
     }
     internal static DomainResult<EventHold> Create(long headcount, long capacity, decimal dayRate, DateOnly startDate, DateOnly endDate, Hotel.Guest guest, Hotel.Hall hall, Hotel.Section? section = default)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            var __result = EventHold.__BodyOfCreate(headcount, capacity, dayRate, startDate, endDate, guest, hall, section);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    internal static DomainResult<EventHold> __BodyOfCreate(long headcount, long capacity, decimal dayRate, DateOnly startDate, DateOnly endDate, Hotel.Guest guest, Hotel.Hall hall, Hotel.Section? section)
-    {
         var __headcount = headcount;
         if (__headcount < 1L)
         {
@@ -430,7 +254,6 @@ internal class EventHold : IActionScoped
         }
         var __hall = hall;
         var __created = new EventHold(__headcount, __capacity, __dayRate, __startDate, __endDate, __guest, __hall, section);
-        ActionScope.Create(__created, "EventHold");
         guest.AttachEvents(__created);
         return DomainResult<EventHold>.Success(__created);
     }
@@ -447,21 +270,4 @@ internal class EventHold : IActionScoped
     {
         this._notifyDepth = depth;
     }
-    object IActionScoped.__Snapshot() => new __EventHoldSnapshotState(this.Headcount, this.Capacity, this.DayRate, this.StartDate, this.EndDate, this.Guest, this.Hall, this.Section, this.CurrentStage, this._notifyDepth);
-    void IActionScoped.__Restore(object state)
-    {
-        __EventHoldSnapshotState __state = (__EventHoldSnapshotState)state;
-        this.Headcount = __state.Slot0;
-        this.Capacity = __state.Slot1;
-        this.DayRate = __state.Slot2;
-        this.StartDate = __state.Slot3;
-        this.EndDate = __state.Slot4;
-        this.Guest = __state.Slot5;
-        this.Hall = __state.Slot6;
-        this.Section = __state.Slot7;
-        this.CurrentStage = __state.Slot8;
-        this._notifyDepth = __state.Slot9;
-    }
-    private sealed record __EventHoldSnapshotState(long Slot0, long Slot1, decimal Slot2, DateOnly Slot3, DateOnly Slot4, Hotel.Guest Slot5, Hotel.Hall Slot6, Hotel.Section? Slot7, EventHoldStage Slot8, int Slot9);
-
 }

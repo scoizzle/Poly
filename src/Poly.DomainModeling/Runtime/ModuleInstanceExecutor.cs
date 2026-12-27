@@ -225,9 +225,6 @@ public sealed partial class ModuleInstanceExecutor {
         get { lock (_gate) return _compiles; }
     }
 
-    /// <summary>The session's port: the one every module call receives.</summary>
-    internal ModuleStoragePort Port => _port;
-
     /// <summary>Opaque snapshot of this executor's registered instances, bags and storage-port journal.</summary>
     public ModuleExecutorSnapshot CaptureSnapshot() {
         lock (_gate) return new ModuleExecutorSnapshot(Capture());

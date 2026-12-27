@@ -104,7 +104,6 @@ app.MapPost("/api/orders/{id}/addline", async (int id, AddLineDto dto, TDbCtx db
     {
         return StatusProblem(404, "Not Found", "Order not found");
     }
-    await db.Entry(entity).Collection(e => e.Lines).LoadAsync();
     try
     {
         var result = entity.AddLine(dto.Q);

@@ -63,7 +63,7 @@ public class OptionalUniqueCreateParityTests {
             [("M.cs", "#nullable enable\n" + ExportedCSharp.MissingPolyRuntimeUsings(cs) + cs)]);
 
         await Assert.That(string.Join("\n", errors.Select(e => e.ToString()))).IsEqualTo("");
-        var create = ExportedCSharp.ExtractMethod(cs, "DomainResult<Thing> __BodyOfCreate");
+        var create = ExportedCSharp.ExtractMethod(cs, "DomainResult<Thing> Create(");
         await Assert.That(create).Contains("if (tag != null)");
         await Assert.That(create).DoesNotContain("tag.ToString()");
     }

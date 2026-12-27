@@ -12,7 +12,7 @@ internal enum FineStage
     Paid = 1
 }
 
-internal class Fine : IActionScoped
+internal class Fine
 {
     private Fine() { }
     private Fine(long amount, string reason)
@@ -26,31 +26,6 @@ internal class Fine : IActionScoped
     public FineStage CurrentStage { get; private set; }
     internal DomainResult Resolve()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfResolve();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfResolve()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != FineStage.Resolved)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Resolve' requires stage 'Resolved' on entity 'Fine'.", "Fine.Resolve", "Resolved"));
@@ -59,29 +34,6 @@ internal class Fine : IActionScoped
         return DomainResult.Success();
     }
     internal static DomainResult<Fine> Create(string reason, long? amount = default)
-    {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            var __result = Fine.__BodyOfCreate(reason, amount);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    internal static DomainResult<Fine> __BodyOfCreate(string reason, long? amount)
     {
         var __amount = amount ?? 0L;
         if (__amount < 0L)
@@ -98,17 +50,6 @@ internal class Fine : IActionScoped
         }
         var __reason = reason;
         var __created = new Fine(__amount, __reason);
-        ActionScope.Create(__created, "Fine");
         return DomainResult<Fine>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __FineSnapshotState(this.Amount, this.Reason, this.CurrentStage);
-    void IActionScoped.__Restore(object state)
-    {
-        __FineSnapshotState __state = (__FineSnapshotState)state;
-        this.Amount = __state.Slot0;
-        this.Reason = __state.Slot1;
-        this.CurrentStage = __state.Slot2;
-    }
-    private sealed record __FineSnapshotState(long Slot0, string Slot1, FineStage Slot2);
-
 }

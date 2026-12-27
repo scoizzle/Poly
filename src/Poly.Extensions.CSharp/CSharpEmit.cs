@@ -280,7 +280,7 @@ public static class DomainSessionEmitExtensions {
         types.Select(PrintType).ToList();
 
     internal static TypeDefinitionNode PrintType(TypeDefinitionNode type) =>
-        PruneDeadPrivateMethods(RewriteUnwiredContractEventHandlers(PrintTypeCore(ActionScopePrinting.Transform(type))));
+        PruneDeadPrivateMethods(RewriteUnwiredContractEventHandlers(PrintTypeCore(type)));
 
     /// <summary>#1599: the lowered placeholder for an unwired workspace contract event handler returns success
     /// so the simulator host can dispatch the event itself; the printed C# replaces it with the fail-closed

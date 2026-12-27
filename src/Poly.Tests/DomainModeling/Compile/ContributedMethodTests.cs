@@ -123,14 +123,12 @@ public class ContributedMethodTests {
         await Assert.That(Names(createWidgets)).IsEqualTo("code,db");
         // Required slots precede optional ones, so the created-in factory passes its own required code first
         // and the threaded port after it (before any defaulted slot).
-        await Assert.That(FirstArgument(createWidgets, ActionBodies.Prefix + "Create")).IsEqualTo("code");
+        await Assert.That(FirstArgument(createWidgets, "Create")).IsEqualTo("code");
 
         var issue = Method(module, "Lot", "Issue");
         await Assert.That(Names(issue)).IsEqualTo("code,db");
-        // The wrapper forwards the contributed parameter to the body, and the body threads it on.
-        await Assert.That(LastArgument(issue, ActionBodies.Prefix + "Issue")).IsEqualTo("db");
-        var issueBody = module.First(t => t.Name == "Lot").Methods.BodyMethod("Issue")!;
-        await Assert.That(LastArgument(issueBody, "CreateWidgets")).IsEqualTo("db");
+        // The direct action body threads the contributed port into the child factory.
+        await Assert.That(LastArgument(issue, "CreateWidgets")).IsEqualTo("db");
 
         var touch = Method(module, "Lot", "Touch");
         await Assert.That(Names(touch)).IsEqualTo("label");
@@ -446,8 +444,7 @@ public class ContributedMethodTests {
         await Assert.That(Invokes(exists.Body!).Any(i =>
             i.Delegate is Member { MemberName: "Any" })).IsTrue();
         var record = context.FindMethod("Record")!;
-        await Assert.That(Invokes(record.Body!).Any(i =>
-            i.Delegate is Member { MemberName: "Remove" })).IsTrue();
+        await Assert.That(Invokes(record.Body!)).IsEmpty();
 
         var source = new Poly.Extensions.CSharp.CSharpWriter().Write(unit);
         CompileGenerated(source + "\npublic class Widget { public int Id { get; set; } public string Code { get; set; } = \"\"; }\n");
@@ -486,7 +483,7 @@ public class ContributedMethodTests {
         await Assert.That(recordAt).IsGreaterThan(newAt);
 
         var createWidgets = Method(module, "Lot", "CreateWidgets");
-        var invoke = Invokes(createWidgets.Body!).First(i => i.Delegate is Member { MemberName: ActionBodies.Prefix + "Create" });
+        var invoke = Invokes(createWidgets.Body!).First(i => i.Delegate is Member { MemberName: "Create" });
         await Assert.That(invoke.Arguments.Any(argument =>
             argument is Parameter { Name: "db" })).IsTrue();
     }
@@ -801,7 +798,7 @@ public class ContributedMethodTests {
         public string Id => "probe-named-create";
 
         public void Register(SessionBuilder builder) =>
-            builder.AddConstraintCompiler(new UniqueCompiler(Id, new ConstraintAnchor.Named("__BodyOfCreate"), requireStorage: false));
+            builder.AddConstraintCompiler(new UniqueCompiler(Id, new ConstraintAnchor.Named("Create"), requireStorage: false));
     }
 
     private sealed class StorageRequiringLibrary : IDomainLibrary {

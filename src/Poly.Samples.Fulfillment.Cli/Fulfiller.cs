@@ -85,7 +85,11 @@ internal static class Fulfiller {
             return new UncreatedOrderResult(request.Reference, refused);
 
         var order = created.Value;
+        var snapshot = EntitySnapshot.Capture(
+            [customer!, order, .. order.Lines, .. stock.Values]);
         var rejection = Advance(order, request, stock);
+        if (rejection is not null)
+            snapshot.Restore();
         return new OrderResult(
             order.Reference, order.CurrentStage, order.Level, order.Subtotal, order.Discount, order.Shipping, order.Total, order.Tracking,
             [.. order.Lines.Select(line => new LineResult(line.Item?.Sku, line.Quantity, line.UnitPrice, line.Amount))],
@@ -108,5 +112,37 @@ internal static class Fulfiller {
                 return rejection;
         }
         return null;
+    }
+}
+
+/// <summary>The CLI drives generated plain POCOs directly, so it owns the request boundary: a failed
+/// action's in-memory mutations are discarded by restoring the touched aggregate state.</summary>
+internal sealed class EntitySnapshot {
+    private readonly List<(object Target, System.Reflection.FieldInfo Field, object? Value)> _fields;
+
+    private EntitySnapshot(List<(object Target, System.Reflection.FieldInfo Field, object? Value)> fields) =>
+        _fields = fields;
+
+    public static EntitySnapshot Capture(IEnumerable<object> entities) {
+        var fields = new List<(object, System.Reflection.FieldInfo, object?)>();
+        foreach (var entity in entities.Distinct(System.Collections.Generic.ReferenceEqualityComparer.Instance)) {
+            for (var type = entity.GetType(); type is not null; type = type.BaseType) {
+                foreach (var field in type.GetFields(
+                             System.Reflection.BindingFlags.Instance
+                             | System.Reflection.BindingFlags.Public
+                             | System.Reflection.BindingFlags.NonPublic)) {
+                    if (field.FieldType.IsGenericType
+                        && field.FieldType.GetGenericTypeDefinition() == typeof(System.Collections.Generic.List<>))
+                        continue;
+                    fields.Add((entity, field, field.GetValue(entity)));
+                }
+            }
+        }
+        return new EntitySnapshot(fields);
+    }
+
+    public void Restore() {
+        foreach (var (target, field, value) in _fields)
+            field.SetValue(target, value);
     }
 }

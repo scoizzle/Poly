@@ -14,7 +14,7 @@ internal enum TicketStage
     Closed = 2
 }
 
-internal class Ticket : IActionScoped
+internal class Ticket
 {
     private int _notifyDepth;
     private Ticket() { }
@@ -29,36 +29,10 @@ internal class Ticket : IActionScoped
     public TicketStage CurrentStage { get; private set; }
     internal void AttachAccount(Crm.Account child)
     {
-        ActionScope.Touch(this);
         this.Account = child;
     }
     internal DomainResult Work()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfWork();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfWork()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != TicketStage.New)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Work' requires stage 'New' on entity 'Ticket'.", "Ticket.Work", "New"));
@@ -68,31 +42,6 @@ internal class Ticket : IActionScoped
     }
     internal DomainResult Close()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfClose();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfClose()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage == TicketStage.New || this.CurrentStage == TicketStage.Working)
         {
             this.CurrentStage = TicketStage.Closed;
@@ -127,29 +76,6 @@ internal class Ticket : IActionScoped
     }
     internal static DomainResult<Ticket> Create(string subject, Crm.Account account)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            var __result = Ticket.__BodyOfCreate(subject, account);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    internal static DomainResult<Ticket> __BodyOfCreate(string subject, Crm.Account account)
-    {
         if (subject == null)
         {
             return DomainResult<Ticket>.Failure(DomainFailure.Required("'Subject' is required.", "Ticket.Subject"));
@@ -161,7 +87,6 @@ internal class Ticket : IActionScoped
         }
         var __account = account;
         var __created = new Ticket(__subject, __account);
-        ActionScope.Create(__created, "Ticket");
         account.AttachTickets(__created);
         return DomainResult<Ticket>.Success(__created);
     }
@@ -178,15 +103,4 @@ internal class Ticket : IActionScoped
     {
         this._notifyDepth = depth;
     }
-    object IActionScoped.__Snapshot() => new __TicketSnapshotState(this.Subject, this.Account, this.CurrentStage, this._notifyDepth);
-    void IActionScoped.__Restore(object state)
-    {
-        __TicketSnapshotState __state = (__TicketSnapshotState)state;
-        this.Subject = __state.Slot0;
-        this.Account = __state.Slot1;
-        this.CurrentStage = __state.Slot2;
-        this._notifyDepth = __state.Slot3;
-    }
-    private sealed record __TicketSnapshotState(string Slot0, Crm.Account Slot1, TicketStage Slot2, int Slot3);
-
 }

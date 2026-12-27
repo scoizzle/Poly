@@ -29,7 +29,7 @@ public class UniqueModuleNamesOnlyStoragePortTests {
         await Assert.That(source).DoesNotContain("PrintedPort");
         await Assert.That(source).DoesNotContain("PrintedCollision");
         await Assert.That(source).DoesNotContain("PrintedRecord");
-        await Assert.That(source).Contains("ActionScope.Exists(db, \"Lab.Widget\", \"Code\"");
+        await Assert.That(source).Contains("db.Exists(\"Lab.Widget\", \"Code\"");
     }
 
     [Test]

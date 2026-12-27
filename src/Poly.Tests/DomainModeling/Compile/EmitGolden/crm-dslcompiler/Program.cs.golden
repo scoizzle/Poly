@@ -30,7 +30,7 @@ builder.Services.AddScoped<IStoragePort, CrmDbContext>();
 
 var app = builder.Build();
 
-var schemaId = 1155384299;
+var schemaId = 2042355458;
 
 using (var scope = app.Services.CreateScope())
 {
@@ -38,7 +38,7 @@ using (var scope = app.Services.CreateScope())
     var created = await db.Database.EnsureCreatedAsync();
     if (created)
     {
-        await db.Database.ExecuteSqlRawAsync("PRAGMA user_version = 1155384299");
+        await db.Database.ExecuteSqlRawAsync("PRAGMA user_version = 2042355458");
     }
     else
     {
@@ -517,7 +517,6 @@ app.MapPost("/api/leads/{email}/disqualify", async (string email, CrmDbContext d
     {
         return StatusProblem(404, "Not Found", "Lead not found");
     }
-    await db.Entry(entity).Reference(e => e.Account).LoadAsync();
     try
     {
         var result = entity.Disqualify();
@@ -548,17 +547,7 @@ app.MapPost("/api/accounts/{id}/placehq", async (int id, PlaceHqDto dto, CrmDbCo
     {
         return StatusProblem(404, "Not Found", "Account not found");
     }
-    await db.Entry(entity).Collection(e => e.Contacts).LoadAsync();
-    await db.Entry(entity).Collection(e => e.Opportunities).LoadAsync();
-    await db.Entry(entity).Collection(e => e.Tickets).LoadAsync();
-    await db.Entry(entity).Reference(e => e.Parent).LoadAsync();
     await db.Entry(entity).Reference(e => e.Hq).LoadAsync();
-    foreach (var entityOpportunitiesItem in entity.Opportunities.ToList())
-    {
-        await db.Entry(entityOpportunitiesItem).Collection(e => e.Activities).LoadAsync();
-        await db.Entry(entityOpportunitiesItem).Collection(e => e.Lines).LoadAsync();
-        await db.Entry(entityOpportunitiesItem).Collection(e => e.Quotes).LoadAsync();
-    }
     try
     {
         var result = entity.PlaceHq(dto.City, dto.Region);
@@ -589,17 +578,6 @@ app.MapPost("/api/accounts/{id}/addcontact", async (int id, AddContactDto dto, C
     {
         return StatusProblem(404, "Not Found", "Account not found");
     }
-    await db.Entry(entity).Collection(e => e.Contacts).LoadAsync();
-    await db.Entry(entity).Collection(e => e.Opportunities).LoadAsync();
-    await db.Entry(entity).Collection(e => e.Tickets).LoadAsync();
-    await db.Entry(entity).Reference(e => e.Parent).LoadAsync();
-    await db.Entry(entity).Reference(e => e.Hq).LoadAsync();
-    foreach (var entityOpportunitiesItem in entity.Opportunities.ToList())
-    {
-        await db.Entry(entityOpportunitiesItem).Collection(e => e.Activities).LoadAsync();
-        await db.Entry(entityOpportunitiesItem).Collection(e => e.Lines).LoadAsync();
-        await db.Entry(entityOpportunitiesItem).Collection(e => e.Quotes).LoadAsync();
-    }
     try
     {
         var result = entity.AddContact(dto.Name, dto.Email, db);
@@ -629,17 +607,6 @@ app.MapPost("/api/accounts/{id}/convertlead", async (int id, ConvertLeadDto dto,
     if (entity == null)
     {
         return StatusProblem(404, "Not Found", "Account not found");
-    }
-    await db.Entry(entity).Collection(e => e.Contacts).LoadAsync();
-    await db.Entry(entity).Collection(e => e.Opportunities).LoadAsync();
-    await db.Entry(entity).Collection(e => e.Tickets).LoadAsync();
-    await db.Entry(entity).Reference(e => e.Parent).LoadAsync();
-    await db.Entry(entity).Reference(e => e.Hq).LoadAsync();
-    foreach (var entityOpportunitiesItem in entity.Opportunities.ToList())
-    {
-        await db.Entry(entityOpportunitiesItem).Collection(e => e.Activities).LoadAsync();
-        await db.Entry(entityOpportunitiesItem).Collection(e => e.Lines).LoadAsync();
-        await db.Entry(entityOpportunitiesItem).Collection(e => e.Quotes).LoadAsync();
     }
     try
     {
@@ -676,17 +643,6 @@ app.MapPost("/api/accounts/{id}/opendeal", async (int id, OpenDealDto dto, CrmDb
     {
         return StatusProblem(404, "Not Found", "Account not found");
     }
-    await db.Entry(entity).Collection(e => e.Contacts).LoadAsync();
-    await db.Entry(entity).Collection(e => e.Opportunities).LoadAsync();
-    await db.Entry(entity).Collection(e => e.Tickets).LoadAsync();
-    await db.Entry(entity).Reference(e => e.Parent).LoadAsync();
-    await db.Entry(entity).Reference(e => e.Hq).LoadAsync();
-    foreach (var entityOpportunitiesItem in entity.Opportunities.ToList())
-    {
-        await db.Entry(entityOpportunitiesItem).Collection(e => e.Activities).LoadAsync();
-        await db.Entry(entityOpportunitiesItem).Collection(e => e.Lines).LoadAsync();
-        await db.Entry(entityOpportunitiesItem).Collection(e => e.Quotes).LoadAsync();
-    }
     try
     {
         var result = entity.OpenDeal(dto.Title, dto.Amount);
@@ -716,17 +672,6 @@ app.MapPost("/api/accounts/{id}/archive", async (int id, CrmDbContext db) => {
     if (entity == null)
     {
         return StatusProblem(404, "Not Found", "Account not found");
-    }
-    await db.Entry(entity).Collection(e => e.Contacts).LoadAsync();
-    await db.Entry(entity).Collection(e => e.Opportunities).LoadAsync();
-    await db.Entry(entity).Collection(e => e.Tickets).LoadAsync();
-    await db.Entry(entity).Reference(e => e.Parent).LoadAsync();
-    await db.Entry(entity).Reference(e => e.Hq).LoadAsync();
-    foreach (var entityOpportunitiesItem in entity.Opportunities.ToList())
-    {
-        await db.Entry(entityOpportunitiesItem).Collection(e => e.Activities).LoadAsync();
-        await db.Entry(entityOpportunitiesItem).Collection(e => e.Lines).LoadAsync();
-        await db.Entry(entityOpportunitiesItem).Collection(e => e.Quotes).LoadAsync();
     }
     try
     {
@@ -758,17 +703,6 @@ app.MapPost("/api/accounts/{id}/openticket", async (int id, OpenTicketDto dto, C
     {
         return StatusProblem(404, "Not Found", "Account not found");
     }
-    await db.Entry(entity).Collection(e => e.Contacts).LoadAsync();
-    await db.Entry(entity).Collection(e => e.Opportunities).LoadAsync();
-    await db.Entry(entity).Collection(e => e.Tickets).LoadAsync();
-    await db.Entry(entity).Reference(e => e.Parent).LoadAsync();
-    await db.Entry(entity).Reference(e => e.Hq).LoadAsync();
-    foreach (var entityOpportunitiesItem in entity.Opportunities.ToList())
-    {
-        await db.Entry(entityOpportunitiesItem).Collection(e => e.Activities).LoadAsync();
-        await db.Entry(entityOpportunitiesItem).Collection(e => e.Lines).LoadAsync();
-        await db.Entry(entityOpportunitiesItem).Collection(e => e.Quotes).LoadAsync();
-    }
     try
     {
         var result = entity.OpenTicket(dto.Subject);
@@ -798,17 +732,6 @@ app.MapPost("/api/accounts/{id}/restore", async (int id, CrmDbContext db) => {
     if (entity == null)
     {
         return StatusProblem(404, "Not Found", "Account not found");
-    }
-    await db.Entry(entity).Collection(e => e.Contacts).LoadAsync();
-    await db.Entry(entity).Collection(e => e.Opportunities).LoadAsync();
-    await db.Entry(entity).Collection(e => e.Tickets).LoadAsync();
-    await db.Entry(entity).Reference(e => e.Parent).LoadAsync();
-    await db.Entry(entity).Reference(e => e.Hq).LoadAsync();
-    foreach (var entityOpportunitiesItem in entity.Opportunities.ToList())
-    {
-        await db.Entry(entityOpportunitiesItem).Collection(e => e.Activities).LoadAsync();
-        await db.Entry(entityOpportunitiesItem).Collection(e => e.Lines).LoadAsync();
-        await db.Entry(entityOpportunitiesItem).Collection(e => e.Quotes).LoadAsync();
     }
     try
     {
@@ -852,7 +775,6 @@ app.MapPost("/api/accounts/{id}/contacts/{email}/retire", async (int id, string 
     {
         return StatusProblem(404, "Not Found", "Contact not found for this Account");
     }
-    await db.Entry(entity).Reference(e => e.Account).LoadAsync();
     try
     {
         var result = entity.Retire();
@@ -895,7 +817,6 @@ app.MapPost("/api/accounts/{id}/contacts/{email}/reactivate", async (int id, str
     {
         return StatusProblem(404, "Not Found", "Contact not found for this Account");
     }
-    await db.Entry(entity).Reference(e => e.Account).LoadAsync();
     try
     {
         var result = entity.Reactivate();
@@ -939,14 +860,6 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/completeopenwork",
         return StatusProblem(404, "Not Found", "Opportunity not found for this Account");
     }
     await db.Entry(entity).Collection(e => e.Activities).LoadAsync();
-    await db.Entry(entity).Collection(e => e.Lines).LoadAsync();
-    await db.Entry(entity).Collection(e => e.Quotes).LoadAsync();
-    await db.Entry(entity).Reference(e => e.Account).LoadAsync();
-    await db.Entry(entity).Reference(e => e.Contact).LoadAsync();
-    foreach (var entityQuotesItem in entity.Quotes.ToList())
-    {
-        await db.Entry(entityQuotesItem).Collection(e => e.Lines).LoadAsync();
-    }
     try
     {
         var result = entity.CompleteOpenWork();
@@ -988,15 +901,6 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/propose", async (i
     if (!parentEntity.Opportunities.Any(e => e == entity))
     {
         return StatusProblem(404, "Not Found", "Opportunity not found for this Account");
-    }
-    await db.Entry(entity).Collection(e => e.Activities).LoadAsync();
-    await db.Entry(entity).Collection(e => e.Lines).LoadAsync();
-    await db.Entry(entity).Collection(e => e.Quotes).LoadAsync();
-    await db.Entry(entity).Reference(e => e.Account).LoadAsync();
-    await db.Entry(entity).Reference(e => e.Contact).LoadAsync();
-    foreach (var entityQuotesItem in entity.Quotes.ToList())
-    {
-        await db.Entry(entityQuotesItem).Collection(e => e.Lines).LoadAsync();
     }
     try
     {
@@ -1041,15 +945,6 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/lose", async (int 
     {
         return StatusProblem(404, "Not Found", "Opportunity not found for this Account");
     }
-    await db.Entry(entity).Collection(e => e.Activities).LoadAsync();
-    await db.Entry(entity).Collection(e => e.Lines).LoadAsync();
-    await db.Entry(entity).Collection(e => e.Quotes).LoadAsync();
-    await db.Entry(entity).Reference(e => e.Account).LoadAsync();
-    await db.Entry(entity).Reference(e => e.Contact).LoadAsync();
-    foreach (var entityQuotesItem in entity.Quotes.ToList())
-    {
-        await db.Entry(entityQuotesItem).Collection(e => e.Lines).LoadAsync();
-    }
     try
     {
         await RestoreSubscribersAsync(db, "Account.Opportunities", "");
@@ -1093,15 +988,6 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/log", async (int i
     {
         return StatusProblem(404, "Not Found", "Opportunity not found for this Account");
     }
-    await db.Entry(entity).Collection(e => e.Activities).LoadAsync();
-    await db.Entry(entity).Collection(e => e.Lines).LoadAsync();
-    await db.Entry(entity).Collection(e => e.Quotes).LoadAsync();
-    await db.Entry(entity).Reference(e => e.Account).LoadAsync();
-    await db.Entry(entity).Reference(e => e.Contact).LoadAsync();
-    foreach (var entityQuotesItem in entity.Quotes.ToList())
-    {
-        await db.Entry(entityQuotesItem).Collection(e => e.Lines).LoadAsync();
-    }
     try
     {
         var result = entity.Log(dto.Subject);
@@ -1143,15 +1029,6 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/addline", async (i
     if (!parentEntity.Opportunities.Any(e => e == entity))
     {
         return StatusProblem(404, "Not Found", "Opportunity not found for this Account");
-    }
-    await db.Entry(entity).Collection(e => e.Activities).LoadAsync();
-    await db.Entry(entity).Collection(e => e.Lines).LoadAsync();
-    await db.Entry(entity).Collection(e => e.Quotes).LoadAsync();
-    await db.Entry(entity).Reference(e => e.Account).LoadAsync();
-    await db.Entry(entity).Reference(e => e.Contact).LoadAsync();
-    foreach (var entityQuotesItem in entity.Quotes.ToList())
-    {
-        await db.Entry(entityQuotesItem).Collection(e => e.Lines).LoadAsync();
     }
     try
     {
@@ -1200,15 +1077,6 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/quotedeal", async 
     {
         return StatusProblem(404, "Not Found", "Opportunity not found for this Account");
     }
-    await db.Entry(entity).Collection(e => e.Activities).LoadAsync();
-    await db.Entry(entity).Collection(e => e.Lines).LoadAsync();
-    await db.Entry(entity).Collection(e => e.Quotes).LoadAsync();
-    await db.Entry(entity).Reference(e => e.Account).LoadAsync();
-    await db.Entry(entity).Reference(e => e.Contact).LoadAsync();
-    foreach (var entityQuotesItem in entity.Quotes.ToList())
-    {
-        await db.Entry(entityQuotesItem).Collection(e => e.Lines).LoadAsync();
-    }
     try
     {
         var result = entity.QuoteDeal();
@@ -1251,15 +1119,7 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/commit", async (in
     {
         return StatusProblem(404, "Not Found", "Opportunity not found for this Account");
     }
-    await db.Entry(entity).Collection(e => e.Activities).LoadAsync();
     await db.Entry(entity).Collection(e => e.Lines).LoadAsync();
-    await db.Entry(entity).Collection(e => e.Quotes).LoadAsync();
-    await db.Entry(entity).Reference(e => e.Account).LoadAsync();
-    await db.Entry(entity).Reference(e => e.Contact).LoadAsync();
-    foreach (var entityQuotesItem in entity.Quotes.ToList())
-    {
-        await db.Entry(entityQuotesItem).Collection(e => e.Lines).LoadAsync();
-    }
     try
     {
         var result = entity.Commit();
@@ -1301,15 +1161,6 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/win", async (int i
     if (!parentEntity.Opportunities.Any(e => e == entity))
     {
         return StatusProblem(404, "Not Found", "Opportunity not found for this Account");
-    }
-    await db.Entry(entity).Collection(e => e.Activities).LoadAsync();
-    await db.Entry(entity).Collection(e => e.Lines).LoadAsync();
-    await db.Entry(entity).Collection(e => e.Quotes).LoadAsync();
-    await db.Entry(entity).Reference(e => e.Account).LoadAsync();
-    await db.Entry(entity).Reference(e => e.Contact).LoadAsync();
-    foreach (var entityQuotesItem in entity.Quotes.ToList())
-    {
-        await db.Entry(entityQuotesItem).Collection(e => e.Lines).LoadAsync();
     }
     try
     {
@@ -1354,15 +1205,6 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/capture", async (i
     {
         return StatusProblem(404, "Not Found", "Opportunity not found for this Account");
     }
-    await db.Entry(entity).Collection(e => e.Activities).LoadAsync();
-    await db.Entry(entity).Collection(e => e.Lines).LoadAsync();
-    await db.Entry(entity).Collection(e => e.Quotes).LoadAsync();
-    await db.Entry(entity).Reference(e => e.Account).LoadAsync();
-    await db.Entry(entity).Reference(e => e.Contact).LoadAsync();
-    foreach (var entityQuotesItem in entity.Quotes.ToList())
-    {
-        await db.Entry(entityQuotesItem).Collection(e => e.Lines).LoadAsync();
-    }
     try
     {
         var result = entity.Capture(dto.Request);
@@ -1405,7 +1247,6 @@ app.MapPost("/api/opportunities/{id}/activities/{activityId}/snooze", async (int
     {
         return StatusProblem(404, "Not Found", "Activity not found for this Opportunity");
     }
-    await db.Entry(entity).Reference(e => e.Opportunity).LoadAsync();
     try
     {
         var result = entity.Snooze();
@@ -1448,7 +1289,6 @@ app.MapPost("/api/opportunities/{id}/activities/{activityId}/complete", async (i
     {
         return StatusProblem(404, "Not Found", "Activity not found for this Opportunity");
     }
-    await db.Entry(entity).Reference(e => e.Opportunity).LoadAsync();
     try
     {
         var result = entity.Complete();
@@ -1491,8 +1331,6 @@ app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/addline", async (int id, i
     {
         return StatusProblem(404, "Not Found", "Quote not found for this Opportunity");
     }
-    await db.Entry(entity).Collection(e => e.Lines).LoadAsync();
-    await db.Entry(entity).Reference(e => e.Opportunity).LoadAsync();
     try
     {
         var product = (dto.SkuId == null ? null : await db.Products.FirstOrDefaultAsync(e => e.Sku == dto.SkuId));
@@ -1540,8 +1378,6 @@ app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/present", async (int id, i
     {
         return StatusProblem(404, "Not Found", "Quote not found for this Opportunity");
     }
-    await db.Entry(entity).Collection(e => e.Lines).LoadAsync();
-    await db.Entry(entity).Reference(e => e.Opportunity).LoadAsync();
     try
     {
         var result = entity.Present();
@@ -1584,8 +1420,6 @@ app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/accept", async (int id, in
     {
         return StatusProblem(404, "Not Found", "Quote not found for this Opportunity");
     }
-    await db.Entry(entity).Collection(e => e.Lines).LoadAsync();
-    await db.Entry(entity).Reference(e => e.Opportunity).LoadAsync();
     try
     {
         var result = entity.Accept();
@@ -1628,8 +1462,6 @@ app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/reject", async (int id, in
     {
         return StatusProblem(404, "Not Found", "Quote not found for this Opportunity");
     }
-    await db.Entry(entity).Collection(e => e.Lines).LoadAsync();
-    await db.Entry(entity).Reference(e => e.Opportunity).LoadAsync();
     try
     {
         var result = entity.Reject();
@@ -1660,7 +1492,6 @@ app.MapPost("/api/campaigns/{id}/enroll", async (int id, EnrollDto dto, CrmDbCon
     {
         return StatusProblem(404, "Not Found", "Campaign not found");
     }
-    await db.Entry(entity).Collection(e => e.Members).LoadAsync();
     try
     {
         var contact = (dto.WhoId == null ? null : await db.Contacts.FirstOrDefaultAsync(e => e.Email == dto.WhoId));
@@ -1696,7 +1527,6 @@ app.MapPost("/api/campaigns/{id}/end", async (int id, CrmDbContext db) => {
     {
         return StatusProblem(404, "Not Found", "Campaign not found");
     }
-    await db.Entry(entity).Collection(e => e.Members).LoadAsync();
     try
     {
         var result = entity.End();
@@ -1739,7 +1569,6 @@ app.MapPost("/api/accounts/{id}/tickets/{ticketId}/work", async (int id, int tic
     {
         return StatusProblem(404, "Not Found", "Ticket not found for this Account");
     }
-    await db.Entry(entity).Reference(e => e.Account).LoadAsync();
     try
     {
         var result = entity.Work();
@@ -1782,7 +1611,6 @@ app.MapPost("/api/accounts/{id}/tickets/{ticketId}/close", async (int id, int ti
     {
         return StatusProblem(404, "Not Found", "Ticket not found for this Account");
     }
-    await db.Entry(entity).Reference(e => e.Account).LoadAsync();
     try
     {
         await RestoreSubscribersAsync(db, "Account.Tickets", "");

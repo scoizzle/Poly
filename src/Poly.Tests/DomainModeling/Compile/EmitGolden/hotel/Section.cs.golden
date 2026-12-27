@@ -6,7 +6,7 @@ using Poly.Runtime;
 
 namespace Hotel;
 
-internal class Section : IActionScoped
+internal class Section
 {
     private Section() { }
     private Section(string name, long capacity, decimal dayRate, bool occupied, Hotel.Hall hall)
@@ -24,36 +24,10 @@ internal class Section : IActionScoped
     public Hotel.Hall Hall { get; private set; } = null!;
     internal void AttachHall(Hotel.Hall child)
     {
-        ActionScope.Touch(this);
         this.Hall = child;
     }
     internal DomainResult Occupy()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfOccupy();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfOccupy()
-    {
-        ActionScope.RequireVersion(this);
         {
             if (!this.CanBook())
             {
@@ -80,31 +54,6 @@ internal class Section : IActionScoped
     }
     internal DomainResult Vacate()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfVacate();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfVacate()
-    {
-        ActionScope.RequireVersion(this);
         {
             if (!this.IsOccupied())
             {
@@ -125,36 +74,9 @@ internal class Section : IActionScoped
     }
     public bool IsVacant() => !this.Occupied;
     public bool IsOccupied() => this.Occupied;
-    public bool ParentFree()
-    {
-        ActionScope.RequireVersion(this.Hall);
-        return !this.Hall.Occupied && !this.Hall.Offline;
-    }
+    public bool ParentFree() => !this.Hall.Occupied && !this.Hall.Offline;
     public bool CanBook() => !this.Occupied;
     internal static DomainResult<Section> Create(string name, long capacity, decimal dayRate, Hotel.Hall hall, bool? occupied = default)
-    {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            var __result = Section.__BodyOfCreate(name, capacity, dayRate, hall, occupied);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    internal static DomainResult<Section> __BodyOfCreate(string name, long capacity, decimal dayRate, Hotel.Hall hall, bool? occupied)
     {
         if (name == null)
         {
@@ -194,20 +116,7 @@ internal class Section : IActionScoped
         }
         var __hall = hall;
         var __created = new Section(__name, __capacity, __dayRate, __occupied, __hall);
-        ActionScope.Create(__created, "Section");
         hall.AttachSections(__created);
         return DomainResult<Section>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __SectionSnapshotState(this.Name, this.Capacity, this.DayRate, this.Occupied, this.Hall);
-    void IActionScoped.__Restore(object state)
-    {
-        __SectionSnapshotState __state = (__SectionSnapshotState)state;
-        this.Name = __state.Slot0;
-        this.Capacity = __state.Slot1;
-        this.DayRate = __state.Slot2;
-        this.Occupied = __state.Slot3;
-        this.Hall = __state.Slot4;
-    }
-    private sealed record __SectionSnapshotState(string Slot0, long Slot1, decimal Slot2, bool Slot3, Hotel.Hall Slot4);
-
 }

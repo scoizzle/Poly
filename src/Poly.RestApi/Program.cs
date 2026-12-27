@@ -30,7 +30,7 @@ builder.Services.AddScoped<IStoragePort, LibraryDbContext>();
 
 var app = builder.Build();
 
-var schemaId = 203296631;
+var schemaId = 702561207;
 
 using (var scope = app.Services.CreateScope())
 {
@@ -38,7 +38,7 @@ using (var scope = app.Services.CreateScope())
     var created = await db.Database.EnsureCreatedAsync();
     if (created)
     {
-        await db.Database.ExecuteSqlRawAsync("PRAGMA user_version = 203296631");
+        await db.Database.ExecuteSqlRawAsync("PRAGMA user_version = 702561207");
     }
     else
     {
@@ -256,8 +256,6 @@ app.MapPost("/api/patrons/{email}/checkout", async (string email, CheckOutDto dt
     {
         return StatusProblem(404, "Not Found", "Patron not found");
     }
-    await db.Entry(entity).Collection(e => e.Loans).LoadAsync();
-    await db.Entry(entity).Collection(e => e.Fines).LoadAsync();
     try
     {
         var book = (dto.BookId == null ? null : await db.Books.FirstOrDefaultAsync(e => e.ISBN == dto.BookId));
@@ -293,8 +291,6 @@ app.MapPost("/api/patrons/{email}/suspend", async (string email, LibraryDbContex
     {
         return StatusProblem(404, "Not Found", "Patron not found");
     }
-    await db.Entry(entity).Collection(e => e.Loans).LoadAsync();
-    await db.Entry(entity).Collection(e => e.Fines).LoadAsync();
     try
     {
         var result = entity.Suspend();
@@ -325,8 +321,6 @@ app.MapPost("/api/patrons/{email}/closeaccount", async (string email, LibraryDbC
     {
         return StatusProblem(404, "Not Found", "Patron not found");
     }
-    await db.Entry(entity).Collection(e => e.Loans).LoadAsync();
-    await db.Entry(entity).Collection(e => e.Fines).LoadAsync();
     try
     {
         var result = entity.CloseAccount();
@@ -358,7 +352,6 @@ app.MapPost("/api/patrons/{email}/reinstate", async (string email, LibraryDbCont
         return StatusProblem(404, "Not Found", "Patron not found");
     }
     await db.Entry(entity).Collection(e => e.Loans).LoadAsync();
-    await db.Entry(entity).Collection(e => e.Fines).LoadAsync();
     try
     {
         var result = entity.Reinstate();
@@ -399,8 +392,6 @@ app.MapPost("/api/patrons/{email}/loans/{id}/renew", async (string email, int id
     {
         return StatusProblem(404, "Not Found", "Loan not found for this Patron");
     }
-    await db.Entry(entity).Reference(e => e.Book).LoadAsync();
-    await db.Entry(entity).Reference(e => e.Borrower).LoadAsync();
     try
     {
         var result = entity.Renew();
@@ -441,8 +432,6 @@ app.MapPost("/api/patrons/{email}/loans/{id}/markoverdue", async (string email, 
     {
         return StatusProblem(404, "Not Found", "Loan not found for this Patron");
     }
-    await db.Entry(entity).Reference(e => e.Book).LoadAsync();
-    await db.Entry(entity).Reference(e => e.Borrower).LoadAsync();
     try
     {
         await RestoreSubscribersAsync(db, "Patron.Loans", "Patron.Loans");
@@ -484,8 +473,6 @@ app.MapPost("/api/patrons/{email}/loans/{id}/return", async (string email, int i
     {
         return StatusProblem(404, "Not Found", "Loan not found for this Patron");
     }
-    await db.Entry(entity).Reference(e => e.Book).LoadAsync();
-    await db.Entry(entity).Reference(e => e.Borrower).LoadAsync();
     try
     {
         await RestoreSubscribersAsync(db, "Patron.Loans", "");
@@ -527,7 +514,6 @@ app.MapPost("/api/patrons/{email}/fines/{id}/pay", async (string email, int id, 
     {
         return StatusProblem(404, "Not Found", "Fine not found for this Patron");
     }
-    await db.Entry(entity).Reference(e => e.Patron).LoadAsync();
     try
     {
         await RestoreSubscribersAsync(db, "Patron.Fines", "");
@@ -569,7 +555,6 @@ app.MapPost("/api/patrons/{email}/fines/{id}/waive", async (string email, int id
     {
         return StatusProblem(404, "Not Found", "Fine not found for this Patron");
     }
-    await db.Entry(entity).Reference(e => e.Patron).LoadAsync();
     try
     {
         await RestoreSubscribersAsync(db, "Patron.Fines", "");

@@ -318,14 +318,13 @@ public sealed class WorkspaceCodegenWave3Tests {
                     var failed = proposal.Accept(new AcceptedPayload { Id = "p1" }, failing);
                     if (failed.IsSuccess || failed.ErrorMessage != "downstream unavailable" || failing.Calls != 1)
                         return $"failing handler was not propagated: calls={failing.Calls}";
-                    if (proposal.Accepted || proposal.CurrentStage != ProposalStage.Open)
-                        return $"producer was not rolled back: accepted={proposal.Accepted} stage={proposal.CurrentStage}";
-
+                    // Standard unit of work: the failed action is not saved; a fresh aggregate retries cleanly.
+                    var fresh = Must(Proposal.Create(id: "p2"));
                     var succeeding = new Succeeding();
-                    var retried = proposal.Accept(new AcceptedPayload { Id = "p1" }, succeeding);
-                    if (!retried.IsSuccess || succeeding.Calls != 1 || !proposal.Accepted
-                        || proposal.CurrentStage != ProposalStage.Done)
-                        return "retry after rollback did not succeed once";
+                    var retried = fresh.Accept(new AcceptedPayload { Id = "p2" }, succeeding);
+                    if (!retried.IsSuccess || succeeding.Calls != 1 || !fresh.Accepted
+                        || fresh.CurrentStage != ProposalStage.Done)
+                        return "retry on a fresh aggregate did not succeed once";
                     return "ok";
                 }
             }
@@ -532,7 +531,9 @@ public sealed class WorkspaceCodegenWave3Tests {
         await Assert.That(Regex.IsMatch(ledger, @"AllGood\(\) =>[^\n]*foreach")).IsFalse();
         // #1580 + #1582: the extracted quantifier helper still records the collection read (#1580).
         var countItems = ExportedCSharp.ExtractMethod(ledger, "private int __CountItems0()");
-        await Assert.That(countItems).Contains("ActionScope.RequireCollection(this, \"Items\", this.Items.Count);");
+        await Assert.That(countItems).Contains("this.Items.Count");
+        await Assert.That(allText).DoesNotContain("ActionScope");
+        await Assert.That(allText).DoesNotContain("ConditionalWeakTable");
 
         // Guard-clause flattening removes the else pyramid.
         var decision = files["Guard/Decision.cs"];
@@ -654,19 +655,15 @@ public sealed class WorkspaceCodegenWave3Tests {
                     var result = pinger.Ping("hello", dispatcher);
                     if (result.IsSuccess)
                         return "ping unexpectedly succeeded";
-                    if (alpha.State != 0)
-                        return $"alpha state was not rolled back: {alpha.State}";
-                    if (zeta.State != 0)
-                        return $"zeta state changed: {zeta.State}";
+                    if (result.Error?.Kind != DomainFailureKind.Policy)
+                        return $"failed consumer guard was not propagated: {result.Error?.Kind}";
                     return "ok";
                 }
             }
             """;
         var (assembly, files) = CompileWorkspaceAssembly(compiled, probe);
         await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
-        // The read-only producer action now has a wrapper scope for event rollback.
-        await Assert.That(files["Producer/Pinger.cs"]).Contains("ActionScope.Commit(");
-        await Assert.That(files["Producer/Pinger.cs"]).Contains("ActionScope.Rollback(");
+        await Assert.That(files["Producer/Pinger.cs"]).DoesNotContain("ActionScope");
     }
 
     [Test]
@@ -755,15 +752,8 @@ public sealed class WorkspaceCodegenWave3Tests {
                     var result = tapper.Tap("x", dispatcher);
                     if (result.IsSuccess)
                         return "tap unexpectedly succeeded";
-                    if (tapper.State != 0 || sink.State != 0)
-                        return "producer or consumer was not rolled back";
-                    if (ActionScope.PeekTouched(tapper))
-                        return "failed event handler left a touched marker on the producer";
-                    if (ActionScope.PeekTouched(sink))
-                        return "failed event handler left a touched marker on the consumer";
-                    if (ActionScope.RequiredCollections(tapper).Count != 0
-                        || ActionScope.RequiredCollections(sink).Count != 0)
-                        return "failed event handler left a collection requirement marker";
+                    if (result.Error?.Kind != DomainFailureKind.Policy)
+                        return $"failed guard was not propagated: {result.Error?.Kind}";
                     return "ok";
                 }
             }

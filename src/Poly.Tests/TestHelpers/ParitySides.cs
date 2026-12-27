@@ -95,12 +95,8 @@ sealed class SimulateSide(Domain domain, IReadOnlySet<string>? recordedException
         return (result.Succeeded, result.Error, null);
     }
 
-    protected override StepResult InvokeScopeOnlyCore(string action, (string Name, object? Value)[] args) {
-        var result = ModuleScopeOnly.Invoke(_exec, (ModuleInstance)Current, action,
-            args.ToDictionary(a => a.Name, a => a.Value, StringComparer.Ordinal));
-        LastFailure = result.Failure is { } failure ? FailureFact.Of(failure) : null;
-        return (result.IsSuccess, result.Failure?.Message, null);
-    }
+    protected override StepResult InvokeScopeOnlyCore(string action, (string Name, object? Value)[] args) =>
+        InvokeCore(action, args);
 
     protected override StepResult LinkCore(string relationship, object?[] targets) {
         foreach (var target in targets) {
@@ -155,6 +151,107 @@ sealed class PrintedSide(Domain domain, Assembly assembly, IReadOnlySet<string>?
     // The printed assembly carries its own Poly.Runtime.IStoragePort implementation.
     internal object Port { get; } = PrintedSupport.New(assembly, "InMemoryStoragePort");
 
+    // A standard scoped DbContext boundary: a failed operation discards the change tracker,
+    // which is equivalent to restoring the in-memory entity graph to its pre-step state.
+    private readonly List<object> _tracked = [];
+
+    private sealed record FieldState(FieldInfo Field, object? Value, object?[]? Collection);
+    private sealed record GraphSnapshot(List<(object Entity, FieldState[] Fields)> Entities);
+
+    private GraphSnapshot Capture() {
+        var seen = new HashSet<object>(Poly.Interpretation.ReferenceEqualityComparer.Instance);
+        var list = new List<object>();
+        void Visit(object? value) {
+            if (value is null || value is string || value.GetType().IsPrimitive || value.GetType().IsEnum)
+                return;
+            if (value is System.Collections.IEnumerable enumerable and not string) {
+                if (value.GetType().Assembly == typeof(PrintedSide).Assembly)
+                    return;
+                foreach (var item in enumerable)
+                    Visit(item);
+                return;
+            }
+            if (value.GetType().Assembly == typeof(PrintedSide).Assembly)
+                return;
+            if (!seen.Add(value))
+                return;
+            list.Add(value);
+            foreach (var field in InstanceFields(value.GetType()))
+                Visit(field.GetValue(value));
+        }
+        foreach (var entity in _tracked)
+            Visit(entity);
+        var entities = new List<(object, FieldState[])>();
+        foreach (var entity in list) {
+            var fields = InstanceFields(entity.GetType()).Select(field => {
+                var value = field.GetValue(entity);
+                object?[]? items = null;
+                if (value is not null && field.FieldType != typeof(string) && value is System.Collections.IEnumerable enumerable
+                    && value.GetType().Assembly != typeof(PrintedSide).Assembly)
+                    items = enumerable.Cast<object?>().ToArray();
+                return new FieldState(field, value, items);
+            }).ToArray();
+            entities.Add((entity, fields));
+        }
+        return new GraphSnapshot(entities);
+    }
+
+    private static IEnumerable<FieldInfo> InstanceFields(Type type) {
+        for (var current = type; current is not null && current != typeof(object); current = current.BaseType)
+            foreach (var field in current.GetFields(BindingFlags.Instance | BindingFlags.Public
+                         | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+                yield return field;
+    }
+
+    private static void Restore(GraphSnapshot snapshot) {
+        foreach (var (entity, fields) in snapshot.Entities) {
+            foreach (var state in fields) {
+                if (state.Collection is null) {
+                    state.Field.SetValue(entity, state.Value);
+                    continue;
+                }
+                var current = state.Field.GetValue(entity);
+                if (current is null) {
+                    state.Field.SetValue(entity, state.Value);
+                    current = state.Value;
+                }
+                if (current is System.Collections.IList list) {
+                    list.Clear();
+                    foreach (var item in state.Collection)
+                        list.Add(item);
+                    continue;
+                }
+                var collectionType = current!.GetType();
+                var clear = collectionType.GetMethod("Clear", Type.EmptyTypes);
+                var add = collectionType.GetMethods().FirstOrDefault(method => method.Name == "Add"
+                    && method.GetParameters().Length == 1);
+                if (clear is null || add is null)
+                    continue;
+                clear.Invoke(current, null);
+                foreach (var item in state.Collection)
+                    add.Invoke(current, [item]);
+            }
+        }
+    }
+
+    private StepResult WithSnapshot(Func<StepResult> action, bool trackCreated = false) {
+        var snapshot = Capture();
+        try {
+            var result = action();
+            if (!result.Success) {
+                Restore(snapshot);
+                return result;
+            }
+            if (trackCreated && result.Value is { } created && !_tracked.Contains(created, Poly.Interpretation.ReferenceEqualityComparer.Instance))
+                _tracked.Add(created);
+            return result;
+        }
+        catch {
+            Restore(snapshot);
+            throw;
+        }
+    }
+
     // E-03: Emit prints a domain's types in the namespace named after it; the legacy printer leaves them global.
     Type? PrintedType(string name) => assembly.GetType(name) ?? assembly.GetType($"{Domain.Name}.{name}");
 
@@ -162,7 +259,10 @@ sealed class PrintedSide(Domain domain, Assembly assembly, IReadOnlySet<string>?
 
     protected override GraphState.Reader GraphReader => GraphState.PrintedReader.Instance;
 
-    protected override StepResult CreateCore(Entity model, (string Name, object? Value)[] values) {
+    protected override StepResult CreateCore(Entity model, (string Name, object? Value)[] values) =>
+        WithSnapshot(() => CreateCoreCore(model, values), trackCreated: true);
+
+    private StepResult CreateCoreCore(Entity model, (string Name, object? Value)[] values) {
         // M7: a required value-type Create parameter is non-nullable T. Omitting it (or passing
         // null, which reflection would coerce to default(T)) is not a representable call on the
         // printed host; report the same Required failure the dynamic create door returns.
@@ -205,7 +305,10 @@ sealed class PrintedSide(Domain domain, Assembly assembly, IReadOnlySet<string>?
         }
     }
 
-    protected override StepResult InvokeCore(string action, (string Name, object? Value)[] args) {
+    protected override StepResult InvokeCore(string action, (string Name, object? Value)[] args) =>
+        WithSnapshot(() => InvokeCoreInner(action, args));
+
+    private StepResult InvokeCoreInner(string action, (string Name, object? Value)[] args) {
         // The storage port is threaded into an action that touches a unique key; it is
         // the harness's, not a scenario argument.
         static bool IsPort(ParameterInfo p) => string.Equals(p.ParameterType.FullName, "Poly.Runtime.IStoragePort", StringComparison.Ordinal);
@@ -232,7 +335,10 @@ sealed class PrintedSide(Domain domain, Assembly assembly, IReadOnlySet<string>?
     protected override object? EvaluateCore(string policy) => Method(policy).Invoke(Current, null);
 
     /// <summary>The printed inverse of a create-in: <c>Attach&lt;Nav&gt;(child)</c>, internal, returning the result.</summary>
-    protected override StepResult LinkCore(string relationship, object?[] targets) {
+    protected override StepResult LinkCore(string relationship, object?[] targets) =>
+        WithSnapshot(() => LinkCoreInner(relationship, targets));
+
+    private StepResult LinkCoreInner(string relationship, object?[] targets) {
         var name = "Attach" + char.ToUpperInvariant(relationship[0]) + relationship[1..];
         var method = Current.GetType()
             .GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)

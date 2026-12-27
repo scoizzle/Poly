@@ -341,16 +341,12 @@ public class DbContextGeneratorTests {
         await Assert.That(tryReserve.Parameters!.All(p =>
             p.TypeReference.States(typeof(string)))).IsTrue();
 
-        foreach (var name in new[] { "Exists", "Record", "Release" }) {
-            var body = context.FindMethod(name)!.Body!;
-            var canonical = Descendants(body).OfType<Invoke>().Where(i =>
-                i.Delegate is Member { MemberName: "Canonical", Value: NamedTypeReference { TypeName: "KeyCodec", Namespace: "Poly.Runtime" } }).ToList();
-            await Assert.That(canonical.Count).IsEqualTo(1).Because(name);
-
-            var separators = Descendants(body).OfType<Constant>()
-                .Where(c => c.Value is string text && text.Contains('\u001f', StringComparison.Ordinal)).ToList();
-            await Assert.That(separators).IsEmpty().Because(name);
-        }
+        var existsBody = context.FindMethod("Exists")!.Body!;
+        await Assert.That(Descendants(existsBody).OfType<Invoke>().Any(i =>
+            i.Delegate is Member { MemberName: "Any" })).IsTrue();
+        await Assert.That(Descendants(existsBody).OfType<Invoke>().Any(i =>
+            i.Delegate is Member { MemberName: "Entries" })).IsFalse();
+        await Assert.That(new Poly.Extensions.CSharp.CSharpWriter().Write(unit)).DoesNotContain("_reservedKeys");
     }
 
     /// <summary>The CHECK SQL text of every emitted <c>HasCheckConstraint</c>, in order.</summary>
@@ -765,9 +761,9 @@ public class DbContextGeneratorTests {
         await Assert.That(rendered).Contains("""entry.Property("Version").CurrentValue = (long)entry.Property("Version").OriginalValue! + 1L;""");
         await Assert.That(rendered.Split("OriginalValue! + 1L", StringSplitOptions.None).Length - 1).IsEqualTo(1);
         await Assert.That(rendered).Contains("this.ChangeTracker.DetectChanges();");
-        await Assert.That(rendered).Contains("Poly.Runtime.ActionScope.PeekVersion(entry.Entity)");
-        await Assert.That(rendered).Contains("this.ClearTouchedMarkers();");
-        await Assert.That(rendered).Contains("Poly.Runtime.ActionScope.RequiredCollections(entry.Entity)");
+        await Assert.That(rendered).DoesNotContain("ActionScope");
+        await Assert.That(rendered).DoesNotContain("_reservedKeys");
+        await Assert.That(rendered).DoesNotContain("ClearTouchedMarkers");
         await Assert.That(rendered).DoesNotContain("OnEntityTracked");
     }
 
@@ -871,12 +867,10 @@ public class DbContextGeneratorTests {
             string.Join("; ", compiled.Diagnostics.Select(diagnostic => $"{diagnostic.Code}: {diagnostic.Message}")));
         var rendered = compiled.Files.Single(file => file.FileName == "ArchiveDbContext.cs").Source;
 
-        await Assert.That(rendered).Contains("protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)");
-        await Assert.That(rendered).Contains("UseQuerySplittingBehavior(");
-        await Assert.That(rendered).Contains("QuerySplittingBehavior.SplitQuery");
-        await Assert.That(rendered).Contains("b.Navigation(x => x.Documents).AutoInclude();");
-        await Assert.That(rendered).Contains("b.Navigation(x => x.Backups).AutoInclude();");
-        await Assert.That(rendered).DoesNotContain("b.Navigation(x => x.Notes).AutoInclude();");
+        await Assert.That(rendered).DoesNotContain("AutoInclude");
+        await Assert.That(rendered).DoesNotContain("OnConfiguring");
+        await Assert.That(rendered).DoesNotContain("QuerySplittingBehavior");
+        await Assert.That(rendered).DoesNotContain("AutoInclude");
     }
 
     [Test]
@@ -898,6 +892,7 @@ public class DbContextGeneratorTests {
         var rendered = compiled.Files.Single(file => file.FileName == "OneDbContext.cs").Source;
         await Assert.That(rendered).DoesNotContain("OnConfiguring");
         await Assert.That(rendered).DoesNotContain("QuerySplittingBehavior");
+        await Assert.That(rendered).DoesNotContain("AutoInclude");
     }
 
     private static IEnumerable<Node> Descendants(Node node) {

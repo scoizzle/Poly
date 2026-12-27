@@ -6,7 +6,7 @@ using Poly.Runtime;
 
 namespace Clinic;
 
-internal class Schedule : IActionScoped
+internal class Schedule
 {
     private Schedule() { }
     private Schedule(string day, string state)
@@ -18,57 +18,10 @@ internal class Schedule : IActionScoped
     public string State { get; private set; } = default!;
     internal DomainResult Open()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfOpen();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfOpen()
-    {
         this.State = "open";
         return DomainResult.Success();
     }
     internal static DomainResult<Schedule> Create(string day, string state)
-    {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            var __result = Schedule.__BodyOfCreate(day, state);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    internal static DomainResult<Schedule> __BodyOfCreate(string day, string state)
     {
         if (day == null)
         {
@@ -81,16 +34,6 @@ internal class Schedule : IActionScoped
         }
         var __state = state;
         var __created = new Schedule(__day, __state);
-        ActionScope.Create(__created, "Schedule");
         return DomainResult<Schedule>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __ScheduleSnapshotState(this.Day, this.State);
-    void IActionScoped.__Restore(object state)
-    {
-        __ScheduleSnapshotState __state = (__ScheduleSnapshotState)state;
-        this.Day = __state.Slot0;
-        this.State = __state.Slot1;
-    }
-    private sealed record __ScheduleSnapshotState(string Slot0, string Slot1);
-
 }

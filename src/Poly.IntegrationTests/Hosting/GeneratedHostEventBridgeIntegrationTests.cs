@@ -191,4 +191,460 @@ public class GeneratedHostEventBridgeIntegrationTests {
         await Assert.That(run.ExitCode).IsEqualTo(0).Because(run.Stdout + run.Stderr);
         await Assert.That(run.Stdout.Trim()).IsEqualTo("ok");
     }
+    private static async Task<string> BuildWorkspaceAsync(IReadOnlyDictionary<string, string> files) {
+        var directory = HostingTestSupport.TempDir();
+        foreach (var (name, source) in files)
+            await File.WriteAllTextAsync(Path.Combine(directory, name), source);
+        var output = Path.Combine(directory, "out");
+        var build = await PolyProcess.BuildAsync(directory, output);
+        if (build.ExitCode != 0)
+            throw new InvalidOperationException("poly build failed: " + build.Stdout + build.Stderr);
+        var solutionBuild = await PolyProcess.RunAsync(new ChildSpec("build",
+            [Path.Combine(output, "PolyWorkspace.slnx"), "-warnaserror", "-nodeReuse:false", "-p:UseSharedCompilation=false"]) {
+            Env = PolyProcess.Children.Env(null),
+            Timeout = TimeSpan.FromMinutes(4),
+        });
+        if (solutionBuild.ExitCode != 0)
+            throw new InvalidOperationException("workspace build failed: " + solutionBuild.Stdout + solutionBuild.Stderr);
+        return directory;
+    }
+
+    private static async Task<ProcessResult> RunHarnessAsync(string directory, string programSource) {
+        var harness = Path.Combine(directory, "Harness");
+        Directory.CreateDirectory(harness);
+        await File.WriteAllTextAsync(Path.Combine(harness, "Harness.csproj"), """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <OutputType>Exe</OutputType>
+                <TargetFramework>net11.0</TargetFramework>
+                <Nullable>enable</Nullable>
+                <ImplicitUsings>disable</ImplicitUsings>
+              </PropertyGroup>
+              <ItemGroup>
+                <ProjectReference Include="../out/Host/Host.csproj" />
+              </ItemGroup>
+            </Project>
+            """);
+        await File.WriteAllTextAsync(Path.Combine(harness, "Program.cs"), programSource);
+        return await PolyProcess.RunAsync(new ChildSpec("run",
+            ["--project", Path.Combine(harness, "Harness.csproj"), "-nodeReuse:false", "--property:UseSharedCompilation=false"]) {
+            Env = PolyProcess.Children.Env(null),
+            Timeout = TimeSpan.FromMinutes(4),
+        });
+    }
+
+    private const string ChainAlpha = """
+        domain Alpha
+        uses sqlite
+        public value APayload { reason: Text }
+        public entity Run key(Id) {
+          Id: Text
+          Done: Boolean default(false)
+          public action Finish (reason: Text) { assign Done to true }
+        }
+        AFinished: event APayload on Run.Finish
+        """;
+
+    private const string ChainBeta = """
+        domain Beta
+        uses sqlite
+        uses alpha
+        public value BPayload { Id: Text }
+        public entity Mid key(Id) {
+          Id: Text
+          Waiting: stage {
+            OnA: action (request: APayload) { transition to Observed }
+          }
+          Observed: stage { }
+        }
+        MidSeen: event BPayload on Mid.Observed
+        ObserveA: bind Alpha AFinished to OnA request
+        """;
+
+    private const string ChainGamma = """
+        domain Gamma
+        uses sqlite
+        uses beta
+        Leaf: entity key(Id) {
+          Id: Text
+          Hit: Boolean default(false)
+          OnB: action (request: BPayload) { assign Hit to true }
+        }
+        ObserveB: bind Beta MidSeen to OnB request
+        """;
+
+    [Test]
+    [Timeout(600_000)]
+    public async Task BuiltWorkspace_ChainedEvents_PersistBothConsumerDomains_AndMissingDependencyFailsClosed(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var directory = await BuildWorkspaceAsync(new Dictionary<string, string> {
+            ["alpha.poly"] = ChainAlpha,
+            ["beta.poly"] = ChainBeta,
+            ["gamma.poly"] = ChainGamma,
+        });
+        var run = await RunHarnessAsync(directory, """
+            using System;
+            using System.IO;
+            using System.Linq;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Alpha;
+            using Beta;
+            using Gamma;
+            using Microsoft.EntityFrameworkCore;
+            using Poly.Generated.Contracts;
+            using Poly.Generated.Host;
+            using Poly.Runtime;
+
+            internal static class Program {
+                private sealed class Port : IStoragePort {
+                    public bool Exists(string entity, string property, string value) => false;
+                    public bool ExistsKey(string entity, System.Collections.Generic.IReadOnlyList<string> properties, System.Collections.Generic.IReadOnlyList<string> values) => false;
+                }
+
+                private static T Must<T>(DomainResult<T> result) =>
+                    result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
+
+                private static async Task<int> Main() {
+                    var directory = Path.Combine(Path.GetTempPath(), "polyws_chain_" + Guid.NewGuid().ToString("N"));
+                    Directory.CreateDirectory(directory);
+                    try {
+                        var port = new Port();
+                        var alphaOptions = new DbContextOptionsBuilder<AlphaDbContext>()
+                            .UseSqlite("Data Source=" + Path.Combine(directory, "alpha.sqlite")).Options;
+                        var betaOptions = new DbContextOptionsBuilder<BetaDbContext>()
+                            .UseSqlite("Data Source=" + Path.Combine(directory, "beta.sqlite")).Options;
+                        var gammaOptions = new DbContextOptionsBuilder<GammaDbContext>()
+                            .UseSqlite("Data Source=" + Path.Combine(directory, "gamma.sqlite")).Options;
+                        using (var seed = new AlphaDbContext(alphaOptions)) {
+                            seed.Database.EnsureCreated();
+                            foreach (var id in new[] { "r1", "r2" })
+                                seed.Set<Run>().Add(Must(Run.Create(id, seed)));
+                            seed.SaveChanges();
+                        }
+                        using (var seed = new BetaDbContext(betaOptions)) {
+                            seed.Database.EnsureCreated();
+                            foreach (var id in new[] { "r1", "r2" })
+                                seed.Set<Mid>().Add(Must(Mid.Create(id, seed)));
+                            seed.SaveChanges();
+                        }
+                        using (var seed = new GammaDbContext(gammaOptions)) {
+                            seed.Database.EnsureCreated();
+                            foreach (var id in new[] { "r1", "r2" })
+                                seed.Set<Leaf>().Add(Must(Leaf.Create(id, seed)));
+                            seed.SaveChanges();
+                        }
+
+                        var gammaBridge = new GammaObserveBEventHandler(gammaOptions);
+                        var betaDispatcher = new BetaMidSeenEventDispatcher {
+                            GammaObserveBHandler = gammaBridge.Handle,
+                        };
+                        var betaBridge = new BetaObserveAEventHandler(
+                            betaOptions,
+                            db => new MidActions(db, betaDispatcher));
+                        var dispatcher = new AlphaAFinishedEventDispatcher {
+                            BetaObserveAHandler = betaBridge.Handle,
+                        };
+                        using (var alphaDb = new AlphaDbContext(alphaOptions)) {
+                            var actions = new RunActions(alphaDb, dispatcher);
+                            var finished = await actions.FinishAsync("r1", "done", CancellationToken.None);
+                            if (!finished.IsSuccess)
+                                return Fail("chained finish failed: " + finished.ErrorMessage);
+                        }
+                        using (var alphaDb = new AlphaDbContext(alphaOptions)) {
+                            if (!alphaDb.Set<Run>().Single(instance => instance.Id == "r1").Done)
+                                return Fail("producer r1 was not persisted");
+                        }
+                        using (var betaDb = new BetaDbContext(betaOptions)) {
+                            if (betaDb.Set<Mid>().Single(instance => instance.Id == "r1").CurrentStage != MidStage.Observed)
+                                return Fail("intermediate consumer r1 was not persisted");
+                        }
+                        using (var gammaDb = new GammaDbContext(gammaOptions)) {
+                            if (!gammaDb.Set<Leaf>().Single(instance => instance.Id == "r1").Hit)
+                                return Fail("final consumer r1 was not persisted");
+                        }
+
+                        var unwiredBridge = new BetaObserveAEventHandler(betaOptions);
+                        var unwiredDispatcher = new AlphaAFinishedEventDispatcher {
+                            BetaObserveAHandler = unwiredBridge.Handle,
+                        };
+                        using (var alphaDb = new AlphaDbContext(alphaOptions)) {
+                            var actions = new RunActions(alphaDb, unwiredDispatcher);
+                            var failed = await actions.FinishAsync("r2", "done", CancellationToken.None);
+                            if (failed.IsSuccess || failed.Error?.Kind != DomainFailureKind.MissingHandler)
+                                return Fail("missing dependency did not fail MissingHandler");
+                        }
+                        using (var alphaDb = new AlphaDbContext(alphaOptions)) {
+                            if (alphaDb.Set<Run>().Single(instance => instance.Id == "r2").Done)
+                                return Fail("missing dependency persisted producer state");
+                        }
+                        using (var betaDb = new BetaDbContext(betaOptions)) {
+                            if (betaDb.Set<Mid>().Single(instance => instance.Id == "r2").CurrentStage != MidStage.Waiting)
+                                return Fail("missing dependency persisted intermediate state");
+                        }
+                        using (var gammaDb = new GammaDbContext(gammaOptions)) {
+                            if (gammaDb.Set<Leaf>().Single(instance => instance.Id == "r2").Hit)
+                                return Fail("missing dependency persisted final state");
+                        }
+                        Console.WriteLine("ok");
+                        return 0;
+                    }
+                    finally {
+                        if (Directory.Exists(directory))
+                            Directory.Delete(directory, recursive: true);
+                    }
+                }
+
+                private static int Fail(string message) {
+                    Console.Error.WriteLine(message);
+                    return 1;
+                }
+            }
+            """);
+        await Assert.That(run.ExitCode).IsEqualTo(0).Because(run.Stdout + run.Stderr);
+        await Assert.That(run.Stdout.Trim()).IsEqualTo("ok");
+    }
+
+    private const string PortProvider = """
+        domain Provider
+        uses sqlite
+        public value Signal { Id: Text }
+        public entity Account key(Id) {
+          Id: Text
+          public action Publish (request: Signal) { }
+          public action CheckUsage (quantity: Number) { }
+        }
+        SignalPublished: event Signal on Account.Publish
+        """;
+
+    private const string PortConsumer = """
+        domain ConsumerPort
+        uses sqlite
+        uses provider
+        Item: entity key(Id) {
+          Id: Text
+          Done: Boolean default(false)
+          OnP: action (request: Signal) {
+            assign Done to true
+            invoke Check(quantity: 1)
+          }
+          Check: action (quantity: Number) { }
+        }
+        Observe: bind Provider SignalPublished to OnP request
+        CallUsage: bind Provider CheckUsage to Check quantity
+        """;
+
+    [Test]
+    [Timeout(600_000)]
+    public async Task BuiltWorkspace_OperationPortEventBridge_SuppliesPort_AndMissingPortFailsClosed(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var directory = await BuildWorkspaceAsync(new Dictionary<string, string> {
+            ["provider.poly"] = PortProvider,
+            ["consumer.poly"] = PortConsumer,
+        });
+        var run = await RunHarnessAsync(directory, """
+            using System;
+            using System.IO;
+            using System.Linq;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using ConsumerPort;
+            using Microsoft.EntityFrameworkCore;
+            using Poly.Generated.Contracts;
+            using Poly.Generated.Host;
+            using Poly.Generated.Provider;
+            using Poly.Runtime;
+            using Provider;
+
+            internal static class Program {
+                private sealed class Port : IStoragePort {
+                    public bool Exists(string entity, string property, string value) => false;
+                    public bool ExistsKey(string entity, System.Collections.Generic.IReadOnlyList<string> properties, System.Collections.Generic.IReadOnlyList<string> values) => false;
+                }
+
+                private static T Must<T>(DomainResult<T> result) =>
+                    result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
+
+                private static async Task<int> Main() {
+                    var directory = Path.Combine(Path.GetTempPath(), "polyws_port_" + Guid.NewGuid().ToString("N"));
+                    Directory.CreateDirectory(directory);
+                    try {
+                        var providerOptions = new DbContextOptionsBuilder<ProviderDbContext>()
+                            .UseSqlite("Data Source=" + Path.Combine(directory, "provider.sqlite")).Options;
+                        var consumerOptions = new DbContextOptionsBuilder<ConsumerPortDbContext>()
+                            .UseSqlite("Data Source=" + Path.Combine(directory, "consumer.sqlite")).Options;
+                        Account account;
+                        using (var seed = new ProviderDbContext(providerOptions)) {
+                            seed.Database.EnsureCreated();
+                            account = Must(Account.Create("a1", seed));
+                            seed.Set<Account>().Add(account);
+                            seed.SaveChanges();
+                        }
+                        using (var seed = new ConsumerPortDbContext(consumerOptions)) {
+                            seed.Database.EnsureCreated();
+                            foreach (var id in new[] { "a1", "a2" })
+                                seed.Set<Item>().Add(Must(Item.Create(id, seed)));
+                            seed.SaveChanges();
+                        }
+                        var operations = new ProviderOperationsAdapter(account);
+                        var bridge = new ConsumerPortObserveEventHandler(
+                            consumerOptions,
+                            db => new ItemActions(db, operations));
+                        var dispatcher = new ProviderSignalPublishedEventDispatcher {
+                            ConsumerPortObserveHandler = bridge.Handle,
+                        };
+                        using (var providerDb = new ProviderDbContext(providerOptions)) {
+                            var actions = new AccountActions(providerDb, dispatcher);
+                            var published = await actions.PublishAsync("a1", new Signal { Id = "a1" }, CancellationToken.None);
+                            if (!published.IsSuccess)
+                                return Fail("operation-port publish failed: " + published.ErrorMessage);
+                        }
+                        using (var consumerDb = new ConsumerPortDbContext(consumerOptions)) {
+                            if (!consumerDb.Set<Item>().Single(item => item.Id == "a1").Done)
+                                return Fail("operation-port consumer a1 was not persisted");
+                        }
+                        var unwired = new ConsumerPortObserveEventHandler(consumerOptions);
+                        var failed = unwired.Handle(new EventEnvelope<Signal>(
+                            "e1", "provider", "SignalPublished", "k1", new Signal { Id = "a2" }, "a2"));
+                        if (failed.Succeeded || failed.ErrorKind != ContractErrorKind.MissingHandler)
+                            return Fail("missing operation port did not fail MissingHandler");
+                        using (var consumerDb = new ConsumerPortDbContext(consumerOptions)) {
+                            if (consumerDb.Set<Item>().Single(item => item.Id == "a2").Done)
+                                return Fail("missing operation port persisted consumer state");
+                        }
+                        Console.WriteLine("ok");
+                        return 0;
+                    }
+                    finally {
+                        if (Directory.Exists(directory))
+                            Directory.Delete(directory, recursive: true);
+                    }
+                }
+
+                private static int Fail(string message) {
+                    Console.Error.WriteLine(message);
+                    return 1;
+                }
+            }
+            """);
+        await Assert.That(run.ExitCode).IsEqualTo(0).Because(run.Stdout + run.Stderr);
+        await Assert.That(run.Stdout.Trim()).IsEqualTo("ok");
+    }
+
+    private const string BadIdProducer = """
+        domain Producer
+        uses sqlite
+        public value P { reason: Text }
+        public entity Run key(Id) {
+          Id: Text
+          Done: Boolean default(false)
+          public action Finish (reason: Text) { assign Done to true }
+        }
+        PFinished: event P on Run.Finish
+        """;
+
+    private const string BadIdConsumer = """
+        domain ConsumerBad
+        uses sqlite
+        uses producer
+        Item: entity {
+          done: Boolean default(false)
+          OnP: action (request: P) { assign done to true }
+        }
+        Observe: bind Producer PFinished to OnP request
+        """;
+
+    [Test]
+    [Timeout(600_000)]
+    public async Task BuiltWorkspace_BadAggregateId_FailsClosedMissingTarget_WithoutThrowingOrPersisting(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var directory = await BuildWorkspaceAsync(new Dictionary<string, string> {
+            ["producer.poly"] = BadIdProducer,
+            ["consumer.poly"] = BadIdConsumer,
+        });
+        var run = await RunHarnessAsync(directory, """
+            using System;
+            using System.Globalization;
+            using System.IO;
+            using System.Linq;
+            using System.Threading.Tasks;
+            using ConsumerBad;
+            using Microsoft.EntityFrameworkCore;
+            using Poly.Generated.Contracts;
+            using Poly.Generated.Host;
+            using Poly.Generated.Producer;
+            using Poly.Runtime;
+            using Producer;
+
+            internal static class Program {
+                private sealed class Port : IStoragePort {
+                    public bool Exists(string entity, string property, string value) => false;
+                    public bool ExistsKey(string entity, System.Collections.Generic.IReadOnlyList<string> properties, System.Collections.Generic.IReadOnlyList<string> values) => false;
+                }
+
+                private static T Must<T>(DomainResult<T> result) =>
+                    result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
+
+                private static int Main() {
+                    var directory = Path.Combine(Path.GetTempPath(), "polyws_badid_" + Guid.NewGuid().ToString("N"));
+                    Directory.CreateDirectory(directory);
+                    try {
+                        var producerOptions = new DbContextOptionsBuilder<ProducerDbContext>()
+                            .UseSqlite("Data Source=" + Path.Combine(directory, "producer.sqlite")).Options;
+                        var consumerOptions = new DbContextOptionsBuilder<ConsumerBadDbContext>()
+                            .UseSqlite("Data Source=" + Path.Combine(directory, "consumer.sqlite")).Options;
+                        using (var seed = new ProducerDbContext(producerOptions)) {
+                            seed.Database.EnsureCreated();
+                            foreach (var id in new[] { "run_abc", "run_2" })
+                                seed.Set<global::Producer.Run>().Add(Must(global::Producer.Run.Create(id, seed)));
+                            seed.SaveChanges();
+                        }
+                        int shadowKey;
+                        using (var seed = new ConsumerBadDbContext(consumerOptions)) {
+                            seed.Database.EnsureCreated();
+                            var first = Must(Item.Create());
+                            seed.Set<Item>().Add(first);
+                            seed.SaveChanges();
+                            shadowKey = seed.Entry(first).Property<int>("Id").CurrentValue;
+                            seed.Set<Item>().Add(Must(Item.Create()));
+                            seed.SaveChanges();
+                        }
+                        var handler = new ConsumerBadObserveEventHandler(consumerOptions);
+                        var valid = handler.Handle(new EventEnvelope<P>(
+                            "e0", "producer", "PFinished", "k0", new P { Reason = "ok" },
+                            shadowKey.ToString(CultureInfo.InvariantCulture)));
+                        if (!valid.Succeeded)
+                            return Fail("valid numeric aggregate id did not route: " + valid.ErrorMessage);
+                        var bad = handler.Handle(new EventEnvelope<P>(
+                            "e1", "producer", "PFinished", "k1", new P { Reason = "bad" }, "run_abc"));
+                        if (bad.Succeeded || bad.ErrorKind != ContractErrorKind.MissingTarget)
+                            return Fail("bad aggregate id did not fail MissingTarget");
+                        using (var verify = new ConsumerBadDbContext(consumerOptions)) {
+                            var items = verify.Set<Item>().OrderBy(item => EF.Property<int>(item, "Id")).ToList();
+                            if (items.Count != 2)
+                                return Fail("bad aggregate id changed consumer row count");
+                            if (!items[0].Done)
+                                return Fail("valid numeric routing did not persist");
+                            if (items[1].Done)
+                                return Fail("bad aggregate id persisted consumer state");
+                        }
+                        Console.WriteLine("ok");
+                        return 0;
+                    }
+                    finally {
+                        if (Directory.Exists(directory))
+                            Directory.Delete(directory, recursive: true);
+                    }
+                }
+
+                private static int Fail(string message) {
+                    Console.Error.WriteLine(message);
+                    return 1;
+                }
+            }
+            """);
+        await Assert.That(run.ExitCode).IsEqualTo(0).Because(run.Stdout + run.Stderr);
+        await Assert.That(run.Stdout.Trim()).IsEqualTo("ok");
+    }
+
 }

@@ -194,6 +194,10 @@ internal class Reservation
         {
             return DomainResult.Failure(DomainFailure.Stage("'CheckIn' requires stage 'Confirmed' on entity 'Reservation'.", "Reservation.CheckIn", "Confirmed"));
         }
+        if (this.Room == null)
+        {
+            return DomainResult.Failure(DomainFailure.Required("'CheckIn' requires a linked 'room' on entity 'Reservation'.", "Reservation.room"));
+        }
         {
             if (!this.RoomReady())
             {

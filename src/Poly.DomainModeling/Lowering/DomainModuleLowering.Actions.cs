@@ -266,9 +266,12 @@ public sealed partial class DomainModuleLowering {
         // One local-name source for the guards and the effects body when a guard is present: both lower into
         // the same method block. Actions without inline guards keep their existing lowering and splice names.
         var methodNames = names ?? (action.Policies.Any(p => p.IsInlineGuard) ? new LocalNames() : null);
+        var hoistedRequiredNavigations = CollectHoistedRequiredNavigationNames(
+            action, entity, loweringSourceStage, stageEnumTypeName, analysis);
         var effectsBody = LowerActionToMethodBody(entity, action, paramNames, stageEnumTypeName,
             postTransitionNotifyStages, previousStageNotifyStages,
-            loweringSourceStage, domain, analysis, isVoid, methodNames, methodResultType);
+            loweringSourceStage, domain, analysis, isVoid, methodNames, methodResultType,
+            hoistedRequiredNavigations);
         effectsBody = SpliceContractBody(domain, entity, action, effectsBody, isVoid, analysis, splice, names);
         return BuildActionBodyWithGuards(action, entity, effectsBody, domain,
             guardSourceStage, stageEnumTypeName, isVoid, analysis, loweringSourceStage, methodResultType,
@@ -463,7 +466,8 @@ public sealed partial class DomainModuleLowering {
         IReadOnlySet<string>? previousStageNotifyStages,
         string? sourceStageName, Domain domain,
         INodeMetadataProvider analysis, bool isVoid = true, LocalNames? names = null,
-        Node? methodResultType = null) {
+        Node? methodResultType = null,
+        IReadOnlySet<string>? hoistedRequiredNavigations = null) {
         if (action.Effects.Count == 0) return null;
         var enumProps = GetEnumPropertyNames(entity, domain, analysis);
         var esm = analysis.GetStructure(entity);
@@ -476,7 +480,7 @@ public sealed partial class DomainModuleLowering {
                 TypeArguments: [MapDomainTypeRef(action.Result.Members[0].Type, domain, analysis)]));
         var parameterGuards = ParameterGuardFactsExtractor.FromAction(action, domain);
         var entryGuarded = action.Parameters
-            .Where(parameter => NeedsRequiredReferenceEntryGuard(action, parameter, domain, analysis))
+            .Where(parameter => NeedsRequiredReferenceEntryGuard(parameter, domain, analysis))
             .Select(parameter => parameter.Name)
             .ToList();
         if (entryGuarded.Count > 0) {
@@ -509,7 +513,8 @@ public sealed partial class DomainModuleLowering {
             ParameterEntityTypes = ActionParameterEntityTypes(action, domain),
             ActionPath = $"{entity.Name}.{action.Name}",
             LifecycleAssignedStages = lifecycleStages,
-            ParameterGuards = parameterGuards
+            ParameterGuards = parameterGuards,
+            HoistedRequiredNavigations = hoistedRequiredNavigations
         };
         var effectPass = new EffectLoweringPass(entity, context);
         return effectPass.LowerActionBody(action.Effects);

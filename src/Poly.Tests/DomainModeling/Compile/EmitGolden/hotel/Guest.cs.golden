@@ -232,6 +232,10 @@ internal class Guest
         {
             return DomainResult<EventHold>.Failure(DomainFailure.Required("'section' is required.", "Guest.BookSection"));
         }
+        if (hall == null)
+        {
+            return DomainResult<EventHold>.Failure(DomainFailure.Required("'hall' is required.", "Guest.BookSection"));
+        }
         if (this.CurrentStage != GuestStage.Active)
         {
             return DomainResult<EventHold>.Failure(DomainFailure.Stage("'BookSection' requires stage 'Active' on entity 'Guest'.", "Guest.BookSection", "Active"));

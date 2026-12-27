@@ -200,6 +200,25 @@ public sealed partial class MinimalApiGenerator {
     private Parameter CancellationTokenParameter() =>
         new("ct", new NamedTypeReference(CancellationTokenTypeName), new Default());
 
+    /// <summary>Every non-optional reference/Text action parameter is guarded before any query, in model
+    /// declaration order; contract value/reference structs, enums and value types cannot be null.</summary>
+    private IReadOnlyList<Property> RequiredEntryGuardParametersForHandler(Poly.DomainModeling.Ontology.Action action) {
+        var result = new List<Property>();
+        foreach (var parameter in action.Parameters) {
+            if (parameter.Constraints.Any(static constraint =>
+                    constraint is Poly.DomainModeling.Ontology.Constraints.OptionalConstraint))
+                continue;
+            if (IsValuePayloadType(parameter.Type.TypeName)
+                || _domain.ImportedContracts.SelectMany(contract => contract.EntityKeys)
+                    .Any(key => string.Equals(key.ReferenceTypeName, parameter.Type.TypeName, StringComparison.Ordinal))
+                || _enumLookup.ContainsKey(parameter.Type.TypeName)
+                || TypeMappingRegistry.IsNonNullableClrValueType(StorageTypeName(parameter.Type.TypeName)))
+                continue;
+            result.Add(parameter);
+        }
+        return result;
+    }
+
     private MethodDefinitionNode? BuildCreateHandlerMethod(Entity entity, string dbContextName) {
         var store = GetStorageEntity(entity);
         var key = RouteKeyFor(store);
@@ -352,7 +371,7 @@ public sealed partial class MinimalApiGenerator {
         if (actionDefinition is not null)
             nodes.AddRange(ValuePayloadGuardWriter.Guards(entity, actionDefinition, _domain, _analysis, returnType));
         if (actionDefinition is not null) {
-            foreach (var parameter in RequiredEntryGuardParameters(entity, actionDefinition)) {
+            foreach (var parameter in RequiredEntryGuardParametersForHandler(actionDefinition)) {
                 nodes.Add(new IfStatement(
                     new Equal(new Variable(parameter.Name), new Constant(null!)),
                     new Block([FailureReturn(returnType, "Required",

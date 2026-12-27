@@ -83,6 +83,10 @@ internal class Campaign
     }
     private DomainResult<CampaignMember> __BodyOfEnroll(Contact who)
     {
+        if (who == null)
+        {
+            return DomainResult<CampaignMember>.Failure(DomainFailure.Required("'who' is required.", "Campaign.Enroll"));
+        }
         if (this.CurrentStage != CampaignStage.Active)
         {
             return DomainResult<CampaignMember>.Failure(DomainFailure.Stage("'Enroll' requires stage 'Active' on entity 'Campaign'.", "Campaign.Enroll", "Active"));

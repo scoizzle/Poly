@@ -48,7 +48,7 @@ internal static class ApiRouteTable {
 
         foreach (var entity in entities.Where(e => storageLookup[e.Name].IsRoot)) {
             var store = storageLookup[entity.Name];
-            var key = MinimalApiGenerator.RouteKeyFor(store);
+            var key = MinimalApiGenerator.RouteKeyFor(domain, store);
             var route = $"/api/{Pluralizer.Pluralize(entity.Name).ToLowerInvariant()}";
             routes.Add(new ApiRoute(
                 "GET", route, [], new Dictionary<string, Entity>(StringComparer.Ordinal), null,
@@ -72,9 +72,9 @@ internal static class ApiRouteTable {
                 continue;
             var (parent, relNameRaw) = ctx;
             var parentStore = storageLookup[parent.Name];
-            var parentKey = MinimalApiGenerator.RouteKeyFor(parentStore);
+            var parentKey = MinimalApiGenerator.RouteKeyFor(domain, parentStore);
             var childStore = storageLookup[entity.Name];
-            var childKey = MinimalApiGenerator.RouteKeyFor(childStore);
+            var childKey = MinimalApiGenerator.RouteKeyFor(domain, childStore);
             var pascalRel = DomainTypeMapping.ToPascalCase(relNameRaw);
             var isCollection = parentStore.CollectionNavigations.Any(n =>
                 string.Equals(n.PropertyName, pascalRel, StringComparison.Ordinal));
@@ -97,7 +97,7 @@ internal static class ApiRouteTable {
 
         foreach (var entity in entities) {
             var store = storageLookup[entity.Name];
-            var key = MinimalApiGenerator.RouteKeyFor(store);
+            var key = MinimalApiGenerator.RouteKeyFor(domain, store);
             var parentCtx = store.IsRoot
                 ? null
                 : AggregateParent(entity, entities, storageLookup, aggregateLookup);
@@ -115,7 +115,7 @@ internal static class ApiRouteTable {
                     parentEntity = parent;
                     parentRelationship = relNameRaw;
                     var parentStore = storageLookup[parent.Name];
-                    var parentKey = MinimalApiGenerator.RouteKeyFor(parentStore);
+                    var parentKey = MinimalApiGenerator.RouteKeyFor(domain, parentStore);
                     var pascalRel = DomainTypeMapping.ToPascalCase(relNameRaw);
                     var isCollection = parentStore.CollectionNavigations.Any(n =>
                         string.Equals(n.PropertyName, pascalRel, StringComparison.Ordinal));

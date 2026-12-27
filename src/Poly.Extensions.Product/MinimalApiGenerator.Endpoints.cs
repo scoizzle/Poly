@@ -91,7 +91,7 @@ public sealed partial class MinimalApiGenerator {
             .Select(s => s.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var slot in slots.Where(s => s is { Kind: CreateSlotKind.Required, Shape: not CreateSlotShape.Scalar })) {
             if (!IsRequiredLink(slot) || slot.IsSelfNavigation
-                || !storage.TryGetValue(slot.Type.TypeName, out var target) || RouteKeyFor(target).Property is null
+                || !storage.TryGetValue(slot.Type.TypeName, out var target) || RouteKeyFor(domain, target).Property is null
                 || scalarNames.Contains(CreateLinkMemberName(slot.Name)))
                 return false;
         }

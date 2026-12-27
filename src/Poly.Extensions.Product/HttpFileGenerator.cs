@@ -117,7 +117,7 @@ public sealed class HttpFileGenerator {
             sb.AppendLine($"### List all {Pluralizer.Pluralize(DomainTypeMapping.ToCamelCase(entity.Name))}");
             sb.AppendLine($"GET {_baseUrl}{Materialize(listRoute)}");
             sb.AppendLine();
-            sb.AppendLine($"### Get {DomainTypeMapping.ToCamelCase(entity.Name)} by {(MinimalApiGenerator.RouteKeyFor(store).Property?.Name ?? "id")}");
+            sb.AppendLine($"### Get {DomainTypeMapping.ToCamelCase(entity.Name)} by {(MinimalApiGenerator.RouteKeyFor(_domain, store).Property?.Name ?? "id")}");
             sb.AppendLine($"GET {_baseUrl}{Materialize(detailRoute)}");
             sb.AppendLine();
             if (RouteFor(ApiRouteKind.Create, entity) is { } createRoute) {
@@ -132,7 +132,7 @@ public sealed class HttpFileGenerator {
                 var members = scalarProps.Select(p => $"\"{p.Name}\": {GetExampleJsonValue(p, notes)}")
                     .Concat(GetCreateSlots(entity).Where(MinimalApiGenerator.IsRequiredLink).Select(slot =>
                         $"\"{MinimalApiGenerator.CreateLinkMemberName(slot.Name)}\": "
-                        + GetExampleJsonValue(MinimalApiGenerator.RouteKeyFor(_storageLookup[slot.Type.TypeName]).Property!)))
+                        + GetExampleJsonValue(MinimalApiGenerator.RouteKeyFor(_domain, _storageLookup[slot.Type.TypeName]).Property!)))
                     .ToList();
                 // No member means no body: the route takes none, so the sample sends none.
                 if (members.Count > 0) {
@@ -198,7 +198,7 @@ public sealed class HttpFileGenerator {
     /// prints it (a JSON number, boolean, or quoted literal), or <c>1</c> for a shadow key — which has no value a client
     /// could know (P-12), the same id <see cref="GetKeyExample"/> uses.</summary>
     private string EntityKeyExampleJson(StorageEntity store) =>
-        MinimalApiGenerator.RouteKeyFor(store).Property is { } key ? GetExampleJsonValue(key) : "1";
+        MinimalApiGenerator.RouteKeyFor(_domain, store).Property is { } key ? GetExampleJsonValue(key) : "1";
 
     /// <summary>
     /// The path value a sample request uses for the entity's route key: the value its own create sample posts
@@ -207,7 +207,7 @@ public sealed class HttpFileGenerator {
     /// once #589 publishes it.
     /// </summary>
     private string GetKeyExample(Entity entity) {
-        var key = MinimalApiGenerator.RouteKeyFor(GetStorageEntity(entity));
+        var key = MinimalApiGenerator.RouteKeyFor(_domain, GetStorageEntity(entity));
         if (key.Property is null) return "1";
         var json = GetExampleJsonValue(key.Property);
         return json.StartsWith('"') && json.EndsWith('"') ? json[1..^1] : json;

@@ -34,7 +34,9 @@ public sealed partial class MinimalApiGenerator {
 
     private sealed record SqlGuardTerm(
         DomainExpression Node,
-        Node Predicate,
+        bool ClientOnly,
+        Node? Predicate,
+        Poly.DomainModeling.Lowering.LoweredExpression? ClientCondition,
         string FailureKind,
         string Message,
         string ElementPath,

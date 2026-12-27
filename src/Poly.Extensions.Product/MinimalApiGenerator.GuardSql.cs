@@ -2,12 +2,14 @@ using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Meaning;
+using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Constraints;
 using Poly.DomainModeling.Ontology.Effects;
 using Poly.Extensions.Storage;
 
 using Action = Poly.DomainModeling.Ontology.Action;
+using ValueType = Poly.DomainModeling.Ontology.ValueType;
 using SN = Poly.AbstractSyntax.Nodes;
 
 namespace Poly.Extensions.Product;
@@ -25,15 +27,38 @@ public sealed partial class MinimalApiGenerator {
         IReadOnlyDictionary<string, Entity> ParameterEntities,
         IReadOnlyDictionary<string, SqlValue> ParameterValues);
 
-    private SafeActionGuards? FindSafeActionGuards(Entity entity, BehaviorAction action) {
+    private sealed record ActionGuardPlan(Action Definition, IReadOnlyList<SqlGuardTerm> ClientTerms);
+
+    private static Action? ResolveActionDefinition(Entity entity, BehaviorAction action) {
         if (action.StageName is not null || entity.Stages.Count > 0)
             return null;
         var definitions = entity.Actions
             .Where(candidate => string.Equals(candidate.Name, action.Name, StringComparison.Ordinal))
             .ToList();
-        if (definitions.Count != 1)
+        return definitions.Count == 1 ? definitions[0] : null;
+    }
+
+    /// <summary>The parameter-only policy guards that run before any stored-row guard.</summary>
+    private ActionGuardPlan? FindActionGuardPlan(Entity entity, BehaviorAction action) {
+        if (ResolveActionDefinition(entity, action) is not { } definition)
             return null;
-        var definition = definitions[0];
+        var guards = new List<SqlGuardTerm>();
+        var localNames = new LocalNames();
+        foreach (var policy in definition.Policies) {
+            if (!IsClientOnlyGuard(entity, definition, policy.Expression))
+                break;
+            if (TryLowerClientGuard(entity, definition, policy.Expression, localNames) is not { } condition)
+                return null;
+            var (failureKind, message, elementPath, guard) = GuardFailure(definition, entity, policy);
+            guards.Add(new SqlGuardTerm(policy.Expression, true, null, condition,
+                failureKind, message, elementPath, guard, []));
+        }
+        return new ActionGuardPlan(definition, guards);
+    }
+
+    private SafeActionGuards? FindSafeActionGuards(Entity entity, BehaviorAction action) {
+        if (ResolveActionDefinition(entity, action) is not { } definition)
+            return null;
         if (definition.Policies.Count == 0)
             return null;
 
@@ -52,8 +77,21 @@ public sealed partial class MinimalApiGenerator {
         var guards = new List<SqlGuardTerm>();
         var ignored = new HashSet<DomainExpression>(Poly.Interpretation.ReferenceEqualityComparer.Instance);
         var subject = new Variable("x");
+        var localNames = new LocalNames();
         foreach (var policy in definition.Policies) {
-            // Every guard in the prefix is checked in SQL so a later collection guard can never
+            var (failureKind, message, elementPath, guard) = GuardFailure(definition, entity, policy);
+            // A guard over action parameters and constants never reads the stored row. Keep it out of
+            // the EF predicate (a captured null string would NRE inside the query) and evaluate it in
+            // C# in model order: before the query for the leading prefix, and against the row state
+            // when a state guard comes before it.
+            if (IsClientOnlyGuard(entity, definition, policy.Expression)) {
+                if (TryLowerClientGuard(entity, definition, policy.Expression, localNames) is not { } condition)
+                    return null;
+                guards.Add(new SqlGuardTerm(policy.Expression, true, null, condition,
+                    failureKind, message, elementPath, guard, []));
+                continue;
+            }
+            // Every state guard in the prefix is checked in SQL so a later collection guard can never
             // mask an earlier guard's failure. A guard the SQL translator cannot promise
             // (arithmetic overflow, a composite value) ends the prefix; later guards are left to
             // the entity method, whose loaded graph keeps them.
@@ -63,15 +101,216 @@ public sealed partial class MinimalApiGenerator {
             // Required before any guard, so this guard stays with that method rather than the SQL predicate.
             if (predicate is null || ReferencesEntityParameter(predicate, requiredEntityParameters))
                 break;
-            var (failureKind, message, elementPath, guard) = GuardFailure(definition, entity, policy);
             var collections = RootCollectionReferences(entity, policy.Expression);
             if (collections.Count > 0 && EmptyValue(policy.Expression, entity) is bool trueOnEmpty && trueOnEmpty)
                 ignored.Add(policy.Expression);
-            guards.Add(new SqlGuardTerm(policy.Expression, predicate, failureKind, message, elementPath, guard, collections));
+            guards.Add(new SqlGuardTerm(policy.Expression, false, predicate, null,
+                failureKind, message, elementPath, guard, collections));
         }
         if (ignored.Count == 0)
             return null;
         return new SafeActionGuards(definition, guards, ignored, parameterEntities, parameterValues);
+    }
+
+    private bool IsClientOnlyGuard(Entity entity, Action action, DomainExpression expression) =>
+        IsClientOnlyExpression(entity, action, expression,
+            action.Parameters.Select(parameter => parameter.Name).ToHashSet(StringComparer.Ordinal));
+
+    private bool IsClientOnlyExpression(Entity entity, Action action, DomainExpression expression, IReadOnlySet<string> parameters) {
+        switch (expression) {
+            case Literal:
+            case ParameterAccess { Name: var name } when parameters.Contains(name):
+                return true;
+            case PropertyAccess property: {
+                    if (parameters.Contains(property.Name))
+                        return true;
+                    if (entity.Properties.Any(candidate => string.Equals(candidate.Name, property.Name, StringComparison.Ordinal))
+                        || entity.Navigations.Any(candidate => string.Equals(candidate.Name, property.Name, StringComparison.Ordinal))
+                        || entity.Policies.Concat(entity.Stages.SelectMany(stage => stage.Policies))
+                            .Any(candidate => string.Equals(candidate.Name, property.Name, StringComparison.Ordinal)))
+                        return false;
+                    return IsEnumMemberLiteral(action, property.Name);
+                }
+            case MemberAccess access:
+                return IsClientOnlyExpression(entity, action, access.Target, parameters);
+            case FunctionCall call:
+                return !_domain.Functions.Any(function => string.Equals(function.Name, call.Name, StringComparison.Ordinal))
+                    && call.Arguments.All(argument => IsClientOnlyExpression(entity, action, argument, parameters));
+            case Poly.DomainModeling.Ontology.And and:
+                return IsClientOnlyExpression(entity, action, and.Left, parameters)
+                    && IsClientOnlyExpression(entity, action, and.Right, parameters);
+            case Poly.DomainModeling.Ontology.Or or:
+                return IsClientOnlyExpression(entity, action, or.Left, parameters)
+                    && IsClientOnlyExpression(entity, action, or.Right, parameters);
+            case Poly.DomainModeling.Ontology.Not not:
+                return IsClientOnlyExpression(entity, action, not.Operand, parameters);
+            case Comparison comparison:
+                return IsClientOnlyExpression(entity, action, comparison.Left, parameters)
+                    && IsClientOnlyExpression(entity, action, comparison.Right, parameters);
+            default:
+                return false;
+        }
+    }
+
+    private bool IsEnumMemberLiteral(Action action, string memberName) {
+        foreach (var parameter in action.Parameters) {
+            if (!_enumLookup.TryGetValue(parameter.Type.TypeName, out var enumType))
+                continue;
+            if (enumType.MemberNames.Contains(memberName, StringComparer.Ordinal))
+                return true;
+        }
+        return false;
+    }
+
+    private LoweredExpression? TryLowerClientGuard(
+        Entity entity, Action action, DomainExpression expression, LocalNames names) {
+        try {
+            var parameters = action.Parameters.ToDictionary(
+                parameter => parameter.Name,
+                parameter => (Node)new Parameter(parameter.Name),
+                StringComparer.Ordinal);
+            var enumNames = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var property in entity.Properties) {
+                if (_enumLookup.ContainsKey(property.Type.TypeName))
+                    enumNames[property.Name] = property.Type.TypeName;
+            }
+            foreach (var parameter in action.Parameters) {
+                if (_enumLookup.ContainsKey(parameter.Type.TypeName))
+                    enumNames[parameter.Name] = parameter.Type.TypeName;
+            }
+            var context = new LoweringContext(
+                new ThisReference(),
+                _analysis,
+                _domain,
+                Parameters: parameters,
+                ActionParameterNames: action.Parameters.Select(parameter => parameter.Name).ToHashSet(StringComparer.Ordinal),
+                EnumPropertyNames: enumNames,
+                ActionName: action.Name,
+                NavigationNameResolver: name => DomainTypeMapping.ToPascalCase(name),
+                IsCollectionNavigation: name => IsCollectionOf(entity, name),
+                PropertyTypeResolver: name => entity.Properties
+                    .FirstOrDefault(property => string.Equals(property.Name, name, StringComparison.Ordinal))?.Type.TypeName,
+                SourceEntityName: entity.Name,
+                Names: names);
+            return new DomainExpressionLoweringPass(context).LowerExpression(expression, new ThisReference());
+        }
+        catch (InvalidOperationException) {
+            return null;
+        }
+        catch (NotSupportedException) {
+            return null;
+        }
+    }
+
+    /// <summary>The required-reference entry guards the entity method runs before its policy guards.</summary>
+    private IReadOnlyList<Poly.DomainModeling.Ontology.Property> RequiredEntryGuardParameters(Entity entity, Action action) {
+        var result = new List<Poly.DomainModeling.Ontology.Property>();
+        foreach (var parameter in action.Parameters) {
+            if (parameter.Constraints.Any(static constraint => constraint is OptionalConstraint))
+                continue;
+            if (IsValuePayloadType(parameter.Type.TypeName)
+                || _enumLookup.ContainsKey(parameter.Type.TypeName)
+                || TypeMappingRegistry.IsNonNullableClrValueType(StorageTypeName(parameter.Type.TypeName)))
+                continue;
+            if (!RequiredReferenceParameterNeedsEntryGuard(action, parameter.Name))
+                continue;
+            result.Add(parameter);
+        }
+        return result;
+    }
+
+    private bool IsValuePayloadType(string typeName) =>
+        _domain.Types.OfType<ValueType>().Any(type => string.Equals(type.Name, typeName, StringComparison.Ordinal))
+        || _domain.ImportedContracts.SelectMany(contract => contract.Types)
+            .OfType<ValueType>()
+            .Any(type => string.Equals(type.Name, typeName, StringComparison.Ordinal));
+
+    private static bool RequiredReferenceParameterNeedsEntryGuard(Action action, string name) {
+        if (action.Policies.Any(policy => DomainExpressionReferences(policy.Expression, name)))
+            return true;
+        return EffectsNeedEntryGuard(action.Effects, name);
+    }
+
+    private static bool EffectsNeedEntryGuard(IEnumerable<Effect> effects, string name) {
+        foreach (var effect in effects) {
+            switch (effect) {
+                case AssignEffect assign when ExpressionNeedsEntryGuard(assign.Value, name):
+                    return true;
+                case ConditionalEffect conditional:
+                    if (DomainExpressionReferences(conditional.Condition, name)
+                        || EffectsNeedEntryGuard(conditional.ThenEffects, name)
+                        || (conditional.ElseEffects is { Count: > 0 } elseEffects
+                            && EffectsNeedEntryGuard(elseEffects, name)))
+                        return true;
+                    break;
+                case CompositeEffect composite:
+                    if (EffectsNeedEntryGuard(composite.Effects, name))
+                        return true;
+                    break;
+                case ForEachEffect loop:
+                    if ((loop.Where is not null && DomainExpressionReferences(loop.Where, name))
+                        || EffectsNeedEntryGuard(loop.Body, name))
+                        return true;
+                    break;
+                case CreateEntityInstance create:
+                    if (create.Initializers.Any(binding => ExpressionNeedsEntryGuard(binding.Expression, name)))
+                        return true;
+                    break;
+                case CreateEntityInRelationshipEffect createIn:
+                    if (createIn.Initializers.Any(binding => ExpressionNeedsEntryGuard(binding.Expression, name)))
+                        return true;
+                    break;
+                case InvokeActionEffect invoke:
+                    if (invoke.ParameterBindings.Any(binding => ExpressionNeedsEntryGuard(binding.Expression, name)))
+                        return true;
+                    break;
+            }
+        }
+        return false;
+    }
+
+    private static bool ExpressionNeedsEntryGuard(DomainExpression expression, string name) {
+        if (!DomainExpressionReferences(expression, name))
+            return false;
+        if (expression is Poly.DomainModeling.Ontology.ParameterAccess { Name: var parameterName }
+            && string.Equals(parameterName, name, StringComparison.Ordinal))
+            return false;
+        if (expression is Poly.DomainModeling.Ontology.PropertyAccess { Name: var propertyName }
+            && string.Equals(propertyName, name, StringComparison.Ordinal))
+            return false;
+        return true;
+    }
+
+    private static bool DomainExpressionReferences(DomainExpression expression, string name) {
+        if (expression is Poly.DomainModeling.Ontology.ParameterAccess { Name: var parameterName }
+            && string.Equals(parameterName, name, StringComparison.Ordinal))
+            return true;
+        if (expression is Poly.DomainModeling.Ontology.PropertyAccess { Name: var propertyName }
+            && string.Equals(propertyName, name, StringComparison.Ordinal))
+            return true;
+        if (expression is RelationshipNavigation navigation
+            && string.Equals(navigation.RelationshipName, name, StringComparison.Ordinal))
+            return true;
+        if (expression is AnyExpr any
+            && string.Equals(any.RelationshipName, name, StringComparison.Ordinal))
+            return true;
+        if (expression is AllExpr all
+            && string.Equals(all.RelationshipName, name, StringComparison.Ordinal))
+            return true;
+        if (expression is NoneExpr none
+            && string.Equals(none.RelationshipName, name, StringComparison.Ordinal))
+            return true;
+        if (expression is CountExpr count
+            && string.Equals(count.RelationshipName, name, StringComparison.Ordinal))
+            return true;
+        if (expression is SumExpr sum
+            && string.Equals(sum.RelationshipName, name, StringComparison.Ordinal))
+            return true;
+        foreach (var child in expression.Children) {
+            if (child is DomainExpression nested && DomainExpressionReferences(nested, name))
+                return true;
+        }
+        return false;
     }
 
     private static bool ReferencesEntityParameter(Node predicate, IReadOnlySet<string> parameterNames) {

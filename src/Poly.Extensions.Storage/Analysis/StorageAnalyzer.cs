@@ -462,6 +462,7 @@ public sealed class StorageAnalyzer {
             conv.Validate(storageEntity);
 
         // The vendor pack answers whether its dialect can index each final unique column.
+        var rejected = new HashSet<string>(StringComparer.Ordinal);
         foreach (var col in storageEntity.Columns) {
             if (!col.IsUnique || _conventions.All(conv => conv.IsUniqueKeyIndexable(col)))
                 continue;
@@ -471,6 +472,36 @@ public sealed class StorageAnalyzer {
                 : $"Column '{entity.Name}.{col.Name}' is unique but its {col.ColumnType} column "
                     + "cannot be a unique index key on this provider.";
             ReportColumnError(col.Source, message, StorageDiagnosticCodes.UnindexableUnique);
+            rejected.Add(col.Name);
+        }
+
+        // A declared key(...) is the entity's identity invariant, so each of its final columns must
+        // be indexable on the provider too (#1625). A single-column key over an already-unique
+        // column was checked above; never report the same column twice.
+        if (storageEntity.KeyIndex is { } keyIndex) {
+            foreach (var keyColumn in keyIndex.Columns) {
+                var col = storageEntity.Columns.FirstOrDefault(candidate =>
+                        string.Equals(candidate.Name, keyColumn.Name, StringComparison.Ordinal))
+                    ?? keyColumn;
+                // Vendor conventions answer "can this column be a unique index key?"; their predicate
+                // reads IsUnique only to skip columns nothing asked about, so probe a key column that
+                // is not itself declared `unique` as an index key.
+                var probe = col.IsUnique
+                    ? col
+                    : new StorageColumn(col.Source, col.ColumnType, col.ClrTypeName, col.IsEnum,
+                        col.IsRequired, col.HasDefault, isUnique: true, col.MaxLength, col.ColumnName,
+                        col.VerifiedRange, col.IsRangeVerified, col.IsColumnTypeDeclared);
+                if (rejected.Contains(col.Name)
+                    || _conventions.All(conv => conv.IsUniqueKeyIndexable(probe)))
+                    continue;
+                var message = col.DomainType is "Text" or "String"
+                    ? $"Column '{entity.Name}.{col.Name}' is part of the declared key but has no length: a {col.ColumnType} column "
+                        + "cannot be a unique index key on this provider. Give the property a length, for example length(1, 255)."
+                    : $"Column '{entity.Name}.{col.Name}' is part of the declared key but its {col.ColumnType} column "
+                        + "cannot be a unique index key on this provider.";
+                ReportColumnError(col.Source, message, StorageDiagnosticCodes.UnindexableUnique);
+                rejected.Add(col.Name);
+            }
         }
 
         return storageEntity;

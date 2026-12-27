@@ -175,7 +175,7 @@ public sealed class WorkspaceCodegenIntegrationTests {
         var proposal = authoring.Files.Single(file => file.FileName == "Proposal.cs").Source;
         await Assert.That(proposal).DoesNotContain("ProposalAcceptedHandler { get; set; }");
         await Assert.That(proposal).Contains("IProposalAcceptedHandler? proposalAcceptedHandler");
-        await Assert.That(proposal).Contains("proposalAcceptedHandler.Handle(this.Id, this.__eventVersion, request.DocumentId, request.Revision)");
+        await Assert.That(proposal).Contains("proposalAcceptedHandler.Handle(this.Id, this._eventVersion, request.DocumentId, request.Revision)");
     }
 
     [Test]
@@ -228,7 +228,7 @@ public sealed class WorkspaceCodegenIntegrationTests {
             string.Join("; ", primitive.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
         var primitiveProposal = Document(primitive, "authoring.poly")
             .Files.Single(file => file.FileName == "Proposal.cs").Source;
-        await Assert.That(primitiveProposal).Contains("proposalAcceptedHandler.Handle(this.Id, this.__eventVersion, documentId, revision)");
+        await Assert.That(primitiveProposal).Contains("proposalAcceptedHandler.Handle(this.Id, this._eventVersion, documentId, revision)");
 
         const string staged = """
             domain Authoring
@@ -255,7 +255,7 @@ public sealed class WorkspaceCodegenIntegrationTests {
             string.Join("; ", dispatched.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
         var stagedProposal = Document(dispatched, "authoring.poly")
             .Files.Single(file => file.FileName == "Proposal.cs").Source;
-        await Assert.That(stagedProposal).Contains("pingHandler.Handle(this.Id, this.__eventVersion, tag)");
+        await Assert.That(stagedProposal).Contains("pingHandler.Handle(this.Id, this._eventVersion, tag)");
     }
 
     [Test]

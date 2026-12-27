@@ -78,7 +78,7 @@ public sealed partial class DomainModuleLowering {
             $"Attach{ToPascalCase(rel.Name)}",
             resultType,
             Parameters: [child],
-            Body: new Block(DeduplicateVersionCalls(body)),
+            Body: new Block(body),
             AccessModifier: AccessModifier.Internal
         ));
     }

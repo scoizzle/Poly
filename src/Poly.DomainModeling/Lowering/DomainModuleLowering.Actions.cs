@@ -96,8 +96,6 @@ public sealed partial class DomainModuleLowering {
             domain, entity, action, hooks, mappedParameters, new ThisReference(), returnType,
             stageEnumTypeName, $"{entity.Name}.{action.Name}", methods,
             trackVersion: contractEventHooks is { Count: > 0 });
-        if (body is Block actionBlock)
-            body = new Block(DeduplicateVersionCalls([.. actionBlock.Nodes]), actionBlock.Variables);
         AddScopedActionMethods(methods, action.Name, returnType,
             mappedParameters,
             body,
@@ -111,34 +109,6 @@ public sealed partial class DomainModuleLowering {
     }
 
     internal const string ActionBodyPrefix = "__BodyOf";
-
-    /// <summary>
-    /// Drops a <c>RequireVersion(x)</c> statement immediately repeated for the same target in one
-    /// statement block. Two guards can independently name the same dependency; the second call
-    /// registers the same version and is dead.
-    /// </summary>
-    internal static List<Node> DeduplicateVersionCalls(List<Node> nodes) {
-        if (nodes.Count < 2)
-            return nodes;
-        var result = new List<Node>(nodes.Count);
-        foreach (var node in nodes) {
-            if (result.Count > 0
-                && node is Invoke { Arguments: [var current] } currentInvoke
-                && result[^1] is Invoke { Arguments: [var previous] } previousInvoke
-                && IsRequireVersion(previousInvoke.Delegate)
-                && IsRequireVersion(currentInvoke.Delegate)
-                && string.Equals(
-                    DomainExpressionLoweringPass.ExpressionKey(previous),
-                    DomainExpressionLoweringPass.ExpressionKey(current),
-                    StringComparison.Ordinal))
-                continue;
-            result.Add(node);
-        }
-        return result;
-    }
-
-    private static bool IsRequireVersion(Node node) =>
-        node is Member { MemberName: "RequireVersion" };
 
     /// <summary>
     /// Collects every <see cref="Parameter"/> node the lowered body (or its wrapper prologue/success
@@ -418,7 +388,7 @@ public sealed partial class DomainModuleLowering {
             trackVersion: contractEventHooks is { Count: > 0 });
         AddScopedActionMethods(methods, representative.Name, returnType,
             mappedParameters,
-            new Block(DeduplicateVersionCalls(nodes), locals),
+            new Block(nodes, locals),
             DomainAccess.Demote(
                 ActionGroupAccess(domain, variants), domain,
                 [.. representative.Parameters.Select(p => MapDomainTypeRef(p.Type, domain, analysis)), returnType]),
@@ -550,8 +520,7 @@ public sealed partial class DomainModuleLowering {
         var lowered = pass.LowerCondition(expr, new ThisReference());
         var body = lowered.Before(new Return(lowered.Value));
         var block = body as Block ?? new Block([body]);
-        var versions = ConcurrencyDependencyFacts.For(domain).CrossEntityVersionStatements(entity, expr);
-        return versions.Count == 0 ? block : new Block([.. versions, .. block.Nodes], block.Variables);
+        return block;
     }
 
     /// <summary>The internal <c>DomainResult&lt;bool&gt;</c> policy body (#1549): arithmetic failures and
@@ -583,7 +552,6 @@ public sealed partial class DomainModuleLowering {
         var success = new Invoke(new Member(resultType, "Success"), lowered.Value);
         var body = lowered.Before(new Return(success));
         var block = body as Block ?? new Block([body]);
-        var versions = ConcurrencyDependencyFacts.For(domain).CrossEntityVersionStatements(entity, expr);
-        return versions.Count == 0 ? block : new Block([.. versions, .. block.Nodes], block.Variables);
+        return block;
     }
 }

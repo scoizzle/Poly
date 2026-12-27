@@ -284,7 +284,7 @@ public sealed partial class DomainModuleLowering {
         AddScopedActionMethods(methods, methodName,
             new NamedTypeReference("DomainResult", TypeArguments: [targetType]),
             methodParams,
-            new Block(DeduplicateVersionCalls(bodyNodes), locals),
+            new Block(bodyNodes, locals),
             AccessModifier.Internal);
     }
 
@@ -997,7 +997,7 @@ public sealed partial class DomainModuleLowering {
                     AccessModifier.Public, domain,
                     [.. createParams.Select(p => p.TypeReference), createResultType]);
         AddScopedActionMethods(methods, factoryName, createResultType, createParams,
-            new Block(DeduplicateVersionCalls(createSuccessNodes), createLocals),
+            new Block(createSuccessNodes, createLocals),
             createAccess,
             staticReceiver: new NamedTypeReference(entity.Name));
         provenance?.AddMethod(entity.Name, factoryName, entityPath, entityLocation);

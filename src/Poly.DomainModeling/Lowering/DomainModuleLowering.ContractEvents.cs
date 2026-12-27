@@ -15,7 +15,7 @@ namespace Poly.DomainModeling.Lowering;
 
 // Contract events in a generated workspace domain project: each exported event gets a typed
 // handler interface and a handler parameter threaded into the producing action, which dispatches
-// the payload through that parameter inside its action scope before it commits.
+// the payload through that parameter inside its action before the caller saves.
 public sealed partial class DomainModuleLowering {
     private sealed record ContractEventHook(
         ContractEventDeclaration Declaration,
@@ -142,7 +142,7 @@ public sealed partial class DomainModuleLowering {
         return hooks;
     }
 
-    internal const string ContractEventVersionFieldName = "__eventVersion";
+    internal const string ContractEventVersionFieldName = "_eventVersion";
 
     private static IReadOnlyList<ContractEventHook> HooksForAction(
         IReadOnlyList<ContractEventHook> hooks, Action action) =>

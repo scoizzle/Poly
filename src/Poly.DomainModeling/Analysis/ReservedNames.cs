@@ -73,14 +73,14 @@ internal sealed record ReservedName(
 /// on <see cref="StructuralDomainAnalyzer"/> stays a second, expression-only list (G-06/G-21).
 /// </summary>
 internal static class ReservedNames {
-    /// <summary>The prefix the generated action-scope surface (snapshot/restore members, wrapper locals, the handler locals <c>__linkedTarget</c>, <c>__linkedMatched</c> and <c>__previousStage</c>, and <c>__EnterInitialStage</c>) lives under.</summary>
-    internal const string ActionScopePrefix = "__";
+    /// <summary>The prefix reserved for generated members and locals (the handler locals <c>__linkedTarget</c>, <c>__linkedMatched</c> and <c>__previousStage</c>, and <c>__EnterInitialStage</c>).</summary>
+    internal const string GeneratedMemberPrefix = "__";
 
-    internal const string ActionScopeReason = "names beginning `__` are the generated action-scope surface";
+    internal const string GeneratedMemberReason = "names beginning `__` are reserved for the generated surface";
 
-    /// <summary>True when <paramref name="identity"/> sits in the generated action-scope surface (L-03, D4).</summary>
-    internal static bool IsActionScopeName(string identity) =>
-        identity.StartsWith(ActionScopePrefix, StringComparison.Ordinal);
+    /// <summary>True when <paramref name="identity"/> carries the reserved generated-member prefix (L-03, D4).</summary>
+    internal static bool IsGeneratedMemberName(string identity) =>
+        identity.StartsWith(GeneratedMemberPrefix, StringComparison.Ordinal);
 
     private static readonly ReservedName[] Fixed = [
         // Create.cs:558 — every entity publishes the static Create factory.
@@ -121,8 +121,8 @@ internal static class ReservedNames {
             "shadows the Poly.Runtime namespace the generated member bodies call"),
     ];
 
-    private static readonly ReservedName ActionScopeRow =
-        new(ActionScopePrefix, ReservedKind.GeneratedMember, ActionScopeReason);
+    private static readonly ReservedName GeneratedMemberRow =
+        new(GeneratedMemberPrefix, ReservedKind.GeneratedMember, GeneratedMemberReason);
 
     /// <summary>
     /// Every fixed entity and module row, unfiltered by entity. The enum rows are
@@ -189,8 +189,8 @@ internal static class ReservedNames {
     /// <summary>
     /// True when <paramref name="identity"/>, as a subscription peer binder (<c>when Rel Stage as name</c>), would
     /// shadow a name the generated handler calls from expression position. The binder prints as the handler's
-    /// parameter, and every handler body calls <c>Poly.Runtime.ActionScope.Touch(this)</c> (L-03c) and returns the
-    /// non-generic <c>DomainResult</c>, so the rows are the action-parameter rows of a void action: one rule, one list.
+    /// parameter, and every handler body returns the non-generic <c>DomainResult</c>, so the rows are the
+    /// action-parameter rows of a void action: one rule, one list.
     /// The fan-out <c>for Rel as name</c> and general <c>for name in Rel</c> binders need no row: they lower to a
     /// generated <c>target{N}</c> local, never to the authored name.
     /// </summary>
@@ -213,8 +213,8 @@ internal static class ReservedNames {
     private static bool TryReservedInGeneratedBody(
         string identity, Domain? domain, Poly.Introspection.ITypeSystem? target,
         Func<ReservedName, bool> applies, out ReservedName row) {
-        if (IsActionScopeName(identity)) {
-            row = ActionScopeRow;
+        if (IsGeneratedMemberName(identity)) {
+            row = GeneratedMemberRow;
             return true;
         }
         // A parameter or binder named EXACTLY like a generated stage enum type shadows it where an action or handler reads
@@ -286,8 +286,8 @@ internal static class ReservedNames {
     /// </summary>
     public static bool TryReserved(
         string identity, Entity owner, Domain? domain, Poly.Introspection.ITypeSystem? target, out ReservedName row) {
-        if (IsActionScopeName(identity)) {
-            row = ActionScopeRow;
+        if (IsGeneratedMemberName(identity)) {
+            row = GeneratedMemberRow;
             return true;
         }
         foreach (var candidate in Rows(owner, domain, includeNavigationProperty: false, target)) {
@@ -356,6 +356,14 @@ internal static class ReservedNames {
                     StageEnumName.Default(other.Name), ReservedKind.GeneratedReference,
                     $"the generated stage enum of entity '{other.Name}'");
             }
+
+        if (domain is not null
+            && domain.ContractEvents.Any(contractEvent =>
+                string.Equals(contractEvent.EntityName, entity.Name, StringComparison.Ordinal)))
+            yield return new ReservedName(
+                Poly.DomainModeling.Lowering.DomainModuleLowering.ContractEventVersionFieldName,
+                ReservedKind.GeneratedMember,
+                "the contract-event version field");
 
         foreach (var nav in entity.Navigations) {
             // Relationships.cs:143,164,184.

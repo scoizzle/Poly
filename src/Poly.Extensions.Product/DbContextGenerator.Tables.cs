@@ -91,18 +91,21 @@ public sealed partial class DbContextGenerator {
         bodyNodes.Add(new Invoke(new Member(concurrencyToken, "HasDefaultValue"), new Constant(0L)));
 
         // A workspace entity that produces contract events keeps its per-transition event version
-        // in the private field the lowered action wrapper increments. Map that field to a real
-        // column so the version survives DbContext reloads (and matches WorkspaceSimulator's
-        // per-invocation version); otherwise every reload restarts at 0 and reuses idempotency keys.
+        // in the private field the lowered action increments. Map that field to a real column so
+        // the version survives DbContext reloads (and matches WorkspaceSimulator's per-invocation
+        // version); otherwise every reload restarts at 0 and reuses idempotency keys.
         if (EntityProducesContractEvents(entity)) {
             var eventVersion = new Invoke(
                 new Member(bParam, "Property"),
-                new Constant("__eventVersion")) {
+                new Constant("_eventVersion")) {
                 TypeArguments = [TypeReference.To(typeof(long))]
             };
+            var mappedEventVersion = new Invoke(
+                new Member(eventVersion, "HasColumnName"),
+                new Constant("EventVersion"));
             bodyNodes.Add(new Invoke(
-                new Member(eventVersion, "HasField"),
-                new Constant("__eventVersion")));
+                new Member(mappedEventVersion, "HasField"),
+                new Constant("_eventVersion")));
         }
 
         // Column configurations

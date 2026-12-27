@@ -838,7 +838,7 @@ internal sealed class StructuralDomainAnalyzer : INodeAnalyzer {
             reported.Add(entry.Node);
             context.ReportError(
                 entry.Node,
-                ReservedNames.IsActionScopeName(entry.MemberIdentity)
+                ReservedNames.IsGeneratedMemberName(entry.MemberIdentity)
                     ? $"Member '{entry.MemberIdentity}' on entity '{entity.Name}': {row.Reason}; rename it."
                     : row.Kind switch {
                         ReservedKind.Language =>
@@ -955,7 +955,7 @@ internal sealed class StructuralDomainAnalyzer : INodeAnalyzer {
                 continue;
             context.ReportError(
                 parameter,
-                ReservedNames.IsActionScopeName(parameter.Name)
+                ReservedNames.IsGeneratedMemberName(parameter.Name)
                     ? $"Parameter '{parameter.Name}' of action '{action.Name}': {row.Reason}; rename it."
                     : $"Parameter '{parameter.Name}' of action '{action.Name}' would shadow the generated " +
                     $"C# type '{row.Name}' that Emit calls from a generated member body; rename it.",

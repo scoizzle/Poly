@@ -318,7 +318,7 @@ internal sealed class SubscriptionAnalyzer : INodeAnalyzer {
             $"{string.Join(", ", subscription.StageNames)}' handler on entity '{entity.Name}'";
         context.ReportError(
             subscription,
-            ReservedNames.IsActionScopeName(binder) || ReservedNames.IsStageEnumRow(row)
+            ReservedNames.IsGeneratedMemberName(binder) || ReservedNames.IsStageEnumRow(row)
                 ? $"{handler}: {row.Reason}; rename it."
                 : $"{handler} would shadow the generated C# type '{row.Name}' that Emit calls from the generated " +
                 "handler body; rename it.",

@@ -204,14 +204,6 @@ public sealed partial class DomainModuleLowering {
         if (EffectHelpers.HasAutomaticTransitions(entity))
             nodes.Add(new Invoke(new Member(new ThisReference(), "ClearAutomaticStageChain")));
 
-        // #1597: a guard or effect condition that reads mutable state (a property some effect
-        // assigns, or a collection) registers the receiver's version. Pure append-only actions
-        // whose guards read only construction inputs keep no dependency and write no token.
-        var dependencyFacts = ConcurrencyDependencyFacts.For(domain);
-        var relevantStagePolicies = RelevantStagePolicies(entity, policyStageName ?? sourceStageName, stageEnumTypeName);
-        var readsMutable = dependencyFacts.ActionReadsMutableState(entity, action)
-            || dependencyFacts.PoliciesReadMutableState(entity, relevantStagePolicies);
-
         // Emit stage guard for stage-scoped actions.
         // Returns DomainResult[<T>].Failure(DomainFailure.Stage("'CheckOut' requires stage 'Active' on entity 'Patron'.", "Patron.CheckOut", "Active"))
         if (sourceStageName is not null && stageEnumTypeName is not null) {
@@ -229,21 +221,6 @@ public sealed partial class DomainModuleLowering {
                 ])));
         }
 
-        var actionParameterNames = action.Parameters
-            .Select(parameter => parameter.Name)
-            .ToHashSet(StringComparer.Ordinal);
-        var actionParameterEntityTypes = action.Parameters
-            .Where(parameter => domain.Types.OfType<Entity>().Any(candidate =>
-                string.Equals(candidate.Name, parameter.Type.TypeName, StringComparison.Ordinal)))
-            .ToDictionary(
-                parameter => parameter.Name,
-                parameter => (EntityName: parameter.Type.TypeName,
-                    Required: Poly.DomainModeling.Analysis.EntityStructureAnalyzer.IsRequired(parameter)),
-                StringComparer.Ordinal);
-        foreach (var condition in dependencyFacts.ActionEffectConditions(action))
-            nodes.AddRange(dependencyFacts.CrossEntityVersionStatements(
-                entity, condition, actionParameterNames, actionParameterEntityTypes));
-
         // Emit require guard clauses. Named entity policies are predicates, not
         // always-on invariants — they gate an action only when the action `require`s
         // them (FieldService AtCapacity must not block ClockIn / GoOffDuty).
@@ -260,10 +237,6 @@ public sealed partial class DomainModuleLowering {
                 lowered = SimplifyEstablishedNullGuards(lowered, establishedNullGuards);
                 if (lowered.Value is Constant { Value: true })
                     continue;
-                nodes.AddRange(ConcurrencyDependencyFacts.For(domain).CrossEntityVersionStatements(
-                    entity, policy.Expression,
-                    actionParameterNames,
-                    actionParameterEntityTypes));
                 nodes.AddRange(lowered.Statements);
                 locals.AddRange(lowered.Variables);
                 var guardFailure = FailureReturn(new FailureLowering.Spec(
@@ -360,7 +333,7 @@ public sealed partial class DomainModuleLowering {
         }
 
         // Block is a sequence; an empty action body is an empty block.
-        return new Block(DeduplicateVersionCalls(nodes), locals);
+        return new Block(nodes, locals);
     }
 
     /// <summary>The last node that can produce the action's return value; trailing <c>collection.Add</c> calls are void

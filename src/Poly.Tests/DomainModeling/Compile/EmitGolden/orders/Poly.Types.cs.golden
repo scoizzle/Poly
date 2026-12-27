@@ -12,3 +12,39 @@ public enum OrderState
     Delivered = 3,
     Cancelled = 4
 }
+
+internal sealed class __CustomerActionState
+{
+    internal __CustomerActionState(string p0, string p1, string p2, Order[] p3)
+    {
+        this.F0 = p0;
+        this.F1 = p1;
+        this.F2 = p2;
+        this.F3 = p3;
+    }
+    public string F0 { get; private set; }
+    public string F1 { get; private set; }
+    public string F2 { get; private set; }
+    public Order[] F3 { get; private set; }
+}
+
+internal sealed class __OrderActionState
+{
+    internal __OrderActionState(decimal p0, decimal p1, OrderState p2, string p3, Customer p4, OrderStage p5, OrderItem[] p6)
+    {
+        this.F0 = p0;
+        this.F1 = p1;
+        this.F2 = p2;
+        this.F3 = p3;
+        this.F4 = p4;
+        this.F5 = p5;
+        this.F6 = p6;
+    }
+    public decimal F0 { get; private set; }
+    public decimal F1 { get; private set; }
+    public OrderState F2 { get; private set; }
+    public string F3 { get; private set; }
+    public Customer F4 { get; private set; }
+    public OrderStage F5 { get; private set; }
+    public OrderItem[] F6 { get; private set; }
+}

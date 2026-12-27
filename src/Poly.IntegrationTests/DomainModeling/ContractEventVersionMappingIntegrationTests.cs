@@ -278,7 +278,7 @@ public sealed class ContractEventVersionMappingIntegrationTests {
                         var proposal = context.Set<Proposal>().Include(p => p.EventVersion).Single(p => p.Id == "p1");
                         if (proposal.EventVersion.Count != 1) return "collection lost after reload: " + proposal.EventVersion.Count;
                     }
-                    if (keys.Count != 1 || !keys[0].EndsWith(":2", System.StringComparison.Ordinal))
+                    if (keys.Count != 1 || !keys[0].EndsWith(":1", System.StringComparison.Ordinal))
                         return "event version wrong: " + string.Join(",", keys);
                     return "ok";
                 }
@@ -400,5 +400,112 @@ public sealed class ContractEventVersionMappingIntegrationTests {
             reviseSecondStep.Events.Single().IdempotencyKey,
         };
         await Assert.That(simulatorKeys.SequenceEqual(reloadKeys, StringComparer.Ordinal)).IsTrue();
+    }
+
+    [Test]
+    public async Task ReadOnlyAction_OnContractEventEntity_DoesNotBumpEventVersion_OrSave() {
+        const string authoring = """
+            domain Authoring
+            public value Note {
+              documentId: Text
+              revision: Number
+            }
+            public entity Proposal key(Id) {
+              Id: Text
+              Revision: Number default(0)
+              Open: stage {
+                public action Accept (request: Note) { transition to Accepted }
+              }
+              Accepted: stage {
+                public action Revise (request: Note) { }
+                Check: action () { }
+              }
+            }
+            ProposalAccepted: event Note on Proposal.Accepted
+            ProposalRevised: event Note on Proposal.Revise
+            """;
+        const string probe = """
+            using System.Collections.Generic;
+            using System.Linq;
+            using Authoring;
+            using Microsoft.Data.Sqlite;
+            using Microsoft.EntityFrameworkCore;
+            using Poly.Generated.Authoring;
+            using Poly.Generated.Contracts;
+            using Poly.Generated.Host;
+            using Poly.Runtime;
+
+            namespace VersionProbe;
+            public static class Probe {
+                private sealed class Port : IStoragePort {
+                    public bool Exists(string entity, string property, string value) => false;
+                    public bool ExistsKey(string entity, IReadOnlyList<string> properties, IReadOnlyList<string> values) => false;
+                }
+                private static long EventVersion(SqliteConnection connection) {
+                    using var command = connection.CreateCommand();
+                    command.CommandText = "SELECT EventVersion FROM Proposals WHERE Id = 'p1'";
+                    return System.Convert.ToInt64(command.ExecuteScalar());
+                }
+                public static string Run() {
+                    var keys = new List<string>();
+                    var accepted = new AuthoringProposalAcceptedEventDispatcher {
+                        RealtimeObserveAcceptedHandler = envelope => {
+                            keys.Add(envelope.IdempotencyKey);
+                            return ContractCallResult.Success();
+                        },
+                    };
+                    using var connection = new SqliteConnection("Data Source=:memory:");
+                    connection.Open();
+                    var options = new DbContextOptionsBuilder<AuthoringDbContext>().UseSqlite(connection).Options;
+                    using (var seed = new AuthoringDbContext(options)) {
+                        seed.Database.EnsureCreated();
+                        var created = Proposal.Create("p1", new Port());
+                        if (!created.IsSuccess) return "create failed: " + created.ErrorMessage;
+                        seed.Set<Proposal>().Add(created.Value!);
+                        seed.SaveChanges();
+                    }
+                    using (var context = new AuthoringDbContext(options)) {
+                        var proposal = context.Set<Proposal>().Single(p => p.Id == "p1");
+                        var result = proposal.Accept(new Note { DocumentId = "doc_1", Revision = 1 }, accepted);
+                        if (!result.IsSuccess) return "accept failed: " + result.ErrorMessage;
+                        context.SaveChanges();
+                    }
+                    if (EventVersion(connection) != 1) return "accept version wrong: " + EventVersion(connection);
+                    using (var context = new AuthoringDbContext(options)) {
+                        var proposal = context.Set<Proposal>().Single(p => p.Id == "p1");
+                        var check = proposal.Check();
+                        if (!check.IsSuccess) return "direct check failed: " + check.ErrorMessage;
+                        context.SaveChanges();
+                    }
+                    if (EventVersion(connection) != 1)
+                        return "read-only action changed event version: " + EventVersion(connection);
+                    if (keys.Count != 1 || !keys[0].EndsWith(":1", System.StringComparison.Ordinal))
+                        return "event key wrong: " + string.Join(",", keys);
+                    return "ok";
+                }
+            }
+            """;
+        var compiled = Workspace().Compile([
+            new WorkspaceDocument("authoring.poly", authoring),
+            new WorkspaceDocument("realtime.poly", RealtimeConsumer(authoring)),
+        ]);
+        await Assert.That(compiled.Succeeded).IsTrue().Because(
+            string.Join("; ", compiled.Diagnostics.Select(diagnostic => $"{diagnostic.Code}: {diagnostic.Message}")));
+        var (assembly, files) = CompileWorkspaceAssembly(compiled, probe);
+        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        var proposalSource = files["Authoring/Proposal.cs"];
+        var checkStart = proposalSource.IndexOf("public DomainResult Check(", StringComparison.Ordinal);
+        await Assert.That(checkStart).IsGreaterThanOrEqualTo(0);
+        var checkEnd = proposalSource.IndexOf("\n    public ", checkStart + 1, StringComparison.Ordinal);
+        var checkMethod = checkEnd < 0 ? proposalSource[checkStart..] : proposalSource[checkStart..checkEnd];
+        await Assert.That(checkMethod).DoesNotContain("CaptureActionState");
+        await Assert.That(checkMethod).DoesNotContain("_eventVersion");
+        var handlerFile = files.FirstOrDefault(file =>
+            file.Key.StartsWith("Authoring/", StringComparison.Ordinal) && file.Value.Contains("CheckAsync", StringComparison.Ordinal));
+        await Assert.That(handlerFile.Key).IsNotNull();
+        var handlerStart = handlerFile.Value.IndexOf("CheckAsync", StringComparison.Ordinal);
+        var handlerEnd = handlerFile.Value.IndexOf("\n    }\n", handlerStart, StringComparison.Ordinal);
+        var checkHandler = handlerEnd < 0 ? handlerFile.Value[handlerStart..] : handlerFile.Value[handlerStart..(handlerEnd + 7)];
+        await Assert.That(checkHandler).DoesNotContain("SaveChanges");
     }
 }

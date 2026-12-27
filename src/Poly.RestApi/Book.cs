@@ -69,24 +69,5 @@ internal class Book
         var __created = new Book(__title, __author, __isbn, __pages, __genre);
         return DomainResult<Book>.Success(__created);
     }
-    internal object CaptureActionState()
-    {
-        var __capturedSlots = new object?[5];
-        __capturedSlots[0] = this.Title;
-        __capturedSlots[1] = this.Author;
-        __capturedSlots[2] = this.ISBN;
-        __capturedSlots[3] = this.Pages;
-        __capturedSlots[4] = this.Genre;
-        return __capturedSlots;
-    }
-    internal void RestoreActionState(object state)
-    {
-        var __savedSlots = (object?[])state;
-        this.Title = (string)__savedSlots[0]!;
-        this.Author = (string)__savedSlots[1]!;
-        this.ISBN = (string)__savedSlots[2]!;
-        this.Pages = (long)__savedSlots[3]!;
-        this.Genre = (Library.Genre)__savedSlots[4]!;
-    }
     public static bool ExistsWithISBN(IStoragePort db, string isbn) => db.Exists("Library.Book", "ISBN", isbn);
 }

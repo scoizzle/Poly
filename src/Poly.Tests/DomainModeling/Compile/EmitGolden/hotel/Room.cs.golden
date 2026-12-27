@@ -65,6 +65,16 @@ internal class Room
     }
     internal DomainResult TakeOutOfService()
     {
+        if (this.CurrentStage != RoomStage.InService)
+        {
+            return DomainResult.Failure(DomainFailure.Stage("'TakeOutOfService' requires stage 'InService' on entity 'Room'.", "Room.TakeOutOfService", "InService"));
+        }
+        {
+            if (!this.IsVacant())
+            {
+                return DomainResult.Failure(DomainFailure.Policy("'TakeOutOfService' blocked by policy 'IsVacant'.", "Room.TakeOutOfService", "IsVacant"));
+            }
+        }
         var __savedThisState = this.CaptureActionState();
         var __succeeded = false;
         try
@@ -87,16 +97,6 @@ internal class Room
     }
     private DomainResult __BodyOfTakeOutOfService()
     {
-        if (this.CurrentStage != RoomStage.InService)
-        {
-            return DomainResult.Failure(DomainFailure.Stage("'TakeOutOfService' requires stage 'InService' on entity 'Room'.", "Room.TakeOutOfService", "InService"));
-        }
-        {
-            if (!this.IsVacant())
-            {
-                return DomainResult.Failure(DomainFailure.Policy("'TakeOutOfService' blocked by policy 'IsVacant'.", "Room.TakeOutOfService", "IsVacant"));
-            }
-        }
         this.Offline = true;
         this.CurrentStage = RoomStage.OutOfService;
         return DomainResult.Success();
@@ -112,6 +112,10 @@ internal class Room
     }
     internal DomainResult ReturnToService()
     {
+        if (this.CurrentStage != RoomStage.OutOfService)
+        {
+            return DomainResult.Failure(DomainFailure.Stage("'ReturnToService' requires stage 'OutOfService' on entity 'Room'.", "Room.ReturnToService", "OutOfService"));
+        }
         var __savedThisState = this.CaptureActionState();
         var __succeeded = false;
         try
@@ -134,10 +138,6 @@ internal class Room
     }
     private DomainResult __BodyOfReturnToService()
     {
-        if (this.CurrentStage != RoomStage.OutOfService)
-        {
-            return DomainResult.Failure(DomainFailure.Stage("'ReturnToService' requires stage 'OutOfService' on entity 'Room'.", "Room.ReturnToService", "OutOfService"));
-        }
         this.Offline = false;
         this.CurrentStage = RoomStage.InService;
         return DomainResult.Success();
@@ -232,39 +232,28 @@ internal class Room
         property.AttachRooms(__created);
         return DomainResult<Room>.Success(__created);
     }
-    internal object CaptureActionState()
+    internal __RoomActionState CaptureActionState() => new __RoomActionState(this.Number, this.Floor, this.NightlyRate, this.MaxOccupancy, this.Occupied, this.Dirty, this.Offline, this.Property, this.RoomType, this.CurrentStage, this._stays.ToArray());
+    internal void RestoreActionState(__RoomActionState state)
     {
-        var __capturedSlots = new object?[11];
-        __capturedSlots[0] = this.Number;
-        __capturedSlots[1] = this.Floor;
-        __capturedSlots[2] = this.NightlyRate;
-        __capturedSlots[3] = this.MaxOccupancy;
-        __capturedSlots[4] = this.Occupied;
-        __capturedSlots[5] = this.Dirty;
-        __capturedSlots[6] = this.Offline;
-        __capturedSlots[7] = this.Property;
-        __capturedSlots[8] = this.RoomType;
-        __capturedSlots[9] = this.CurrentStage;
-        __capturedSlots[10] = this._stays.Count;
-        return __capturedSlots;
-    }
-    internal void RestoreActionState(object state)
-    {
-        var __savedSlots = (object?[])state;
-        this.Number = (string)__savedSlots[0]!;
-        this.Floor = (long)__savedSlots[1]!;
-        this.NightlyRate = (decimal)__savedSlots[2]!;
-        this.MaxOccupancy = (long)__savedSlots[3]!;
-        this.Occupied = (bool)__savedSlots[4]!;
-        this.Dirty = (bool)__savedSlots[5]!;
-        this.Offline = (bool)__savedSlots[6]!;
-        this.Property = (Hotel.Property)__savedSlots[7]!;
-        this.RoomType = (Hotel.RoomType)__savedSlots[8]!;
-        this.CurrentStage = (RoomStage)__savedSlots[9]!;
-        int __savedCount10 = (int)__savedSlots[10]!;
-        while (this._stays.Count > __savedCount10)
+        this.Number = state.F0;
+        this.Floor = state.F1;
+        this.NightlyRate = state.F2;
+        this.MaxOccupancy = state.F3;
+        this.Occupied = state.F4;
+        this.Dirty = state.F5;
+        this.Offline = state.F6;
+        this.Property = state.F7;
+        this.RoomType = state.F8;
+        this.CurrentStage = state.F9;
+        while (this._stays.Count > 0)
         {
             this._stays.RemoveAt(this._stays.Count - 1);
+        }
+        int __restoreIndex10 = 0;
+        while (__restoreIndex10 < state.F10.Length)
+        {
+            this._stays.Add(state.F10[__restoreIndex10]);
+            __restoreIndex10++;
         }
     }
     public static bool ExistsWithNumber(IStoragePort db, string number) => db.Exists("Hotel.Room", "Number", number);

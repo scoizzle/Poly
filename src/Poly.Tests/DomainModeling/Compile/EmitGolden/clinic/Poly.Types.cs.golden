@@ -12,3 +12,55 @@ public enum VisitState
     Completed = 3,
     NoShow = 4
 }
+
+internal sealed class __DoctorActionState
+{
+    internal __DoctorActionState(string p0, string p1, Schedule p2)
+    {
+        this.F0 = p0;
+        this.F1 = p1;
+        this.F2 = p2;
+    }
+    public string F0 { get; private set; }
+    public string F1 { get; private set; }
+    public Schedule F2 { get; private set; }
+}
+
+internal sealed class __ScheduleActionState
+{
+    internal __ScheduleActionState(string p0, string p1)
+    {
+        this.F0 = p0;
+        this.F1 = p1;
+    }
+    public string F0 { get; private set; }
+    public string F1 { get; private set; }
+}
+
+internal sealed class __PatientActionState
+{
+    internal __PatientActionState(string p0, Visit[] p1)
+    {
+        this.F0 = p0;
+        this.F1 = p1;
+    }
+    public string F0 { get; private set; }
+    public Visit[] F1 { get; private set; }
+}
+
+internal sealed class __VisitActionState
+{
+    internal __VisitActionState(string p0, VisitState p1, Patient p2, Doctor p3, VisitStage p4)
+    {
+        this.F0 = p0;
+        this.F1 = p1;
+        this.F2 = p2;
+        this.F3 = p3;
+        this.F4 = p4;
+    }
+    public string F0 { get; private set; }
+    public VisitState F1 { get; private set; }
+    public Patient F2 { get; private set; }
+    public Doctor F3 { get; private set; }
+    public VisitStage F4 { get; private set; }
+}

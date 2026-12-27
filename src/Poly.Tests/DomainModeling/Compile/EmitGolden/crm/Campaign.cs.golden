@@ -51,13 +51,15 @@ internal class Campaign
     }
     internal DomainResult<CampaignMember> Enroll(Contact who)
     {
-        var __savedThisState = this.CaptureActionState();
-        var __savedTarget0 = who;
-        object __savedTargetState0 = null!;
-        if (__savedTarget0 != null)
+        if (who == null)
         {
-            __savedTargetState0 = __savedTarget0.CaptureActionState();
+            return DomainResult<CampaignMember>.Failure(DomainFailure.Required("'who' is required.", "Campaign.Enroll"));
         }
+        if (this.CurrentStage != CampaignStage.Active)
+        {
+            return DomainResult<CampaignMember>.Failure(DomainFailure.Stage("'Enroll' requires stage 'Active' on entity 'Campaign'.", "Campaign.Enroll", "Active"));
+        }
+        var __savedThisState = this.CaptureActionState();
         var __succeeded = false;
         try
         {
@@ -73,24 +75,12 @@ internal class Campaign
         {
             if (!__succeeded)
             {
-                if (__savedTarget0 != null)
-                {
-                    __savedTarget0.RestoreActionState(__savedTargetState0);
-                }
                 this.RestoreActionState(__savedThisState);
             }
         }
     }
     private DomainResult<CampaignMember> __BodyOfEnroll(Contact who)
     {
-        if (who == null)
-        {
-            return DomainResult<CampaignMember>.Failure(DomainFailure.Required("'who' is required.", "Campaign.Enroll"));
-        }
-        if (this.CurrentStage != CampaignStage.Active)
-        {
-            return DomainResult<CampaignMember>.Failure(DomainFailure.Stage("'Enroll' requires stage 'Active' on entity 'Campaign'.", "Campaign.Enroll", "Active"));
-        }
         var __create0 = this.CreateMembers(who);
         if (!__create0.IsSuccess)
         {
@@ -101,6 +91,10 @@ internal class Campaign
     }
     internal DomainResult End()
     {
+        if (this.CurrentStage != CampaignStage.Active)
+        {
+            return DomainResult.Failure(DomainFailure.Stage("'End' requires stage 'Active' on entity 'Campaign'.", "Campaign.End", "Active"));
+        }
         var __savedThisState = this.CaptureActionState();
         var __succeeded = false;
         try
@@ -123,10 +117,6 @@ internal class Campaign
     }
     private DomainResult __BodyOfEnd()
     {
-        if (this.CurrentStage != CampaignStage.Active)
-        {
-            return DomainResult.Failure(DomainFailure.Stage("'End' requires stage 'Active' on entity 'Campaign'.", "Campaign.End", "Active"));
-        }
         this.CurrentStage = CampaignStage.Ended;
         return DomainResult.Success();
     }
@@ -140,23 +130,20 @@ internal class Campaign
         var __created = new Campaign(__name);
         return DomainResult<Campaign>.Success(__created);
     }
-    internal object CaptureActionState()
+    internal __CampaignActionState CaptureActionState() => new __CampaignActionState(this.Name, this.CurrentStage, this._members.ToArray());
+    internal void RestoreActionState(__CampaignActionState state)
     {
-        var __capturedSlots = new object?[3];
-        __capturedSlots[0] = this.Name;
-        __capturedSlots[1] = this.CurrentStage;
-        __capturedSlots[2] = this._members.Count;
-        return __capturedSlots;
-    }
-    internal void RestoreActionState(object state)
-    {
-        var __savedSlots = (object?[])state;
-        this.Name = (string)__savedSlots[0]!;
-        this.CurrentStage = (CampaignStage)__savedSlots[1]!;
-        int __savedCount2 = (int)__savedSlots[2]!;
-        while (this._members.Count > __savedCount2)
+        this.Name = state.F0;
+        this.CurrentStage = state.F1;
+        while (this._members.Count > 0)
         {
             this._members.RemoveAt(this._members.Count - 1);
+        }
+        int __restoreIndex2 = 0;
+        while (__restoreIndex2 < state.F2.Length)
+        {
+            this._members.Add(state.F2[__restoreIndex2]);
+            __restoreIndex2++;
         }
     }
 }

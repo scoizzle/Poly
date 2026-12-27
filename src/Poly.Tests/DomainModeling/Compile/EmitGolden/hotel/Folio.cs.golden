@@ -78,6 +78,16 @@ internal class Folio
     }
     internal DomainResult Settle()
     {
+        if (this.CurrentStage != FolioStage.Open)
+        {
+            return DomainResult.Failure(DomainFailure.Stage("'Settle' requires stage 'Open' on entity 'Folio'.", "Folio.Settle", "Open"));
+        }
+        {
+            if (!this.HasBalance())
+            {
+                return DomainResult.Failure(DomainFailure.Policy("'Settle' blocked by policy 'HasBalance'.", "Folio.Settle", "HasBalance"));
+            }
+        }
         var __savedThisState = this.CaptureActionState();
         var __succeeded = false;
         try
@@ -100,22 +110,22 @@ internal class Folio
     }
     private DomainResult __BodyOfSettle()
     {
-        if (this.CurrentStage != FolioStage.Open)
-        {
-            return DomainResult.Failure(DomainFailure.Stage("'Settle' requires stage 'Open' on entity 'Folio'.", "Folio.Settle", "Open"));
-        }
-        {
-            if (!this.HasBalance())
-            {
-                return DomainResult.Failure(DomainFailure.Policy("'Settle' blocked by policy 'HasBalance'.", "Folio.Settle", "HasBalance"));
-            }
-        }
         this.Balance = 0L;
         this.CurrentStage = FolioStage.Settled;
         return DomainResult.Success();
     }
     internal DomainResult CloseEmpty()
     {
+        if (this.CurrentStage != FolioStage.Open)
+        {
+            return DomainResult.Failure(DomainFailure.Stage("'CloseEmpty' requires stage 'Open' on entity 'Folio'.", "Folio.CloseEmpty", "Open"));
+        }
+        {
+            if (!this.IsSettled())
+            {
+                return DomainResult.Failure(DomainFailure.Policy("'CloseEmpty' blocked by policy 'IsSettled'.", "Folio.CloseEmpty", "IsSettled"));
+            }
+        }
         var __savedThisState = this.CaptureActionState();
         var __succeeded = false;
         try
@@ -138,16 +148,6 @@ internal class Folio
     }
     private DomainResult __BodyOfCloseEmpty()
     {
-        if (this.CurrentStage != FolioStage.Open)
-        {
-            return DomainResult.Failure(DomainFailure.Stage("'CloseEmpty' requires stage 'Open' on entity 'Folio'.", "Folio.CloseEmpty", "Open"));
-        }
-        {
-            if (!this.IsSettled())
-            {
-                return DomainResult.Failure(DomainFailure.Policy("'CloseEmpty' blocked by policy 'IsSettled'.", "Folio.CloseEmpty", "IsSettled"));
-            }
-        }
         this.CurrentStage = FolioStage.Settled;
         return DomainResult.Success();
     }
@@ -173,19 +173,11 @@ internal class Folio
         reservation.AttachFolio(__created);
         return DomainResult<Folio>.Success(__created);
     }
-    internal object CaptureActionState()
+    internal __FolioActionState CaptureActionState() => new __FolioActionState(this.Balance, this.Reservation, this.CurrentStage);
+    internal void RestoreActionState(__FolioActionState state)
     {
-        var __capturedSlots = new object?[3];
-        __capturedSlots[0] = this.Balance;
-        __capturedSlots[1] = this.Reservation;
-        __capturedSlots[2] = this.CurrentStage;
-        return __capturedSlots;
-    }
-    internal void RestoreActionState(object state)
-    {
-        var __savedSlots = (object?[])state;
-        this.Balance = (decimal)__savedSlots[0]!;
-        this.Reservation = (Hotel.Reservation)__savedSlots[1]!;
-        this.CurrentStage = (FolioStage)__savedSlots[2]!;
+        this.Balance = state.F0;
+        this.Reservation = state.F1;
+        this.CurrentStage = state.F2;
     }
 }

@@ -19,3 +19,45 @@ public enum CargoKind
     Hazardous = 2,
     Oversize = 3
 }
+
+internal sealed class __WarehouseActionState
+{
+    internal __WarehouseActionState(string p0, string p1, string p2, long p3, long p4, TruckStatus p5, Truck[] p6)
+    {
+        this.F0 = p0;
+        this.F1 = p1;
+        this.F2 = p2;
+        this.F3 = p3;
+        this.F4 = p4;
+        this.F5 = p5;
+        this.F6 = p6;
+    }
+    public string F0 { get; private set; }
+    public string F1 { get; private set; }
+    public string F2 { get; private set; }
+    public long F3 { get; private set; }
+    public long F4 { get; private set; }
+    public TruckStatus F5 { get; private set; }
+    public Truck[] F6 { get; private set; }
+}
+
+internal sealed class __TruckActionState
+{
+    internal __TruckActionState(string p0, long p1, long p2, TruckStatus p3, Warehouse p4, TruckStage p5, Delivery[] p6)
+    {
+        this.F0 = p0;
+        this.F1 = p1;
+        this.F2 = p2;
+        this.F3 = p3;
+        this.F4 = p4;
+        this.F5 = p5;
+        this.F6 = p6;
+    }
+    public string F0 { get; private set; }
+    public long F1 { get; private set; }
+    public long F2 { get; private set; }
+    public TruckStatus F3 { get; private set; }
+    public Warehouse F4 { get; private set; }
+    public TruckStage F5 { get; private set; }
+    public Delivery[] F6 { get; private set; }
+}

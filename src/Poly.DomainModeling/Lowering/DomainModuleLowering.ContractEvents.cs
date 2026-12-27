@@ -212,7 +212,7 @@ public sealed partial class DomainModuleLowering {
         var prologue = new List<Node>();
         var success = new List<Node>();
         var locals = new List<Node>();
-        if (hooks.Count == 0 && !trackVersion)
+        if (hooks.Count == 0)
             return (prologue, success, locals);
         var versionFieldName = ContractEventVersionNames.FieldName(entity);
         if (trackVersion) {
@@ -220,8 +220,6 @@ public sealed partial class DomainModuleLowering {
             success.Add(new Assignment(version,
                 new Poly.AbstractSyntax.Nodes.Add(version, new Constant(1L))));
         }
-        if (hooks.Count == 0)
-            return (prologue, success, locals);
         // The lowered module's host (the workspace simulator) observes contract events itself, so an
         // unwired handler is a success placeholder here; the C# printer replaces this private body with
         // DomainFailure.MissingHandler (#1599), the same seam operation ports use (#1576).

@@ -707,13 +707,9 @@ public sealed partial class MinimalApiGenerator {
         var key = RouteKeyFor(store);
         if (key.Property is { } property)
             return new Member(valueExpr, property.Name);
-        var shadow = DbContextGenerator.ShadowKeyName(createdEntity, store);
-        return new Invoke(
-            new Member(new NamedTypeReference("Microsoft.EntityFrameworkCore.EF"), "Property"),
-            valueExpr,
-            new Constant(shadow)) {
-            TypeArguments = [ClrTypeNode(key.ClrType)],
-        };
+        // A shadow key has no CLR property to read before save: EF.Property is only valid inside a
+        // LINQ query. Match the Create handler, which attributes the save to the created entity itself.
+        return valueExpr;
     }
 
     private bool ActionNeedsRootBump(Entity entity, BehaviorAction action) {
@@ -1445,6 +1441,15 @@ public sealed partial class MinimalApiGenerator {
                     new ThrowStatement(new Constant(null!)) { IsRethrow = true },
                 ])));
         }
+        // Cancellation and provider failures must also leave no pending Added/Modified/Deleted entries
+        // for a later save or a reused scoped context to observe.
+        catches.Add(new CatchClause(
+            new NamedTypeReference("Exception", "System"),
+            null,
+            new Block([
+                ClearTrackedState(),
+                new ThrowStatement(new Constant(null!)) { IsRethrow = true },
+            ])));
         var bodyNodes = new List<Node> {
             new TryCatchFinally(
                 new Block([

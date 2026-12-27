@@ -97,6 +97,95 @@ public sealed class ActionRollbackEmissionTests {
         }
         """;
 
+    private const string ParameterizedNested = """
+        domain ParamNested
+
+        Shop: entity key(Id) {
+          Id: Text unique prefixed("shop_")
+          Total: Number default(0)
+          carts: many Cart
+          Blocked: policy { Total < 0 }
+
+          Open: action { create in carts { Tag: "a" } }
+          Fail: action require Blocked { }
+          Submit: action (item: Product) {
+            assign Total to Total + 1
+            for carts as c invoke c.AddItem(product: item)
+            assign Total to Total + 1
+            invoke Fail
+          }
+        }
+
+        Cart: entity key(Id) {
+          Id: Text unique prefixed("cart_")
+          Tag: Text
+          Count: Number default(0)
+          shop: Shop
+          lines: many Line
+
+          AddItem: action (product: Product) {
+            assign Count to Count + 1
+            create in lines { Qty: 1  product: product }
+          }
+        }
+
+        Product: entity key(Id) {
+          Id: Text unique prefixed("prod_")
+          sold: many Line
+        }
+
+        Line: entity key(Id) {
+          Id: Text unique prefixed("line_")
+          Qty: Number range(1, 100)
+          cart: Cart
+          product: Product
+        }
+        """;
+
+    private const string WhereNested = """
+        domain WhereNested
+
+        Top: entity key(Id) {
+          Id: Text unique prefixed("top_")
+          N: Number default(0)
+          mids: many Mid
+          Blocked: policy { N < 0 }
+
+          Open: action { create in mids { Tag: "a" } }
+          Fail: action require Blocked { }
+          Go: action (limit: Number) {
+            assign N to limit
+            for m in mids { invoke m.Sweep(floor: limit) }
+            assign N to limit
+            invoke Fail
+          }
+        }
+
+        Mid: entity key(Id) {
+          Id: Text unique prefixed("mid_")
+          Tag: Text
+          M: Number default(0)
+          top: Top
+          leaves: many Leaf
+
+          Seed: action { create in leaves { Qty: 10 } }
+          Sweep: action (floor: Number) {
+            assign M to floor
+            for leaf in leaves where leaf Qty > floor {
+              invoke leaf.Mark(v: floor)
+            }
+          }
+        }
+
+        Leaf: entity key(Id) {
+          Id: Text unique prefixed("leaf_")
+          Qty: Number range(1, 100) default(1)
+          mid: Mid
+
+          Mark: action (v: Number) { assign Qty to v }
+        }
+        """;
+
     private const string Events = """
         domain Events
 
@@ -481,5 +570,129 @@ public sealed class ActionRollbackEmissionTests {
         };
         await Assert.That(() => DomainProgramProjection.ToSyntax(modified, analysis.RequireClean()))
             .Throws<InvalidOperationException>();
+    }
+
+    [Test]
+    public async Task NestedRollbackParameterTarget_RebindsToCallerArgument_AndRestoresChildAndPeer() {
+        var compiled = Compile(("paramnested.poly", ParameterizedNested));
+        const string probe = """
+            using System;
+            using System.Linq;
+            using ParamNested;
+            using Poly.Runtime;
+
+            namespace RollbackProbe;
+            public static class Probe {
+                private static T Must<T>(DomainResult<T> result) =>
+                    result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
+                public static string Run() {
+                    var shop = Must(Shop.Create());
+                    if (!shop.Open().IsSuccess)
+                        return "first open failed";
+                    if (!shop.Open().IsSuccess)
+                        return "second open failed";
+                    var product = Must(Product.Create());
+                    var failed = shop.Submit(product);
+                    if (failed.IsSuccess)
+                        return "submit succeeded";
+                    if (shop.Total != 0)
+                        return $"failed submit left Total={shop.Total}";
+                    if (shop.Carts.Count != 2)
+                        return $"failed submit changed cart count={shop.Carts.Count}";
+                    foreach (var cart in shop.Carts) {
+                        if (cart.Count != 0)
+                            return $"failed submit left cart count={cart.Count}";
+                        if (cart.Lines.Count != 0)
+                            return $"failed submit left {cart.Lines.Count} lines";
+                    }
+                    if (product.Sold.Count != 0)
+                        return $"failed submit left {product.Sold.Count} sold lines";
+                    return "ok";
+                }
+            }
+            """;
+        var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
+        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+
+        static object? Property(IReadOnlyDictionary<string, object?> properties, string name) =>
+            properties.FirstOrDefault(pair => string.Equals(pair.Key, name, StringComparison.OrdinalIgnoreCase)).Value;
+        var simulator = new WorkspaceSimulator(compiled);
+        var shopStep = simulator.Create("paramnested", "Shop");
+        await Assert.That(shopStep.Succeeded).IsTrue().Because(shopStep.Message ?? "");
+        var openFirst = simulator.Invoke("paramnested", shopStep.InstanceId!, "Open", new Dictionary<string, object?>());
+        var openSecond = simulator.Invoke("paramnested", shopStep.InstanceId!, "Open", new Dictionary<string, object?>());
+        await Assert.That(openFirst.Succeeded && openSecond.Succeeded).IsTrue()
+            .Because($"{openFirst.Message} {openSecond.Message}");
+        var productStep = simulator.Create("paramnested", "Product");
+        await Assert.That(productStep.Succeeded).IsTrue().Because(productStep.Message ?? "");
+        var submit = simulator.Invoke("paramnested", shopStep.InstanceId!, "Submit",
+            new Dictionary<string, object?> { ["item"] = productStep.InstanceId! });
+        await Assert.That(submit.Succeeded).IsFalse();
+        var shopAfter = simulator.FindInstance("paramnested", shopStep.InstanceId!)!;
+        await Assert.That(Convert.ToInt64(Property(shopAfter.Properties, "Total"))).IsEqualTo(0L);
+        var carts = simulator.Instances("paramnested").Where(instance => instance.EntityName == "Cart").ToList();
+        await Assert.That(carts.Count).IsEqualTo(2);
+        await Assert.That(carts.All(cart => Convert.ToInt64(Property(cart.Properties, "Count")) == 0L)).IsTrue();
+        await Assert.That(simulator.Instances("paramnested").Count(instance => instance.EntityName == "Line")).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task NestedRollbackWhereFilter_RebindsToCallerArgument_AndRestoresChildAndLeaf() {
+        var compiled = Compile(("wherenested.poly", WhereNested));
+        const string probe = """
+            using System;
+            using System.Linq;
+            using WhereNested;
+            using Poly.Runtime;
+
+            namespace RollbackProbe;
+            public static class Probe {
+                private static T Must<T>(DomainResult<T> result) =>
+                    result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
+                public static string Run() {
+                    var top = Must(Top.Create());
+                    if (!top.Open().IsSuccess)
+                        return "open failed";
+                    var mid = top.Mids.Single();
+                    if (!mid.Seed().IsSuccess)
+                        return "seed failed";
+                    var leaf = mid.Leaves.Single();
+                    if (leaf.Qty != 10)
+                        return $"seed left Qty={leaf.Qty}";
+                    var failed = top.Go(5);
+                    if (failed.IsSuccess)
+                        return "go succeeded";
+                    if (top.N != 0)
+                        return $"failed go left N={top.N}";
+                    if (mid.M != 0)
+                        return $"failed go left M={mid.M}";
+                    if (leaf.Qty != 10)
+                        return $"failed go left Qty={leaf.Qty}";
+                    return "ok";
+                }
+            }
+            """;
+        var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
+        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+
+        static object? Property(IReadOnlyDictionary<string, object?> properties, string name) =>
+            properties.FirstOrDefault(pair => string.Equals(pair.Key, name, StringComparison.OrdinalIgnoreCase)).Value;
+        var simulator = new WorkspaceSimulator(compiled);
+        var topStep = simulator.Create("wherenested", "Top");
+        await Assert.That(topStep.Succeeded).IsTrue().Because(topStep.Message ?? "");
+        var open = simulator.Invoke("wherenested", topStep.InstanceId!, "Open", new Dictionary<string, object?>());
+        await Assert.That(open.Succeeded).IsTrue().Because(open.Message ?? "");
+        var midInstance = simulator.Instances("wherenested").Single(instance => instance.EntityName == "Mid");
+        var seed = simulator.Invoke("wherenested", midInstance.Id, "Seed", new Dictionary<string, object?>());
+        await Assert.That(seed.Succeeded).IsTrue().Because(seed.Message ?? "");
+        var go = simulator.Invoke("wherenested", topStep.InstanceId!, "Go",
+            new Dictionary<string, object?> { ["limit"] = 5L });
+        await Assert.That(go.Succeeded).IsFalse();
+        var topAfter = simulator.FindInstance("wherenested", topStep.InstanceId!)!;
+        var midAfter = simulator.FindInstance("wherenested", midInstance.Id)!;
+        var leafAfter = simulator.Instances("wherenested").Single(instance => instance.EntityName == "Leaf");
+        await Assert.That(Convert.ToInt64(Property(topAfter.Properties, "N"))).IsEqualTo(0L);
+        await Assert.That(Convert.ToInt64(Property(midAfter.Properties, "M"))).IsEqualTo(0L);
+        await Assert.That(Convert.ToInt64(Property(leafAfter.Properties, "Qty"))).IsEqualTo(10L);
     }
 }

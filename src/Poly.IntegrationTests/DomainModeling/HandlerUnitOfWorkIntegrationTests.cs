@@ -68,6 +68,22 @@ public sealed class HandlerUnitOfWorkIntegrationTests {
         }
         """;
 
+    private sealed class ThrowOnSaveOnce(Exception exception) : SaveChangesInterceptor {
+        private bool _thrown;
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default) {
+            await Task.CompletedTask;
+            if (_thrown) {
+                return result;
+            }
+            _thrown = true;
+            throw exception;
+        }
+    }
+
     private sealed class RunSqlOnSave(string sql) : SaveChangesInterceptor {
         private bool _ran;
 
@@ -298,5 +314,51 @@ public sealed class HandlerUnitOfWorkIntegrationTests {
 
         await Assert.That(Scalar(model, "SELECT title FROM Plains WHERE Id = 1")).IsEqualTo("v3");
     }
+
+    private static async Task AssertSaveFailureClearsTrackedState(Exception failure, string fixtureName) {
+        using var model = EfModel.Create(SaveFailureFixture, fixtureName).EnsureSchema();
+        var doc = GeneratedEntity.Create(model, "Doc", ("title", "v1"));
+        var id = Text(doc, "Id")!;
+        model.Db.Add(doc);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+
+        var interceptor = new ThrowOnSaveOnce(failure);
+        using (var context = NewContextWithInterceptor(model, interceptor)) {
+            var actions = NewHandler(model, context, "DocActions");
+            Exception? caught = null;
+            try {
+                await InvokeHandler(actions, "ApplyAsync", id, "v2");
+            }
+            catch (Exception ex) {
+                caught = ex;
+            }
+            await Assert.That(caught).IsNotNull();
+            await Assert.That(failure.GetType().IsInstanceOfType(caught)).IsTrue()
+                .Because($"expected {failure.GetType().Name}, got {caught!.GetType().Name}: {caught.Message}");
+            await Assert.That(context.ChangeTracker.HasChanges()).IsFalse();
+            await Assert.That(context.ChangeTracker.Entries()
+                .Any(entry => entry.State.ToString() is "Added" or "Modified" or "Deleted")).IsFalse();
+            await Assert.That(await context.SaveChangesAsync()).IsEqualTo(0);
+            await Assert.That(Scalar(model, "SELECT title FROM Docs WHERE Id = '" + id + "'")).IsEqualTo("v1");
+
+            var retryActions = NewHandler(model, context, "DocActions");
+            var retried = await InvokeHandler(retryActions, "ApplyAsync", id, "v3");
+            await Assert.That(Succeeded(retried)).IsTrue();
+            await Assert.That(context.ChangeTracker.HasChanges()).IsFalse();
+        }
+
+        await Assert.That(Scalar(model, "SELECT title FROM Docs WHERE Id = '" + id + "'")).IsEqualTo("v3");
+    }
+
+    [Test]
+    public async Task Handler_SaveAsyncCancellation_ClearsTrackedState_AndSameContextRetrySucceeds() =>
+        await AssertSaveFailureClearsTrackedState(
+            new OperationCanceledException("cancelled"), "SaveFailureCancellation");
+
+    [Test]
+    public async Task Handler_SaveAsyncProviderFailure_ClearsTrackedState_AndSameContextRetrySucceeds() =>
+        await AssertSaveFailureClearsTrackedState(
+            new InvalidOperationException("provider boom"), "SaveFailureProvider");
 
 }

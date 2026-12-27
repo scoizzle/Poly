@@ -875,30 +875,18 @@ public sealed partial class MinimalApiGenerator {
         var columns = AllUniqueColumns();
         var uniqueColumnName = new NamedTypeReference("UniqueColumn");
 
-        var nestedCtorParams = new List<Parameter> {
-            new("table", stringType),
-            new("dbColumn", stringType),
-            new("column", stringType),
-            new("elementPath", stringType),
-            new("violation", stringType),
-        };
-        var nestedFields = new[] { "Table", "DbColumn", "Column", "ElementPath", "Violation" }
-            .Select(field => new FieldDefinitionNode(field, stringType, IsReadOnly: true,
-                AccessModifier: Poly.Introspection.AccessModifier.Public))
-            .ToList();
-        var nestedCtor = new ConstructorDefinitionNode(
-            Parameters: [.. nestedCtorParams],
-            Body: new Block([
-                new Assignment(new Member(new ThisReference(), "Table"), new Variable("table")),
-                new Assignment(new Member(new ThisReference(), "DbColumn"), new Variable("dbColumn")),
-                new Assignment(new Member(new ThisReference(), "Column"), new Variable("column")),
-                new Assignment(new Member(new ThisReference(), "ElementPath"), new Variable("elementPath")),
-                new Assignment(new Member(new ThisReference(), "Violation"), new Variable("violation")),
-            ]));
         var nestedColumn = new TypeDefinitionNode(
             "UniqueColumn",
-            Constructors: [nestedCtor],
-            Fields: nestedFields,
+            PrimaryConstructorParameters: [
+                new Parameter("Table", stringType),
+                new Parameter("DbColumn", stringType),
+                new Parameter("Column", stringType),
+                new Parameter("ElementPath", stringType),
+                new Parameter("Violation", stringType),
+            ],
+            Semantics: new TypeDefinitionSemantics(
+                TypeDefinitionMutability.Immutable,
+                TypeDefinitionEqualitySemantics.Value),
             AccessModifier: Poly.Introspection.AccessModifier.Private) {
             IsSealed = true,
         };

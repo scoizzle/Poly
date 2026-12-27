@@ -490,21 +490,6 @@ internal static class LibraryHandlerSupport
         return System.Convert.ToInt32(value);
     }
 
-    private sealed class UniqueColumn
-    {
-        public readonly string Table;
-        public readonly string DbColumn;
-        public readonly string Column;
-        public readonly string ElementPath;
-        public readonly string Violation;
-        public UniqueColumn(string table, string dbColumn, string column, string elementPath, string violation)
-        {
-            this.Table = table;
-            this.DbColumn = dbColumn;
-            this.Column = column;
-            this.ElementPath = elementPath;
-            this.Violation = violation;
-        }
-    }
+    private sealed record UniqueColumn(string Table, string DbColumn, string Column, string ElementPath, string Violation);
 
 }

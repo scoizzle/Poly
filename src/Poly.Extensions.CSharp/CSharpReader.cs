@@ -522,7 +522,7 @@ public static class CSharpReader {
         private PropertyDefinitionNode FoldProperty(MatchResult<CSharpToken, CSharpTokenKind> match, bool isInterface = false) {
             var modifiers = FoldModifiers(MaybeChild(match, "modifiers"));
             ValidateModifiers(modifiers, "property",
-                isInterface ? [.. AccessModifierKinds, "static", "sealed"] : [.. AccessModifierKinds, "static"]);
+                isInterface ? [.. AccessModifierKinds, "static", "sealed"] : [.. AccessModifierKinds, "static", "required"]);
             PropertyGetterDefinitionNode? getter = null;
             PropertySetterDefinitionNode? setter = null;
             var sawInit = false;

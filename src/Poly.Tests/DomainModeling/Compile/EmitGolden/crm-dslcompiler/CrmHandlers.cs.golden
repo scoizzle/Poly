@@ -270,7 +270,7 @@ internal sealed class AccountQueries
 
     public async Task<DomainResult<bool>> IsUrbanAsync(int id, CancellationToken ct = default)
     {
-        var value = await _db.Accounts.AsNoTracking().Where(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id).Select(x => (bool?)(((x.Hq != null ? default(string?) : x.Hq!.City)) != null && Microsoft.EntityFrameworkCore.EF.Functions.Collate((x.Hq != null ? default(string?) : x.Hq!.City), "BINARY") == "Metropolis")).SingleOrDefaultAsync(ct).ConfigureAwait(false);
+        var value = await _db.Accounts.AsNoTracking().Where(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id).Select(x => (bool?)(((x.Hq != null ? x.Hq!.City : default(string?))) != null && Microsoft.EntityFrameworkCore.EF.Functions.Collate((x.Hq != null ? x.Hq!.City : default(string?)), "BINARY") == "Metropolis")).SingleOrDefaultAsync(ct).ConfigureAwait(false);
         if (value == null)
         {
             return DomainResult<bool>.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id"));
@@ -868,21 +868,6 @@ internal static class CrmHandlerSupport
         return System.Convert.ToInt32(value);
     }
 
-    private sealed class UniqueColumn
-    {
-        public readonly string Table;
-        public readonly string DbColumn;
-        public readonly string Column;
-        public readonly string ElementPath;
-        public readonly string Violation;
-        public UniqueColumn(string table, string dbColumn, string column, string elementPath, string violation)
-        {
-            this.Table = table;
-            this.DbColumn = dbColumn;
-            this.Column = column;
-            this.ElementPath = elementPath;
-            this.Violation = violation;
-        }
-    }
+    private sealed record UniqueColumn(string Table, string DbColumn, string Column, string ElementPath, string Violation);
 
 }

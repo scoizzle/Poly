@@ -74,7 +74,8 @@ public sealed partial class DomainModuleLowering {
         Dictionary<(string Entity, string Policy), Node>? policyBodies = null,
         Dictionary<SubscriptionDispatchPlanEntry, Dictionary<string, Node>>? subscriptionBodies = null,
         ContractSplicePlan? splice = null,
-        LoweringProvenance? provenance = null) {
+        LoweringProvenance? provenance = null,
+        bool needsActionState = false) {
 
         ArgumentNullException.ThrowIfNull(metadata);
         provenance?.AddType(entity.Name, LoweringSourceLocations.Path(domain, entity), LoweringSourceLocations.Own(entity));
@@ -131,7 +132,7 @@ public sealed partial class DomainModuleLowering {
         var quantifierHelpers = new QuantifierHelperSink();
         AddActionMethods(entity, methods, stageEnumTypeName, postTransitionNotifyStages,
             previousStageNotifyStages, domain, metadata, splice, provenance, contractEventHooks,
-            quantifierHelpers);
+            quantifierHelpers, targetSubs);
         AddOperationBindMethods(entity, domain, metadata, methods);
 
         // ── Policies as bool methods ──────────────────────────────
@@ -166,6 +167,8 @@ public sealed partial class DomainModuleLowering {
         AddAutomaticTransitionLoopGuard(entity, fields, methods);
         if (targetSubs is { Count: > 0 })
             AddNotifyCascadeDepthGuard(entity, fields, methods);
+        if (needsActionState)
+            AddActionStateMembers(entity, props, fields, methods);
 
         typeDefs.Add(new TypeDefinitionNode(
             entity.Name,

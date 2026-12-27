@@ -84,6 +84,28 @@ internal class Warehouse
     }
     internal DomainResult<Truck> RegisterTruck(string vin, long maxLoad, IStoragePort db)
     {
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfRegisterTruck(vin, maxLoad, db);
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult<Truck> __BodyOfRegisterTruck(string vin, long maxLoad, IStoragePort db)
+    {
         var __create0 = this.CreateTrucks(vin, maxLoad, db);
         if (!__create0.IsSuccess)
         {
@@ -164,6 +186,33 @@ internal class Warehouse
         }
         var __created = new Warehouse(__code, __name, __zip, __capacity, __safetyStock, __status);
         return DomainResult<Warehouse>.Success(__created);
+    }
+    internal object CaptureActionState()
+    {
+        var __capturedSlots = new object?[7];
+        __capturedSlots[0] = this.Code;
+        __capturedSlots[1] = this.Name;
+        __capturedSlots[2] = this.Zip;
+        __capturedSlots[3] = this.Capacity;
+        __capturedSlots[4] = this.SafetyStock;
+        __capturedSlots[5] = this.Status;
+        __capturedSlots[6] = this._trucks.Count;
+        return __capturedSlots;
+    }
+    internal void RestoreActionState(object state)
+    {
+        var __savedSlots = (object?[])state;
+        this.Code = (string)__savedSlots[0]!;
+        this.Name = (string)__savedSlots[1]!;
+        this.Zip = (string)__savedSlots[2]!;
+        this.Capacity = (long)__savedSlots[3]!;
+        this.SafetyStock = (long)__savedSlots[4]!;
+        this.Status = (TruckStatus)__savedSlots[5]!;
+        int __savedCount6 = (int)__savedSlots[6]!;
+        while (this._trucks.Count > __savedCount6)
+        {
+            this._trucks.RemoveAt(this._trucks.Count - 1);
+        }
     }
     public static bool ExistsWithCode(IStoragePort db, string code) => db.Exists("Fleet.Warehouse", "Code", code);
 }

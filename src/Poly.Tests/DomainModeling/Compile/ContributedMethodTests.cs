@@ -2,6 +2,7 @@ using Poly.Extensions.Storage;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
+using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 using Poly.Extensions.CSharp;
 using Poly.Extensions.Product;
@@ -127,8 +128,9 @@ public class ContributedMethodTests {
 
         var issue = Method(module, "Lot", "Issue");
         await Assert.That(Names(issue)).IsEqualTo("code,db");
-        // The direct action body threads the contributed port into the child factory.
-        await Assert.That(LastArgument(issue, "CreateWidgets")).IsEqualTo("db");
+        // The direct action body (the internal wrapper body) threads the contributed port into the child factory.
+        var issueBody = Method(module, "Lot", DomainModuleLowering.ActionBodyPrefix + "Issue");
+        await Assert.That(LastArgument(issueBody, "CreateWidgets")).IsEqualTo("db");
 
         var touch = Method(module, "Lot", "Touch");
         await Assert.That(Names(touch)).IsEqualTo("label");

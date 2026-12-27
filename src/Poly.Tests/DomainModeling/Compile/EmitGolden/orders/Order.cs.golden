@@ -34,6 +34,22 @@ internal class Order
         this.Customer = customer;
         this.CancelReason = cancelReason;
         this.CurrentStage = OrderStage.Pending;
+        if (this.State == OrderState.Paid)
+        {
+            this.CurrentStage = OrderStage.Paid;
+        }
+        if (this.State == OrderState.Shipped)
+        {
+            this.CurrentStage = OrderStage.Shipped;
+        }
+        if (this.State == OrderState.Delivered)
+        {
+            this.CurrentStage = OrderStage.Delivered;
+        }
+        if (this.State == OrderState.Cancelled)
+        {
+            this.CurrentStage = OrderStage.Cancelled;
+        }
     }
     public decimal Total { get; private set; }
     public decimal Discount { get; private set; }
@@ -56,6 +72,28 @@ internal class Order
         return DomainResult.Success();
     }
     internal DomainResult Cancel(string reason)
+    {
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfCancel(reason);
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfCancel(string reason)
     {
         var __assignValue0 = reason;
         if (__assignValue0 == null)
@@ -87,6 +125,28 @@ internal class Order
     }
     internal DomainResult Pay()
     {
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfPay();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfPay()
+    {
         if (this.CurrentStage != OrderStage.Pending)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Pay' requires stage 'Pending' on entity 'Order'.", "Order.Pay", "Pending"));
@@ -96,6 +156,28 @@ internal class Order
         return DomainResult.Success();
     }
     internal DomainResult Ship()
+    {
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfShip();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfShip()
     {
         if (this.CurrentStage != OrderStage.Paid)
         {
@@ -148,5 +230,32 @@ internal class Order
         var __created = new Order(__total, __discount, __state, __customer, __cancelReason);
         customer.AttachOrders(__created);
         return DomainResult<Order>.Success(__created);
+    }
+    internal object CaptureActionState()
+    {
+        var __capturedSlots = new object?[7];
+        __capturedSlots[0] = this.Total;
+        __capturedSlots[1] = this.Discount;
+        __capturedSlots[2] = this.State;
+        __capturedSlots[3] = this.CancelReason;
+        __capturedSlots[4] = this.Customer;
+        __capturedSlots[5] = this.CurrentStage;
+        __capturedSlots[6] = this._items.Count;
+        return __capturedSlots;
+    }
+    internal void RestoreActionState(object state)
+    {
+        var __savedSlots = (object?[])state;
+        this.Total = (decimal)__savedSlots[0]!;
+        this.Discount = (decimal)__savedSlots[1]!;
+        this.State = (OrderState)__savedSlots[2]!;
+        this.CancelReason = (string)__savedSlots[3]!;
+        this.Customer = (Logistics.Customer)__savedSlots[4]!;
+        this.CurrentStage = (OrderStage)__savedSlots[5]!;
+        int __savedCount6 = (int)__savedSlots[6]!;
+        while (this._items.Count > __savedCount6)
+        {
+            this._items.RemoveAt(this._items.Count - 1);
+        }
     }
 }

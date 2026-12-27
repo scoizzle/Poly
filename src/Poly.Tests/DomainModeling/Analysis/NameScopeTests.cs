@@ -126,8 +126,8 @@ public sealed class NameScopeTests {
 
     [Test]
     public async Task EmitterParity_ActionScopeSurface_IsClosedOverSnapshotRestoreAndActionBodies() {
-        // Every emitted member beginning `__` is one of the two IActionScoped members; a new
-        // `__` name must be added here deliberately, with the prefix rule already covering it.
+        // Every emitted member beginning `__` is the internal action body of an authored action;
+        // a new `__` name must be added here deliberately, with the prefix rule already covering it.
         var evolved = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(
             new PolyDslParser("""
                 domain Parity
@@ -158,8 +158,8 @@ public sealed class NameScopeTests {
             emitted.AddRange(typeDef.Fields?.Select(f => f.Name) ?? []);
             var scopeNames = emitted.Where(ReservedNames.IsGeneratedMemberName).Order(StringComparer.Ordinal);
             var entity = domain.Types.OfType<Entity>().First(e => e.Name == typeDef.Name);
-            // Plain POCO entities emit no generated `__` members: actions, Create and Create{Nav} are direct methods.
-            await Assert.That(string.Join(",", scopeNames)).IsEqualTo("");
+            var allowedScopeNames = typeDef.Name == "Group" ? new[] { "__BodyOfAdd" } : [];
+            await Assert.That(scopeNames).IsEquivalentTo(allowedScopeNames, StringComparer.Ordinal);
         }
     }
 

@@ -32,6 +32,28 @@ internal class Contact
     }
     internal DomainResult Retire()
     {
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfRetire();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfRetire()
+    {
         if (this.CurrentStage != ContactStage.Active)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Retire' requires stage 'Active' on entity 'Contact'.", "Contact.Retire", "Active"));
@@ -40,6 +62,28 @@ internal class Contact
         return DomainResult.Success();
     }
     internal DomainResult Reactivate()
+    {
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfReactivate();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfReactivate()
     {
         if (this.CurrentStage != ContactStage.Inactive)
         {
@@ -76,6 +120,23 @@ internal class Contact
         var __created = new Contact(__name, __email, __account);
         account.AttachContacts(__created);
         return DomainResult<Contact>.Success(__created);
+    }
+    internal object CaptureActionState()
+    {
+        var __capturedSlots = new object?[4];
+        __capturedSlots[0] = this.Name;
+        __capturedSlots[1] = this.Email;
+        __capturedSlots[2] = this.Account;
+        __capturedSlots[3] = this.CurrentStage;
+        return __capturedSlots;
+    }
+    internal void RestoreActionState(object state)
+    {
+        var __savedSlots = (object?[])state;
+        this.Name = (string)__savedSlots[0]!;
+        this.Email = (string)__savedSlots[1]!;
+        this.Account = (Crm.Account)__savedSlots[2]!;
+        this.CurrentStage = (ContactStage)__savedSlots[3]!;
     }
     public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("Crm.Contact", "Email", email);
 }

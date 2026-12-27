@@ -37,6 +37,38 @@ internal class Fine
     }
     internal DomainResult Pay()
     {
+        var __savedThisState = this.CaptureActionState();
+        var __savedTarget0 = this.Patron;
+        object __savedTargetState0 = null!;
+        if (__savedTarget0 != null)
+        {
+            __savedTargetState0 = __savedTarget0.CaptureActionState();
+        }
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfPay();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                if (__savedTarget0 != null)
+                {
+                    __savedTarget0.RestoreActionState(__savedTargetState0);
+                }
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfPay()
+    {
         if (this.CurrentStage != FineStage.Unpaid)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Pay' requires stage 'Unpaid' on entity 'Fine'.", "Fine.Pay", "Unpaid"));
@@ -59,6 +91,38 @@ internal class Fine
         return DomainResult.Success();
     }
     internal DomainResult Waive()
+    {
+        var __savedThisState = this.CaptureActionState();
+        var __savedTarget0 = this.Patron;
+        object __savedTargetState0 = null!;
+        if (__savedTarget0 != null)
+        {
+            __savedTargetState0 = __savedTarget0.CaptureActionState();
+        }
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfWaive();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                if (__savedTarget0 != null)
+                {
+                    __savedTarget0.RestoreActionState(__savedTargetState0);
+                }
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfWaive()
     {
         if (this.CurrentStage != FineStage.Unpaid)
         {
@@ -125,5 +189,28 @@ internal class Fine
     private void ExitNotifyCascade(int depth)
     {
         this._notifyDepth = depth;
+    }
+    internal object CaptureActionState()
+    {
+        var __capturedSlots = new object?[7];
+        __capturedSlots[0] = this.Amount;
+        __capturedSlots[1] = this.Reason;
+        __capturedSlots[2] = this.DateIssued;
+        __capturedSlots[3] = this.Paid;
+        __capturedSlots[4] = this.Patron;
+        __capturedSlots[5] = this.CurrentStage;
+        __capturedSlots[6] = this._notifyDepth;
+        return __capturedSlots;
+    }
+    internal void RestoreActionState(object state)
+    {
+        var __savedSlots = (object?[])state;
+        this.Amount = (long)__savedSlots[0]!;
+        this.Reason = (string)__savedSlots[1]!;
+        this.DateIssued = (DateTime)__savedSlots[2]!;
+        this.Paid = (bool?)__savedSlots[3];
+        this.Patron = (Library.Patron)__savedSlots[4]!;
+        this.CurrentStage = (FineStage)__savedSlots[5]!;
+        this._notifyDepth = (int)__savedSlots[6]!;
     }
 }

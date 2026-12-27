@@ -639,9 +639,8 @@ public class AtomicityParityTests {
         }
         """;
 
-    // Slice 1 UoW: the pure POCO action applies its unique-port update in order and returns the later
-    // range failure; there is no ambient ActionScope rollback. The caller discards the scoped request
-    // (and its DbContext/port), so a fresh unit of work sees only committed state.
+    // #1627: the generated action is all-or-nothing on failure, so the unique-port update is restored when
+    // the later range assignment fails and the failed request leaves only its original state.
     [Test]
     public async Task Unique_WhenLaterAssignFails_ReturnsFailureAndScopedRequestIsDiscarded() {
         var (_, assembly) = Print(UniqueDsl, "AtomicityUnique");
@@ -660,9 +659,8 @@ public class AtomicityParityTests {
         await Assert.That(result.GetType().GetProperty("Error")!.GetValue(result)!.GetType()
             .GetProperty("Kind")!.GetValue(result.GetType().GetProperty("Error")!.GetValue(result)!)!.ToString())
             .IsEqualTo("Range");
-        // The failed pure action leaves no rollback machinery; the request boundary discards the
-        // scoped context. The emitted module only probes Exists; the database unique index owns keys.
-        await Assert.That(type.GetProperty("Code", PrintedMembers.Any)!.GetValue(tag)).IsEqualTo("new");
+        // The failed action restores the earlier unique assignment as well as the scalar state.
+        await Assert.That(type.GetProperty("Code", PrintedMembers.Any)!.GetValue(tag)).IsEqualTo("old");
         await Assert.That(port.ExistsCalls).Contains(("U.Tag", "Code", "new"));
         await Assert.That(port.Exists("U.Tag", "Code", "old")).IsFalse();
         await Assert.That(port.Exists("U.Tag", "Code", "new")).IsFalse();
@@ -743,9 +741,7 @@ public class AtomicityParityTests {
         var result = create.Invoke(owner, [])!;
 
         await Assert.That((bool)result.GetType().GetProperty("IsSuccess")!.GetValue(result)!).IsFalse();
-        // Plain POCO failure: the child was attached before the subscription failed, so the in-memory
-        // owner still holds it; the caller discards the scoped context (failure-discards-changes is
-        // proven at the DbContext/UoW boundary in HandlerUnitOfWorkIntegrationTests).
+        // A bare Create{Nav} factory has no action rollback; its caller discards the scoped context on failure.
         var items = (IList)owner.GetType().GetProperty("Items", PrintedMembers.Any)!.GetValue(owner)!;
         await Assert.That(items.Count).IsEqualTo(1);
 
@@ -754,9 +750,7 @@ public class AtomicityParityTests {
             fail("Add", []);
         });
         await Assert.That(simulate[^1].State["items"]).IsEqualTo("0");
-        // The printed plain POCO action has no ambient rollback: its mutation remains until the
-        // caller discards the scoped DbContext (HandlerUnitOfWorkIntegrationTests).
-        await Assert.That(printed[^1].State["items"]).IsEqualTo("1");
+        await Assert.That(printed[^1].State["items"]).IsEqualTo("0");
     }
 
     // ── F3 probe (X-04's territory): an entry that ASSIGNS a unique property, then fails ──────────

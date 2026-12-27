@@ -47,6 +47,28 @@ internal class Loan
     }
     internal DomainResult Renew()
     {
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfRenew();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfRenew()
+    {
         if (this.CurrentStage != LoanStage.Active)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Renew' requires stage 'Active' on entity 'Loan'.", "Loan.Renew", "Active"));
@@ -63,6 +85,38 @@ internal class Loan
     }
     internal DomainResult MarkOverdue()
     {
+        var __savedThisState = this.CaptureActionState();
+        var __savedTarget0 = this.Borrower;
+        object __savedTargetState0 = null!;
+        if (__savedTarget0 != null)
+        {
+            __savedTargetState0 = __savedTarget0.CaptureActionState();
+        }
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfMarkOverdue();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                if (__savedTarget0 != null)
+                {
+                    __savedTarget0.RestoreActionState(__savedTargetState0);
+                }
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfMarkOverdue()
+    {
         if (this.CurrentStage != LoanStage.Active)
         {
             return DomainResult.Failure(DomainFailure.Stage("'MarkOverdue' requires stage 'Active' on entity 'Loan'.", "Loan.MarkOverdue", "Active"));
@@ -77,6 +131,38 @@ internal class Loan
         return DomainResult.Success();
     }
     internal DomainResult Return()
+    {
+        var __savedThisState = this.CaptureActionState();
+        var __savedTarget0 = this.Borrower;
+        object __savedTargetState0 = null!;
+        if (__savedTarget0 != null)
+        {
+            __savedTargetState0 = __savedTarget0.CaptureActionState();
+        }
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfReturn();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                if (__savedTarget0 != null)
+                {
+                    __savedTarget0.RestoreActionState(__savedTargetState0);
+                }
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfReturn()
     {
         if (this.CurrentStage == LoanStage.Active || this.CurrentStage == LoanStage.Overdue)
         {
@@ -228,5 +314,51 @@ internal class Loan
     private void ExitNotifyCascade(int depth)
     {
         this._notifyDepth = depth;
+    }
+    internal object CaptureActionState()
+    {
+        var __capturedSlots = new object?[11];
+        __capturedSlots[0] = this.Status;
+        __capturedSlots[1] = this.CheckedOutAt;
+        __capturedSlots[2] = this.DueDate;
+        __capturedSlots[3] = this.ReturnedAt;
+        __capturedSlots[4] = this.TimesRenewed;
+        __capturedSlots[5] = this.Book;
+        __capturedSlots[6] = this.Borrower;
+        __capturedSlots[7] = this.CurrentStage;
+        __capturedSlots[8] = (this.__pendingStageNotifications == null ? -1 : this.__pendingStageNotifications.Count);
+        __capturedSlots[9] = this.__deferringStageNotifications;
+        __capturedSlots[10] = this._notifyDepth;
+        return __capturedSlots;
+    }
+    internal void RestoreActionState(object state)
+    {
+        var __savedSlots = (object?[])state;
+        this.Status = (string?)__savedSlots[0];
+        this.CheckedOutAt = (DateTime)__savedSlots[1]!;
+        this.DueDate = (DateTime)__savedSlots[2]!;
+        this.ReturnedAt = (DateTime?)__savedSlots[3];
+        this.TimesRenewed = (long)__savedSlots[4]!;
+        this.Book = (Library.Book)__savedSlots[5]!;
+        this.Borrower = (Patron)__savedSlots[6]!;
+        this.CurrentStage = (LoanStage)__savedSlots[7]!;
+        int __savedCount8 = (int)__savedSlots[8]!;
+        if (__savedCount8 == -1)
+        {
+            this.__pendingStageNotifications = null;
+        }
+        else
+        {
+            if (this.__pendingStageNotifications == null)
+            {
+                this.__pendingStageNotifications = new List<string>();
+            }
+            while (this.__pendingStageNotifications.Count > __savedCount8)
+            {
+                this.__pendingStageNotifications.RemoveAt(this.__pendingStageNotifications.Count - 1);
+            }
+        }
+        this.__deferringStageNotifications = (bool)__savedSlots[9]!;
+        this._notifyDepth = (int)__savedSlots[10]!;
     }
 }

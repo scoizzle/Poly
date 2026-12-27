@@ -6,8 +6,8 @@ namespace Poly.IntegrationTests.Hosting;
 /// <summary>
 /// #1660: the generated Host bridges for the reference ui-backend workspace deliver every wired
 /// cross-domain event with independently generated prefixed ids. Stateless handlers run payload
-/// validation with no consumer row, and stateful handlers resolve a sole consumer row on its own
-/// generated id.
+/// validation with no consumer row; stateful handlers fail closed MissingTarget when the producer
+/// aggregate id cannot match any consumer key, leaving unrelated consumer rows untouched.
 /// </summary>
 [NotInParallel("ChildProcessSlots")]
 public class UiBackendHostEventBridgeIntegrationTests {
@@ -163,8 +163,9 @@ public class UiBackendHostEventBridgeIntegrationTests {
                                 return Fail("stateless Realtime handler created a consumer row");
                         }
 
-                        // Flow 2: Decomposition PublishDraft -> Projection stateful singleton fallback
-                        // (drun_ producer aggregate id, sole proj_ consumer row).
+                        // Flow 2: Decomposition PublishDraft -> Projection stateful handler with an
+                        // unrelated consumer key (drun_ producer aggregate id vs proj_ consumer row).
+                        // Fail closed MissingTarget and leave the unrelated row untouched (#1660/#1554).
                         string projectionId;
                         using (var db = new ProjectionDbContext(projectionOptions)) {
                             var result = Must(ProjectionResult.Create(1));
@@ -192,17 +193,22 @@ public class UiBackendHostEventBridgeIntegrationTests {
                         using (var db = new DecompositionDbContext(decompositionOptions)) {
                             var actions = new DecompositionRunActions(db, draftDispatcher);
                             var published = await actions.PublishDraftAsync(runId, 0, CancellationToken.None);
-                            if (!published.IsSuccess)
-                                return Fail("publish draft failed: " + published.ErrorMessage);
+                            if (published.IsSuccess || published.Error?.Kind != DomainFailureKind.MissingTarget)
+                                return Fail("unmatched Projection event did not fail MissingTarget: " + published.Error?.Kind);
                         }
                         using (var verify = new ProjectionDbContext(projectionOptions)) {
                             var results = verify.Set<ProjectionResult>().ToList();
-                            if (results.Count != 1 || results[0].Id != projectionId || !results[0].DraftRecorded)
-                                return Fail("sole ProjectionResult row was not updated on its own proj_ id");
+                            if (results.Count != 1 || results[0].Id != projectionId || results[0].DraftRecorded)
+                                return Fail("unmatched Projection event mutated the unrelated sole ProjectionResult row");
+                        }
+                        using (var verify = new DecompositionDbContext(decompositionOptions)) {
+                            if (verify.Set<DecompositionRun>().Single(run => run.Id == runId).Published)
+                                return Fail("failed Projection dispatch persisted Decomposition producer state");
                         }
 
-                        // Flow 3: Parity Report.Complete -> Cutover stateful singleton fallback
-                        // (parity_ producer aggregate id, sole cutover_ consumer row).
+                        // Flow 3: Parity Report.Complete -> Cutover stateful handler with an
+                        // unrelated consumer key (parity_ producer aggregate id vs cutover_ row).
+                        // Fail closed MissingTarget and leave the unrelated row untouched (#1660/#1554).
                         string cutoverId;
                         using (var db = new CutoverDbContext(cutoverOptions)) {
                             var plan = Must(CutoverPlan.Create());
@@ -226,13 +232,17 @@ public class UiBackendHostEventBridgeIntegrationTests {
                             if (!parityId.StartsWith("parity_", StringComparison.Ordinal) || parityId == cutoverId)
                                 return Fail("parity/cutover ids were not independently prefixed");
                             var completed = await actions.CompleteAsync(parityId, 0, CancellationToken.None);
-                            if (!completed.IsSuccess)
-                                return Fail("parity complete failed: " + completed.ErrorMessage);
+                            if (completed.IsSuccess || completed.Error?.Kind != DomainFailureKind.MissingTarget)
+                                return Fail("unmatched Cutover event did not fail MissingTarget: " + completed.Error?.Kind);
                         }
                         using (var verify = new CutoverDbContext(cutoverOptions)) {
                             var plans = verify.Set<CutoverPlan>().ToList();
-                            if (plans.Count != 1 || plans[0].Id != cutoverId || !plans[0].ParityLinked)
-                                return Fail("sole CutoverPlan row was not updated on its own cutover_ id");
+                            if (plans.Count != 1 || plans[0].Id != cutoverId || plans[0].ParityLinked)
+                                return Fail("unmatched Cutover event mutated the unrelated sole CutoverPlan row");
+                        }
+                        using (var verify = new ParityDbContext(parityOptions)) {
+                            if (verify.Set<ParityReport>().Single(report => report.Id == parityId).Completed)
+                                return Fail("failed Cutover dispatch persisted Parity producer state");
                         }
                         Console.WriteLine("ok");
                         return 0;

@@ -541,7 +541,7 @@ public sealed partial class MinimalApiGenerator {
         var entityVar = new Variable("entity");
 
         // The event-routed overload keeps the payload entry guards but loads through one plain
-        // key/singleton query path instead of the SQL guard prefix of the direct action route.
+        // key query path instead of the SQL guard prefix of the direct action route.
         if (eventRouting)
             _handlersNeedLinq = true;
         var safeGuards = eventRouting ? null : FindSafeActionGuards(entity, action);
@@ -628,23 +628,6 @@ public sealed partial class MinimalApiGenerator {
         locals.Add(entityVar);
         nodes.Add(new Assignment(entityVar, BuildEntityLoad()));
         if (safeGuards is null) {
-            if (eventRouting) {
-                var candidatesVar = new Variable("__candidates");
-                var candidatesQuery = new Invoke(new Member(query, "Take"), new Constant(2));
-                var candidatesLoad = ConfiguredAwait(new Invoke(
-                    new Member(candidatesQuery, "ToListAsync"), new Variable("ct")));
-                nodes.Add(new IfStatement(
-                    new Equal(entityVar, new Constant(null!)),
-                    new Block([
-                        new Assignment(candidatesVar, candidatesLoad),
-                        new IfStatement(
-                            new Equal(new Member(candidatesVar, "Count"), new Constant(1)),
-                            new Block([
-                                new Assignment(entityVar, new IndexAccess(candidatesVar, new Constant(0))),
-                                new Assignment(keyParam, RouteKeyValue(entity, store, key, entityVar)),
-                            ])),
-                    ], [candidatesVar])));
-            }
             nodes.Add(new IfStatement(
                 new Equal(entityVar, new Constant(null!)),
                 new Block([FailureReturn(returnType, "MissingTarget",
@@ -1249,18 +1232,6 @@ public sealed partial class MinimalApiGenerator {
             || _domain.Types.OfType<Poly.DomainModeling.Ontology.ValueType>().Any(t => string.Equals(t.Name, domainTypeName, StringComparison.Ordinal)))
             return new NamedTypeReference(domainTypeName);
         return ClrTypeNode(GetClrTypeName(domainTypeName));
-    }
-
-    private Node RouteKeyValue(Entity entity, StorageEntity store, RouteKey key, Node row) {
-        if (key.Property is { } property)
-            return new Member(row, property.Name);
-        var shadow = DbContextGenerator.ShadowKeyName(entity, store);
-        return new Invoke(
-            new Member(new NamedTypeReference("Microsoft.EntityFrameworkCore.EF"), "Property"),
-            row,
-            new Constant(shadow)) {
-            TypeArguments = [ClrTypeNode(key.ClrType)],
-        };
     }
 
     private Node RouteKeyPredicate(Entity entity, StorageEntity store, RouteKey key, Node row, Node keyValue) {

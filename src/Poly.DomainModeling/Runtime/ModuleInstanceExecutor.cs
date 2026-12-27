@@ -336,8 +336,8 @@ public sealed partial class ModuleInstanceExecutor {
     }
 
     /// <summary>
-    /// Host write that enforces <c>unique</c> before the bag changes. The module's
-    /// assign path checks the port itself; a direct write has no body to do it.
+    /// Host write that enforces <c>unique</c> and declared <c>key(...)</c> before the bag changes.
+    /// The module's assign path checks the port itself; a direct write has no body to do it.
     /// </summary>
     public void SetProperty(ModuleInstance instance, string name, object? value) {
         ArgumentNullException.ThrowIfNull(instance);
@@ -350,9 +350,9 @@ public sealed partial class ModuleInstanceExecutor {
             if (property is null)
                 throw new ArgumentException(
                     $"Property '{name}' does not exist on entity '{instance.EntityName}'.");
+            var entityKey = $"{_domain.Name}.{instance.EntityName}";
             if (property.Constraints.Any(c => c is UniqueConstraint)) {
                 var text = value is null ? "" : CanonicalKeyText(value);
-                var entityKey = $"{_domain.Name}.{instance.EntityName}";
                 if (instance.Bag.TryGetValue(name, out var current)
                     && string.Equals(current is null ? "" : CanonicalKeyText(current), text, StringComparison.Ordinal)) {
                     instance.Bag[name] = value;
@@ -361,6 +361,39 @@ public sealed partial class ModuleInstanceExecutor {
                 if (_port.Exists(entityKey, name, text))
                     throw new InvalidOperationException(
                         $"Unique constraint violated: '{name}' value is already used on another '{instance.EntityName}'.");
+            }
+            if (entity.KeyProperties.Count > 0
+                && entity.KeyProperties.All(key => entity.Properties.Any(p => string.Equals(p.Name, key, StringComparison.Ordinal)))) {
+                var keyProps = entity.KeyProperties;
+                var oldTexts = new string?[keyProps.Count];
+                var newTexts = new string?[keyProps.Count];
+                for (var i = 0; i < keyProps.Count; i++) {
+                    var keyProp = keyProps[i];
+                    if (string.Equals(keyProp, name, StringComparison.Ordinal)) {
+                        oldTexts[i] = instance.Bag.TryGetValue(keyProp, out var oldRaw) && oldRaw is not null
+                            ? CanonicalKeyText(oldRaw) : null;
+                        newTexts[i] = value is not null ? CanonicalKeyText(value) : null;
+                    }
+                    else {
+                        instance.Bag.TryGetValue(keyProp, out var raw);
+                        var text = raw is not null ? CanonicalKeyText(raw) : null;
+                        oldTexts[i] = text;
+                        newTexts[i] = text;
+                    }
+                }
+                if (oldTexts.SequenceEqual(newTexts, StringComparer.Ordinal)) {
+                    instance.Bag[name] = value;
+                    return;
+                }
+                if (!newTexts.Any(text => text is null)) {
+                    var values = newTexts.Select(static text => text!).ToList();
+                    var exists = keyProps.Count == 1
+                        ? _port.Exists(entityKey, keyProps[0], values[0])
+                        : _port.ExistsKey(entityKey, keyProps, values);
+                    if (exists)
+                        throw new InvalidOperationException(
+                            $"Unique constraint violated: '{string.Join(", ", keyProps)}' value is already used on another '{instance.EntityName}'.");
+                }
             }
             instance.Bag[name] = value;
         }
@@ -707,12 +740,13 @@ public sealed partial class ModuleInstanceExecutor {
     }
 
     /// <summary>
-    /// Simulator-side unique check used by the module's <c>IStoragePort.Exists</c> guard: a unique
-    /// value already present on any registered instance or any entity bag live on the current VM heap
-    /// (including a sibling created earlier in the same action, before the host registers it). The
-    /// printed app relies on its database unique index instead; the emitted module no longer records keys.
+    /// Simulator-side unique check used by the module's <c>IStoragePort.Exists</c> and
+    /// <c>IStoragePort.ExistsKey</c> guards: a key already present on any registered instance or any
+    /// entity bag live on the current VM heap (including a sibling created earlier in the same action,
+    /// before the host registers it). The printed app relies on its database unique index instead; the
+    /// emitted module no longer records keys.
     /// </summary>
-    private bool LiveUniqueKeyExists(string entityName, string propertyName, string value) {
+    private bool LiveUniqueKeyExists(string entityName, IReadOnlyList<string> propertyNames, IReadOnlyList<string> values) {
         var entity = _domain.Types.OfType<Entity>().FirstOrDefault(candidate =>
             string.Equals(candidate.Name, entityName, StringComparison.Ordinal)
             || string.Equals($"{_domain.Name}.{candidate.Name}", entityName, StringComparison.Ordinal));
@@ -720,7 +754,7 @@ public sealed partial class ModuleInstanceExecutor {
             return false;
         foreach (var instance in _order) {
             if (string.Equals(instance.EntityName, entity.Name, StringComparison.Ordinal)
-                && UniqueValueMatches(instance.Bag, propertyName, value))
+                && KeyValuesMatch(instance.Bag, propertyNames, values))
                 return true;
         }
         if (_activeHeap is { } heap) {
@@ -729,18 +763,25 @@ public sealed partial class ModuleInstanceExecutor {
             for (var i = 1; i < count; i++) {
                 if (slots[i] is IDictionary<string, object?> bag
                     && string.Equals(EntityNameOf(bag), entity.Name, StringComparison.Ordinal)
-                    && UniqueValueMatches(bag, propertyName, value))
+                    && KeyValuesMatch(bag, propertyNames, values))
                     return true;
             }
         }
         return false;
     }
 
-    private static bool UniqueValueMatches(IDictionary<string, object?> bag, string propertyName, string expected) {
-        if (!bag.TryGetValue(propertyName, out var raw) || raw is null)
+    private static bool KeyValuesMatch(
+        IDictionary<string, object?> bag, IReadOnlyList<string> propertyNames, IReadOnlyList<string> expected) {
+        if (propertyNames.Count == 0 || propertyNames.Count != expected.Count)
             return false;
-        var text = CanonicalKeyText(raw);
-        return string.Equals(text, expected, StringComparison.Ordinal);
+        for (var i = 0; i < propertyNames.Count; i++) {
+            if (!bag.TryGetValue(propertyNames[i], out var raw) || raw is null)
+                return false;
+            var text = CanonicalKeyText(raw);
+            if (!string.Equals(text, expected[i], StringComparison.Ordinal))
+                return false;
+        }
+        return true;
     }
 
     private static string CanonicalKeyText(object value) => value switch {

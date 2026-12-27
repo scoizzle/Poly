@@ -22,6 +22,7 @@ internal static class PortSupport {
         Form: TypeDeclarationForm.Interface,
         Methods: [
             Method("Exists", BoolType, EntityPropertyValueParameters()),
+            Method("ExistsKey", BoolType, KeyParameters()),
         ]);
 
     private static IReadOnlyList<Parameter> EntityPropertyValueParameters() => [
@@ -29,6 +30,15 @@ internal static class PortSupport {
         Param("property", StrType),
         Param("value", StrType),
     ];
+
+    private static IReadOnlyList<Parameter> KeyParameters() => [
+        Param("entity", StrType),
+        Param("properties", TextListType()),
+        Param("values", TextListType()),
+    ];
+
+    private static Node TextListType() =>
+        new NamedTypeReference("IReadOnlyList", TypeArguments: [StrType]);
 
     private static TypeDefinitionNode KeyCodec() {
         var builder = Clr("System.Text.StringBuilder");

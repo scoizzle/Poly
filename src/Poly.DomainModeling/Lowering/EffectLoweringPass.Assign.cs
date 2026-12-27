@@ -8,6 +8,7 @@ using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Ontology.Constraints;
 using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Meaning;
+using Poly.Interpretation;
 
 namespace Poly.DomainModeling.Lowering;
 
@@ -43,6 +44,13 @@ public sealed partial class EffectLoweringPass {
         var uniqueName = assignProp is not null && IsUniqueProperty(assignProp.Name)
             ? assignProp.Name
             : null;
+        var declaredKey = assignProp is not null && DomainModuleLowering.DeclaredKeyStorageBacked(_domain)
+            ? DomainModuleLowering.DeclaredKeyProperties(_entity, _domain)
+            : null;
+        var declaredKeyTarget = declaredKey is not null && assignProp is not null
+            && declaredKey.Any(property => string.Equals(property.Name, assignProp.Name, StringComparison.Ordinal))
+                ? assignProp
+                : null;
 
         // A value read through an unlinked optional hop is absent (#936): an optional target stores absent,
         // a required target fails the same Required the assign guard gives a null value. The value is read
@@ -64,13 +72,15 @@ public sealed partial class EffectLoweringPass {
             && !SatisfiesAssignConstraints(assignProp, value.Value)
             && !CopiesStrongerGuardClosedProperty(assignProp, a, value)
             && !(guardFacts is not null && GuardsDischargeAll(assignProp, guardFacts));
-        Node assignment = uniqueName is null && !needsConstraintWrap
+        Node assignment = uniqueName is null && declaredKeyTarget is null && !needsConstraintWrap
             ? new Assignment(target.Value, value.Value)
             : WrapConstrainedAssign(
                 target.Value,
                 needsConstraintWrap ? assignProp : null,
                 value.Value,
                 uniqueName,
+                declaredKeyTarget,
+                declaredKey,
                 _expressionPass.MayBeAbsent(a.Value, name => _binderEntities?.GetValueOrDefault(name)),
                 guardFacts);
 
@@ -323,6 +333,8 @@ public sealed partial class EffectLoweringPass {
         Property? property,
         Node value,
         string? uniquePropertyName,
+        Property? declaredKeyTarget,
+        IReadOnlyList<Property>? declaredKey,
         bool valueMayBeAbsent,
         ParameterGuardFacts? guardFacts = null) {
         var assignedVar = _names.Next("assignValue");
@@ -346,8 +358,67 @@ public sealed partial class EffectLoweringPass {
                 new Block([ReturnOwnGuardFailureFrom(checkVar)])));
         }
 
+        if (declaredKeyTarget is not null && declaredKey is not null) {
+            AppendDeclaredKeyAssignGuard(nodes, locals, declaredKeyTarget, declaredKey, assignedVar);
+        }
+
         nodes.Add(new Assignment(destination, assignedVar));
         return new Block(nodes, locals);
+    }
+
+    /// <summary>
+    /// The fail-before-mutate guard for assigning a declared key member: when the assigned value
+    /// changes and every key member is present, probe the new key tuple through the storage port
+    /// and refuse a duplicate with the declared-key failure before the write.
+    /// </summary>
+    private void AppendDeclaredKeyAssignGuard(
+        List<Node> nodes, List<Node> locals, Property target,
+        IReadOnlyList<Property> keyProperties, Node assignedVar) {
+        var keyNames = keyProperties.Select(static property => property.Name).ToList();
+        var canonicalValues = new List<Node>(keyProperties.Count);
+        var presence = new List<Node>();
+        if (target.Constraints.OfType<OptionalConstraint>().Any())
+            presence.Add(new NotEqual(assignedVar, new Constant(null)));
+        foreach (var property in keyProperties) {
+            Node value;
+            if (string.Equals(property.Name, target.Name, StringComparison.Ordinal)) {
+                value = assignedVar;
+            }
+            else {
+                value = new Member(Subject, property.Name);
+                if (property.Constraints.OfType<OptionalConstraint>().Any())
+                    presence.Add(new NotEqual(value, new Constant(null)));
+            }
+            canonicalValues.Add(DomainModuleLowering.DeclaredKeyCanonicalValue(
+                value,
+                DomainModuleLowering.MapDomainTypeRef(property.Type, _domain, _analysis),
+                RuntimeAnalysisCache.ResolveClrType(_domain, property.Type.TypeName),
+                DomainModuleLowering.TryResolveEnumType(_domain, _analysis, property.Type.TypeName, out _)));
+        }
+        var db = new Parameter("db", new NamedTypeReference("Poly.Runtime.IStoragePort"));
+        var probe = DomainModuleLowering.DeclaredKeyProbeFor(
+            _domain, _entity, keyNames, canonicalValues, db, _names);
+        nodes.AddRange(probe.Prelude);
+        locals.AddRange(probe.Variables);
+        var failure = AssignConstraintFailure(new FailureLowering.Spec(
+            FailureKind.Unique,
+            new Constant(DomainModuleLowering.DeclaredKeyViolation(_entity.Name, keyNames)),
+            DomainModuleLowering.DeclaredKeyPath(_entity.Name, keyNames)));
+        Node check = new IfStatement(probe.Call, new Block([failure]));
+        var unchanged = new Invoke(
+            new Member(TypeReference.To(typeof(object)), "Equals"),
+            new Member(Subject, target.Name),
+            assignedVar);
+        Node guard = new IfStatement(
+            new Syntactic.Not(unchanged),
+            new Block([check]));
+        if (presence.Count > 0) {
+            Node condition = presence[0];
+            for (var i = 1; i < presence.Count; i++)
+                condition = new Syntactic.And(condition, presence[i]);
+            guard = new IfStatement(condition, new Block([guard]));
+        }
+        nodes.Add(guard);
     }
 
     /// <summary>

@@ -207,22 +207,29 @@ public sealed class WorkspaceCodegenWave3Tests {
             namespace Wave3Probe;
             public static class Probe
             {
+                private sealed class Port : IStoragePort
+                {
+                    public bool Exists(string entity, string property, string value) => false;
+                    public bool ExistsKey(string entity, System.Collections.Generic.IReadOnlyList<string> properties, System.Collections.Generic.IReadOnlyList<string> values) => false;
+                }
+
                 private static T Must<T>(DomainResult<T> result) =>
                     result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
 
                 public static string Run()
                 {
+                    var port = new Port();
                     var quota = Must(QuotaMeter.Create(id: "q1"));
                     var missing = quota.DelegateUsage(1, null);
                     if (missing.IsSuccess || missing.Error?.Kind != DomainFailureKind.MissingHandler)
                         return "unwired quota did not fail MissingHandler";
 
-                    var invalid = Entitlement.Create(id: "e_bad", limit: 5, used: 8);
+                    var invalid = Entitlement.Create(id: "e_bad", limit: 5, used: 8, db: port);
                     if (invalid.IsSuccess || invalid.Error?.Kind != DomainFailureKind.Policy
                         || invalid.Error?.Guard != "WithinLimit")
                         return "invalid Entitlement.Create was not refused by WithinLimit";
                     var deniedQuota = Must(QuotaMeter.Create(id: "q2"));
-                    var deniedEntitlement = Must(Entitlement.Create(id: "e1", limit: 5, used: 5));
+                    var deniedEntitlement = Must(Entitlement.Create(id: "e1", limit: 5, used: 5, db: port));
                     typeof(Entitlement).GetProperty("Used")!.GetSetMethod(true)!.Invoke(deniedEntitlement, new object[] { 8L });
                     var denied = deniedQuota.DelegateUsage(1, new BillingOperationsAdapter(deniedEntitlement));
                     if (denied.IsSuccess || denied.Error?.Kind != DomainFailureKind.Policy
@@ -231,7 +238,7 @@ public sealed class WorkspaceCodegenWave3Tests {
 
                     var allowedQuota = Must(QuotaMeter.Create(id: "q3"));
                     var allowed = allowedQuota.DelegateUsage(2, new BillingOperationsAdapter(
-                        Must(Entitlement.Create(id: "e2", limit: 10, used: 1))));
+                        Must(Entitlement.Create(id: "e2", limit: 10, used: 1, db: port))));
                     if (!allowed.IsSuccess)
                         return $"provider success lost: {allowed.ErrorMessage}";
 
@@ -241,7 +248,7 @@ public sealed class WorkspaceCodegenWave3Tests {
                         return "missing provider target was not MissingTarget";
 
                     var profile = Must(DeploymentProfile.Create(id: "d1"));
-                    var plan = Must(CutoverPlan.Create(id: "c1", ready: false));
+                    var plan = Must(CutoverPlan.Create(id: "c1", ready: false, db: port));
                     var cutover = profile.AskCutover("slice", new CutoverOperationsAdapter(plan));
                     if (cutover.IsSuccess || cutover.Error?.Kind != DomainFailureKind.Policy
                         || cutover.Error?.ElementPath != "CutoverPlan.CheckReady")
@@ -249,7 +256,7 @@ public sealed class WorkspaceCodegenWave3Tests {
 
                     var workspace = Must(DecompositionWorkspace.Create(id: "w1"));
                     var limits = new LimitsOperationsAdapter(
-                        Must(ResourceLimits.Create(id: "l1", maxEntities: 2)));
+                        Must(ResourceLimits.Create(id: "l1", maxEntities: 2, db: port)));
                     var caps = workspace.CheckLimits(5, limits);
                     if (caps.IsSuccess || caps.Error?.Kind != DomainFailureKind.Policy
                         || caps.Error?.ElementPath != "ResourceLimits.CheckCaps")
@@ -289,6 +296,12 @@ public sealed class WorkspaceCodegenWave3Tests {
                 private static T Must<T>(DomainResult<T> result) =>
                     result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
 
+                private sealed class Port : IStoragePort
+                {
+                    public bool Exists(string entity, string property, string value) => false;
+                    public bool ExistsKey(string entity, System.Collections.Generic.IReadOnlyList<string> properties, System.Collections.Generic.IReadOnlyList<string> values) => false;
+                }
+
                 private sealed class Failing : IAcceptedHandler
                 {
                     public int Calls;
@@ -311,13 +324,14 @@ public sealed class WorkspaceCodegenWave3Tests {
 
                 public static string Run()
                 {
-                    var proposal = Must(Proposal.Create(id: "p1"));
+                    var port = new Port();
+                    var proposal = Must(Proposal.Create(id: "p1", db: port));
                     var failing = new Failing();
                     var failed = proposal.Accept(new AcceptedPayload { Id = "p1" }, failing);
                     if (failed.IsSuccess || failed.ErrorMessage != "downstream unavailable" || failing.Calls != 1)
                         return $"failing handler was not propagated: calls={failing.Calls}";
                     // Standard unit of work: the failed action is not saved; a fresh aggregate retries cleanly.
-                    var fresh = Must(Proposal.Create(id: "p2"));
+                    var fresh = Must(Proposal.Create(id: "p2", db: port));
                     var succeeding = new Succeeding();
                     var retried = fresh.Accept(new AcceptedPayload { Id = "p2" }, succeeding);
                     if (!retried.IsSuccess || succeeding.Calls != 1 || !fresh.Accepted
@@ -637,12 +651,19 @@ public sealed class WorkspaceCodegenWave3Tests {
             namespace Wave3Probe;
             public static class Probe
             {
+                private sealed class Port : IStoragePort
+                {
+                    public bool Exists(string entity, string property, string value) => false;
+                    public bool ExistsKey(string entity, System.Collections.Generic.IReadOnlyList<string> properties, System.Collections.Generic.IReadOnlyList<string> values) => false;
+                }
+
                 private static T Must<T>(DomainResult<T> result) =>
                     result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
 
                 public static string Run()
                 {
-                    var pinger = Must(Pinger.Create(id: "p1"));
+                    var port = new Port();
+                    var pinger = Must(Pinger.Create(id: "p1", db: port));
                     var alpha = Must(Feed.Create(id: "a1"));
                     var zeta = Must(Sink.Create(id: "z1"));
                     var dispatcher = new ProducerPingedEventDispatcher()
@@ -736,12 +757,19 @@ public sealed class WorkspaceCodegenWave3Tests {
             namespace MarkerProbe;
             public static class Probe
             {
+                private sealed class Port : IStoragePort
+                {
+                    public bool Exists(string entity, string property, string value) => false;
+                    public bool ExistsKey(string entity, System.Collections.Generic.IReadOnlyList<string> properties, System.Collections.Generic.IReadOnlyList<string> values) => false;
+                }
+
                 private static T Must<T>(DomainResult<T> result) =>
                     result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
 
                 public static string Run()
                 {
-                    var tapper = Must(Tapper.Create(id: "t1"));
+                    var port = new Port();
+                    var tapper = Must(Tapper.Create(id: "t1", db: port));
                     var sink = Must(Sink.Create(id: "s1"));
                     var dispatcher = new MarkerProducerTappedEventDispatcher()
                     {

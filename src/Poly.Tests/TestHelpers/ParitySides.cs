@@ -154,12 +154,27 @@ sealed class PrintedSide(Domain domain, Assembly assembly, IReadOnlySet<string>?
 
     // The printed assembly carries its own Poly.Runtime.IStoragePort implementation. The port
     // stands in for the persistence host: rows committed by a successful step are visible to the
-    // generated Exists probe, matching the simulator's live-instance uniqueness.
+    // generated Exists/ExistsKey probes, matching the simulator's live-instance uniqueness.
     internal object Port => _port ??= PrintedSupport.NewPort(assembly,
-        (entity, property, value) => _uniqueKeys.Contains(UniqueKey(entity, property, value)));
+        (entity, property, value) => _uniqueKeys.Contains(UniqueKey(entity, property, value)),
+        (entity, properties, values) => _uniqueKeys.Contains(KeyTuple(entity, properties, values)));
 
     private static string UniqueKey(string entity, string property, string value) =>
-        entity + "\u001f" + property + "\u001f" + value;
+        "P\u001f" + entity + "\u001f" + property + "\u001f" + value;
+
+    private static string KeyTuple(string entity, IReadOnlyList<string> properties, IReadOnlyList<string> values) =>
+        "K\u001f" + entity + "\u001f" + string.Join("\u001e",
+            properties.Select((property, index) => property + "\u001f" + values[index]));
+
+    private static string CanonicalKeyText(object value) => value switch {
+        string text => text,
+        DateTime time => time.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
+        DateOnly date => date.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
+        TimeOnly time => time.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
+        TimeSpan span => span.ToString("c", System.Globalization.CultureInfo.InvariantCulture),
+        byte[] bytes => Convert.ToBase64String(bytes),
+        _ => Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? "",
+    };
 
     private string UniqueEntityName(Entity model) =>
         string.IsNullOrEmpty(Domain.Name) ? model.Name : Domain.Name + "." + model.Name;
@@ -179,14 +194,31 @@ sealed class PrintedSide(Domain domain, Assembly assembly, IReadOnlySet<string>?
             var value = Read(instance, property.Name);
             if (value is null)
                 continue;
-            var text = value is string stringValue
-                ? stringValue
-                : Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture);
-            if (text is null)
-                continue;
+            var text = CanonicalKeyText(value);
             var key = UniqueKey(entityName, property.Name, text);
             keys.Add(key);
             _uniqueKeys.Add(key);
+        }
+        var keyNames = model.KeyProperties;
+        if (keyNames.Count > 0
+            && keyNames.All(name => model.Properties.Any(p => string.Equals(p.Name, name, StringComparison.Ordinal)))) {
+            var values = new List<string>(keyNames.Count);
+            var complete = true;
+            foreach (var name in keyNames) {
+                var value = Read(instance, name);
+                if (value is null) {
+                    complete = false;
+                    break;
+                }
+                values.Add(CanonicalKeyText(value));
+            }
+            if (complete) {
+                var key = keyNames.Count == 1
+                    ? UniqueKey(entityName, keyNames[0], values[0])
+                    : KeyTuple(entityName, keyNames, values);
+                keys.Add(key);
+                _uniqueKeys.Add(key);
+            }
         }
         _instanceUniqueKeys[instance] = keys;
     }
@@ -195,6 +227,34 @@ sealed class PrintedSide(Domain domain, Assembly assembly, IReadOnlySet<string>?
         var typeName = instance.GetType().Name;
         if (Domain.Types.OfType<Entity>().FirstOrDefault(e => string.Equals(e.Name, typeName, StringComparison.Ordinal)) is { } model)
             RecordUnique(model, instance);
+    }
+
+    private void RefreshReachableUnique(object root) {
+        var visited = new HashSet<object>(System.Collections.Generic.ReferenceEqualityComparer.Instance);
+        void Visit(object? value) {
+            if (value is null || value is string || value.GetType().IsPrimitive || value is decimal || value is DateTime)
+                return;
+            if (!visited.Add(value))
+                return;
+            if (value is System.Collections.IEnumerable sequence and not string) {
+                foreach (var item in sequence)
+                    Visit(item);
+                return;
+            }
+            var typeName = value.GetType().Name;
+            if (Domain.Types.OfType<Entity>().Any(e => string.Equals(e.Name, typeName, StringComparison.Ordinal)))
+                RefreshUnique(value);
+            foreach (var property in value.GetType().GetProperties(AnyInstance)) {
+                if (property.GetIndexParameters().Length != 0)
+                    continue;
+                try {
+                    Visit(property.GetValue(value));
+                }
+                catch (TargetInvocationException) {
+                }
+            }
+        }
+        Visit(root);
     }
 
     // E-03: Emit prints a domain's types in the namespace named after it; the legacy printer leaves them global.
@@ -274,7 +334,7 @@ sealed class PrintedSide(Domain domain, Assembly assembly, IReadOnlySet<string>?
         }
         var outcome = Unpack(method.Invoke(Current, callArgs)!);
         if (outcome.Success)
-            RefreshUnique(Current);
+            RefreshReachableUnique(Current);
         return outcome;
     }
 

@@ -50,6 +50,27 @@ public sealed class CompositeKeyIntegrationTests {
         }
         """;
 
+    private const string DeclaredKeyFixture = """
+        domain DeclaredKey
+        uses sqlite
+
+        Ledger: entity key(Id) {
+          Id: Text length(1, 64)
+          refs: many Ref
+          Record: action (callerText: Text, calleeText: Text) -> Ref {
+            create in refs {
+              caller: callerText
+              callee: calleeText
+            }
+          }
+        }
+
+        Ref: entity key(caller, callee) {
+          caller: Text length(1, 64)
+          callee: Text length(1, 64)
+        }
+        """;
+
     private const string IndexShapeFixture = """
         domain KeyIndexes
         uses sqlite
@@ -190,11 +211,70 @@ public sealed class CompositeKeyIntegrationTests {
                 "RecordAsync", RecordArgs());
             await Assert.That(Succeeded(duplicate)).IsFalse();
             await Assert.That(FailureKindOf(duplicate)).IsEqualTo("Unique");
-            await Assert.That(FailureText(duplicate, "ElementPath")).IsEqualTo("CrossDomainReference");
+            await Assert.That(FailureText(duplicate, "ElementPath"))
+                .IsEqualTo("CrossDomainReferenceLedger.Record.CrossDomainReference");
             await Assert.That(FailureText(duplicate, "Message")).Contains("Unique constraint violated:");
             await Assert.That(FailureText(duplicate, "Message")).Contains("CrossDomainReference");
         }
         await Assert.That(Scalar(model, "SELECT COUNT(*) FROM CrossDomainReferences")).IsEqualTo("1");
+    }
+
+    [Test]
+    public async Task DeclaredKey_DuplicateRecord_FailsBeforeSaveUnique_AndDistinctSucceeds() {
+        using var model = EfModel.Create(DeclaredKeyFixture, "DeclaredKey").EnsureSchema();
+        var ledger = GeneratedEntity.Create(model, "Ledger", ("Id", "led_1"));
+        model.Db.Add(ledger);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+
+        object?[] RecordArgs() => [1, "a", "b"];
+        using (var first = model.NewContext()) {
+            var created = await InvokeHandler(NewHandler(model, first, "LedgerActions"), "RecordAsync", RecordArgs());
+            await Assert.That(Succeeded(created)).IsTrue();
+        }
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Refs")).IsEqualTo("1");
+
+        using (var second = model.NewContext()) {
+            var duplicate = await InvokeHandler(NewHandler(model, second, "LedgerActions"), "RecordAsync", RecordArgs());
+            await Assert.That(Succeeded(duplicate)).IsFalse();
+            await Assert.That(FailureKindOf(duplicate)).IsEqualTo("Unique");
+            await Assert.That(FailureText(duplicate, "Message"))
+                .IsEqualTo("Unique constraint violated: 'caller, callee' value is already used on another 'Ref'.");
+            await Assert.That(FailureText(duplicate, "ElementPath")).IsEqualTo("Ledger.Record.Ref");
+        }
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Refs")).IsEqualTo("1");
+
+        using (var direct = model.NewContext()) {
+            var refType = model.Assembly.GetTypes().Single(type => type.Name == "Ref");
+            var directCreate = refType.GetMethod("Create",
+                BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!;
+            var made = directCreate.Invoke(null, ["a", "b", direct])!;
+            await Assert.That(Succeeded(made)).IsFalse();
+            await Assert.That(FailureKindOf(made)).IsEqualTo("Unique");
+            await Assert.That(FailureText(made, "Message"))
+                .IsEqualTo("Unique constraint violated: 'caller, callee' value is already used on another 'Ref'.");
+            await Assert.That(FailureText(made, "ElementPath")).IsEqualTo("Ref");
+
+            var ledgerType = model.Assembly.GetTypes().Single(type => type.Name == "Ledger");
+            var ledgerCreate = ledgerType.GetMethod("Create",
+                BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!;
+            var other = ledgerCreate.Invoke(null, ["led_2", direct])!;
+            await Assert.That(Succeeded(other)).IsTrue();
+            var otherLedger = other.GetType().GetProperty("Value")!.GetValue(other)!;
+            var record = ledgerType.GetMethod("Record",
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!;
+            var directAction = record.Invoke(otherLedger, ["a", "b", direct])!;
+            await Assert.That(Succeeded(directAction)).IsFalse();
+            await Assert.That(FailureKindOf(directAction)).IsEqualTo("Unique");
+            await Assert.That(FailureText(directAction, "Message"))
+                .IsEqualTo("Unique constraint violated: 'caller, callee' value is already used on another 'Ref'.");
+        }
+
+        using (var third = model.NewContext()) {
+            var distinct = await InvokeHandler(NewHandler(model, third, "LedgerActions"), "RecordAsync", [1, "a", "c"]);
+            await Assert.That(Succeeded(distinct)).IsTrue();
+        }
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Refs")).IsEqualTo("2");
     }
 
     private sealed class SqliteException(string message) : Exception(message) {

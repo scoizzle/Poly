@@ -389,9 +389,9 @@ public sealed partial class DomainModuleLowering {
     /// </summary>
     internal static IReadOnlyList<MethodContribution> WorkspaceContractContributions(
         IReadOnlyList<TypeDefinitionNode> module, Domain domain) {
+        var contributions = new List<MethodContribution>(DeclaredKeyContributions(module, domain));
         if (!DomainAccess.WorkspaceDomainApi(domain))
-            return [];
-        var contributions = new List<MethodContribution>();
+            return contributions;
         var portNames = WorkspaceOperationPorts.PortNames(domain);
         foreach (var entity in domain.Types.OfType<Entity>().OrderBy(candidate => candidate.Name, StringComparer.Ordinal)) {
             var type = module.FirstOrDefault(candidate => string.Equals(candidate.Name, entity.Name, StringComparison.Ordinal));

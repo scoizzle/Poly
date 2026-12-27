@@ -299,6 +299,9 @@ public sealed partial class MinimalApiGenerator {
 
     private MethodDefinitionNode? BuildActionHandlerMethod(Entity entity, BehaviorAction action, string dbContextName,
         IReadOnlyDictionary<string, ContractDependency> dependencies, ICollection<TypeDefinitionNode> guardStateTypes) {
+        var detachedReturn = PlanDetachedCreateReturn(entity, action);
+        if (Refusal is not null)
+            return null;
         var store = GetStorageEntity(entity);
         var key = RouteKeyFor(store);
         var takenNames = new HashSet<string>(StringComparer.Ordinal) { "ct" };
@@ -485,7 +488,19 @@ public sealed partial class MinimalApiGenerator {
 
         var failureVar = new Variable("failure");
         locals.Add(failureVar);
-        nodes.Add(new Assignment(failureVar, SharedSaveCall(entity, keyParam, new Variable("ct"))));
+        var saveEntity = entity;
+        Node saveKey = keyParam;
+        if (detachedReturn is { } detached) {
+            // A by-type `create T` in an action returns a newly minted instance that is not attached
+            // to the loaded entity. Add that root to the unit of work and attribute the save to its
+            // own key, or the write is silently dropped while callers receive a phantom identity.
+            saveEntity = detached.CreatedEntity;
+            saveKey = CreatedEntityKeyExpression(detached.CreatedEntity, new Member(resultVar, "Value"));
+            nodes.Add(new Invoke(
+                new Member(DbMember(Pluralizer.Pluralize(detached.CreatedEntity.Name)), "Add"),
+                new Member(resultVar, "Value")));
+        }
+        nodes.Add(new Assignment(failureVar, SharedSaveCall(saveEntity, saveKey, new Variable("ct"))));
         var successReturn = resultVar;
         var failureReturn = action.IsVoid || action.ResultTypeName is null
             ? new Invoke(new Member(returnType, "Failure"), failureVar)
@@ -496,6 +511,149 @@ public sealed partial class MinimalApiGenerator {
             failureReturn)));
 
         return DefineHandler(new Block(nodes, locals));
+    }
+
+    /// <summary>
+    /// An action that returns a by-type (detached) created root entity persists it by adding the
+    /// returned value to its DbSet. Actions whose detached create shape cannot be persisted soundly
+    /// (a discarded detached create, a non-root created type, mixed stage definitions, or a
+    /// non-detached final producer) are refused with a positioned <see cref="ArtifactRefusal"/>
+    /// rather than emitting a handler that silently drops the write.
+    /// </summary>
+    private DetachedCreateReturnPlan? PlanDetachedCreateReturn(Entity entity, BehaviorAction action) {
+        var definitions = entity.Actions
+            .Concat(entity.Stages.SelectMany(stage => stage.Actions))
+            .Where(candidate => string.Equals(candidate.Name, action.Name, StringComparison.Ordinal))
+            .ToList();
+        var bareCreates = new List<(Poly.DomainModeling.Ontology.Action Definition, CreateEntityInstance Create)>();
+        foreach (var definition in definitions) {
+            var creates = new List<CreateEntityInstance>();
+            CollectDetachedCreates(definition.Effects, creates);
+            foreach (var create in creates)
+                bareCreates.Add((definition, create));
+        }
+        if (bareCreates.Count == 0)
+            return null;
+
+        // A void action's bare create is not a detached-return shape; leave its existing lowering
+        // and handler behavior untouched. Only an action returning a created entity has a returned
+        // root the handler must persist or refuse.
+        if (action.IsVoid || action.ResultTypeName is null)
+            return null;
+
+        var createdEntity = _domain.Types.OfType<Entity>()
+            .FirstOrDefault(candidate => string.Equals(candidate.Name, action.ResultTypeName, StringComparison.Ordinal));
+        if (createdEntity is null) {
+            RefuseDetachedCreateAction(entity, bareCreates[0].Definition, action.Name,
+                $"the returned type '{action.ResultTypeName}' is not an entity");
+            return null;
+        }
+        if (!_storageLookup.TryGetValue(createdEntity.Name, out var createdStore) || !createdStore.IsRoot) {
+            RefuseDetachedCreateAction(entity, bareCreates[0].Definition, action.Name,
+                $"the created entity '{createdEntity.Name}' is not an aggregate root the handler can add directly");
+            return null;
+        }
+
+        foreach (var definition in definitions) {
+            if (definition.Result.Members.Count == 0
+                || !string.Equals(definition.Result.Members[0].Type.TypeName, action.ResultTypeName, StringComparison.Ordinal)) {
+                RefuseDetachedCreateAction(entity, definition, action.Name,
+                    "an action definition with the same name does not return the same created entity type");
+                return null;
+            }
+            var definitionCreates = new List<CreateEntityInstance>();
+            CollectDetachedCreates(definition.Effects, definitionCreates);
+            if (definitionCreates.Count == 0) {
+                RefuseDetachedCreateAction(entity, definition, action.Name,
+                    "another action definition with the same name does not create the returned entity with 'create'");
+                return null;
+            }
+            var producers = new HashSet<CreateEntityInstance>(System.Collections.Generic.ReferenceEqualityComparer.Instance);
+            if (!TryCollectDetachedProducers(definition.Effects, action.ResultTypeName, producers)
+                || producers.Count == 0) {
+                RefuseDetachedCreateAction(entity, definition, action.Name,
+                    $"the final statement does not return a newly created '{action.ResultTypeName}'");
+                return null;
+            }
+            var allCreates = new HashSet<CreateEntityInstance>(definitionCreates, System.Collections.Generic.ReferenceEqualityComparer.Instance);
+            if (!allCreates.SetEquals(producers)) {
+                RefuseDetachedCreateAction(entity, definition, action.Name,
+                    "it also creates a detached entity that the handler cannot persist, or mixes detached and attached creation");
+                return null;
+            }
+        }
+        return new DetachedCreateReturnPlan(createdEntity);
+    }
+
+    private sealed record DetachedCreateReturnPlan(Entity CreatedEntity);
+
+    private static void CollectDetachedCreates(IEnumerable<Effect> effects, List<CreateEntityInstance> into) {
+        foreach (var effect in effects) {
+            switch (effect) {
+                case CreateEntityInstance create when create.RelationshipName is null:
+                    into.Add(create);
+                    break;
+                case CompositeEffect composite:
+                    CollectDetachedCreates(composite.Effects, into);
+                    break;
+                case ConditionalEffect conditional:
+                    CollectDetachedCreates(conditional.ThenEffects, into);
+                    if (conditional.ElseEffects is { Count: > 0 } otherwise)
+                        CollectDetachedCreates(otherwise, into);
+                    break;
+                case ForEachEffect forEach:
+                    CollectDetachedCreates(forEach.Body, into);
+                    break;
+            }
+        }
+    }
+
+    private static bool TryCollectDetachedProducers(
+        IReadOnlyList<Effect> effects, string expectedType, HashSet<CreateEntityInstance> producers) {
+        if (effects.Count == 0)
+            return false;
+        return TryCollectDetachedProducer(effects[^1], expectedType, producers);
+    }
+
+    private static bool TryCollectDetachedProducer(
+        Effect effect, string expectedType, HashSet<CreateEntityInstance> producers) {
+        switch (effect) {
+            case CreateEntityInstance create
+                when create.RelationshipName is null
+                    && string.Equals(create.Type.TypeName, expectedType, StringComparison.Ordinal):
+                producers.Add(create);
+                return true;
+            case CompositeEffect composite:
+                return TryCollectDetachedProducers(composite.Effects, expectedType, producers);
+            case ConditionalEffect conditional when conditional.ElseEffects is { Count: > 0 }:
+                return TryCollectDetachedProducers(conditional.ThenEffects, expectedType, producers)
+                    && TryCollectDetachedProducers(conditional.ElseEffects, expectedType, producers);
+            default:
+                return false;
+        }
+    }
+
+    private void RefuseDetachedCreateAction(
+        Entity entity, Poly.DomainModeling.Ontology.Action definition, string actionName, string reason) {
+        Refusal = new ArtifactRefusal(
+            $"Action '{entity.Name}.{actionName}' creates a detached entity that the generated handler cannot persist soundly: "
+            + reason + ".",
+            DomainElementPath.Resolve(_domain, definition),
+            definition.Location ?? entity.Location ?? _domain.Location);
+    }
+
+    private Node CreatedEntityKeyExpression(Entity createdEntity, Node valueExpr) {
+        var store = GetStorageEntity(createdEntity);
+        var key = RouteKeyFor(store);
+        if (key.Property is { } property)
+            return new Member(valueExpr, property.Name);
+        var shadow = DbContextGenerator.ShadowKeyName(createdEntity, store);
+        return new Invoke(
+            new Member(new NamedTypeReference("Microsoft.EntityFrameworkCore.EF"), "Property"),
+            valueExpr,
+            new Constant(shadow)) {
+            TypeArguments = [ClrTypeNode(key.ClrType)],
+        };
     }
 
     private bool ActionNeedsRootBump(Entity entity, BehaviorAction action) {

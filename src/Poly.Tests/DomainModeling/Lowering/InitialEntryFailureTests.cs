@@ -99,6 +99,27 @@ public class InitialEntryFailureTests {
         await Assert.That(printed[^1].State["Total"]).IsEqualTo("0");
     }
 
+    [Test]
+    public async Task Make_WhenTheChildEntryMutatesTheOwnerThenFails_RetainsTheRollbackWrapperAndRestoresOnBothHosts() {
+        var dsl = D.Dsl(InvokeOther);
+        var module = PrintedModule.For(dsl);
+        await Assert.That(module.Cs).Contains("CaptureActionState");
+        await Assert.That(module.Cs).Contains("RestoreActionState");
+        await Assert.That(module.Cs).Contains("__succeeded");
+
+        var (simulate, printed) = await AtomicityParityTests.AssertRollsBack(
+            dsl, "InitialEntryInvokeOtherMakeWrapperRetained", (side, fail) => {
+                side.Create("Holder");
+                fail("Make", []);
+            });
+
+        foreach (var outcome in new[] { simulate[^1], printed[^1] }) {
+            await Assert.That(outcome.ExceptionType).IsNull();
+            await Assert.That(outcome.FailureKind).IsEqualTo("Range");
+            await Assert.That(outcome.State["Total"]).IsEqualTo("0");
+        }
+    }
+
     // The callee's wrapper commits only its own nested scope; the bare factory's root scope restores the holder.
     [Test]
     public async Task BareCreate_WhenTheEntryChangesTheHolderThenFails_RestoresTheHolderOnBothHosts() {

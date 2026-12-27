@@ -1,3 +1,4 @@
+using Poly.Interpretation;
 using Poly.Interpretation.Analysis.Semantics;
 using Poly.Extensions.CSharp;
 using Poly.Introspection;
@@ -89,11 +90,33 @@ public class TypeKindProviderAgreementTests {
     }
 
     [Test]
-    public async Task Writer_StructForm_Throws() {
-        var node = new TypeDefinitionNode("Broken", Form: TypeDeclarationForm.Struct);
+    public async Task Writer_StructForm_PrintsReadonlyStruct() {
+        var node = new TypeDefinitionNode(
+            "Point",
+            Fields: [new FieldDefinitionNode("X", TypeReference.To(typeof(long)), IsReadOnly: true)],
+            Form: TypeDeclarationForm.Struct,
+            Semantics: TypeDefinitionSemantics.ImmutableValue);
+
+        var printed = new CSharpGenerator().Generate(node);
+
+        await Assert.That(printed).Contains("public readonly struct Point");
+        await Assert.That(printed).Contains("public readonly long X;");
+        await Assert.That(printed).DoesNotContain("class Point");
+        await Assert.That(printed).DoesNotContain("record Point");
+    }
+
+    [Test]
+    public async Task Writer_UnknownDeclarationForm_Throws() {
+        var node = new TypeDefinitionNode("Broken", Form: (TypeDeclarationForm)99);
 
         await Assert.That(() => new CSharpGenerator().Generate(node))
             .Throws<InvalidOperationException>();
+    }
+
+    [Test]
+    public async Task Reader_MutableStructForm_FailsClosed() {
+        await Assert.That(() => CSharpLanguage.Read("public struct Mutable { public readonly long X; }"))
+            .Throws<FormatException>();
     }
 
     [Test]

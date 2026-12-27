@@ -34,6 +34,10 @@ internal class Section
                 return DomainResult.Failure(DomainFailure.Policy("'Occupy' blocked by policy 'CanBook'.", "Section.Occupy", "CanBook"));
             }
         }
+        if (this.Hall == null)
+        {
+            return DomainResult.Failure(DomainFailure.Required("'Occupy' requires a linked 'hall' on entity 'Section'.", "Section.hall"));
+        }
         {
             if (!this.ParentFree())
             {
@@ -73,10 +77,6 @@ internal class Section
     private DomainResult __BodyOfOccupy()
     {
         this.Occupied = true;
-        if (this.Hall == null)
-        {
-            return DomainResult.Failure(DomainFailure.Required("'Occupy' requires a linked 'hall' on entity 'Section'.", "Section.hall"));
-        }
         var __invoke0 = this.Hall.MarkChildBusy();
         if (!__invoke0.IsSuccess)
         {

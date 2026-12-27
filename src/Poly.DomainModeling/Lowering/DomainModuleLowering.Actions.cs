@@ -328,8 +328,11 @@ public sealed partial class DomainModuleLowering {
         }
         Node FailureReturn(FailureLowering.Spec spec) => FailureLowering.Return(actionResultType, spec);
 
+        var hoistedRequiredNavigations = CollectHoistedRequiredNavigationNames(
+            action, entity, loweringSourceStage, stageEnumTypeName, analysis);
         var guardNodes = new List<Node>();
         var guardLocals = new List<Node>();
+        var guardedRequiredNavigations = new HashSet<string>(StringComparer.Ordinal);
         guardNodes.AddRange(ValuePayloadGuardWriter.Guards(entity, action, domain, analysis, actionResultType));
 
         var actionPath = $"{entity.Name}.{action.Name}";
@@ -360,6 +363,8 @@ public sealed partial class DomainModuleLowering {
 
         var establishedNullGuards = new HashSet<string>(StringComparer.Ordinal);
         foreach (var policy in action.Policies) {
+            EmitRequiredNavigationGuardsForPolicy(
+                policy, action, entity, analysis, guardNodes, guardedRequiredNavigations, FailureReturn);
             if (policy.IsInlineGuard) {
                 var guardText = StructuralExpressionPrinter.PrintExpression(policy.Expression);
                 var lowered = LowerInlineGuard(
@@ -391,14 +396,26 @@ public sealed partial class DomainModuleLowering {
                 IsInfalliblePolicy(entity, policyDefinition, domain, analysis)));
         }
 
+        foreach (var stagePolicy in StagePoliciesEmittedByAction(action, entity, loweringSourceStage, stageEnumTypeName)) {
+            EmitRequiredNavigationGuardsForPolicy(
+                stagePolicy, action, entity, analysis, guardNodes, guardedRequiredNavigations, FailureReturn);
+        }
         EmitStagePolicyGuards(action, entity, loweringSourceStage, stageEnumTypeName, guardNodes,
             actionResultType, FailureReturn, domain, analysis);
+
+        var effectNavigationNames = new HashSet<string>(StringComparer.Ordinal);
+        CollectRequiredNavigationNamesFromEffects(
+            action.Effects, action, entity, analysis, effectNavigationNames,
+            new HashSet<string>(StringComparer.Ordinal));
+        EmitRequiredNavigationGuardsForNames(
+            effectNavigationNames, action, entity, guardNodes, guardedRequiredNavigations, FailureReturn);
 
         var paramNames = new HashSet<string>(
             action.Parameters.Select(p => p.Name), StringComparer.Ordinal);
         var effectsBody = LowerActionToMethodBody(entity, action, paramNames, stageEnumTypeName,
             postTransitionNotifyStages, previousStageNotifyStages,
-            loweringSourceStage, domain, analysis, isVoid, effectNames, methodResultType);
+            loweringSourceStage, domain, analysis, isVoid, effectNames, methodResultType,
+            hoistedRequiredNavigations);
         effectsBody = SpliceContractBody(domain, entity, action, effectsBody, isVoid, analysis, splice, effectNames);
 
         var nodes = new List<Node>();

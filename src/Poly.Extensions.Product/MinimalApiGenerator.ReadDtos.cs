@@ -47,6 +47,8 @@ public sealed partial class MinimalApiGenerator {
                 typeNames.Add(property.Type.TypeName);
             foreach (var navigation in entity.Navigations)
                 typeNames.Add(navigation.Target.TypeName);
+            if (StageProperty(entity) is { } stage)
+                typeNames.Add(stage.TypeName);
             dtoTypes.Add(new TypeDefinitionNode(
                 ReadDtoTypeName(entity),
                 Constructors: [
@@ -84,7 +86,18 @@ public sealed partial class MinimalApiGenerator {
                 properties.Add((navName, navigation.IsRequiredToOne() ? targetType : new OptionalTypeReference(targetType)));
             }
         }
+        if (StageProperty(entity) is { } stage)
+            properties.Add((stage.Name, ClrTypeNode(GetClrTypeName(stage.TypeName))));
         return properties;
+    }
+
+    private (string Name, string TypeName)? StageProperty(Entity entity) {
+        if (!_storageLookup.TryGetValue(entity.Name, out var store)
+            || !store.HasStages
+            || store.StagePropertyName is not { } name
+            || store.StageEnumTypeName is not { } typeName)
+            return null;
+        return (name, typeName);
     }
 
     private Node ReadDtoScalarType(Property property) =>
@@ -170,6 +183,8 @@ public sealed partial class MinimalApiGenerator {
                     : new Constant(null!));
             }
         }
+        if (StageProperty(entity) is { } stage)
+            args.Add(new Member(row, stage.Name));
         return args;
     }
 

@@ -253,6 +253,51 @@ public sealed class WorkspaceCodegenQualityTests {
     }
 
     [Test]
+    public async Task WorkspaceCompile_ImportedEntityReferencePayload_DoesNotCompareValueStructToNull() {
+        const string billing = """
+            domain Billing
+
+            public enum Meter { Documents, Writes }
+
+            public value UsageCharge {
+              meter: Meter
+              quantity: Number
+            }
+
+            public entity Entitlement key(Id) {
+              Id: Text
+              Limit: Number
+              public action View (request: UsageCharge) { }
+            }
+            """;
+        const string mcp = """
+            domain Mcp
+            uses billing
+
+            EntitlementQuery: value {
+              Entitlement: EntitlementRef
+            }
+
+            Quota: entity {
+              Id: Text
+              Meter: Meter
+              Last: Meter default(Documents)
+              View: action (request: UsageCharge) { }
+              Ask: action (query: EntitlementQuery) { }
+            }
+
+            View: bind Billing View to View request
+            """;
+        var compiled = Compile(("billing.poly", billing), ("mcp.poly", mcp));
+        await Assert.That(compiled.Succeeded).IsTrue().Because(
+            string.Join("; ", compiled.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
+        var mcpDocument = compiled.Documents.Single(document => document.Domain!.Name == "Mcp");
+        var quota = mcpDocument.Files.Single(file => file.FileName == "Quota.cs").Source;
+        await Assert.That(quota).DoesNotContain("Entitlement == null");
+        await Assert.That(quota).DoesNotContain("Entitlement != null");
+    }
+
+    [Test]
     public async Task WorkspacePlan_TypedResultCarrier_IsUsableFromContracts() {
         var compiled = Compile(("billing.poly", Billing));
         await Assert.That(compiled.Succeeded).IsTrue().Because(

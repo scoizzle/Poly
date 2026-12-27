@@ -10,6 +10,7 @@ using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Ontology.Constraints;
+using Poly.DomainModeling.Ontology.Contract;
 using Poly.DomainModeling.Meaning;
 
 namespace Poly.DomainModeling.Lowering;
@@ -479,6 +480,8 @@ internal static class ConstraintCheckWriter {
     /// <summary>True when the domain type maps to a nullable CLR type (string or reference type).</summary>
     private static bool IsNullableDomainType(string typeName, Domain domain) {
         if (DomainEnums.ByName(domain).ContainsKey(typeName))
+            return false;
+        if (ContractValueShape.IsWorkspaceContractValueType(domain, typeName))
             return false;
         return !RuntimeAnalysisCache.IsNonNullableValueType(domain, typeName);
     }

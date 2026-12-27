@@ -1052,11 +1052,22 @@ public sealed class CrossDomainV13Tests {
         await Assert.That(contracts).Contains("TransactionalOutbox");
         await Assert.That(contracts).Contains("TransactionalOutboxBoundary");
         await Assert.That(contracts).Contains("TransactionalOutboxRecord");
+        await Assert.That(contracts).Contains("string? AggregateType = null");
+        await Assert.That(contracts).Contains("string? AggregateId = null");
+        await Assert.That(contracts).Contains("string? EntitySnapshotJson = null");
         await Assert.That(contracts).Contains("ThirdPartyApi");
         await Assert.That(contracts).Contains("CrossServiceRelay");
         await Assert.That(contracts).DoesNotContain("OwnedInProcess");
         await Assert.That(contracts).DoesNotContain("IOutbox {");
         await Assert.That(contracts).DoesNotContain("OutboxIntent");
+        var outboxSnapshots = plan.Files.Single(file => file.RelativePath == "Contracts/OutboxSnapshots.cs").Text;
+        await Assert.That(outboxSnapshots).Contains("namespace Poly.Generated.Internal;");
+        await Assert.That(outboxSnapshots).Contains("public sealed record ProposalOutboxSnapshot(");
+        var outboxHelper = plan.Files.Single(file => file.RelativePath == "Authoring/AuthoringOutbox.cs").Text;
+        await Assert.That(outboxHelper).Contains("public static class AuthoringOutbox");
+        await Assert.That(outboxHelper).Contains("CreateProposalAcceptedRecord(");
+        await Assert.That(outboxHelper).Contains("TransactionalOutboxRecord");
+        await Assert.That(outboxHelper).Contains("ProposalOutboxSnapshot");
 
         const string probe = """
             using System;
@@ -1146,7 +1157,8 @@ public sealed class CrossDomainV13Tests {
             }
             """;
         var files = plan.Files
-            .Where(file => file.RelativePath != "Host/WorkspaceIntegration.cs")
+            .Where(file => file.RelativePath != "Host/WorkspaceIntegration.cs"
+                && !file.RelativePath.EndsWith("Outbox.cs", StringComparison.Ordinal))
             .Select(file => (FileName: file.RelativePath, Source: file.Text))
             .ToList();
         files.Add(("Probe.cs", probe));
@@ -1233,7 +1245,8 @@ public sealed class CrossDomainV13Tests {
             }
             """;
         var files = plan.Files
-            .Where(file => file.RelativePath != "Host/WorkspaceIntegration.cs")
+            .Where(file => file.RelativePath != "Host/WorkspaceIntegration.cs"
+                && !file.RelativePath.EndsWith("Outbox.cs", StringComparison.Ordinal))
             .Select(file => (FileName: file.RelativePath, Source: file.Text))
             .ToList();
         files.Add(("Probe.cs", probe));

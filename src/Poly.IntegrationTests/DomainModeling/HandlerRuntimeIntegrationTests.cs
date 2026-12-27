@@ -3,6 +3,7 @@ using System.Reflection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 
+using Microsoft.Extensions.DependencyInjection;
 using Poly.Compilation;
 using Poly.Tests.TestHelpers;
 
@@ -246,7 +247,8 @@ public sealed class HandlerRuntimeIntegrationTests {
         var record = MethodSource(handlers, "RecordAsync(string id, string message", "\n    }\n}");
         await Assert.That(record).DoesNotContain("BumpVersions");
         await Assert.That(record).DoesNotContain(".Include(x => x.Entries)");
-        await Assert.That(record.Split("SaveChangesAsync(").Length - 1).IsEqualTo(1);
+        await Assert.That(record).Contains("HandlerSupport.SaveAsync(");
+        await Assert.That(handlers.Split("await db.SaveChangesAsync(").Length - 1).IsEqualTo(1);
     }
 
     [Test]
@@ -634,6 +636,118 @@ public sealed class HandlerRuntimeIntegrationTests {
         if (!result.Succeeded)
             throw new InvalidOperationException(string.Join("; ", result.Diagnostics.Where(d => d.IsError).Select(d => d.Message)));
         return result.Files.Single(file => file.FileName == fileName).Source;
+    }
+
+
+    private const string OneWaySubscriptionFixture = """
+        domain WatchOnce
+        uses sqlite
+
+        Owner: entity key(Id) {
+          Id: Text unique prefixed("own_")
+          Count: Number default(0)
+          tickets: many Ticket
+          Add: action -> Ticket { create in tickets { } }
+          when tickets Done { assign Count to Count + 1 }
+        }
+
+        Ticket: entity key(Id) {
+          Id: Text unique prefixed("tkt_")
+          Open: stage { Close: action { transition to Done } }
+          Done: stage { }
+        }
+        """;
+
+    [Test]
+    public async Task OneWaySubscriptionAction_HandlerRestoresWatcherAndPersistsTransitionReaction() {
+        using var model = EfModel.Create(OneWaySubscriptionFixture, "WatchOnce").EnsureSchema();
+        var owner = GeneratedEntity.Create(model, "Owner");
+        var ownerId = Text(owner, "Id")!;
+        model.Db.Add(owner);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+
+        using (var context = model.NewContext()) {
+            var added = await InvokeHandler(NewHandler(model, context, "OwnerActions"), "AddAsync", ownerId);
+            await Assert.That(Succeeded(added)).IsTrue();
+        }
+        var ticketId = Scalar(model, "SELECT Id FROM Tickets");
+
+        using (var context = model.NewContext()) {
+            var closed = await InvokeHandler(NewHandler(model, context, "TicketActions"), "CloseAsync", ticketId);
+            await Assert.That(Succeeded(closed)).IsTrue();
+        }
+
+        await Assert.That(Scalar(model, "SELECT Count FROM Owners")).IsEqualTo("1");
+        var handlers = SourcesFor(OneWaySubscriptionFixture, "WatchOnceHandlers.cs");
+        var close = MethodSource(handlers, "CloseAsync(string id", "\n    }\n");
+        await Assert.That(close).Contains("WatchOnceSubscriberLoader.LoadAsync(_db,");
+        await Assert.That(handlers).DoesNotContain(".LoadAsync()");
+        await Assert.That(handlers).Contains("InitializeSubscriptions()");
+    }
+
+    private sealed class SqliteException(string message) : Exception(message) {
+        public int SqliteExtendedErrorCode { get; } = 2067;
+    }
+
+    private const string UniqueBoundaryFixture = """
+        domain Threads
+        uses sqlite
+
+        Tag: entity key(Id) {
+          Id: Text unique prefixed("tag_")
+          code: Text unique
+          codeName: Text unique
+        }
+        """;
+
+    [Test]
+    public async Task SharedUniqueFailure_MatchesOnlyIdentifierBoundaries() {
+        using var model = EfModel.Create(UniqueBoundaryFixture, "UniqueBoundary").EnsureSchema();
+        var support = model.Assembly.GetTypes().Single(type => type.Name == "ThreadsHandlerSupport");
+        var uniqueFailure = support.GetMethod("UniqueFailure",
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        string? PathFor(string message) {
+            var ex = new DbUpdateException("save failed", new SqliteException(message));
+            var result = uniqueFailure.Invoke(null, [ex]);
+            return result?.GetType().GetProperty("ElementPath")!.GetValue(result) as string;
+        }
+
+        await Assert.That(PathFor("SQLite Error 19: 'UNIQUE constraint failed: Tags.codeName'.")).IsEqualTo("Tag.codeName");
+        await Assert.That(PathFor("UNIQUE constraint failed: Tags.code")).IsEqualTo("Tag.code");
+        await Assert.That(PathFor("Cannot insert duplicate key row in object 'dbo.Tags' with unique index 'IX_Tags_code'.")).IsEqualTo("Tag.code");
+        await Assert.That(PathFor("duplicate key value violates unique constraint \"Tags.code\"")).IsEqualTo("Tag.code");
+        await Assert.That(PathFor("duplicate key value violates unique constraint \"Tags\".\"code\"")).IsEqualTo("Tag.code");
+        await Assert.That(PathFor("duplicate key value violates unique constraint [Tags].[code]")).IsEqualTo("Tag.code");
+        await Assert.That(PathFor("duplicate key value violates unique constraint (Tags.code)")).IsEqualTo("Tag.code");
+        await Assert.That(PathFor("duplicate key value violates unique constraint 'UQ_Tags_code'")).IsEqualTo("Tag.code");
+        await Assert.That(PathFor("duplicate key value violates unique constraint \"Tags_code_key\"")).IsEqualTo("Tag.code");
+        await Assert.That(PathFor("UNIQUE constraint failed: Tags.Code")).IsEqualTo("Tag.code");
+
+        // Prefix collisions must not match the shorter column.
+        await Assert.That(PathFor("duplicate key value violates unique constraint \"IX_Tags_codeName\"")).IsEqualTo("Tag.codeName");
+        await Assert.That(PathFor("UNIQUE constraint failed: Tags.codeName2")).IsNull();
+        await Assert.That(PathFor("UNIQUE constraint failed: Tags.codeMore")).IsNull();
+        await Assert.That(PathFor("duplicate key value violates unique constraint \"IX_Tags_codeNameExtra\"")).IsNull();
+        await Assert.That(PathFor("UNIQUE constraint failed: Tags2.code")).IsNull();
+        await Assert.That(PathFor("duplicate key value violates unique constraint (Tags.codeName)")).IsEqualTo("Tag.codeName");
+        await Assert.That(PathFor("duplicate key value violates unique constraint (Tags.codeMore)")).IsNull();
+    }
+
+    private interface IOptionalContractProbe;
+
+    private sealed class OptionalContractConsumer(IOptionalContractProbe? dependency = null) {
+        public IOptionalContractProbe? Dependency => dependency;
+    }
+
+    [Test]
+    public async Task AspNetDi_ResolvesOptionalConstructorDefaultToNull() {
+        var services = new ServiceCollection();
+        services.AddScoped<OptionalContractConsumer>();
+        await using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var resolved = scope.ServiceProvider.GetRequiredService<OptionalContractConsumer>();
+        await Assert.That(resolved.Dependency).IsNull();
     }
 
 }

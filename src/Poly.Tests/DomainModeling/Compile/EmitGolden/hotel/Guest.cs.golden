@@ -238,7 +238,6 @@ internal class Guest
             return DomainResult<Guest>.Failure(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Guest'.", "Guest.Email"));
         }
         var __created = new Guest(__name, __email, __phone, __stayCount, __nightCount, __eventCount);
-        db.TrackKey("Hotel.Guest", "Email", __email);
         return DomainResult<Guest>.Success(__created);
     }
     public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("Hotel.Guest", "Email", email);

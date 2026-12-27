@@ -332,6 +332,7 @@ public sealed class WorkspaceCodegenWave4Tests {
             ("registry.poly", Registry));
         const string probe = """
             using System;
+            using System.Collections.Generic;
             using System.Linq;
             using Billing;
             using Microsoft.Data.Sqlite;
@@ -386,27 +387,44 @@ public sealed class WorkspaceCodegenWave4Tests {
                             return "saved duplicate bypassed the unique guard";
                     }
 
-                    // #1589: the shared InMemoryStoragePort distinguishes same-named entities by domain.
-                    var registryPort = new InMemoryStoragePort();
-                    var original = Registry.Widget.Create(code: "X", db: registryPort);
-                    if (!original.IsSuccess)
-                        return $"registry create failed: {original.ErrorMessage}";
-                    var renamed = original.Value.Relabel(code: "Y", db: registryPort);
-                    if (!renamed.IsSuccess)
-                        return $"registry rename failed: {renamed.ErrorMessage}";
-                    if (!Registry.Widget.Create(code: "X", db: registryPort).IsSuccess)
-                        return "release did not free the old key";
+                    // #1589: the emitted module probes the domain-qualified entity name on IStoragePort.Exists
+                    // and leaves key state to the host database unique index.
+                    var registryPort = new ProbePort((entity, property, value) =>
+                        entity == "Registry.Widget" && property == "Code" && value == "X");
+                    if (Registry.Widget.Create(code: "X", db: registryPort).IsSuccess)
+                        return "printed create ignored the existing unique key";
+                    var created = Registry.Widget.Create(code: "Y", db: registryPort);
+                    if (!created.IsSuccess)
+                        return $"registry create failed: {created.ErrorMessage}";
+                    if (created.Value.Relabel(code: "X", db: registryPort).IsSuccess)
+                        return "printed relabel ignored the existing unique key";
+                    if (!created.Value.Relabel(code: "Z", db: registryPort).IsSuccess)
+                        return "printed relabel to a free key failed";
 
-                    // #1589: the shared InMemoryStoragePort distinguishes same-named entities by domain.
-                    var shared = new InMemoryStoragePort();
-                    if (!Billing.Tenant.Create(id: "shared_1", db: shared).IsSuccess)
-                        return "Billing.Tenant create failed on shared port";
-                    if (!Mcp.Tenant.Create(id: "shared_1", db: shared).IsSuccess)
-                        return "Mcp.Tenant collided with Billing.Tenant on shared port";
+                    // #1589: same-named entities in different domains probe distinct domain-qualified keys.
+                    var shared = new ProbePort((entity, property, value) =>
+                        entity == "Billing.Tenant" && property == "Id" && value == "shared_1");
                     if (Billing.Tenant.Create(id: "shared_1", db: shared).IsSuccess)
-                        return "Billing.Tenant duplicate was accepted on shared port";
+                        return "Billing.Tenant duplicate was accepted";
+                    if (!Mcp.Tenant.Create(id: "shared_1", db: shared).IsSuccess)
+                        return "Mcp.Tenant collided with Billing.Tenant";
+                    if (!shared.Calls.Contains(("Billing.Tenant", "Id", "shared_1"))
+                        || !shared.Calls.Contains(("Mcp.Tenant", "Id", "shared_1")))
+                        return "domain-qualified unique probes missing";
 
                     return "ok";
+                }
+
+                private sealed class ProbePort : IStoragePort
+                {
+                    private readonly Func<string, string, string, bool> _exists;
+                    public ProbePort(Func<string, string, string, bool> exists) => _exists = exists;
+                    public List<(string, string, string)> Calls { get; } = new();
+                    public bool Exists(string entity, string property, string value)
+                    {
+                        Calls.Add((entity, property, value));
+                        return _exists(entity, property, value);
+                    }
                 }
             }
             """;
@@ -417,11 +435,22 @@ public sealed class WorkspaceCodegenWave4Tests {
         var item = files["Mint/Item.cs"];
         await Assert.That(item).DoesNotContain("ExistsWithId");
         await Assert.That(item).DoesNotContain("db.Exists(");
-        await Assert.That(item).Contains("db.TrackKey(");
+        await Assert.That(item).DoesNotContain("db.TrackKey(");
+        await Assert.That(item).DoesNotContain("db.UntrackKey(");
         var token = files["Mint/Token.cs"];
         await Assert.That(token).DoesNotContain("ExistsWithId");
         await Assert.That(token).DoesNotContain("db.Exists(");
-        await Assert.That(token).Contains("db.TrackKey(");
+        await Assert.That(token).DoesNotContain("db.TrackKey(");
+        await Assert.That(token).DoesNotContain("db.UntrackKey(");
+
+        // The simulator still enforces domain-qualified uniqueness and rolls back duplicates.
+        var simulator = new WorkspaceSimulator(compiled);
+        var billingTenant = simulator.Create("billing", "Tenant", new Dictionary<string, object?> { ["id"] = "shared_1" });
+        await Assert.That(billingTenant.Succeeded).IsTrue();
+        var billingDuplicate = simulator.Create("billing", "Tenant", new Dictionary<string, object?> { ["id"] = "shared_1" });
+        await Assert.That(billingDuplicate.Succeeded).IsFalse();
+        var mcpTenant = simulator.Create("mcp", "Tenant", new Dictionary<string, object?> { ["id"] = "shared_1" });
+        await Assert.That(mcpTenant.Succeeded).IsTrue();
     }
 
     [Test]

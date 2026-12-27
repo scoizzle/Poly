@@ -313,9 +313,20 @@ public sealed class WorkspaceCodegenWave6Tests {
                     return "";
                 }
 
+                private sealed class ProbePort : IStoragePort
+                {
+                    private readonly System.Collections.Generic.HashSet<(string, string, string)> _taken = new();
+                    public bool Exists(string entity, string property, string value)
+                    {
+                        // Mimic the database unique index: the first probe is free and the write
+                        // stores the key; later probes for the same value collide.
+                        return !_taken.Add((entity, property, value));
+                    }
+                }
+
                 public static string Run()
                 {
-                    var port = new InMemoryStoragePort();
+                    var port = new ProbePort();
                     var first = Shard.Create(port);
                     var second = Shard.Create(port);
                     if (!first.IsSuccess || !second.IsSuccess)
@@ -373,6 +384,7 @@ public sealed class WorkspaceCodegenWave6ContractTests {
     private const string Mcp = """
         domain Mcp
         uses billing
+        uses persistence
 
         QuotaMeter: entity {
           Id: Text
@@ -547,6 +559,15 @@ public sealed class WorkspaceCodegenWave6ContractTests {
             """;
         var (assembly, files) = CompileWorkspaceAssembly(compiled, probe);
         await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        var mcpHandlers = files["Mcp/McpHandlers.cs"];
+        await Assert.That(mcpHandlers).Contains("private readonly IBillingOperations? _billingOperations;");
+        await Assert.That(mcpHandlers).Contains("public QuotaMeterActions(McpDbContext db, IBillingOperations? billingOperations = null)");
+        await Assert.That(mcpHandlers).Contains("DelegateUsageAsync(");
+        await Assert.That(mcpHandlers).Contains("entity.DelegateUsage(quantity, _billingOperations)");
+        var authoringHandlers = files["Authoring/AuthoringHandlers.cs"];
+        await Assert.That(authoringHandlers).Contains("public ProposalActions(AuthoringDbContext db, IAcceptedHandler? acceptedHandler = null)");
+        await Assert.That(authoringHandlers).Contains("public async Task<DomainResult> AcceptAsync(");
+        await Assert.That(authoringHandlers).Contains("entity.Accept(request, _acceptedHandler)");
         await Assert.That(files["Mcp/QuotaMeter.cs"]).Contains("IBillingOperations? billingOperations");
         await Assert.That(files["Mcp/QuotaMeter.cs"]).DoesNotContain("BillingOperations { get; set; }");
         await Assert.That(files["Authoring/Proposal.cs"]).Contains("IAcceptedHandler? acceptedHandler");

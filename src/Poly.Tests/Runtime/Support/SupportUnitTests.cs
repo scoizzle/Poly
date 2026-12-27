@@ -52,12 +52,12 @@ public class SupportUnitTests {
     }
 
     [Test]
-    public async Task PrintedSupport_DeclaresTheStoragePortAndItsInMemoryImplementation() {
+    public async Task PrintedSupport_DeclaresOnlyTheExistsStoragePort() {
         var port = PrintedSupport.Type(SupportSides.SupportAssembly, "IStoragePort");
-        var memory = PrintedSupport.Type(SupportSides.SupportAssembly, "InMemoryStoragePort");
 
         await Assert.That(port.FullName).IsEqualTo("Poly.Runtime.IStoragePort");
-        await Assert.That(memory.GetInterfaces().Any(type => type == port)).IsTrue();
+        await Assert.That(port.GetMethods().Select(m => m.Name).ToArray()).IsEquivalentTo(["Exists"]);
+        await Assert.That(SupportSides.SupportAssembly.GetType("Poly.Runtime.InMemoryStoragePort")).IsNull();
     }
 
     [Test]

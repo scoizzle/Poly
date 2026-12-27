@@ -2,8 +2,6 @@
 
 #nullable enable
 
-using System.Collections.Generic;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
@@ -28,81 +26,8 @@ internal sealed class ProductActions
             return result;
         }
         _db.Products.Add(result.Value);
-        var failure = await SaveAsync("Product", result.Value.Sku, ct).ConfigureAwait(false);
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Product", result.Value.Sku, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult<Product>.Failure(failure));
-    }
-
-    private static DomainFailure? UniqueFailure(DbUpdateException ex)
-    {
-        if (!IsUniqueViolation(ex))
-        {
-            return null;
-        }
-        var inner = ex.InnerException;
-        var message = inner!.Message;
-        if (message.Contains("Products.sku", System.StringComparison.OrdinalIgnoreCase) || (message.Contains("IX_Products_sku", System.StringComparison.OrdinalIgnoreCase) || message.Contains("Products.Sku", System.StringComparison.OrdinalIgnoreCase)))
-        {
-            return DomainFailure.Unique("Unique constraint violated: 'Sku' value is already used on another 'Product'.", "Product.Sku");
-        }
-        return null;
-    }
-
-    private static bool IsUniqueViolation(DbUpdateException ex)
-    {
-        var inner = ex.InnerException;
-        if (inner == null)
-        {
-            return false;
-        }
-        var type = inner.GetType();
-        var name = type.Name;
-        if (name == "SqliteException")
-        {
-            var property = type.GetProperty("SqliteExtendedErrorCode");
-            if (property != null)
-            {
-                var code = property.GetValue(inner);
-                if (code != null && (System.Convert.ToInt32(code) == 2067 || System.Convert.ToInt32(code) == 1555))
-                {
-                    return true;
-                }
-            }
-        }
-        if (name == "SqlException")
-        {
-            var property = type.GetProperty("Number");
-            if (property != null)
-            {
-                var number = property.GetValue(inner);
-                if (number != null && (System.Convert.ToInt32(number) == 2601 || System.Convert.ToInt32(number) == 2627))
-                {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    private async Task<DomainFailure?> SaveAsync(string entity, object? key, CancellationToken ct)
-    {
-        try
-        {
-            await _db.SaveChangesAsync(ct).ConfigureAwait(false);
-            return null;
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            return DomainFailure.Conflict($"Concurrency conflict on '{entity}' '{key}': the row changed after this request read it, so the request was not applied; retry it.");
-        }
-        catch (DbUpdateException ex)
-        {
-            var failure = UniqueFailure(ex);
-            if (failure != null)
-            {
-                return failure;
-            }
-            throw;
-        }
     }
 }
 
@@ -123,7 +48,7 @@ internal sealed class LeadActions
             return result;
         }
         _db.Leads.Add(result.Value);
-        var failure = await SaveAsync("Lead", result.Value.Email, ct).ConfigureAwait(false);
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Lead", result.Value.Email, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult<Lead>.Failure(failure));
     }
 
@@ -140,7 +65,7 @@ internal sealed class LeadActions
             return result;
         }
         _db.Entry(entity).State = EntityState.Modified;
-        var failure = await SaveAsync("Lead", email, ct).ConfigureAwait(false);
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Lead", email, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult.Failure(failure));
     }
 
@@ -157,81 +82,8 @@ internal sealed class LeadActions
             return result;
         }
         _db.Entry(entity).State = EntityState.Modified;
-        var failure = await SaveAsync("Lead", email, ct).ConfigureAwait(false);
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Lead", email, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult.Failure(failure));
-    }
-
-    private static DomainFailure? UniqueFailure(DbUpdateException ex)
-    {
-        if (!IsUniqueViolation(ex))
-        {
-            return null;
-        }
-        var inner = ex.InnerException;
-        var message = inner!.Message;
-        if (message.Contains("Leads.email", System.StringComparison.OrdinalIgnoreCase) || (message.Contains("IX_Leads_email", System.StringComparison.OrdinalIgnoreCase) || message.Contains("Leads.Email", System.StringComparison.OrdinalIgnoreCase)))
-        {
-            return DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Lead'.", "Lead.Email");
-        }
-        return null;
-    }
-
-    private static bool IsUniqueViolation(DbUpdateException ex)
-    {
-        var inner = ex.InnerException;
-        if (inner == null)
-        {
-            return false;
-        }
-        var type = inner.GetType();
-        var name = type.Name;
-        if (name == "SqliteException")
-        {
-            var property = type.GetProperty("SqliteExtendedErrorCode");
-            if (property != null)
-            {
-                var code = property.GetValue(inner);
-                if (code != null && (System.Convert.ToInt32(code) == 2067 || System.Convert.ToInt32(code) == 1555))
-                {
-                    return true;
-                }
-            }
-        }
-        if (name == "SqlException")
-        {
-            var property = type.GetProperty("Number");
-            if (property != null)
-            {
-                var number = property.GetValue(inner);
-                if (number != null && (System.Convert.ToInt32(number) == 2601 || System.Convert.ToInt32(number) == 2627))
-                {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    private async Task<DomainFailure?> SaveAsync(string entity, object? key, CancellationToken ct)
-    {
-        try
-        {
-            await _db.SaveChangesAsync(ct).ConfigureAwait(false);
-            return null;
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            return DomainFailure.Conflict($"Concurrency conflict on '{entity}' '{key}': the row changed after this request read it, so the request was not applied; retry it.");
-        }
-        catch (DbUpdateException ex)
-        {
-            var failure = UniqueFailure(ex);
-            if (failure != null)
-            {
-                return failure;
-            }
-            throw;
-        }
     }
 }
 
@@ -272,7 +124,7 @@ internal sealed class AccountActions
             return result;
         }
         _db.Accounts.Add(result.Value);
-        var failure = await SaveAsync("Account", result.Value, ct).ConfigureAwait(false);
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Account", result.Value, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult<Account>.Failure(failure));
     }
 
@@ -289,7 +141,7 @@ internal sealed class AccountActions
             return result;
         }
         _db.Entry(entity).State = EntityState.Modified;
-        var failure = await SaveAsync("Account", id, ct).ConfigureAwait(false);
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Account", id, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult<Site>.Failure(failure));
     }
 
@@ -306,7 +158,7 @@ internal sealed class AccountActions
             return result;
         }
         _db.Entry(entity).State = EntityState.Modified;
-        var failure = await SaveAsync("Account", id, ct).ConfigureAwait(false);
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Account", id, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult<Contact>.Failure(failure));
     }
 
@@ -323,7 +175,7 @@ internal sealed class AccountActions
             return result;
         }
         _db.Entry(entity).State = EntityState.Modified;
-        var failure = await SaveAsync("Account", id, ct).ConfigureAwait(false);
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Account", id, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult<Contact>.Failure(failure));
     }
 
@@ -340,7 +192,7 @@ internal sealed class AccountActions
             return result;
         }
         _db.Entry(entity).State = EntityState.Modified;
-        var failure = await SaveAsync("Account", id, ct).ConfigureAwait(false);
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Account", id, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult<Opportunity>.Failure(failure));
     }
 
@@ -357,7 +209,7 @@ internal sealed class AccountActions
             return result;
         }
         _db.Entry(entity).State = EntityState.Modified;
-        var failure = await SaveAsync("Account", id, ct).ConfigureAwait(false);
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Account", id, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult.Failure(failure));
     }
 
@@ -374,7 +226,7 @@ internal sealed class AccountActions
             return result;
         }
         _db.Entry(entity).State = EntityState.Modified;
-        var failure = await SaveAsync("Account", id, ct).ConfigureAwait(false);
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Account", id, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult<Ticket>.Failure(failure));
     }
 
@@ -391,21 +243,8 @@ internal sealed class AccountActions
             return result;
         }
         _db.Entry(entity).State = EntityState.Modified;
-        var failure = await SaveAsync("Account", id, ct).ConfigureAwait(false);
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Account", id, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult.Failure(failure));
-    }
-
-    private async Task<DomainFailure?> SaveAsync(string entity, object? key, CancellationToken ct)
-    {
-        try
-        {
-            await _db.SaveChangesAsync(ct).ConfigureAwait(false);
-            return null;
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            return DomainFailure.Conflict($"Concurrency conflict on '{entity}' '{key}': the row changed after this request read it, so the request was not applied; retry it.");
-        }
     }
 }
 
@@ -461,7 +300,7 @@ internal sealed class ContactActions
             return result;
         }
         _db.Entry(entity).State = EntityState.Modified;
-        var failure = await SaveAsync("Contact", email, ct).ConfigureAwait(false);
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Contact", email, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult.Failure(failure));
     }
 
@@ -478,81 +317,8 @@ internal sealed class ContactActions
             return result;
         }
         _db.Entry(entity).State = EntityState.Modified;
-        var failure = await SaveAsync("Contact", email, ct).ConfigureAwait(false);
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Contact", email, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult.Failure(failure));
-    }
-
-    private static DomainFailure? UniqueFailure(DbUpdateException ex)
-    {
-        if (!IsUniqueViolation(ex))
-        {
-            return null;
-        }
-        var inner = ex.InnerException;
-        var message = inner!.Message;
-        if (message.Contains("Contacts.email", System.StringComparison.OrdinalIgnoreCase) || (message.Contains("IX_Contacts_email", System.StringComparison.OrdinalIgnoreCase) || message.Contains("Contacts.Email", System.StringComparison.OrdinalIgnoreCase)))
-        {
-            return DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Contact'.", "Contact.Email");
-        }
-        return null;
-    }
-
-    private static bool IsUniqueViolation(DbUpdateException ex)
-    {
-        var inner = ex.InnerException;
-        if (inner == null)
-        {
-            return false;
-        }
-        var type = inner.GetType();
-        var name = type.Name;
-        if (name == "SqliteException")
-        {
-            var property = type.GetProperty("SqliteExtendedErrorCode");
-            if (property != null)
-            {
-                var code = property.GetValue(inner);
-                if (code != null && (System.Convert.ToInt32(code) == 2067 || System.Convert.ToInt32(code) == 1555))
-                {
-                    return true;
-                }
-            }
-        }
-        if (name == "SqlException")
-        {
-            var property = type.GetProperty("Number");
-            if (property != null)
-            {
-                var number = property.GetValue(inner);
-                if (number != null && (System.Convert.ToInt32(number) == 2601 || System.Convert.ToInt32(number) == 2627))
-                {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    private async Task<DomainFailure?> SaveAsync(string entity, object? key, CancellationToken ct)
-    {
-        try
-        {
-            await _db.SaveChangesAsync(ct).ConfigureAwait(false);
-            return null;
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            return DomainFailure.Conflict($"Concurrency conflict on '{entity}' '{key}': the row changed after this request read it, so the request was not applied; retry it.");
-        }
-        catch (DbUpdateException ex)
-        {
-            var failure = UniqueFailure(ex);
-            if (failure != null)
-            {
-                return failure;
-            }
-            throw;
-        }
     }
 }
 
@@ -578,7 +344,7 @@ internal sealed class OpportunityActions
             return result;
         }
         _db.Entry(entity).State = EntityState.Modified;
-        var failure = await SaveAsync("Opportunity", id, ct).ConfigureAwait(false);
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Opportunity", id, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult.Failure(failure));
     }
 
@@ -589,14 +355,13 @@ internal sealed class OpportunityActions
         {
             return DomainResult.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id"));
         }
-        await CrmSubscriberLoader.LoadAsync(_db, "Account.Opportunities", "").ConfigureAwait(false);
         var result = entity.Propose();
         if (!result.IsSuccess)
         {
             return result;
         }
         _db.Entry(entity).State = EntityState.Modified;
-        var failure = await SaveAsync("Opportunity", id, ct).ConfigureAwait(false);
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Opportunity", id, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult.Failure(failure));
     }
 
@@ -607,14 +372,13 @@ internal sealed class OpportunityActions
         {
             return DomainResult.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id"));
         }
-        await CrmSubscriberLoader.LoadAsync(_db, "Account.Opportunities", "").ConfigureAwait(false);
         var result = entity.Lose();
         if (!result.IsSuccess)
         {
             return result;
         }
         _db.Entry(entity).State = EntityState.Modified;
-        var failure = await SaveAsync("Opportunity", id, ct).ConfigureAwait(false);
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Opportunity", id, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult.Failure(failure));
     }
 
@@ -631,7 +395,7 @@ internal sealed class OpportunityActions
             return result;
         }
         _db.Entry(entity).State = EntityState.Modified;
-        var failure = await SaveAsync("Opportunity", id, ct).ConfigureAwait(false);
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Opportunity", id, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult<Activity>.Failure(failure));
     }
 
@@ -648,7 +412,7 @@ internal sealed class OpportunityActions
             return result;
         }
         _db.Entry(entity).State = EntityState.Modified;
-        var failure = await SaveAsync("Opportunity", id, ct).ConfigureAwait(false);
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Opportunity", id, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult<Line>.Failure(failure));
     }
 
@@ -665,7 +429,7 @@ internal sealed class OpportunityActions
             return result;
         }
         _db.Entry(entity).State = EntityState.Modified;
-        var failure = await SaveAsync("Opportunity", id, ct).ConfigureAwait(false);
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Opportunity", id, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult<Quote>.Failure(failure));
     }
 
@@ -682,7 +446,7 @@ internal sealed class OpportunityActions
             return result;
         }
         _db.Entry(entity).State = EntityState.Modified;
-        var failure = await SaveAsync("Opportunity", id, ct).ConfigureAwait(false);
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Opportunity", id, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult.Failure(failure));
     }
 
@@ -693,14 +457,13 @@ internal sealed class OpportunityActions
         {
             return DomainResult.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id"));
         }
-        await CrmSubscriberLoader.LoadAsync(_db, "Account.Opportunities", "").ConfigureAwait(false);
         var result = entity.Win();
         if (!result.IsSuccess)
         {
             return result;
         }
         _db.Entry(entity).State = EntityState.Modified;
-        var failure = await SaveAsync("Opportunity", id, ct).ConfigureAwait(false);
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Opportunity", id, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult.Failure(failure));
     }
 
@@ -717,21 +480,8 @@ internal sealed class OpportunityActions
             return result;
         }
         _db.Entry(entity).State = EntityState.Modified;
-        var failure = await SaveAsync("Opportunity", id, ct).ConfigureAwait(false);
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Opportunity", id, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult.Failure(failure));
-    }
-
-    private async Task<DomainFailure?> SaveAsync(string entity, object? key, CancellationToken ct)
-    {
-        try
-        {
-            await _db.SaveChangesAsync(ct).ConfigureAwait(false);
-            return null;
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            return DomainFailure.Conflict($"Concurrency conflict on '{entity}' '{key}': the row changed after this request read it, so the request was not applied; retry it.");
-        }
     }
 }
 
@@ -777,7 +527,7 @@ internal sealed class ActivityActions
             return result;
         }
         _db.Entry(entity).State = EntityState.Modified;
-        var failure = await SaveAsync("Activity", id, ct).ConfigureAwait(false);
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Activity", id, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult.Failure(failure));
     }
 
@@ -794,21 +544,8 @@ internal sealed class ActivityActions
             return result;
         }
         _db.Entry(entity).State = EntityState.Modified;
-        var failure = await SaveAsync("Activity", id, ct).ConfigureAwait(false);
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Activity", id, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult.Failure(failure));
-    }
-
-    private async Task<DomainFailure?> SaveAsync(string entity, object? key, CancellationToken ct)
-    {
-        try
-        {
-            await _db.SaveChangesAsync(ct).ConfigureAwait(false);
-            return null;
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            return DomainFailure.Conflict($"Concurrency conflict on '{entity}' '{key}': the row changed after this request read it, so the request was not applied; retry it.");
-        }
     }
 }
 
@@ -834,7 +571,7 @@ internal sealed class QuoteActions
             return result;
         }
         _db.Entry(entity).State = EntityState.Modified;
-        var failure = await SaveAsync("Quote", id, ct).ConfigureAwait(false);
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Quote", id, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult<QuoteLine>.Failure(failure));
     }
 
@@ -851,7 +588,7 @@ internal sealed class QuoteActions
             return result;
         }
         _db.Entry(entity).State = EntityState.Modified;
-        var failure = await SaveAsync("Quote", id, ct).ConfigureAwait(false);
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Quote", id, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult.Failure(failure));
     }
 
@@ -868,7 +605,7 @@ internal sealed class QuoteActions
             return result;
         }
         _db.Entry(entity).State = EntityState.Modified;
-        var failure = await SaveAsync("Quote", id, ct).ConfigureAwait(false);
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Quote", id, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult.Failure(failure));
     }
 
@@ -885,21 +622,8 @@ internal sealed class QuoteActions
             return result;
         }
         _db.Entry(entity).State = EntityState.Modified;
-        var failure = await SaveAsync("Quote", id, ct).ConfigureAwait(false);
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Quote", id, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult.Failure(failure));
-    }
-
-    private async Task<DomainFailure?> SaveAsync(string entity, object? key, CancellationToken ct)
-    {
-        try
-        {
-            await _db.SaveChangesAsync(ct).ConfigureAwait(false);
-            return null;
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            return DomainFailure.Conflict($"Concurrency conflict on '{entity}' '{key}': the row changed after this request read it, so the request was not applied; retry it.");
-        }
     }
 }
 
@@ -920,7 +644,7 @@ internal sealed class CampaignActions
             return result;
         }
         _db.Campaigns.Add(result.Value);
-        var failure = await SaveAsync("Campaign", result.Value, ct).ConfigureAwait(false);
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Campaign", result.Value, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult<Campaign>.Failure(failure));
     }
 
@@ -937,7 +661,7 @@ internal sealed class CampaignActions
             return result;
         }
         _db.Entry(entity).State = EntityState.Modified;
-        var failure = await SaveAsync("Campaign", id, ct).ConfigureAwait(false);
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Campaign", id, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult<CampaignMember>.Failure(failure));
     }
 
@@ -954,21 +678,8 @@ internal sealed class CampaignActions
             return result;
         }
         _db.Entry(entity).State = EntityState.Modified;
-        var failure = await SaveAsync("Campaign", id, ct).ConfigureAwait(false);
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Campaign", id, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult.Failure(failure));
-    }
-
-    private async Task<DomainFailure?> SaveAsync(string entity, object? key, CancellationToken ct)
-    {
-        try
-        {
-            await _db.SaveChangesAsync(ct).ConfigureAwait(false);
-            return null;
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            return DomainFailure.Conflict($"Concurrency conflict on '{entity}' '{key}': the row changed after this request read it, so the request was not applied; retry it.");
-        }
     }
 }
 
@@ -994,7 +705,7 @@ internal sealed class TicketActions
             return result;
         }
         _db.Entry(entity).State = EntityState.Modified;
-        var failure = await SaveAsync("Ticket", id, ct).ConfigureAwait(false);
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Ticket", id, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult.Failure(failure));
     }
 
@@ -1005,76 +716,151 @@ internal sealed class TicketActions
         {
             return DomainResult.Failure(DomainFailure.MissingTarget("Ticket not found.", "Ticket.id"));
         }
-        await CrmSubscriberLoader.LoadAsync(_db, "Account.Tickets", "").ConfigureAwait(false);
         var result = entity.Close();
         if (!result.IsSuccess)
         {
             return result;
         }
         _db.Entry(entity).State = EntityState.Modified;
-        var failure = await SaveAsync("Ticket", id, ct).ConfigureAwait(false);
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Ticket", id, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult.Failure(failure));
     }
+}
 
-    private async Task<DomainFailure?> SaveAsync(string entity, object? key, CancellationToken ct)
+internal static class CrmHandlerSupport
+{
+    private static readonly UniqueColumn[] UniqueColumns = [new UniqueColumn("Products", "sku", "Sku", "Product.Sku", "Unique constraint violated: 'Sku' value is already used on another 'Product'."), new UniqueColumn("Leads", "email", "Email", "Lead.Email", "Unique constraint violated: 'Email' value is already used on another 'Lead'."), new UniqueColumn("Contacts", "email", "Email", "Contact.Email", "Unique constraint violated: 'Email' value is already used on another 'Contact'.")];
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, System.Reflection.PropertyInfo> _intProperties = new System.Collections.Concurrent.ConcurrentDictionary<string, System.Reflection.PropertyInfo>();
+
+    internal static async Task<DomainFailure?> SaveAsync(DbContext db, string entity, object? key, CancellationToken ct)
     {
         try
         {
-            await _db.SaveChangesAsync(ct).ConfigureAwait(false);
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
             return null;
         }
         catch (DbUpdateConcurrencyException)
         {
             return DomainFailure.Conflict($"Concurrency conflict on '{entity}' '{key}': the row changed after this request read it, so the request was not applied; retry it.");
         }
-    }
-}
-
-internal static class CrmSubscriberLoader
-{
-    internal static async Task LoadAsync(CrmDbContext db, string moved, string cascaded)
-    {
-        var seen = new HashSet<string>();
-        var rounds = new Queue<string>();
-        rounds.Enqueue(moved);
-        rounds.Enqueue(cascaded);
-        while (rounds.Count > 0)
+        catch (DbUpdateException ex)
         {
-            var watching = rounds.Dequeue().Split(',');
-            var before = seen.Count;
-            var accountOpportunitiesKeys = db.ChangeTracker.Entries<Crm.Opportunity>().Select(e => e.Property<int>("Id").CurrentValue).Where(key => watching.Contains("Account.Opportunities") && seen.Add($"Account.Opportunities {key}")).ToList();
-            var accountTicketsKeys = db.ChangeTracker.Entries<Crm.Ticket>().Select(e => e.Property<int>("Id").CurrentValue).Where(key => watching.Contains("Account.Tickets") && seen.Add($"Account.Tickets {key}")).ToList();
-            var accounts = db.ChangeTracker.Entries<Crm.Account>().Where(e => watching.Contains("Account")).Select(e => e.Entity).ToList();
-            if (accountOpportunitiesKeys.Count > 0)
+            var failure = UniqueFailure(ex);
+            if (failure != null)
             {
-                accounts.AddRange(await db.Accounts.Where(e => e.Opportunities.Any(t => accountOpportunitiesKeys.Contains(Microsoft.EntityFrameworkCore.EF.Property<int>(t, "Id")))).ToListAsync().ConfigureAwait(false));
+                return failure;
             }
-            if (accountTicketsKeys.Count > 0)
-            {
-                accounts.AddRange(await db.Accounts.Where(e => e.Tickets.Any(t => accountTicketsKeys.Contains(Microsoft.EntityFrameworkCore.EF.Property<int>(t, "Id")))).ToListAsync().ConfigureAwait(false));
-            }
-            foreach (var account in accounts)
-            {
-                var accountKey = db.Entry(account).Property<int>("Id").CurrentValue;
-                if (!seen.Add($"Account {accountKey}"))
-                {
-                    continue;
-                }
-                await db.Entry(account).Collection(e => e.Contacts).LoadAsync().ConfigureAwait(false);
-                await db.Entry(account).Collection(e => e.Opportunities).LoadAsync().ConfigureAwait(false);
-                foreach (var accountOpportunitiesItem in account.Opportunities.ToList())
-                {
-                    await db.Entry(accountOpportunitiesItem).Collection(e => e.Activities).LoadAsync().ConfigureAwait(false);
-                    await db.Entry(accountOpportunitiesItem).Collection(e => e.Lines).LoadAsync().ConfigureAwait(false);
-                    await db.Entry(accountOpportunitiesItem).Collection(e => e.Quotes).LoadAsync().ConfigureAwait(false);
-                }
-                await db.Entry(account).Collection(e => e.Tickets).LoadAsync().ConfigureAwait(false);
-                await db.Entry(account).Reference(e => e.Hq).LoadAsync().ConfigureAwait(false);
-            }
-            if (seen.Count > before)
-            {
-                rounds.Enqueue(cascaded);
-            }
+            throw;
         }
     }
+
+    private static DomainFailure? UniqueFailure(DbUpdateException ex)
+    {
+        if (!IsUniqueViolation(ex))
+        {
+            return null;
+        }
+        System.Exception? inner = ex.InnerException;
+        string message = inner!.Message;
+        string normalized = NormalizeIdentifierText(message);
+        foreach (var column in UniqueColumns)
+        {
+            if (MatchesUniqueColumn(normalized, column))
+            {
+                return DomainFailure.Unique(column.Violation, column.ElementPath);
+            }
+        }
+        return null;
+    }
+
+    private static bool MatchesUniqueColumn(string normalized, UniqueColumn column) => ContainsIdentifier(normalized, column.Table + "." + column.DbColumn) || ContainsIdentifier(normalized, column.Table + "." + column.Column) || ContainsIdentifier(normalized, "IX_" + column.Table + "_" + column.DbColumn) || ContainsIdentifier(normalized, column.Table + "_" + column.DbColumn) || ContainsIdentifier(normalized, column.Table + "_" + column.Column) || ContainsIdentifier(normalized, column.Table + "_" + column.DbColumn + "_key") || ContainsIdentifier(normalized, column.Table + "_" + column.Column + "_key") || ContainsIdentifier(normalized, "UQ_" + column.Table + "_" + column.DbColumn) || ContainsIdentifier(normalized, "UX_" + column.Table + "_" + column.DbColumn) || ContainsIdentifier(normalized, column.Table + "(" + column.DbColumn + ")") || ContainsIdentifier(normalized, column.Table + "(" + column.Column + ")");
+
+    private static bool ContainsIdentifier(string message, string pattern)
+    {
+        int index = message.IndexOf(pattern, System.StringComparison.OrdinalIgnoreCase);
+        while (index >= 0)
+        {
+            bool before = index == 0 || !IsIdentifierCharacter(message[index - 1]);
+            int afterIndex = index + pattern.Length;
+            bool after = afterIndex == message.Length || !IsIdentifierCharacter(message[afterIndex]);
+            if (before && after)
+            {
+                return true;
+            }
+            index = message.IndexOf(pattern, index + 1, System.StringComparison.OrdinalIgnoreCase);
+        }
+        return false;
+    }
+
+    private static string NormalizeIdentifierText(string message) => message.Replace("\"", "").Replace("[", "").Replace("]", "").Replace("`", "");
+
+    private static bool IsIdentifierCharacter(char character) => System.Char.IsLetterOrDigit(character) || character == '_';
+
+    private static bool IsUniqueViolation(DbUpdateException ex)
+    {
+        var inner = ex.InnerException;
+        if (inner == null)
+        {
+            return false;
+        }
+        var type = inner.GetType();
+        var name = type.Name;
+        if (name == "SqliteException")
+        {
+            var code = ReadIntProperty(inner, type, "SqliteExtendedErrorCode");
+            if (code == 2067 || code == 1555)
+            {
+                return true;
+            }
+        }
+        if (name == "SqlException")
+        {
+            var number = ReadIntProperty(inner, type, "Number");
+            if (number == 2601 || number == 2627)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static int? ReadIntProperty(System.Exception inner, System.Type type, string name)
+    {
+        string key = type.FullName + "|" + name;
+        if (!_intProperties.ContainsKey(key))
+        {
+            System.Reflection.PropertyInfo? property = type.GetProperty(name);
+            if (property == null)
+            {
+                return null;
+            }
+            _intProperties.TryAdd(key, property);
+        }
+        System.Reflection.PropertyInfo stored = _intProperties[key];
+        object? value = stored.GetValue(inner);
+        if (value == null)
+        {
+            return null;
+        }
+        return System.Convert.ToInt32(value);
+    }
+
+    private sealed class UniqueColumn
+    {
+        public readonly string Table;
+        public readonly string DbColumn;
+        public readonly string Column;
+        public readonly string ElementPath;
+        public readonly string Violation;
+        public UniqueColumn(string table, string dbColumn, string column, string elementPath, string violation)
+        {
+            this.Table = table;
+            this.DbColumn = dbColumn;
+            this.Column = column;
+            this.ElementPath = elementPath;
+            this.Violation = violation;
+        }
+    }
+
 }

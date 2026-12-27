@@ -44,7 +44,6 @@ internal class Book
             return DomainResult<Book>.Failure(DomainFailure.Unique("Unique constraint violated: 'Isbn' value is already used on another 'Book'.", "Book.Isbn"));
         }
         var __created = new Book(__title, __isbn, __copies);
-        db.TrackKey("Library.Book", "Isbn", __isbn);
         return DomainResult<Book>.Success(__created);
     }
     public static bool ExistsWithIsbn(IStoragePort db, string isbn) => db.Exists("Library.Book", "Isbn", isbn);

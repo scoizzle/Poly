@@ -861,18 +861,13 @@ public sealed class WorkspaceSimulator {
                                 $"{owner.Name}.{binding.ActionName}", null)));
                         continue;
                     }
-                    if (instances.Count == 1) {
-                        targets = [instances[0]];
-                    }
-                    else {
-                        var message = instances.Count == 0
-                            ? $"Consumer domain '{consumer.Domain.Name}' has no instance of '{owner.Name}' to handle event '{workspaceEvent.EventName}'."
-                            : $"Consumer domain '{consumer.Domain.Name}' has no '{owner.Name}' instance with key '{workspaceEvent.AggregateId}' to handle event '{workspaceEvent.EventName}'.";
-                        failures.Add(DeliveryFailure(workspaceEvent, consumer, binding, owner.Name, instanceId: null,
-                            new ModuleFailure(FailureKind.MissingTarget, message,
-                                $"{owner.Name}.{binding.ActionName}", null)));
-                        continue;
-                    }
+                    var message = instances.Count == 0
+                        ? $"Consumer domain '{consumer.Domain.Name}' has no instance of '{owner.Name}' to handle event '{workspaceEvent.EventName}'."
+                        : $"Consumer domain '{consumer.Domain.Name}' has no '{owner.Name}' instance with key '{workspaceEvent.AggregateId}' to handle event '{workspaceEvent.EventName}'.";
+                    failures.Add(DeliveryFailure(workspaceEvent, consumer, binding, owner.Name, instanceId: null,
+                        new ModuleFailure(FailureKind.MissingTarget, message,
+                            $"{owner.Name}.{binding.ActionName}", null)));
+                    continue;
                 }
                 plans.Add(new EventDeliveryPlan(consumer, binding, targets, deliveredPayload, owner.Name, Stateless: false));
             }

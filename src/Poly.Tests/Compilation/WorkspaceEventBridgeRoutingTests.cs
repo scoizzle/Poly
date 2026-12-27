@@ -11,7 +11,8 @@ namespace Poly.Tests.Compilation;
 /// <summary>
 /// #1660: generator-side resolution for event bindings whose producer and consumer ids use
 /// independent prefixes: receiver-independent payload-validation actions run without a target row,
-/// and stateful handlers with no declared correlation key fall back to a sole consumer row.
+/// and stateful handlers route by aggregate id and fail closed MissingTarget when no consumer row
+/// matches (never mutating an unrelated row).
 /// </summary>
 public sealed class WorkspaceEventBridgeRoutingTests {
     private const string StatelessProducer = """
@@ -73,6 +74,40 @@ public sealed class WorkspaceEventBridgeRoutingTests {
 
         Receipt: entity key(Id) {
           Id: Text unique prefixed("rcpt_")
+          changed: Boolean default(false)
+          OnChanged: action (request: Changed) {
+            assign changed to true
+          }
+        }
+
+        ObserveRunChanged: bind Producer RunChanged to OnChanged request
+        """;
+
+    private const string ShadowProducer = """
+        domain Producer
+        uses sqlite
+
+        public value Changed {
+          reason: Text
+        }
+
+        public entity Run key(Id) {
+          Id: Text
+          fired: Boolean default(false)
+          public action Fire (reason: Text) {
+            assign fired to true
+          }
+        }
+
+        RunChanged: event Changed on Run.Fire
+        """;
+
+    private const string ShadowKeyConsumer = """
+        domain Consumer
+        uses sqlite
+        uses producer
+
+        Item: entity {
           changed: Boolean default(false)
           OnChanged: action (request: Changed) {
             assign changed to true
@@ -270,7 +305,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
     }
 
     [Test]
-    public async Task HostEventBridge_StatefulSingletonFallback_FindsSoleRow_MultipleOrMissingFail_SimulatorParity() {
+    public async Task HostEventBridge_F1_ProducerPrefixedId_DoesNotMutateUnrelatedSoleConsumerRow_FailsClosedMissingTarget_SimulatorParity() {
         var compiled = Compile(("producer.poly", StatefulProducer), ("consumer.poly", StatefulConsumer));
         var plan = WorkspaceCSharpGenerator.Plan(compiled.Documents);
         var integration = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceIntegration.cs").Text;
@@ -342,17 +377,22 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                             return "producer and consumer ids were not independently prefixed";
                         var actions = new RunActions(db, dispatcher);
                         var fired = actions.FireAsync(firstRunId, "why", System.Threading.CancellationToken.None).GetAwaiter().GetResult();
-                        if (!fired.IsSuccess)
-                            return $"sole-row fallback failed: {fired.ErrorMessage}";
+                        if (fired.IsSuccess || fired.Error?.Kind != DomainFailureKind.MissingTarget)
+                            return $"unmatched aggregate id did not fail MissingTarget: {fired.Error?.Kind}";
                     }
-                    using (var verify = new ConsumerDbContext(consumerOptions))
+                    using (var verifyProducer = new ProducerDbContext(producerOptions))
                     {
-                        var receipt = verify.Set<Receipt>().Single();
-                        if (receipt.Id != soleReceiptId || !receipt.Changed)
-                            return "sole consumer row was not updated on its own id";
+                        if (verifyProducer.Set<global::Producer.Run>().Single(run => run.Id == firstRunId).Fired)
+                            return "failed unmatched dispatch persisted producer state";
+                    }
+                    using (var verifyConsumer = new ConsumerDbContext(consumerOptions))
+                    {
+                        var receipts = verifyConsumer.Set<Receipt>().ToList();
+                        if (receipts.Count != 1 || receipts[0].Id != soleReceiptId || receipts[0].Changed)
+                            return "unmatched aggregate id mutated the unrelated sole consumer row";
                     }
 
-                    // Two consumer rows and no aggregate-id match fails closed MissingTarget.
+                    // Multiple consumer rows and no aggregate-id match fail closed MissingTarget.
                     using (var db = new ConsumerDbContext(consumerOptions))
                     {
                         db.Set<Receipt>().Add(Must(Receipt.Create()));
@@ -373,7 +413,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                     }
                     using (var verifyProducer = new ProducerDbContext(producerOptions))
                     {
-                        if (verifyProducer.Set<global::Producer.Run>().Count(run => run.Fired) != 1)
+                        if (verifyProducer.Set<global::Producer.Run>().Count(run => run.Fired) != 0)
                             return "failed multiple-row dispatch persisted producer state";
                     }
                     using (var verifyConsumer = new ConsumerDbContext(consumerOptions))
@@ -410,12 +450,19 @@ public sealed class WorkspaceEventBridgeRoutingTests {
         var receipt = simulator.Create("consumer", "Receipt");
         await Assert.That(run.Succeeded && receipt.Succeeded).IsTrue().Because($"{run.Message} {receipt.Message}");
         await Assert.That(receipt.InstanceId).IsNotEqualTo(run.InstanceId);
+        var runId = Convert.ToString(simulator.FindInstance("producer", run.InstanceId!)!.Properties["Id"]) ?? "";
+        var receiptId = Convert.ToString(simulator.FindInstance("consumer", receipt.InstanceId!)!.Properties["Id"]) ?? "";
+        await Assert.That(runId).StartsWith("prun_");
+        await Assert.That(receiptId).StartsWith("rcpt_");
+        await Assert.That(runId).IsNotEqualTo(receiptId);
         var sole = simulator.Invoke("producer", run.InstanceId!, "Fire",
             new Dictionary<string, object?> { ["reason"] = "why" });
-        await Assert.That(sole.Succeeded).IsTrue().Because(sole.Message ?? "");
-        await Assert.That(sole.Deliveries.Single().Succeeded).IsTrue();
-        await Assert.That(sole.Deliveries.Single().InstanceId).IsEqualTo(receipt.InstanceId);
-        await Assert.That(Convert.ToBoolean(simulator.FindInstance("consumer", receipt.InstanceId!)!.Properties["changed"])).IsTrue();
+        await Assert.That(sole.Succeeded).IsFalse();
+        await Assert.That(sole.HasDeliveryFailure).IsTrue();
+        await Assert.That(sole.Deliveries.Single().Failure!.Kind)
+            .IsEqualTo(Poly.DomainModeling.Lowering.FailureKind.MissingTarget);
+        await Assert.That(Convert.ToBoolean(simulator.FindInstance("consumer", receipt.InstanceId!)!.Properties["changed"])).IsFalse();
+        await Assert.That(Convert.ToBoolean(simulator.FindInstance("producer", run.InstanceId!)!.Properties["fired"])).IsFalse();
 
         var secondReceipt = simulator.Create("consumer", "Receipt");
         var secondRun = simulator.Create("producer", "Run");
@@ -439,5 +486,131 @@ public sealed class WorkspaceEventBridgeRoutingTests {
         await Assert.That(empty.Deliveries.Single().Failure!.Kind)
             .IsEqualTo(Poly.DomainModeling.Lowering.FailureKind.MissingTarget);
         await Assert.That(Convert.ToBoolean(simulator.FindInstance("producer", emptyRun.InstanceId!)!.Properties["fired"])).IsFalse();
+    }
+
+    [Test]
+    public async Task HostEventBridge_F3_ShadowKeyUnmatchedAggregateId_FailsClosedMissingTarget_WithoutThrowing() {
+        var compiled = Compile(("producer.poly", ShadowProducer), ("consumer.poly", ShadowKeyConsumer));
+        var plan = WorkspaceCSharpGenerator.Plan(compiled.Documents);
+        var integration = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceIntegration.cs").Text;
+        await Assert.That(integration).Contains("int.TryParse(envelope.AggregateId");
+
+        const string probe = """
+            using System;
+            using System.Globalization;
+            using System.Linq;
+            using Consumer;
+            using Microsoft.Data.Sqlite;
+            using Microsoft.EntityFrameworkCore;
+            using Poly.Generated.Contracts;
+            using Poly.Generated.Host;
+            using Poly.Generated.Producer;
+            using Poly.Runtime;
+            using Producer;
+
+            namespace EventBridgeProbe;
+            public static class Probe
+            {
+                private sealed class Port : IStoragePort
+                {
+                    public bool Exists(string entity, string property, string value) => false;
+                    public bool ExistsKey(string entity, System.Collections.Generic.IReadOnlyList<string> properties, System.Collections.Generic.IReadOnlyList<string> values) => false;
+                }
+
+                private static T Must<T>(DomainResult<T> result) =>
+                    result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
+
+                public static string Run()
+                {
+                    using var producerConnection = new SqliteConnection("Data Source=:memory:");
+                    producerConnection.Open();
+                    var producerOptions = new DbContextOptionsBuilder<ProducerDbContext>().UseSqlite(producerConnection).Options;
+                    using var consumerConnection = new SqliteConnection("Data Source=:memory:");
+                    consumerConnection.Open();
+                    var consumerOptions = new DbContextOptionsBuilder<ConsumerDbContext>().UseSqlite(consumerConnection).Options;
+
+                    int shadowKey;
+                    using (var seed = new ConsumerDbContext(consumerOptions))
+                    {
+                        seed.Database.EnsureCreated();
+                        var item = Must(Item.Create());
+                        seed.Set<Item>().Add(item);
+                        seed.SaveChanges();
+                        shadowKey = seed.Entry(item).Property<int>("Id").CurrentValue;
+                    }
+                    var unmatchedProducerId = (shadowKey + 1000).ToString(CultureInfo.InvariantCulture);
+                    using (var seed = new ProducerDbContext(producerOptions))
+                    {
+                        seed.Database.EnsureCreated();
+                        seed.Set<global::Producer.Run>().Add(Must(global::Producer.Run.Create(unmatchedProducerId, seed)));
+                        seed.SaveChanges();
+                    }
+
+                    var bridge = new ConsumerObserveRunChangedEventHandler(consumerOptions);
+                    var dispatcher = new ProducerRunChangedEventDispatcher
+                    {
+                        ConsumerObserveRunChangedHandler = bridge.Handle,
+                    };
+                    using (var db = new ProducerDbContext(producerOptions))
+                    {
+                        var actions = new RunActions(db, dispatcher);
+                        var unmatched = actions.FireAsync(unmatchedProducerId, "unmatched", System.Threading.CancellationToken.None).GetAwaiter().GetResult();
+                        if (unmatched.IsSuccess || unmatched.Error?.Kind != DomainFailureKind.MissingTarget)
+                            return $"unmatched shadow key did not fail MissingTarget: {unmatched.Error?.Kind}";
+                    }
+                    using (var verify = new ProducerDbContext(producerOptions))
+                    {
+                        if (verify.Set<global::Producer.Run>().Single(run => run.Id == unmatchedProducerId).Fired)
+                            return "failed unmatched shadow-key dispatch persisted producer state";
+                    }
+                    using (var verify = new ConsumerDbContext(consumerOptions))
+                    {
+                        var items = verify.Set<Item>().ToList();
+                        if (items.Count != 1
+                            || verify.Entry(items[0]).Property<int>("Id").CurrentValue != shadowKey
+                            || items[0].Changed)
+                            return "unmatched shadow key mutated the unrelated sole row";
+                    }
+
+                    var directUnmatched = bridge.Handle(new EventEnvelope<Changed>(
+                        "e0", "producer", "RunChanged", "k0", new Changed { Reason = "direct" },
+                        (shadowKey + 500).ToString(CultureInfo.InvariantCulture)));
+                    if (directUnmatched.Succeeded || directUnmatched.ErrorKind != ContractErrorKind.MissingTarget)
+                        return $"direct unmatched shadow key did not fail MissingTarget: {directUnmatched.ErrorKind}";
+
+                    var unparseable = bridge.Handle(new EventEnvelope<Changed>(
+                        "e1", "producer", "RunChanged", "k1", new Changed { Reason = "bad" }, "not-an-int"));
+                    if (unparseable.Succeeded || unparseable.ErrorKind != ContractErrorKind.MissingTarget)
+                        return $"unparseable shadow key did not fail MissingTarget: {unparseable.ErrorKind}";
+
+                    var matched = bridge.Handle(new EventEnvelope<Changed>(
+                        "e2", "producer", "RunChanged", "k2", new Changed { Reason = "matched" },
+                        shadowKey.ToString(CultureInfo.InvariantCulture)));
+                    if (!matched.Succeeded)
+                        return $"matching shadow key did not route: {matched.ErrorMessage}";
+                    using (var verify = new ConsumerDbContext(consumerOptions))
+                    {
+                        if (!verify.Set<Item>().Single().Changed)
+                            return "matching shadow key did not persist";
+                    }
+                    return "ok";
+                }
+            }
+            """;
+        var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
+        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+
+        var simulator = new WorkspaceSimulator(compiled);
+        var run = simulator.Create("producer", "Run", new Dictionary<string, object?> { ["Id"] = "42" });
+        var item = simulator.Create("consumer", "Item");
+        await Assert.That(run.Succeeded && item.Succeeded).IsTrue().Because($"{run.Message} {item.Message}");
+        var fire = simulator.Invoke("producer", run.InstanceId!, "Fire",
+            new Dictionary<string, object?> { ["reason"] = "unmatched" });
+        await Assert.That(fire.Succeeded).IsFalse();
+        await Assert.That(fire.HasDeliveryFailure).IsTrue();
+        await Assert.That(fire.Deliveries.Single().Failure!.Kind)
+            .IsEqualTo(Poly.DomainModeling.Lowering.FailureKind.MissingTarget);
+        await Assert.That(Convert.ToBoolean(simulator.FindInstance("consumer", item.InstanceId!)!.Properties["changed"])).IsFalse();
+        await Assert.That(Convert.ToBoolean(simulator.FindInstance("producer", run.InstanceId!)!.Properties["fired"])).IsFalse();
     }
 }

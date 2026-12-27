@@ -158,6 +158,14 @@ internal class Account
     }
     private DomainResult<Site> __BodyOfPlaceHq(string city, string region)
     {
+        if (city == null)
+        {
+            return DomainResult<Site>.Failure(DomainFailure.Required("'city' is required.", "Account.PlaceHq"));
+        }
+        if (region == null)
+        {
+            return DomainResult<Site>.Failure(DomainFailure.Required("'region' is required.", "Account.PlaceHq"));
+        }
         if (this.CurrentStage != AccountStage.Open)
         {
             return DomainResult<Site>.Failure(DomainFailure.Stage("'PlaceHq' requires stage 'Open' on entity 'Account'.", "Account.PlaceHq", "Open"));
@@ -198,6 +206,14 @@ internal class Account
     }
     private DomainResult<Contact> __BodyOfAddContact(string name, string email, IStoragePort db)
     {
+        if (name == null)
+        {
+            return DomainResult<Contact>.Failure(DomainFailure.Required("'name' is required.", "Account.AddContact"));
+        }
+        if (email == null)
+        {
+            return DomainResult<Contact>.Failure(DomainFailure.Required("'email' is required.", "Account.AddContact"));
+        }
         if (this.CurrentStage != AccountStage.Open)
         {
             return DomainResult<Contact>.Failure(DomainFailure.Stage("'AddContact' requires stage 'Open' on entity 'Account'.", "Account.AddContact", "Open"));
@@ -284,6 +300,10 @@ internal class Account
     }
     private DomainResult<Opportunity> __BodyOfOpenDeal(string title, long amount)
     {
+        if (title == null)
+        {
+            return DomainResult<Opportunity>.Failure(DomainFailure.Required("'title' is required.", "Account.OpenDeal"));
+        }
         if (this.CurrentStage != AccountStage.Open)
         {
             return DomainResult<Opportunity>.Failure(DomainFailure.Stage("'OpenDeal' requires stage 'Open' on entity 'Account'.", "Account.OpenDeal", "Open"));
@@ -351,6 +371,10 @@ internal class Account
     }
     private DomainResult<Ticket> __BodyOfOpenTicket(string subject)
     {
+        if (subject == null)
+        {
+            return DomainResult<Ticket>.Failure(DomainFailure.Required("'subject' is required.", "Account.OpenTicket"));
+        }
         if (this.CurrentStage != AccountStage.Open)
         {
             return DomainResult<Ticket>.Failure(DomainFailure.Stage("'OpenTicket' requires stage 'Open' on entity 'Account'.", "Account.OpenTicket", "Open"));

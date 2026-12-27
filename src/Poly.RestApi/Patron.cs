@@ -134,6 +134,10 @@ internal class Patron
     }
     private DomainResult<Loan> __BodyOfCheckOut(Book book)
     {
+        if (book == null)
+        {
+            return DomainResult<Loan>.Failure(DomainFailure.Required("'book' is required.", "Patron.CheckOut"));
+        }
         if (this.CurrentStage != PatronStage.Active)
         {
             return DomainResult<Loan>.Failure(DomainFailure.Stage("'CheckOut' requires stage 'Active' on entity 'Patron'.", "Patron.CheckOut", "Active"));

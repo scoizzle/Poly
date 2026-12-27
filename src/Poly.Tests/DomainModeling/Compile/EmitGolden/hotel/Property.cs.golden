@@ -89,6 +89,10 @@ internal class Property
     }
     private DomainResult<Hall> __BodyOfAddHall(string name, long seats, long rate)
     {
+        if (name == null)
+        {
+            return DomainResult<Hall>.Failure(DomainFailure.Required("'name' is required.", "Property.AddHall"));
+        }
         if (this.CurrentStage != PropertyStage.Open)
         {
             return DomainResult<Hall>.Failure(DomainFailure.Stage("'AddHall' requires stage 'Open' on entity 'Property'.", "Property.AddHall", "Open"));

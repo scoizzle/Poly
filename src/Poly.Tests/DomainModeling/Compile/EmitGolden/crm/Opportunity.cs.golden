@@ -294,6 +294,10 @@ internal class Opportunity
     {
         if (this.CurrentStage == OpportunityStage.Qualify || this.CurrentStage == OpportunityStage.Propose || this.CurrentStage == OpportunityStage.Commit)
         {
+            if (subject == null)
+            {
+                return DomainResult<Activity>.Failure(DomainFailure.Required("'subject' is required.", "Opportunity.Log"));
+            }
             var __create0 = this.CreateActivities(subject);
             if (!__create0.IsSuccess)
             {

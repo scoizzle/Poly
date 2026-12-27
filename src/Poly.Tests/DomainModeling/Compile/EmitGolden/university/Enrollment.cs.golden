@@ -80,6 +80,10 @@ internal class Enrollment
         {
             return DomainResult.Failure(DomainFailure.Stage("'Confirm' requires stage 'Pending' on entity 'Enrollment'.", "Enrollment.Confirm", "Pending"));
         }
+        if (this.Section == null)
+        {
+            return DomainResult.Failure(DomainFailure.Required("'Confirm' requires a linked 'section' on entity 'Enrollment'.", "Enrollment.section"));
+        }
         {
             if (this.SectionFull())
             {

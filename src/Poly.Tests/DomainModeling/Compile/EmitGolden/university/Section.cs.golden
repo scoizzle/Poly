@@ -155,6 +155,10 @@ internal class Section
     }
     private DomainResult<WaitOffer> __BodyOfQueue(Student who)
     {
+        if (who == null)
+        {
+            return DomainResult<WaitOffer>.Failure(DomainFailure.Required("'who' is required.", "Section.Queue"));
+        }
         if (this.CurrentStage != SectionStage.Open)
         {
             return DomainResult<WaitOffer>.Failure(DomainFailure.Stage("'Queue' requires stage 'Open' on entity 'Section'.", "Section.Queue", "Open"));

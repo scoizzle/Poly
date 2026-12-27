@@ -56,9 +56,12 @@ internal class Visit
     {
         this.PrimaryDoctor = child;
     }
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Public DSL action signature preserves authored parameter(s): doctor.")]
     internal DomainResult AssignDoctor(Doctor doctor)
     {
+        if (doctor == null)
+        {
+            return DomainResult.Failure(DomainFailure.Required("'doctor' is required.", "Visit.AssignDoctor"));
+        }
         this.Reason = "assigned";
         return DomainResult.Success();
     }

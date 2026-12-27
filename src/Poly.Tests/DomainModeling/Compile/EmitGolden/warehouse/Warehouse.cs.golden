@@ -106,6 +106,10 @@ internal class Warehouse
     }
     private DomainResult<Truck> __BodyOfRegisterTruck(string vin, long maxLoad, IStoragePort db)
     {
+        if (vin == null)
+        {
+            return DomainResult<Truck>.Failure(DomainFailure.Required("'vin' is required.", "Warehouse.RegisterTruck"));
+        }
         var __create0 = this.CreateTrucks(vin, maxLoad, db);
         if (!__create0.IsSuccess)
         {

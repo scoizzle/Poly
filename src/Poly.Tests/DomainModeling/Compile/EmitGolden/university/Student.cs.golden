@@ -96,6 +96,10 @@ internal class Student
     }
     private DomainResult<Enrollment> __BodyOfEnroll(Section offering)
     {
+        if (offering == null)
+        {
+            return DomainResult<Enrollment>.Failure(DomainFailure.Required("'offering' is required.", "Student.Enroll"));
+        }
         if (this.CurrentStage != StudentStage.Active)
         {
             return DomainResult<Enrollment>.Failure(DomainFailure.Stage("'Enroll' requires stage 'Active' on entity 'Student'.", "Student.Enroll", "Active"));

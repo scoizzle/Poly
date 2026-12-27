@@ -132,6 +132,14 @@ internal sealed class AccountActions
 
     public async Task<DomainResult<Site>> PlaceHqAsync(int id, string city, string region, CancellationToken ct = default)
     {
+        if (city == null)
+        {
+            return DomainResult<Site>.Failure(DomainFailure.Required("'city' is required.", "Account.PlaceHq"));
+        }
+        if (region == null)
+        {
+            return DomainResult<Site>.Failure(DomainFailure.Required("'region' is required.", "Account.PlaceHq"));
+        }
         var entity = await _db.Accounts.Include(x => x.Hq).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
@@ -149,6 +157,14 @@ internal sealed class AccountActions
 
     public async Task<DomainResult<Contact>> AddContactAsync(int id, string name, string email, CancellationToken ct = default)
     {
+        if (name == null)
+        {
+            return DomainResult<Contact>.Failure(DomainFailure.Required("'name' is required.", "Account.AddContact"));
+        }
+        if (email == null)
+        {
+            return DomainResult<Contact>.Failure(DomainFailure.Required("'email' is required.", "Account.AddContact"));
+        }
         var entity = await _db.Accounts.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
@@ -187,6 +203,10 @@ internal sealed class AccountActions
 
     public async Task<DomainResult<Opportunity>> OpenDealAsync(int id, string title, long amount, CancellationToken ct = default)
     {
+        if (title == null)
+        {
+            return DomainResult<Opportunity>.Failure(DomainFailure.Required("'title' is required.", "Account.OpenDeal"));
+        }
         var entity = await _db.Accounts.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
@@ -221,6 +241,10 @@ internal sealed class AccountActions
 
     public async Task<DomainResult<Ticket>> OpenTicketAsync(int id, string subject, CancellationToken ct = default)
     {
+        if (subject == null)
+        {
+            return DomainResult<Ticket>.Failure(DomainFailure.Required("'subject' is required.", "Account.OpenTicket"));
+        }
         var entity = await _db.Accounts.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
@@ -691,6 +715,10 @@ internal sealed class CampaignActions
 
     public async Task<DomainResult<CampaignMember>> EnrollAsync(int id, Contact who, CancellationToken ct = default)
     {
+        if (who == null)
+        {
+            return DomainResult<CampaignMember>.Failure(DomainFailure.Required("'who' is required.", "Campaign.Enroll"));
+        }
         var entity = await _db.Campaigns.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {

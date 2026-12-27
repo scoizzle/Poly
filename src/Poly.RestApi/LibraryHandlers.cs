@@ -57,6 +57,10 @@ internal sealed class PatronActions
 
     public async Task<DomainResult<Loan>> CheckOutAsync(string email, Book book, CancellationToken ct = default)
     {
+        if (book == null)
+        {
+            return DomainResult<Loan>.Failure(DomainFailure.Required("'book' is required.", "Patron.CheckOut"));
+        }
         var entity = await _db.Patrons.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
         if (entity == null)
         {

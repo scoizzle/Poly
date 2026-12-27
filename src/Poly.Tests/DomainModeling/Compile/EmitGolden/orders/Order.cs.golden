@@ -95,11 +95,11 @@ internal class Order
     }
     private DomainResult __BodyOfCancel(string reason)
     {
-        var __assignValue0 = reason;
-        if (__assignValue0 == null)
+        if (reason == null)
         {
-            return DomainResult.Failure(DomainFailure.Required("'CancelReason' is required.", "Order.CancelReason"));
+            return DomainResult.Failure(DomainFailure.Required("'reason' is required.", "Order.Cancel"));
         }
+        var __assignValue0 = reason;
         if (__assignValue0.Length > 200)
         {
             return DomainResult.Failure(DomainFailure.Length("'CancelReason' must be at most 200 characters.", "Order.CancelReason"));

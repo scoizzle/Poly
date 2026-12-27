@@ -40,21 +40,22 @@ public sealed partial class EffectLoweringPass {
 
         if (i.TargetRelationship is not null) {
             var navMember = new Member(Subject, DomainModuleLowering.ToPascalCase(i.TargetRelationship));
-            var guard = new IfStatement(
-                new Equal(navMember, new Constant(null!)),
-                new Block([FailureLowering.Return(CallerResultType, new FailureLowering.Spec(
-                    FailureKind.Required,
-                    new Constant($"'{_context.ActionName ?? i.ActionName}' requires a linked '{i.TargetRelationship}' on entity '{_entity.Name}'."),
-                    $"{_entity.Name}.{i.TargetRelationship}"))]));
             var resultVar = _names.Next("invoke");
             var invokeCall = new Invoke(new Member(navMember, i.ActionName), [.. args]);
-            return LoweredExpression.Before(loweredArgs, new Block([
-                guard,
-                new Assignment(resultVar, invokeCall),
-                new IfStatement(
-                    new Poly.AbstractSyntax.Nodes.Not(new Member(resultVar, "IsSuccess")),
-                    new Block([ReturnCallerFailureFrom(resultVar)]))
-            ], [resultVar]));
+            var body = new List<Node>();
+            if (_context.HoistedRequiredNavigations?.Contains(i.TargetRelationship) != true) {
+                body.Add(new IfStatement(
+                    new Equal(navMember, new Constant(null!)),
+                    new Block([FailureLowering.Return(CallerResultType, new FailureLowering.Spec(
+                        FailureKind.Required,
+                        new Constant($"'{_context.ActionName ?? i.ActionName}' requires a linked '{i.TargetRelationship}' on entity '{_entity.Name}'."),
+                        $"{_entity.Name}.{i.TargetRelationship}"))])));
+            }
+            body.Add(new Assignment(resultVar, invokeCall));
+            body.Add(new IfStatement(
+                new Poly.AbstractSyntax.Nodes.Not(new Member(resultVar, "IsSuccess")),
+                new Block([ReturnCallerFailureFrom(resultVar)])));
+            return LoweredExpression.Before(loweredArgs, new Block(body, [resultVar]));
         }
 
         // A callee may transition — directly, or through its own invokes — and the

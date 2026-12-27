@@ -4,9 +4,10 @@ using Poly.Tests.Hosting;
 namespace Poly.IntegrationTests.Hosting;
 
 /// <summary>
-/// #1647: a built workspace's generated Host event bridge routes a producer event by aggregateId
-/// into the consumer's generated <c>*Actions</c> handler and commits through its DbContext, so a
-/// fresh SQLite context observes the consumer write; a missing consumer aggregate fails closed.
+/// A built workspace's generated Host event bridge builds the internal propagation DTO and
+/// invokes the consumer's generated <c>*Actions</c> handler, which hydrates only the declared
+/// filtered receivers and commits through its DbContext; a fresh SQLite context observes the
+/// consumer write, and a filtered miss fails closed MissingTarget.
 /// </summary>
 [NotInParallel("ChildProcessSlots")]
 public class GeneratedHostEventBridgeIntegrationTests {
@@ -15,6 +16,7 @@ public class GeneratedHostEventBridgeIntegrationTests {
         uses sqlite
 
         public value DraftRecordedPayload {
+          Id: Text
           reason: Text
         }
 
@@ -37,7 +39,9 @@ public class GeneratedHostEventBridgeIntegrationTests {
         ProjectionResult: entity key(Id) {
           Id: Text
           draftRecorded: Boolean default(false)
-          OnDraftRecorded: action (request: DraftRecordedPayload) {
+          OnDraftRecorded: action (request: DraftRecordedPayload)
+            require request.Id == Id
+          {
             assign draftRecorded to true
           }
         }
@@ -47,7 +51,7 @@ public class GeneratedHostEventBridgeIntegrationTests {
 
     [Test]
     [Timeout(600_000)]
-    public async Task BuiltWorkspace_EventBridge_PersistsConsumerByAggregateId_AndReloads(CancellationToken cancellationToken) {
+    public async Task BuiltWorkspace_EventBridge_PersistsFilteredConsumer_AndReloads(CancellationToken cancellationToken) {
         _ = cancellationToken;
         var directory = HostingTestSupport.TempDir();
         await File.WriteAllTextAsync(Path.Combine(directory, "producer.poly"), Producer);
@@ -236,7 +240,7 @@ public class GeneratedHostEventBridgeIntegrationTests {
     private const string ChainAlpha = """
         domain Alpha
         uses sqlite
-        public value APayload { reason: Text }
+        public value APayload { Id: Text reason: Text }
         public entity Run key(Id) {
           Id: Text
           Done: Boolean default(false)
@@ -253,7 +257,7 @@ public class GeneratedHostEventBridgeIntegrationTests {
         public entity Mid key(Id) {
           Id: Text
           Waiting: stage {
-            OnA: action (request: APayload) { transition to Observed }
+            OnA: action (request: APayload) require request.Id == Id { transition to Observed }
           }
           Observed: stage { }
         }
@@ -268,7 +272,7 @@ public class GeneratedHostEventBridgeIntegrationTests {
         Leaf: entity key(Id) {
           Id: Text
           Hit: Boolean default(false)
-          OnB: action (request: BPayload) { assign Hit to true }
+          OnB: action (request: BPayload) require request.Id == Id { assign Hit to true }
         }
         ObserveB: bind Beta MidSeen to OnB request
         """;
@@ -424,7 +428,7 @@ public class GeneratedHostEventBridgeIntegrationTests {
         Item: entity key(Id) {
           Id: Text
           Done: Boolean default(false)
-          OnP: action (request: Signal) {
+          OnP: action (request: Signal) require request.Id == Id {
             assign Done to true
             invoke Check(quantity: 1)
           }
@@ -556,7 +560,7 @@ public class GeneratedHostEventBridgeIntegrationTests {
 
     [Test]
     [Timeout(600_000)]
-    public async Task BuiltWorkspace_BadAggregateId_FailsClosedMissingTarget_WithoutThrowingOrPersisting(CancellationToken cancellationToken) {
+    public async Task BuiltWorkspace_UnfilteredAllInstances_IgnoresAggregateIdAndPersistsEveryRow(CancellationToken cancellationToken) {
         _ = cancellationToken;
         var directory = await BuildWorkspaceAsync(new Dictionary<string, string> {
             ["producer.poly"] = BadIdProducer,
@@ -586,19 +590,11 @@ public class GeneratedHostEventBridgeIntegrationTests {
                     result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
 
                 private static int Main() {
-                    var directory = Path.Combine(Path.GetTempPath(), "polyws_badid_" + Guid.NewGuid().ToString("N"));
+                    var directory = Path.Combine(Path.GetTempPath(), "polyws_allinst_" + Guid.NewGuid().ToString("N"));
                     Directory.CreateDirectory(directory);
                     try {
-                        var producerOptions = new DbContextOptionsBuilder<ProducerDbContext>()
-                            .UseSqlite("Data Source=" + Path.Combine(directory, "producer.sqlite")).Options;
                         var consumerOptions = new DbContextOptionsBuilder<ConsumerBadDbContext>()
                             .UseSqlite("Data Source=" + Path.Combine(directory, "consumer.sqlite")).Options;
-                        using (var seed = new ProducerDbContext(producerOptions)) {
-                            seed.Database.EnsureCreated();
-                            foreach (var id in new[] { "run_abc", "run_2" })
-                                seed.Set<global::Producer.Run>().Add(Must(global::Producer.Run.Create(id, seed)));
-                            seed.SaveChanges();
-                        }
                         int shadowKey;
                         using (var seed = new ConsumerBadDbContext(consumerOptions)) {
                             seed.Database.EnsureCreated();
@@ -614,20 +610,26 @@ public class GeneratedHostEventBridgeIntegrationTests {
                             "e0", "producer", "PFinished", "k0", new P { Reason = "ok" },
                             shadowKey.ToString(CultureInfo.InvariantCulture)));
                         if (!valid.Succeeded)
-                            return Fail("valid numeric aggregate id did not route: " + valid.ErrorMessage);
-                        var bad = handler.Handle(new EventEnvelope<P>(
+                            return Fail("all-instances dispatch failed: " + valid.ErrorMessage);
+                        var arbitrary = handler.Handle(new EventEnvelope<P>(
                             "e1", "producer", "PFinished", "k1", new P { Reason = "bad" }, "run_abc"));
-                        if (bad.Succeeded || bad.ErrorKind != ContractErrorKind.MissingTarget)
-                            return Fail("bad aggregate id did not fail MissingTarget");
+                        if (!arbitrary.Succeeded)
+                            return Fail("arbitrary aggregate id failed despite AllInstances scope");
                         using (var verify = new ConsumerBadDbContext(consumerOptions)) {
                             var items = verify.Set<Item>().OrderBy(item => EF.Property<int>(item, "Id")).ToList();
                             if (items.Count != 2)
-                                return Fail("bad aggregate id changed consumer row count");
-                            if (!items[0].Done)
-                                return Fail("valid numeric routing did not persist");
-                            if (items[1].Done)
-                                return Fail("bad aggregate id persisted consumer state");
+                                return Fail("all-instances dispatch changed consumer row count");
+                            if (items.Any(item => !item.Done))
+                                return Fail("all-instances dispatch did not update every row");
                         }
+                        using (var db = new ConsumerBadDbContext(consumerOptions)) {
+                            db.Set<Item>().RemoveRange(db.Set<Item>().ToList());
+                            db.SaveChanges();
+                        }
+                        var empty = handler.Handle(new EventEnvelope<P>(
+                            "e2", "producer", "PFinished", "k2", new P { Reason = "none" }, "not-an-int"));
+                        if (!empty.Succeeded)
+                            return Fail("zero-row AllInstances dispatch did not succeed");
                         Console.WriteLine("ok");
                         return 0;
                     }

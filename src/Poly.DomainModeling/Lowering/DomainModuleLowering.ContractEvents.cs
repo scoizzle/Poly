@@ -487,6 +487,17 @@ public sealed partial class DomainModuleLowering {
                     ContributionPlacement.Start,
                     parameters,
                     Provenance: $"{entity.Name}.{group.Key} contract event handler"));
+                var internalVariantName = InternalEventFacts.EntityActionMethodName(group.Key);
+                if (InternalEventFacts.SubscriberPlanForAction(domain, entity, group.Key, [.. group]) is { IsStateless: false }
+                    && type.Methods?.Any(candidate => string.Equals(candidate.Name, internalVariantName, StringComparison.Ordinal)) == true) {
+                    contributions.Add(new MethodContribution(
+                        "workspace.handler." + entity.Name,
+                        entity.Name,
+                        internalVariantName,
+                        ContributionPlacement.Start,
+                        parameters,
+                        Provenance: $"{entity.Name}.{group.Key} internal event action contract event handler"));
+                }
             }
         }
         return contributions;

@@ -75,6 +75,9 @@ public static class WorkspaceCSharpGenerator {
         files.Add(new WorkspaceGeneratedFile("Contracts/Contracts.csproj", ContractsProject()));
         if (EmitOutboxSnapshots(outboxPlans) is { } outboxSnapshots)
             files.Add(new WorkspaceGeneratedFile("Contracts/OutboxSnapshots.cs", outboxSnapshots));
+        var eventBindings = BuildEventBindings(domains, surfaces);
+        if (EmitInternalEvents(eventBindings, surfaces) is { } internalEvents)
+            files.Add(new WorkspaceGeneratedFile("Contracts/InternalEvents.cs", internalEvents));
         foreach (var outbox in outboxPlans) {
             if (!projectDomains.Contains(outbox.Entry.Domain.Name))
                 continue;
@@ -95,7 +98,6 @@ public static class WorkspaceCSharpGenerator {
         }
 
         var operationBindings = BuildOperationBindings(domains, surfaces);
-        var eventBindings = BuildEventBindings(domains, surfaces);
         var host = new StringBuilder();
         EmitHost(host, domains, surfaces, operationBindings, eventBindings);
         var integration = new StringBuilder();
@@ -453,6 +455,18 @@ public static class WorkspaceCSharpGenerator {
                         $"global::Poly.Generated.{ownerName}.I{ownerName}Operations");
                 }
             }
+            foreach (var binding in entry.Domain.ContractBindings) {
+                var contract = entry.Domain.ImportedContracts.FirstOrDefault(candidate =>
+                    string.Equals(candidate.Name, binding.ContractName, StringComparison.Ordinal));
+                if (contract is null || !contract.Endpoints.Any(endpoint =>
+                        endpoint.Kind == ContractEndpointKind.Event
+                        && (string.Equals(endpoint.Name, binding.EndpointName, StringComparison.Ordinal)
+                            || string.Equals(endpoint.SourceName ?? endpoint.Name, binding.EndpointName, StringComparison.Ordinal))))
+                    continue;
+                var internalEventName = InternalEventFacts.InternalEventTypeName(entry.Domain, binding);
+                aliases.TryAdd(internalEventName,
+                    $"global::Poly.Generated.Internal.{internalEventName}");
+            }
             result[entry.Domain.Name] = aliases;
         }
         return result;
@@ -546,7 +560,8 @@ public static class WorkspaceCSharpGenerator {
         string ProducerDomainId,
         IReadOnlyList<ContractValueMember> PayloadProperties,
         Entity? TargetEntity,
-        Action? TargetAction);
+        Action? TargetAction,
+        ContractEventSubscriberPlan? SubscriberPlan);
 
     private sealed record OperationBindingEntry(
         DomainEntry Consumer,
@@ -608,13 +623,90 @@ public static class WorkspaceCSharpGenerator {
                 var payloadProperties = payloadValue is null
                     ? []
                     : ContractValueShape.Members(ownerSurface, payloadValue);
-                var target = FindAction(entry.Domain, binding.ActionName);
+                var target = FindActionVariants(entry.Domain, binding.ActionName);
+                var targetActions = target?.Actions ?? [];
+                ContractEventSubscriberPlan? subscriberPlan = target is { } resolvedTarget && targetActions.Count > 0
+                    ? ContractEventSubscriberAnalysis.Analyze(entry.Domain, binding, resolvedTarget.Entity, targetActions)
+                    : null;
                 eventBindings.Add(new EventBindingEntry(
                     entry, binding, OwnerNamespace(contract.Name), ownerSurface, endpoint, payload,
-                    producer.Domain.Name, producer.Id, payloadProperties, target?.Entity, target?.Action));
+                    producer.Domain.Name, producer.Id, payloadProperties, target?.Entity,
+                    targetActions.Count > 0 ? targetActions[0] : null, subscriberPlan));
             }
         }
         return eventBindings;
+    }
+
+    private static string? EmitInternalEvents(
+        IReadOnlyList<EventBindingEntry> bindings,
+        IReadOnlyDictionary<string, ImportedContract> surfaces) {
+        var planned = new List<(string Name, EventBindingEntry Item, ContractEventSubscriberPlan Plan)>();
+        foreach (var item in bindings) {
+            if (item.SubscriberPlan is not { } plan)
+                continue;
+            planned.Add((InternalEventFacts.InternalEventTypeName(item.Consumer.Domain, item.Binding), item, plan));
+        }
+        if (planned.Count == 0)
+            return null;
+        var body = new StringBuilder();
+        foreach (var (name, item, plan) in planned.OrderBy(entry => entry.Name, StringComparer.Ordinal)) {
+            body.AppendLine($"public sealed record {name}");
+            body.AppendLine("{");
+            foreach (var field in plan.Fields) {
+                var type = InternalEventFieldType(item, field, surfaces);
+                body.AppendLine($"    public required {type} {Escape(field.MemberName)} {{ get; init; }}");
+            }
+            body.AppendLine("}");
+            body.AppendLine();
+        }
+        var bodyText = body.ToString();
+        var output = new StringBuilder();
+        output.AppendLine("// <auto-generated/>");
+        output.AppendLine();
+        output.AppendLine("#nullable enable");
+        output.AppendLine();
+        if (UsesSystemContractType(bodyText))
+            output.AppendLine("using System;");
+        output.AppendLine();
+        output.AppendLine($"namespace {InternalEventFacts.Namespace};");
+        output.AppendLine();
+        output.Append(bodyText);
+        return output.ToString();
+    }
+
+    private static string InternalEventFieldType(
+        EventBindingEntry item,
+        ContractEventPayloadField field,
+        IReadOnlyDictionary<string, ImportedContract> surfaces) {
+        var text = ContractValueShape.IsBuiltInClrType(field.TypeName)
+            ? ContractValueShape.ClrTypeName(field.TypeName)
+            : ResolveContractTypeName(item, field.TypeName, surfaces);
+        return field.IsEnum ? text + "?" : text;
+    }
+
+    private static string ResolveContractTypeName(
+        EventBindingEntry item,
+        string typeName,
+        IReadOnlyDictionary<string, ImportedContract> surfaces) {
+        string? Resolve(ImportedContract surface) {
+            var qualifies = surface.Enums.Any(candidate => string.Equals(candidate.Name, typeName, StringComparison.Ordinal))
+                || surface.Types.Any(candidate => string.Equals(candidate.Name, typeName, StringComparison.Ordinal))
+                || surface.EntityKeys.Any(candidate => string.Equals(candidate.ReferenceTypeName, typeName, StringComparison.Ordinal));
+            return qualifies
+                ? $"global::Poly.Generated.{Escape(OwnerNamespace(surface.Name))}.{Escape(typeName)}"
+                : null;
+        }
+        if (Resolve(item.OwnerSurface) is { } own)
+            return own;
+        foreach (var imported in item.Consumer.Domain.ImportedContracts.OrderBy(contract => contract.Name, StringComparer.Ordinal)) {
+            if (surfaces.TryGetValue(imported.Name, out var surface) && Resolve(surface) is { } resolved)
+                return resolved;
+        }
+        foreach (var surface in surfaces.Values.OrderBy(candidate => candidate.Name, StringComparer.Ordinal)) {
+            if (Resolve(surface) is { } resolved)
+                return resolved;
+        }
+        return Escape(ContractValueShape.ClrTypeName(typeName));
     }
 
     private static void EmitHost(
@@ -999,13 +1091,13 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine($"public sealed class {className} : {domainInterface}");
         sb.AppendLine("{");
         var hasTargetAction = item.TargetEntity is not null && item.TargetAction is not null
+            && item.SubscriberPlan is not null
             && item.TargetAction.Parameters.Count == 1
             && string.Equals(item.TargetAction.Parameters[0].Type.TypeName, item.Endpoint.PayloadType.TypeName, StringComparison.Ordinal);
         if (hasTargetAction) {
             var dbContextType = $"global::{Escape(item.Consumer.Domain.Name)}.{Escape(item.Consumer.Domain.Name)}DbContext";
             var actionsType = $"global::{Escape(item.Consumer.Domain.Name)}.{Escape(item.TargetEntity!.Name)}Actions";
-            var isStateless = StatelessActionFacts.IsStateless(
-                item.Consumer.Domain, item.TargetEntity!, item.TargetAction!);
+            var isStateless = item.SubscriberPlan!.IsStateless;
             if (item.Consumer.HasHandlers) {
                 if (isStateless) {
                     // A receiver-independent payload-validation action needs no DbContext or row; the
@@ -1091,18 +1183,31 @@ public static class WorkspaceCSharpGenerator {
             sb.AppendLine("    {");
             sb.AppendLine("        ArgumentNullException.ThrowIfNull(envelope);");
             if (item.Consumer.HasHandlers) {
-                var actionMethodName = DomainTypeMapping.ToPascalCase(item.TargetAction!.Name);
-                if (isStateless) {
-                    sb.AppendLine($"        return WorkspaceContractResults.FromDomainResult({actionsType}.__Event{actionMethodName}(envelope.Payload));");
+                var internalType = $"global::Poly.Generated.Internal.{InternalEventFacts.InternalEventTypeName(item.Consumer.Domain, item.Binding)}";
+                const string dtoVariable = "__internalEvent";
+                if (item.SubscriberPlan.Fields.Count == 0) {
+                    sb.AppendLine($"        var {dtoVariable} = new {internalType}();");
                 }
                 else {
-                    var keyProperty = EventHandlerKeyProperty(item.TargetEntity!);
-                    var aggregateKey = AggregateKeyRoute(keyProperty);
-                    foreach (var line in aggregateKey.Setup)
-                        sb.AppendLine(line);
+                    sb.AppendLine($"        var {dtoVariable} = new {internalType}");
+                    sb.AppendLine("        {");
+                    foreach (var field in item.SubscriberPlan.Fields) {
+                        var sourceMember = Escape(ContractValueShape.PropertyName(field.SourceMemberName));
+                        var value = $"envelope.Payload.{sourceMember}";
+                        if (field.TypeName is "DateTime" or "Timestamp")
+                            value = $"DateTimeInstant.ToUtc({value})";
+                        sb.AppendLine($"            {Escape(field.MemberName)} = {value},");
+                    }
+                    sb.AppendLine("        };");
+                }
+                var actionMethodName = DomainTypeMapping.ToPascalCase(item.TargetAction!.Name);
+                if (isStateless) {
+                    sb.AppendLine($"        return WorkspaceContractResults.FromDomainResult({actionsType}.__Event{actionMethodName}({dtoVariable}));");
+                }
+                else {
                     sb.AppendLine("        using var db = _dbContextFactory();");
                     sb.AppendLine("        var actions = _actionsFactory(db);");
-                    sb.AppendLine($"        var result = actions.__Event{actionMethodName}Async({aggregateKey.Expression}, envelope.Payload, global::System.Threading.CancellationToken.None).GetAwaiter().GetResult();");
+                    sb.AppendLine($"        var result = actions.__Event{actionMethodName}Async({dtoVariable}, global::System.Threading.CancellationToken.None).GetAwaiter().GetResult();");
                     sb.AppendLine("        return WorkspaceContractResults.FromDomainResult(result);");
                 }
             }
@@ -1117,91 +1222,6 @@ public static class WorkspaceCSharpGenerator {
     }
 
     private static string EscapeString(string value) => value.Replace("\\", "\\\\").Replace("\"", "\\\"");
-
-    /// <summary>
-    /// The key the consumer's generated <c>*Actions</c> handler routes by: its declared single
-    /// key property, else the legacy unique property, else an <c>Id</c> property, else the shadow
-    /// integer key. Kept in lockstep with <c>MinimalApiGenerator.ActionHandlerRouteKey</c>.
-    /// </summary>
-    private static Property? EventHandlerKeyProperty(Entity entity) {
-        if (entity.KeyProperties.Count == 1) {
-            var declared = entity.Properties.FirstOrDefault(candidate =>
-                string.Equals(candidate.Name, entity.KeyProperties[0], StringComparison.Ordinal));
-            if (declared is not null)
-                return declared;
-        }
-        var unique = entity.Properties.FirstOrDefault(candidate =>
-            candidate.Constraints.Any(constraint => constraint is Poly.DomainModeling.Ontology.Constraints.UniqueConstraint));
-        if (unique is not null)
-            return unique;
-        return entity.Properties.FirstOrDefault(candidate =>
-            string.Equals(candidate.Name, "Id", StringComparison.Ordinal));
-    }
-
-    private sealed record AggregateKeyPlan(IReadOnlyList<string> Setup, string Expression);
-
-    /// <summary>
-    /// Converts the event's string aggregate id into the consumer key value without throwing: a
-    /// value the consumer key type cannot parse fails closed as <c>MissingTarget</c> before any
-    /// context opens, matching the simulator's key routing (#1647 review). Text keys route as-is.
-    /// </summary>
-    private static AggregateKeyPlan AggregateKeyRoute(Property? keyProperty) {
-        const string invariant = "global::System.Globalization.CultureInfo.InvariantCulture";
-        const string missingTarget = "return ContractCallResult.Failure(\"Consumer aggregate id '\" + envelope.AggregateId + \"' is not a valid ";
-        var clr = keyProperty is null
-            ? "int"
-            : ContractValueShape.ClrTypeName(keyProperty.Type.TypeName);
-        switch (clr) {
-            case "string":
-                return new AggregateKeyPlan([], "envelope.AggregateId");
-            case "int":
-            case "long":
-            case "short":
-            case "byte": {
-                var tryParse = clr switch {
-                    "int" => "int.TryParse",
-                    "long" => "long.TryParse",
-                    "short" => "short.TryParse",
-                    "byte" => "byte.TryParse",
-                    _ => throw new InvalidOperationException($"Unexpected key type '{clr}'."),
-                };
-                return new AggregateKeyPlan([
-                    $"        {clr} __aggregateKey;",
-                    $"        if (!{tryParse}(envelope.AggregateId, global::System.Globalization.NumberStyles.Integer, {invariant}, out __aggregateKey))",
-                    $"            {missingTarget}{clr} key.\", ContractErrorKind.MissingTarget);",
-                ], "__aggregateKey");
-            }
-            case "bool":
-                return new AggregateKeyPlan([
-                    "        bool __aggregateKey;",
-                    "        if (!bool.TryParse(envelope.AggregateId, out __aggregateKey))",
-                    $"            {missingTarget}bool key.\", ContractErrorKind.MissingTarget);",
-                ], "__aggregateKey");
-            case "decimal":
-                return new AggregateKeyPlan([
-                    "        decimal __aggregateKey;",
-                    $"        if (!decimal.TryParse(envelope.AggregateId, global::System.Globalization.NumberStyles.Number, {invariant}, out __aggregateKey))",
-                    $"            {missingTarget}decimal key.\", ContractErrorKind.MissingTarget);",
-                ], "__aggregateKey");
-            case "double":
-            case "float": {
-                var tryParse = clr == "double" ? "double.TryParse" : "float.TryParse";
-                return new AggregateKeyPlan([
-                    $"        {clr} __aggregateKey;",
-                    $"        if (!{tryParse}(envelope.AggregateId, global::System.Globalization.NumberStyles.Float | global::System.Globalization.NumberStyles.AllowThousands, {invariant}, out __aggregateKey))",
-                    $"            {missingTarget}{clr} key.\", ContractErrorKind.MissingTarget);",
-                ], "__aggregateKey");
-            }
-            case "Guid":
-                return new AggregateKeyPlan([
-                    "        global::System.Guid __aggregateKey;",
-                    "        if (!global::System.Guid.TryParse(envelope.AggregateId, out __aggregateKey))",
-                    $"            {missingTarget}Guid key.\", ContractErrorKind.MissingTarget);",
-                ], "__aggregateKey");
-            default:
-                return new AggregateKeyPlan([], "envelope.AggregateId");
-        }
-    }
 
     private static void EmitEventDispatcherDomainBridge(
         StringBuilder sb, string dispatcherName, string owner, string endpointName, string payloadType,
@@ -1233,6 +1253,20 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine("    }");
         sb.AppendLine("}");
         sb.AppendLine();
+    }
+
+    private static (Entity Entity, IReadOnlyList<Action> Actions)? FindActionVariants(Domain domain, string actionName) {
+        foreach (var entity in domain.Types.OfType<Entity>().OrderBy(candidate => candidate.Name, StringComparer.Ordinal)) {
+            var actions = new List<Action>();
+            actions.AddRange(entity.Actions.Where(candidate =>
+                string.Equals(candidate.Name, actionName, StringComparison.Ordinal)));
+            foreach (var stage in entity.Stages)
+                actions.AddRange(stage.Actions.Where(candidate =>
+                    string.Equals(candidate.Name, actionName, StringComparison.Ordinal)));
+            if (actions.Count > 0)
+                return (entity, actions);
+        }
+        return null;
     }
 
     private static (Entity Entity, Action Action)? FindAction(Domain domain, string actionName) {

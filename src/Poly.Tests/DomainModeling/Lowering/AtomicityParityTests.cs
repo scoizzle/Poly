@@ -491,6 +491,66 @@ public class AtomicityParityTests {
         });
     }
 
+    // F4: a create-in whose reference initializer names the source's own navigation (featured Book) appends the new
+    // child to the featured Book's inverse collection too. The failing Lend must restore the Book's collection, not
+    // only the source's.
+    private const string RollbackLinkDsl = """
+        domain RollbackLink
+        Book: entity {
+          title: Text default("t")
+          loans: many Loan
+        }
+        Loan: entity {
+          book: Book
+          library: Library
+        }
+        Library: entity {
+          lendCount: Number range(0, 1) default(0)
+          featured: Book
+          loans: many Loan
+          Lend: action () {
+            create in loans { book: featured }
+            assign lendCount to lendCount + 1
+          }
+        }
+        """;
+
+    [Test]
+    public async Task RollbackLink_WhenLendBreaksLendCountRange_RestoresFeaturedBookLoansOnBothHosts() {
+        var (simulate, printed) = await AssertRollsBack(RollbackLinkDsl, "AtomicityRollbackLink", (side, fail) => {
+            var book = side.Create("Book");
+            side.Create("Library", ("featured", book));
+            side.Invoke("Lend");
+            fail("Lend", []);
+        });
+
+        foreach (var (host, outcome) in new[] { ("simulate", simulate[^1]), ("printed", printed[^1]) }) {
+            await Assert.That(outcome.FailureKind).IsEqualTo("Range").Because(host);
+            await Assert.That(outcome.GraphAfter == outcome.GraphBefore).IsTrue()
+                .Because($"{host}: the failed Lend left the Book or Library dirty:\nbefore:\n{outcome.GraphBefore}after:\n{outcome.GraphAfter}");
+        }
+        await Assert.That(printed[^1].GraphParity).IsEqualTo(simulate[^1].GraphParity);
+        await Assert.That(simulate[^1].State["lendCount"]).IsEqualTo("1");
+        await Assert.That(printed[^1].State["lendCount"]).IsEqualTo("1");
+    }
+
+    [Test]
+    public async Task RollbackLink_FailedLend_LeavesFeaturedBookLoansUnchangedOnGeneratedCSharp() {
+        var (_, assembly) = Print(RollbackLinkDsl, "AtomicityRollbackLinkDirect");
+        var book = ExportedCSharp.CreateEntity(assembly, "Book");
+        var library = ExportedCSharp.CreateEntity(assembly, "Library", ("featured", book));
+        var lend = library.GetType().GetMethods(PrintedMembers.Any).Single(m => m.Name == "Lend");
+        IList BookLoans() => (IList)book.GetType().GetProperty("Loans", PrintedMembers.Any)!.GetValue(book)!;
+
+        var first = lend.Invoke(library, [])!;
+        await Assert.That((bool)first.GetType().GetProperty("IsSuccess")!.GetValue(first)!).IsTrue();
+        await Assert.That(BookLoans().Count).IsEqualTo(1).Because("a successful Lend appends to the Book's inverse collection");
+
+        var second = lend.Invoke(library, [])!;
+        await Assert.That((bool)second.GetType().GetProperty("IsSuccess")!.GetValue(second)!).IsFalse();
+        await Assert.That(BookLoans().Count).IsEqualTo(1).Because("the failed Lend must trim its phantom Loan from the Book's inverse collection");
+    }
+
     // A4: the new child subscribes to an existing entity, which records it in a subscriber registry; the later failure
     // must take the registry entry out again.
     private const string RegistryDsl = """

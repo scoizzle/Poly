@@ -133,12 +133,12 @@ public class ConstraintAssignLoweringTests {
         await Assert.That(cs.IndexOf("if (__assignValue0 == null)", StringComparison.Ordinal))
             .IsLessThan(cs.IndexOf("IsMatch", StringComparison.Ordinal));
 
-        // A bare Text property is required, so null fails that check before
-        // the pattern guard. The prior value stays.
+        // A non-optional Text action parameter is refused by the required-parameter
+        // entry guard before the pattern runs. The prior value stays.
         var result = exec.Invoke(instance, "Relabel", new Dictionary<string, object?> { ["code"] = null });
 
         await Assert.That(result.Succeeded).IsFalse();
-        await Assert.That(result.Error).Contains("'Code' is required.");
+        await Assert.That(result.Error).Contains("'code' is required.");
         await Assert.That((string)instance.Bag["Code"]!).IsEqualTo("OK");
     }
 
@@ -444,10 +444,19 @@ public class ConstraintAssignLoweringTests {
         var instance = exec.Create((entity).Name, new Dictionary<string, object?>()).Instance!;
         await Assert.That(exec.Invoke(instance, "SetStatus", new Dictionary<string, object?> { ["status"] = "Active" }).Succeeded).IsTrue();
 
+        // The non-optional parameter is refused by the entry guard; the prior value stays.
         var result = exec.Invoke(instance, "SetStatus", new Dictionary<string, object?> { ["status"] = null });
 
         await Assert.That(result.Succeeded).IsFalse();
-        await Assert.That(result.Error).Contains("must equal");
+        await Assert.That(result.Error).Contains("'status' is required.");
+        await Assert.That((string)instance.Bag["Status"]!).IsEqualTo("Active");
+
+        // A present value still reaches the optional target's equality constraint and
+        // leaves the prior value untouched.
+        var wrong = exec.Invoke(instance, "SetStatus", new Dictionary<string, object?> { ["status"] = "Other" });
+
+        await Assert.That(wrong.Succeeded).IsFalse();
+        await Assert.That(wrong.Error).Contains("must equal");
         await Assert.That((string)instance.Bag["Status"]!).IsEqualTo("Active");
     }
 

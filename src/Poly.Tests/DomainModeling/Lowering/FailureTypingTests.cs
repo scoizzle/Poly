@@ -36,18 +36,24 @@ public class FailureTypingTests {
     }
 
     [Test]
-    [Arguments("Score: Number range(1, 10) default(5)", "Number", "Range(\"'Score' must be >= 1.\", \"Widget.Score\")")]
-    [Arguments("Name: Text length(3, 8) default(\"abcd\")", "Text", "Length(\"'Name' must be at least 3 characters.\", \"Widget.Name\")")]
-    [Arguments("Code: Text pattern(\"^[A-Z]+$\") default(\"AB\")", "Text", "Pattern(\"'Code' does not match the required pattern.\", \"Widget.Code\")")]
-    [Arguments("Name: Text default(\"x\")", "Text", "Required(\"'Name' is required.\", \"Widget.Name\")")]
-    [Arguments("Status: Text equals(\"Active\") default(\"Active\")", "Text", "Constraint(\"'Status' must equal Active.\", \"Widget.Status\")")]
-    public async Task ConstraintKinds_Assign_EmitTheirOwnKindAndPath(string property, string paramType, string expected) {
+    [Arguments("Score: Number range(1, 10) default(5)", "Number", "v", "Range(\"'Score' must be >= 1.\", \"Widget.Score\")")]
+    [Arguments("Name: Text length(3, 8) default(\"abcd\")", "Text", "v", "Length(\"'Name' must be at least 3 characters.\", \"Widget.Name\")")]
+    [Arguments("Code: Text pattern(\"^[A-Z]+$\") default(\"AB\")", "Text", "v", "Pattern(\"'Code' does not match the required pattern.\", \"Widget.Code\")")]
+    [Arguments("Name: Text default(\"x\")", "Text", "Source", "Required(\"'Name' is required.\", \"Widget.Name\")")]
+    [Arguments("Status: Text equals(\"Active\") default(\"Active\")", "Text", "v", "Constraint(\"'Status' must equal Active.\", \"Widget.Status\")")]
+    public async Task ConstraintKinds_Assign_EmitTheirOwnKindAndPath(string property, string paramType, string source, string expected) {
         var name = property[..property.IndexOf(':')];
+        // A non-optional Text parameter is covered by the entry guard, so the Required row
+        // assigns from a guarded optional property to reach the target's assign constraint.
+        var body = source == "Source"
+            ? $"if (Source is not null) {{ assign {name} to Source }}"
+            : $"assign {name} to {source}";
         var cs = Print($$"""
             domain Lab
             Widget: entity {
               {{property}}
-              Set: action (v: {{paramType}}) { assign {{name}} to v }
+              Source: Text optional
+              Set: action (v: {{paramType}}) { {{body}} }
             }
             """);
 
@@ -634,9 +640,13 @@ public class FailureTypingTests {
               Rename: action (v: Text) { assign Sku to v }
             }
             """);
+        // The action's required-parameter entry guard names Widget.Rename; the Unique failure
+        // itself stays at Widget.Sku with no caller prefix.
+        await Assert.That(cs).Contains("Poly.Runtime.DomainFailure.Required(\"'v' is required.\", \"Widget.Rename\")");
         await Assert.That(cs).Contains("Poly.Runtime.DomainFailure.Unique(");
         await Assert.That(cs).Contains("\"Widget.Sku\")");
-        await Assert.That(cs).DoesNotContain("Widget.Rename");
+        await Assert.That(cs).DoesNotContain(".At(\"Widget.Rename\")");
+        await Assert.That(cs).DoesNotContain("Widget.Rename.Sku");
     }
 
     [Test]

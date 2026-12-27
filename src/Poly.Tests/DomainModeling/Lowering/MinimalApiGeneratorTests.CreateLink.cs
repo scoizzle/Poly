@@ -4,8 +4,8 @@ namespace Poly.Tests.DomainModeling.Lowering;
 
 /// <summary>
 /// P-11b (#687, row P-11, the required-link half): the create request carries each Required link as the linked entity's route
-/// key (owner ruling 2026-11-14). The host looks it up as an action's entity argument is looked up (404 when it does not
-/// exist), passes the loaded entity to the lowered <c>Create</c> and loads what the create reads on it.
+/// key (owner ruling 2026-11-14); #1662 resolves the key inside the handler's DbContext as a tracked target (MissingTarget /
+/// Required typed failures), loads what the create reads on it and hands the domain Create the tracked entity.
 /// </summary>
 public partial class MinimalApiGeneratorTests {
     private static string RenderHost(string poly) => HostGenerator(CompileForHost(poly)).Generate("Ctx");
@@ -17,20 +17,23 @@ public partial class MinimalApiGeneratorTests {
         """;
 
     [Test]
-    public async Task CreateRoute_RequiredLinkToANaturalKeyTarget_CarriesTheKeyLooksItUpAndPassesTheTarget() {
+    public async Task CreateRoute_RequiredLinkToANaturalKeyTarget_CarriesTheKeyAndHandlerResolvesIt() {
         var host = RenderHost(SectionPoly);
 
         await Assert.That(host).Contains("""app.MapPost("/api/sections", async (SectionDto dto, Ctx db, SectionActions actions) => {""");
         await Assert.That(host).Contains("public string? CourseId { get; init; }");
-        await Assert.That(host).Contains("var course = (dto.CourseId == null ? null : await db.Courses.FirstOrDefaultAsync(e => e.Code == dto.CourseId));");
-        // A given key that names nothing is a 404 naming the target; an absent key is no host check at all: the null
-        // reaches Create, which answers Required.
-        await Assert.That(host).Contains("if (dto.CourseId != null && course == null)");
-        await Assert.That(host).Contains("return StatusProblem(404, \"Not Found\", \"Course not found\");");
         await Assert.That(host).Contains("if (dto.Cap == null)");
-        await Assert.That(host).Contains("await actions.CreateAsync(dto.Cap.Value, dto.Code!, course!)");
+        await Assert.That(host).Contains("await actions.CreateAsync(dto.Cap.Value, dto.Code!, dto.CourseId)");
+        await Assert.That(host).Contains("if (sectionResult.Error!.Kind == DomainFailureKind.MissingTarget)");
+        await Assert.That(host).Contains("return StatusProblem(404, \"Not Found\", sectionResult.Error!.Message);");
+        await Assert.That(HandlerOf(host, "MapPost", "/api/sections")).DoesNotContain("db.Courses");
         var handlers = HostGenerator(CompileForHost(SectionPoly)).RenderHandlers("Ctx");
-        await Assert.That(handlers).Contains("Section.Create(cap, code!, course!, _db)");
+        await Assert.That(handlers).Contains("CreateAsync(long cap, string code, string? courseId, CancellationToken ct = default)");
+        await Assert.That(handlers).Contains("if (courseId == null)");
+        await Assert.That(handlers).Contains("DomainFailure.Required(\"'course' is required.\", \"Section.course\")");
+        await Assert.That(handlers).Contains("var course = await _db.Courses.SingleOrDefaultAsync(x => x.Code == courseId, ct).ConfigureAwait(false);");
+        await Assert.That(handlers).Contains("DomainFailure.MissingTarget(\"Course not found.\", \"Course.code\")");
+        await Assert.That(handlers).Contains("Section.Create(cap, code!, course, _db)");
         // Not seeded: the seed passes no link, so the section's create would only fail. Program calls the
         // handler and the handler owns the single Create call.
         await Assert.That(Regex.Matches(host, @"Section\.Create\(").Count).IsEqualTo(0);
@@ -38,7 +41,7 @@ public partial class MinimalApiGeneratorTests {
     }
 
     [Test]
-    public async Task CreateRoute_TwoLinksToOneEntityType_GetTwoMembersAndTwoLocals() {
+    public async Task CreateRoute_TwoLinksToOneEntityType_GetTwoMembersAndResolveEachKeyInHandler() {
         var host = RenderHost("""
             domain Flights
             Airport: entity { Code: Text unique  Capacity: Number }
@@ -51,21 +54,38 @@ public partial class MinimalApiGeneratorTests {
 
         await Assert.That(host).Contains("public string? OriginId { get; init; }");
         await Assert.That(host).Contains("public string? DestinationId { get; init; }");
-        await Assert.That(host).Contains("var airport = (dto.OriginId == null ? null : await db.Airports.FirstOrDefaultAsync(e => e.Code == dto.OriginId));");
-        await Assert.That(host).Contains("var airport2 = (dto.DestinationId == null ? null : await db.Airports.FirstOrDefaultAsync(e => e.Code == dto.DestinationId));");
-        await Assert.That(host).Contains("await actions.CreateAsync(dto.Code!, airport!, airport2!)");
+        await Assert.That(host).Contains("await actions.CreateAsync(dto.Code!, dto.OriginId, dto.DestinationId)");
+        await Assert.That(HandlerOf(host, "MapPost", "/api/routes")).DoesNotContain("db.Airports");
+        var handlers = HostGenerator(CompileForHost("""
+            domain Flights
+            Airport: entity { Code: Text unique  Capacity: Number }
+            Route: entity {
+              Code: Text unique
+              origin: Airport
+              destination: Airport
+            }
+            """)).RenderHandlers("Ctx");
+        await Assert.That(handlers).Contains("CreateAsync(string code, string? originId, string? destinationId, CancellationToken ct = default)");
+        await Assert.That(handlers).Contains("var origin = await _db.Airports.SingleOrDefaultAsync(x => x.Code == originId, ct).ConfigureAwait(false);");
+        await Assert.That(handlers).Contains("var destination = await _db.Airports.SingleOrDefaultAsync(x => x.Code == destinationId, ct).ConfigureAwait(false);");
+        await Assert.That(handlers).Contains("Route.Create(code!, origin, destination, _db)");
     }
 
     [Test]
-    public async Task CreateRoute_ALinkTargetWithANonStringKey_TypesTheMemberAsTheKey() {
-        var host = RenderHost("""
+    public async Task CreateRoute_ALinkTargetWithANonStringKey_TypesTheMemberAndHandlerKeyAsTheKey() {
+        const string poly = """
             domain Shelves
             Shelf: entity { Slot: Number unique }
             Book: entity { Title: Text  shelf: Shelf }
-            """);
+            """;
+        var host = RenderHost(poly);
 
         await Assert.That(host).Contains("public long? ShelfId { get; init; }");
-        await Assert.That(host).Contains("var shelf = (dto.ShelfId == null ? null : await db.Shelfs.FirstOrDefaultAsync(e => e.Slot == dto.ShelfId));");
+        await Assert.That(host).Contains("await actions.CreateAsync(dto.Title!, dto.ShelfId)");
+        await Assert.That(HandlerOf(host, "MapPost", "/api/books")).DoesNotContain("db.Shelfs");
+        var handlers = HostGenerator(CompileForHost(poly)).RenderHandlers("Ctx");
+        await Assert.That(handlers).Contains("CreateAsync(string title, long? shelfId, CancellationToken ct = default)");
+        await Assert.That(handlers).Contains("var shelf = await _db.Shelfs.SingleOrDefaultAsync(x => x.Slot == shelfId, ct).ConfigureAwait(false);");
     }
 
     [Test]
@@ -95,8 +115,8 @@ public partial class MinimalApiGeneratorTests {
     }
 
     [Test]
-    public async Task CreateRoute_ReadingTheLinkAtCreate_LoadsWhatTheCreateReadsFromTheReadTree() {
-        var host = RenderHost("""
+    public async Task CreateRoute_ReadingTheLinkAtCreate_LoadsWhatTheCreateReadsThroughTheLinkInHandler() {
+        const string poly = """
             domain Chain
             Region: entity { Code: Text unique  Name: Text }
             Course: entity {
@@ -110,16 +130,15 @@ public partial class MinimalApiGeneratorTests {
               course: Course
               Open: stage { entry { assign Label to course region Name } }
             }
-            """);
-
-        await Assert.That(host).Contains("await db.Entry(course).Reference(e => e.Region).LoadAsync();");
-        // Within the create route the load sits after its 404 check and before the call, on a non-null target only. The
-        // route is sliced out first: the same load now also appears in a GET handler, which is a different statement.
+            """;
+        var host = RenderHost(poly);
         var create = HandlerOf(host, "MapPost", "/api/sections");
-        await Assert.That(create.IndexOf("StatusProblem(404, \"Not Found\", \"Course not found\")", StringComparison.Ordinal))
-            .IsLessThan(create.IndexOf("await db.Entry(course).Reference(e => e.Region)", StringComparison.Ordinal));
-        await Assert.That(create.IndexOf("await db.Entry(course).Reference(e => e.Region)", StringComparison.Ordinal))
-            .IsLessThan(create.IndexOf("await actions.CreateAsync(", StringComparison.Ordinal));
+        await Assert.That(create).DoesNotContain("db.Entry(course)");
+        await Assert.That(create).DoesNotContain("db.Courses");
+        var handlers = HostGenerator(CompileForHost(poly)).RenderHandlers("Ctx");
+        await Assert.That(handlers).Contains("var course = await _db.Courses.Include(x => x.Region).SingleOrDefaultAsync(x => x.Code == courseId, ct).ConfigureAwait(false);");
+        await Assert.That(handlers.IndexOf("Include(x => x.Region)", StringComparison.Ordinal))
+            .IsLessThan(handlers.IndexOf("Section.Create(", StringComparison.Ordinal));
     }
 
     /// <summary>#592: the '/' guard reads a create DTO member, and an optional unique key is not one. Emitting

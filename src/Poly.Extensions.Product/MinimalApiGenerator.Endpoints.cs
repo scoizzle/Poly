@@ -100,16 +100,14 @@ public sealed partial class MinimalApiGenerator {
 
     /// <summary>
     /// Appends Syntax IR for POST /api/entities endpoint — calls Entity.Create with result handling. Each Required
-    /// link arrives as the target's route key and is looked up exactly as an action's entity argument is (404 when
-    /// it does not exist); a missing or null key passes a null link, and the lowered <c>Create</c> answers Required.
-    /// What the lowered create reads or writes on each loaded target (<see cref="ReadsOfCreate"/>) is loaded before the call.
-    /// <paramref name="dtoParam"/> is null when the create DTO would have no members: the route then takes no body.
+    /// link arrives as the target's route key and is resolved inside the handler's DbContext; the handler answers
+    /// typed MissingTarget/Required, and a missing key maps to 404. <paramref name="dtoParam"/> is null when the
+    /// create DTO would have no members: the route then takes no body.
     /// </summary>
     private void AppendCreateCallStatements(List<Node> statements, Entity entity,
         Parameter? dtoParam, Parameter dbParam,
         string route, RouteKey key) {
         var resultVarName = $"{DomainTypeMapping.ToCamelCase(entity.Name)}Result";
-        var locals = new HashSet<string>(["dto", "db", resultVarName], StringComparer.Ordinal);
         var bodyNodes = new List<Node>();
 
         // #592: ASP.NET leaves %2F encoded in a route value, so a natural key containing '/' has no Location that can
@@ -125,41 +123,6 @@ public sealed partial class MinimalApiGenerator {
                 new Block(new Return(ProblemResponse(400, "Bad Request",
                     $"the natural key '{keyMember}' contains '/', which no route can read back; use a key without '/'")))));
         }
-
-        var reads = _catalog is null ? null : ReadsOfCreate(entity);
-        var loadedRoots = new HashSet<string>(StringComparer.Ordinal) { "this" };
-        var linkLocals = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var slot in GetRequiredLinkSlots(entity)) {
-            var target = slot.Type.TypeName;
-            var local = FreshLocal(locals, DomainTypeMapping.ToCamelCase(target));
-            linkLocals[slot.Name] = local;
-            Node Given() => new Member(new Variable("dto"), CreateLinkMemberName(slot.Name));
-            bodyNodes.Add(Init(local, new Conditional(
-                new Equal(Given(), new Constant(null!)),
-                new Constant(null!),
-                LoadByRouteKey(Pluralizer.Pluralize(target), _storageLookup[target], Given()))));
-            bodyNodes.Add(new IfStatement(
-                new Poly.AbstractSyntax.Nodes.And(
-                    new NotEqual(Given(), new Constant(null!)),
-                    new Equal(new Variable(local), new Constant(null!))),
-                new Block(new Return(ProblemResponse(404, "Not Found", $"{target} not found")))));
-            var below = new List<Node>();
-            if (reads is null) {
-                // Shape-only generation has no lowered module to read: the one-hop floor of the target, the same floor an
-                // action route loads. Production always passes the catalog (MinimalApiHostArtifactContributor).
-                var targetStore = _storageLookup[target];
-                below.AddRange(targetStore.CollectionNavigations.Select(n => LoadCollection(local, n.PropertyName)));
-                below.AddRange(targetStore.ReferenceNavigations.Select(n => LoadReference(local, n.PropertyName)));
-            }
-            else if (reads.Roots.FirstOrDefault(r => r.Name == DomainTypeMapping.ToCamelCase(slot.Name)) is { } linkReads) {
-                loadedRoots.Add(linkReads.Name);
-                AppendReadLoads(below, local, linkReads.Children, new HashSet<string>(), locals);
-            }
-            if (below.Count > 0)
-                bodyNodes.Add(new IfStatement(new NotEqual(new Variable(local), new Constant(null!)), Stmts(below)));
-        }
-        if (reads is not null)
-            RequireEveryRootLoaded(reads, loadedRoots);
 
         if (dtoParam is not null) {
             // M7: a required value-type Create parameter is non-nullable T; a missing DTO member
@@ -177,7 +140,9 @@ public sealed partial class MinimalApiGenerator {
         }
         var createArgs = BuildCreateCallArgs(entity,
             prop => new Member(new Variable("dto"), prop.Name),
-            slot => new Variable(linkLocals[slot.Name]),
+            slot => IsRequiredLink(slot)
+                ? new Member(new Variable("dto"), CreateLinkMemberName(slot.Name))
+                : new Constant(null!),
             passAllScalars: dtoParam is not null);
         var createMethod = ModuleMethod(entity, "Create");
         var handlerArgs = new List<Node>();
@@ -201,10 +166,25 @@ public sealed partial class MinimalApiGenerator {
                 new Member(new Variable("actions"), CreateHandlerMethodName(entity)),
                 [.. handlerArgs]))));
 
-        // The failure's typed kind picks the status (DomainFailureStatus.Http).
+        // The failure's typed kind picks the status (DomainFailureStatus.Http); a link key that names
+        // no row is the host's 404, as on an action endpoint.
+        var failureNodes = new List<Node>();
+        if (GetRequiredLinkSlots(entity).Count > 0) {
+            var resultError = new NullForgiving(new Member(new Variable(resultVarName), "Error"));
+            failureNodes.Add(new IfStatement(
+                new Equal(
+                    new Member(resultError, "Kind"),
+                    new Member(new NamedTypeReference("DomainFailureKind", "Poly.Runtime"), "MissingTarget")),
+                new Block([new Return(new Invoke(
+                    new Variable("StatusProblem"),
+                    new Constant(404),
+                    new Constant("Not Found"),
+                    new Member(new NullForgiving(new Member(new Variable(resultVarName), "Error")), "Message")))])));
+        }
+        failureNodes.Add(DomainFailureReturn(new Variable(resultVarName)));
         bodyNodes.Add(new IfStatement(
             new Poly.AbstractSyntax.Nodes.Not(new Member(new Variable(resultVarName), "IsSuccess")),
-            new Block(DomainFailureReturn(new Variable(resultVarName)))));
+            new Block(failureNodes)));
 
         // return Results.Ok(result.Value) or Results.Created(uri, result.Value)
         if (key.Property is not null) {

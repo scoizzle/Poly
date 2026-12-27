@@ -147,7 +147,7 @@ public sealed partial class MinimalApiGenerator {
         foreach (var slot in GetCreateSlots(entity)) {
             if (slot.Kind is CreateSlotKind.Generated or CreateSlotKind.ActionInitialized)
                 continue;
-            if (link is not null && IsRequiredLink(slot)) {
+            if (link is not null && slot.Shape == CreateSlotShape.Reference) {
                 args[DomainTypeMapping.ToCamelCase(slot.Name)] = link(slot);
                 continue;
             }
@@ -451,7 +451,7 @@ public sealed partial class MinimalApiGenerator {
                 }
                 else if (argument is not NullForgiving and not Constant
                          && slotKnown
-                         && slot!.Shape != CreateSlotShape.Collection
+                         && slot!.Shape is not (CreateSlotShape.Collection or CreateSlotShape.Reference)
                          && !IsScalarValueTypeSlot(slot)) {
                     argument = new NullForgiving(argument);
                 }

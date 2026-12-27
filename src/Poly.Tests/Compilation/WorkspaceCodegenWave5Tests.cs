@@ -484,7 +484,7 @@ public sealed class WorkspaceCodegenWave5Tests {
                 {
                     public int Calls;
                     public string? Seen;
-                    public DomainResult Handle(string documentId)
+                    public DomainResult Handle(string aggregateId, long version, string documentId)
                     {
                         Calls++;
                         Seen = documentId;
@@ -496,7 +496,7 @@ public sealed class WorkspaceCodegenWave5Tests {
                 {
                     public int Calls;
                     public string? Seen;
-                    public DomainResult Handle(string reason)
+                    public DomainResult Handle(string aggregateId, long version, string reason)
                     {
                         Calls++;
                         Seen = reason;
@@ -508,7 +508,7 @@ public sealed class WorkspaceCodegenWave5Tests {
                 {
                     public int Calls;
                     public string? Seen;
-                    public DomainResult Handle(string revision)
+                    public DomainResult Handle(string aggregateId, long version, string revision)
                     {
                         Calls++;
                         Seen = revision;

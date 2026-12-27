@@ -158,7 +158,6 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine("#nullable enable");
         sb.AppendLine();
         sb.AppendLine("using System;");
-        sb.AppendLine("using System.Threading;");
         sb.AppendLine();
         sb.AppendLine("namespace Poly.Generated.Contracts;");
         sb.AppendLine();
@@ -288,68 +287,6 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine("    string IdempotencyKey,");
         sb.AppendLine("    TPayload Payload);");
         sb.AppendLine();
-        sb.AppendLine("/// <summary>");
-        sb.AppendLine("/// One execution or transaction boundary shared by a workspace composition's adapters and dispatchers.");
-        sb.AppendLine("/// Nested <see cref=\"Run(Func{ContractCallResult})\"/> calls join the outer boundary.");
-        sb.AppendLine("/// The supplied <c>run</c> delegate must roll back when the action throws or returns a failed result.");
-        sb.AppendLine("/// </summary>");
-        sb.AppendLine("public sealed class WorkspaceExecutionContext");
-        sb.AppendLine("{");
-        sb.AppendLine("    private readonly Func<Func<ContractCallResult>, ContractCallResult> _run;");
-        sb.AppendLine("    private readonly AsyncLocal<int> _depth = new();");
-        sb.AppendLine();
-        sb.AppendLine("    public WorkspaceExecutionContext() : this(static action => action())");
-        sb.AppendLine("    {");
-        sb.AppendLine("    }");
-        sb.AppendLine();
-        sb.AppendLine("    public WorkspaceExecutionContext(Func<Func<ContractCallResult>, ContractCallResult> run)");
-        sb.AppendLine("    {");
-        sb.AppendLine("        ArgumentNullException.ThrowIfNull(run);");
-        sb.AppendLine("        _run = run;");
-        sb.AppendLine("    }");
-        sb.AppendLine();
-        sb.AppendLine("    public static WorkspaceExecutionContext InContext { get; } = new();");
-        sb.AppendLine();
-        sb.AppendLine("    public ContractCallResult Run(Func<ContractCallResult> action)");
-        sb.AppendLine("    {");
-        sb.AppendLine("        ArgumentNullException.ThrowIfNull(action);");
-        sb.AppendLine("        if (_depth.Value > 0)");
-        sb.AppendLine("            return action();");
-        sb.AppendLine("        _depth.Value = 1;");
-        sb.AppendLine("        try");
-        sb.AppendLine("        {");
-        sb.AppendLine("            return _run(action);");
-        sb.AppendLine("        }");
-        sb.AppendLine("        finally");
-        sb.AppendLine("        {");
-        sb.AppendLine("            _depth.Value = 0;");
-        sb.AppendLine("        }");
-        sb.AppendLine("    }");
-        sb.AppendLine();
-        sb.AppendLine("    public ContractCallResult<T> Run<T>(Func<ContractCallResult<T>> action)");
-        sb.AppendLine("    {");
-        sb.AppendLine("        ArgumentNullException.ThrowIfNull(action);");
-        sb.AppendLine("        ContractCallResult<T>? captured = null;");
-        sb.AppendLine("        var boundary = Run(() =>");
-        sb.AppendLine("        {");
-        sb.AppendLine("            captured = action();");
-        sb.AppendLine("            return captured.Succeeded");
-        sb.AppendLine("                ? ContractCallResult.Success()");
-        sb.AppendLine("                : ContractCallResult.Failure(");
-        sb.AppendLine("                    captured.ErrorMessage ?? \"Contract operation failed.\",");
-        sb.AppendLine("                    captured.ErrorKind ?? ContractErrorKind.Constraint,");
-        sb.AppendLine("                    captured.ElementPath,");
-        sb.AppendLine("                    captured.Guard);");
-        sb.AppendLine("        });");
-        sb.AppendLine("        if (boundary.Succeeded && captured is not null)");
-        sb.AppendLine("            return captured;");
-        sb.AppendLine("        return ContractCallResult<T>.Failure(");
-        sb.AppendLine("            boundary.ErrorMessage ?? \"Contract operation failed.\",");
-        sb.AppendLine("            boundary.ErrorKind ?? ContractErrorKind.Constraint,");
-        sb.AppendLine("            boundary.ElementPath,");
-        sb.AppendLine("            boundary.Guard);");
-        sb.AppendLine("    }");
-        sb.AppendLine("}");
     }
 
     private static string OwnerContracts(ImportedContract surface) {
@@ -732,22 +669,18 @@ public static class WorkspaceCSharpGenerator {
         var interfaceName = $"I{owner}Operations";
         sb.AppendLine($"public sealed partial class {adapterName} : {interfaceName}");
         sb.AppendLine("{");
-        sb.AppendLine("    private readonly WorkspaceExecutionContext _executionContext;");
         foreach (var endpoint in endpoints)
             sb.AppendLine($"    private readonly Func<{OperationHandlerSignature(endpoint, surface.Name)}> {HandlerFieldName(endpoint)};");
         sb.AppendLine();
         sb.Append($"    public {adapterName}(");
         sb.AppendLine();
-        sb.AppendLine("        WorkspaceExecutionContext executionContext,");
         foreach (var endpoint in endpoints) {
             var parameterType = MapType(endpoint.PayloadType.TypeName, surface.Name);
             sb.AppendLine($"        Func<{parameterType}, {OperationResultType(endpoint, surface.Name)}> {HandlerParameterName(endpoint)}{(endpoint == endpoints[^1] ? ")" : ",")}");
         }
         sb.AppendLine("    {");
-        sb.AppendLine("        ArgumentNullException.ThrowIfNull(executionContext);");
         foreach (var endpoint in endpoints)
             sb.AppendLine($"        ArgumentNullException.ThrowIfNull({HandlerParameterName(endpoint)});");
-        sb.AppendLine("        _executionContext = executionContext;");
         foreach (var endpoint in endpoints)
             sb.AppendLine($"        {HandlerFieldName(endpoint)} = {HandlerParameterName(endpoint)};");
         sb.AppendLine("    }");
@@ -756,7 +689,7 @@ public static class WorkspaceCSharpGenerator {
             var parameter = OperationParameterName(endpoint);
             sb.AppendLine();
             sb.AppendLine($"    public {OperationResultType(endpoint, surface.Name)} {MethodName(endpoint.Name)}({parameterType} {parameter}) =>");
-            sb.AppendLine($"        _executionContext.Run(() => {HandlerFieldName(endpoint)}({parameter}));");
+            sb.AppendLine($"        {HandlerFieldName(endpoint)}({parameter});");
         }
         sb.AppendLine("}");
         sb.AppendLine();
@@ -776,14 +709,6 @@ public static class WorkspaceCSharpGenerator {
         IReadOnlyList<EventBindingEntry> handlers) {
         sb.AppendLine($"public sealed partial class {dispatcherName}");
         sb.AppendLine("{");
-        sb.AppendLine("    private readonly WorkspaceExecutionContext _executionContext;");
-        sb.AppendLine();
-        sb.AppendLine($"    public {dispatcherName}(WorkspaceExecutionContext executionContext)");
-        sb.AppendLine("    {");
-        sb.AppendLine("        ArgumentNullException.ThrowIfNull(executionContext);");
-        sb.AppendLine("        _executionContext = executionContext;");
-        sb.AppendLine("    }");
-        sb.AppendLine();
         for (var index = 0; index < handlers.Count; index++) {
             var item = handlers[index];
             var handlerProperty = HandlerPropertyName(item);
@@ -793,22 +718,19 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine($"    public ContractCallResult Dispatch(EventEnvelope<{payloadType}> envelope)");
         sb.AppendLine("    {");
         sb.AppendLine("        ArgumentNullException.ThrowIfNull(envelope);");
-        sb.AppendLine("        return _executionContext.Run(() =>");
-        sb.AppendLine("        {");
         for (var index = 0; index < handlers.Count; index++)
-            sb.AppendLine($"            var handler{index} = {HandlerPropertyName(handlers[index])};");
+            sb.AppendLine($"        var handler{index} = {HandlerPropertyName(handlers[index])};");
         for (var index = 0; index < handlers.Count; index++) {
             var item = handlers[index];
-            sb.AppendLine($"            if (handler{index} is null)");
-            sb.AppendLine($"                return ContractCallResult.Failure(\"No handler registered for {owner}.{endpointName} -> {item.Consumer.Domain.Name}.{item.Binding.Name}.\", ContractErrorKind.MissingHandler);");
+            sb.AppendLine($"        if (handler{index} is null)");
+            sb.AppendLine($"            return ContractCallResult.Failure(\"No handler registered for {owner}.{endpointName} -> {item.Consumer.Domain.Name}.{item.Binding.Name}.\", ContractErrorKind.MissingHandler);");
         }
         for (var index = 0; index < handlers.Count; index++) {
-            sb.AppendLine($"            var result{index} = handler{index}(envelope);");
-            sb.AppendLine($"            if (!result{index}.Succeeded)");
-            sb.AppendLine($"                return result{index};");
+            sb.AppendLine($"        var result{index} = handler{index}(envelope);");
+            sb.AppendLine($"        if (!result{index}.Succeeded)");
+            sb.AppendLine($"            return result{index};");
         }
-        sb.AppendLine("            return ContractCallResult.Success();");
-        sb.AppendLine("        });");
+        sb.AppendLine("        return ContractCallResult.Success();");
         sb.AppendLine("    }");
         sb.AppendLine("}");
         sb.AppendLine();
@@ -899,10 +821,8 @@ public static class WorkspaceCSharpGenerator {
             sb.AppendLine($"public sealed partial class {adapterName}");
             sb.AppendLine("{");
             sb.AppendLine($"    public {adapterName}(");
-            sb.AppendLine("        WorkspaceExecutionContext executionContext,");
             sb.AppendLine($"        {targetType} target)");
             sb.AppendLine("        : this(");
-            sb.AppendLine("            executionContext,");
             for (var i = 0; i < operations.Count; i++) {
                 var endpoint = operations[i];
                 var parameter = OperationParameterName(endpoint);
@@ -919,10 +839,8 @@ public static class WorkspaceCSharpGenerator {
                 var actionName = endpoint.SourceName ?? endpoint.Name;
                 sb.AppendLine();
                 sb.AppendLine($"    public {adapterName}(");
-                sb.AppendLine("        WorkspaceExecutionContext executionContext,");
                 sb.AppendLine($"        Func<{payload}, {targetType}?> targetResolver)");
                 sb.AppendLine("        : this(");
-                sb.AppendLine("            executionContext,");
                 sb.AppendLine($"            {parameter} =>");
                 sb.AppendLine("            {");
                 sb.AppendLine($"                var target = targetResolver({parameter});");
@@ -1065,9 +983,9 @@ public static class WorkspaceCSharpGenerator {
             sb.AppendLine("        _target = target;");
             sb.AppendLine("    }");
             sb.AppendLine();
-            sb.Append($"    public DomainResult Handle(");
-            sb.Append(string.Join(", ", item.PayloadProperties.Select(property =>
-                $"{MapType(property.TypeName, item.OwnerName)} {Escape(DomainTypeMapping.ToCamelCase(property.Name))}")));
+            sb.Append($"    public DomainResult Handle(string aggregateId, long version");
+            foreach (var property in item.PayloadProperties)
+                sb.Append($", {MapType(property.TypeName, item.OwnerName)} {Escape(DomainTypeMapping.ToCamelCase(property.Name))}");
             sb.AppendLine(")");
             sb.AppendLine("    {");
             sb.AppendLine($"        var payload = new {payload}");
@@ -1076,13 +994,7 @@ public static class WorkspaceCSharpGenerator {
                 sb.AppendLine($"            {Escape(PropertyName(property.Name))} = {Escape(DomainTypeMapping.ToCamelCase(property.Name))},");
             sb.AppendLine("        };");
             var entityName = item.Endpoint.ObservableEntity ?? item.Endpoint.TargetEntity ?? "";
-            var keyParts = string.Join(", ", new[] {
-                $"\"{item.ProducerDomainId}\"",
-                $"\"{item.Endpoint.Name}\"",
-                $"\"{entityName}\"",
-            }.Concat(item.PayloadProperties.Select(property =>
-                $"payload.{Escape(PropertyName(property.Name))}")));
-            sb.AppendLine($"        var __idempotencyKey = KeyCodec.Canonical({keyParts});");
+            sb.AppendLine($"        var __idempotencyKey = KeyCodec.Canonical(\"{item.ProducerDomainId}\", \"{item.Endpoint.Name}\", \"{entityName}\", aggregateId, version);");
             sb.AppendLine($"        var envelope = new EventEnvelope<{payload}>(");
             sb.AppendLine("            __idempotencyKey,");
             sb.AppendLine($"            \"{item.ProducerDomainId}\",");
@@ -1109,9 +1021,9 @@ public static class WorkspaceCSharpGenerator {
         var domainInterface = $"global::{Escape(first.ProducerNamespace)}.I{Escape(first.Endpoint.Name)}Handler";
         sb.AppendLine($"public sealed partial class {dispatcherName} : {domainInterface}");
         sb.AppendLine("{");
-        sb.Append($"    public DomainResult Handle(");
-        sb.Append(string.Join(", ", first.PayloadProperties.Select(property =>
-            $"{MapType(property.TypeName, first.OwnerName)} {Escape(DomainTypeMapping.ToCamelCase(property.Name))}")));
+        sb.Append("    public DomainResult Handle(string aggregateId, long version");
+        foreach (var property in first.PayloadProperties)
+            sb.Append($", {MapType(property.TypeName, first.OwnerName)} {Escape(DomainTypeMapping.ToCamelCase(property.Name))}");
         sb.AppendLine(")");
         sb.AppendLine("    {");
         sb.AppendLine($"        var payload = new {payloadType}");
@@ -1120,13 +1032,7 @@ public static class WorkspaceCSharpGenerator {
             sb.AppendLine($"            {Escape(PropertyName(property.Name))} = {Escape(DomainTypeMapping.ToCamelCase(property.Name))},");
         sb.AppendLine("        };");
         var entityName = first.Endpoint.ObservableEntity ?? first.Endpoint.TargetEntity ?? "";
-        var keyParts = string.Join(", ", new[] {
-            $"\"{first.ProducerDomainId}\"",
-            $"\"{first.Endpoint.Name}\"",
-            $"\"{entityName}\"",
-        }.Concat(first.PayloadProperties.Select(property =>
-            $"payload.{Escape(PropertyName(property.Name))}")));
-        sb.AppendLine($"        var __idempotencyKey = KeyCodec.Canonical({keyParts});");
+        sb.AppendLine($"        var __idempotencyKey = KeyCodec.Canonical(\"{first.ProducerDomainId}\", \"{first.Endpoint.Name}\", \"{entityName}\", aggregateId, version);");
         sb.AppendLine($"        var envelope = new EventEnvelope<{payloadType}>(");
         sb.AppendLine("            __idempotencyKey,");
         sb.AppendLine($"            \"{first.ProducerDomainId}\",");

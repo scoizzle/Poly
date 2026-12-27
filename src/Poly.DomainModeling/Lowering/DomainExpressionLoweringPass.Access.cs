@@ -54,6 +54,38 @@ public sealed partial class DomainExpressionLoweringPass {
     protected override LoweredExpression OwnedAccess(OwnedAccess oa)
         => Route(oa.Inner, new Member(_currentSubject, ResolveName(oa.OwnedName)));
 
+    /// <summary>
+    /// Lowers one create/create-in initializer value. A bare name is explicitly bound to the
+    /// action owner (<see cref="LoweringContext.SourceEntityName"/>) — never to the target entity
+    /// or the generated factory parameter — and an ambiguous bare name that is both a parameter
+    /// and an owner member is refused as a compile error.
+    /// </summary>
+    internal LoweredExpression LowerCreateInitializer(
+        DomainExpression expression, DomainTypeReference? targetType, Node ownerSubject) {
+        if (expression is PropertyAccess access
+            && _analysis.GetMetadata<PolicyReferenceMetadata>(access) is null) {
+            var owner = SourceEntity();
+            var property = owner?.Properties.FirstOrDefault(candidate =>
+                string.Equals(candidate.Name, access.Name, StringComparison.Ordinal));
+            var navigation = owner?.Navigations.FirstOrDefault(candidate =>
+                string.Equals(candidate.Name, access.Name, StringComparison.Ordinal));
+            var hasOwnerMember = property is not null || navigation is not null;
+            var hasParameter = _parameters.ContainsKey(access.Name)
+                || _actionParameterNames?.Contains(access.Name) == true;
+            if (hasOwnerMember && hasParameter)
+                throw new InvalidOperationException(
+                    $"Create initializer value '{access.Name}' is ambiguous: it is both an action parameter "
+                    + $"and a member of entity '{owner!.Name}'. Rename the parameter or the member.");
+            if (hasOwnerMember)
+                return LoweredExpression.Of(new Member(
+                    ownerSubject,
+                    property is not null ? access.Name : ResolveName(access.Name)));
+        }
+        return targetType is null
+            ? LowerExpression(expression, ownerSubject)
+            : AdaptTo(expression, targetType, ownerSubject);
+    }
+
     /// <summary>Applies the navigation name resolver (DSL nav → generated member name).</summary>
     private string ResolveName(string name) => _navigationNameResolver?.Invoke(name) ?? name;
 

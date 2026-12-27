@@ -117,6 +117,9 @@ internal static class DomainModelDiagnosticCodes {
     /// </summary>
     public const string PolicyReferenceCycle = "DMSEM008";
 
+    /// <summary>A comparison has the same expression on both sides (<c>x == x</c>), so its verdict is constant.</summary>
+    public const string SelfComparison = "DMSEM009";
+
     /// <summary>
     /// An integral division is stored into a Decimal (T-07a, #657): the quotient truncates before it widens, so
     /// <c>assign D to 7 / 2</c> stores 3. A warning; give one operand a Decimal to divide exactly.

@@ -311,7 +311,6 @@ public sealed class WorkspaceCodegenWave4Tests {
                         if (verify.Model.FindEntityType(typeof(QuotaMeter))!.FindProperty("BillingOperations") is not null)
                             return "injected BillingOperations port was mapped as a column";
                         var wired = loaded.DelegateUsage(2, new BillingOperationsAdapter(
-                            new WorkspaceExecutionContext(),
                             Must(Entitlement.Create(id: "e1", limit: 10, used: 1))));
                         if (!wired.IsSuccess)
                             return $"wired DelegateUsage failed: {wired.ErrorMessage}";

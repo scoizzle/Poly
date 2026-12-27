@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 
 using Poly.AbstractSyntax.Analysis;
 using Poly.DomainModeling.Analysis;
@@ -240,6 +241,7 @@ public sealed class WorkspaceSimulator {
         Poly.DomainModeling.Runtime.ModuleExecutorSnapshot? Executor,
         long Revision,
         Dictionary<string, long> CreatedInstances,
+        Dictionary<string, long> InstanceVersions,
         long CreatedCount);
 
     private sealed record WorkspaceSnapshot(
@@ -401,6 +403,7 @@ public sealed class WorkspaceSimulator {
             if (!local.Succeeded)
                 return StepFailure("invoke", state.Id, instanceId, local.Failure, local.Error ?? "Action failed.");
             state.Revision++;
+            state.AdvanceVersion(target.Id);
             var events = triggerEvents
                 ? RecordEvents(producerEvents.Concat(ObserveEvents(state, target, actionName, declaredArgs, stageBefore)), queueEvents)
                 : [];
@@ -413,6 +416,7 @@ public sealed class WorkspaceSimulator {
         if (!outcome.Succeeded)
             return StepFailure("invoke", state.Id, instanceId, outcome.Failure, outcome.Error ?? "Action failed.");
         state.Revision++;
+        state.AdvanceVersion(target.Id);
         var observed = triggerEvents
             ? RecordEvents(ObserveEvents(state, target, actionName, declaredArgs, stageBefore), queueEvents)
             : [];
@@ -537,6 +541,7 @@ public sealed class WorkspaceSimulator {
             return outcome.Failure ?? new ModuleFailure(FailureKind.Constraint,
                 outcome.Error ?? "Producer operation failed.", $"{targetEntityName}.{info.ProducerAction.Name}", null);
         producer.Revision++;
+        producer.AdvanceVersion(target.Id);
         producerEvents = ObserveEvents(producer, target, info.ProducerAction.Name, producerArgs, stageBefore);
         return null;
     }
@@ -610,9 +615,9 @@ public sealed class WorkspaceSimulator {
                 continue;
             var payload = BuildPayload(producer.Domain, declaration, target, args);
             var key = ProducerKey(producer.Domain, target, producer);
-            var revision = producer.Revision;
-            var idempotencyKey =
-                $"{producer.Id}:{declaration.Name}:{target.EntityName}:{key}:{revision.ToString(CultureInfo.InvariantCulture)}";
+            var version = producer.VersionOf(target.Id);
+            var idempotencyKey = CanonicalKey(
+                producer.Id, declaration.Name, target.EntityName, key, version);
             events.Add(new WorkspaceEvent(
                 "",
                 producer.Id,
@@ -649,18 +654,39 @@ public sealed class WorkspaceSimulator {
     private static string ProducerKey(Domain domain, ModuleInstance target, DomainState state) {
         var entity = domain.Types.OfType<Entity>().FirstOrDefault(candidate =>
             string.Equals(candidate.Name, target.EntityName, StringComparison.Ordinal));
-        if (entity is { KeyProperties.Count: > 0 }) {
-            var values = entity.KeyProperties
+        var keyNames = entity is { KeyProperties.Count: > 0 }
+            ? entity.KeyProperties
+            : entity?.Properties.Any(property => string.Equals(property.Name, "Id", StringComparison.Ordinal)) == true
+                ? ["Id"]
+                : null;
+        if (keyNames is not null) {
+            var values = keyNames
                 .Select(key => target.Bag.TryGetValue(key, out var value)
                     ? Convert.ToString(value, CultureInfo.InvariantCulture) ?? ""
                     : "")
                 .ToArray();
-            if (values.All(value => value.Length > 0))
+            if (values.Any(value => value.Length > 0))
                 return string.Join(",", values);
         }
         return state.CreatedInstances.TryGetValue(target.Id, out var ordinal)
             ? ordinal.ToString(CultureInfo.InvariantCulture)
             : target.Id;
+    }
+
+    /// <summary>Length-prefixed canonical key, matching the generated runtime's <c>KeyCodec.Canonical</c>.</summary>
+    private static string CanonicalKey(params object?[] parts) {
+        var builder = new StringBuilder();
+        foreach (var part in parts) {
+            if (part is null) {
+                builder.Append('~');
+                continue;
+            }
+            var text = part as string ?? Convert.ToString(part, CultureInfo.InvariantCulture) ?? "";
+            builder.Append(text.Length.ToString(CultureInfo.InvariantCulture));
+            builder.Append(':');
+            builder.Append(text);
+        }
+        return builder.ToString();
     }
 
     private static IReadOnlyDictionary<string, object?> BuildPayload(
@@ -891,19 +917,28 @@ public sealed class WorkspaceSimulator {
         public bool HasExecutor => _executor is not null;
         public long Revision { get; set; }
         public Dictionary<string, long> CreatedInstances { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, long> InstanceVersions { get; } = new(StringComparer.Ordinal);
         public long CreatedCount { get; set; }
 
         public void Reset() {
             Revision = 0;
             CreatedInstances.Clear();
+            InstanceVersions.Clear();
             CreatedCount = 0;
             _executor = null;
         }
+
+        public long VersionOf(string instanceId) =>
+            InstanceVersions.TryGetValue(instanceId, out var version) ? version : 0;
+
+        public void AdvanceVersion(string instanceId) =>
+            InstanceVersions[instanceId] = VersionOf(instanceId) + 1;
 
         public DomainSnapshot Capture() => new(
             _executor?.CaptureSnapshot(),
             Revision,
             new Dictionary<string, long>(CreatedInstances, StringComparer.Ordinal),
+            new Dictionary<string, long>(InstanceVersions, StringComparer.Ordinal),
             CreatedCount);
 
         public void Restore(DomainSnapshot snapshot) {
@@ -917,6 +952,9 @@ public sealed class WorkspaceSimulator {
             CreatedInstances.Clear();
             foreach (var (id, ordinal) in snapshot.CreatedInstances)
                 CreatedInstances[id] = ordinal;
+            InstanceVersions.Clear();
+            foreach (var (id, version) in snapshot.InstanceVersions)
+                InstanceVersions[id] = version;
             CreatedCount = snapshot.CreatedCount;
         }
     }

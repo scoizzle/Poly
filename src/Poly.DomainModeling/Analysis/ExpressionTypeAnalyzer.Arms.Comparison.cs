@@ -74,6 +74,13 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
             && context.TypeSystem.Operator(OperatorTable.KindOf(cmp.Kind), leftDefinition, rightDefinition) is null)
             Report(context, cmp, $"ordering is not defined for '{Describe(left)}'");
 
+        var leftText = PrintedText(context, cmp.Left);
+        if (string.Equals(leftText, PrintedText(context, cmp.Right), StringComparison.Ordinal))
+            context.ReportWarning(
+                cmp,
+                $"comparison compares '{leftText}' with itself: the result is constant",
+                DomainModelDiagnosticCodes.SelfComparison);
+
         WalkExpression(context, cmp.Left, leftProps, parameters, enumTypes);
         WalkExpression(context, cmp.Right, rightProps, parameters, enumTypes);
     }

@@ -105,6 +105,15 @@ public sealed class HandlerRuntimeIntegrationTests {
     private static bool Succeeded(object? result) =>
         result is not null && (bool)result.GetType().GetProperty("IsSuccess")!.GetValue(result)!;
 
+    private static object? ResultValue(object result) =>
+        result.GetType().GetProperty("Value")!.GetValue(result);
+
+    private static string? FailureKindOf(object result)
+    {
+        var error = result.GetType().GetProperty("Error")!.GetValue(result);
+        return error is null ? null : error.GetType().GetProperty("Kind")!.GetValue(error)?.ToString();
+    }
+
     private static string? Text(object entity, string property) =>
         GeneratedEntity.Property(entity, property) as string;
 
@@ -173,14 +182,22 @@ public sealed class HandlerRuntimeIntegrationTests {
 
         using (var context = model.NewContext()) {
             var queries = NewHandler(model, context, "DocumentQueries");
-            var dirtyAllowed = (bool)(await InvokeHandler(queries, "ProduceAllowedAsync", dirtyId))!;
-            var cleanAllowed = (bool)(await InvokeHandler(queries, "ProduceAllowedAsync", cleanId))!;
-            await Assert.That(dirtyAllowed).IsFalse();
-            await Assert.That(cleanAllowed).IsTrue();
+            var dirtyAllowed = await InvokeHandler(queries, "ProduceAllowedAsync", dirtyId);
+            var cleanAllowed = await InvokeHandler(queries, "ProduceAllowedAsync", cleanId);
+            await Assert.That(Succeeded(dirtyAllowed)).IsTrue();
+            await Assert.That(Succeeded(cleanAllowed)).IsTrue();
+            await Assert.That((bool)ResultValue(dirtyAllowed)!).IsFalse();
+            await Assert.That((bool)ResultValue(cleanAllowed)!).IsTrue();
+            var missing = await InvokeHandler(queries, "ProduceAllowedAsync", "doc_missing");
+            await Assert.That(Succeeded(missing)).IsFalse();
+            await Assert.That(FailureKindOf(missing)).IsEqualTo("MissingTarget");
         }
         var handlers = Sources.Value["SimplerHandlers.cs"];
         var query = MethodSource(handlers, "ProduceAllowedAsync(string id", "\n    }\n}");
-        await Assert.That(query).Contains(".Include(x => x.Contradictions)");
+        await Assert.That(query).Contains("AnyAsync");
+        await Assert.That(query).Contains("SelectMany");
+        await Assert.That(query).DoesNotContain(".Include(x => x.Contradictions)");
+        await Assert.That(query).Contains("DomainResult<bool>.Failure(DomainFailure.MissingTarget(");
     }
 
     [Test]

@@ -212,9 +212,14 @@ public sealed partial class EffectLoweringPass {
         Entity target, string name, DomainExpression expr) {
         var prop = target.Properties.FirstOrDefault(p =>
             string.Equals(p.Name, name, StringComparison.Ordinal));
-        return prop is null
-            ? _expressionPass.LowerExpression(expr, Subject)
-            : _expressionPass.AdaptTo(expr, prop.Type, Subject);
+        if (prop is not null)
+            return _expressionPass.LowerCreateInitializer(expr, prop.Type, Subject);
+        var navigation = target.Navigations.FirstOrDefault(n =>
+            string.Equals(n.Name, name, StringComparison.Ordinal));
+        return _expressionPass.LowerCreateInitializer(
+            expr,
+            navigation is null ? null : new DomainTypeReference(navigation.Target.TypeName),
+            Subject);
     }
 
     private static Dictionary<string, PropertyBinding> BindingsByName(

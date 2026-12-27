@@ -279,54 +279,55 @@ internal sealed class PatronQueries
         _db = db;
     }
 
-    public async Task<bool> AccountInGoodStandingAsync(string email, CancellationToken ct = default)
+    public async Task<DomainResult<bool>> AccountInGoodStandingAsync(string email, CancellationToken ct = default)
     {
         var entity = await _db.Patrons.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return false;
+            return DomainResult<bool>.Failure(DomainFailure.MissingTarget("Patron not found.", "Patron.email"));
         }
-        return entity.AccountInGoodStanding();
+        return DomainResult<bool>.Success(entity.AccountInGoodStanding());
     }
 
-    public async Task<bool> AtLimitAsync(string email, CancellationToken ct = default)
+    public async Task<DomainResult<bool>> AtLimitAsync(string email, CancellationToken ct = default)
     {
         var entity = await _db.Patrons.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return false;
+            return DomainResult<bool>.Failure(DomainFailure.MissingTarget("Patron not found.", "Patron.email"));
         }
-        return entity.AtLimit();
+        return DomainResult<bool>.Success(entity.AtLimit());
     }
 
-    public async Task<bool> GoodStandingAsync(string email, CancellationToken ct = default)
+    public async Task<DomainResult<bool>> GoodStandingAsync(string email, CancellationToken ct = default)
     {
         var entity = await _db.Patrons.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return false;
+            return DomainResult<bool>.Failure(DomainFailure.MissingTarget("Patron not found.", "Patron.email"));
         }
-        return entity.GoodStanding();
+        return DomainResult<bool>.Success(entity.GoodStanding());
     }
 
-    public async Task<bool> HasFinesAsync(string email, CancellationToken ct = default)
+    public async Task<DomainResult<bool>> HasFinesAsync(string email, CancellationToken ct = default)
     {
         var entity = await _db.Patrons.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return false;
+            return DomainResult<bool>.Failure(DomainFailure.MissingTarget("Patron not found.", "Patron.email"));
         }
-        return entity.HasFines();
+        return DomainResult<bool>.Success(entity.HasFines());
     }
 
-    public async Task<bool> HasOverdueLoansAsync(string email, CancellationToken ct = default)
+    public async Task<DomainResult<bool>> HasOverdueLoansAsync(string email, CancellationToken ct = default)
     {
-        var entity = await _db.Patrons.Include(x => x.Loans).SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
+        var entity = await _db.Patrons.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return false;
+            return DomainResult<bool>.Failure(DomainFailure.MissingTarget("Patron not found.", "Patron.email"));
         }
-        return entity.HasOverdueLoans();
+        var match = await _db.Patrons.Where(x => x.Email == email).SelectMany(x => x.Loans).AnyAsync(y => y.Status == "Overdue", ct).ConfigureAwait(false);
+        return DomainResult<bool>.Success(match);
     }
 }
 
@@ -569,34 +570,34 @@ internal sealed class PremiumPatronQueries
         _db = db;
     }
 
-    public async Task<bool> HasPriorityAsync(string email, CancellationToken ct = default)
+    public async Task<DomainResult<bool>> HasPriorityAsync(string email, CancellationToken ct = default)
     {
         var entity = await _db.PremiumPatrons.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return false;
+            return DomainResult<bool>.Failure(DomainFailure.MissingTarget("PremiumPatron not found.", "PremiumPatron.email"));
         }
-        return entity.HasPriority();
+        return DomainResult<bool>.Success(entity.HasPriority());
     }
 
-    public async Task<bool> IsLoyalAsync(string email, CancellationToken ct = default)
+    public async Task<DomainResult<bool>> IsLoyalAsync(string email, CancellationToken ct = default)
     {
         var entity = await _db.PremiumPatrons.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return false;
+            return DomainResult<bool>.Failure(DomainFailure.MissingTarget("PremiumPatron not found.", "PremiumPatron.email"));
         }
-        return entity.IsLoyal();
+        return DomainResult<bool>.Success(entity.IsLoyal());
     }
 
-    public async Task<bool> UnlimitedItemsAsync(string email, CancellationToken ct = default)
+    public async Task<DomainResult<bool>> UnlimitedItemsAsync(string email, CancellationToken ct = default)
     {
         var entity = await _db.PremiumPatrons.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return false;
+            return DomainResult<bool>.Failure(DomainFailure.MissingTarget("PremiumPatron not found.", "PremiumPatron.email"));
         }
-        return entity.UnlimitedItems();
+        return DomainResult<bool>.Success(entity.UnlimitedItems());
     }
 }
 

@@ -33,7 +33,7 @@ public sealed partial class MinimalApiGenerator {
     }
 
     private sealed record SqlGuardTerm(
-        DomainExpression Node,
+        DomainExpression? Node,
         bool ClientOnly,
         Node? Predicate,
         Poly.DomainModeling.Lowering.LoweredExpression? ClientCondition,
@@ -58,6 +58,45 @@ public sealed partial class MinimalApiGenerator {
             var translator = new PolicySqlTranslator(this, entity.Name, subject, parameters, parameterEntities, allowArithmetic);
             var value = translator.Translate(expression);
             return translator.ToBool(value);
+        }
+        catch (SqlPolicyRefusal) {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Translates a collection quantifier body for a filtered Include: the root subject stays the action
+    /// row (<paramref name="rootSubject"/>) so unqualified names and caller-scope path operands resolve
+    /// exactly as they did in the guard predicate, while the quantifier item is <paramref name="targetSubject"/>.
+    /// </summary>
+    private Node? TryTranslateGuardCollectionBody(
+        Entity rootEntity,
+        Node rootSubject,
+        Entity targetEntity,
+        Node targetSubject,
+        DomainExpression expression,
+        IReadOnlyDictionary<string, SqlValue>? parameters,
+        IReadOnlyDictionary<string, Entity>? parameterEntities) {
+        try {
+            var translator = new PolicySqlTranslator(this, rootEntity.Name, rootSubject, parameters, parameterEntities,
+                allowArithmetic: true);
+            return translator.TranslateBody(expression, targetEntity.Name, targetSubject);
+        }
+        catch (SqlPolicyRefusal) {
+            return null;
+        }
+    }
+
+    private SqlValue? TryTranslateGuardValue(
+        Entity rootEntity,
+        Node rootSubject,
+        DomainExpression expression,
+        IReadOnlyDictionary<string, SqlValue>? parameters,
+        IReadOnlyDictionary<string, Entity>? parameterEntities) {
+        try {
+            var translator = new PolicySqlTranslator(this, rootEntity.Name, rootSubject, parameters, parameterEntities,
+                allowArithmetic: true);
+            return translator.TranslateValue(expression, rootEntity.Name, rootSubject);
         }
         catch (SqlPolicyRefusal) {
             return null;
@@ -150,6 +189,12 @@ public sealed partial class MinimalApiGenerator {
             _gen.SqlKindOf(domainType, out enumName);
 
         public SqlValue Translate(DomainExpression expression) => Translate(expression, _rootEntityName, _rootSubject);
+
+        public Node TranslateBody(DomainExpression expression, string entityName, Node subject) =>
+            ToBool(Translate(expression, entityName, subject));
+
+        public SqlValue TranslateValue(DomainExpression expression, string entityName, Node subject) =>
+            Translate(expression, entityName, subject);
 
         private SqlValue Translate(DomainExpression expression, string entityName, Node subject) {
             switch (expression) {

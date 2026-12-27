@@ -7,6 +7,7 @@ using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Constraints;
 using Poly.DomainModeling.Ontology.Effects;
 using Poly.Extensions.Storage;
+using Poly.Interpretation;
 
 using Action = Poly.DomainModeling.Ontology.Action;
 using ValueType = Poly.DomainModeling.Ontology.ValueType;
@@ -14,35 +15,127 @@ using SN = Poly.AbstractSyntax.Nodes;
 
 namespace Poly.Extensions.Product;
 
-// MinimalApiGenerator (GuardSql) — decides collection guards in SQL so an action handler loads the
-// graph it actually mutates instead of a whole guarded collection. A term is lowered only when it
-// is a top-level conjunction of a collection predicate that is true on an empty collection and the
-// whole term translates to one EF predicate; the handler filters the entity query by the term and
-// keeps the exact Policy failure when the row exists but the predicate is false.
+// MinimalApiGenerator (GuardSql) — decides collection guards in SQL so an action handler filters
+// the entity query by the guard and loads only the child rows the guard reads (filtered/bounded
+// Include), keeping the entity method the invariant authority on real data. A term is lowered only
+// when the whole term translates to one EF predicate; the handler filters the entity query by the
+// term and keeps the exact Policy failure when the row exists but the predicate is false.
 public sealed partial class MinimalApiGenerator {
+    private sealed record GuardCollectionInclude(string Navigation, Parameter Item, Node? Predicate, Node? TakeBound);
+
+    private sealed record CollectionLoad(
+        string Navigation, Parameter Item, IReadOnlyList<Node> Predicates, Node? TakeBound, bool Unfiltered);
+
+    private sealed class CollectionLoadAccumulator(Parameter item) {
+        public Parameter Item { get; } = item;
+        public List<Node> Predicates { get; } = [];
+        public List<Node> TakeBounds { get; } = [];
+        public bool Unfiltered { get; set; }
+    }
+
     private sealed record SafeActionGuards(
         Action Definition,
         IReadOnlyList<SqlGuardTerm> Terms,
         IReadOnlySet<DomainExpression> IgnoredNodes,
         IReadOnlyDictionary<string, Entity> ParameterEntities,
-        IReadOnlyDictionary<string, SqlValue> ParameterValues);
+        IReadOnlyDictionary<string, SqlValue> ParameterValues,
+        IReadOnlyList<GuardCollectionInclude> CollectionIncludes);
 
     private sealed record ActionGuardPlan(Action Definition, IReadOnlyList<SqlGuardTerm> ClientTerms);
 
-    private static Action? ResolveActionDefinition(Entity entity, BehaviorAction action) {
-        if (action.StageName is not null || entity.Stages.Count > 0)
-            return null;
-        var definitions = entity.Actions
-            .Where(candidate => string.Equals(candidate.Name, action.Name, StringComparison.Ordinal))
-            .ToList();
-        return definitions.Count == 1 ? definitions[0] : null;
+    private sealed record ResolvedAction(Action Definition, string? StageName, Stage? Stage, string? StageEnumTypeName) {
+        public bool HasStageGate => StageName is not null && StageEnumTypeName is not null;
     }
+
+    private sealed record GuardSpec(
+        DomainExpression? Expression,
+        Policy? Policy,
+        Node? PredicateOverride,
+        Node? StageCondition,
+        bool AlwaysState,
+        (string FailureKind, string Message, string ElementPath, string Guard)? Failure = null);
+
+    private ResolvedAction? ResolveActionDefinition(Entity entity, BehaviorAction action) {
+        // Stage copies of one action name share a stage-dispatched method whose branches carry different
+        // guards; lowering one branch's predicate would not match the row's branch. Only a unique action
+        // definition (entity-level or one stage copy) has one guard prefix the handler can lower.
+        var variants = new List<(Action Action, string? StageName)>();
+        foreach (var candidate in entity.Actions)
+            variants.Add((candidate, null));
+        foreach (var stage in entity.Stages)
+            foreach (var candidate in stage.Actions)
+                variants.Add((candidate, stage.Name));
+        var named = variants
+            .Where(candidate => string.Equals(candidate.Action.Name, action.Name, StringComparison.Ordinal))
+            .ToList();
+        if (named.Count != 1)
+            return null;
+        var chosen = named[0];
+        if (action.StageName is not null && !string.Equals(action.StageName, chosen.StageName, StringComparison.Ordinal))
+            return null;
+        var stageObject = chosen.StageName is null
+            ? null
+            : entity.Stages.FirstOrDefault(stage => string.Equals(stage.Name, chosen.StageName, StringComparison.Ordinal));
+        var stageEnum = _entityStructureLookup.TryGetValue(entity.Name, out var structure)
+            ? structure.StageEnumTypeName
+            : GetStorageEntity(entity).StageEnumTypeName;
+        return new ResolvedAction(chosen.Action, chosen.StageName, stageObject, stageEnum);
+    }
+
+    private IEnumerable<GuardSpec> GuardSpecs(Entity entity, ResolvedAction resolved) {
+        var definition = resolved.Definition;
+        if (resolved.HasStageGate) {
+            var stageName = resolved.StageName!;
+            Node stagePredicate = new Equal(
+                new Member(new Variable("x"), "CurrentStage"),
+                new Member(new NamedTypeReference(resolved.StageEnumTypeName!), stageName));
+            yield return new GuardSpec(
+                null, null, stagePredicate, null, true,
+                ("Stage",
+                    $"'{definition.Name}' requires stage '{stageName}' on entity '{entity.Name}'.",
+                    $"{entity.Name}.{definition.Name}", stageName));
+        }
+        foreach (var policy in definition.Policies)
+            yield return new GuardSpec(policy.Expression, policy, null, null, false);
+
+        if (resolved.StageName is not null) {
+            var stage = resolved.Stage;
+            if (stage is not null) {
+                foreach (var policy in stage.Policies) {
+                    if (StagePolicySuppressed(definition, policy))
+                        continue;
+                    yield return new GuardSpec(policy.Expression, policy, null, null, false);
+                }
+            }
+        }
+        else if (resolved.StageEnumTypeName is not null) {
+            foreach (var stage in entity.Stages) {
+                foreach (var policy in stage.Policies) {
+                    if (StagePolicySuppressed(definition, policy))
+                        continue;
+                    Node stageCondition = new NotEqual(
+                        new Member(new Variable("x"), "CurrentStage"),
+                        new Member(new NamedTypeReference(resolved.StageEnumTypeName), stage.Name));
+                    yield return new GuardSpec(policy.Expression, policy, null, stageCondition, true);
+                }
+            }
+        }
+    }
+
+    private static bool StagePolicySuppressed(Action action, Policy stagePolicy) =>
+        action.Policies.Any(policy =>
+            string.Equals(policy.Name, stagePolicy.Name, StringComparison.Ordinal)
+            || string.Equals(policy.Name, PolicyNegation.NameOf(stagePolicy.Name), StringComparison.Ordinal));
 
     /// <summary>The parameter-only policy guards that run before any stored-row guard.</summary>
     private ActionGuardPlan? FindActionGuardPlan(Entity entity, BehaviorAction action) {
-        if (ResolveActionDefinition(entity, action) is not { } definition)
+        if (ResolveActionDefinition(entity, action) is not { } resolved)
             return null;
+        var definition = resolved.Definition;
         var guards = new List<SqlGuardTerm>();
+        // A stage gate precedes every action policy; no action policy can run before the query then.
+        if (resolved.HasStageGate)
+            return new ActionGuardPlan(definition, guards);
         var localNames = new LocalNames();
         foreach (var policy in definition.Policies) {
             if (!IsClientOnlyGuard(entity, definition, policy.Expression))
@@ -57,9 +150,13 @@ public sealed partial class MinimalApiGenerator {
     }
 
     private SafeActionGuards? FindSafeActionGuards(Entity entity, BehaviorAction action) {
-        if (ResolveActionDefinition(entity, action) is not { } definition)
+        if (ResolveActionDefinition(entity, action) is not { } resolved)
             return null;
-        if (definition.Policies.Count == 0)
+        var definition = resolved.Definition;
+        if (definition.Policies.Count == 0 && !resolved.HasStageGate
+            && !(resolved.StageName is not null && resolved.Stage?.Policies.Count > 0)
+            && !(resolved.StageName is null && resolved.StageEnumTypeName is not null
+                && entity.Stages.Any(stage => stage.Policies.Count > 0)))
             return null;
 
         var parameterEntities = new Dictionary<string, Entity>(StringComparer.Ordinal);
@@ -76,40 +173,487 @@ public sealed partial class MinimalApiGenerator {
             .ToHashSet(StringComparer.Ordinal);
         var guards = new List<SqlGuardTerm>();
         var ignored = new HashSet<DomainExpression>(Poly.Interpretation.ReferenceEqualityComparer.Instance);
+        var collectionLoads = new Dictionary<string, CollectionLoadAccumulator>(StringComparer.Ordinal);
+        var usedParameterNames = definition.Parameters.Select(parameter => parameter.Name)
+            .Append("x")
+            .ToHashSet(StringComparer.Ordinal);
         var subject = new Variable("x");
         var localNames = new LocalNames();
-        foreach (var policy in definition.Policies) {
-            var (failureKind, message, elementPath, guard) = GuardFailure(definition, entity, policy);
+        foreach (var spec in GuardSpecs(entity, resolved)) {
+            if (spec.Expression is null) {
+                var failure = spec.Failure!.Value;
+                guards.Add(new SqlGuardTerm(null, false, spec.PredicateOverride, null,
+                    failure.FailureKind, failure.Message, failure.ElementPath, failure.Guard, []));
+                continue;
+            }
+            var (failureKind, message, elementPath, guard) = spec.Failure
+                ?? GuardFailure(definition, entity, spec.Policy!);
             // A guard over action parameters and constants never reads the stored row. Keep it out of
             // the EF predicate (a captured null string would NRE inside the query) and evaluate it in
             // C# in model order: before the query for the leading prefix, and against the row state
             // when a state guard comes before it.
-            if (IsClientOnlyGuard(entity, definition, policy.Expression)) {
-                if (TryLowerClientGuard(entity, definition, policy.Expression, localNames) is not { } condition)
+            if (!spec.AlwaysState && spec.StageCondition is null
+                && IsClientOnlyGuard(entity, definition, spec.Expression)) {
+                if (TryLowerClientGuard(entity, definition, spec.Expression, localNames) is not { } condition)
                     return null;
-                guards.Add(new SqlGuardTerm(policy.Expression, true, null, condition,
+                guards.Add(new SqlGuardTerm(spec.Expression, true, null, condition,
                     failureKind, message, elementPath, guard, []));
                 continue;
             }
             // Every state guard in the prefix is checked in SQL so a later collection guard can never
-            // mask an earlier guard's failure. A guard the SQL translator cannot promise
-            // (arithmetic overflow, a composite value) ends the prefix; later guards are left to
-            // the entity method, whose loaded graph keeps them.
-            var predicate = TryTranslatePolicyPredicate(entity, subject, policy.Expression, parameterValues, parameterEntities,
-                allowArithmetic: false);
+            // mask an earlier guard's failure. A guard the SQL translator cannot promise ends the
+            // prefix; later guards are left to the entity method, whose loaded graph keeps them.
+            var predicate = spec.PredicateOverride
+                ?? TryTranslatePolicyPredicate(entity, subject, spec.Expression, parameterValues, parameterEntities,
+                    allowArithmetic: true);
             // A required entity parameter can be null at a direct handler call; the entity method answers
             // Required before any guard, so this guard stays with that method rather than the SQL predicate.
             if (predicate is null || ReferencesEntityParameter(predicate, requiredEntityParameters))
                 break;
-            var collections = RootCollectionReferences(entity, policy.Expression);
-            if (collections.Count > 0 && EmptyValue(policy.Expression, entity) is bool trueOnEmpty && trueOnEmpty)
-                ignored.Add(policy.Expression);
-            guards.Add(new SqlGuardTerm(policy.Expression, false, predicate, null,
+            if (spec.StageCondition is not null)
+                predicate = new SN.Or(spec.StageCondition, predicate);
+            var collections = RootCollectionReferences(entity, spec.Expression);
+            if (collections.Count > 0) {
+                // Every collection read in the term gets a load that preserves the guard's value:
+                // a filtered Include for any/none/count-where, a bounded Take for bare count, or
+                // the full collection for shapes a subset cannot preserve. The entity method then
+                // re-evaluates the guard on real rows instead of a vacuous empty list.
+                if (TryDeriveCollectionIncludes(
+                        entity, spec.Expression, subject, parameterValues, parameterEntities,
+                        collectionLoads, usedParameterNames, out var termLoads, out var termIgnored)) {
+                    foreach (var node in termIgnored)
+                        ignored.Add(node);
+                    MergeCollectionLoads(collectionLoads, termLoads);
+                }
+            }
+            guards.Add(new SqlGuardTerm(spec.Expression, false, predicate, null,
                 failureKind, message, elementPath, guard, collections));
         }
         if (ignored.Count == 0)
             return null;
-        return new SafeActionGuards(definition, guards, ignored, parameterEntities, parameterValues);
+        var collectionIncludes = collectionLoads
+            .Select(pair => {
+                var load = pair.Value;
+                var mixed = load.Predicates.Count > 0 && load.TakeBounds.Count > 0;
+                var tooManyBounds = load.TakeBounds.Count > 1;
+                var unfiltered = load.Unfiltered || mixed || tooManyBounds;
+                return new GuardCollectionInclude(
+                    pair.Key,
+                    load.Item,
+                    unfiltered || load.Predicates.Count == 0
+                        ? null
+                        : load.Predicates.Aggregate((left, right) => (Node)new SN.Or(left, right)),
+                    unfiltered || load.TakeBounds.Count == 0
+                        ? null
+                        : load.TakeBounds[0]);
+            })
+            .ToList();
+        return new SafeActionGuards(definition, guards, ignored, parameterEntities, parameterValues, collectionIncludes);
+    }
+
+    private static void MergeCollectionLoads(
+        Dictionary<string, CollectionLoadAccumulator> global,
+        IReadOnlyList<CollectionLoad> termLoads) {
+        foreach (var load in termLoads) {
+            if (!global.TryGetValue(load.Navigation, out var accumulator)) {
+                accumulator = new CollectionLoadAccumulator(load.Item);
+                global[load.Navigation] = accumulator;
+            }
+            if (load.Unfiltered) {
+                accumulator.Unfiltered = true;
+                continue;
+            }
+            if (load.TakeBound is not null) {
+                if (accumulator.Predicates.Count > 0)
+                    accumulator.Unfiltered = true;
+                else
+                    accumulator.TakeBounds.Add(load.TakeBound);
+                continue;
+            }
+            if (accumulator.TakeBounds.Count > 0) {
+                accumulator.Unfiltered = true;
+                continue;
+            }
+            accumulator.Predicates.AddRange(load.Predicates);
+        }
+    }
+
+    private bool TryDeriveCollectionIncludes(
+        Entity rootEntity,
+        DomainExpression expression,
+        Node rootSubject,
+        IReadOnlyDictionary<string, SqlValue> parameterValues,
+        IReadOnlyDictionary<string, Entity> parameterEntities,
+        Dictionary<string, CollectionLoadAccumulator> globalLoads,
+        HashSet<string> usedParameterNames,
+        out List<CollectionLoad> termLoads,
+        out List<DomainExpression> ignoredNodes) {
+        var temp = new Dictionary<string, CollectionLoadAccumulator>(StringComparer.Ordinal);
+        var ignored = new List<DomainExpression>();
+        var activePolicies = new HashSet<string>(StringComparer.Ordinal);
+        var scopeRoot = rootEntity;
+
+        Parameter ItemFor(string navigation) {
+            if (globalLoads.TryGetValue(navigation, out var existing))
+                return existing.Item;
+            if (temp.TryGetValue(navigation, out var local))
+                return local.Item;
+            var name = "guardItem";
+            var suffix = 2;
+            while (!usedParameterNames.Add(name))
+                name = "guardItem" + suffix++;
+            return new Parameter(name);
+        }
+
+        CollectionLoadAccumulator AccumulatorFor(string navigation) {
+            if (!temp.TryGetValue(navigation, out var accumulator)) {
+                accumulator = new CollectionLoadAccumulator(ItemFor(navigation));
+                temp[navigation] = accumulator;
+            }
+            return accumulator;
+        }
+
+        bool AddPredicate(string relationshipName, Entity target, DomainExpression body) {
+            if (ContainsNestedCollection(target, body, new HashSet<string>(StringComparer.Ordinal)))
+                return false;
+            var navigation = DomainTypeMapping.ToPascalCase(relationshipName);
+            if (globalLoads.TryGetValue(navigation, out var existing) && existing.Unfiltered)
+                return true;
+            var accumulator = AccumulatorFor(navigation);
+            if (accumulator.Unfiltered)
+                return true;
+            if (accumulator.TakeBounds.Count > 0) {
+                accumulator.Unfiltered = true;
+                return true;
+            }
+            var predicate = TryTranslateGuardCollectionBody(
+                rootEntity, rootSubject, target, accumulator.Item, body, parameterValues, parameterEntities);
+            if (predicate is null)
+                return false;
+            accumulator.Predicates.Add(predicate);
+            return true;
+        }
+
+        bool AddTakeBound(string relationshipName, Node bound) {
+            var navigation = DomainTypeMapping.ToPascalCase(relationshipName);
+            if (globalLoads.TryGetValue(navigation, out var existing) && existing.Unfiltered)
+                return true;
+            var accumulator = AccumulatorFor(navigation);
+            if (accumulator.Unfiltered)
+                return true;
+            if (accumulator.Predicates.Count > 0) {
+                accumulator.Unfiltered = true;
+                return true;
+            }
+            accumulator.TakeBounds.Add(bound);
+            return true;
+        }
+
+        bool AddUnfiltered(string relationshipName) {
+            AccumulatorFor(DomainTypeMapping.ToPascalCase(relationshipName)).Unfiltered = true;
+            return true;
+        }
+
+        bool TryAddBareCountComparison(Comparison comparison) {
+            CountExpr? count = null;
+            DomainExpression? other = null;
+            ComparisonKind kind = comparison.Kind;
+            if (comparison.Left is CountExpr { Body: null } leftCount && IsCollectionOf(scopeRoot, leftCount.RelationshipName)) {
+                count = leftCount;
+                other = comparison.Right;
+            }
+            else if (comparison.Right is CountExpr { Body: null } rightCount && IsCollectionOf(scopeRoot, rightCount.RelationshipName)) {
+                count = rightCount;
+                other = comparison.Left;
+                kind = comparison.Kind switch {
+                    ComparisonKind.LessThan => ComparisonKind.GreaterThan,
+                    ComparisonKind.LessThanOrEqual => ComparisonKind.GreaterThanOrEqual,
+                    ComparisonKind.GreaterThan => ComparisonKind.LessThan,
+                    ComparisonKind.GreaterThanOrEqual => ComparisonKind.LessThanOrEqual,
+                    _ => comparison.Kind,
+                };
+            }
+            if (count is null || other is null || !ReferenceEquals(scopeRoot, rootEntity))
+                return false;
+            if (ContainsCollectionRead(rootEntity, other, new HashSet<string>(StringComparer.Ordinal)))
+                return false;
+            var translated = TryTranslateGuardValue(rootEntity, rootSubject, other, parameterValues, parameterEntities);
+            if (translated is null || translated.Kind != SqlValueKind.Integer || translated.Nullable)
+                return false;
+            var plusOne = kind is ComparisonKind.Equal or ComparisonKind.NotEqual
+                or ComparisonKind.GreaterThan or ComparisonKind.LessThanOrEqual;
+            var bound = BuildCountTakeBound(translated.Node, plusOne);
+            if (bound is null || !AddTakeBound(count.RelationshipName, bound))
+                return false;
+            ignored.Add(count);
+            return true;
+        }
+
+        bool Walk(Entity scope, DomainExpression current) {
+            switch (current) {
+                case PropertyAccess property: {
+                        if (scope.Navigations.Any(n => string.Equals(n.Name, property.Name, StringComparison.Ordinal))
+                            || scope.Properties.Any(p => string.Equals(p.Name, property.Name, StringComparison.Ordinal)))
+                            return true;
+                        var policy = scope.Policies
+                            .Concat(scope.Stages.SelectMany(stage => stage.Policies))
+                            .FirstOrDefault(candidate => !candidate.IsInlineGuard
+                                && string.Equals(candidate.Name, property.Name, StringComparison.Ordinal));
+                        if (policy is null)
+                            return true;
+                        var key = scope.Name + "." + policy.Name;
+                        if (!activePolicies.Add(key))
+                            return false;
+                        try {
+                            return Walk(scope, policy.Expression);
+                        }
+                        finally {
+                            activePolicies.Remove(key);
+                        }
+                    }
+                case Comparison comparison
+                    when (comparison.Left is CountExpr { Body: null } leftBare
+                            && IsCollectionOf(rootEntity, leftBare.RelationshipName))
+                        || (comparison.Right is CountExpr { Body: null } rightBare
+                            && IsCollectionOf(rootEntity, rightBare.RelationshipName)):
+                    return TryAddBareCountComparison(comparison);
+                case AnyExpr any when IsCollectionOf(scope, any.RelationshipName): {
+                        if (!ReferenceEquals(scope, rootEntity)
+                            || EntityTarget(scope, any.RelationshipName) is not { } target
+                            || !AddPredicate(any.RelationshipName, target, any.Body))
+                            return false;
+                        ignored.Add(any);
+                        return true;
+                    }
+                case NoneExpr none when IsCollectionOf(scope, none.RelationshipName): {
+                        if (!ReferenceEquals(scope, rootEntity)
+                            || EntityTarget(scope, none.RelationshipName) is not { } target
+                            || !AddPredicate(none.RelationshipName, target, none.Body))
+                            return false;
+                        ignored.Add(none);
+                        return true;
+                    }
+                case AllExpr all when IsCollectionOf(scope, all.RelationshipName): {
+                        if (!ReferenceEquals(scope, rootEntity)
+                            || EntityTarget(scope, all.RelationshipName) is not { } target
+                            || ContainsNestedCollection(target, all.Body, new HashSet<string>(StringComparer.Ordinal)))
+                            return false;
+                        AddUnfiltered(all.RelationshipName);
+                        ignored.Add(all);
+                        return true;
+                    }
+                case CountExpr count when IsCollectionOf(scope, count.RelationshipName): {
+                        if (!ReferenceEquals(scope, rootEntity))
+                            return false;
+                        if (count.Body is null) {
+                            AddUnfiltered(count.RelationshipName);
+                        }
+                        else {
+                            if (EntityTarget(scope, count.RelationshipName) is not { } target
+                                || !AddPredicate(count.RelationshipName, target, count.Body))
+                                return false;
+                        }
+                        ignored.Add(count);
+                        return true;
+                    }
+                case SumExpr sum when IsCollectionOf(scope, sum.RelationshipName): {
+                        if (!ReferenceEquals(scope, rootEntity))
+                            return false;
+                        AddUnfiltered(sum.RelationshipName);
+                        ignored.Add(sum);
+                        return true;
+                    }
+                case Exists exists: {
+                        if (exists.Target is PropertyAccess existsProperty
+                            && IsCollectionOf(scope, existsProperty.Name)) {
+                            if (!ReferenceEquals(scope, rootEntity))
+                                return false;
+                            AddUnfiltered(existsProperty.Name);
+                            ignored.Add(exists);
+                            return true;
+                        }
+                        if (exists.Target is PropertyAccess)
+                            return true;
+                        return Walk(scope, exists.Target);
+                    }
+                case NotExists notExists: {
+                        if (notExists.Target is PropertyAccess missingProperty
+                            && IsCollectionOf(scope, missingProperty.Name)) {
+                            if (!ReferenceEquals(scope, rootEntity))
+                                return false;
+                            AddUnfiltered(missingProperty.Name);
+                            ignored.Add(notExists);
+                            return true;
+                        }
+                        if (notExists.Target is PropertyAccess)
+                            return true;
+                        return Walk(scope, notExists.Target);
+                    }
+                case RelationshipNavigation navigation: {
+                        if (IsCollectionOf(scope, navigation.RelationshipName))
+                            return false;
+                        if (EntityTarget(scope, navigation.RelationshipName) is { } target)
+                            return Walk(target, navigation.TargetProperty);
+                        return true;
+                    }
+                case OwnedAccess owned: {
+                        if (EntityTarget(scope, owned.OwnedName) is { } target)
+                            return Walk(target, owned.Inner);
+                        return true;
+                    }
+                case AnyExpr or NoneExpr or AllExpr or CountExpr or SumExpr:
+                    return false;
+                default:
+                    foreach (var child in current.Children.OfType<DomainExpression>())
+                        if (!Walk(scope, child))
+                            return false;
+                    return true;
+            }
+        }
+
+        if (!Walk(rootEntity, expression) || temp.Count == 0) {
+            termLoads = [];
+            ignoredNodes = [];
+            return false;
+        }
+        termLoads = temp
+            .Select(pair => new CollectionLoad(
+                pair.Key,
+                pair.Value.Item,
+                pair.Value.Predicates,
+                pair.Value.TakeBounds.Count == 1 ? pair.Value.TakeBounds[0] : null,
+                pair.Value.Unfiltered || pair.Value.TakeBounds.Count > 1
+                    || (pair.Value.Predicates.Count > 0 && pair.Value.TakeBounds.Count > 0)))
+            .ToList();
+        ignoredNodes = ignored;
+        return true;
+    }
+
+    private static Node? BuildCountTakeBound(Node value, bool plusOne) {
+        if (value is Constant { Value: long or int or short or byte or sbyte or uint or ulong or ushort } constant) {
+            var raw = Convert.ToInt64(constant.Value, System.Globalization.CultureInfo.InvariantCulture);
+            var clamped = plusOne
+                ? raw >= int.MaxValue ? int.MaxValue : raw < 0 ? 0 : (int)(raw + 1)
+                : raw <= 0 ? 0 : raw >= int.MaxValue ? int.MaxValue : (int)raw;
+            return new Constant(clamped);
+        }
+        if (value is not (Variable or Member))
+            return null;
+        var intType = TypeReference.To(typeof(int));
+        Node Casted(Node expression) => new TypeCast(expression, intType);
+        if (plusOne) {
+            return new Conditional(
+                new GreaterThanOrEqual(value, new Constant((long)int.MaxValue)),
+                new Constant(int.MaxValue),
+                new Conditional(
+                    new LessThan(value, new Constant(0L)),
+                    new Constant(0),
+                    Casted(new SN.Add(value, new Constant(1L)))));
+        }
+        return new Conditional(
+            new LessThanOrEqual(value, new Constant(0L)),
+            new Constant(0),
+            new Conditional(
+                new GreaterThanOrEqual(value, new Constant((long)int.MaxValue)),
+                new Constant(int.MaxValue),
+                Casted(value)));
+    }
+
+    private bool ContainsCollectionRead(Entity scope, DomainExpression current, HashSet<string> activePolicies) {
+        switch (current) {
+            case AnyExpr any when IsCollectionOf(scope, any.RelationshipName):
+            case NoneExpr none when IsCollectionOf(scope, none.RelationshipName):
+            case AllExpr all when IsCollectionOf(scope, all.RelationshipName):
+            case CountExpr count when IsCollectionOf(scope, count.RelationshipName):
+            case SumExpr sum when IsCollectionOf(scope, sum.RelationshipName):
+                return true;
+            case Exists exists when exists.Target is PropertyAccess existsProperty
+                && IsCollectionOf(scope, existsProperty.Name):
+                return true;
+            case NotExists notExists when notExists.Target is PropertyAccess missingProperty
+                && IsCollectionOf(scope, missingProperty.Name):
+                return true;
+            case PropertyAccess property: {
+                    if (scope.Navigations.Any(n => string.Equals(n.Name, property.Name, StringComparison.Ordinal)
+                        && n.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany))
+                        return true;
+                    if (scope.Properties.Any(p => string.Equals(p.Name, property.Name, StringComparison.Ordinal)))
+                        return false;
+                    var policy = scope.Policies
+                        .Concat(scope.Stages.SelectMany(stage => stage.Policies))
+                        .FirstOrDefault(candidate => !candidate.IsInlineGuard
+                            && string.Equals(candidate.Name, property.Name, StringComparison.Ordinal));
+                    if (policy is null)
+                        return false;
+                    var key = scope.Name + "." + policy.Name;
+                    if (!activePolicies.Add(key))
+                        return false;
+                    try {
+                        return ContainsCollectionRead(scope, policy.Expression, activePolicies);
+                    }
+                    finally {
+                        activePolicies.Remove(key);
+                    }
+                }
+            case RelationshipNavigation navigation:
+                return IsCollectionOf(scope, navigation.RelationshipName)
+                    || (EntityTarget(scope, navigation.RelationshipName) is { } target
+                        && ContainsCollectionRead(target, navigation.TargetProperty, activePolicies));
+            default:
+                return current.Children.OfType<DomainExpression>()
+                    .Any(child => ContainsCollectionRead(scope, child, activePolicies));
+        }
+    }
+
+    private bool ContainsNestedCollection(Entity scope, DomainExpression current, HashSet<string> activePolicies) {
+        switch (current) {
+            case AnyExpr any when IsCollectionOf(scope, any.RelationshipName):
+            case NoneExpr none when IsCollectionOf(scope, none.RelationshipName):
+            case AllExpr all when IsCollectionOf(scope, all.RelationshipName):
+            case CountExpr count when IsCollectionOf(scope, count.RelationshipName):
+            case SumExpr sum when IsCollectionOf(scope, sum.RelationshipName):
+                return true;
+            case Exists exists when exists.Target is PropertyAccess existsProperty
+                && IsCollectionOf(scope, existsProperty.Name):
+                return true;
+            case NotExists notExists when notExists.Target is PropertyAccess missingProperty
+                && IsCollectionOf(scope, missingProperty.Name):
+                return true;
+            case PropertyAccess property: {
+                    if (scope.Navigations.Any(n => string.Equals(n.Name, property.Name, StringComparison.Ordinal)
+                        && n.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany))
+                        return true;
+                    if (scope.Properties.Any(p => string.Equals(p.Name, property.Name, StringComparison.Ordinal)))
+                        return false;
+                    var policy = scope.Policies
+                        .Concat(scope.Stages.SelectMany(stage => stage.Policies))
+                        .FirstOrDefault(candidate => !candidate.IsInlineGuard
+                            && string.Equals(candidate.Name, property.Name, StringComparison.Ordinal));
+                    if (policy is null)
+                        return false;
+                    var key = scope.Name + "." + policy.Name;
+                    if (!activePolicies.Add(key))
+                        return false;
+                    try {
+                        return ContainsNestedCollection(scope, policy.Expression, activePolicies);
+                    }
+                    finally {
+                        activePolicies.Remove(key);
+                    }
+                }
+            case RelationshipNavigation navigation: {
+                    if (IsCollectionOf(scope, navigation.RelationshipName))
+                        return true;
+                    return EntityTarget(scope, navigation.RelationshipName) is { } target
+                        && ContainsNestedCollection(target, navigation.TargetProperty, activePolicies);
+                }
+            case OwnedAccess owned:
+                return EntityTarget(scope, owned.OwnedName) is { } ownedTarget
+                    && ContainsNestedCollection(ownedTarget, owned.Inner, activePolicies);
+            default:
+                return current.Children.OfType<DomainExpression>()
+                    .Any(child => ContainsNestedCollection(scope, child, activePolicies));
+        }
     }
 
     private bool IsClientOnlyGuard(Entity entity, Action action, DomainExpression expression) =>
@@ -404,91 +948,6 @@ public sealed partial class MinimalApiGenerator {
             : _domain.Types.OfType<Entity>().FirstOrDefault(e =>
                 string.Equals(e.Name, target, StringComparison.Ordinal));
     }
-
-    /// <summary>
-    /// Evaluates an expression with every collection read as an empty collection. A guard term whose value is
-    /// then true cannot be falsified by skipping the collection load: SQL passes only when the loaded-empty body
-    /// also satisfies it. Unknown scalar parts stay unknown and refuse the term.
-    /// </summary>
-    private object? EmptyValue(DomainExpression expression, Entity entity) {
-        switch (expression) {
-            case Poly.DomainModeling.Ontology.And and: {
-                    var left = EmptyValue(and.Left, entity);
-                    if (left is bool leftBool && !leftBool)
-                        return false;
-                    var right = EmptyValue(and.Right, entity);
-                    if (right is bool rightBool && !rightBool)
-                        return false;
-                    return left is bool l && l && right is bool r && r ? true : null;
-                }
-            case Poly.DomainModeling.Ontology.Or or: {
-                    var left = EmptyValue(or.Left, entity);
-                    if (left is bool leftBool && leftBool)
-                        return true;
-                    var right = EmptyValue(or.Right, entity);
-                    if (right is bool rightBool && rightBool)
-                        return true;
-                    return left is bool l && !l && right is bool r && !r ? false : null;
-                }
-            case Poly.DomainModeling.Ontology.Not not:
-                return EmptyValue(not.Operand, entity) is bool notValue ? !notValue : null;
-            case AnyExpr:
-                return false;
-            case NoneExpr:
-                return true;
-            case AllExpr:
-                return false;
-            case CountExpr:
-                return 0L;
-            case SumExpr:
-                return 0L;
-            case Comparison comparison: {
-                    var left = EmptyValue(comparison.Left, entity);
-                    var right = EmptyValue(comparison.Right, entity);
-                    if (left is null || right is null)
-                        return null;
-                    if (left is long or int && right is long or int) {
-                        var l = Convert.ToInt64(left, System.Globalization.CultureInfo.InvariantCulture);
-                        var r = Convert.ToInt64(right, System.Globalization.CultureInfo.InvariantCulture);
-                        return comparison.Kind switch {
-                            ComparisonKind.Equal => l == r,
-                            ComparisonKind.NotEqual => l != r,
-                            ComparisonKind.LessThan => l < r,
-                            ComparisonKind.LessThanOrEqual => l <= r,
-                            ComparisonKind.GreaterThan => l > r,
-                            ComparisonKind.GreaterThanOrEqual => l >= r,
-                            _ => null,
-                        };
-                    }
-                    if (left is bool lb && right is bool rb && comparison.Kind is ComparisonKind.Equal or ComparisonKind.NotEqual)
-                        return comparison.Kind == ComparisonKind.Equal ? lb == rb : lb != rb;
-                    return null;
-                }
-            case Literal literal:
-                return literal.Value switch {
-                    bool b => b,
-                    long l => l,
-                    int i => (long)i,
-                    _ => null,
-                };
-            case PropertyAccess property: {
-                    if (entity.Properties.Any(p => string.Equals(p.Name, property.Name, StringComparison.Ordinal)))
-                        return null;
-                    if (entity.Policies.Concat(entity.Stages.SelectMany(stage => stage.Policies))
-                        .FirstOrDefault(p => !p.IsInlineGuard
-                            && string.Equals(p.Name, property.Name, StringComparison.Ordinal)) is { } policy)
-                        return EmptyValue(policy.Expression, entity);
-                    return null;
-                }
-            case Exists exists when exists.Target is PropertyAccess existsProperty:
-                return IsCollectionOf(entity, existsProperty.Name) ? false : null;
-            case NotExists notExists when notExists.Target is PropertyAccess missingProperty:
-                return IsCollectionOf(entity, missingProperty.Name) ? true : null;
-            default:
-                return null;
-        }
-    }
-
     private static Node GuardFailureReturn(Node resultType, SqlGuardTerm term) =>
         new Return(new Invoke(new Member(resultType, "Failure"),
             new Invoke(new Member(new NamedTypeReference("DomainFailure", "Poly.Runtime"), term.FailureKind),

@@ -108,10 +108,27 @@ internal sealed class PatronActions
 
     public async Task<DomainResult> ReinstateAsync(string email, CancellationToken ct = default)
     {
-        var entity = await _db.Patrons.Include(x => x.Loans).SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
+        var entity = await _db.Patrons.Include(x => x.Loans.Where(guardItem => guardItem.Status != null && Microsoft.EntityFrameworkCore.EF.Functions.Collate(guardItem.Status, "BINARY") == "Overdue")).SingleOrDefaultAsync(x => x.Email == email && x.CurrentStage == PatronStage.Suspended && !x.Loans.Any(item0 => item0.Status != null && Microsoft.EntityFrameworkCore.EF.Functions.Collate(item0.Status, "BINARY") == "Overdue"), ct).ConfigureAwait(false);
         if (entity == null)
         {
-            return DomainResult.Failure(DomainFailure.MissingTarget("Patron not found.", "Patron.email"));
+            PatronReinstateGuardState? guardState = await _db.Patrons.AsNoTracking().Where(x => x.Email == email).Select(x => new PatronReinstateGuardState(x.CurrentStage == PatronStage.Suspended, !x.Loans.Any(item0 => item0.Status != null && Microsoft.EntityFrameworkCore.EF.Functions.Collate(item0.Status, "BINARY") == "Overdue"))).SingleOrDefaultAsync(ct).ConfigureAwait(false);
+            if (guardState == null)
+            {
+                return DomainResult.Failure(DomainFailure.MissingTarget("Patron not found.", "Patron.email"));
+            }
+            if (!guardState.G0)
+            {
+                return DomainResult.Failure(DomainFailure.Stage("'Reinstate' requires stage 'Suspended' on entity 'Patron'.", "Patron.Reinstate", "Suspended"));
+            }
+            if (!guardState.G1)
+            {
+                return DomainResult.Failure(DomainFailure.Policy("'Reinstate' blocked by policy 'HasOverdueLoans'.", "Patron.Reinstate", "HasOverdueLoans"));
+            }
+            entity = await _db.Patrons.Include(x => x.Loans.Where(guardItem => guardItem.Status != null && Microsoft.EntityFrameworkCore.EF.Functions.Collate(guardItem.Status, "BINARY") == "Overdue")).SingleOrDefaultAsync(x => x.Email == email && x.CurrentStage == PatronStage.Suspended && !x.Loans.Any(item0 => item0.Status != null && Microsoft.EntityFrameworkCore.EF.Functions.Collate(item0.Status, "BINARY") == "Overdue"), ct).ConfigureAwait(false);
+            if (entity == null)
+            {
+                return DomainResult.Failure(DomainFailure.MissingTarget("Patron not found.", "Patron.email"));
+            }
         }
         var result = entity.Reinstate();
         if (!result.IsSuccess)
@@ -122,6 +139,9 @@ internal sealed class PatronActions
         var failure = await LibraryHandlerSupport.SaveAsync(_db, "Patron", email, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult.Failure(failure));
     }
+
+    private sealed record PatronReinstateGuardState(bool G0, bool G1);
+
 }
 
 internal sealed class PatronQueries
@@ -357,7 +377,7 @@ internal sealed class PremiumPatronQueries
 
 internal static class LibraryHandlerSupport
 {
-    private static readonly UniqueColumn[] UniqueColumns = [new UniqueColumn("Books", "isbn", "ISBN", "Book.ISBN", "Unique constraint violated: 'ISBN' value is already used on another 'Book'."), new UniqueColumn("Patrons", "email", "Email", "Patron.Email", "Unique constraint violated: 'Email' value is already used on another 'Patron'."), new UniqueColumn("PremiumPatrons", "email", "Email", "PremiumPatron.Email", "Unique constraint violated: 'Email' value is already used on another 'PremiumPatron'.")];
+    private static readonly string[] UniqueColumns = ["Books", "isbn", "ISBN", "Book.ISBN", "Unique constraint violated: 'ISBN' value is already used on another 'Book'.", "Patrons", "email", "Email", "Patron.Email", "Unique constraint violated: 'Email' value is already used on another 'Patron'.", "PremiumPatrons", "email", "Email", "PremiumPatron.Email", "Unique constraint violated: 'Email' value is already used on another 'PremiumPatron'."];
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, System.Reflection.PropertyInfo> _intProperties = new System.Collections.Concurrent.ConcurrentDictionary<string, System.Reflection.PropertyInfo>();
 
@@ -392,11 +412,11 @@ internal static class LibraryHandlerSupport
         System.Exception? inner = ex.InnerException;
         string message = inner!.Message;
         string normalized = UniqueIdentifyingClause(NormalizeIdentifierText(message));
-        foreach (var column in UniqueColumns)
+        for (int i = 0; i < UniqueColumns.Length; i = i + 5)
         {
-            if (MatchesUniqueColumn(normalized, column))
+            if (MatchesUniqueColumn(normalized, UniqueColumns[i + 0], UniqueColumns[i + 1], UniqueColumns[i + 2]))
             {
-                return DomainFailure.Unique(column.Violation, column.ElementPath);
+                return DomainFailure.Unique(UniqueColumns[i + 4], UniqueColumns[i + 3]);
             }
         }
         return null;
@@ -423,7 +443,7 @@ internal static class LibraryHandlerSupport
         return clause;
     }
 
-    private static bool MatchesUniqueColumn(string normalized, UniqueColumn column) => ContainsIdentifier(normalized, column.Table + "." + column.DbColumn) || ContainsIdentifier(normalized, column.Table + "." + column.Column) || ContainsIdentifier(normalized, "IX_" + column.Table + "_" + column.DbColumn) || ContainsIdentifier(normalized, column.Table + "_" + column.DbColumn) || ContainsIdentifier(normalized, column.Table + "_" + column.Column) || ContainsIdentifier(normalized, column.Table + "_" + column.DbColumn + "_key") || ContainsIdentifier(normalized, column.Table + "_" + column.Column + "_key") || ContainsIdentifier(normalized, "UQ_" + column.Table + "_" + column.DbColumn) || ContainsIdentifier(normalized, "UX_" + column.Table + "_" + column.DbColumn) || ContainsIdentifier(normalized, "AK_" + column.Table + "_" + column.DbColumn) || ContainsIdentifier(normalized, "AK_" + column.Table + "_" + column.Column) || ContainsIdentifier(normalized, column.Table + "(" + column.DbColumn + ")") || ContainsIdentifier(normalized, column.Table + "(" + column.Column + ")");
+    private static bool MatchesUniqueColumn(string normalized, string table, string dbColumn, string column) => ContainsIdentifier(normalized, table + "." + dbColumn) || ContainsIdentifier(normalized, table + "." + column) || ContainsIdentifier(normalized, "IX_" + table + "_" + dbColumn) || ContainsIdentifier(normalized, table + "_" + dbColumn) || ContainsIdentifier(normalized, table + "_" + column) || ContainsIdentifier(normalized, table + "_" + dbColumn + "_key") || ContainsIdentifier(normalized, table + "_" + column + "_key") || ContainsIdentifier(normalized, "UQ_" + table + "_" + dbColumn) || ContainsIdentifier(normalized, "UX_" + table + "_" + dbColumn) || ContainsIdentifier(normalized, "AK_" + table + "_" + dbColumn) || ContainsIdentifier(normalized, "AK_" + table + "_" + column) || ContainsIdentifier(normalized, table + "(" + dbColumn + ")") || ContainsIdentifier(normalized, table + "(" + column + ")");
 
     private static bool ContainsIdentifier(string message, string pattern)
     {
@@ -494,9 +514,6 @@ internal static class LibraryHandlerSupport
         }
         return System.Convert.ToInt32(value);
     }
-
-    private sealed record UniqueColumn(string Table, string DbColumn, string Column, string ElementPath, string Violation);
-
 }
 
 internal static class LibrarySubscriberLoader

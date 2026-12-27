@@ -477,13 +477,16 @@ public class DbContextConcurrencyTests {
 
         var meterType = model.Assembly.GetTypes().Single(t => t.Name == "Meter");
         var documents = Enum.Parse(meterType, "Documents");
+        // Distinct scoped keys: the database composite unique index covers the same-key race, so
+        // this row proves the root concurrency token still refuses two different child adds.
+        var writes = Enum.Parse(meterType, "Writes");
         using var first = model.NewContext();
         using var second = model.NewContext();
         var firstTenant = GeneratedEntity.LoadWithInclude(model, first, "Tenant", "Entitlements");
         var secondTenant = GeneratedEntity.LoadWithInclude(model, second, "Tenant", "Entitlements");
 
         GeneratedEntity.Invoke(model, firstTenant, "GrantEntitlement", ("meter", documents), ("limit", 10L));
-        GeneratedEntity.Invoke(model, secondTenant, "GrantEntitlement", ("meter", documents), ("limit", 99L));
+        GeneratedEntity.Invoke(model, secondTenant, "GrantEntitlement", ("meter", writes), ("limit", 99L));
 
         Bump(first, firstTenant);
         Bump(second, secondTenant);

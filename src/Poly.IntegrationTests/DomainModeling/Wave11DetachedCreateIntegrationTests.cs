@@ -41,6 +41,24 @@ public sealed class Wave11DetachedCreateIntegrationTests {
         }
         """;
 
+    private const string ShadowKeyFixture = """
+        domain ShadowRoot
+        uses sqlite
+
+        Template: entity key(Id) {
+          Id: Text unique
+          Name: Text
+
+          Spawn: action (label: Text) -> Note {
+            create Note { Label: label }
+          }
+        }
+
+        Note: entity {
+          Label: Text unique
+        }
+        """;
+
     private static object NewHandler(EfModel model, object db, string name) {
         var type = model.Assembly.GetTypes().Single(type => type.Name == name);
         return Activator.CreateInstance(type, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
@@ -211,5 +229,50 @@ public sealed class Wave11DetachedCreateIntegrationTests {
         await Assert.That(simNew.Properties["name"]).IsEqualTo("fresh-tool");
         await Assert.That(simNew.Properties["description"]).IsEqualTo("fresh description");
         await Assert.That(returned!.Bag["Id"]).IsEqualTo(simNew.Properties["Id"]);
+    }
+
+    [Test]
+    public async Task DetachedSpawn_ShadowKeyRoot_PersistsReturnsKeyOnReload_AndUniqueFailureClearsAddedState() {
+        using var model = EfModel.Create(ShadowKeyFixture, "DetachedShadowKey").EnsureSchema();
+        var template = GeneratedEntity.Create(model, "Template", ("Id", "tmpl_one"), ("Name", "t"));
+        model.Db.Add(template);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+
+        int noteId;
+        using (var context = model.NewContext()) {
+            var actions = NewHandler(model, context, "TemplateActions");
+            var spawned = await InvokeHandler(actions, "SpawnAsync", "tmpl_one", "fresh");
+            await Assert.That(Succeeded(spawned)).IsTrue()
+                .Because($"a valid Spawn should persist: {FailureKindOf(spawned)}");
+            var created = ResultValue(spawned)!;
+            await Assert.That(Text(created, "Label")).IsEqualTo("fresh");
+            var key = context.ChangeTracker.Entries()
+                .Single(entry => entry.Entity.GetType().Name == "Note")
+                .Property("Id").CurrentValue;
+            await Assert.That(key).IsNotNull();
+            noteId = Convert.ToInt32(key, System.Globalization.CultureInfo.InvariantCulture);
+            await Assert.That(noteId).IsGreaterThan(0);
+            await Assert.That(context.ChangeTracker.HasChanges()).IsFalse();
+        }
+
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Notes")).IsEqualTo("1");
+        await Assert.That(Scalar(model, $"SELECT Label FROM Notes WHERE Id = {noteId}")).IsEqualTo("fresh");
+        using (var reload = model.NewContext()) {
+            var loaded = GeneratedEntity.Find(model, reload, "Note", noteId);
+            await Assert.That(Text(loaded, "Label")).IsEqualTo("fresh");
+        }
+
+        using (var context = model.NewContext()) {
+            var actions = NewHandler(model, context, "TemplateActions");
+            var duplicate = await InvokeHandler(actions, "SpawnAsync", "tmpl_one", "fresh");
+            await Assert.That(Succeeded(duplicate)).IsFalse();
+            await Assert.That(FailureKindOf(duplicate)).IsEqualTo("Unique");
+            await Assert.That(context.ChangeTracker.HasChanges()).IsFalse();
+            await Assert.That(context.ChangeTracker.Entries()
+                .Any(entry => entry.State.ToString() is "Added" or "Modified" or "Deleted")).IsFalse();
+            await Assert.That(await context.SaveChangesAsync()).IsEqualTo(0);
+        }
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Notes")).IsEqualTo("1");
     }
 }

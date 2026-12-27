@@ -845,6 +845,11 @@ internal static class CrmHandlerSupport
             }
             throw;
         }
+        catch (System.Exception)
+        {
+            db.ChangeTracker.Clear();
+            throw;
+        }
     }
 
     private static DomainFailure? UniqueFailure(DbUpdateException ex)

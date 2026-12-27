@@ -412,6 +412,11 @@ internal static class LibraryHandlerSupport
             }
             throw;
         }
+        catch (System.Exception)
+        {
+            db.ChangeTracker.Clear();
+            throw;
+        }
     }
 
     private static DomainFailure? UniqueFailure(DbUpdateException ex)

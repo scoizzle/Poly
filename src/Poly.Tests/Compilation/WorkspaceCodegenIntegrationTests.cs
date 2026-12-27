@@ -66,6 +66,7 @@ public sealed class WorkspaceCodegenIntegrationTests {
 
     private const string Realtime = """
         domain Realtime
+        uses sqlite
         uses authoring
 
         DocumentFeed: entity {
@@ -164,7 +165,7 @@ public sealed class WorkspaceCodegenIntegrationTests {
         await Assert.That(integration).Contains("public BillingOperationsAdapter(");
         await Assert.That(integration).Contains("global::Billing.Entitlement target)");
         await Assert.That(integration).DoesNotContain("global::Mcp.Quota target)");
-        await Assert.That(integration).Contains("public RealtimeObserveProposalAcceptedEventHandler(global::Realtime.DocumentFeed target)");
+        await Assert.That(integration).Contains("public RealtimeObserveProposalAcceptedEventHandler(Func<global::Realtime.RealtimeDbContext> dbContextFactory)");
         await Assert.That(integration).DoesNotContain("AttachTo(");
         await Assert.That(integration).Contains("global::Authoring.IProposalAcceptedHandler");
         await Assert.That(integration).Contains("Handle(string aggregateId, long version, string documentId, long revision)");

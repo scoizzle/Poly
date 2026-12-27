@@ -121,7 +121,7 @@ public sealed class WorkspaceCodegenWave7BTests {
 
         var simulator = new WorkspaceSimulator(compiled);
         var proposal = simulator.Create("authoring", "Proposal", new Dictionary<string, object?> { ["Id"] = "p1" });
-        var feed = simulator.Create("realtime", "Feed", new Dictionary<string, object?> { ["Id"] = "f1" });
+        var feed = simulator.Create("realtime", "Feed", new Dictionary<string, object?> { ["Id"] = "p1" });
         await Assert.That(proposal.Succeeded && feed.Succeeded).IsTrue();
         var accepted = simulator.Invoke("authoring", proposal.InstanceId!, "Accept", new Dictionary<string, object?> {
             ["request"] = new Dictionary<string, object?> { ["documentId"] = "doc_1", ["revision"] = 42L },
@@ -135,7 +135,7 @@ public sealed class WorkspaceCodegenWave7BTests {
 
         // A handler guard failure refuses the whole synchronous step and rolls the producer back.
         var secondProposal = simulator.Create("authoring", "Proposal", new Dictionary<string, object?> { ["Id"] = "p2" });
-        var secondFeed = simulator.Create("realtime", "Feed", new Dictionary<string, object?> { ["Id"] = "f2" });
+        var secondFeed = simulator.Create("realtime", "Feed", new Dictionary<string, object?> { ["Id"] = "p2" });
         await Assert.That(secondProposal.Succeeded && secondFeed.Succeeded).IsTrue();
         var rejected = simulator.Invoke("authoring", secondProposal.InstanceId!, "Accept", new Dictionary<string, object?> {
             ["request"] = new Dictionary<string, object?> { ["documentId"] = "doc_2", ["revision"] = 0L },

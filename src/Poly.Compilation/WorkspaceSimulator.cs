@@ -31,7 +31,10 @@ public sealed record WorkspaceEvent(
     string IdempotencyKey,
     string EntityName,
     string ObservableName,
-    long Sequence);
+    long Sequence) {
+    /// <summary>The producer aggregate key (<c>Id</c> when declared), used to route to the consumer aggregate.</summary>
+    public string AggregateId { get; init; } = "";
+}
 
 /// <summary>One bound consumer handler delivery attempted for an outbox event.</summary>
 public sealed record WorkspaceDeliveryTrace(
@@ -639,7 +642,7 @@ public sealed class WorkspaceSimulator {
                 idempotencyKey,
                 target.EntityName,
                 declaration.ObservableName,
-                0));
+                0) { AggregateId = key });
         }
         return events;
     }
@@ -661,6 +664,35 @@ public sealed class WorkspaceSimulator {
             recorded.Add(eventRecord);
         }
         return recorded;
+    }
+
+    private static IReadOnlyList<string>? HandlerKeyProperties(Entity entity) {
+        if (entity.KeyProperties.Count == 1
+            && entity.Properties.Any(property => string.Equals(property.Name, entity.KeyProperties[0], StringComparison.Ordinal)))
+            return [entity.KeyProperties[0]];
+        var unique = entity.Properties.FirstOrDefault(property =>
+            property.Constraints.Any(constraint => constraint is Poly.DomainModeling.Ontology.Constraints.UniqueConstraint));
+        if (unique is not null)
+            return [unique.Name];
+        if (entity.Properties.Any(property => string.Equals(property.Name, "Id", StringComparison.Ordinal)))
+            return ["Id"];
+        return null;
+    }
+
+    private static string InstanceKey(DomainState state, ModuleInstance target, Entity entity) {
+        var keyNames = HandlerKeyProperties(entity);
+        if (keyNames is not null) {
+            var values = keyNames
+                .Select(key => target.Bag.TryGetValue(key, out var value)
+                    ? Convert.ToString(value, CultureInfo.InvariantCulture) ?? ""
+                    : "")
+                .ToArray();
+            if (values.Any(value => value.Length > 0))
+                return string.Join(",", values);
+        }
+        return state.CreatedInstances.TryGetValue(target.Id, out var ordinal)
+            ? ordinal.ToString(CultureInfo.InvariantCulture)
+            : target.Id;
     }
 
     private static string ProducerKey(Domain domain, ModuleInstance target, DomainState state) {
@@ -811,13 +843,19 @@ public sealed class WorkspaceSimulator {
                             $"{owner.Name}.{binding.ActionName}", null)));
                     continue;
                 }
-                var targets = consumer.Executor.Instances
+                var instances = consumer.Executor.Instances
                     .Where(instance => string.Equals(instance.EntityName, owner.Name, StringComparison.Ordinal))
                     .ToList();
+                var targets = instances
+                    .Where(instance => string.Equals(
+                        InstanceKey(consumer, instance, owner), workspaceEvent.AggregateId, StringComparison.Ordinal))
+                    .ToList();
                 if (targets.Count == 0) {
+                    var message = instances.Count == 0
+                        ? $"Consumer domain '{consumer.Domain.Name}' has no instance of '{owner.Name}' to handle event '{workspaceEvent.EventName}'."
+                        : $"Consumer domain '{consumer.Domain.Name}' has no '{owner.Name}' instance with key '{workspaceEvent.AggregateId}' to handle event '{workspaceEvent.EventName}'.";
                     failures.Add(DeliveryFailure(workspaceEvent, consumer, binding, owner.Name, instanceId: null,
-                        new ModuleFailure(FailureKind.Argument,
-                            $"Consumer domain '{consumer.Domain.Name}' has no instance of '{owner.Name}' to handle event '{workspaceEvent.EventName}'.",
+                        new ModuleFailure(FailureKind.MissingTarget, message,
                             $"{owner.Name}.{binding.ActionName}", null)));
                     continue;
                 }

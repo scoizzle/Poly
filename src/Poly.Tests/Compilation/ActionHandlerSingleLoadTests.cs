@@ -1,0 +1,123 @@
+using Poly.Compilation;
+using Poly.Extensions.Product;
+using Poly.Tests.TestHelpers;
+
+namespace Poly.Tests.Compilation;
+
+/// <summary>
+/// #1696: an action handler with state/collection guards loads the entity once by route key with
+/// the full action read plan; a guard miss is the entity action's Policy failure, never a filtered
+/// load followed by a guardState projection and a second retry query.
+/// </summary>
+public sealed class ActionHandlerSingleLoadTests {
+    private const string GuardMiss = """
+        domain GuardMiss
+        uses sqlite
+
+        Entry: entity key(Id) {
+          Id: Text unique prefixed("ent_")
+          code: Text default("")
+          ledger: Ledger
+        }
+
+        Ledger: entity key(Id) {
+          Id: Text unique prefixed("led_")
+          status: Text default("open")
+          entries: many Entry
+
+          Add: action (label: Text)
+            require Length(label) > 0
+            require status is "open"
+            require none entries where code == label
+          {
+            create in entries { code: label }
+          }
+        }
+        """;
+
+    private static string FileSource(string dsl, string fileName) {
+        var result = new HostCompilation(ProductCatalog.Create, ProductCatalog.ImplicitIds)
+            .AddHostId("http")
+            .Compile(dsl, CompileMode.All, DbmsPack.Sqlite);
+        if (!result.Success)
+            throw new InvalidOperationException(result.Errors is null ? "compile failed" : string.Join("; ", result.Errors));
+        return result.Files!.Single(file => file.FileName == fileName).Source;
+    }
+
+    private static int CountOccurrences(string source, string value) {
+        var count = 0;
+        var index = source.IndexOf(value, StringComparison.Ordinal);
+        while (index >= 0) {
+            count++;
+            index = source.IndexOf(value, index + value.Length, StringComparison.Ordinal);
+        }
+        return count;
+    }
+
+    [Test]
+    public async Task GuardMissHandler_HasExactlyOneEntityLoadAndNoSecondQuery() {
+        var source = FileSource(GuardMiss, "GuardMissHandlers.cs");
+        var start = source.IndexOf("AddAsync(string id", StringComparison.Ordinal);
+        var end = source.IndexOf("\n    }\n", start, StringComparison.Ordinal);
+        var method = source[start..end];
+
+        await Assert.That(CountOccurrences(method, ".SingleOrDefaultAsync")).IsEqualTo(1);
+        await Assert.That(CountOccurrences(method, "_db.Ledgers")).IsEqualTo(1);
+        await Assert.That(CountOccurrences(method, "DomainFailure.MissingTarget")).IsEqualTo(1);
+        await Assert.That(method).DoesNotContain("AnyAsync");
+        await Assert.That(method).DoesNotContain("Select(");
+        await Assert.That(method).DoesNotContain("guardState");
+        await Assert.That(method).DoesNotContain("GuardState");
+        await Assert.That(method).DoesNotContain("AsSplitQuery");
+
+        var query = method.IndexOf(".SingleOrDefaultAsync", StringComparison.Ordinal);
+        var queryLine = method[method.LastIndexOf('\n', query)..method.IndexOf('\n', query)];
+        await Assert.That(queryLine).Contains(".Include(x => x.Entries.Where(");
+        await Assert.That(queryLine).Contains("x => x.Id == id");
+        await Assert.That(queryLine).DoesNotContain("Status");
+
+        await Assert.That(method).DoesNotContain("blocked by guard 'status");
+        await Assert.That(method).DoesNotContain("blocked by guard 'none entries");
+        await Assert.That(method).Contains("var result = entity.Add(label);");
+        await Assert.That(method).Contains("if (!result.IsSuccess)");
+        await Assert.That(source).DoesNotContain("GuardState");
+    }
+    private const string GuardAndBodyRead = """
+        domain GuardBodyRead
+        uses sqlite
+
+        Entry: entity key(Id) {
+          Id: Text unique prefixed("ent_")
+          code: Text default("")
+          ledger: Ledger
+        }
+
+        Ledger: entity key(Id) {
+          Id: Text unique prefixed("led_")
+          status: Text default("open")
+          entries: many Entry
+
+          Inspect: action (label: Text)
+            require none entries where code == label
+          {
+            if (count entries > 0) { assign status to "nonempty" }
+          }
+        }
+        """;
+
+    [Test]
+    public async Task GuardOnlyCollection_IsFiltered_ButBodyCollectionRead_KeepsFullInclude() {
+        var guardOnly = FileSource(GuardMiss, "GuardMissHandlers.cs");
+        var add = guardOnly[guardOnly.IndexOf("AddAsync(string id", StringComparison.Ordinal)..];
+        add = add[..add.IndexOf("\n    }\n", StringComparison.Ordinal)];
+        await Assert.That(add).Contains(".Include(x => x.Entries.Where(");
+        await Assert.That(add).DoesNotContain(".Include(x => x.Entries)");
+
+        var bodyRead = FileSource(GuardAndBodyRead, "GuardBodyReadHandlers.cs");
+        var inspect = bodyRead[bodyRead.IndexOf("InspectAsync(string id", StringComparison.Ordinal)..];
+        inspect = inspect[..inspect.IndexOf("\n    }\n", StringComparison.Ordinal)];
+        await Assert.That(inspect).Contains(".Include(x => x.Entries)");
+        await Assert.That(inspect).DoesNotContain(".Include(x => x.Entries.Where(");
+    }
+
+}

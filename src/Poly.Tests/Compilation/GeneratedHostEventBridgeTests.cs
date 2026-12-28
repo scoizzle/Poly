@@ -677,7 +677,7 @@ public sealed class GeneratedHostEventBridgeTests {
                     var envelope = new EventEnvelope<Signal>(
                         "e1", "provider", "SignalPublished", "k1", new Signal { Id = "a2" }, "a2");
                     var failed = unwired.Handle(envelope);
-                    if (failed.Succeeded || failed.ErrorKind != ContractErrorKind.MissingHandler)
+                    if (failed.Succeeded || failed.ErrorKind != DomainFailureKind.MissingHandler)
                         return $"missing operation port did not fail MissingHandler: {failed.ErrorKind}";
                     using (var consumerDb = new ConsumerDbContext(consumerOptions))
                     {

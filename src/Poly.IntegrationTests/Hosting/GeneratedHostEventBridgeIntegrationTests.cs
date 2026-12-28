@@ -653,7 +653,7 @@ public class GeneratedHostEventBridgeIntegrationTests {
                         var unwired = new ConsumerPortObserveEventHandler(consumerOptions);
                         var failed = unwired.Handle(new EventEnvelope<Signal>(
                             "e1", "provider", "SignalPublished", "k1", new Signal { Id = accountIds[1] }, accountIds[1]));
-                        if (failed.Succeeded || failed.ErrorKind != ContractErrorKind.MissingHandler)
+                        if (failed.Succeeded || failed.ErrorKind != DomainFailureKind.MissingHandler)
                             return Fail("missing operation port did not fail MissingHandler");
                         using (var consumerDb = new ConsumerPortDbContext(consumerOptions)) {
                             var items = consumerDb.Set<Item>().ToList();

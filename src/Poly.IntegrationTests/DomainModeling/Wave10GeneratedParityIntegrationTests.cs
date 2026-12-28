@@ -149,11 +149,13 @@ public sealed class Wave10GeneratedParityIntegrationTests {
     public async Task CollectionItemProperty_WinsOverSameNamedActionParameter_InGuardSqlAndBehavior() {
         var source = Source(ScopePrecedenceFixture, "ScopePrecedenceHandlers.cs");
         var add = MethodSource(source, "AddRowAsync(string id", "\n    }\n");
-        await Assert.That(Count(add, "guardItem.FactPresent == true")).IsEqualTo(2);
-        await Assert.That(Count(add, "item0.FactPresent == true")).IsEqualTo(3);
+        await Assert.That(Count(add, "guardItem.FactPresent == true")).IsEqualTo(1);
+        await Assert.That(Count(add, "item0.FactPresent == true")).IsEqualTo(0);
         await Assert.That(add).DoesNotContain("factPresent == true");
+        await Assert.That(add).DoesNotContain("GuardState(");
         await Assert.That(add).Contains(".Include(x => x.Rows.Where(guardItem => guardItem.FactPresent == true))");
-        await Assert.That(add).Contains(".Select(x => (bool?)!x.Rows.Any(item0 => item0.FactPresent == true))");
+        await Assert.That(add).DoesNotContain(".Include(x => x.Rows)");
+        await Assert.That(add).Contains("entity.AddRow(factPresent)");
 
         using var model = EfModel.Create(ScopePrecedenceFixture, "ScopePrecedence").EnsureSchema();
         var ledger = GeneratedEntity.Create(model, "Ledger");

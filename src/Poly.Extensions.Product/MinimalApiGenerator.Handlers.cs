@@ -15,7 +15,6 @@ namespace Poly.Extensions.Product;
 // constructor-injected DbContext, explicit per-action loading, and one standard EF unit of work.
 public sealed partial class MinimalApiGenerator {
     private bool _handlersNeedLinq;
-    private bool _handlersNeedSharedTransaction;
 
     /// <summary>The single generated handler file for a persistent domain, or null when the
     /// domain exposes neither actions, creates, nor policies.</summary>
@@ -50,8 +49,6 @@ public sealed partial class MinimalApiGenerator {
             "Microsoft.EntityFrameworkCore",
             "Poly.Runtime",
         };
-        if (_handlersNeedSharedTransaction)
-            usings.Add("Microsoft.EntityFrameworkCore.Storage");
         if (_restoresSubscribers || _handlersNeedLinq)
             usings.Insert(0, "System.Linq");
         return new CompilationUnitNode(
@@ -262,7 +259,7 @@ public sealed partial class MinimalApiGenerator {
         var reads = ReadsOf(entity, action);
         var thisReads = reads.Roots.FirstOrDefault(root => root.Name == "this")?.Children ?? [];
         query = BuildLoadedQuery(query, entity.Name, thisReads,
-            guardIncludes: null, noTracking: IsReadOnlyBehaviorAction(entity, action));
+            noTracking: IsReadOnlyBehaviorAction(entity, action));
         Node keyExpression = key.Property is { } keyProperty
             ? new Member(new Variable("x"), keyProperty.Name)
             : new Invoke(new Member(new NamedTypeReference("Microsoft.EntityFrameworkCore.EF"), "Property"),
@@ -281,8 +278,6 @@ public sealed partial class MinimalApiGenerator {
             new Block([new Return(SuccessExpression(returnType, isVoid))])));
 
         var sharesTransaction = DomainModuleLowering.ActionDispatchesContractEventHook(_domain, entity, action.Name);
-        if (sharesTransaction)
-            _handlersNeedSharedTransaction = true;
         var actionNodes = new List<Node>();
         var actionLocals = new List<Node>();
         var authored = new Dictionary<string, Node>(StringComparer.Ordinal);
@@ -322,7 +317,7 @@ public sealed partial class MinimalApiGenerator {
         if (sharesTransaction) {
             var lambda = new Lambda([], new Block(actionNodes, actionLocals)) { IsAsync = true };
             var call = new Invoke(
-                new Member(new NamedTypeReference(HandlerSupportName()), "RunEventTransactionAsync"),
+                new Member(new NamedTypeReference("PolyRuntimeStorage", "Poly.Runtime"), "RunEventTransactionAsync"),
                 [Db, lambda, new Variable("ct")]);
             if (!isVoid)
                 call = call with { TypeArguments = [HandlerParameterType(action.ResultTypeName!)] };
@@ -355,9 +350,8 @@ public sealed partial class MinimalApiGenerator {
         if (createsDirectly && BuildCreateHandlerMethod(entity, dbContextName) is { } createMethod)
             methods.Add(createMethod);
         var dependencies = ContractDependenciesOf(entity, actions);
-        var guardStateTypes = new List<TypeDefinitionNode>();
         foreach (var action in actions) {
-            if (BuildActionHandlerMethod(entity, action, dbContextName, dependencies, guardStateTypes) is { } method)
+            if (BuildActionHandlerMethod(entity, action, dbContextName, dependencies) is { } method)
                 methods.Add(method);
             if (Refusal is not null)
                 return null;
@@ -375,7 +369,7 @@ public sealed partial class MinimalApiGenerator {
         }
         if (methods.Count == 0)
             return null;
-        return HandlerType($"{entity.Name}Actions", dbContextName, methods, dependencies.Values.ToList(), guardStateTypes);
+        return HandlerType($"{entity.Name}Actions", dbContextName, methods, dependencies.Values.ToList());
     }
 
     private TypeDefinitionNode BuildQueriesType(Entity entity, IReadOnlyList<string> policies, string dbContextName) {
@@ -386,8 +380,7 @@ public sealed partial class MinimalApiGenerator {
     }
 
     private TypeDefinitionNode HandlerType(string name, string dbContextName, List<MethodDefinitionNode> methods,
-        IReadOnlyList<ContractDependency>? dependencies = null,
-        IReadOnlyList<TypeDefinitionNode>? nestedTypes = null) {
+        IReadOnlyList<ContractDependency>? dependencies = null) {
         var dbType = new NamedTypeReference(dbContextName);
         var dbParam = new Parameter("db", dbType);
         var dbField = new Variable("_db");
@@ -418,20 +411,6 @@ public sealed partial class MinimalApiGenerator {
                 : Poly.Introspection.AccessModifier.Internal) {
             IsSealed = true,
             BlankLineBetweenMembers = true,
-            NestedTypes = nestedTypes is { Count: > 0 } ? nestedTypes : null,
-        };
-    }
-
-    private static TypeDefinitionNode BuildGuardStateType(string name, int count) {
-        var boolType = TypeReference.To(typeof(bool));
-        return new TypeDefinitionNode(
-            name,
-            PrimaryConstructorParameters: [.. Enumerable.Range(0, count).Select(index => new Parameter($"G{index}", boolType))],
-            Semantics: new TypeDefinitionSemantics(
-                TypeDefinitionMutability.Immutable,
-                TypeDefinitionEqualitySemantics.Value),
-            AccessModifier: Poly.Introspection.AccessModifier.Private) {
-            IsSealed = true,
         };
     }
 
@@ -689,7 +668,7 @@ public sealed partial class MinimalApiGenerator {
     }
 
     private MethodDefinitionNode? BuildActionHandlerMethod(Entity entity, BehaviorAction action, string dbContextName,
-        IReadOnlyDictionary<string, ContractDependency> dependencies, ICollection<TypeDefinitionNode> guardStateTypes) {
+        IReadOnlyDictionary<string, ContractDependency> dependencies) {
         var detachedReturn = PlanDetachedCreateReturn(entity, action);
         if (Refusal is not null)
             return null;
@@ -751,15 +730,13 @@ public sealed partial class MinimalApiGenerator {
         var nodes = new List<Node>();
         var entityVar = new Variable("entity");
         var sharesTransaction = DomainModuleLowering.ActionDispatchesContractEventHook(_domain, entity, action.Name);
-        if (sharesTransaction)
-            _handlersNeedSharedTransaction = true;
         var actionNodes = new List<Node>();
         var actionLocals = new List<Node>();
         MethodDefinitionNode FinishAction() {
             if (sharesTransaction) {
                 var lambda = new Lambda([], new Block(actionNodes, actionLocals)) { IsAsync = true };
                 var call = new Invoke(
-                    new Member(new NamedTypeReference(HandlerSupportName()), "RunEventTransactionAsync"),
+                    new Member(new NamedTypeReference("PolyRuntimeStorage", "Poly.Runtime"), "RunEventTransactionAsync"),
                     [Db, lambda, new Variable("ct")]);
                 if (!(action.IsVoid || action.ResultTypeName is null))
                     call = call with { TypeArguments = [HandlerParameterType(action.ResultTypeName!)] };
@@ -771,38 +748,29 @@ public sealed partial class MinimalApiGenerator {
             return DefineHandler(new Block(nodes, locals));
         }
 
-        var safeGuards = FindSafeActionGuards(entity, action);
-        if (safeGuards is not null)
+        var guardPlan = FindActionGuardPlan(entity, action);
+        var actionDefinition = guardPlan?.Definition;
+        var leadingClientTerms = guardPlan?.ClientTerms ?? [];
+        var guardCollections = FindGuardCollectionPlan(entity, action);
+        if (guardCollections is not null)
             _handlersNeedLinq = true;
-        var guardPlan = safeGuards is null ? FindActionGuardPlan(entity, action) : null;
-        var actionDefinition = safeGuards?.Definition ?? guardPlan?.Definition;
-        var leadingClientTerms = safeGuards is not null
-            ? safeGuards.Terms.TakeWhile(term => term.ClientOnly).ToList()
-            : guardPlan?.ClientTerms ?? [];
-        var reads = safeGuards is null ? ReadsOf(entity, action) : ReadsOf(entity, action, safeGuards.IgnoredNodes);
+        var reads = guardCollections is null ? ReadsOf(entity, action) : ReadsOf(entity, action, guardCollections.IgnoredNodes);
         var thisReads = reads.Roots.FirstOrDefault(root => root.Name == "this")?.Children ?? [];
-        var guardIncludes = safeGuards?.CollectionIncludes
+        var guardIncludes = guardCollections?.CollectionIncludes
             .Where(include => !thisReads.Any(node => string.Equals(node.Navigation, include.Navigation, StringComparison.Ordinal)))
             .ToList();
         var query = BuildLoadedQuery(DbMember(Pluralizer.Pluralize(entity.Name)), entity.Name, thisReads, guardIncludes,
             noTracking: IsReadOnlyBehaviorAction(entity, action));
         var keyParam = new Variable(keyParamName);
         var routePredicate = RouteKeyPredicate(entity, store, key, new Variable("x"), keyParam);
-        var predicate = routePredicate;
-        if (safeGuards is not null) {
-            foreach (var guardTerm in safeGuards.Terms)
-                if (!guardTerm.ClientOnly)
-                    predicate = new Poly.AbstractSyntax.Nodes.And(predicate, guardTerm.Predicate!);
-        }
         Node BuildEntityLoad() =>
             ConfiguredAwait(new Invoke(
                 new Member(query, "SingleOrDefaultAsync"),
-                new Lambda([new Parameter("x")], predicate),
+                new Lambda([new Parameter("x")], routePredicate),
                 new Variable("ct")));
-        var firstStateIndex = leadingClientTerms.Count;
         // The entity method checks value-type payloads first, then required references, then its
         // other guards; the handler runs the same preamble before any query so a bad payload never
-        // loses to a client guard or a SQL/guard-state failure.
+        // loses to a client guard or a missing row.
         if (actionDefinition is not null)
             nodes.AddRange(ValuePayloadGuardWriter.Guards(entity, actionDefinition, _domain, _analysis, returnType));
         if (actionDefinition is not null) {
@@ -817,9 +785,7 @@ public sealed partial class MinimalApiGenerator {
         // Entity-reference action parameters arrive as their target's route key. Resolve each one inside
         // this DbContext, loading the navigations the action reads through it, so the domain action always
         // receives a tracked graph (a missing key is a typed MissingTarget, never a fabricated instance).
-        var entityRefReads = entityRefParameters.Count == 0
-            ? null
-            : safeGuards is null ? reads : ReadsOf(entity, action);
+        var entityRefReads = entityRefParameters.Count == 0 ? null : reads;
         foreach (var entityRef in entityRefParameters) {
             var keyValue = new Variable(entityRef.KeyParameterName);
             var localVar = new Variable(entityRef.Parameter.Name);
@@ -852,82 +818,11 @@ public sealed partial class MinimalApiGenerator {
         }
         locals.Add(entityVar);
         nodes.Add(new Assignment(entityVar, BuildEntityLoad()));
-        if (safeGuards is null) {
-            nodes.Add(new IfStatement(
-                new Equal(entityVar, new Constant(null!)),
-                new Block([FailureReturn(returnType, "MissingTarget",
-                    new Constant($"{entity.Name} not found."),
-                    new Constant($"{entity.Name}.{key.Name}"))])));
-        }
-        else {
-            var terms = safeGuards.Terms;
-            var stateTerms = terms.Where(term => !term.ClientOnly).ToList();
-            var guardTypeName = $"{DomainTypeMapping.ToPascalCase(entity.Name)}{DomainTypeMapping.ToPascalCase(action.Name)}GuardState";
-            var guardStateVar = new Variable("guardState") {
-                DeclaredType = stateTerms.Count == 1
-                    ? new OptionalTypeReference(TypeReference.To(typeof(bool)))
-                    : new OptionalTypeReference(new NamedTypeReference(guardTypeName)),
-            };
-            var guardedLocals = new List<Node> { guardStateVar };
-            Node guardQuery = new Invoke(new Member(DbMember(Pluralizer.Pluralize(entity.Name)), "AsNoTracking"));
-            guardQuery = new Invoke(new Member(guardQuery, "Where"),
-                new Lambda([new Parameter("x")], routePredicate));
-            Node guardProjection;
-            if (stateTerms.Count == 1) {
-                guardProjection = new TypeCast(
-                    stateTerms[0].Predicate!,
-                    new OptionalTypeReference(TypeReference.To(typeof(bool))));
-            }
-            else {
-                guardStateTypes.Add(BuildGuardStateType(guardTypeName, stateTerms.Count));
-                guardProjection = new New(new NamedTypeReference(guardTypeName),
-                    [.. stateTerms.Select(term => term.Predicate!)]);
-            }
-            guardQuery = new Invoke(new Member(guardQuery, "Select"),
-                new Lambda([new Parameter("x")], guardProjection));
-            var guardedBody = new List<Node> {
-                new Assignment(guardStateVar, ConfiguredAwait(new Invoke(
-                    new Member(guardQuery, "SingleOrDefaultAsync"),
-                    new Variable("ct")))),
-                new IfStatement(
-                    new Equal(guardStateVar, new Constant(null!)),
-                    new Block([FailureReturn(returnType, "MissingTarget",
-                        new Constant($"{entity.Name} not found."),
-                        new Constant($"{entity.Name}.{key.Name}"))])),
-            };
-            var stateIndex = 0;
-            var returnsImmediately = false;
-            for (var i = firstStateIndex; i < terms.Count; i++) {
-                var term = terms[i];
-                if (term.ClientOnly) {
-                    if (EmitClientGuardCheck(guardedBody, locals, returnType, term)) {
-                        returnsImmediately = true;
-                        break;
-                    }
-                    continue;
-                }
-                Node failed = stateTerms.Count == 1
-                    ? new Poly.AbstractSyntax.Nodes.Not(new Member(guardStateVar, "Value"))
-                    : new Poly.AbstractSyntax.Nodes.Not(new Member(guardStateVar, $"G{stateIndex}"));
-                stateIndex++;
-                guardedBody.Add(new IfStatement(failed, new Block([GuardFailureReturn(returnType, term)])));
-            }
-            // Every projected guard passed while the filtered load saw no row: the row changed between
-            // the two reads. Retry once and report MissingTarget only if it is still absent, never a
-            // guard failure when no guard failed. A constant-false client guard already returns, so
-            // nothing after it is emitted (CS0162).
-            if (!returnsImmediately) {
-                guardedBody.Add(new Assignment(entityVar, BuildEntityLoad()));
-                guardedBody.Add(new IfStatement(
-                    new Equal(entityVar, new Constant(null!)),
-                    new Block([FailureReturn(returnType, "MissingTarget",
-                        new Constant($"{entity.Name} not found."),
-                        new Constant($"{entity.Name}.{key.Name}"))])));
-            }
-            nodes.Add(new IfStatement(
-                new Equal(entityVar, new Constant(null!)),
-                new Block(guardedBody, guardedLocals)));
-        }
+        nodes.Add(new IfStatement(
+            new Equal(entityVar, new Constant(null!)),
+            new Block([FailureReturn(returnType, "MissingTarget",
+                new Constant($"{entity.Name} not found."),
+                new Constant($"{entity.Name}.{key.Name}"))])));
         nodes.AddRange(RestoreSubscribersCall(MovesOfAction(entity, action.Name)));
 
         if (TryBuildActionInvokeArguments(entity, action, actionParamNodes, dependencies) is not { } invokeArgs)
@@ -1825,622 +1720,73 @@ public sealed partial class MinimalApiGenerator {
         var failureType = new OptionalTypeReference(new NamedTypeReference("DomainFailure", "Poly.Runtime"));
         var columns = AllUniqueColumns();
         var indexes = AllUniqueIndexes();
-        var hasUnique = columns.Count > 0 || indexes.Count > 0;
 
         // Unique metadata is flattened into string arrays instead of nested record/class types: the
-        // generated support stays a single class, nested types cannot leak public mutable properties,
-        // and the C# reader/writer round-trips the exact shape.
-        FieldDefinitionNode? uniqueColumnsField = null;
-        if (columns.Count > 0) {
-            var columnElements = new List<CollectionElement>();
-            foreach (var column in columns) {
-                columnElements.Add(new CollectionElement(new Constant(column.Table)));
-                columnElements.Add(new CollectionElement(new Constant(column.DbColumn)));
-                columnElements.Add(new CollectionElement(new Constant(column.Column)));
-                columnElements.Add(new CollectionElement(new Constant($"{column.Entity}.{column.Column}")));
-                columnElements.Add(new CollectionElement(new Constant(column.Violation)));
-            }
-            uniqueColumnsField = new FieldDefinitionNode(
-                "UniqueColumns",
-                new TypeReference("string[]"),
-                DefaultValue: new CollectionExpression(columnElements),
-                IsStatic: true,
-                IsReadOnly: true,
-                AccessModifier: Poly.Introspection.AccessModifier.Private);
+        // per-domain support stays a single class holding only its own metadata, while the generic
+        // save/unique/transaction helpers live once in Poly.Runtime.PolyRuntimeStorage.
+        var columnElements = new List<CollectionElement>();
+        foreach (var column in columns) {
+            columnElements.Add(new CollectionElement(new Constant(column.Table)));
+            columnElements.Add(new CollectionElement(new Constant(column.DbColumn)));
+            columnElements.Add(new CollectionElement(new Constant(column.Column)));
+            columnElements.Add(new CollectionElement(new Constant($"{column.Entity}.{column.Column}")));
+            columnElements.Add(new CollectionElement(new Constant(column.Violation)));
         }
+        var uniqueColumnsField = new FieldDefinitionNode(
+            "UniqueColumns",
+            new TypeReference("string[]"),
+            DefaultValue: new CollectionExpression(columnElements),
+            IsStatic: true,
+            IsReadOnly: true,
+            AccessModifier: Poly.Introspection.AccessModifier.Private);
 
-        FieldDefinitionNode? uniqueIndexesField = null;
-        if (indexes.Count > 0) {
-            var indexElements = new List<CollectionElement>();
-            foreach (var index in indexes) {
-                indexElements.Add(new CollectionElement(new Constant(string.Join(",", index.Patterns))));
-                indexElements.Add(new CollectionElement(new Constant(string.Join(",", index.KeyColumns))));
-                indexElements.Add(new CollectionElement(new Constant(index.ElementPath)));
-                indexElements.Add(new CollectionElement(new Constant(index.Violation)));
-            }
-            uniqueIndexesField = new FieldDefinitionNode(
-                "UniqueIndexes",
-                new TypeReference("string[]"),
-                DefaultValue: new CollectionExpression(indexElements),
-                IsStatic: true,
-                IsReadOnly: true,
-                AccessModifier: Poly.Introspection.AccessModifier.Private);
+        var indexElements = new List<CollectionElement>();
+        foreach (var index in indexes) {
+            indexElements.Add(new CollectionElement(new Constant(string.Join(",", index.Patterns))));
+            indexElements.Add(new CollectionElement(new Constant(string.Join(",", index.KeyColumns))));
+            indexElements.Add(new CollectionElement(new Constant(index.ElementPath)));
+            indexElements.Add(new CollectionElement(new Constant(index.Violation)));
         }
-
-        var propertyInfoType = new NamedTypeReference("PropertyInfo", "System.Reflection");
-        var intPropertiesType = new NamedTypeReference("ConcurrentDictionary", "System.Collections.Concurrent",
-            TypeArguments: [stringType, propertyInfoType]);
-        var intPropertiesField = new FieldDefinitionNode(
-            "_intProperties",
-            intPropertiesType,
-            DefaultValue: new New(intPropertiesType),
+        var uniqueIndexesField = new FieldDefinitionNode(
+            "UniqueIndexes",
+            new TypeReference("string[]"),
+            DefaultValue: new CollectionExpression(indexElements),
             IsStatic: true,
             IsReadOnly: true,
             AccessModifier: Poly.Introspection.AccessModifier.Private);
 
         var methods = new List<MethodDefinitionNode> {
-            BuildSharedSaveMethod(stringType, failureType, hasUnique, indexes.Count > 0),
+            BuildSharedSaveMethod(stringType, failureType),
         };
-        if (_handlersNeedSharedTransaction) {
-            methods.AddRange(BuildSharedTransactionMethods());
-            methods.Add(BuildSharedRollbackMethod());
-        }
-        if (hasUnique) {
-            methods.Add(BuildSharedUniqueFailureMethod(
-                stringType, failureType, columns.Count > 0, indexes.Count > 0));
-            methods.Add(BuildUniqueIdentifyingClauseMethod(stringType));
-            if (columns.Count > 0)
-                methods.Add(BuildMatchesUniqueColumnMethod(stringType));
-            if (indexes.Count > 0)
-                methods.Add(BuildMatchesUniqueIndexMethod(stringType));
-            methods.Add(BuildContainsIdentifierMethod(stringType));
-            methods.Add(BuildNormalizeIdentifierTextMethod(stringType));
-            methods.Add(BuildIsIdentifierCharacterMethod());
-            methods.Add(BuildSharedIsUniqueViolationMethod(stringType));
-            methods.Add(BuildReadIntPropertyMethod(stringType, propertyInfoType));
-        }
 
-        var fields = new List<FieldDefinitionNode>();
-        if (uniqueColumnsField is not null)
-            fields.Add(uniqueColumnsField);
-        if (uniqueIndexesField is not null)
-            fields.Add(uniqueIndexesField);
-        fields.Add(intPropertiesField);
         return new TypeDefinitionNode(
             HandlerSupportName(),
             Constructors: null,
             Methods: methods,
-            Fields: fields,
+            Fields: [uniqueColumnsField, uniqueIndexesField],
             AccessModifier: Poly.Introspection.AccessModifier.Internal) {
             IsStatic = true,
             BlankLineBetweenMembers = true,
         };
     }
 
-    private IReadOnlyList<MethodDefinitionNode> BuildSharedTransactionMethods() {
-        var resultType = new NamedTypeReference("DomainResult", "Poly.Runtime");
-        var typedResultType = new NamedTypeReference("DomainResult", "Poly.Runtime",
-            TypeArguments: [new NamedTypeReference("T")]);
-        return [
-            BuildSharedTransactionMethod(resultType, null),
-            BuildSharedTransactionMethod(typedResultType, [new Parameter("T")]),
-        ];
-    }
-
-    private MethodDefinitionNode BuildSharedTransactionMethod(Node resultType, IReadOnlyList<Parameter>? genericParameters) {
-        var dbType = new NamedTypeReference("DbContext");
-        var taskType = new NamedTypeReference(TaskTypeName, TypeArguments: [resultType]);
-        var bodyType = new NamedTypeReference("Func", "System", TypeArguments: [taskType]);
-        var parameters = new List<Parameter> {
-            new("db", dbType),
-            new("body", bodyType),
-            new("ct", new NamedTypeReference(CancellationTokenTypeName)),
-        };
-        var db = new Variable("db");
-        var body = new Variable("body");
-        var ct = new Variable("ct");
-        var ambient = new Variable("ambient");
-        var callerTransaction = new Variable("callerTransaction");
-        var transaction = new Variable("transaction");
-        var scope = new Variable("scope");
-        var result = new Variable("result");
-        var workspaceScopeType = new NamedTypeReference("WorkspaceTransactionScope", "Poly.Runtime");
-        var database = new Member(db, "Database");
-        var currentTransaction = new Member(database, "CurrentTransaction");
-        var databaseConnection = new Invoke(new Member(database, "GetDbConnection"));
-        var sameConnection = new Invoke(
-            new Member(new TypeReference("object"), "ReferenceEquals"),
-            [databaseConnection, new Member(ambient, "Connection")]);
-        var beginTransaction = ConfiguredAwait(new Invoke(new Member(database, "BeginTransactionAsync"), ct));
-        var enterScope = new Invoke(new Member(workspaceScopeType, "Enter"),
-            new Invoke(new Member(transaction, "GetDbTransaction")));
-        var enterCallerScope = new Invoke(new Member(workspaceScopeType, "Enter"),
-            new Invoke(new Member(callerTransaction, "GetDbTransaction")));
-        var rollback = ConfiguredAwait(new Invoke(new Variable("RollbackSharedTransactionAsync"), transaction));
-        var commit = ConfiguredAwait(new Invoke(new Member(transaction, "CommitAsync"), ct));
-        var disposeScope = new Invoke(new Member(scope, "Dispose"));
-        var disposeTransaction = ConfiguredAwait(new Invoke(new Member(transaction, "DisposeAsync")));
-        var nodes = new List<Node> {
-            new Assignment(ambient, new Member(workspaceScopeType, "CurrentTransaction")),
-            new IfStatement(
-                new NotEqual(ambient, new Constant(null!)),
-                new Block([
-                    new IfStatement(
-                        new Poly.AbstractSyntax.Nodes.And(
-                            new Equal(currentTransaction, new Constant(null!)),
-                            sameConnection),
-                        new Block([
-                            new Invoke(new Member(database, "UseTransaction"), ambient),
-                        ])),
-                    new Return(ConfiguredAwait(new Invoke(body))),
-                ])),
-            new Assignment(callerTransaction, currentTransaction),
-            new IfStatement(
-                new NotEqual(callerTransaction, new Constant(null!)),
-                new Block([
-                    new UsingStatement(
-                        new Assignment(new Variable("callerScope"), enterCallerScope),
-                        new Block([new Return(ConfiguredAwait(new Invoke(body)))])),
-                ])),
-            new Assignment(transaction, beginTransaction),
-            new Assignment(scope, enterScope),
-            new TryCatchFinally(
-                new Block([
-                    new Assignment(result, ConfiguredAwait(new Invoke(body))),
-                    new IfStatement(
-                        new Poly.AbstractSyntax.Nodes.Not(new Member(result, "IsSuccess")),
-                        new Block([
-                            rollback,
-                            new Return(result),
-                        ])),
-                    commit,
-                    new Return(result),
-                ], [result]),
-                CatchClauses: [
-                    new CatchClause(null, null, new Block([
-                        rollback,
-                        new ThrowStatement(new Constant(null!)) { IsRethrow = true },
-                    ])),
-                ],
-                FinallyBlock: new Block([
-                    disposeScope,
-                    disposeTransaction,
-                ])),
-        };
-        return new MethodDefinitionNode(
-            "RunEventTransactionAsync",
-            taskType,
-            Parameters: parameters,
-            Body: new Block(nodes, [ambient, callerTransaction, transaction, scope]),
-            IsAsync: true,
-            IsStatic: true,
-            GenericParameters: genericParameters,
-            AccessModifier: Poly.Introspection.AccessModifier.Internal);
-    }
-
-    private MethodDefinitionNode BuildSharedRollbackMethod() {
-        var transactionType = new NamedTypeReference("IDbContextTransaction", "Microsoft.EntityFrameworkCore.Storage");
-        var transaction = new Parameter("transaction", transactionType);
-        var transactionVar = new Variable("transaction");
-        var rollback = ConfiguredAwait(new Invoke(new Member(transactionVar, "RollbackAsync"),
-            new Member(new NamedTypeReference(CancellationTokenTypeName), "None")));
-        return new MethodDefinitionNode(
-            "RollbackSharedTransactionAsync",
-            new NamedTypeReference(TaskTypeName),
-            Parameters: [transaction],
-            Body: new Block([
-                new TryCatchFinally(
-                    new Block([rollback]),
-                    CatchClauses: [new CatchClause(new NamedTypeReference("Exception", "System"), null, new Block([]))]),
-            ]),
-            IsAsync: true,
-            IsStatic: true,
-            AccessModifier: Poly.Introspection.AccessModifier.Private);
-    }
-
-    private MethodDefinitionNode BuildSharedSaveMethod(Node stringType, Node failureType, bool withUnique, bool withUniqueIndexFallback) {
+    private MethodDefinitionNode BuildSharedSaveMethod(Node stringType, Node failureType) {
         var db = new NamedTypeReference("DbContext");
-        var dbVar = new Variable("db");
-        var entityVar = new Variable("entity");
-        var keyVar = new Variable("key");
-        var exVar = new Variable("ex");
-        var failureVar = new Variable("failure");
-        var concurrencyReturn = new Return(new Invoke(
-            new Member(new NamedTypeReference("DomainFailure", "Poly.Runtime"), "Conflict"),
-            new InterpolatedString(
-                ["Concurrency conflict on '", "' '", "': the row changed after this request read it, so the request was not applied; retry it."],
-                [entityVar, keyVar])));
-        // A failed save must not leave pending Added/Modified/Deleted entries in the context: a retry,
-        // a later SaveChanges or handler reuse on the same scoped context would otherwise persist them.
-        Node ClearTrackedState() =>
-            new Invoke(new Member(new Member(dbVar, "ChangeTracker"), "Clear"));
-        var catches = new List<CatchClause> {
-            new(new NamedTypeReference("DbUpdateConcurrencyException"), null,
-                new Block([ClearTrackedState(), concurrencyReturn])),
-        };
-        if (withUnique) {
-            var fallbackMessage = new Poly.AbstractSyntax.Nodes.Add(
-                new Poly.AbstractSyntax.Nodes.Add(
-                    new Constant("Unique constraint violated: a unique constraint on '"), entityVar),
-                new Constant("' rejected the write."));
-            catches.Add(new CatchClause(
-                new NamedTypeReference("DbUpdateException"),
-                "ex",
-                Stmts([
-                    ClearTrackedState(),
-                    new Assignment(failureVar, new Invoke(
-                        new Variable("UniqueFailure"), exVar)),
-                    new IfStatement(
-                        new NotEqual(failureVar, new Constant(null!)),
-                        new Block([new Return(failureVar)])),
-                    // A composite unique violation that no metadata entry attributes (for example a
-                    // provider whose message names no known index) must still fail closed as Unique,
-                    // never crash as an unhandled update exception.
-                    .. (withUniqueIndexFallback
-                        ? new Node[] {
-                            new IfStatement(
-                                new Invoke(new Variable("IsUniqueViolation"), exVar),
-                                new Block([new Return(FailureReturnExpression("Unique", fallbackMessage, entityVar))])),
-                        }
-                        : []),
-                    new ThrowStatement(new Constant(null!)) { IsRethrow = true },
-                ])));
-        }
-        else {
-            catches.Add(new CatchClause(
-                new NamedTypeReference("DbUpdateException"),
-                null,
-                new Block([
-                    ClearTrackedState(),
-                    new ThrowStatement(new Constant(null!)) { IsRethrow = true },
-                ])));
-        }
-        // Cancellation and provider failures must also leave no pending Added/Modified/Deleted entries
-        // for a later save or a reused scoped context to observe.
-        catches.Add(new CatchClause(
-            new NamedTypeReference("Exception", "System"),
-            null,
-            new Block([
-                ClearTrackedState(),
-                new ThrowStatement(new Constant(null!)) { IsRethrow = true },
-            ])));
-        var bodyNodes = new List<Node> {
-            new TryCatchFinally(
-                new Block([
-                    new Await(new Invoke(
-                        new Member(new Invoke(new Member(dbVar, "SaveChangesAsync"), new Variable("ct")), "ConfigureAwait"),
-                        new Constant(false))),
-                    new Return(new Constant(null!)),
-                ]),
-                CatchClauses: catches),
-        };
+        var dbVar = new Parameter("db", db);
+        var entityParam = new Parameter("entity", stringType);
+        var keyParam = new Parameter("key", new OptionalTypeReference(TypeReference.To(typeof(object))));
+        var ctParam = new Parameter("ct", new NamedTypeReference("CancellationToken"));
+        var call = new Invoke(
+            new Member(new NamedTypeReference("PolyRuntimeStorage", "Poly.Runtime"), "SaveAsync"),
+            [new Variable("db"), new Variable("entity"), new Variable("key"), new Variable("ct"),
+             new Variable("UniqueColumns"), new Variable("UniqueIndexes")]);
         return new MethodDefinitionNode(
             "SaveAsync",
             new NamedTypeReference("Task", TypeArguments: [failureType]),
-            [new Parameter("db", db),
-             new Parameter("entity", stringType),
-             new Parameter("key", new OptionalTypeReference(TypeReference.To(typeof(object)))),
-             new Parameter("ct", new NamedTypeReference("CancellationToken"))],
-            new Block(bodyNodes),
-            IsAsync: true,
+            [dbVar, entityParam, keyParam, ctParam],
+            new Block([new Return(call)]),
             IsStatic: true,
             AccessModifier: Poly.Introspection.AccessModifier.Internal);
-    }
-
-    private MethodDefinitionNode BuildSharedUniqueFailureMethod(
-        Node stringType, Node failureType, bool withUniqueColumns, bool withUniqueIndexes) {
-        var exVar = new Variable("ex");
-        var innerVar = new Variable("inner") { DeclaredType = new OptionalTypeReference(TypeReference.To(typeof(Exception))) };
-        var messageVar = new Variable("message") { DeclaredType = stringType };
-        var normalizedVar = new Variable("normalized") { DeclaredType = stringType };
-        var nodes = new List<Node> {
-            new IfStatement(
-                new Poly.AbstractSyntax.Nodes.Not(new Invoke(new Variable("IsUniqueViolation"), exVar)),
-                new Block([new Return(new Constant(null!))])),
-            new Assignment(innerVar, new Member(exVar, "InnerException")),
-            new Assignment(messageVar, new Member(new NullForgiving(innerVar), "Message")),
-            new Assignment(normalizedVar, new Invoke(new Variable("UniqueIdentifyingClause"),
-                new Invoke(new Variable("NormalizeIdentifierText"), messageVar))),
-        };
-        if (withUniqueIndexes) {
-            var i = new Variable("i") { DeclaredType = TypeReference.To(typeof(int)) };
-            Node At(int offset) => new IndexAccess(new Variable("UniqueIndexes"),
-                new Poly.AbstractSyntax.Nodes.Add(new Variable("i"), new Constant(offset)));
-            var indexReturn = new Return(new Invoke(
-                new Member(new NamedTypeReference("DomainFailure", "Poly.Runtime"), "Unique"),
-                At(3), At(2)));
-            nodes.Add(new ForLoop(
-                new Assignment(i, new Constant(0)),
-                new LessThan(new Variable("i"), new Member(new Variable("UniqueIndexes"), "Length")),
-                new Assignment(i, new Poly.AbstractSyntax.Nodes.Add(new Variable("i"), new Constant(4))),
-                new Block([
-                    new IfStatement(
-                        new Invoke(new Variable("MatchesUniqueIndex"), normalizedVar, At(0), At(1)),
-                        new Block([indexReturn])),
-                ]),
-                DeclaredVariables: [i]));
-        }
-        if (withUniqueColumns) {
-            var i = new Variable("i") { DeclaredType = TypeReference.To(typeof(int)) };
-            Node At(int offset) => new IndexAccess(new Variable("UniqueColumns"),
-                new Poly.AbstractSyntax.Nodes.Add(new Variable("i"), new Constant(offset)));
-            var columnReturn = new Return(new Invoke(
-                new Member(new NamedTypeReference("DomainFailure", "Poly.Runtime"), "Unique"),
-                At(4), At(3)));
-            nodes.Add(new ForLoop(
-                new Assignment(i, new Constant(0)),
-                new LessThan(new Variable("i"), new Member(new Variable("UniqueColumns"), "Length")),
-                new Assignment(i, new Poly.AbstractSyntax.Nodes.Add(new Variable("i"), new Constant(5))),
-                new Block([
-                    new IfStatement(
-                        new Invoke(new Variable("MatchesUniqueColumn"), normalizedVar, At(0), At(1), At(2)),
-                        new Block([columnReturn])),
-                ]),
-                DeclaredVariables: [i]));
-        }
-        nodes.Add(new Return(new Constant(null!)));
-        return new MethodDefinitionNode(
-            "UniqueFailure",
-            failureType,
-            [new Parameter("ex", new NamedTypeReference("DbUpdateException"))],
-            new Block(nodes, [innerVar, messageVar, normalizedVar]),
-            IsStatic: true,
-            AccessModifier: Poly.Introspection.AccessModifier.Private);
-    }
-
-    private MethodDefinitionNode BuildMatchesUniqueIndexMethod(Node stringType) {
-        var normalized = new Parameter("normalized", stringType);
-        var patterns = new Parameter("patterns", stringType);
-        var keyColumns = new Parameter("keyColumns", stringType);
-        var pattern = new Variable("pattern");
-        var column = new Variable("column");
-        Node Contains(Node value) => new Invoke(new Variable("ContainsIdentifier"), normalized, value);
-        Node Split(Node text) => new Invoke(new Member(text, "Split"), new Constant(','));
-        return new MethodDefinitionNode(
-            "MatchesUniqueIndex",
-            TypeReference.To(typeof(bool)),
-            [normalized, patterns, keyColumns],
-            new Block([
-                new ForEachLoop(pattern, Split(patterns), new Block([
-                    new IfStatement(
-                        Contains(pattern),
-                        new Block([new Return(new Constant(true))])),
-                ])),
-                new ForEachLoop(column, Split(keyColumns), new Block([
-                    new IfStatement(
-                        new Poly.AbstractSyntax.Nodes.Not(Contains(column)),
-                        new Block([new Return(new Constant(false))])),
-                ])),
-                new Return(new Poly.AbstractSyntax.Nodes.GreaterThan(
-                    new Member(keyColumns, "Length"), new Constant(0))),
-            ]),
-            IsStatic: true,
-            AccessModifier: Poly.Introspection.AccessModifier.Private);
-    }
-
-    private MethodDefinitionNode BuildUniqueIdentifyingClauseMethod(Node stringType) {
-        var message = new Parameter("message", stringType);
-        var clause = new Variable("clause") { DeclaredType = stringType };
-        var cut = new Variable("cut") { DeclaredType = TypeReference.To(typeof(int)) };
-        Node IndexOf(string marker) => new Invoke(new Member(new Variable("clause"), "IndexOf"),
-            new Constant(marker),
-            new Member(new NamedTypeReference("StringComparison", "System"), "OrdinalIgnoreCase"));
-        Node After(int offset) => new Invoke(new Member(new Variable("clause"), "Substring"),
-            new Poly.AbstractSyntax.Nodes.Add(cut, new Constant(offset)));
-        List<Node> CutBefore(string marker) => [
-            new Assignment(cut, IndexOf(marker)),
-            new IfStatement(
-                new GreaterThanOrEqual(cut, new Constant(0)),
-                new Block([new Assignment(clause, new Invoke(new Member(new Variable("clause"), "Substring"),
-                    new Constant(0), cut))])),
-        ];
-        var nodes = new List<Node> {
-            new Assignment(clause, message),
-        };
-        nodes.AddRange(CutBefore("duplicate key value is"));
-        nodes.AddRange(CutBefore("DETAIL:"));
-        nodes.AddRange([
-            new Assignment(cut, IndexOf(" for key ")),
-            new IfStatement(
-                new GreaterThanOrEqual(cut, new Constant(0)),
-                new Block([new Assignment(clause, After(9))])),
-        ]);
-        return new MethodDefinitionNode(
-            "UniqueIdentifyingClause",
-            stringType,
-            [message],
-            new Block([.. nodes, new Return(clause)], [clause, cut]),
-            IsStatic: true,
-            AccessModifier: Poly.Introspection.AccessModifier.Private);
-    }
-
-    private MethodDefinitionNode BuildMatchesUniqueColumnMethod(Node stringType) {
-        var normalized = new Parameter("normalized", stringType);
-        var table = new Parameter("table", stringType);
-        var dbColumn = new Parameter("dbColumn", stringType);
-        var column = new Parameter("column", stringType);
-        Node Concat(params Node[] parts) {
-            Node result = parts[0];
-            for (var i = 1; i < parts.Length; i++)
-                result = new Poly.AbstractSyntax.Nodes.Add(result, parts[i]);
-            return result;
-        }
-        Node Contains(Node pattern) => new Invoke(new Variable("ContainsIdentifier"), new Variable("normalized"), pattern);
-        Node Patterns() {
-            var patterns = new[] {
-                Concat(table, new Constant("."), dbColumn),
-                Concat(table, new Constant("."), column),
-                Concat(new Constant("IX_"), table, new Constant("_"), dbColumn),
-                Concat(table, new Constant("_"), dbColumn),
-                Concat(table, new Constant("_"), column),
-                Concat(table, new Constant("_"), dbColumn, new Constant("_key")),
-                Concat(table, new Constant("_"), column, new Constant("_key")),
-                Concat(new Constant("UQ_"), table, new Constant("_"), dbColumn),
-                Concat(new Constant("UX_"), table, new Constant("_"), dbColumn),
-                Concat(new Constant("AK_"), table, new Constant("_"), dbColumn),
-                Concat(new Constant("AK_"), table, new Constant("_"), column),
-                Concat(table, new Constant("("), dbColumn, new Constant(")")),
-                Concat(table, new Constant("("), column, new Constant(")")),
-            };
-            Node combined = Contains(patterns[0]);
-            for (var i = 1; i < patterns.Length; i++)
-                combined = new Poly.AbstractSyntax.Nodes.Or(combined, Contains(patterns[i]));
-            return combined;
-        }
-        return new MethodDefinitionNode(
-            "MatchesUniqueColumn",
-            TypeReference.To(typeof(bool)),
-            [normalized, table, dbColumn, column],
-            new Block([
-                new Return(Patterns()),
-            ]),
-            IsStatic: true,
-            AccessModifier: Poly.Introspection.AccessModifier.Private);
-    }
-
-    private MethodDefinitionNode BuildContainsIdentifierMethod(Node stringType) {
-        var message = new Parameter("message", stringType);
-        var pattern = new Parameter("pattern", stringType);
-        var intType = TypeReference.To(typeof(int));
-        var boolType = TypeReference.To(typeof(bool));
-        var index = new Variable("index") { DeclaredType = intType };
-        var before = new Variable("before") { DeclaredType = boolType };
-        var afterIndex = new Variable("afterIndex") { DeclaredType = intType };
-        var after = new Variable("after") { DeclaredType = boolType };
-        Node IndexOf(int offset) => new Invoke(new Member(new Variable("message"), "IndexOf"),
-            new Variable("pattern"), new Poly.AbstractSyntax.Nodes.Add(index, new Constant(offset)),
-            new Member(new NamedTypeReference("StringComparison", "System"), "OrdinalIgnoreCase"));
-        var body = new Block([
-            new Assignment(index, new Invoke(new Member(new Variable("message"), "IndexOf"),
-                new Variable("pattern"), new Member(new NamedTypeReference("StringComparison", "System"), "OrdinalIgnoreCase"))),
-            new WhileLoop(
-                new GreaterThanOrEqual(index, new Constant(0)),
-                new Block([
-                    new Assignment(before, new Poly.AbstractSyntax.Nodes.Or(
-                        new Equal(index, new Constant(0)),
-                        new Poly.AbstractSyntax.Nodes.Not(new Invoke(new Variable("IsIdentifierCharacter"),
-                            new IndexAccess(message, new Poly.AbstractSyntax.Nodes.Subtract(index, new Constant(1))))))),
-                    new Assignment(afterIndex, new Poly.AbstractSyntax.Nodes.Add(index, new Member(new Variable("pattern"), "Length"))),
-                    new Assignment(after, new Poly.AbstractSyntax.Nodes.Or(
-                        new Equal(afterIndex, new Member(new Variable("message"), "Length")),
-                        new Poly.AbstractSyntax.Nodes.Not(new Invoke(new Variable("IsIdentifierCharacter"),
-                            new IndexAccess(message, afterIndex))))),
-                    new IfStatement(
-                        new Poly.AbstractSyntax.Nodes.And(before, after),
-                        new Block([new Return(new Constant(true))])),
-                    new Assignment(index, IndexOf(1)),
-                ], [before, afterIndex, after])),
-            new Return(new Constant(false)),
-        ], [index]);
-        return new MethodDefinitionNode(
-            "ContainsIdentifier",
-            TypeReference.To(typeof(bool)),
-            [message, pattern],
-            body,
-            IsStatic: true,
-            AccessModifier: Poly.Introspection.AccessModifier.Private);
-    }
-
-    private MethodDefinitionNode BuildNormalizeIdentifierTextMethod(Node stringType) {
-        var message = new Parameter("message", stringType);
-        Node Replace(Node source, string from) => new Invoke(new Member(source, "Replace"), new Constant(from), new Constant(""));
-        Node normalized = Replace(Replace(Replace(Replace(new Variable("message"), "\""), "["), "]"), "`");
-        return new MethodDefinitionNode(
-            "NormalizeIdentifierText",
-            stringType,
-            [message],
-            new Block([new Return(normalized)]),
-            IsStatic: true,
-            AccessModifier: Poly.Introspection.AccessModifier.Private);
-    }
-
-    private static MethodDefinitionNode BuildIsIdentifierCharacterMethod() {
-        var character = new Parameter("character", TypeReference.To(typeof(char)));
-        return new MethodDefinitionNode(
-            "IsIdentifierCharacter",
-            TypeReference.To(typeof(bool)),
-            [character],
-            new Block([new Return(new Poly.AbstractSyntax.Nodes.Or(
-                new Invoke(new Member(new NamedTypeReference("Char", "System"), "IsLetterOrDigit"), new Variable("character")),
-                new Equal(new Variable("character"), new Constant('_'))))]),
-            IsStatic: true,
-            AccessModifier: Poly.Introspection.AccessModifier.Private);
-    }
-
-    private MethodDefinitionNode BuildSharedIsUniqueViolationMethod(Node stringType) {
-        var exVar = new Variable("ex");
-        var innerVar = new Variable("inner");
-        var typeVar = new Variable("type");
-        var nameVar = new Variable("name");
-        var codeVar = new Variable("code");
-        var numberVar = new Variable("number");
-        Node ReadInt(Variable into) => new Assignment(into,
-            new Invoke(new Variable("ReadIntProperty"), innerVar, typeVar, new Constant(
-                ReferenceEquals(into, codeVar) ? "SqliteExtendedErrorCode" : "Number")));
-        Node CodeCheck(Variable value, int first, int second) => new Poly.AbstractSyntax.Nodes.Or(
-            new Equal(value, new Constant(first)),
-            new Equal(value, new Constant(second)));
-        var nodes = new List<Node> {
-            new Assignment(innerVar, new Member(exVar, "InnerException")),
-            new IfStatement(new Equal(innerVar, new Constant(null!)),
-                new Block([new Return(new Constant(false))])),
-            new Assignment(typeVar, new Invoke(new Member(innerVar, "GetType"))),
-            new Assignment(nameVar, new Member(typeVar, "Name")),
-            new IfStatement(new Equal(nameVar, new Constant("SqliteException")), Stmts([
-                ReadInt(codeVar),
-                new IfStatement(CodeCheck(codeVar, 2067, 1555), new Block([new Return(new Constant(true))])),
-            ])),
-            new IfStatement(new Equal(nameVar, new Constant("SqlException")), Stmts([
-                ReadInt(numberVar),
-                new IfStatement(CodeCheck(numberVar, 2601, 2627), new Block([new Return(new Constant(true))])),
-            ])),
-            new Return(new Constant(false)),
-        };
-        return new MethodDefinitionNode(
-            "IsUniqueViolation",
-            TypeReference.To(typeof(bool)),
-            [new Parameter("ex", new NamedTypeReference("DbUpdateException"))],
-            Stmts(nodes),
-            IsStatic: true,
-            AccessModifier: Poly.Introspection.AccessModifier.Private);
-    }
-
-    private MethodDefinitionNode BuildReadIntPropertyMethod(Node stringType, Node propertyInfoType) {
-        var inner = new Parameter("inner", TypeReference.To(typeof(Exception)));
-        var type = new Parameter("type", TypeReference.To(typeof(Type)));
-        var name = new Parameter("name", stringType);
-        var key = new Variable("key") { DeclaredType = stringType };
-        var property = new Variable("property") { DeclaredType = new OptionalTypeReference(propertyInfoType) };
-        var stored = new Variable("stored") { DeclaredType = propertyInfoType };
-        var value = new Variable("value") { DeclaredType = new OptionalTypeReference(TypeReference.To(typeof(object))) };
-        Node DictionaryCall(string method, params Node[] args) => new Invoke(new Member(new Variable("_intProperties"), method), args);
-        var nodes = new List<Node> {
-            new Assignment(key, new Poly.AbstractSyntax.Nodes.Add(
-                new Poly.AbstractSyntax.Nodes.Add(new Member(new Variable("type"), "FullName"), new Constant("|")),
-                new Variable("name"))),
-            new IfStatement(
-                new Poly.AbstractSyntax.Nodes.Not(DictionaryCall("ContainsKey", key)),
-                new Block([
-                    new Assignment(property, new Invoke(new Member(new Variable("type"), "GetProperty"), new Variable("name"))),
-                    new IfStatement(
-                        new Equal(property, new Constant(null!)),
-                        new Block([new Return(new Constant(null!))])),
-                    new Invoke(new Member(new Variable("_intProperties"), "TryAdd"), key, property),
-                ], [property])),
-            new Assignment(stored, new IndexAccess(new Variable("_intProperties"), key)),
-            new Assignment(value, new Invoke(new Member(new Variable("stored"), "GetValue"), new Variable("inner"))),
-            new IfStatement(
-                new Equal(value, new Constant(null!)),
-                new Block([new Return(new Constant(null!))])),
-            new Return(new Invoke(new Member(new NamedTypeReference("Convert", "System"), "ToInt32"), value)),
-        };
-        return new MethodDefinitionNode(
-            "ReadIntProperty",
-            new OptionalTypeReference(TypeReference.To(typeof(int))),
-            [inner, type, name],
-            new Block(nodes, [key, stored, value]),
-            IsStatic: true,
-            AccessModifier: Poly.Introspection.AccessModifier.Private);
     }
 
     private bool IsActionReadOnly(Entity entity, BehaviorAction action) =>

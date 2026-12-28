@@ -45,16 +45,7 @@ public class Order
     {
         this.Customer = child;
     }
-    internal DomainResult<OrderLine> CreateLines(long quantity, decimal unitPrice, StockItem item)
-    {
-        var __orderLineResult = OrderLine.Create(quantity, unitPrice, item, this);
-        if (!__orderLineResult.IsSuccess)
-        {
-            return DomainResult<OrderLine>.Failure(__orderLineResult.Error!);
-        }
-        var __orderLine = __orderLineResult.Value;
-        return DomainResult<OrderLine>.Success(__orderLine);
-    }
+    internal DomainResult<OrderLine> CreateLines(long quantity, decimal unitPrice, StockItem item) => OrderLine.Create(quantity, unitPrice, item, this);
     internal DomainResult AttachLines(OrderLine child)
     {
         if (child.Order != this)

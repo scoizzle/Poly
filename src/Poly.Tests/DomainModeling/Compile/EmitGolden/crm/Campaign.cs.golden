@@ -33,21 +33,11 @@ internal class Campaign
         get => this._membersView ?? (this._membersView = this._members.AsReadOnly());
     }
     public CampaignStage CurrentStage { get; private set; }
-    internal DomainResult<CampaignMember> CreateMembers(Contact contact)
-    {
-        var __campaignMemberResult = CampaignMember.Create(contact, this);
-        if (!__campaignMemberResult.IsSuccess)
-        {
-            return DomainResult<CampaignMember>.Failure(__campaignMemberResult.Error!);
-        }
-        var __campaignMember = __campaignMemberResult.Value;
-        return DomainResult<CampaignMember>.Success(__campaignMember);
-    }
-    internal DomainResult AttachMembers(CampaignMember child)
+    internal DomainResult<CampaignMember> CreateMembers(Contact contact) => CampaignMember.Create(contact, this);
+    internal void AttachMembers(CampaignMember child)
     {
         this._members.Add(child);
         child.AttachCampaign(this);
-        return DomainResult.Success();
     }
     internal DomainResult<CampaignMember> Enroll(Contact who)
     {

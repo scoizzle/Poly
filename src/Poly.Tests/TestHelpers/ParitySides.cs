@@ -348,7 +348,10 @@ sealed class PrintedSide(Domain domain, Assembly assembly, IReadOnlySet<string>?
             .FirstOrDefault(m => m.Name == name && m.GetParameters().Length == 1)
             ?? throw new ArgumentException($"Printed type '{Current.GetType().Name}' has no '{name}'.");
         foreach (var target in targets) {
-            var outcome = Unpack(method.Invoke(Current, [target])!);
+            var result = method.Invoke(Current, [target]);
+            if (method.ReturnType == typeof(void))
+                continue;
+            var outcome = Unpack(result!);
             if (!outcome.Success)
                 return outcome;
         }

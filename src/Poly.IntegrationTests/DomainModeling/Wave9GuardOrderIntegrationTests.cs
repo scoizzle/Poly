@@ -198,10 +198,11 @@ public sealed class Wave9GuardOrderIntegrationTests {
         var source = HandlerSource(PayloadAfterStateGuardFixture, "PayloadOrderStateHandlers.cs");
         var add = MethodSource(source, "AddAsync(string id", "\n    }\n");
         var payloadGuard = add.IndexOf("'Start'", StringComparison.Ordinal);
-        var guardStateQuery = add.IndexOf("GuardState(", StringComparison.Ordinal);
+        var entityLoad = add.IndexOf(".SingleOrDefaultAsync", StringComparison.Ordinal);
         await Assert.That(payloadGuard).IsGreaterThanOrEqualTo(0);
-        await Assert.That(guardStateQuery).IsGreaterThan(payloadGuard);
-        await Assert.That(add).Contains("if (!guardState.G0)");
+        await Assert.That(entityLoad).IsGreaterThan(payloadGuard);
+        await Assert.That(add).DoesNotContain("GuardState(");
+        await Assert.That(add).Contains("entity.Add(");
 
         var scenario = ParityScenario.FromDsl(
             PayloadAfterStateGuardFixture.Replace("uses sqlite", "uses persistence", StringComparison.Ordinal),

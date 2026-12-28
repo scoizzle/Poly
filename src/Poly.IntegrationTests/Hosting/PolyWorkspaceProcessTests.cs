@@ -271,6 +271,7 @@ public class PolyWorkspaceProcessTests {
             using Poly.Generated.Billing;
             using Poly.Generated.Contracts;
             using Poly.Generated.Host;
+            using Poly.Runtime;
 
             internal static class Program {
                 private static int Main() {
@@ -288,24 +289,24 @@ public class PolyWorkspaceProcessTests {
                         return 1;
                     }
                     var failed = new AuthoringProposalAcceptedEventDispatcher {
-                        RealtimeObserveProposalAcceptedHandler = _ => ContractCallResult.Failure("boom", ContractErrorKind.Constraint),
+                        RealtimeObserveProposalAcceptedHandler = _ => ContractCallResult.Failure("boom", DomainFailureKind.Constraint),
                     };
                     var failure = failed.Dispatch(new EventEnvelope<ProposalAcceptedPayload>("e2", "authoring", "ProposalAccepted", "key2", payload));
-                    if (failure.Succeeded || failure.ErrorMessage != "boom" || failure.ErrorKind != ContractErrorKind.Constraint) {
+                    if (failure.Succeeded || failure.ErrorMessage != "boom" || failure.ErrorKind != DomainFailureKind.Constraint) {
                         Console.Error.WriteLine("failure propagation failed");
                         return 2;
                     }
                     var missing = new AuthoringProposalAcceptedEventDispatcher {
                         RealtimeObserveProposalAcceptedHandler = null!,
                     }.Dispatch(new EventEnvelope<ProposalAcceptedPayload>("e3", "authoring", "ProposalAccepted", "key3", payload));
-                    if (missing.Succeeded || missing.ErrorKind != ContractErrorKind.MissingHandler) {
+                    if (missing.Succeeded || missing.ErrorKind != DomainFailureKind.MissingHandler) {
                         Console.Error.WriteLine("missing handler did not fail closed");
                         return 3;
                     }
                     var operation = new BillingOperationsAdapter(
                         request => request.Quantity > 0
                             ? ContractCallResult.Success()
-                            : ContractCallResult.Failure("bad", ContractErrorKind.Constraint));
+                            : ContractCallResult.Failure("bad", DomainFailureKind.Constraint));
                     var opOk = operation.View(new UsageCharge { Meter = Meter.Documents, Quantity = 3 });
                     if (!opOk.Succeeded) {
                         Console.Error.WriteLine("operation dispatch failed");
@@ -513,7 +514,7 @@ public class PolyWorkspaceProcessTests {
                         // plain POCO producer's in-memory mutation is discarded with the scoped DbContext and a
                         // fresh unit of work still sees the committed (Open) row.
                         var failingDispatcher = new AuthoringProposalAcceptedEventDispatcher {
-                            RealtimeObserveProposalAcceptedHandler = _ => ContractCallResult.Failure("boom", ContractErrorKind.Constraint),
+                            RealtimeObserveProposalAcceptedHandler = _ => ContractCallResult.Failure("boom", DomainFailureKind.Constraint),
                         };
                         using (var seed = new AuthoringDbContext(authoringOptions)) {
                             seed.Database.EnsureCreated();
@@ -577,7 +578,7 @@ public class PolyWorkspaceProcessTests {
                     var missingProvider = new BillingOperationsAdapter(
                         (Func<UsageCharge, Billing.Entitlement?>)(_ => null));
                     var missingTarget = missingProvider.View(request);
-                    if (missingTarget.Succeeded || missingTarget.ErrorKind != ContractErrorKind.MissingTarget) return 14;
+                    if (missingTarget.Succeeded || missingTarget.ErrorKind != DomainFailureKind.MissingTarget) return 14;
                     if (!quota.Value.Check(request, provider).IsSuccess) return 10;
                     if (quota.Value.LastLimit != 5) return 11;
                     var unwired = Quota.Create("q2");

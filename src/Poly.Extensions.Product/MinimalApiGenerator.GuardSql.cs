@@ -15,11 +15,10 @@ using SN = Poly.AbstractSyntax.Nodes;
 
 namespace Poly.Extensions.Product;
 
-// MinimalApiGenerator (GuardSql) — decides collection guards in SQL so an action handler filters
-// the entity query by the guard and loads only the child rows the guard reads (filtered/bounded
-// Include), keeping the entity method the invariant authority on real data. A term is lowered only
-// when the whole term translates to one EF predicate; the handler filters the entity query by the
-// term and keeps the exact Policy failure when the row exists but the predicate is false.
+// MinimalApiGenerator (GuardSql) — the action handler loads the row once by route key and the entity
+// method is the single state/collection guard evaluator, returning the exact typed failure. Only the
+// leading parameter-only guards are evaluated in C# before the query so a bad payload never loses to
+// a missing row; value-payload, required entry and entity-reference key guards keep that precedence.
 public sealed partial class MinimalApiGenerator {
     private sealed record GuardCollectionInclude(string Navigation, Parameter Item, Node? Predicate, Node? TakeBound);
 
@@ -33,12 +32,8 @@ public sealed partial class MinimalApiGenerator {
         public bool Unfiltered { get; set; }
     }
 
-    private sealed record SafeActionGuards(
-        Action Definition,
-        IReadOnlyList<SqlGuardTerm> Terms,
+    private sealed record GuardCollectionPlan(
         IReadOnlySet<DomainExpression> IgnoredNodes,
-        IReadOnlyDictionary<string, Entity> ParameterEntities,
-        IReadOnlyDictionary<string, SqlValue> ParameterValues,
         IReadOnlyList<GuardCollectionInclude> CollectionIncludes);
 
     private sealed record ActionGuardPlan(Action Definition, IReadOnlyList<SqlGuardTerm> ClientTerms);
@@ -143,13 +138,89 @@ public sealed partial class MinimalApiGenerator {
             if (TryLowerClientGuard(entity, definition, policy.Expression, localNames) is not { } condition)
                 return null;
             var (failureKind, message, elementPath, guard) = GuardFailure(definition, entity, policy);
-            guards.Add(new SqlGuardTerm(policy.Expression, true, null, condition,
-                failureKind, message, elementPath, guard, []));
+            guards.Add(new SqlGuardTerm(condition, failureKind, message, elementPath, guard));
         }
         return new ActionGuardPlan(definition, guards);
     }
 
-    private SafeActionGuards? FindSafeActionGuards(Entity entity, BehaviorAction action) {
+    /// <summary>The root entity's collection navigations a term reads, including through named policies.</summary>
+    private IReadOnlyList<string> RootCollectionReferences(Entity entity, DomainExpression expression) {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        var active = new HashSet<string>(StringComparer.Ordinal);
+        Walk(entity, expression);
+        return [.. names];
+
+        void Walk(Entity scope, DomainExpression current) {
+            switch (current) {
+                case AnyExpr any:
+                    if (IsCollectionOf(scope, any.RelationshipName))
+                        names.Add(any.RelationshipName);
+                    if (EntityTarget(scope, any.RelationshipName) is { } anyTarget)
+                        Walk(anyTarget, any.Body);
+                    return;
+                case NoneExpr none:
+                    if (IsCollectionOf(scope, none.RelationshipName))
+                        names.Add(none.RelationshipName);
+                    if (EntityTarget(scope, none.RelationshipName) is { } noneTarget)
+                        Walk(noneTarget, none.Body);
+                    return;
+                case AllExpr all:
+                    if (IsCollectionOf(scope, all.RelationshipName))
+                        names.Add(all.RelationshipName);
+                    if (EntityTarget(scope, all.RelationshipName) is { } allTarget)
+                        Walk(allTarget, all.Body);
+                    return;
+                case CountExpr count:
+                    if (IsCollectionOf(scope, count.RelationshipName))
+                        names.Add(count.RelationshipName);
+                    if (count.Body is not null && EntityTarget(scope, count.RelationshipName) is { } countTarget)
+                        Walk(countTarget, count.Body);
+                    return;
+                case SumExpr sum:
+                    if (IsCollectionOf(scope, sum.RelationshipName))
+                        names.Add(sum.RelationshipName);
+                    return;
+                case PropertyAccess property:
+                    if (!TryGetEffectiveProperty(scope, property.Name, out _)
+                        && scope.Policies.FirstOrDefault(p => !p.IsInlineGuard
+                            && string.Equals(p.Name, property.Name, StringComparison.Ordinal)) is { } policy
+                        && active.Add(scope.Name + "." + policy.Name)) {
+                        try {
+                            Walk(scope, policy.Expression);
+                        }
+                        finally {
+                            active.Remove(scope.Name + "." + policy.Name);
+                        }
+                    }
+                    return;
+                default:
+                    foreach (var child in current.Children.OfType<DomainExpression>())
+                        Walk(scope, child);
+                    return;
+            }
+        }
+    }
+
+    private bool IsCollectionOf(Entity entity, string relationshipName) =>
+        entity.Navigations.FirstOrDefault(n =>
+            string.Equals(n.Name, relationshipName, StringComparison.Ordinal)) is { } relationship
+        && relationship.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany;
+
+    private Entity? EntityTarget(Entity entity, string relationshipName) {
+        var target = entity.Navigations.FirstOrDefault(n =>
+            string.Equals(n.Name, relationshipName, StringComparison.Ordinal))?.Target.TypeName;
+        return target is null
+            ? null
+            : _domain.Types.OfType<Entity>().FirstOrDefault(e =>
+                string.Equals(e.Name, target, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Derives filtered/bounded collection includes from the action's collection guards so the single
+    /// route-key load does not fetch an entire guarded collection when only the guard's matching rows or
+    /// count bound matter. Nodes a term cannot translate stay unignored so the read plan keeps a full load.
+    /// </summary>
+    private GuardCollectionPlan? FindGuardCollectionPlan(Entity entity, BehaviorAction action) {
         if (ResolveActionDefinition(entity, action) is not { } resolved)
             return null;
         var definition = resolved.Definition;
@@ -166,68 +237,27 @@ public sealed partial class MinimalApiGenerator {
                 parameterEntities[parameter.Name] = parameterEntity;
         }
         var parameterValues = BuildPolicyParameterValues(definition, parameterEntities);
-        var requiredEntityParameters = definition.Parameters
-            .Where(parameter => parameterEntities.ContainsKey(parameter.Name)
-                && !parameter.Constraints.Any(static c => c is OptionalConstraint))
-            .Select(parameter => parameter.Name)
-            .ToHashSet(StringComparer.Ordinal);
-        var guards = new List<SqlGuardTerm>();
         var ignored = new HashSet<DomainExpression>(Poly.Interpretation.ReferenceEqualityComparer.Instance);
         var collectionLoads = new Dictionary<string, CollectionLoadAccumulator>(StringComparer.Ordinal);
         var usedParameterNames = definition.Parameters.Select(parameter => parameter.Name)
             .Append("x")
             .ToHashSet(StringComparer.Ordinal);
         var subject = new Variable("x");
-        var localNames = new LocalNames();
         foreach (var spec in GuardSpecs(entity, resolved)) {
-            if (spec.Expression is null) {
-                var failure = spec.Failure!.Value;
-                guards.Add(new SqlGuardTerm(null, false, spec.PredicateOverride, null,
-                    failure.FailureKind, failure.Message, failure.ElementPath, failure.Guard, []));
+            if (spec.Expression is null)
                 continue;
-            }
-            var (failureKind, message, elementPath, guard) = spec.Failure
-                ?? GuardFailure(definition, entity, spec.Policy!);
-            // A guard over action parameters and constants never reads the stored row. Keep it out of
-            // the EF predicate (a captured null string would NRE inside the query) and evaluate it in
-            // C# in model order: before the query for the leading prefix, and against the row state
-            // when a state guard comes before it.
             if (!spec.AlwaysState && spec.StageCondition is null
-                && IsClientOnlyGuard(entity, definition, spec.Expression)) {
-                if (TryLowerClientGuard(entity, definition, spec.Expression, localNames) is not { } condition)
-                    return null;
-                guards.Add(new SqlGuardTerm(spec.Expression, true, null, condition,
-                    failureKind, message, elementPath, guard, []));
+                && IsClientOnlyGuard(entity, definition, spec.Expression))
                 continue;
+            if (RootCollectionReferences(entity, spec.Expression).Count == 0)
+                continue;
+            if (TryDeriveCollectionIncludes(
+                    entity, spec.Expression, subject, parameterValues, parameterEntities,
+                    collectionLoads, usedParameterNames, out var termLoads, out var termIgnored)) {
+                foreach (var node in termIgnored)
+                    ignored.Add(node);
+                MergeCollectionLoads(collectionLoads, termLoads);
             }
-            // Every state guard in the prefix is checked in SQL so a later collection guard can never
-            // mask an earlier guard's failure. A guard the SQL translator cannot promise ends the
-            // prefix; later guards are left to the entity method, whose loaded graph keeps them.
-            var predicate = spec.PredicateOverride
-                ?? TryTranslatePolicyPredicate(entity, subject, spec.Expression, parameterValues, parameterEntities,
-                    allowArithmetic: true);
-            // A required entity parameter can be null at a direct handler call; the entity method answers
-            // Required before any guard, so this guard stays with that method rather than the SQL predicate.
-            if (predicate is null || ReferencesEntityParameter(predicate, requiredEntityParameters))
-                break;
-            if (spec.StageCondition is not null)
-                predicate = new SN.Or(spec.StageCondition, predicate);
-            var collections = RootCollectionReferences(entity, spec.Expression);
-            if (collections.Count > 0) {
-                // Every collection read in the term gets a load that preserves the guard's value:
-                // a filtered Include for any/none/count-where, a bounded Take for bare count, or
-                // the full collection for shapes a subset cannot preserve. The entity method then
-                // re-evaluates the guard on real rows instead of a vacuous empty list.
-                if (TryDeriveCollectionIncludes(
-                        entity, spec.Expression, subject, parameterValues, parameterEntities,
-                        collectionLoads, usedParameterNames, out var termLoads, out var termIgnored)) {
-                    foreach (var node in termIgnored)
-                        ignored.Add(node);
-                    MergeCollectionLoads(collectionLoads, termLoads);
-                }
-            }
-            guards.Add(new SqlGuardTerm(spec.Expression, false, predicate, null,
-                failureKind, message, elementPath, guard, collections));
         }
         if (ignored.Count == 0)
             return null;
@@ -248,7 +278,7 @@ public sealed partial class MinimalApiGenerator {
                         : load.TakeBounds[0]);
             })
             .ToList();
-        return new SafeActionGuards(definition, guards, ignored, parameterEntities, parameterValues, collectionIncludes);
+        return new GuardCollectionPlan(ignored, collectionIncludes);
     }
 
     private static void MergeCollectionLoads(
@@ -656,6 +686,7 @@ public sealed partial class MinimalApiGenerator {
         }
     }
 
+
     private bool IsClientOnlyGuard(Entity entity, Action action, DomainExpression expression) =>
         IsClientOnlyExpression(entity, action, expression,
             action.Parameters.Select(parameter => parameter.Name).ToHashSet(StringComparer.Ordinal));
@@ -755,15 +786,6 @@ public sealed partial class MinimalApiGenerator {
             .OfType<ValueType>()
             .Any(type => string.Equals(type.Name, typeName, StringComparison.Ordinal));
 
-    private static bool ReferencesEntityParameter(Node predicate, IReadOnlySet<string> parameterNames) {
-        if (predicate is Variable variable && parameterNames.Contains(variable.Name))
-            return true;
-        foreach (var child in predicate.Children)
-            if (ReferencesEntityParameter(child, parameterNames))
-                return true;
-        return false;
-    }
-
     private static (string FailureKind, string Message, string ElementPath, string Guard) GuardFailure(
         Action action, Entity entity, Policy policy) {
         var elementPath = $"{entity.Name}.{action.Name}";
@@ -775,77 +797,6 @@ public sealed partial class MinimalApiGenerator {
         return ("Policy", $"'{action.Name}' blocked by policy '{realName}'.", elementPath, realName);
     }
 
-    /// <summary>The root entity's collection navigations a term reads, including through named policies.</summary>
-    private IReadOnlyList<string> RootCollectionReferences(Entity entity, DomainExpression expression) {
-        var names = new HashSet<string>(StringComparer.Ordinal);
-        var active = new HashSet<string>(StringComparer.Ordinal);
-        Walk(entity, expression);
-        return [.. names];
-
-        void Walk(Entity scope, DomainExpression current) {
-            switch (current) {
-                case AnyExpr any:
-                    if (IsCollectionOf(scope, any.RelationshipName))
-                        names.Add(any.RelationshipName);
-                    if (EntityTarget(scope, any.RelationshipName) is { } anyTarget)
-                        Walk(anyTarget, any.Body);
-                    return;
-                case NoneExpr none:
-                    if (IsCollectionOf(scope, none.RelationshipName))
-                        names.Add(none.RelationshipName);
-                    if (EntityTarget(scope, none.RelationshipName) is { } noneTarget)
-                        Walk(noneTarget, none.Body);
-                    return;
-                case AllExpr all:
-                    if (IsCollectionOf(scope, all.RelationshipName))
-                        names.Add(all.RelationshipName);
-                    if (EntityTarget(scope, all.RelationshipName) is { } allTarget)
-                        Walk(allTarget, all.Body);
-                    return;
-                case CountExpr count:
-                    if (IsCollectionOf(scope, count.RelationshipName))
-                        names.Add(count.RelationshipName);
-                    if (count.Body is not null && EntityTarget(scope, count.RelationshipName) is { } countTarget)
-                        Walk(countTarget, count.Body);
-                    return;
-                case SumExpr sum:
-                    if (IsCollectionOf(scope, sum.RelationshipName))
-                        names.Add(sum.RelationshipName);
-                    return;
-                case PropertyAccess property:
-                    if (!TryGetEffectiveProperty(scope, property.Name, out _)
-                        && scope.Policies.FirstOrDefault(p => !p.IsInlineGuard
-                            && string.Equals(p.Name, property.Name, StringComparison.Ordinal)) is { } policy
-                        && active.Add(scope.Name + "." + policy.Name)) {
-                        try {
-                            Walk(scope, policy.Expression);
-                        }
-                        finally {
-                            active.Remove(scope.Name + "." + policy.Name);
-                        }
-                    }
-                    return;
-                default:
-                    foreach (var child in current.Children.OfType<DomainExpression>())
-                        Walk(scope, child);
-                    return;
-            }
-        }
-    }
-
-    private bool IsCollectionOf(Entity entity, string relationshipName) =>
-        entity.Navigations.FirstOrDefault(n =>
-            string.Equals(n.Name, relationshipName, StringComparison.Ordinal)) is { } relationship
-        && relationship.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany;
-
-    private Entity? EntityTarget(Entity entity, string relationshipName) {
-        var target = entity.Navigations.FirstOrDefault(n =>
-            string.Equals(n.Name, relationshipName, StringComparison.Ordinal))?.Target.TypeName;
-        return target is null
-            ? null
-            : _domain.Types.OfType<Entity>().FirstOrDefault(e =>
-                string.Equals(e.Name, target, StringComparison.Ordinal));
-    }
     private static Node GuardFailureReturn(Node resultType, SqlGuardTerm term) =>
         new Return(new Invoke(new Member(resultType, "Failure"),
             new Invoke(new Member(new NamedTypeReference("DomainFailure", "Poly.Runtime"), term.FailureKind),

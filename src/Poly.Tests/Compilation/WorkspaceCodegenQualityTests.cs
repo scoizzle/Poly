@@ -148,7 +148,7 @@ public sealed class WorkspaceCodegenQualityTests {
         var integration = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceIntegration.cs").Text;
         await Assert.That(integration).Contains("public static ContractCallResult<T> FromDomainResult<T>");
         await Assert.That(integration).Contains("public static DomainResult<T> ToDomainResult<T>");
-        await Assert.That(integration).Contains("ContractErrorKind.MissingTarget");
+        await Assert.That(integration).Contains("DomainFailureKind.MissingTarget");
 
         // Event-only imports do not generate operation adapters; the dispatcher requires its context and handlers.
         var eventCompiled = Compile(("authoring.poly", Authoring), ("realtime.poly", Realtime));
@@ -312,8 +312,16 @@ public sealed class WorkspaceCodegenQualityTests {
         await Assert.That(contracts).Contains("public T? Value { get; }");
         await Assert.That(contracts).DoesNotContain("WorkspaceExecutionContext");
         await Assert.That(contracts).DoesNotContain("AsyncLocal");
-        await Assert.That(contracts).Contains("public enum ContractErrorKind");
-        await Assert.That(contracts).Contains("MissingHandler = 14,");
-        await Assert.That(contracts).Contains("MissingTarget = 15,");
+        await Assert.That(contracts).DoesNotContain("public enum ContractErrorKind");
+        await Assert.That(contracts).Contains("using Poly.Runtime;");
+        await Assert.That(contracts).Contains("public DomainFailureKind? ErrorKind { get; }");
+        await Assert.That(plan.Files.Single(file => file.RelativePath == "Contracts/Contracts.csproj").Text)
+            .Contains("../Poly.Runtime/Poly.Runtime.csproj");
+        await Assert.That(plan.Files.Single(file => file.RelativePath == "Poly.Runtime/Poly.Runtime.csproj").Text)
+            .Contains("PrivateAssets=\"all\"");
+        var runtime = plan.Files.Single(file => file.RelativePath == "Poly.Runtime/Poly.Runtime.cs").Text;
+        await Assert.That(runtime).Contains("public enum DomainFailureKind");
+        await Assert.That(runtime).Contains("MissingHandler = 14,");
+        await Assert.That(runtime).Contains("MissingTarget = 15");
     }
 }

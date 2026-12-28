@@ -76,29 +76,18 @@ internal class Patron
         {
             return DomainResult<Loan>.Failure(__notify.Error!);
         }
-        return DomainResult<Loan>.Success(__loan);
+        return __loanResult;
     }
-    internal DomainResult AttachLoans(Loan child)
+    internal void AttachLoans(Loan child)
     {
         this._loans.Add(child);
         child.AttachBorrower(this);
-        return DomainResult.Success();
     }
-    internal DomainResult<Fine> CreateFines(long amount, string reason, DateTime? dateIssued = default)
-    {
-        var __fineResult = Fine.Create(amount, reason, this, dateIssued);
-        if (!__fineResult.IsSuccess)
-        {
-            return DomainResult<Fine>.Failure(__fineResult.Error!);
-        }
-        var __fine = __fineResult.Value;
-        return DomainResult<Fine>.Success(__fine);
-    }
-    internal DomainResult AttachFines(Fine child)
+    internal DomainResult<Fine> CreateFines(long amount, string reason, DateTime? dateIssued = default) => Fine.Create(amount, reason, this, dateIssued);
+    internal void AttachFines(Fine child)
     {
         this._fines.Add(child);
         child.AttachPatron(this);
-        return DomainResult.Success();
     }
     internal DomainResult<Loan> CheckOut(Book book)
     {

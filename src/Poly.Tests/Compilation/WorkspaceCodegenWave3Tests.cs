@@ -244,7 +244,7 @@ public sealed class WorkspaceCodegenWave3Tests {
 
                     var missingTarget = new BillingOperationsAdapter(
                         (Func<long, Entitlement?>)(_ => null)).CheckUsage(1);
-                    if (missingTarget.Succeeded || missingTarget.ErrorKind != ContractErrorKind.MissingTarget)
+                    if (missingTarget.Succeeded || missingTarget.ErrorKind != DomainFailureKind.MissingTarget)
                         return "missing provider target was not MissingTarget";
 
                     var profile = Must(DeploymentProfile.Create(id: "d1"));

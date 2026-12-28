@@ -21,11 +21,10 @@ internal class Patron
     {
         get => this._finesView ?? (this._finesView = this._fines.AsReadOnly());
     }
-    internal DomainResult AttachFines(Fine child)
+    internal void AttachFines(Fine child)
     {
         this._fines.Add(child);
         child.AttachPatron(this);
-        return DomainResult.Success();
     }
     internal DomainResult<Fine> AssessByType()
     {

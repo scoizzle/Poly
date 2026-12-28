@@ -33,15 +33,11 @@ public sealed partial class MinimalApiGenerator {
     }
 
     private sealed record SqlGuardTerm(
-        DomainExpression? Node,
-        bool ClientOnly,
-        Node? Predicate,
         Poly.DomainModeling.Lowering.LoweredExpression? ClientCondition,
         string FailureKind,
         string Message,
         string ElementPath,
-        string Guard,
-        IReadOnlyList<string> Collections);
+        string Guard);
 
     /// <summary>
     /// Translates <paramref name="expression"/> against one row of <paramref name="entity"/>.
@@ -64,11 +60,6 @@ public sealed partial class MinimalApiGenerator {
         }
     }
 
-    /// <summary>
-    /// Translates a collection quantifier body for a filtered Include: the root subject stays the action
-    /// row (<paramref name="rootSubject"/>) so unqualified names and caller-scope path operands resolve
-    /// exactly as they did in the guard predicate, while the quantifier item is <paramref name="targetSubject"/>.
-    /// </summary>
     private Node? TryTranslateGuardCollectionBody(
         Entity rootEntity,
         Node rootSubject,

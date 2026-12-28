@@ -327,15 +327,20 @@ public partial class MinimalApiGeneratorTests {
 
         var saveCalls = handlerRoot.DescendantNodes()
             .OfType<InvocationExpressionSyntax>()
-            .Where(i => i.Expression.ToString().EndsWith("SaveAsync", StringComparison.Ordinal))
+            .Where(i => i.Expression.ToString().EndsWith("HandlerSupport.SaveAsync", StringComparison.Ordinal))
             .ToList();
         // Patron.Create + Patron.CheckOut; Loan.Return is a read-only action and omits the save.
         await Assert.That(saveCalls.Count).IsEqualTo(2);
+        var sharedSaveCalls = handlerRoot.DescendantNodes()
+            .OfType<InvocationExpressionSyntax>()
+            .Where(i => i.Expression.ToString().EndsWith("PolyRuntimeStorage.SaveAsync", StringComparison.Ordinal))
+            .ToList();
+        await Assert.That(sharedSaveCalls.Count).IsEqualTo(1); // one per-domain delegate into the shared helper
         var saveChanges = handlerRoot.DescendantNodes()
             .OfType<InvocationExpressionSyntax>()
             .Where(i => i.Expression.ToString().EndsWith("db.SaveChangesAsync", StringComparison.Ordinal))
             .ToList();
-        await Assert.That(saveChanges.Count).IsEqualTo(1); // one shared per-domain handler support helper
+        await Assert.That(saveChanges.Count).IsEqualTo(0); // the single SaveChanges path lives in Poly.Runtime
     }
 
     [Test]
@@ -1413,10 +1418,17 @@ public partial class MinimalApiGeneratorTests {
         await Assert.That(MethodText("InvokeBumpAsync")).Contains("SaveAsync");
         await Assert.That(MethodText("FanOutAsync")).Contains("SaveAsync");
 
-        // One shared helper per domain, not one per *Actions class.
-        await Assert.That(CountOf(handlers, "private static DomainFailure? UniqueFailure")).IsEqualTo(1);
-        await Assert.That(CountOf(handlers, "await db.SaveChangesAsync(ct)")).IsEqualTo(1);
+        // Per domain only the unique metadata holder remains; the generic save/unique helpers and
+        // the single SaveChanges path live once in Poly.Runtime.PolyRuntimeStorage.
+        await Assert.That(CountOf(handlers, "private static DomainFailure? UniqueFailure")).IsEqualTo(0);
+        await Assert.That(CountOf(handlers, "SaveChangesAsync")).IsEqualTo(0);
+        await Assert.That(CountOf(handlers, "PolyRuntimeStorage.SaveAsync")).IsEqualTo(1);
         await Assert.That(CountOf(handlers, "internal static class THandlerSupport")).IsEqualTo(1);
+        await Assert.That(handlers).Contains("UniqueColumns");
+        await Assert.That(handlers).Contains("UniqueIndexes");
+        var runtime = Poly.Extensions.CSharp.CSharpEmit.RuntimeSource();
+        await Assert.That(CountOf(runtime, "public static class PolyRuntimeStorage")).IsEqualTo(1);
+        await Assert.That(CountOf(runtime, "await db.SaveChangesAsync(ct)")).IsEqualTo(1);
     }
 
     [Test]

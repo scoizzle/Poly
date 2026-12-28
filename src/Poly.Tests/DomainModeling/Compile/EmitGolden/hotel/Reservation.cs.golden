@@ -53,7 +53,7 @@ internal class Reservation
         }
         var __folio = __folioResult.Value;
         this.Folio = __folio;
-        return DomainResult<Hotel.Folio>.Success(__folio);
+        return __folioResult;
     }
     internal void AttachFolio(Hotel.Folio child)
     {

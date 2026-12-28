@@ -131,6 +131,9 @@ public static class WorkspaceCSharpGenerator {
         + "    <ImplicitUsings>disable</ImplicitUsings>\n"
         + "    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>\n"
         + "  </PropertyGroup>\n"
+        + "  <ItemGroup>\n"
+        + "    <ProjectReference Include=\"../Poly.Runtime/Poly.Runtime.csproj\" />\n"
+        + "  </ItemGroup>\n"
         + "</Project>\n";
 
     private static string RuntimeProject() =>
@@ -141,6 +144,9 @@ public static class WorkspaceCSharpGenerator {
         + "    <ImplicitUsings>disable</ImplicitUsings>\n"
         + "    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>\n"
         + "  </PropertyGroup>\n"
+        + "  <ItemGroup>\n"
+        + $"    <PackageReference Include=\"Microsoft.EntityFrameworkCore.Relational\" Version=\"{PersistenceEmitLibrary.EntityFrameworkCoreVersion}\" PrivateAssets=\"all\" />\n"
+        + "  </ItemGroup>\n"
         + "</Project>\n";
 
     private static string HostProject(IReadOnlyList<DomainEntry> domains) {
@@ -180,19 +186,13 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine("#nullable enable");
         sb.AppendLine();
         sb.AppendLine("using System;");
+        sb.AppendLine("using Poly.Runtime;");
         sb.AppendLine();
         sb.AppendLine("namespace Poly.Generated.Contracts;");
         sb.AppendLine();
-        sb.AppendLine("public enum ContractErrorKind");
-        sb.AppendLine("{");
-        var failureKinds = Enum.GetValues<Poly.DomainModeling.Lowering.FailureKind>();
-        for (var index = 0; index < failureKinds.Length; index++)
-            sb.AppendLine($"    {failureKinds[index]} = {index},");
-        sb.AppendLine("}");
-        sb.AppendLine();
         sb.AppendLine("public sealed record ContractCallResult");
         sb.AppendLine("{");
-        sb.AppendLine("    private ContractCallResult(bool succeeded, string? errorMessage, ContractErrorKind? errorKind, string? elementPath, string? guard)");
+        sb.AppendLine("    private ContractCallResult(bool succeeded, string? errorMessage, DomainFailureKind? errorKind, string? elementPath, string? guard)");
         sb.AppendLine("    {");
         sb.AppendLine("        Succeeded = succeeded;");
         sb.AppendLine("        ErrorMessage = errorMessage;");
@@ -203,7 +203,7 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine();
         sb.AppendLine("    public bool Succeeded { get; }");
         sb.AppendLine("    public string? ErrorMessage { get; }");
-        sb.AppendLine("    public ContractErrorKind? ErrorKind { get; }");
+        sb.AppendLine("    public DomainFailureKind? ErrorKind { get; }");
         sb.AppendLine("    public string? ElementPath { get; }");
         sb.AppendLine("    public string? Guard { get; }");
         sb.AppendLine();
@@ -211,7 +211,7 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine();
         sb.AppendLine("    public static ContractCallResult Failure(");
         sb.AppendLine("        string message,");
-        sb.AppendLine("        ContractErrorKind kind = ContractErrorKind.Constraint,");
+        sb.AppendLine("        DomainFailureKind kind = DomainFailureKind.Constraint,");
         sb.AppendLine("        string? elementPath = null,");
         sb.AppendLine("        string? guard = null) =>");
         sb.AppendLine("        new(false, message ?? throw new ArgumentNullException(nameof(message)), kind, elementPath, guard);");
@@ -219,7 +219,7 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine();
         sb.AppendLine("public sealed record ContractCallResult<T>");
         sb.AppendLine("{");
-        sb.AppendLine("    private ContractCallResult(bool succeeded, T? value, string? errorMessage, ContractErrorKind? errorKind, string? elementPath, string? guard)");
+        sb.AppendLine("    private ContractCallResult(bool succeeded, T? value, string? errorMessage, DomainFailureKind? errorKind, string? elementPath, string? guard)");
         sb.AppendLine("    {");
         sb.AppendLine("        Succeeded = succeeded;");
         sb.AppendLine("        Value = value;");
@@ -232,7 +232,7 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine("    public bool Succeeded { get; }");
         sb.AppendLine("    public T? Value { get; }");
         sb.AppendLine("    public string? ErrorMessage { get; }");
-        sb.AppendLine("    public ContractErrorKind? ErrorKind { get; }");
+        sb.AppendLine("    public DomainFailureKind? ErrorKind { get; }");
         sb.AppendLine("    public string? ElementPath { get; }");
         sb.AppendLine("    public string? Guard { get; }");
         sb.AppendLine();
@@ -240,7 +240,7 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine();
         sb.AppendLine("    public static ContractCallResult<T> Failure(");
         sb.AppendLine("        string message,");
-        sb.AppendLine("        ContractErrorKind kind = ContractErrorKind.Constraint,");
+        sb.AppendLine("        DomainFailureKind kind = DomainFailureKind.Constraint,");
         sb.AppendLine("        string? elementPath = null,");
         sb.AppendLine("        string? guard = null) =>");
         sb.AppendLine("        new(false, default, message ?? throw new ArgumentNullException(nameof(message)), kind, elementPath, guard);");
@@ -371,7 +371,7 @@ public static class WorkspaceCSharpGenerator {
                 sb.AppendLine($"    {result} {MethodName(endpoint.Name)}({parameterType} {parameter}) =>");
                 sb.AppendLine($"        {OperationFailureTypeWithOwner(endpoint, surface.Name)}.Failure(");
                 sb.AppendLine($"            \"Operation '{surface.Name}.{endpoint.Name}' is not bound in this workspace.\",");
-                sb.AppendLine("            ContractErrorKind.MissingHandler);");
+                sb.AppendLine("            DomainFailureKind.MissingHandler);");
                 if (!ReferenceEquals(endpoint, operations[^1]))
                     sb.AppendLine();
             }
@@ -385,8 +385,10 @@ public static class WorkspaceCSharpGenerator {
         output.AppendLine();
         if (UsesSystemContractType(bodyText))
             output.AppendLine("using System;");
-        if (operations.Count > 0)
+        if (operations.Count > 0) {
             output.AppendLine("using Poly.Generated.Contracts;");
+            output.AppendLine("using Poly.Runtime;");
+        }
         if (UsesSystemContractType(bodyText) || operations.Count > 0)
             output.AppendLine();
         output.Append(bodyText);
@@ -726,6 +728,7 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine("using System;");
         sb.AppendLine("using System.Collections.Generic;");
         sb.AppendLine("using Poly.Generated.Contracts;");
+        sb.AppendLine("using Poly.Runtime;");
         foreach (var owner in BindingOwnerUsings(operationBindings, eventBindings))
             sb.AppendLine($"using Poly.Generated.{Escape(owner)};");
         sb.AppendLine();
@@ -846,7 +849,7 @@ public static class WorkspaceCSharpGenerator {
         for (var index = 0; index < handlers.Count; index++) {
             var item = handlers[index];
             sb.AppendLine($"        if (handler{index} is null)");
-            sb.AppendLine($"            return ContractCallResult.Failure(\"No handler registered for {owner}.{endpointName} -> {item.Consumer.Domain.Name}.{item.Binding.Name}.\", ContractErrorKind.MissingHandler);");
+            sb.AppendLine($"            return ContractCallResult.Failure(\"No handler registered for {owner}.{endpointName} -> {item.Consumer.Domain.Name}.{item.Binding.Name}.\", DomainFailureKind.MissingHandler);");
         }
         for (var index = 0; index < handlers.Count; index++) {
             sb.AppendLine($"        var result{index} = handler{index}(envelope);");
@@ -970,7 +973,7 @@ public static class WorkspaceCSharpGenerator {
                 sb.AppendLine("            {");
                 sb.AppendLine($"                var target = targetResolver({parameter});");
                 sb.AppendLine("                return target is null");
-                sb.AppendLine($"                    ? ContractCallResult.Failure(\"No target registered for {surface.Name}.{endpoint.Name}\", ContractErrorKind.MissingTarget)");
+                sb.AppendLine($"                    ? ContractCallResult.Failure(\"No target registered for {surface.Name}.{endpoint.Name}\", DomainFailureKind.MissingTarget)");
                 sb.AppendLine($"                    : WorkspaceContractResults.FromDomainResult(target.{Escape(actionName)}({parameter}));");
                 sb.AppendLine("            })");
                 sb.AppendLine("    {");
@@ -1019,7 +1022,7 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine("            return ContractCallResult.Success();");
         sb.AppendLine("        return ContractCallResult.Failure(");
         sb.AppendLine("            result.ErrorMessage ?? result.Error?.Message ?? \"Domain operation failed.\",");
-        sb.AppendLine("            ToContractErrorKind(result.Error?.Kind),");
+        sb.AppendLine("            result.Error?.Kind ?? DomainFailureKind.Constraint,");
         sb.AppendLine("            result.Error?.ElementPath,");
         sb.AppendLine("            result.Error?.Guard);");
         sb.AppendLine("    }");
@@ -1031,7 +1034,7 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine("            return ContractCallResult<T>.Success(result.Value);");
         sb.AppendLine("        return ContractCallResult<T>.Failure(");
         sb.AppendLine("            result.ErrorMessage ?? result.Error?.Message ?? \"Domain operation failed.\",");
-        sb.AppendLine("            ToContractErrorKind(result.Error?.Kind),");
+        sb.AppendLine("            result.Error?.Kind ?? DomainFailureKind.Constraint,");
         sb.AppendLine("            result.Error?.ElementPath,");
         sb.AppendLine("            result.Error?.Guard);");
         sb.AppendLine("    }");
@@ -1055,10 +1058,10 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine("    }");
         sb.AppendLine();
         sb.AppendLine("    private static DomainFailure ToDomainFailure(");
-        sb.AppendLine("        string? message, ContractErrorKind? kind, string? elementPath, string? guard)");
+        sb.AppendLine("        string? message, DomainFailureKind? kind, string? elementPath, string? guard)");
         sb.AppendLine("    {");
         sb.AppendLine("        var text = message ?? \"Contract operation failed.\";");
-        sb.AppendLine("        return ToDomainFailureKind(kind) switch");
+        sb.AppendLine("        return kind switch");
         sb.AppendLine("        {");
         foreach (var kind in Enum.GetValues<Poly.DomainModeling.Lowering.FailureKind>()) {
             var name = kind.ToString();
@@ -1067,26 +1070,6 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine("            _ => DomainFailure.Constraint(text, elementPath, guard),");
         sb.AppendLine("        };");
         sb.AppendLine("    }");
-        sb.AppendLine();
-        sb.AppendLine("    private static ContractErrorKind ToContractErrorKind(DomainFailureKind? kind) =>");
-        sb.AppendLine("        kind switch");
-        sb.AppendLine("        {");
-        foreach (var kind in Enum.GetValues<Poly.DomainModeling.Lowering.FailureKind>()) {
-            var name = kind.ToString();
-            sb.AppendLine($"            DomainFailureKind.{name} => ContractErrorKind.{name},");
-        }
-        sb.AppendLine("            _ => ContractErrorKind.Constraint,");
-        sb.AppendLine("        };");
-        sb.AppendLine();
-        sb.AppendLine("    private static DomainFailureKind ToDomainFailureKind(ContractErrorKind? kind) =>");
-        sb.AppendLine("        kind switch");
-        sb.AppendLine("        {");
-        foreach (var kind in Enum.GetValues<Poly.DomainModeling.Lowering.FailureKind>()) {
-            var name = kind.ToString();
-            sb.AppendLine($"            ContractErrorKind.{name} => DomainFailureKind.{name},");
-        }
-        sb.AppendLine("            _ => DomainFailureKind.Constraint,");
-        sb.AppendLine("        };");
         sb.AppendLine("}");
     }
 
@@ -1116,18 +1099,6 @@ public static class WorkspaceCSharpGenerator {
                     sb.AppendLine($"    public {className}(global::Microsoft.EntityFrameworkCore.DbContextOptions<{dbContextType}> options)");
                     sb.AppendLine("    {");
                     sb.AppendLine("        ArgumentNullException.ThrowIfNull(options);");
-                    sb.AppendLine("    }");
-                    sb.AppendLine();
-                    sb.AppendLine($"    public {className}(Func<{dbContextType}> dbContextFactory, Func<{dbContextType}, {actionsType}> actionsFactory)");
-                    sb.AppendLine("    {");
-                    sb.AppendLine("        ArgumentNullException.ThrowIfNull(dbContextFactory);");
-                    sb.AppendLine("        ArgumentNullException.ThrowIfNull(actionsFactory);");
-                    sb.AppendLine("    }");
-                    sb.AppendLine();
-                    sb.AppendLine($"    public {className}(global::Microsoft.EntityFrameworkCore.DbContextOptions<{dbContextType}> options, Func<{dbContextType}, {actionsType}> actionsFactory)");
-                    sb.AppendLine("    {");
-                    sb.AppendLine("        ArgumentNullException.ThrowIfNull(options);");
-                    sb.AppendLine("        ArgumentNullException.ThrowIfNull(actionsFactory);");
                     sb.AppendLine("    }");
                     sb.AppendLine();
                 }
@@ -1242,7 +1213,7 @@ public static class WorkspaceCSharpGenerator {
             }
             else {
                 var message = $"Consumer domain '{item.Consumer.Domain.Name}' has no generated persistence action handler for '{item.TargetEntity!.Name}.{item.TargetAction!.Name}'.";
-                sb.AppendLine($"        return ContractCallResult.Failure(\"{EscapeString(message)}\", ContractErrorKind.MissingHandler);");
+                sb.AppendLine($"        return ContractCallResult.Failure(\"{EscapeString(message)}\", DomainFailureKind.MissingHandler);");
             }
             sb.AppendLine("    }");
         }

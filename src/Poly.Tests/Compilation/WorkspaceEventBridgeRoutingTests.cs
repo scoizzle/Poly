@@ -271,7 +271,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                     };
                     var invalidPayload = bridge.Handle(new EventEnvelope<PingPayload>(
                         "e0", "producer", "Pinged", "k0", new PingPayload { Note = "" }, "prun_missing"));
-                    if (invalidPayload.Succeeded || invalidPayload.ErrorKind != ContractErrorKind.Policy)
+                    if (invalidPayload.Succeeded || invalidPayload.ErrorKind != DomainFailureKind.Policy)
                         return $"invalid stateless payload did not fail Policy: {invalidPayload.ErrorKind}";
 
                     using (var producerDb = new ProducerDbContext(producerOptions))

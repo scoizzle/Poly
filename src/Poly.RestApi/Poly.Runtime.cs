@@ -5,6 +5,8 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Poly.Runtime;
 
@@ -295,4 +297,356 @@ public static class DateTimeInstant
 {
     public static DateTime ToUtc(DateTime value) => (value.Kind switch { DateTimeKind.Local => value.ToUniversalTime(), DateTimeKind.Unspecified => DateTime.SpecifyKind(value, DateTimeKind.Utc), _ => value });
     public static DateTime? ToUtc(DateTime? value) => (value.HasValue ? DateTimeInstant.ToUtc(value.Value) : null);
+}
+
+/// <summary>Ambient storage transaction shared by synchronous cross-domain event propagation.</summary>
+public sealed class WorkspaceTransactionScope : System.IDisposable
+{
+    private static readonly System.Threading.AsyncLocal<System.Data.Common.DbTransaction?> Current = new();
+    private readonly System.Data.Common.DbTransaction? _previous;
+    private bool _disposed;
+
+    private WorkspaceTransactionScope(System.Data.Common.DbTransaction? previous) {
+        _previous = previous;
+    }
+
+    /// <summary>The transaction enlisted by the current synchronous execution flow, or null outside one.</summary>
+    public static System.Data.Common.DbTransaction? CurrentTransaction => Current.Value;
+
+    /// <summary>Reads the ambient transaction, when one is active.</summary>
+    public static bool TryGetCurrent(out System.Data.Common.DbTransaction? transaction) {
+        transaction = Current.Value;
+        return transaction is not null;
+    }
+
+    /// <summary>Enters an ambient scope for <paramref name="transaction"/>; disposing restores the previous scope.</summary>
+    public static WorkspaceTransactionScope Enter(System.Data.Common.DbTransaction transaction) {
+        System.ArgumentNullException.ThrowIfNull(transaction);
+        var scope = new WorkspaceTransactionScope(Current.Value);
+        Current.Value = transaction;
+        return scope;
+    }
+
+    public void Dispose() {
+        if (_disposed)
+            return;
+        _disposed = true;
+        Current.Value = _previous;
+    }
+}
+
+/// <summary>Compares two ADO.NET connections by physical database target for shared-transaction enlistment.</summary>
+public static class WorkspaceTransactionDatabase
+{
+    /// <summary>True when <paramref name="transaction"/> is active on the same provider database as <paramref name="current"/>.</summary>
+    public static bool IsSameTarget(
+        string provider,
+        System.Data.Common.DbConnection current,
+        System.Data.Common.DbTransaction? transaction) {
+        System.ArgumentNullException.ThrowIfNull(provider);
+        System.ArgumentNullException.ThrowIfNull(current);
+        if (transaction?.Connection is not { } other)
+            return false;
+        if (System.Object.ReferenceEquals(current, other))
+            return true;
+        return provider switch {
+            "sqlite" => SameSqliteDatabase(current, other),
+            "sqlserver" => SameSqlServerDatabase(current, other),
+            _ => false,
+        };
+    }
+
+    private static bool SameSqliteDatabase(
+        System.Data.Common.DbConnection current,
+        System.Data.Common.DbConnection other) {
+        if (!IsConnectionType(current, "Microsoft.Data.Sqlite.SqliteConnection")
+            || !IsConnectionType(other, "Microsoft.Data.Sqlite.SqliteConnection"))
+            return false;
+        var left = ConnectionStringValue(current.ConnectionString, "Data Source", "DataSource", "Filename");
+        var right = ConnectionStringValue(other.ConnectionString, "Data Source", "DataSource", "Filename");
+        if (left is null || right is null)
+            return false;
+        if (IsSqliteInMemory(left) || IsSqliteInMemory(right))
+            return false;
+        try {
+            var leftPath = System.IO.Path.GetFullPath(left);
+            var rightPath = System.IO.Path.GetFullPath(right);
+            var comparison = System.OperatingSystem.IsWindows()
+                ? System.StringComparison.OrdinalIgnoreCase
+                : System.StringComparison.Ordinal;
+            return System.String.Equals(leftPath, rightPath, comparison);
+        }
+        catch (System.Exception ex) when (ex is System.ArgumentException
+            or System.NotSupportedException
+            or System.IO.PathTooLongException
+            or System.Security.SecurityException) {
+            return false;
+        }
+    }
+
+    private static bool IsSqliteInMemory(string dataSource) =>
+        System.String.Equals(dataSource, ":memory:", System.StringComparison.OrdinalIgnoreCase)
+        || dataSource.StartsWith("file:", System.StringComparison.OrdinalIgnoreCase);
+
+    private static bool SameSqlServerDatabase(
+        System.Data.Common.DbConnection current,
+        System.Data.Common.DbConnection other) {
+        if (!IsConnectionType(current, "Microsoft.Data.SqlClient.SqlConnection")
+            || !IsConnectionType(other, "Microsoft.Data.SqlClient.SqlConnection"))
+            return false;
+        var leftServer = ConnectionStringValue(current.ConnectionString,
+            "Data Source", "Server", "Address", "Addr", "Network Address");
+        var rightServer = ConnectionStringValue(other.ConnectionString,
+            "Data Source", "Server", "Address", "Addr", "Network Address");
+        if (leftServer is null || rightServer is null)
+            return false;
+        var leftDatabase = ConnectionStringValue(current.ConnectionString,
+            "Initial Catalog", "Database", "AttachDbFilename", "Initial File Name") ?? string.Empty;
+        var rightDatabase = ConnectionStringValue(other.ConnectionString,
+            "Initial Catalog", "Database", "AttachDbFilename", "Initial File Name") ?? string.Empty;
+        return System.String.Equals(leftServer, rightServer, System.StringComparison.OrdinalIgnoreCase)
+            && System.String.Equals(leftDatabase, rightDatabase, System.StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsConnectionType(System.Data.Common.DbConnection connection, string fullName) =>
+        System.String.Equals(connection.GetType().FullName, fullName, System.StringComparison.Ordinal);
+
+    private static string? ConnectionStringValue(string? connectionString, params string[] names) {
+        if (System.String.IsNullOrWhiteSpace(connectionString))
+            return null;
+        var builder = new System.Data.Common.DbConnectionStringBuilder();
+        try {
+            builder.ConnectionString = connectionString;
+        }
+        catch (System.ArgumentException) {
+            return null;
+        }
+        foreach (var name in names) {
+            foreach (var key in builder.Keys) {
+                if (key is not string text
+                    || !System.String.Equals(text, name, System.StringComparison.OrdinalIgnoreCase))
+                    continue;
+                return builder[text] is string value && !System.String.IsNullOrWhiteSpace(value)
+                    ? value.Trim()
+                    : null;
+            }
+        }
+        return null;
+    }
+}
+
+/// <summary>Shared EF storage save, unique-failure and transaction helpers for generated domains.</summary>
+public static class PolyRuntimeStorage
+{
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, System.Reflection.PropertyInfo?> IntProperties = new();
+
+    public static async System.Threading.Tasks.Task<DomainFailure?> SaveAsync(
+        Microsoft.EntityFrameworkCore.DbContext db,
+        string entity,
+        object? key,
+        System.Threading.CancellationToken ct,
+        string[] uniqueColumns,
+        string[] uniqueIndexes) {
+        try {
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            return null;
+        }
+        catch (Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException) {
+            db.ChangeTracker.Clear();
+            return DomainFailure.Conflict($"Concurrency conflict on '{entity}' '{key}': the row changed after this request read it, so the request was not applied; retry it.");
+        }
+        catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) {
+            db.ChangeTracker.Clear();
+            if (uniqueColumns.Length == 0 && uniqueIndexes.Length == 0)
+                throw;
+            var failure = UniqueFailure(ex, uniqueColumns, uniqueIndexes);
+            if (failure != null)
+                return failure;
+            // A composite unique violation that no metadata entry attributes (for example a
+            // provider whose message names no known index) must still fail closed as Unique,
+            // never crash as an unhandled update exception.
+            if (uniqueIndexes.Length > 0 && IsUniqueViolation(ex))
+                return DomainFailure.Unique($"Unique constraint violated: a unique constraint on '{entity}' rejected the write.", entity);
+            throw;
+        }
+        catch (System.Exception) {
+            db.ChangeTracker.Clear();
+            throw;
+        }
+    }
+
+    public static async System.Threading.Tasks.Task<DomainResult> RunEventTransactionAsync(
+        Microsoft.EntityFrameworkCore.DbContext db,
+        System.Func<System.Threading.Tasks.Task<DomainResult>> body,
+        System.Threading.CancellationToken ct) =>
+        await RunEventTransactionCoreAsync(db, body, ct).ConfigureAwait(false);
+
+    public static async System.Threading.Tasks.Task<DomainResult<T>> RunEventTransactionAsync<T>(
+        Microsoft.EntityFrameworkCore.DbContext db,
+        System.Func<System.Threading.Tasks.Task<DomainResult<T>>> body,
+        System.Threading.CancellationToken ct) =>
+        await RunEventTransactionCoreAsync(db, body, ct).ConfigureAwait(false);
+
+    private static async System.Threading.Tasks.Task<TResult> RunEventTransactionCoreAsync<TResult>(
+        Microsoft.EntityFrameworkCore.DbContext db,
+        System.Func<System.Threading.Tasks.Task<TResult>> body,
+        System.Threading.CancellationToken ct) where TResult : IDomainResult {
+        var ambient = WorkspaceTransactionScope.CurrentTransaction;
+        if (ambient != null) {
+            if (db.Database.CurrentTransaction == null
+                && System.Object.ReferenceEquals(db.Database.GetDbConnection(), ambient.Connection))
+                db.Database.UseTransaction(ambient);
+            return await body().ConfigureAwait(false);
+        }
+        var callerTransaction = db.Database.CurrentTransaction;
+        if (callerTransaction != null) {
+            using (var callerScope = WorkspaceTransactionScope.Enter(callerTransaction.GetDbTransaction())) {
+                return await body().ConfigureAwait(false);
+            }
+        }
+        var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+        var scope = WorkspaceTransactionScope.Enter(transaction.GetDbTransaction());
+        try {
+            var result = await body().ConfigureAwait(false);
+            if (!result.IsSuccess) {
+                await RollbackSharedTransactionAsync(transaction).ConfigureAwait(false);
+                return result;
+            }
+            await transaction.CommitAsync(ct).ConfigureAwait(false);
+            return result;
+        }
+        catch {
+            await RollbackSharedTransactionAsync(transaction).ConfigureAwait(false);
+            throw;
+        }
+        finally {
+            scope.Dispose();
+            await transaction.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    private static async System.Threading.Tasks.Task RollbackSharedTransactionAsync(
+        Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction) {
+        try {
+            await transaction.RollbackAsync(System.Threading.CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (System.Exception) {
+        }
+    }
+
+    private static DomainFailure? UniqueFailure(
+        Microsoft.EntityFrameworkCore.DbUpdateException ex,
+        string[] uniqueColumns,
+        string[] uniqueIndexes) {
+        if (!IsUniqueViolation(ex))
+            return null;
+        var inner = ex.InnerException!;
+        var message = inner.Message;
+        var normalized = UniqueIdentifyingClause(NormalizeIdentifierText(message));
+        for (var i = 0; i < uniqueIndexes.Length; i += 4) {
+            if (MatchesUniqueIndex(normalized, uniqueIndexes[i], uniqueIndexes[i + 1]))
+                return DomainFailure.Unique(uniqueIndexes[i + 3], uniqueIndexes[i + 2]);
+        }
+        for (var i = 0; i < uniqueColumns.Length; i += 5) {
+            if (MatchesUniqueColumn(normalized, uniqueColumns[i], uniqueColumns[i + 1], uniqueColumns[i + 2]))
+                return DomainFailure.Unique(uniqueColumns[i + 4], uniqueColumns[i + 3]);
+        }
+        return null;
+    }
+
+    private static bool MatchesUniqueIndex(string normalized, string patterns, string keyColumns) {
+        foreach (var pattern in patterns.Split(',')) {
+            if (ContainsIdentifier(normalized, pattern))
+                return true;
+        }
+        foreach (var column in keyColumns.Split(',')) {
+            if (!ContainsIdentifier(normalized, column))
+                return false;
+        }
+        return keyColumns.Length > 0;
+    }
+
+    private static string UniqueIdentifyingClause(string message) {
+        var clause = message;
+        var cut = clause.IndexOf("duplicate key value is", System.StringComparison.OrdinalIgnoreCase);
+        if (cut >= 0)
+            clause = clause.Substring(0, cut);
+        cut = clause.IndexOf("DETAIL:", System.StringComparison.OrdinalIgnoreCase);
+        if (cut >= 0)
+            clause = clause.Substring(0, cut);
+        cut = clause.IndexOf(" for key ", System.StringComparison.OrdinalIgnoreCase);
+        if (cut >= 0)
+            clause = clause.Substring(cut + 9);
+        return clause;
+    }
+
+    private static bool MatchesUniqueColumn(string normalized, string table, string dbColumn, string column) {
+        bool Contains(string pattern) => ContainsIdentifier(normalized, pattern);
+        return Contains(table + "." + dbColumn)
+            || Contains(table + "." + column)
+            || Contains("IX_" + table + "_" + dbColumn)
+            || Contains(table + "_" + dbColumn)
+            || Contains(table + "_" + column)
+            || Contains(table + "_" + dbColumn + "_key")
+            || Contains(table + "_" + column + "_key")
+            || Contains("UQ_" + table + "_" + dbColumn)
+            || Contains("UX_" + table + "_" + dbColumn)
+            || Contains("AK_" + table + "_" + dbColumn)
+            || Contains("AK_" + table + "_" + column)
+            || Contains(table + "(" + dbColumn + ")")
+            || Contains(table + "(" + column + ")");
+    }
+
+    private static bool ContainsIdentifier(string message, string pattern) {
+        var index = message.IndexOf(pattern, System.StringComparison.OrdinalIgnoreCase);
+        while (index >= 0) {
+            var before = index == 0 || !IsIdentifierCharacter(message[index - 1]);
+            var afterIndex = index + pattern.Length;
+            var after = afterIndex == message.Length || !IsIdentifierCharacter(message[afterIndex]);
+            if (before && after)
+                return true;
+            index = message.IndexOf(pattern, index + 1, System.StringComparison.OrdinalIgnoreCase);
+        }
+        return false;
+    }
+
+    private static string NormalizeIdentifierText(string message) =>
+        message.Replace("\"", "").Replace("[", "").Replace("]", "").Replace("`", "");
+
+    private static bool IsIdentifierCharacter(char character) =>
+        char.IsLetterOrDigit(character) || character == '_';
+
+    private static bool IsUniqueViolation(Microsoft.EntityFrameworkCore.DbUpdateException ex) {
+        var inner = ex.InnerException;
+        if (inner == null)
+            return false;
+        var type = inner.GetType();
+        var name = type.Name;
+        if (name == "SqliteException") {
+            var code = ReadIntProperty(inner, type, "SqliteExtendedErrorCode");
+            if (code == 2067 || code == 1555)
+                return true;
+        }
+        if (name == "SqlException") {
+            var number = ReadIntProperty(inner, type, "Number");
+            if (number == 2601 || number == 2627)
+                return true;
+        }
+        return false;
+    }
+
+    private static int? ReadIntProperty(System.Exception inner, System.Type type, string name) {
+        var key = type.FullName + "|" + name;
+        if (!IntProperties.ContainsKey(key)) {
+            var property = type.GetProperty(name);
+            if (property == null)
+                return null;
+            IntProperties.TryAdd(key, property);
+        }
+        var stored = IntProperties[key];
+        var value = stored?.GetValue(inner);
+        if (value == null)
+            return null;
+        return System.Convert.ToInt32(value);
+    }
 }

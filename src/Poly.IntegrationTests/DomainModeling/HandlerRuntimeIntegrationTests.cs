@@ -253,7 +253,8 @@ public sealed class HandlerRuntimeIntegrationTests {
         await Assert.That(record).DoesNotContain("BumpVersions");
         await Assert.That(record).DoesNotContain(".Include(x => x.Entries)");
         await Assert.That(record).Contains("HandlerSupport.SaveAsync(");
-        await Assert.That(handlers.Split("await db.SaveChangesAsync(").Length - 1).IsEqualTo(1);
+        await Assert.That(handlers.Split("await db.SaveChangesAsync(").Length - 1).IsEqualTo(0);
+        await Assert.That(Sources.Value["Poly.Runtime.cs"].Split("await db.SaveChangesAsync(").Length - 1).IsEqualTo(1);
     }
 
     [Test]
@@ -297,19 +298,18 @@ public sealed class HandlerRuntimeIntegrationTests {
     [Test]
     public async Task A8_StoragePortExists_UsesDbSetAnyWithoutChangeTrackerScan() {
         using var model = EfModel.Create(Fixture, "SimplerA8").EnsureSchema();
-        var profile = GeneratedEntity.Create(model, "Profile");
-        var id = Text(profile, "Id")!;
-        model.Db.Add(profile);
+        var account = GeneratedEntity.Create(model, "Account", ("id", "acct_1"));
+        model.Db.Add(account);
         await model.Db.SaveChangesAsync();
         model.Db.ChangeTracker.Clear();
 
         var exists = model.Db.GetType().GetMethod("Exists")!;
-        await Assert.That((bool)exists.Invoke(model.Db, ["Simpler.Profile", "Id", id])!).IsTrue();
-        await Assert.That((bool)exists.Invoke(model.Db, ["Simpler.Profile", "Id", "prof_missing"])!).IsFalse();
+        await Assert.That((bool)exists.Invoke(model.Db, ["Simpler.Account", "Id", "acct_1"])!).IsTrue();
+        await Assert.That((bool)exists.Invoke(model.Db, ["Simpler.Account", "Id", "acct_missing"])!).IsFalse();
 
         var context = Sources.Value["SimplerDbContext.cs"];
         var method = MethodSource(context, "public bool Exists(", "\n    }\n}");
-        await Assert.That(method).Contains("this.Profiles.Any(e => e.Id == value)");
+        await Assert.That(method).Contains("this.Accounts.Any(e => e.Id == value)");
         await Assert.That(method).DoesNotContain("ChangeTracker");
         await Assert.That(method).DoesNotContain(".Entries(");
         await Assert.That(method).DoesNotContain("_reservedKeys");
@@ -571,14 +571,15 @@ public sealed class HandlerRuntimeIntegrationTests {
 
         var handlers = SourcesFor(ReadPlanFixture, "ReadPlanHandlers.cs");
         var evaluate = MethodSource(handlers, "EvaluateAsync(string id", "\n    }\n");
-        // A guard-only collection is filtered by the SQL entity query and loaded filtered for the
-        // entity invariant; Notes stays a full read because an effect condition reads it.
-        await Assert.That(evaluate).Contains("!x.Preconditions.Any(item0 => item0.Blocked == true)");
-        await Assert.That(evaluate).Contains(".Include(x => x.Preconditions.Where(");
+        // The handler loads the entity graph once and lets the entity action evaluate its guards.
+        await Assert.That(evaluate).DoesNotContain("!x.Preconditions.Any(");
+        await Assert.That(evaluate).DoesNotContain("GuardState(");
+        await Assert.That(evaluate).Contains(".Include(x => x.Preconditions.Where(guardItem => guardItem.Blocked == true))");
         await Assert.That(evaluate).DoesNotContain(".Include(x => x.Preconditions)");
         await Assert.That(evaluate).Contains(".Include(x => x.Notes)");
         await Assert.That(evaluate).Contains(".Include(x => x.Entitlement)");
         await Assert.That(evaluate).Contains(".AsSplitQuery()");
+        await Assert.That(evaluate).Contains("entity.Evaluate()");
         await Assert.That(evaluate).DoesNotContain(".Include(x => x.Profiles)");
     }
 
@@ -722,11 +723,14 @@ public sealed class HandlerRuntimeIntegrationTests {
     public async Task SharedUniqueFailure_MatchesOnlyIdentifierBoundaries() {
         using var model = EfModel.Create(UniqueBoundaryFixture, "UniqueBoundary").EnsureSchema();
         var support = model.Assembly.GetTypes().Single(type => type.Name == "ThreadsHandlerSupport");
-        var uniqueFailure = support.GetMethod("UniqueFailure",
+        var columns = (string[])support.GetField("UniqueColumns", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.GetValue(null)!;
+        var indexes = (string[]?)support.GetField("UniqueIndexes", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)?.GetValue(null) ?? [];
+        var runtimeStorage = model.Assembly.GetTypes().Single(type => type.Name == "PolyRuntimeStorage");
+        var uniqueFailure = runtimeStorage.GetMethod("UniqueFailure",
             System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
         string? PathFor(string message) {
             var ex = new DbUpdateException("save failed", new SqliteException(message));
-            var result = uniqueFailure.Invoke(null, [ex]);
+            var result = uniqueFailure.Invoke(null, [ex, columns, indexes]);
             return result?.GetType().GetProperty("ElementPath")!.GetValue(result) as string;
         }
 
@@ -771,11 +775,14 @@ public sealed class HandlerRuntimeIntegrationTests {
     public async Task SharedUniqueFailure_IgnoresDuplicateKeyValueTextAndMatchesAlternateKeyNames() {
         using var model = EfModel.Create(UniqueMessageFixture, "UniqueMessage").EnsureSchema();
         var support = model.Assembly.GetTypes().Single(type => type.Name == "ThreadsHandlerSupport");
-        var uniqueFailure = support.GetMethod("UniqueFailure",
+        var columns = (string[])support.GetField("UniqueColumns", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.GetValue(null)!;
+        var indexes = (string[]?)support.GetField("UniqueIndexes", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)?.GetValue(null) ?? [];
+        var runtimeStorage = model.Assembly.GetTypes().Single(type => type.Name == "PolyRuntimeStorage");
+        var uniqueFailure = runtimeStorage.GetMethod("UniqueFailure",
             System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
         string? PathFor(string message) {
             var ex = new DbUpdateException("save failed", new SqliteException(message));
-            var result = uniqueFailure.Invoke(null, [ex]);
+            var result = uniqueFailure.Invoke(null, [ex, columns, indexes]);
             return result?.GetType().GetProperty("ElementPath")!.GetValue(result) as string;
         }
 

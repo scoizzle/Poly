@@ -111,7 +111,16 @@ public sealed class EmitFileReferenceTests {
                 var expected = new CSharpWriter(DomainSessionEmitExtensions.MemberNameMap(domain)).Write(unit)
                     .Replace("System.Collections.Generic.", "", StringComparison.Ordinal);
                 var actual = ContributedFile.Text(file).Replace("System.Collections.Generic.", "", StringComparison.Ordinal);
-                await Assert.That(actual).IsEqualTo(expected);
+                if (name == "Poly.Runtime.cs") {
+                    // Single-domain EF apps append the shared storage/transaction helper source after the
+                    // support tree; the tree still prints its own prefix verbatim.
+                    await Assert.That(actual).StartsWith(expected);
+                    if (actual.Length > expected.Length)
+                        await Assert.That(actual).Contains("public static class PolyRuntimeStorage");
+                }
+                else {
+                    await Assert.That(actual).IsEqualTo(expected);
+                }
             }
         }
 

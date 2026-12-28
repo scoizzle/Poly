@@ -247,13 +247,15 @@ public sealed class WorkspaceCodegenWave7BTests {
         var plan = WorkspaceCSharpGenerator.Plan(compiled.Documents);
         var all = string.Join("\n", plan.Files.Select(file => file.Text));
         var contracts = plan.Files.Single(file => file.RelativePath == "Contracts/Contracts.cs").Text;
+        var runtime = plan.Files.Single(file => file.RelativePath == "Poly.Runtime/Poly.Runtime.cs").Text;
 
         await Assert.That(all).Contains("public enum Meter");
         await Assert.That(all).Contains("Documents = 0,");
         await Assert.That(all).Contains("Writes = 1");
-        await Assert.That(contracts).Contains("Required = 0,");
-        await Assert.That(contracts).Contains("MissingHandler = 14,");
-        await Assert.That(contracts).Contains("MissingTarget = 15,");
+        await Assert.That(contracts).DoesNotContain("public enum ContractErrorKind");
+        await Assert.That(runtime).Contains("Required = 0,");
+        await Assert.That(runtime).Contains("MissingHandler = 14,");
+        await Assert.That(runtime).Contains("MissingTarget = 15");
         await Assert.That(contracts).Contains("ThirdPartyApi = 1,");
         await Assert.That(contracts).Contains("CrossServiceRelay = 2,");
         await Assert.That(contracts).DoesNotContain("ReferenceEquals(");

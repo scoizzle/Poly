@@ -354,12 +354,22 @@ use an `<Entity>Ref` in a value-type payload or action parameter, and store the 
 when persistence needs it. Naming the sibling entity itself as a stored property, value-type field,
 owned navigation, collection navigation or quantifier is `DMCON020`; a stored contract value type or
 reference type stays `DMCON001`. A consumer entity may declare a singular, non-owned navigation to an
-imported public keyed entity as a **direct relationship** (`draft: DecompositionRun optional`) together
-with an explicit companion scalar property holding the producer key named
-`<relationshipName><KeyFieldName>` in exact spelling (`draftId: Text default("")` for key `Id`). The
-producer key must be a single `Text`/`String` key field, and the companion must be a scalar of the
-matching type; the navigation lowers to no foreign-typed CLR property or storage column — the
-companion scalar is the stored column.
+imported public keyed entity as a **direct relationship** (`run: DecompositionRun` or
+`draft: DecompositionRun optional`). Poly derives the stored key field automatically from the
+relationship: property name `<relationshipName><KeyFieldName>` in exact spelling (e.g. `runId`,
+`draftId`, `reportId`) and type equal to the producer's single `Text`/`String` key field. A
+bounded `length(...)` on the producer key field is mirrored onto the derived property and its
+stored column. The author
+declares no companion scalar property — declaring a property with that exact derived name alongside
+the relationship is a compile error (`DMCON027`). When the relationship is required the derived
+property is required at creation (the create factory/transport requires the owning key value); when
+the relationship is optional the derived property is a nullable optional property (omitted/null
+allowed, nullable stored column and optional create input). It stores the producer key in a real
+stored column, and may be referenced by expressions, policies, guards, actions and `key(...)` as a
+normal property; it is analysis metadata/derived property, not printed by the DSL printer. The navigation
+lowers to no foreign-typed CLR property or storage column; storage creates a non-unique index on the
+derived column for subscriber lookup unless an existing usable index already leads with it (e.g.
+`key(runId)` or a scoped unique index).
 A public action with no mutating effects exports as a read-only query operation; a bind to a mutating
 producer operation is refused (`DMCON021`). Sibling entities are never merged
 into the consumer's `Domain.Types` or generated `DbContext`.
@@ -383,19 +393,21 @@ A `bind` has no trailing receiver clause: the superseded `where <Property> == <p
 explicit in the model. A **stateless** handler (empty body, only inline payload guards) needs no
 receiver declaration and runs its payload validation without loading a row. A **stateful** handler
 (any action with effects) must have exactly one direct relationship on its entity to the event's
-producer entity from the bound contract: the singular navigation to that imported public keyed
-entity plus its companion scalar property. The shared `ContractEventSubscriberAnalysis` resolves
-the plan's `Relationship` from that navigation and key (never by name, aggregate id, inline
-`require`, or default all-instances); a stateful handler with no such relationship is refused as
-`DMCON026` positioned on the bind, while an ambiguous relationship (more than one targeting the
-producer) or a malformed one (owned/collection nav, a producer key with more than one field or a
-non-`Text`/`String` key, a missing/non-scalar/mismatched companion property) is refused as `DMCON027`
-(positioned on the relationship and/or bind). Cross-domain direct relationships are validated
-globally with the same key/companion rules; owned or collection navigations to imported entities
-remain `DMCON020`. A bind whose action name exists on more than one entity is refused instead of
-guessing the receiver (`#1678`). Consumer hydration matches the companion scalar property against
-the producer event's aggregate key: only related rows of the subscriber entity are loaded and
-updated (multiple rows are supported); zero related rows is a successful no-op. Delivery is
+producer entity from the bound contract: the singular non-owned navigation to that imported public
+keyed entity, from which Poly derives the stored key field (`<relationshipName><KeyFieldName>`). The
+shared `ContractEventSubscriberAnalysis` resolves the plan's `Relationship` and derived key property
+from that navigation only (never by name, aggregate id, inline `require`, or default all-instances);
+a stateful handler with no such relationship is refused as `DMCON026` positioned on the bind, while an
+ambiguous relationship (more than one targeting the producer) or a malformed one (owned/collection
+nav, a producer key with more than one field or a non-`Text`/`String` key, or a declared property
+colliding with the derived key name) is refused as `DMCON027` (positioned on the relationship and/or
+bind). Cross-domain direct relationships are validated globally with the same rules; owned or
+collection navigations to imported entities remain `DMCON020`. A bind whose action name exists on more
+than one entity is refused instead of guessing the receiver (`#1678`). Consumer hydration filters the
+derived stored key column against the producer event's aggregate key: only related rows of the
+subscriber entity are loaded and updated (multiple rows are supported), and subscribers with an
+optional direct relationship ignore unlinked rows whose derived key is null; zero related rows is a
+successful no-op. Delivery is
 host-mediated synchronous in-context dispatch by default: a producer completion immediately
 dispatches the event (identity = producer
 domain + event + producer key + revision) to each bound handler in the consumer domain, inside the
@@ -2823,9 +2835,10 @@ explicitly simulates an external/cross-service outbox relay: it holds events unt
 calling `drain` without that explicit mode is refused, and switching back to synchronous mode while
 relay events are pending is refused until they are drained or the simulator is reset. Each event is
 delivered by the subscriber plan: a stateless handler runs payload validation with no row; a
-stateful handler hydrates the consumer entity instances whose companion key scalar matches the
-event's producer key through the handler's single direct relationship (failing closed `MissingTarget`
-when none matches, never falling back to another entity or row). Ordering,
+stateful handler hydrates the consumer entity instances whose derived stored key column matches the
+event's producer key through the handler's single direct relationship (zero matching rows is a
+successful no-op, never falling back to another entity or row; unlinked rows whose optional derived
+key is null are never matched). Ordering,
 event ids and idempotency keys are deterministic (executor-created instance ids remain process-local
 GUIDs). A bind to a read-only operation endpoint dispatches to the
 producer domain's lowered action on the same simulator, translating producer failure kind, path and

@@ -459,9 +459,11 @@ public sealed partial class DomainModuleLowering {
                     new Block([FailureLowering.Return(
                         resultType, ConstraintCheckWriter.FailureSpec(check, entity.Name, slot.Name))]));
 
-        var prop = slot.Shape == CreateSlotShape.Scalar
-            ? entity.Properties.First(p => string.Equals(p.Name, slot.Name, StringComparison.Ordinal))
-            : null;
+        Property? prop = null;
+        if (slot.Shape == CreateSlotShape.Scalar
+            && !DirectRelationshipFacts.TryGetProperty(domain, entity, slot.Name, analysis, out prop))
+            throw new InvalidOperationException(
+                $"Create slot '{entity.Name}.{slot.Name}' has no matching entity property.");
         if (slot.Shape == CreateSlotShape.Collection)
             checks.Add(NullElementGuard(entity, slot));
         Node value = parameter;
@@ -496,8 +498,9 @@ public sealed partial class DomainModuleLowering {
     private static Node AppendGeneratedSlot(
         Entity entity, Domain domain, INodeMetadataProvider analysis,
         CreateSlot slot, List<Node> checks, List<Node> locals) {
-        var prop = entity.Properties.First(p =>
-            string.Equals(p.Name, slot.Name, StringComparison.Ordinal));
+        if (!DirectRelationshipFacts.TryGetProperty(domain, entity, slot.Name, analysis, out var prop))
+            throw new InvalidOperationException(
+                $"Generated create slot '{entity.Name}.{slot.Name}' has no matching entity property.");
         var prefix = prop.Constraints.OfType<PrefixedConstraint>().FirstOrDefault()?.Prefix
             ?? throw new InvalidOperationException(
                 $"Generated create slot '{entity.Name}.{slot.Name}' has no PrefixedConstraint.");
@@ -540,8 +543,9 @@ public sealed partial class DomainModuleLowering {
     private static Node AppendActionInitializedSlot(
         Entity entity, Domain domain, INodeMetadataProvider analysis,
         CreateSlot slot, List<Node> checks, List<Node> locals) {
-        var prop = entity.Properties.First(p =>
-            string.Equals(p.Name, slot.Name, StringComparison.Ordinal));
+        if (!DirectRelationshipFacts.TryGetProperty(domain, entity, slot.Name, analysis, out var prop))
+            throw new InvalidOperationException(
+                $"Action-initialized create slot '{entity.Name}.{slot.Name}' has no matching entity property.");
         var local = new Variable(EffectiveLocalName(slot.Name));
         locals.Add(local);
         var defaultValue = LoweredDefault(slot, prop, domain, analysis);

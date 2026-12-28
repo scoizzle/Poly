@@ -159,8 +159,8 @@ public sealed partial class DomainModuleLowering {
         // ── InitializeSubscriptions — for post-load subscription wiring ──
         AddSubscriptionInitializer(subscriberSubs, methods, domain, entity, provenance);
 
-        if (entity.Properties.Any(p => p.Constraints.OfType<UniqueConstraint>().Any())) {
-            methods.Add(EnsureUniqueAssignMethod(entity));
+        if (DirectRelationshipFacts.GetProperties(domain, entity, metadata).Any(p => p.Constraints.OfType<UniqueConstraint>().Any())) {
+            methods.Add(EnsureUniqueAssignMethod(entity, domain, metadata));
         }
 
         AddAutomaticTransitionLoopGuard(entity, fields, methods);
@@ -276,7 +276,7 @@ public sealed partial class DomainModuleLowering {
             ?? throw new InvalidOperationException(
                 "Domain catalog type lookup is required for enum property mapping.")).Types;
 
-        foreach (var prop in entity.Properties) {
+        foreach (var prop in DirectRelationshipFacts.GetProperties(domain, entity, analysis)) {
             if (types.TryGetValue(prop.Type.TypeName, out var resolved)
                 && resolved is EnumType) {
                 (map ??= new(StringComparer.Ordinal))[prop.Name] = prop.Type.TypeName;

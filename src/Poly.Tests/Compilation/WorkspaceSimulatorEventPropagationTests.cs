@@ -7,7 +7,7 @@ namespace Poly.Tests.Compilation;
 
 /// <summary>
 /// WorkspaceSimulator event propagation through the shared subscriber plan: stateless handlers
-/// need no rows, stateful handlers hydrate only the consumer rows whose companion key matches the
+/// need no rows, stateful handlers hydrate only the consumer rows whose derived stored key matches the
 /// event's producer key through the handler's direct relationship, zero related rows is a
 /// successful no-op, and a failing handler rolls the whole step back atomically. Unrelated entity
 /// types stay untouched. All ids are independently prefixed like the ui-backend workspace.
@@ -98,7 +98,6 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
         ProjectionResult: entity key(Id) {
           Id: Text unique prefixed("proj_")
           run: DecompositionRun optional
-          runId: Text default("")
           draftRecorded: Boolean default(false)
           OnDraftRecorded: action (request: DraftRecordedPayload) {
             assign draftRecorded to true
@@ -142,7 +141,6 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
         CutoverPlan: entity key(Id) {
           Id: Text unique prefixed("cutover_")
           report: ParityReport optional
-          reportId: Text default("")
           parityLinked: Boolean default(false)
           OnParityCompleted: action (request: ParityCompletedPayload) {
             assign parityLinked to true
@@ -186,7 +184,6 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
         Row: entity key(Id) {
           Id: Text unique prefixed("row_")
           run: Run optional
-          runId: Text default("")
           slot: Text default("")
           note: Text default("")
           OnFire: action (request: FilterPayload) require Length(request.targetSlot) > 0 {
@@ -210,7 +207,6 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
         Row: entity key(Id) {
           Id: Text unique prefixed("row_")
           run: Run optional
-          runId: Text default("")
           slot: Text
           seen: Number default(0)
           hits: Number default(0)
@@ -252,7 +248,6 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
         Row: entity key(Id) {
           Id: Text
           run: Run optional
-          runId: Text default("")
           flag: Boolean default(false)
           status: Text default("")
           Allowed: policy { not flag }
@@ -347,10 +342,12 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
         var second = simulator.Create("projection", "ProjectionResult", new Dictionary<string, object?> { ["runId"] = runId });
         var third = simulator.Create("projection", "ProjectionResult", new Dictionary<string, object?> { ["runId"] = runId });
         var unrelatedRun = simulator.Create("projection", "ProjectionResult", new Dictionary<string, object?> { ["runId"] = "drun_other" });
+        var unlinked = simulator.Create("projection", "ProjectionResult");
         var unrelated = simulator.Create("projection", "AuditNote");
-        await Assert.That(first.Succeeded && second.Succeeded && third.Succeeded && unrelatedRun.Succeeded && unrelated.Succeeded)
-            .IsTrue().Because($"{first.Message} {second.Message} {third.Message} {unrelatedRun.Message} {unrelated.Message}");
-        foreach (var result in new[] { first, second, third, unrelatedRun }) {
+        await Assert.That(first.Succeeded && second.Succeeded && third.Succeeded && unrelatedRun.Succeeded
+            && unlinked.Succeeded && unrelated.Succeeded)
+            .IsTrue().Because($"{first.Message} {second.Message} {third.Message} {unrelatedRun.Message} {unlinked.Message} {unrelated.Message}");
+        foreach (var result in new[] { first, second, third, unrelatedRun, unlinked }) {
             var id = Convert.ToString(simulator.FindInstance("projection", result.InstanceId!)!.Properties["Id"])!;
             await Assert.That(id).StartsWith("proj_");
         }
@@ -364,6 +361,9 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
             await Assert.That(Convert.ToBoolean(simulator.FindInstance("projection", result.InstanceId!)!.Properties["draftRecorded"]))
                 .IsTrue();
         await Assert.That(Convert.ToBoolean(simulator.FindInstance("projection", unrelatedRun.InstanceId!)!.Properties["draftRecorded"]))
+            .IsFalse();
+        await Assert.That(simulator.FindInstance("projection", unlinked.InstanceId!)!.Properties["runId"]).IsNull();
+        await Assert.That(Convert.ToBoolean(simulator.FindInstance("projection", unlinked.InstanceId!)!.Properties["draftRecorded"]))
             .IsFalse();
         await Assert.That(Convert.ToBoolean(simulator.FindInstance("projection", unrelated.InstanceId!)!.Properties["marked"]))
             .IsFalse();
@@ -435,9 +435,10 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
         var rowB1 = simulator.Create("consumer", "Row", new Dictionary<string, object?> { ["runId"] = runId, ["slot"] = "b" });
         var rowA2 = simulator.Create("consumer", "Row", new Dictionary<string, object?> { ["runId"] = "run_other", ["slot"] = "a" });
         var rowB2 = simulator.Create("consumer", "Row", new Dictionary<string, object?> { ["runId"] = "run_other", ["slot"] = "b" });
+        var unlinked = simulator.Create("consumer", "Row", new Dictionary<string, object?> { ["slot"] = "b" });
         var unrelated = simulator.Create("consumer", "Unrelated");
         await Assert.That(rowA1.Succeeded && rowB1.Succeeded && rowA2.Succeeded
-            && rowB2.Succeeded && unrelated.Succeeded).IsTrue();
+            && rowB2.Succeeded && unlinked.Succeeded && unrelated.Succeeded).IsTrue();
 
         var matched = simulator.Invoke("producer", run.InstanceId!, "Fire", new Dictionary<string, object?> {
             ["request"] = new Dictionary<string, object?> {
@@ -457,6 +458,9 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
         await Assert.That(Convert.ToString(simulator.FindInstance("consumer", rowA2.InstanceId!)!.Properties["note"]))
             .IsEqualTo("");
         await Assert.That(Convert.ToString(simulator.FindInstance("consumer", rowB2.InstanceId!)!.Properties["note"]))
+            .IsEqualTo("");
+        await Assert.That(simulator.FindInstance("consumer", unlinked.InstanceId!)!.Properties["runId"]).IsNull();
+        await Assert.That(Convert.ToString(simulator.FindInstance("consumer", unlinked.InstanceId!)!.Properties["note"]))
             .IsEqualTo("");
         await Assert.That(Convert.ToString(simulator.FindInstance("consumer", unrelated.InstanceId!)!.Properties["note"]))
             .IsEqualTo("");

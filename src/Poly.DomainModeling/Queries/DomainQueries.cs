@@ -171,7 +171,7 @@ public static class DomainQueries {
         if (entity is null)
             return null;
 
-        var properties = entity.Properties
+        var properties = DirectRelationshipFacts.GetProperties(domain, entity, metadata)
             .Select(p => new PropertyDetail(p.Name, p.Type.TypeName, p.Constraints.Count))
             .ToList();
 

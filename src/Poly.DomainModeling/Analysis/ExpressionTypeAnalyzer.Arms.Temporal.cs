@@ -61,7 +61,11 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
         while (EntityNamed(context, target) is { } current) {
             switch (hop) {
                 case PropertyAccess leaf:
-                    return current.Properties.FirstOrDefault(p => string.Equals(p.Name, leaf.Name, StringComparison.Ordinal))
+                    var currentDomain = context.GetTypeLookup()?.Domain;
+                    var currentProperties = currentDomain is not null
+                        ? DirectRelationshipFacts.GetProperties(currentDomain, current, context)
+                        : current.Properties;
+                    return currentProperties.FirstOrDefault(p => string.Equals(p.Name, leaf.Name, StringComparison.Ordinal))
                         is { } declared && !EntityStructureAnalyzer.IsRequired(declared);
                 case RelationshipNavigation next:
                     target = StampNavigationHop(context, current, next);

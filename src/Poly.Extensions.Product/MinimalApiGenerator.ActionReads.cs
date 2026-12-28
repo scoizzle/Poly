@@ -203,7 +203,7 @@ public sealed partial class MinimalApiGenerator {
                             TryAddNavigation(ctx, property.Name, out _);
                             return;
                         }
-                        if (scope.Properties.Any(p => string.Equals(p.Name, property.Name, StringComparison.Ordinal)))
+                        if (_gen.TryGetEffectiveProperty(scope, property.Name, out _))
                             return;
                         var policy = scope.Policies
                             .Concat(scope.Stages.SelectMany(stage => stage.Policies))

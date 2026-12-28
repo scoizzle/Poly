@@ -38,7 +38,6 @@ public sealed class WorkspaceCodegenWave7BTests {
         Feed: entity key(Id) {
           Id: Text
           proposal: Proposal optional
-          proposalId: Text default("")
           DocumentId: Text default("")
           Total: Number default(0)
           LastDocument: Text default("")
@@ -162,7 +161,7 @@ public sealed class WorkspaceCodegenWave7BTests {
             {
                 public static string Run()
                 {
-                    var created = Feed.Create("f1");
+                    var created = Feed.Create("f1", proposalId: "p1");
                     if (!created.IsSuccess) return "create failed: " + created.ErrorMessage;
                     var feed = created.Value;
                     var rejected = feed.Accepted(new RevisionSeen { DocumentId = "doc", Revision = 0 });

@@ -49,11 +49,11 @@ internal sealed class UntypedExpressionPass : INodeAnalyzer {
         foreach (var site in stamped.Sites.OrderBy(s => Size(s.Expression))) {
             if (site.Expression is { } expression) {
                 if (reported.Contains(expression) || Explained(errorNodes, site.Consumer, expression)) continue;
-                if (site.TypeName is { } typeName && DeclarationHasError(domain, errorNodes, typeName)) continue;
+                if (site.TypeName is { } typeName && DeclarationHasError(context, domain, errorNodes, typeName)) continue;
             }
             else if (errorNodes.Contains(site.Consumer)
                 || site.TypeName is null
-                || DeclarationHasError(domain, errorNodes, site.TypeName)) {
+                || DeclarationHasError(context, domain, errorNodes, site.TypeName)) {
                 continue;
             }
             Node at = site.Expression ?? site.Consumer;
@@ -90,12 +90,13 @@ internal sealed class UntypedExpressionPass : INodeAnalyzer {
     }
 
     /// <summary>A2: an error already sits on a property, parameter or function that declares <paramref name="typeName"/>.</summary>
-    private static bool DeclarationHasError(Domain domain, HashSet<Node> errorNodes, string typeName) {
+    private static bool DeclarationHasError(
+        AnalysisContext context, Domain domain, HashSet<Node> errorNodes, string typeName) {
         bool Declares(Property p) => string.Equals(p.Type.TypeName, typeName, StringComparison.Ordinal);
         bool Has(Node n) => SubtreeHasError(errorNodes, n);
         foreach (var type in domain.Types) {
             IEnumerable<Property> properties = type switch {
-                Entity e => e.Properties
+                Entity e => DirectRelationshipFacts.GetProperties(domain, e, context)
                     .Concat(e.Actions.SelectMany(a => a.Parameters))
                     .Concat(e.Stages.SelectMany(s => s.Actions).SelectMany(a => a.Parameters)),
                 Ontology.ValueType v => v.Properties,

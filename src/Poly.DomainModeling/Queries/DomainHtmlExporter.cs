@@ -31,7 +31,8 @@ public static class DomainHtmlExporter {
         var entities = ordered.OfType<Entity>().ToList();
         var valueTypes = ordered.OfType<ValueType>().ToList();
         var enums = ordered.OfType<EnumType>().ToList();
-        var properties = entities.Sum(e => e.Properties.Count) + valueTypes.Sum(v => v.Properties.Count);
+        var properties = entities.Sum(e => DirectRelationshipFacts.GetProperties(domain, e).Count)
+            + valueTypes.Sum(v => v.Properties.Count);
         var relationships = entities.Sum(e => e.Navigations.Count);
 
         var sb = new StringBuilder();
@@ -66,7 +67,7 @@ public static class DomainHtmlExporter {
 
         sb.AppendLine("<main>");
         foreach (var entity in entities)
-            AppendEntity(sb, entity, printer);
+            AppendEntity(sb, entity, domain, printer);
         foreach (var enumType in enums)
             AppendEnum(sb, enumType);
         foreach (var valueType in valueTypes)
@@ -81,17 +82,18 @@ public static class DomainHtmlExporter {
         return sb.ToString();
     }
 
-    private static void AppendEntity(StringBuilder sb, Entity entity, Lazy<PrinterOutcome> printer) {
+    private static void AppendEntity(StringBuilder sb, Entity entity, Domain domain, Lazy<PrinterOutcome> printer) {
         sb.AppendLine($"<section id=\"entity-{E(entity.Name)}\">");
         sb.AppendLine($"<h2>{E(entity.Name)}</h2>");
         AppendTerm(sb, entity.Facets);
 
-        if (entity.Properties.Count > 0) {
+        var effectiveProperties = DirectRelationshipFacts.GetProperties(domain, entity);
+        if (effectiveProperties.Count > 0) {
             sb.AppendLine("<table>");
             sb.AppendLine("<thead><tr><th>Property</th><th>Type</th><th>Constraints</th><th>Required</th><th>IRI</th></tr></thead>");
             sb.AppendLine("<tbody>");
             var entryAssigned = EntityStructureAnalyzer.ComputeEntryAssignedPropertyNames(entity);
-            foreach (var property in EntityDeclarationOrder.Properties(entity)) {
+            foreach (var property in effectiveProperties) {
                 var term = TermFacets.Read(property.Facets);
                 var required = DomainPresentation.IsRequired(property, entryAssigned);
                 sb.AppendLine("<tr>");

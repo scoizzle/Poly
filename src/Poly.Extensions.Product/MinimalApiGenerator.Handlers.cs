@@ -119,7 +119,7 @@ public sealed partial class MinimalApiGenerator {
                 .ToList();
             if (variants.Count == 0)
                 continue;
-            var plan = ContractEventSubscriberAnalysis.Analyze(_domain, binding, entity, variants);
+            var plan = ContractEventSubscriberAnalysis.Analyze(_domain, binding, entity, variants, _analysis);
             if (!plan.IsStateless && (plan.Relationship is null || plan.RelationshipError is not null)) {
                 throw new InvalidOperationException(
                     $"Event binding '{binding.Name}' on domain '{_domain.Name}' does not resolve a direct relationship for stateful action '{entity.Name}.{action.Name}'; analysis must reject it before generation.");

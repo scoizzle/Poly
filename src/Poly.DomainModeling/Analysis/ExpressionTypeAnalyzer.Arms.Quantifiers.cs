@@ -23,7 +23,7 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
             _ => ("", null),
         };
         if (body is null || QuantifiedEntity(context, quantifier, props) is not { } target) return;
-        var scope = new EntityScope(target);
+        var scope = new EntityScope(target, context);
         WalkExpression(context, body, scope, parameters, enumTypes);
         var bodyType = InferType(context, body, scope, parameters, enumTypes);
         if (!IsTyped(bodyType))

@@ -56,8 +56,9 @@ internal sealed partial class EffectAnalyzer {
             return;
         }
 
-        var targetProp = entity.Properties
-            .FirstOrDefault(p => string.Equals(p.Name, propAccess.Name, StringComparison.Ordinal));
+        var targetProp = DirectRelationshipFacts.TryGetProperty(domain, entity, propAccess.Name, context, out var foundTarget)
+            ? foundTarget
+            : null;
 
         if (targetProp is null) {
             if (entity.Navigations.Any(n => string.Equals(n.Name, propAccess.Name, StringComparison.Ordinal))) {

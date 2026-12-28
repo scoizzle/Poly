@@ -393,7 +393,7 @@ public sealed partial class MinimalApiGenerator {
             switch (current) {
                 case PropertyAccess property: {
                         if (scope.Navigations.Any(n => string.Equals(n.Name, property.Name, StringComparison.Ordinal))
-                            || scope.Properties.Any(p => string.Equals(p.Name, property.Name, StringComparison.Ordinal)))
+                            || TryGetEffectiveProperty(scope, property.Name, out _))
                             return true;
                         var policy = scope.Policies
                             .Concat(scope.Stages.SelectMany(stage => stage.Policies))
@@ -577,7 +577,7 @@ public sealed partial class MinimalApiGenerator {
                     if (scope.Navigations.Any(n => string.Equals(n.Name, property.Name, StringComparison.Ordinal)
                         && n.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany))
                         return true;
-                    if (scope.Properties.Any(p => string.Equals(p.Name, property.Name, StringComparison.Ordinal)))
+                    if (TryGetEffectiveProperty(scope, property.Name, out _))
                         return false;
                     var policy = scope.Policies
                         .Concat(scope.Stages.SelectMany(stage => stage.Policies))
@@ -623,7 +623,7 @@ public sealed partial class MinimalApiGenerator {
                     if (scope.Navigations.Any(n => string.Equals(n.Name, property.Name, StringComparison.Ordinal)
                         && n.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany))
                         return true;
-                    if (scope.Properties.Any(p => string.Equals(p.Name, property.Name, StringComparison.Ordinal)))
+                    if (TryGetEffectiveProperty(scope, property.Name, out _))
                         return false;
                     var policy = scope.Policies
                         .Concat(scope.Stages.SelectMany(stage => stage.Policies))
@@ -668,7 +668,7 @@ public sealed partial class MinimalApiGenerator {
             case PropertyAccess property: {
                     if (parameters.Contains(property.Name))
                         return true;
-                    if (entity.Properties.Any(candidate => string.Equals(candidate.Name, property.Name, StringComparison.Ordinal))
+                    if (TryGetEffectiveProperty(entity, property.Name, out _)
                         || entity.Navigations.Any(candidate => string.Equals(candidate.Name, property.Name, StringComparison.Ordinal))
                         || entity.Policies.Concat(entity.Stages.SelectMany(stage => stage.Policies))
                             .Any(candidate => string.Equals(candidate.Name, property.Name, StringComparison.Ordinal)))
@@ -714,7 +714,7 @@ public sealed partial class MinimalApiGenerator {
                 parameter => (Node)new Parameter(parameter.Name),
                 StringComparer.Ordinal);
             var enumNames = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var property in entity.Properties) {
+            foreach (var property in GetEffectiveProperties(entity)) {
                 if (_enumLookup.ContainsKey(property.Type.TypeName))
                     enumNames[property.Name] = property.Type.TypeName;
             }
@@ -732,8 +732,9 @@ public sealed partial class MinimalApiGenerator {
                 ActionName: action.Name,
                 NavigationNameResolver: name => DomainTypeMapping.ToPascalCase(name),
                 IsCollectionNavigation: name => IsCollectionOf(entity, name),
-                PropertyTypeResolver: name => entity.Properties
-                        .FirstOrDefault(property => string.Equals(property.Name, name, StringComparison.Ordinal))?.Type.TypeName
+                PropertyTypeResolver: name => (TryGetEffectiveProperty(entity, name, out var property)
+                        ? property.Type.TypeName
+                        : null)
                     ?? action.Parameters
                         .FirstOrDefault(parameter => string.Equals(parameter.Name, name, StringComparison.Ordinal))?.Type.TypeName,
                 SourceEntityName: entity.Name,
@@ -812,7 +813,7 @@ public sealed partial class MinimalApiGenerator {
                         names.Add(sum.RelationshipName);
                     return;
                 case PropertyAccess property:
-                    if (scope.Properties.All(p => !string.Equals(p.Name, property.Name, StringComparison.Ordinal))
+                    if (!TryGetEffectiveProperty(scope, property.Name, out _)
                         && scope.Policies.FirstOrDefault(p => !p.IsInlineGuard
                             && string.Equals(p.Name, property.Name, StringComparison.Ordinal)) is { } policy
                         && active.Add(scope.Name + "." + policy.Name)) {

@@ -1,6 +1,7 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology.Effects;
 using Poly.DomainModeling.Ontology;
+using Poly.DomainModeling.Ontology.Constraints;
 using Poly.DomainModeling.Ontology.Contract;
 
 using Action = Poly.DomainModeling.Ontology.Action;
@@ -270,11 +271,14 @@ public sealed class InternalDomainProducer {
                 continue;
             var fields = new List<ContractKeyField>();
             foreach (var key in entity.KeyProperties) {
-                var property = entity.Properties.FirstOrDefault(candidate =>
-                    string.Equals(candidate.Name, key, StringComparison.Ordinal))
-                    ?? throw new InvalidOperationException(
+                if (!DirectRelationshipFacts.TryGetProperty(source, entity, key, null, out var property))
+                    throw new InvalidOperationException(
                         $"Cannot project public entity '{entity.Name}': key member '{key}' is not a property.");
-                fields.Add(new ContractKeyField(key, property.Type.TypeName));
+                var length = property.Constraints.OfType<LengthConstraint>().FirstOrDefault();
+                fields.Add(new ContractKeyField(key, property.Type.TypeName) {
+                    MinLength = length?.MinLength,
+                    MaxLength = length is { MaxLength: < int.MaxValue } ? length.MaxLength : null,
+                });
             }
             keys.Add(new ContractEntityKey(entity.Name, fields));
         }

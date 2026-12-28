@@ -11,7 +11,7 @@ namespace Poly.Tests.Compilation;
 /// <summary>
 /// Event subscriber generation over internal propagation DTOs: stateless handlers validate only
 /// carried payload fields without a context or row; stateful handlers hydrate the subscriber rows
-/// whose companion scalar matches the event's producer aggregate key through the handler's direct
+/// whose derived stored key matches the event's producer aggregate key through the handler's direct
 /// relationship, so only related rows change and zero related rows is a successful no-op.
 /// </summary>
 public sealed class WorkspaceEventBridgeRoutingTests {
@@ -75,7 +75,6 @@ public sealed class WorkspaceEventBridgeRoutingTests {
         Receipt: entity key(Id) {
           Id: Text unique prefixed("rcpt_")
           run: Run optional
-          runId: Text default("")
           changed: Boolean default(false)
           OnChanged: action (request: Changed) {
             assign changed to true
@@ -111,7 +110,6 @@ public sealed class WorkspaceEventBridgeRoutingTests {
 
         Item: entity {
           run: Run optional
-          runId: Text default("")
           changed: Boolean default(false)
           OnChanged: action (request: Changed) {
             assign changed to true
@@ -129,7 +127,6 @@ public sealed class WorkspaceEventBridgeRoutingTests {
         Row: entity key(Id) {
           Id: Text unique
           run: Run optional
-          runId: Text default("")
           aMark: Text length(1) default("a")
           bMark: Text pattern("^[xz]$") default("z")
           OnChanged: action (request: Changed) {
@@ -649,7 +646,6 @@ public sealed class WorkspaceEventBridgeRoutingTests {
             Row: entity key(Id) {
               Id: Text unique prefixed("row_")
               run: Run optional
-              runId: Text default("")
               changed: Boolean default(false)
               OnChanged: action (aggregateId: Changed) {
                 assign changed to true
@@ -707,7 +703,6 @@ public sealed class WorkspaceEventBridgeRoutingTests {
         Row: entity key(Id) {
           Id: Text unique prefixed("row_")
           run: Run optional
-          runId: Text default("")
           slot: Text
           priority: Priority
           note: Text default("")
@@ -755,7 +750,6 @@ public sealed class WorkspaceEventBridgeRoutingTests {
         Row: entity key(Id) {
           Id: Text unique prefixed("row_")
           run: Run optional
-          runId: Text default("")
           slot: Text
           seen: Number default(0)
           hits: Number default(0)

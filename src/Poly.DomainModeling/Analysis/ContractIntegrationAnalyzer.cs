@@ -39,7 +39,7 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
         }
 
         foreach (var entity in domain.Types.OfType<Entity>()) {
-            foreach (var prop in entity.Properties) {
+            foreach (var prop in DirectRelationshipFacts.GetProperties(domain, entity, context)) {
                 if (FindContractOwningType(domain, prop.Type.TypeName) is { } owner) {
                     var isReference = owner.EntityKeys.Any(key =>
                         string.Equals(key.ReferenceTypeName, prop.Type.TypeName, StringComparison.Ordinal));
@@ -53,7 +53,6 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
             }
         }
 
-        ValidateDirectRelationships(context, domain);
         ValidateBindScope(context, domain);
 
         foreach (var binding in domain.ContractBindings) {
@@ -109,7 +108,7 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
                         DomainModelDiagnosticCodes.ContractEventObservable);
                 }
                 if (target.Entity.KeyProperties.Count == 0
-                    && !target.Entity.Properties.Any(property =>
+                    && !DirectRelationshipFacts.GetProperties(domain, target.Entity, context).Any(property =>
                         string.Equals(property.Name, "Id", StringComparison.Ordinal))) {
                     context.ReportError(
                         declaration,
@@ -264,7 +263,7 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
     /// A navigation is not an error: it prints internal and the pack maps it explicitly (L-22d, #807).
     /// </summary>
     private static void ValidatePublicEntityInternalTargets(AnalysisContext context, Domain domain, Entity entity) {
-        foreach (var property in entity.Properties) {
+        foreach (var property in DirectRelationshipFacts.GetProperties(domain, entity, context)) {
             var target = context.GetMetadata<ResolvedTypeReferenceMetadata>(property.Type)?.Type as Entity
                 ?? domain.Types.OfType<Entity>().FirstOrDefault(e => e.Name == property.Type.TypeName);
             if (target is null || !IsDeclaredInDomain(domain, target) || target.Visibility == Visibility.Public)
@@ -690,37 +689,6 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
         }
     }
 
-    /// <summary>
-    /// Validates every cross-domain direct relationship: a singular, non-owned navigation to an
-    /// imported public keyed entity whose key is a single Text/String field, backed by an explicit
-    /// companion scalar property named <c>&lt;nav&gt;&lt;KeyField&gt;</c> of the matching type.
-    /// Owned or collection navigations to an imported entity remain DMCON020 read-only-reference
-    /// violations.
-    /// </summary>
-    private static void ValidateDirectRelationships(AnalysisContext context, Domain domain) {
-        foreach (var entity in domain.Types.OfType<Entity>()) {
-            foreach (var nav in entity.Navigations) {
-                if (!DirectRelationshipFacts.TryResolveTarget(domain, nav, out _, out _))
-                    continue;
-                if (nav.SourceOwnsTarget
-                    || nav.Cardinality is not (RelationshipCardinality.OneToOne or RelationshipCardinality.ManyToOne)) {
-                    context.ReportError(
-                        nav,
-                        $"Relationship '{entity.Name}.{nav.Name}' targets imported entity '{nav.Target.TypeName}'. Cross-domain entities are read-only references: declare a singular, non-owned direct relationship with a companion scalar key property.",
-                        DomainModelDiagnosticCodes.ImportedEntityReadOnlyReference);
-                    continue;
-                }
-                if (!DirectRelationshipFacts.TryValidate(
-                        domain, nav, out _, out _, out _, out _, out var error)) {
-                    context.ReportError(
-                        nav,
-                        error!,
-                        DomainModelDiagnosticCodes.ContractEventReceiverBinding);
-                }
-            }
-        }
-    }
-
     private static void ValidateEventReceiverBinding(
         AnalysisContext context,
         Domain domain,
@@ -732,7 +700,7 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
         var subject = $"Contract event binding '{binding.Name}' for '{actionOwner.Name}.{binding.ActionName}'";
         ContractEventSubscriberPlan plan;
         try {
-            plan = ContractEventSubscriberAnalysis.Analyze(domain, binding, actionOwner, actionVariants);
+            plan = ContractEventSubscriberAnalysis.Analyze(domain, binding, actionOwner, actionVariants, context);
         }
         catch (InvalidOperationException ex) {
             context.ReportError(

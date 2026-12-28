@@ -46,7 +46,7 @@ internal sealed class NumericDivisionAnalyzer : INodeAnalyzer {
                 var declared = DeclaredEnv(entity);
                 var axes = AxesOf(entity);
 
-                foreach (var prop in entity.Properties)
+                foreach (var prop in DirectRelationshipFacts.GetProperties(domain, entity, context))
                     foreach (var dv in prop.Constraints.OfType<DefaultValueConstraint>())
                         WalkExpression(dv.Expression, entity, null, declared, null, []);
 
@@ -118,8 +118,9 @@ internal sealed class NumericDivisionAnalyzer : INodeAnalyzer {
                         WalkExpression(assign.Value, entity, action, env, paramEnv, nonzero);
                         if (assign.Target is PropertyAccess target) {
                             var valueNonzero = ProvenNonzero(assign.Value, entity, action, env, paramEnv, nonzero);
-                            var prop = entity.Properties.FirstOrDefault(p =>
-                                string.Equals(p.Name, target.Name, StringComparison.Ordinal));
+                            var prop = DirectRelationshipFacts.TryGetProperty(domain, entity, target.Name, context, out var found)
+                                ? found
+                                : null;
                             if (prop is not null) {
                                 var value = EffectInvariantAnalyzer.Eval(
                                     assign.Value, entity, action, env, paramEnv, domain: domain);
@@ -184,10 +185,12 @@ internal sealed class NumericDivisionAnalyzer : INodeAnalyzer {
             }
         }
 
-        private static void ResetAssigned(Entity entity, Dictionary<string, AbstractValue> env,
+        private void ResetAssigned(Entity entity, Dictionary<string, AbstractValue> env,
             HashSet<string> nonzero, IReadOnlySet<string> assigned) {
             foreach (var name in assigned) {
-                var prop = entity.Properties.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.Ordinal));
+                var prop = DirectRelationshipFacts.TryGetProperty(domain, entity, name, context, out var found)
+                    ? found
+                    : null;
                 if (prop is not null)
                     env[name] = AbstractValue.From(prop.Constraints);
                 nonzero.Remove(name);
@@ -349,9 +352,9 @@ internal sealed class NumericDivisionAnalyzer : INodeAnalyzer {
             _ => false,
         };
 
-        private static Dictionary<string, AbstractValue> DeclaredEnv(Entity entity) {
+        private Dictionary<string, AbstractValue> DeclaredEnv(Entity entity) {
             var env = new Dictionary<string, AbstractValue>(StringComparer.Ordinal);
-            foreach (var prop in entity.Properties)
+            foreach (var prop in DirectRelationshipFacts.GetProperties(domain, entity, context))
                 env[prop.Name] = AbstractValue.From(prop.Constraints);
             return env;
         }
@@ -361,10 +364,11 @@ internal sealed class NumericDivisionAnalyzer : INodeAnalyzer {
 
         private EffectInvariantAnalyzer.GuardAxes AxesOf(Entity entity) {
             if (_axes.TryGetValue(entity, out var axes)) return axes;
+            var effective = DirectRelationshipFacts.GetProperties(domain, entity, context);
             axes = new EffectInvariantAnalyzer.GuardAxes(
-                entity.Properties.Where(p => model.KindOf(model.OfProperty(p)) == NumericKind.Integer64)
+                effective.Where(p => model.KindOf(model.OfProperty(p)) == NumericKind.Integer64)
                     .Select(p => p.Name).ToHashSet(StringComparer.Ordinal),
-                entity.Properties.Where(p => !EntityStructureAnalyzer.IsRequired(p))
+                effective.Where(p => !EntityStructureAnalyzer.IsRequired(p))
                     .Select(p => p.Name).ToHashSet(StringComparer.Ordinal));
             _axes[entity] = axes;
             return axes;

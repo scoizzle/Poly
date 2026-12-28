@@ -585,7 +585,6 @@ public sealed class WorkspaceCodegenWave3Tests {
             Feed: entity {
               Id: Text
               proposal: Proposal optional
-              proposalId: Text default("")
               DocumentId: Text default("")
               Never: policy { Id is "never" }
               Handle: action (request: OpenedPayload) require Never { }
@@ -624,7 +623,6 @@ public sealed class WorkspaceCodegenWave3Tests {
             Feed: entity {
               Id: Text
               pinger: Pinger optional
-              pingerId: Text default("")
               Tag: Text default("")
               State: Number default(0)
               Handle: action (request: PingPayload) { assign State to 5 }
@@ -640,7 +638,6 @@ public sealed class WorkspaceCodegenWave3Tests {
             Sink: entity {
               Id: Text
               pinger: Pinger optional
-              pingerId: Text default("")
               Tag: Text default("")
               State: Number default(0)
               Never: policy { State < 0 }
@@ -772,7 +769,6 @@ public sealed class WorkspaceCodegenWave3Tests {
             Sink: entity {
               Id: Text
               tapper: Tapper optional
-              tapperId: Text default("")
               Tag: Text default("")
               State: Number default(0)
               entries: many Entry

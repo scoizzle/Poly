@@ -42,8 +42,9 @@ internal static class StageEntryFacts {
     /// Names of the entity's properties assigned at create time. Empty, never null, for an entity
     /// with no stages or only the implicit stage (<see cref="EntityStructureAnalyzer.IsImplicitStage"/>).
     /// </summary>
-    public static IReadOnlySet<string> EntryAssignedProperties(Entity entity, Domain domain) {
-        if (WalkInitialEntry(entity, domain) is not { } walk)
+    public static IReadOnlySet<string> EntryAssignedProperties(
+        Entity entity, Domain domain, Poly.AbstractSyntax.Analysis.INodeMetadataProvider? analysis = null) {
+        if (WalkInitialEntry(entity, domain, analysis) is not { } walk)
             return FrozenSet<string>.Empty;
         if (walk.Failure is { } failure)
             throw new UnresolvableStageHopException(failure);
@@ -55,8 +56,10 @@ internal static class StageEntryFacts {
     /// set) when a hop targets a stage the entity lacks, so the analyzer reads the walk's failure
     /// state instead of catching an exception.
     /// </summary>
-    public static bool TryEntryAssignedProperties(Entity entity, Domain domain, out IReadOnlySet<string> names) {
-        if (WalkInitialEntry(entity, domain) is not { } walk) {
+    public static bool TryEntryAssignedProperties(
+        Entity entity, Domain domain, out IReadOnlySet<string> names,
+        Poly.AbstractSyntax.Analysis.INodeMetadataProvider? analysis = null) {
+        if (WalkInitialEntry(entity, domain, analysis) is not { } walk) {
             names = FrozenSet<string>.Empty;
             return true;
         }
@@ -68,10 +71,11 @@ internal static class StageEntryFacts {
         return true;
     }
 
-    private static CreateWalk? WalkInitialEntry(Entity entity, Domain domain) {
+    private static CreateWalk? WalkInitialEntry(
+        Entity entity, Domain domain, Poly.AbstractSyntax.Analysis.INodeMetadataProvider? analysis) {
         if (entity.InitialStage is not { } initial || EntityStructureAnalyzer.IsImplicitStage(entity, domain))
             return null;
-        var walk = new CreateWalk(entity, LifecyclePropertyName(entity, domain));
+        var walk = new CreateWalk(entity, LifecyclePropertyName(entity, domain, analysis));
         walk.Effects(initial.OnEntryEffects);
         return walk;
     }
@@ -92,13 +96,14 @@ internal static class StageEntryFacts {
     /// stage names. None for zero or more than one candidate; analysis rejects the latter
     /// (<see cref="EntityStructureAnalyzer"/> throws), so the fact never guesses.
     /// </summary>
-    internal static string? LifecyclePropertyName(Entity entity, Domain domain) {
+    internal static string? LifecyclePropertyName(
+        Entity entity, Domain domain, Poly.AbstractSyntax.Analysis.INodeMetadataProvider? analysis = null) {
         if (entity.Stages.Count == 0 || EntityStructureAnalyzer.IsImplicitStage(entity, domain))
             return null;
         var stageNames = entity.Stages.Select(stage => stage.Name).ToHashSet(StringComparer.Ordinal);
         var enums = DomainEnums.ByName(domain);
         string? found = null;
-        foreach (var property in entity.Properties) {
+        foreach (var property in DirectRelationshipFacts.GetProperties(domain, entity, analysis)) {
             if (!enums.TryGetValue(property.Type.TypeName, out var enumType)
                 || enumType.MemberNames.Count != stageNames.Count
                 || !enumType.MemberNames.All(stageNames.Contains))

@@ -49,7 +49,8 @@ public sealed partial class DomainModuleLowering {
         Entity entity,
         Action action,
         Property property,
-        out ContractEventPayloadSource source) {
+        out ContractEventPayloadSource source,
+        INodeMetadataProvider? analysis = null) {
         foreach (var parameter in action.Parameters) {
             if (string.Equals(parameter.Name, property.Name, StringComparison.OrdinalIgnoreCase)
                 && string.Equals(parameter.Type.TypeName, property.Type.TypeName, StringComparison.Ordinal)) {
@@ -66,7 +67,7 @@ public sealed partial class DomainModuleLowering {
                 return true;
             }
         }
-        var entityProperty = entity.Properties.FirstOrDefault(candidate =>
+        var entityProperty = DirectRelationshipFacts.GetProperties(domain, entity, analysis).FirstOrDefault(candidate =>
             string.Equals(candidate.Name, property.Name, StringComparison.OrdinalIgnoreCase)
             && string.Equals(candidate.Type.TypeName, property.Type.TypeName, StringComparison.Ordinal));
         if (entityProperty is not null) {
@@ -279,10 +280,10 @@ public sealed partial class DomainModuleLowering {
                 domain, entity, action, hook, parameters, subject, analysis, returnType);
             var eventResult = new Variable($"__eventResult{index}");
             var arguments = new List<Node> {
-                BuildAggregateIdNode(entity, subject),
+                BuildAggregateIdNode(domain, entity, analysis, subject),
                 new Member(new ThisReference(), versionFieldName),
             };
-            arguments.AddRange(BuildEventArgumentExpressions(domain, entity, action, hook, parameters, subject));
+            arguments.AddRange(BuildEventArgumentExpressions(domain, entity, action, hook, parameters, subject, analysis));
             var handlerName = HandlerParameterName(hook, action);
             var handlerMember = new Parameter(
                 handlerName, new OptionalTypeReference(new NamedTypeReference(hook.HandlerInterface)));
@@ -343,7 +344,7 @@ public sealed partial class DomainModuleLowering {
             return guards;
         var sources = new Dictionary<string, Node>(StringComparer.Ordinal);
         foreach (var property in payload.Properties)
-            sources[property.Name] = EventPayloadSourceNode(domain, entity, action, hook, payload, property, parameters, subject);
+            sources[property.Name] = EventPayloadSourceNode(domain, entity, action, hook, payload, property, parameters, subject, analysis);
         guards.AddRange(ValuePayloadGuardWriter.GuardsForResolvedPayload(
             payload, domain, analysis, returnType, property => sources[property.Name], payload.Name));
         return guards;
@@ -354,10 +355,11 @@ public sealed partial class DomainModuleLowering {
     /// (comma-separated, culture-invariant), falling back to an <c>Id</c> property, then empty.
     /// The simulator's <c>ProducerKey</c> uses the same rule so generated and simulated keys agree.
     /// </summary>
-    private static Node BuildAggregateIdNode(Entity entity, Node subject) {
+    private static Node BuildAggregateIdNode(
+        Domain domain, Entity entity, INodeMetadataProvider analysis, Node subject) {
         var keyNames = entity.KeyProperties.Count > 0
             ? entity.KeyProperties
-            : entity.Properties.Any(property => string.Equals(property.Name, "Id", StringComparison.Ordinal))
+            : DirectRelationshipFacts.TryGetProperty(domain, entity, "Id", analysis, out _)
                 ? ["Id"]
                 : [];
         if (keyNames.Count == 0)
@@ -365,7 +367,7 @@ public sealed partial class DomainModuleLowering {
                 $"Entity '{entity.Name}' declares a contract event but has no key(...) designation or Id property to identify its aggregate.");
         Node? result = null;
         foreach (var name in keyNames) {
-            var value = KeyValueString(entity, name, subject);
+            var value = KeyValueString(domain, entity, analysis, name, subject);
             result = result is null
                 ? value
                 : new Poly.AbstractSyntax.Nodes.Add(
@@ -374,10 +376,12 @@ public sealed partial class DomainModuleLowering {
         return result!;
     }
 
-    private static Node KeyValueString(Entity entity, string name, Node subject) {
+    private static Node KeyValueString(
+        Domain domain, Entity entity, INodeMetadataProvider analysis, string name, Node subject) {
         var member = new Member(subject, name);
-        var property = entity.Properties.FirstOrDefault(candidate =>
-            string.Equals(candidate.Name, name, StringComparison.Ordinal));
+        var property = DirectRelationshipFacts.TryGetProperty(domain, entity, name, analysis, out var found)
+            ? found
+            : null;
         if (property is not null && property.Type.TypeName is "Text" or "String") {
             return property.Constraints.OfType<Poly.DomainModeling.Ontology.Constraints.OptionalConstraint>().Any()
                 ? new Poly.AbstractSyntax.Nodes.Coalesce(member, new Constant(""))
@@ -396,12 +400,13 @@ public sealed partial class DomainModuleLowering {
         Action action,
         ContractEventHook hook,
         IReadOnlyList<Parameter> parameters,
-        Node subject) {
+        Node subject,
+        INodeMetadataProvider analysis) {
         var arguments = new List<Node>();
         if (hook.Payload is not { } payload)
             return arguments;
         foreach (var property in payload.Properties)
-            arguments.Add(EventPayloadSourceNode(domain, entity, action, hook, payload, property, parameters, subject));
+            arguments.Add(EventPayloadSourceNode(domain, entity, action, hook, payload, property, parameters, subject, analysis));
         return arguments;
     }
 
@@ -413,8 +418,9 @@ public sealed partial class DomainModuleLowering {
         ValueType payload,
         Property property,
         IReadOnlyList<Parameter> parameters,
-        Node subject) {
-        if (!TryResolveEventPayloadSource(domain, entity, action, property, out var source)) {
+        Node subject,
+        INodeMetadataProvider analysis) {
+        if (!TryResolveEventPayloadSource(domain, entity, action, property, out var source, analysis)) {
             throw new InvalidOperationException(
                 $"Contract event '{hook.Declaration.Name}' on {entity.Name}.{action.Name} cannot source payload field " +
                 $"'{property.Name}' of '{payload.Name}'. Add a matching action parameter or entity property.");

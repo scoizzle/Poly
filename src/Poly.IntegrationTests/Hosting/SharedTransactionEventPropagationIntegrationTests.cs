@@ -7,7 +7,7 @@ namespace Poly.IntegrationTests.Hosting;
 /// #1537 / #1677: a generated producer action and a synchronous cross-domain consumer handler on
 /// one shared SQLite connection, or on the same SQLite file through separate connections, commit in
 /// one database transaction. Stateful consumers hydrate only rows related through their direct
-/// relationship companion key; a producer save failure rolls back every related consumer write too;
+/// relationship derived stored key; a producer save failure rolls back every related consumer write too;
 /// a caller-owned transaction keeps its scope and can append outbox rows before it commits or rolls
 /// back, while separate databases keep their independent save behavior.
 /// </summary>
@@ -42,7 +42,6 @@ public class SharedTransactionEventPropagationIntegrationTests {
         ProjectionResult: entity key(Id) {
           Id: Text unique prefixed("proj_")
           run: Run optional
-          runId: Text default("")
           published: Boolean default(false)
           note: Text default("")
           OnRunPublished: action (request: RunPublishedPayload) {
@@ -195,6 +194,9 @@ public class SharedTransactionEventPropagationIntegrationTests {
                         || runIds.Contains(row.Id, StringComparer.Ordinal))
                     || rows.Select(row => row.Id).Distinct(StringComparer.Ordinal).Count() != rows.Count)
                     throw new Exception("seeded consumer ids were not independently prefixed");
+                if (!rows.Select(row => row.RunId).OrderBy(id => id, StringComparer.Ordinal)
+                        .SequenceEqual(runIds.OrderBy(id => id, StringComparer.Ordinal), StringComparer.Ordinal))
+                    throw new Exception("seeded consumer rows did not store the derived runId column");
                 return rows.Select(row => row.Id).ToList();
             }
 

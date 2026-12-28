@@ -23,7 +23,9 @@ internal static class ContractSurfaceFingerprint {
 
         foreach (var entityKey in contract.EntityKeys.OrderBy(e => e.Entity, StringComparer.Ordinal)) {
             var fields = string.Join(",", entityKey.KeyFields
-                .Select(field => $"{field.Name}:{field.TypeName}"));
+                .Select(field => field.MinLength is null && field.MaxLength is null
+                    ? $"{field.Name}:{field.TypeName}"
+                    : $"{field.Name}:{field.TypeName}:len:{field.MinLength?.ToString() ?? ""}:{field.MaxLength?.ToString() ?? ""}"));
             lines.Add($"entitykey|{entityKey.Entity}|{fields}");
         }
 

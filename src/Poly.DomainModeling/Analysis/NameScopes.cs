@@ -50,11 +50,11 @@ internal static class NameScopes {
     /// order: properties, navigations, actions (one entry per distinct name — same-name actions
     /// across stages are one method), then policy definitions.
     /// </summary>
-    public static IReadOnlyList<ScopeEntry> ForEntity(Entity entity) {
+    public static IReadOnlyList<ScopeEntry> ForEntity(Entity entity, IReadOnlyList<Property>? effectiveProperties = null) {
         var entryAssigned = EntityStructureAnalyzer.ComputeEntryAssignedPropertyNames(entity);
         var entries = new List<ScopeEntry>();
 
-        foreach (var prop in entity.Properties) {
+        foreach (var prop in effectiveProperties ?? entity.Properties) {
             entries.Add(new ScopeEntry(
                 prop.Name,
                 DomainTypeMapping.ToPascalCase(prop.Name),

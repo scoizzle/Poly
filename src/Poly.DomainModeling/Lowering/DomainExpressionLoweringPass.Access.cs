@@ -65,8 +65,10 @@ public sealed partial class DomainExpressionLoweringPass {
         if (expression is PropertyAccess access
             && _analysis.GetMetadata<PolicyReferenceMetadata>(access) is null) {
             var owner = SourceEntity();
-            var property = owner?.Properties.FirstOrDefault(candidate =>
-                string.Equals(candidate.Name, access.Name, StringComparison.Ordinal));
+            Property? property = null;
+            if (owner is not null
+                && DirectRelationshipFacts.TryGetProperty(_domain, owner, access.Name, _analysis, out var found))
+                property = found;
             var navigation = owner?.Navigations.FirstOrDefault(candidate =>
                 string.Equals(candidate.Name, access.Name, StringComparison.Ordinal));
             var hasOwnerMember = property is not null || navigation is not null;

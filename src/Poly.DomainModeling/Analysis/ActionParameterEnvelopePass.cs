@@ -69,7 +69,7 @@ internal sealed class ActionParameterEnvelopePass : INodeAnalyzer {
         var verified = new Dictionary<string, Dictionary<string, (ValueRange? Range, bool Verified)>>(StringComparer.Ordinal);
         foreach (var e in entities)
             if (!verified.ContainsKey(e.Name))
-                verified[e.Name] = VerifiedRanges.Compute(e, a => context.GetMetadata<ActionInvariantMetadata>(a));
+                verified[e.Name] = VerifiedRanges.Compute(e, a => context.GetMetadata<ActionInvariantMetadata>(a), lookup.Domain, context);
 
         foreach (var entity in entities)
             DomainAnalysis.ForEachAction(entity, action => {
@@ -160,8 +160,9 @@ internal sealed class ActionParameterEnvelopePass : INodeAnalyzer {
         Entity owner,
         string propertyName) {
         var result = new List<Constraint>();
-        var prop = owner.Properties.FirstOrDefault(p =>
-            string.Equals(p.Name, propertyName, StringComparison.Ordinal));
+        var prop = DirectRelationshipFacts.TryGetProperty(lookup.Domain, owner, propertyName, context, out var found)
+            ? found
+            : null;
         var range = PropertyRange(lookup, verified, owner, prop, propertyName);
         if (range is not null) result.Add(range);
         if (prop is not null)

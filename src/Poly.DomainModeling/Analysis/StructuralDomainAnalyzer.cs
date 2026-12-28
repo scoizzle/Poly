@@ -166,7 +166,9 @@ internal sealed class StructuralDomainAnalyzer : INodeAnalyzer {
                     continue;
                 }
 
-                var property = entity.Properties.FirstOrDefault(p => string.Equals(p.Name, member, StringComparison.Ordinal));
+                Property? property = null;
+                if (DirectRelationshipFacts.TryGetProperty(domain, entity, member, context, out var foundProperty))
+                    property = foundProperty;
                 if (property is not null) {
                     if (!EntityStructureAnalyzer.IsRequired(property))
                         ReportInvalidKey(context, entity,
@@ -197,7 +199,7 @@ internal sealed class StructuralDomainAnalyzer : INodeAnalyzer {
                     + "Key the entity on its own properties.");
             }
 
-            if (ReachesViaKeyNavigation(entity, entity, entities, new HashSet<string>(StringComparer.Ordinal))) {
+            if (ReachesViaKeyNavigation(context, domain, entity, entity, entities, new HashSet<string>(StringComparer.Ordinal))) {
                 context.ReportError(
                     entity,
                     $"Entity '{entity.Name}' key resolves through singular navigations back to itself; a key cannot be cyclic.",
@@ -276,9 +278,10 @@ internal sealed class StructuralDomainAnalyzer : INodeAnalyzer {
 
     /// <summary>True when following key-member singular navigations from <paramref name="from"/> reaches <paramref name="goal"/>.</summary>
     private static bool ReachesViaKeyNavigation(
-        Entity goal, Entity from, IReadOnlyDictionary<string, Entity> entities, HashSet<string> visited) {
+        AnalysisContext context, Domain domain, Entity goal, Entity from,
+        IReadOnlyDictionary<string, Entity> entities, HashSet<string> visited) {
         foreach (var member in KeyOf(from)) {
-            if (from.Properties.Any(p => string.Equals(p.Name, member, StringComparison.Ordinal)))
+            if (DirectRelationshipFacts.TryGetProperty(domain, from, member, context, out _))
                 continue;
             var nav = from.Navigations.FirstOrDefault(n => string.Equals(n.Name, member, StringComparison.Ordinal));
             if (nav is null || nav.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany)
@@ -287,7 +290,7 @@ internal sealed class StructuralDomainAnalyzer : INodeAnalyzer {
                 continue;
             if (ReferenceEquals(target, goal))
                 return true;
-            if (visited.Add(target.Name) && ReachesViaKeyNavigation(goal, target, entities, visited))
+            if (visited.Add(target.Name) && ReachesViaKeyNavigation(context, domain, goal, target, entities, visited))
                 return true;
         }
         return false;
@@ -621,7 +624,7 @@ internal sealed class StructuralDomainAnalyzer : INodeAnalyzer {
             return;
 
         foreach (var entity in domain.Types.OfType<Entity>()) {
-            foreach (var prop in entity.Properties) {
+            foreach (var prop in DirectRelationshipFacts.GetProperties(domain, entity, context)) {
                 if (!valueTypeNames.Contains(prop.Type.TypeName))
                     continue;
                 context.ReportError(
@@ -800,7 +803,7 @@ internal sealed class StructuralDomainAnalyzer : INodeAnalyzer {
     /// One node reports once per pass, in that priority order.
     /// </summary>
     private static void ReportMemberScopes(AnalysisContext context, Entity entity, Domain domain) {
-        var scope = NameScopes.ForEntity(entity);
+        var scope = NameScopes.ForEntity(entity, DirectRelationshipFacts.GetProperties(domain, entity, context));
         if (scope.Count == 0)
             return;
 

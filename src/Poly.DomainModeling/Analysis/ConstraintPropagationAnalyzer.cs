@@ -109,17 +109,22 @@ internal sealed class ConstraintPropagationAnalyzer : INodeAnalyzer {
 
         if (!ExpressionReferencesParameter(ae.Value, param.Name)) return;
 
+        var domain = context.GetTypeLookup()?.Domain;
         if (ae.Target is PropertyAccess propAccess) {
-            var targetProp = entity.Properties
-                .FirstOrDefault(p => string.Equals(p.Name, propAccess.Name, StringComparison.Ordinal));
+            var targetProp = domain is not null
+                && DirectRelationshipFacts.TryGetProperty(domain, entity, propAccess.Name, context, out var foundProp)
+                ? foundProp
+                : null;
             if (targetProp is not null) {
                 accumulated.AddRange(targetProp.Constraints);
             }
         }
 
         if (ae.Value is Add or Subtract && ae.Target is PropertyAccess offsetTarget) {
-            var targetProp = entity.Properties
-                .FirstOrDefault(p => string.Equals(p.Name, offsetTarget.Name, StringComparison.Ordinal));
+            var targetProp = domain is not null
+                && DirectRelationshipFacts.TryGetProperty(domain, entity, offsetTarget.Name, context, out var foundOffset)
+                ? foundOffset
+                : null;
             var ranges = targetProp?.Constraints.OfType<RangeConstraint>().ToList() ?? [];
             if (ranges.Count > 0 && HasUnrepresentableOffset(ae.Value, param.Name)) {
                 ReportCannotDerive(context, ae, param, "its offset literal is not representable as an integer");

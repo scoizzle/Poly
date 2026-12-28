@@ -674,7 +674,7 @@ public sealed class WorkspaceSimulator {
             string.Equals(candidate.Name, target.EntityName, StringComparison.Ordinal));
         var keyNames = entity is { KeyProperties.Count: > 0 }
             ? entity.KeyProperties
-            : entity?.Properties.Any(property => string.Equals(property.Name, "Id", StringComparison.Ordinal)) == true
+            : entity is not null && DirectRelationshipFacts.TryGetProperty(domain, entity, "Id", null, out _)
                 ? ["Id"]
                 : null;
         if (keyNames is not null) {
@@ -815,7 +815,7 @@ public sealed class WorkspaceSimulator {
                 ContractEventSubscriberPlan subscriberPlan;
                 try {
                     subscriberPlan = ContractEventSubscriberAnalysis.Analyze(
-                        consumer.Domain, binding, owner, actionVariants);
+                        consumer.Domain, binding, owner, actionVariants, consumer.Analysis);
                 }
                 catch (InvalidOperationException ex) {
                     failures.Add(DeliveryFailure(workspaceEvent, consumer, binding, owner.Name, instanceId: null,
@@ -845,6 +845,7 @@ public sealed class WorkspaceSimulator {
                 var relationship = subscriberPlan.Relationship!;
                 var targets = instances
                     .Where(instance => instance.Bag.TryGetValue(relationship.ConsumerPropertyName, out var key)
+                        && key is not null
                         && string.Equals(
                             Convert.ToString(key, CultureInfo.InvariantCulture),
                             workspaceEvent.AggregateId,
@@ -976,18 +977,12 @@ public sealed class WorkspaceSimulator {
         var store = analysis.GetMetadata<StorageMappingMetadata>(domain)?.Storage.Entities
             .FirstOrDefault(candidate => string.Equals(candidate.Name, entity.Name, StringComparison.Ordinal));
         if (DomainAccess.WorkspaceDomainApi(domain)) {
-            if (entity.KeyProperties.Count == 1) {
-                var declared = entity.Properties.FirstOrDefault(property =>
-                    string.Equals(property.Name, entity.KeyProperties[0], StringComparison.Ordinal));
-                if (declared is not null)
-                    return declared;
-            }
-            if (store?.KeyProperty is null) {
-                var id = entity.Properties.FirstOrDefault(property =>
-                    string.Equals(property.Name, "Id", StringComparison.Ordinal));
-                if (id is not null)
-                    return id;
-            }
+            if (entity.KeyProperties.Count == 1
+                && DirectRelationshipFacts.TryGetProperty(domain, entity, entity.KeyProperties[0], analysis, out var declared))
+                return declared;
+            if (store?.KeyProperty is null
+                && DirectRelationshipFacts.TryGetProperty(domain, entity, "Id", analysis, out var id))
+                return id;
         }
         return store?.KeyProperty;
     }

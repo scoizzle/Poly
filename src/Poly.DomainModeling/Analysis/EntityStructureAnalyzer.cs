@@ -36,16 +36,17 @@ internal sealed class EntityStructureAnalyzer : INodeAnalyzer {
         if (lookup is null) return;
 
         foreach (var entity in lookup.Entities) {
-            var metadata = ComputeStructure(entity, domain, lookup);
+            var metadata = ComputeStructure(entity, domain, lookup, context);
             context.SetMetadata(entity, metadata);
         }
     }
 
     private static EntityStructureMetadata ComputeStructure(
-        Entity entity, Domain domain, DomainTypeLookupMetadata lookup) {
+        Entity entity, Domain domain, DomainTypeLookupMetadata lookup, AnalysisContext context) {
+        var effectiveProperties = DirectRelationshipFacts.GetProperties(domain, entity, context);
 
         // ── Natural key detection ──────────────────────────────
-        var uniqueProp = entity.Properties.FirstOrDefault(p =>
+        var uniqueProp = effectiveProperties.FirstOrDefault(p =>
             p.Constraints.Any(c => c is UniqueConstraint));
         var hasNaturalKey = uniqueProp is not null;
         var keyPropName = uniqueProp?.Name;
@@ -71,8 +72,8 @@ internal sealed class EntityStructureAnalyzer : INodeAnalyzer {
         var assignOnlyPropertyNames = ComputeAssignOnlyPropertyNames(entity);
         var entryAssignedPropertyNames = ComputeEntryAssignedPropertyNames(entity);
         var createSlots = ComputeCreateSlots(entity, domain, entryAssignedPropertyNames,
-            RuntimeAnalysisCache.BoundSession(domain)?.Options.WorkspaceDomainApi == true);
-        var requiredPropertyNames = ComputeRequiredPropertyNames(entity);
+            RuntimeAnalysisCache.BoundSession(domain)?.Options.WorkspaceDomainApi == true, context);
+        var requiredPropertyNames = ComputeRequiredPropertyNames(entity, domain, context);
 
         // ── Lifecycle detection ────────────────────────────────
         // A property whose type is a domain enum whose member-name set is exactly
@@ -84,7 +85,7 @@ internal sealed class EntityStructureAnalyzer : INodeAnalyzer {
         if (hasStages) {
             var stageNames = entity.Stages.Select(s => s.Name).ToHashSet(StringComparer.Ordinal);
             var candidates = new List<(string Property, string Enum)>();
-            foreach (var prop in entity.Properties) {
+            foreach (var prop in effectiveProperties) {
                 if (!lookup.Types.TryGetValue(prop.Type.TypeName, out var resolved)
                     || resolved is not EnumType enumType)
                     continue;
@@ -107,7 +108,7 @@ internal sealed class EntityStructureAnalyzer : INodeAnalyzer {
 
         // ── Enum-typed property map (property name → enum type name) ──
         Dictionary<string, string>? enumPropertyNames = null;
-        foreach (var prop in entity.Properties) {
+        foreach (var prop in effectiveProperties) {
             if (lookup.Types.TryGetValue(prop.Type.TypeName, out var resolved)
                 && resolved is EnumType) {
                 (enumPropertyNames ??= new Dictionary<string, string>(StringComparer.Ordinal))[prop.Name] = prop.Type.TypeName;
@@ -119,7 +120,7 @@ internal sealed class EntityStructureAnalyzer : INodeAnalyzer {
             hasStages, stageEnumTypeName, stageByName, createSlots,
             requiredPropertyNames, enumPropertyNames, entryAssignedPropertyNames,
             lifecyclePropertyName, lifecycleEnumTypeName, assignOnlyPropertyNames,
-            GuardClosedProperties.Compute(entity, domain).Closed,
+            GuardClosedProperties.Compute(entity, domain, context).Closed,
             entity.KeyProperties ?? []
         );
     }
@@ -133,9 +134,13 @@ internal sealed class EntityStructureAnalyzer : INodeAnalyzer {
     internal static bool IsRequired(Property property) =>
         !property.Constraints.Any(static c => c is OptionalConstraint);
 
-    internal static IReadOnlySet<string> ComputeRequiredPropertyNames(Entity entity) {
+    internal static IReadOnlySet<string> ComputeRequiredPropertyNames(
+        Entity entity, Domain? domain = null, INodeMetadataProvider? analysis = null) {
         var names = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var prop in entity.Properties) {
+        var properties = domain is not null
+            ? DirectRelationshipFacts.GetProperties(domain, entity, analysis)
+            : entity.Properties;
+        foreach (var prop in properties) {
             if (IsRequired(prop))
                 names.Add(prop.Name);
         }
@@ -287,7 +292,8 @@ internal sealed class EntityStructureAnalyzer : INodeAnalyzer {
     /// public factory starts them empty instead of accepting unvalidated children.
     /// </summary>
     private static IReadOnlyList<CreateSlot> ComputeCreateSlots(
-        Entity entity, Domain domain, IReadOnlySet<string> entryAssigned, bool workspaceApi) {
+        Entity entity, Domain domain, IReadOnlySet<string> entryAssigned, bool workspaceApi,
+        INodeMetadataProvider? analysis) {
         var actionAssigned = ComputeActionAssignedPropertyNames(entity);
         var slots = new List<CreateSlot>();
         foreach (var member in EntityDeclarationOrder.Members(entity)) {
@@ -310,6 +316,14 @@ internal sealed class EntityStructureAnalyzer : INodeAnalyzer {
                         prop.Constraints.OfType<DefaultValueConstraint>().FirstOrDefault()));
                     break;
                 case Relationship rel: {
+                        if (DirectRelationshipFacts.TryGetDerivedProperty(domain, rel, analysis, out var derived)) {
+                            if (!entryAssigned.Contains(derived.Name)
+                                && !IsActionDerived(derived, actionAssigned, workspaceApi)) {
+                                slots.Add(new CreateSlot(
+                                    derived.Name, SlotKindFor(derived), derived.Type, CreateSlotShape.Scalar));
+                            }
+                            break;
+                        }
                         if (DirectRelationshipFacts.IsCrossDomain(domain, rel))
                             break;
                         var isMany = rel.Cardinality is RelationshipCardinality.OneToMany
@@ -403,8 +417,8 @@ internal sealed class EntityStructureAnalyzer : INodeAnalyzer {
     /// constructor params (either as a property or an outgoing singular nav).
     /// </summary>
     private static bool HasRequiredEntityRef(Entity entity, Domain domain, DomainTypeLookupMetadata lookup) {
-        var requiredProps = ComputeRequiredPropertyNames(entity);
-        if (entity.Properties.Any(p =>
+        var requiredProps = ComputeRequiredPropertyNames(entity, domain);
+        if (DirectRelationshipFacts.GetProperties(domain, entity).Any(p =>
             requiredProps.Contains(p.Name) &&
             !p.Constraints.Any(c => c is DefaultValueConstraint) &&
             lookup.Types.TryGetValue(p.Type.TypeName, out var type) && type is Entity))

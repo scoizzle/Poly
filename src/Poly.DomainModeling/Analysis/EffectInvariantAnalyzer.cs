@@ -78,7 +78,7 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
     public void Analyze(AnalysisContext context, Node node) {
 
         if (node is Domain domain) {
-            var axes = new DomainGuardAxes(TypeModelOf(context, domain));
+            var axes = new DomainGuardAxes(TypeModelOf(context, domain), domain);
             var walks = new EffectWalkCache();
             foreach (var (entity, action) in ActionsCalleesFirst(domain))
                 Publish(context, action, entity, domain, axes, walks);
@@ -106,7 +106,7 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
     /// <summary>The <see cref="GuardAxes"/> of each entity, computed once per entity from the domain type model:
     /// integral is <see cref="NumericKind.Integer64"/>. A guard narrows an environment with the axes of the entity
     /// that environment belongs to, so a callee's guard uses the callee entity's.</summary>
-    private sealed class DomainGuardAxes(DomainTypeModel model) {
+    private sealed class DomainGuardAxes(DomainTypeModel model, Domain domain) {
         private readonly Dictionary<Entity, GuardAxes> _byEntity = new(ReferenceEqualityComparer.Instance);
         private readonly Dictionary<Action, GuardAxes> _parameterAxesByAction = new(ReferenceEqualityComparer.Instance);
 
@@ -119,10 +119,11 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
 
         private GuardAxes ForEntity(Entity entity) {
             if (_byEntity.TryGetValue(entity, out var axes)) return axes;
+            var effective = DirectRelationshipFacts.GetProperties(domain, entity);
             axes = new GuardAxes(
-                entity.Properties.Where(p => model.KindOf(model.OfProperty(p)) == NumericKind.Integer64)
+                effective.Where(p => model.KindOf(model.OfProperty(p)) == NumericKind.Integer64)
                     .Select(p => p.Name).ToHashSet(StringComparer.Ordinal),
-                entity.Properties.Where(p => !EntityStructureAnalyzer.IsRequired(p))
+                effective.Where(p => !EntityStructureAnalyzer.IsRequired(p))
                     .Select(p => p.Name).ToHashSet(StringComparer.Ordinal));
             _byEntity[entity] = axes;
             return axes;
@@ -139,12 +140,12 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
             return axes;
         }
 
-        private static GuardAxes Combined(Entity entity, Action action, GuardAxes entityAxes, GuardAxes parameterAxes) {
+        private GuardAxes Combined(Entity entity, Action action, GuardAxes entityAxes, GuardAxes parameterAxes) {
             var integral = entityAxes.Integral.Concat(parameterAxes.Integral).ToHashSet(StringComparer.Ordinal);
             // A name shared by a property and a parameter resolves to the parameter, so when their types disagree on
             // integrality neither scope's strict-bound exactness may be assumed: fall back to the inclusive rule.
             foreach (var parameter in action.Parameters) {
-                if (!entity.Properties.Any(p => string.Equals(p.Name, parameter.Name, StringComparison.Ordinal)))
+                if (!EffectiveProperties(domain, entity).Any(p => string.Equals(p.Name, parameter.Name, StringComparison.Ordinal)))
                     continue;
                 if (!(entityAxes.Integral.Contains(parameter.Name) && parameterAxes.Integral.Contains(parameter.Name)))
                     integral.Remove(parameter.Name);
@@ -436,7 +437,7 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
             Entity entity, Action action, IReadOnlyList<GuardedPolicy> guards, GuardAxes axes, Domain domain,
             List<RelationConflict>? conflicts = null, bool relations = true) {
         var env = new Dictionary<string, AbstractValue>(StringComparer.Ordinal);
-        foreach (var prop in entity.Properties)
+        foreach (var prop in EffectiveProperties(domain, entity))
             env[prop.Name] = AbstractValue.From(prop.Constraints);
         Dictionary<string, AbstractValue>? paramEnv = null;
         if (action.Parameters.Count > 0) {
@@ -926,8 +927,7 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
                 if (env.TryGetValue(pa.Name, out var pv)) return pv.WithoutRelations();
                 // Cross-entity read: the property belongs to the target entity.
                 var owner = targetEntity ?? entity;
-                var prop = owner.Properties.FirstOrDefault(p =>
-                    string.Equals(p.Name, pa.Name, StringComparison.Ordinal));
+                var prop = FindProperty(domain, owner, pa.Name);
                 return prop is null ? AbstractValue.Unknown : AbstractValue.From(prop.Constraints);
             case ParameterAccess pa2:
                 if (paramEnv is not null && paramEnv.TryGetValue(pa2.Name, out var bv)) return bv.WithoutRelations();
@@ -1076,8 +1076,7 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
         foreach (var effect in effects) {
             switch (effect) {
                 case AssignEffect { Target: PropertyAccess target } assign: {
-                        var prop = entity.Properties.FirstOrDefault(p =>
-                            string.Equals(p.Name, target.Name, StringComparison.Ordinal));
+                        var prop = FindProperty(domain, entity, target.Name);
                         if (prop is null) break;
                         var value = Eval(assign.Value, entity, action, env, paramEnv, domain: domain);
                         // Strong update: the assigned value replaces the old one, so it is intersected with the
@@ -1117,7 +1116,7 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
                     // Each arm is its own path: an effect the walk does not model in one arm leaves the other arm
                     // trusted, and the join is trusted only when both arms are.
                     flow.Trusted = thenTrusted && flow.Trusted;
-                    JoinBranches(env, thenEnv, thenDead, elseEnv, elseDead, entity,
+                    JoinBranches(env, thenEnv, thenDead, elseEnv, elseDead, entity, domain,
                         paramEnv, thenParams, elseParams, action);
                     break;
                 case CompositeEffect composite:
@@ -1128,7 +1127,7 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
                     // enter still runs: either way the environment no longer describes this instance.
                     if (!ApplyInvoke(invoke, entity, action, env, paramEnv, visited, result, flow, domain, currentStage, axes)) {
                         flow.Untrust();
-                        RefreshToDeclared(env, entity);
+                        RefreshToDeclared(env, entity, domain);
                     }
                     DropAllRelations(env);
                     break;
@@ -1144,7 +1143,7 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
                     ApplyForEachInvoke(efe, entity, action, env, paramEnv, visited, result, flow, domain, axes);
                     // A fan-out callee can invoke back into this instance (or create records whose handlers do),
                     // so the caller's properties may have been rewritten to any value their declarations admit.
-                    RefreshToDeclared(env, entity);
+                    RefreshToDeclared(env, entity, domain);
                     DropAllRelations(env);
                     break;
                 case CreateEntityInstance create:
@@ -1154,7 +1153,7 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
                     // properties; a create that links into a relationship can only do so through the
                     // created record's initial entry or a subscription the creator declared on it.
                     if (CreateCanReachCreator(entity, create.RelationshipName, domain)) {
-                        RefreshToDeclared(env, entity);
+                        RefreshToDeclared(env, entity, domain);
                         DropAllRelations(env);
                     }
                     break;
@@ -1162,7 +1161,7 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
                     RecordInitializers(createIn.Initializers, entity, action, env, paramEnv, flow);
                     flow.Untrust();
                     if (CreateCanReachCreator(entity, createIn.RelationshipName, domain)) {
-                        RefreshToDeclared(env, entity);
+                        RefreshToDeclared(env, entity, domain);
                         DropAllRelations(env);
                     }
                     break;
@@ -1170,7 +1169,7 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
                     // A transition runs the source stage's exit and the target stage's entry block; entry assigns
                     // rewrite this instance's properties, so refresh to declarations and step the entry effects.
                     flow.Untrust();
-                    RefreshToDeclared(env, entity);
+                    RefreshToDeclared(env, entity, domain);
                     DropAllRelations(env);
                     var targetStage = transition.TargetStage.StageName;
                     var chain = stageChain is null
@@ -1183,7 +1182,7 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
                     // An effect without an arm here (a link or an unlink, which analysis refuses today, or a later
                     // kind) is one the walk does not model.
                     flow.Untrust();
-                    RefreshToDeclared(env, entity);
+                    RefreshToDeclared(env, entity, domain);
                     DropAllRelations(env);
                     break;
             }
@@ -1298,7 +1297,7 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
         var writes = CollectLoopWrites(loop.Body, entity, domain, currentStage);
         var header = CloneEnv(env);
         if (writes.AllWrites) {
-            RefreshToDeclared(header, entity);
+            RefreshToDeclared(header, entity, domain);
         }
         else {
             // A written property may change on any iteration, so relations naming it are stale at
@@ -1320,7 +1319,7 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
                     foreach (var name in writes.Names) {
                         if (!next.TryGetValue(name, out var current) || !bodyOut.TryGetValue(name, out var after))
                             continue;
-                        var joined = SoundArm(current, name, entity).Join(SoundArm(after, name, entity));
+                        var joined = SoundArm(current, name, entity, domain).Join(SoundArm(after, name, entity, domain));
                         if (!SameAbstractValue(current, joined)) changed = true;
                         next[name] = joined;
                     }
@@ -1331,8 +1330,7 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
                     if (round >= MaxFixpointRounds) {
                         foreach (var name in writes.Names) {
                             if (!next.ContainsKey(name)) continue;
-                            var prop = entity.Properties.FirstOrDefault(p =>
-                                string.Equals(p.Name, name, StringComparison.Ordinal));
+                            var prop = FindProperty(domain, entity, name);
                             if (prop is not null) next[name] = AbstractValue.From(prop.Constraints);
                         }
                         header = next;
@@ -1382,13 +1380,20 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
 
     /// <summary>Resets every tracked property to its declared constraints, dropping any guard or flow fact a
     /// callee, handler or transition may have invalidated.</summary>
-    private static void RefreshToDeclared(Dictionary<string, AbstractValue> env, Entity entity) {
+    private static void RefreshToDeclared(Dictionary<string, AbstractValue> env, Entity entity, Domain domain) {
         foreach (var key in env.Keys.ToList()) {
-            var prop = entity.Properties.FirstOrDefault(p =>
-                string.Equals(p.Name, key, StringComparison.Ordinal));
+            var prop = FindProperty(domain, entity, key);
             env[key] = prop is null ? AbstractValue.Unknown : AbstractValue.From(prop.Constraints);
         }
     }
+
+    private static IReadOnlyList<Property> EffectiveProperties(Domain? domain, Entity entity) =>
+        domain is not null ? DirectRelationshipFacts.GetProperties(domain, entity) : entity.Properties;
+
+    private static Property? FindProperty(Domain? domain, Entity entity, string name) =>
+        domain is not null && DirectRelationshipFacts.TryGetProperty(domain, entity, name, null, out var derived)
+            ? derived
+            : entity.Properties.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.Ordinal));
 
     private static bool SameAbstractValue(AbstractValue left, AbstractValue right) =>
         EnvFingerprint.ValueEquals(left, right);
@@ -1533,7 +1538,7 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
         // against the stack the outcome was computed under, and a cross-entity hop can resolve an action name
         // differently at replay time, so a hit must also be safe for the caller's stack.
         if (flow.Cache.TryGet(key, out var cached) && !cached.Entered.Overlaps(visited)) {
-            ReplayWalk(cached, entity, env, result, flow);
+            ReplayWalk(cached, entity, env, result, flow, domain);
             return true;
         }
 
@@ -1565,7 +1570,7 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
         flow.Entered = parentEntered.IsEmpty ? childEntered : parentEntered.Union(childEntered);
 
         var changes = CalleeChanges(targetEnv, atEntry);
-        MergeCalleeChanges(env, changes, entity);
+        MergeCalleeChanges(env, changes, entity, domain);
 
         // The walk's shape is the same for every caller, but its values are not: cache only when the walk never
         // depended on this stack, and key by the whole entry state so a narrower caller gets its own outcome.
@@ -1599,12 +1604,12 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
     /// one (that is the key), so the recorded values and the changes are the ones a fresh walk would produce.</summary>
     private static void ReplayWalk(
         WalkOutcome cached, Entity entity, Dictionary<string, AbstractValue> env,
-        List<EffectPostcondition> result, WalkTrust flow) {
+        List<EffectPostcondition> result, WalkTrust flow, Domain domain) {
         var start = result.Count;
         foreach (var offset in cached.UntrustedOffsets) flow.UntrustedWrites.Add(start + offset);
         result.AddRange(cached.Posts);
         flow.Trusted = cached.FinalTrusted;
-        MergeCalleeChanges(env, cached.Changes, entity);
+        MergeCalleeChanges(env, cached.Changes, entity, domain);
         flow.Entered = flow.Entered.IsEmpty ? cached.Entered : flow.Entered.Union(cached.Entered);
     }
 
@@ -1621,10 +1626,10 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
     /// The delta is stored in <see cref="WalkOutcome.Changes"/> so a replay applies exactly what a fresh merge
     /// would, and the callee's guard narrowing never leaks into the caller.</remarks>
     private static void MergeCalleeChanges(
-        Dictionary<string, AbstractValue> env, Dictionary<string, AbstractValue> changes, Entity entity) {
+        Dictionary<string, AbstractValue> env, Dictionary<string, AbstractValue> changes, Entity entity, Domain domain) {
         foreach (var (key, value) in changes) {
             if (!env.ContainsKey(key)) continue;
-            env[key] = SoundArm(value, key, entity);
+            env[key] = SoundArm(value, key, entity, domain);
         }
     }
 
@@ -1665,7 +1670,7 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
         // The target entity's environment: declared constraints, and the target parameters' bounds,
         // both refined by its own preconditions.
         var targetEnv = new Dictionary<string, AbstractValue>(StringComparer.Ordinal);
-        foreach (var prop in targetEntity.Properties)
+        foreach (var prop in EffectiveProperties(domain, targetEntity))
             targetEnv[prop.Name] = AbstractValue.From(prop.Constraints);
         var targetParams = BuildCalleeParameterValues(targetAction,
             invoke.ParameterBindings.Select(binding =>
@@ -1709,7 +1714,7 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
         // Target environment: declared constraints and target parameter bounds refined by its own
         // preconditions and the predicate's named policy (a require-gate-style refinement).
         var targetEnv = new Dictionary<string, AbstractValue>(StringComparer.Ordinal);
-        foreach (var prop in targetEntity.Properties)
+        foreach (var prop in EffectiveProperties(domain, targetEntity))
             targetEnv[prop.Name] = AbstractValue.From(prop.Constraints);
         var targetParams = BuildCalleeParameterValues(targetAction,
             efe.ParameterBindings.Select(binding =>
@@ -1783,11 +1788,13 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
         Dictionary<string, AbstractValue> thenEnv, bool thenDead,
         Dictionary<string, AbstractValue>? elseEnv, bool elseDead,
         Entity entity,
+        Domain domain,
         Dictionary<string, AbstractValue>? paramEnv = null,
         Dictionary<string, AbstractValue>? thenParams = null,
         Dictionary<string, AbstractValue>? elseParams = null,
         Action? action = null) {
-        JoinScope(env, thenEnv, thenDead, elseEnv, elseDead, key => DeclaredArm(entity.Properties, key));
+        var properties = EffectiveProperties(domain, entity);
+        JoinScope(env, thenEnv, thenDead, elseEnv, elseDead, key => DeclaredArm(properties, key));
         if (paramEnv is not null && thenParams is not null)
             JoinScope(paramEnv, thenParams, thenDead, elseParams, elseDead,
                 key => DeclaredArm(action?.Parameters, key));
@@ -1849,9 +1856,9 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
         return false;
     }
 
-    private static AbstractValue SoundArm(AbstractValue arm, string key, Entity entity) {
+    private static AbstractValue SoundArm(AbstractValue arm, string key, Entity entity, Domain domain) {
         if (!arm.Unsatisfiable) return arm;
-        return DeclaredArm(entity.Properties, key);
+        return DeclaredArm(EffectiveProperties(domain, entity), key);
     }
 
     private static Dictionary<string, AbstractValue> CloneEnv(Dictionary<string, AbstractValue> env) =>

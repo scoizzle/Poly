@@ -32,7 +32,7 @@ internal sealed class ConstraintQualityAnalyzer : INodeAnalyzer {
         foreach (var entity in domain.Types.OfType<Entity>()) {
             if (entity.Stages.Count == 0) continue;
             var entryAssigned = EntityStructureAnalyzer.ComputeEntryAssignedPropertyNames(entity);
-            foreach (var property in entity.Properties) {
+            foreach (var property in DirectRelationshipFacts.GetProperties(domain, entity, context)) {
                 if (!property.Constraints.OfType<PrefixedConstraint>().Any()) continue;
                 if (!entryAssigned.Contains(property.Name)) continue;
                 context.ReportError(

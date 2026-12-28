@@ -521,7 +521,7 @@ public sealed partial class DomainModuleLowering {
             ActionName: action.Name,
             NavigationNameResolver: EffectLoweringPass.BuildNavigationNameResolver(entity, domain, analysis),
             IsCollectionNavigation: EffectLoweringPass.BuildIsCollectionNavigation(entity, domain, analysis),
-            PropertyTypeResolver: EffectLoweringPass.BuildPropertyTypeResolver(entity),
+            PropertyTypeResolver: EffectLoweringPass.BuildPropertyTypeResolver(entity, domain, analysis),
             ActionResultType: actionResultType,
             SourceEntityName: entity.Name,
             Names: names) {

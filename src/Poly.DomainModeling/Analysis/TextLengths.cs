@@ -28,27 +28,33 @@ internal static class TextLengths {
     private const decimal MaxLength = int.MaxValue;
 
     /// <summary>The length interval of <paramref name="expression"/>, or null when it is not a bounded Text.</summary>
-    internal static ValueRange? Of(DomainExpression expression, Entity entity, Action? action, Domain domain) {
+    internal static ValueRange? Of(
+        DomainExpression expression, Entity entity, Action? action, Domain domain,
+        Poly.AbstractSyntax.Analysis.INodeMetadataProvider? analysis = null) {
         ArgumentNullException.ThrowIfNull(expression);
         ArgumentNullException.ThrowIfNull(entity);
         ArgumentNullException.ThrowIfNull(domain);
         // The same type system the emitted guards ask, so "is this Text" cannot disagree with them.
-        return Of(expression, entity, action, RuntimeAnalysisCache.Session(domain).TargetTypeSystem);
+        return Of(expression, entity, action, RuntimeAnalysisCache.Session(domain).TargetTypeSystem, domain, analysis);
     }
 
     private static ValueRange? Of(
-        DomainExpression expression, Entity entity, Action? action, Poly.Introspection.ITypeSystem system) =>
+        DomainExpression expression, Entity entity, Action? action, Poly.Introspection.ITypeSystem system,
+        Domain? domain = null, Poly.AbstractSyntax.Analysis.INodeMetadataProvider? analysis = null) =>
         expression switch {
             Literal { Value: string text } => new ValueRange(text.Length, text.Length),
             PropertyAccess property => Declared(
-                entity.Properties.FirstOrDefault(p => string.Equals(p.Name, property.Name, StringComparison.Ordinal)),
+                domain is not null && DirectRelationshipFacts.TryGetProperty(domain, entity, property.Name, analysis, out var found)
+                    ? found
+                    : entity.Properties.FirstOrDefault(p => string.Equals(p.Name, property.Name, StringComparison.Ordinal)),
                 system, action),
             ParameterAccess parameter => Declared(
                 action?.Parameters.FirstOrDefault(p => string.Equals(p.Name, parameter.Name, StringComparison.Ordinal)),
                 system, action),
             Add concatenation => Concat(
-                Of(concatenation.Left, entity, action, system), Of(concatenation.Right, entity, action, system)),
-            MatchExpr match => Hull(match, entity, action, system),
+                Of(concatenation.Left, entity, action, system, domain, analysis),
+                Of(concatenation.Right, entity, action, system, domain, analysis)),
+            MatchExpr match => Hull(match, entity, action, system, domain, analysis),
             _ => null,
         };
 
@@ -76,10 +82,11 @@ internal static class TextLengths {
     /// <summary>The hull of the match's arm lengths and its required <c>else</c>; unknown when any of them
     /// has none.</summary>
     private static ValueRange? Hull(
-        MatchExpr match, Entity entity, Action? action, Poly.Introspection.ITypeSystem system) {
+        MatchExpr match, Entity entity, Action? action, Poly.Introspection.ITypeSystem system,
+        Domain? domain, Poly.AbstractSyntax.Analysis.INodeMetadataProvider? analysis) {
         ValueRange? hull = null;
         foreach (var arm in match.Arms.Select(a => a.Value).Append(match.Else)) {
-            if (Of(arm, entity, action, system) is not { } length) return null;
+            if (Of(arm, entity, action, system, domain, analysis) is not { } length) return null;
             hull = hull is null ? length : hull.Join(length);
             if (hull is null) return null;
         }

@@ -210,9 +210,7 @@ public sealed partial class EffectLoweringPass {
     /// </summary>
     private LoweredExpression LowerInitializerValue(
         Entity target, string name, DomainExpression expr) {
-        var prop = target.Properties.FirstOrDefault(p =>
-            string.Equals(p.Name, name, StringComparison.Ordinal));
-        if (prop is not null)
+        if (DirectRelationshipFacts.TryGetProperty(_domain, target, name, _analysis, out var prop))
             return _expressionPass.LowerCreateInitializer(expr, prop.Type, Subject);
         var navigation = target.Navigations.FirstOrDefault(n =>
             string.Equals(n.Name, name, StringComparison.Ordinal));

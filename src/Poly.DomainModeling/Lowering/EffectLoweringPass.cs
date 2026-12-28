@@ -107,7 +107,7 @@ public sealed partial class EffectLoweringPass : EffectDispatch<Node> {
             NavigationNameResolver = context.NavigationNameResolver ?? BuildNavigationNameResolver(entity, _domain, _analysis),
             IsCollectionNavigation = context.IsCollectionNavigation
                 ?? BuildIsCollectionNavigation(entity, _domain, _analysis),
-            PropertyTypeResolver = context.PropertyTypeResolver ?? BuildPropertyTypeResolver(entity)
+            PropertyTypeResolver = context.PropertyTypeResolver ?? BuildPropertyTypeResolver(entity, _domain, _analysis)
         });
         Subject = context.Subject;
     }
@@ -160,8 +160,9 @@ public sealed partial class EffectLoweringPass : EffectDispatch<Node> {
     /// Builds the default property-name → domain-type-name resolver for date-arithmetic
     /// lowering (entity.Properties primary; null when unknown).
     /// </summary>
-    internal static Func<string, string?> BuildPropertyTypeResolver(Entity entity) {
-        var byName = entity.Properties.ToDictionary(
+    internal static Func<string, string?> BuildPropertyTypeResolver(
+        Entity entity, Domain domain, INodeMetadataProvider analysis) {
+        var byName = DirectRelationshipFacts.GetProperties(domain, entity, analysis).ToDictionary(
             p => p.Name, p => p.Type.TypeName, StringComparer.Ordinal);
         foreach (var action in entity.Actions)
             foreach (var p in action.Parameters)

@@ -122,7 +122,7 @@ public sealed partial class DomainModuleLowering {
     private static void AddEntityProperties(
         Entity entity, Domain domain, INodeMetadataProvider metadata,
         EntityStructureMetadata esm, List<PropertyDefinitionNode> props) {
-        foreach (var prop in entity.Properties) {
+        foreach (var prop in DirectRelationshipFacts.GetProperties(domain, entity, metadata)) {
             var propRef = MapDomainTypeRef(prop.Type, domain, metadata);
             // Requiredness is the published fact: required is the default, `optional`
             // is its opt-out. No constraint re-scan decides nullability.

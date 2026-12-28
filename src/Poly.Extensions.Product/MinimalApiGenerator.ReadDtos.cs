@@ -43,7 +43,7 @@ public sealed partial class MinimalApiGenerator {
                     AccessModifier: AccessModifier.Public));
             }
             var typeNames = new List<string> { entity.Name };
-            foreach (var property in entity.Properties)
+            foreach (var property in GetEffectiveProperties(entity))
                 typeNames.Add(property.Type.TypeName);
             foreach (var navigation in entity.Navigations)
                 typeNames.Add(navigation.Target.TypeName);
@@ -63,7 +63,7 @@ public sealed partial class MinimalApiGenerator {
 
     private IReadOnlyList<(string Name, Node Type)> ReadDtoProperties(Entity entity) {
         var properties = new List<(string Name, Node Type)>();
-        foreach (var property in entity.Properties) {
+        foreach (var property in GetEffectiveProperties(entity)) {
             if (!IsPublicReadDtoProperty(entity, property))
                 continue;
             var baseType = ReadDtoScalarType(property);
@@ -111,9 +111,8 @@ public sealed partial class MinimalApiGenerator {
     private bool IsRequiredProperty(Entity entity, string propertyName) {
         if (_entityStructureLookup.TryGetValue(entity.Name, out var structure))
             return structure.RequiredPropertyNames.Contains(propertyName);
-        var property = entity.Properties.FirstOrDefault(p =>
-            string.Equals(p.Name, propertyName, StringComparison.Ordinal));
-        return property is null || !property.Constraints.Any(static c => c is OptionalConstraint);
+        return !TryGetEffectiveProperty(entity, propertyName, out var property)
+            || !property.Constraints.Any(static c => c is OptionalConstraint);
     }
 
     /// <summary>The EF projection expression <c>new {Entity}ReadDto(...)</c> for one row.</summary>
@@ -125,7 +124,7 @@ public sealed partial class MinimalApiGenerator {
 
     private List<Node> ReadDtoProjectionArguments(Entity entity, Node row, int depth, IReadOnlyList<Entity> ancestors) {
         var args = new List<Node>();
-        foreach (var property in entity.Properties) {
+        foreach (var property in GetEffectiveProperties(entity)) {
             if (!IsPublicReadDtoProperty(entity, property))
                 continue;
             args.Add(new Member(row, property.Name));

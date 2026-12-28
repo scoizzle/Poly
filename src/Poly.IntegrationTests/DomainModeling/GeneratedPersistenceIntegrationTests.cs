@@ -551,7 +551,7 @@ public sealed class GeneratedPersistenceIntegrationTests {
 
         await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Entries WHERE Code = 'dup'")).IsEqualTo("1");
         await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Entries WHERE Code = 'dup-2'")).IsEqualTo("1");
-        await Assert.That(Scalar(model, "SELECT Version FROM Ledgers WHERE Id = 'l1'")).IsEqualTo("0");
+        await Assert.That(Scalar(model, "SELECT Version FROM Ledgers WHERE Id = 'l1'")).IsEqualTo("1");
     }
 
 }

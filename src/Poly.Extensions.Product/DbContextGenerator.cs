@@ -214,10 +214,8 @@ public sealed partial class DbContextGenerator {
             && _dialect.Name is "sqlite" or "sqlserver"
             ? _dialect.Name
             : null;
-        if (sharedTransactionVendor is not null) {
-            methods.Add(BuildCreateSharedTransactionOptionsMethod(sharedTransactionVendor));
+        if (sharedTransactionVendor is not null)
             methods.Add(BuildCanJoinSharedTransactionMethod(sharedTransactionVendor));
-        }
         var fields = new List<FieldDefinitionNode>();
         var versionCacheType = new NamedTypeReference("Dictionary",
             TypeArguments: [
@@ -299,38 +297,6 @@ public sealed partial class DbContextGenerator {
     }
 
     // ── Helpers ────────────────────────────────────────────────
-
-    private MethodDefinitionNode BuildCreateSharedTransactionOptionsMethod(string vendor) {
-        const string connectionName = "connection";
-        var connectionParam = new Parameter(connectionName,
-            new NamedTypeReference("DbConnection", "System.Data.Common"));
-        var builderType = new NamedTypeReference("DbContextOptionsBuilder", "Microsoft.EntityFrameworkCore",
-            TypeArguments: [new NamedTypeReference(_contextName)]);
-        var providerMethod = vendor switch {
-            "sqlite" => "UseSqlite",
-            "sqlserver" => "UseSqlServer",
-            _ => throw new InvalidOperationException($"Unknown shared transaction vendor '{vendor}'."),
-        };
-        var options = new Member(
-            new Invoke(
-                new Member(new New(builderType), providerMethod),
-                new Variable(connectionName),
-                new Constant(false)),
-            "Options");
-        return new MethodDefinitionNode(
-            "CreateSharedTransactionOptions",
-            new NamedTypeReference("DbContextOptions", "Microsoft.EntityFrameworkCore",
-                TypeArguments: [new NamedTypeReference(_contextName)]),
-            Parameters: [connectionParam],
-            Body: new Block([
-                new Invoke(
-                    new Member(new NamedTypeReference("ArgumentNullException", "System"), "ThrowIfNull"),
-                    new Variable(connectionName)),
-                new Return(options),
-            ]),
-            IsStatic: true,
-            AccessModifier: AccessModifier.Public);
-    }
 
     private MethodDefinitionNode BuildCanJoinSharedTransactionMethod(string vendor) {
         var transactionName = "transaction";

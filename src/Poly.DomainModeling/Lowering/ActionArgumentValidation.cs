@@ -36,6 +36,12 @@ public static class ActionArgumentValidation {
         Entity entity, Action action, Domain domain, INodeMetadataProvider analysis, bool hasStageGate) =>
         DomainModuleLowering.ArgumentValidationPlan(entity, action, domain, analysis, hasStageGate);
 
+    /// <summary>The action parameters the shared validation method actually reads, in declaration order.</summary>
+    public static IReadOnlyList<string> ParameterNames(
+        Entity entity, Action action, Domain domain, INodeMetadataProvider analysis,
+        ActionArgumentValidationPlan plan) =>
+        DomainModuleLowering.ArgumentValidationParameterNames(entity, action, plan, domain, analysis);
+
     /// <summary>True for a guard expression that reads only action arguments, literals, enums and pure builtins.</summary>
     public static bool IsClientOnlyGuard(
         Entity entity, Action action, Domain domain, INodeMetadataProvider analysis, DomainExpression expression) =>
@@ -56,13 +62,82 @@ public sealed partial class DomainModuleLowering {
             hasEntry, hasClient, leadingCount, hasEntityRef, separate, primaryBefore);
     }
 
+    internal static IReadOnlyList<string> ArgumentValidationParameterNames(
+        Entity entity, Action action, ActionArgumentValidationPlan plan,
+        Domain domain, INodeMetadataProvider analysis) {
+        if (!plan.HasPrimaryMethod)
+            return [];
+        var actionParameters = action.Parameters.Select(static parameter => parameter.Name)
+            .ToHashSet(StringComparer.Ordinal);
+        var referenced = new HashSet<string>(StringComparer.Ordinal);
+        if (plan.HasEntryGuards) {
+            foreach (var guard in BuildEntryArgumentGuards(entity, action, domain, analysis))
+                CollectNodeParameters(guard, actionParameters, referenced);
+        }
+        if (plan.HasLeadingClientGuards) {
+            foreach (var policy in action.Policies.Take(plan.LeadingClientPolicyCount))
+                CollectExpressionParameters(policy.Expression, actionParameters, referenced);
+        }
+        return [.. action.Parameters.Select(static parameter => parameter.Name).Where(referenced.Contains)];
+    }
+
+    private static void CollectNodeParameters(
+        Node? node, IReadOnlySet<string> actionParameters, HashSet<string> referenced) {
+        if (node is null)
+            return;
+        if (node is Parameter parameter && actionParameters.Contains(parameter.Name))
+            referenced.Add(parameter.Name);
+        foreach (var child in node.Children) {
+            if (child is Node nested)
+                CollectNodeParameters(nested, actionParameters, referenced);
+        }
+    }
+
+    private static void CollectExpressionParameters(
+        DomainExpression expression, IReadOnlySet<string> actionParameters, HashSet<string> referenced) {
+        switch (expression) {
+            case ParameterAccess { Name: var name } when actionParameters.Contains(name):
+                referenced.Add(name);
+                break;
+            case PropertyAccess { Name: var name } when actionParameters.Contains(name):
+                referenced.Add(name);
+                break;
+            case MemberAccess access:
+                CollectExpressionParameters(access.Target, actionParameters, referenced);
+                break;
+            case FunctionCall call:
+                foreach (var argument in call.Arguments)
+                    CollectExpressionParameters(argument, actionParameters, referenced);
+                break;
+            case Poly.DomainModeling.Ontology.And and:
+                CollectExpressionParameters(and.Left, actionParameters, referenced);
+                CollectExpressionParameters(and.Right, actionParameters, referenced);
+                break;
+            case Poly.DomainModeling.Ontology.Or or:
+                CollectExpressionParameters(or.Left, actionParameters, referenced);
+                CollectExpressionParameters(or.Right, actionParameters, referenced);
+                break;
+            case Poly.DomainModeling.Ontology.Not not:
+                CollectExpressionParameters(not.Operand, actionParameters, referenced);
+                break;
+            case Comparison comparison:
+                CollectExpressionParameters(comparison.Left, actionParameters, referenced);
+                CollectExpressionParameters(comparison.Right, actionParameters, referenced);
+                break;
+        }
+    }
+
     internal static IReadOnlyList<MethodDefinitionNode> BuildArgumentValidationMethods(
         Entity entity, Action action, ActionArgumentValidationPlan plan, Node actionResultType,
         Domain domain, INodeMetadataProvider analysis) {
         if (!plan.HasPrimaryMethod)
             return [];
+        var parameterNames = ArgumentValidationParameterNames(entity, action, plan, domain, analysis)
+            .ToHashSet(StringComparer.Ordinal);
         var parameters = new List<Parameter>();
         foreach (var parameter in action.Parameters) {
+            if (!parameterNames.Contains(parameter.Name))
+                continue;
             Node type = IsEntityReferenceParameter(parameter, domain, analysis)
                 ? new OptionalTypeReference(TypeReference.To(typeof(object)))
                 : MapDomainTypeRef(parameter.Type, domain, analysis);

@@ -150,10 +150,15 @@ public sealed partial class DomainModuleLowering {
 
     private static void AddArgumentValidationCall(
         List<Node> nodes, List<Node> locals, LocalNames names, Entity entity, Action action,
-        Node actionResultType, ActionArgumentValidationPlan plan) {
+        Node actionResultType, ActionArgumentValidationPlan plan,
+        Domain domain, INodeMetadataProvider analysis) {
         var failure = names.Next("validationFailure");
         locals.Add(failure);
-        var arguments = action.Parameters.Select(parameter => (Node)new Parameter(parameter.Name)).ToList();
+        var validationParameters = ArgumentValidationParameterNames(entity, action, plan, domain, analysis)
+            .ToHashSet(StringComparer.Ordinal);
+        var arguments = action.Parameters
+            .Where(parameter => validationParameters.Contains(parameter.Name))
+            .Select(parameter => (Node)new Parameter(parameter.Name)).ToList();
         if (plan.SeparateClientGuards) {
             arguments.Add(new Constant(true));
             arguments.Add(new Constant(true));
@@ -242,7 +247,7 @@ public sealed partial class DomainModuleLowering {
             }
         }
         else {
-            AddArgumentValidationCall(nodes, locals, methodNames, entity, action, actionResultType, argumentValidation);
+            AddArgumentValidationCall(nodes, locals, methodNames, entity, action, actionResultType, argumentValidation, domain, analysis);
         }
 
         // Loop-guard backstop shares NoteAutomaticStage with the simulator.

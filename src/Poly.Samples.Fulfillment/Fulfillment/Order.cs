@@ -18,11 +18,10 @@ public enum OrderStage
 
 public class Order
 {
-    private readonly List<OrderLine> _lines;
+    private readonly List<OrderLine> _lines = new List<OrderLine>();
     private IReadOnlyList<OrderLine>? _linesView;
     private Order(string reference, ServiceLevel level, Fulfillment.Customer customer)
     {
-        this._lines = new List<OrderLine>();
         this.Reference = reference;
         this.Level = level;
         this.Customer = customer;
@@ -56,11 +55,20 @@ public class Order
         child.AttachOrder(this);
         return DomainResult.Success();
     }
-    public DomainResult AddLine(StockItem item, long quantity)
+    internal static DomainFailure? __ValidateAddLine(object? item)
     {
         if (item == null)
         {
-            return DomainResult.Failure(DomainFailure.Required("'item' is required.", "Order.AddLine"));
+            return DomainFailure.Required("'item' is required.", "Order.AddLine");
+        }
+        return null;
+    }
+    public DomainResult AddLine(StockItem item, long quantity)
+    {
+        var __validationFailure0 = Order.__ValidateAddLine(item);
+        if (__validationFailure0 != null)
+        {
+            return DomainResult.Failure(__validationFailure0);
         }
         if (this.CurrentStage != OrderStage.Draft)
         {
@@ -337,11 +345,20 @@ public class Order
         }
         return DomainResult.Success();
     }
-    public DomainResult Ship(string tracking)
+    internal static DomainFailure? __ValidateShip(string tracking)
     {
         if (tracking == null)
         {
-            return DomainResult.Failure(DomainFailure.Required("'tracking' is required.", "Order.Ship"));
+            return DomainFailure.Required("'tracking' is required.", "Order.Ship");
+        }
+        return null;
+    }
+    public DomainResult Ship(string tracking)
+    {
+        var __validationFailure0 = Order.__ValidateShip(tracking);
+        if (__validationFailure0 != null)
+        {
+            return DomainResult.Failure(__validationFailure0);
         }
         if (this.CurrentStage != OrderStage.Allocated)
         {
@@ -445,11 +462,7 @@ public class Order
         }
         return DomainResult.Success();
     }
-    public bool HasLines()
-    {
-        var __count0 = this.__CountLines0();
-        return __count0 > 0L;
-    }
+    public bool HasLines() => this.Lines.Count > 0;
     internal DomainResult<bool> __ResultOfWithinCredit()
     {
         var __arithLeft0 = this.Customer.Owed;
@@ -469,7 +482,6 @@ public class Order
     public bool DiscountInRange() => this.Discount >= 0L && this.Discount <= 1000000L;
     public bool TotalInRange() => this.Total >= 0L && this.Total <= 1000000L;
     public bool TrackingValid() => this.Tracking != null && (this.Tracking ?? "").Length >= 4 && (this.Tracking ?? "").Length <= 40;
-    private int __CountLines0() => this.Lines.Count;
     private DomainResult __EnterInitialStage()
     {
         {
@@ -486,12 +498,11 @@ public class Order
         {
             return DomainResult<Order>.Failure(DomainFailure.Required("'Reference' is required.", "Order.Reference"));
         }
-        var __reference = reference;
-        if (__reference.Length < 1)
+        if (reference.Length < 1)
         {
             return DomainResult<Order>.Failure(DomainFailure.Length("'Reference' must be at least 1 character.", "Order.Reference"));
         }
-        if (__reference.Length > 20)
+        if (reference.Length > 20)
         {
             return DomainResult<Order>.Failure(DomainFailure.Length("'Reference' must be at most 20 characters.", "Order.Reference"));
         }
@@ -504,8 +515,7 @@ public class Order
         {
             return DomainResult<Order>.Failure(DomainFailure.Required("'customer' is required.", "Order.customer"));
         }
-        var __customer = customer;
-        var __created = new Order(__reference, __level, __customer);
+        var __created = new Order(reference, __level, customer);
         var __entry = __created.__EnterInitialStage();
         if (!__entry.IsSuccess)
         {

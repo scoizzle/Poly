@@ -217,7 +217,7 @@ internal sealed class AccountActions
 
     public async Task<DomainResult<Opportunity>> OpenDealAsync(int id, string title, long amount, CancellationToken ct = default)
     {
-        var validationFailure = Account.__ValidateOpenDeal(title, amount);
+        var validationFailure = Account.__ValidateOpenDeal(title);
         if (validationFailure != null)
         {
             return DomainResult<Opportunity>.Failure(validationFailure);
@@ -616,7 +616,7 @@ internal sealed class QuoteActions
 
     public async Task<DomainResult<QuoteLine>> AddLineAsync(int id, string? skuId, long qty, CancellationToken ct = default)
     {
-        var validationFailure = Quote.__ValidateAddLine(skuId, qty);
+        var validationFailure = Quote.__ValidateAddLine(skuId);
         if (validationFailure != null)
         {
             return DomainResult<QuoteLine>.Failure(validationFailure);

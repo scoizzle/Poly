@@ -195,7 +195,7 @@ internal class Account
         }
         return DomainResult<Contact>.Success(__create0.Value);
     }
-    internal static DomainFailure? __ValidateOpenDeal(string title, long amount)
+    internal static DomainFailure? __ValidateOpenDeal(string title)
     {
         if (title == null)
         {
@@ -205,7 +205,7 @@ internal class Account
     }
     internal DomainResult<Opportunity> OpenDeal(string title, long amount)
     {
-        var __validationFailure0 = Account.__ValidateOpenDeal(title, amount);
+        var __validationFailure0 = Account.__ValidateOpenDeal(title);
         if (__validationFailure0 != null)
         {
             return DomainResult<Opportunity>.Failure(__validationFailure0);

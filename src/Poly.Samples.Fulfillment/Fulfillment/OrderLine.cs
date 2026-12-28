@@ -243,19 +243,15 @@ public class OrderLine
     }
     internal static DomainResult<OrderLine> Create(long quantity, decimal unitPrice, StockItem item, Fulfillment.Order order)
     {
-        var __quantity = quantity;
-        var __unitPrice = unitPrice;
         if (item == null)
         {
             return DomainResult<OrderLine>.Failure(DomainFailure.Required("'item' is required.", "OrderLine.item"));
         }
-        var __item = item;
         if (order == null)
         {
             return DomainResult<OrderLine>.Failure(DomainFailure.Required("'order' is required.", "OrderLine.order"));
         }
-        var __order = order;
-        var __created = new OrderLine(__quantity, __unitPrice, __item, __order);
+        var __created = new OrderLine(quantity, unitPrice, item, order);
         var __entry = __created.__EnterInitialStage();
         if (!__entry.IsSuccess)
         {

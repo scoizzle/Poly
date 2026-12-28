@@ -357,7 +357,9 @@ reference type stays `DMCON001`. A consumer entity may declare a singular, non-o
 imported public keyed entity as a **direct relationship** (`run: DecompositionRun` or
 `draft: DecompositionRun optional`). Poly derives the stored key field automatically from the
 relationship: property name `<relationshipName><KeyFieldName>` in exact spelling (e.g. `runId`,
-`draftId`, `reportId`) and type equal to the producer's single `Text`/`String` key field. The author
+`draftId`, `reportId`) and type equal to the producer's single `Text`/`String` key field. A
+bounded `length(...)` on the producer key field is mirrored onto the derived property and its
+stored column. The author
 declares no companion scalar property — declaring a property with that exact derived name alongside
 the relationship is a compile error (`DMCON027`). The derived property is required at creation (the
 create factory/transport requires the owning key value), stores the producer key in a real stored
@@ -2831,8 +2833,8 @@ calling `drain` without that explicit mode is refused, and switching back to syn
 relay events are pending is refused until they are drained or the simulator is reset. Each event is
 delivered by the subscriber plan: a stateless handler runs payload validation with no row; a
 stateful handler hydrates the consumer entity instances whose derived stored key column matches the
-event's producer key through the handler's single direct relationship (failing closed `MissingTarget`
-when none matches, never falling back to another entity or row). Ordering,
+event's producer key through the handler's single direct relationship (zero matching rows is a
+successful no-op, never falling back to another entity or row). Ordering,
 event ids and idempotency keys are deterministic (executor-created instance ids remain process-local
 GUIDs). A bind to a read-only operation endpoint dispatches to the
 producer domain's lowered action on the same simulator, translating producer failure kind, path and

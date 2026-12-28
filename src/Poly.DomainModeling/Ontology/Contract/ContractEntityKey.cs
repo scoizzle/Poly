@@ -3,7 +3,13 @@ using Poly.DomainModeling.Ontology;
 namespace Poly.DomainModeling.Ontology.Contract;
 
 /// <summary>One key property on a producer entity's exported read-only reference surface.</summary>
-public sealed record ContractKeyField(string Name, string TypeName);
+public sealed record ContractKeyField(string Name, string TypeName) {
+    /// <summary>The producer key field's minimum length when it declares a bounded <c>length(...)</c>.</summary>
+    public int? MinLength { get; init; }
+
+    /// <summary>The producer key field's maximum length when it declares a bounded <c>length(...)</c>.</summary>
+    public int? MaxLength { get; init; }
+}
 
 /// <summary>
 /// The key-based identity of one public producer entity on an <see cref="ImportedContract"/>.

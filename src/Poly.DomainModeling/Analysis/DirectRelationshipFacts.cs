@@ -1,5 +1,6 @@
 using Poly.AbstractSyntax.Analysis;
 using Poly.DomainModeling.Ontology;
+using Poly.DomainModeling.Ontology.Constraints;
 using Poly.DomainModeling.Ontology.Contract;
 
 namespace Poly.DomainModeling.Analysis;
@@ -176,6 +177,18 @@ public static class DirectRelationshipFacts {
     internal static string DerivedPropertyName(Relationship relationship, ContractKeyField keyField) =>
         relationship.Name + keyField.Name;
 
+    /// <summary>
+    /// Builds the required stored scalar property for one direct relationship, mirroring the
+    /// producer key field's type and bounded Text/String length onto the derived property.
+    /// </summary>
+    internal static Property DerivedProperty(Relationship relationship, ContractKeyField keyField) =>
+        new(
+            DerivedPropertyName(relationship, keyField),
+            new DomainTypeReference(keyField.TypeName),
+            keyField.MaxLength is { } max ? [new LengthConstraint(keyField.MinLength ?? 0, max)] : []) {
+            Location = relationship.Location,
+        };
+
     internal static bool IsSupportedKeyType(string typeName) =>
         string.Equals(typeName, "Text", StringComparison.Ordinal)
         || string.Equals(typeName, "String", StringComparison.Ordinal);
@@ -277,9 +290,7 @@ public static class DirectRelationshipFacts {
         var derivedName = DerivedPropertyName(relationship, keyField);
         if (entity.Properties.Any(candidate => string.Equals(candidate.Name, derivedName, StringComparison.Ordinal)))
             return false;
-        var property = new Property(derivedName, new DomainTypeReference(keyField.TypeName), []) {
-            Location = relationship.Location,
-        };
+        var property = DerivedProperty(relationship, keyField);
         key = new DerivedRelationshipKey(relationship, property, contract, entityKey, keyField);
         return true;
     }

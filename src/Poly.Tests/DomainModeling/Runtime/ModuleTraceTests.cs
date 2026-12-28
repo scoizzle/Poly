@@ -299,10 +299,10 @@ public class ModuleTraceTests {
         var guardStatements = capture.All
             .Where(activity => activity.Name == "vm.run")
             .SelectMany(activity => activity.Events.Where(evt => evt.Name == "statement"))
-            .Where(evt => evt.Tag("local.__code") is not null)
+            .Where(evt => evt.Tag("local.code") is not null)
             .ToList();
         await Assert.That(guardStatements).IsNotEmpty().Because(capture.Dump());
-        await Assert.That(guardStatements.Any(evt => evt.Tag("local.__code") is not null
+        await Assert.That(guardStatements.Any(evt => evt.Tag("local.code") is not null
             && evt.Tag("local.db") is not null)).IsTrue().Because(capture.Dump());
         await Assert.That(guardStatements.Any(evt => Equals(evt.Tag("element.path"), "Ticket.Create"))).IsTrue()
             .Because(capture.Dump());

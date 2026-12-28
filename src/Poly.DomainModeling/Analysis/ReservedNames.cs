@@ -357,6 +357,18 @@ internal static class ReservedNames {
                     $"the generated stage enum of entity '{other.Name}'");
             }
 
+        // ActionArgumentValidation.MethodName — shared argument validation emitted for actions
+        // with entry guards or leading client-only guards. The `__` prefix already reserves any
+        // authored use; the row keeps the emitter-parity table explicit.
+        foreach (var actionName in entity.Actions
+                     .Concat(entity.Stages.SelectMany(static stage => stage.Actions))
+                     .Select(static action => action.Name)
+                     .Distinct(StringComparer.Ordinal)) {
+            yield return new ReservedName(
+                $"__Validate{actionName}", ReservedKind.GeneratedMember,
+                "the shared action argument validation method");
+        }
+
         foreach (var nav in entity.Navigations) {
             // Relationships.cs:143,164,184.
             var pascalName = DomainTypeMapping.ToPascalCase(nav.Name);

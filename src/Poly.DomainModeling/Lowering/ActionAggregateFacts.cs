@@ -25,24 +25,32 @@ public enum ActionAggregateFactKind {
 
 /// <summary>
 /// One read-only aggregate over a collection of the acting entity that an action's facts method takes as a
-/// parameter instead of reading the loaded collection. <see cref="Expression"/> is the aggregate node itself
-/// (compared by reference); <see cref="ParameterName"/> is the facts method's parameter for it.
+/// parameter instead of reading the loaded collection. <see cref="Occurrences"/> are the aggregate nodes it stands
+/// for (compared by reference): structurally equal aggregates the action reads in several places share one fact.
+/// <see cref="Expression"/> is the first of them; <see cref="ParameterName"/> is the facts method's parameter.
+/// An emptiness test (<c>count rel [where p] == 0</c>, <c>&gt; 0</c> and their equivalents) is a
+/// <see cref="ActionAggregateFactKind.None"/> or <see cref="ActionAggregateFactKind.Any"/> fact over the comparison.
 /// </summary>
 public sealed class ActionAggregateFact {
-    /// <summary>Creates a fact for <paramref name="expression"/>.</summary>
+    /// <summary>Creates a fact standing for every node in <paramref name="occurrences"/>.</summary>
     public ActionAggregateFact(
-        DomainExpression expression, ActionAggregateFactKind kind, string relationshipName, string parameterName) {
-        ArgumentNullException.ThrowIfNull(expression);
+        IReadOnlyList<DomainExpression> occurrences, ActionAggregateFactKind kind, string relationshipName,
+        string parameterName) {
+        ArgumentNullException.ThrowIfNull(occurrences);
+        ArgumentOutOfRangeException.ThrowIfZero(occurrences.Count);
         ArgumentException.ThrowIfNullOrEmpty(relationshipName);
         ArgumentException.ThrowIfNullOrEmpty(parameterName);
-        Expression = expression;
+        Occurrences = occurrences;
         Kind = kind;
         RelationshipName = relationshipName;
         ParameterName = parameterName;
     }
 
-    /// <summary>The aggregate node, compared by reference.</summary>
-    public DomainExpression Expression { get; }
+    /// <summary>The first aggregate node the fact stands for.</summary>
+    public DomainExpression Expression => Occurrences[0];
+
+    /// <summary>Every aggregate node the fact stands for, compared by reference, in walk order.</summary>
+    public IReadOnlyList<DomainExpression> Occurrences { get; }
 
     /// <summary>The aggregate's kind.</summary>
     public ActionAggregateFactKind Kind { get; }
@@ -67,7 +75,9 @@ public sealed class ActionAggregateFact {
 /// host reads that parameter list from the lowered catalog and matches names here. An aggregate is a candidate only
 /// when it is safe to evaluate eagerly (a body over the row's own scalar properties, scalar action parameters and
 /// literals) and its value at entry is its value wherever the body reads it: every read after an effect that can
-/// change its relationship, inside a loop, or behind a fallible policy method disqualifies it.
+/// change its relationship, or inside a loop, disqualifies it. A named policy that reads a fact is lowered inline
+/// in the facts method, fallible or not: its checked arithmetic fails with the same typed failure its result method
+/// would return.
 /// </para>
 /// </summary>
 public static class ActionAggregateFacts {
@@ -75,6 +85,56 @@ public static class ActionAggregateFacts {
     public static string MethodName(string actionName) {
         ArgumentException.ThrowIfNullOrEmpty(actionName);
         return "__" + actionName + "WithFacts";
+    }
+
+    /// <summary>
+    /// True when <paramref name="comparison"/> only asks whether a collection count is zero: <c>count rel [where p]</c>
+    /// compared with the integer literal 0 or 1 by an operator whose answer is decided by emptiness alone
+    /// (<c>== 0</c>, <c>&lt;= 0</c>, <c>&lt; 1</c> are empty; <c>!= 0</c>, <c>&gt; 0</c>, <c>&gt;= 1</c> are non-empty), in
+    /// either operand order. <paramref name="nonEmpty"/> is the comparison's answer when a row matches.
+    /// </summary>
+    public static bool TryGetEmptinessTest(Comparison comparison, out CountExpr count, out bool nonEmpty) {
+        ArgumentNullException.ThrowIfNull(comparison);
+        count = null!;
+        nonEmpty = false;
+        ComparisonKind kind;
+        long bound;
+        if (comparison.Left is CountExpr left && IntegerLiteral(comparison.Right) is { } right) {
+            count = left;
+            kind = comparison.Kind;
+            bound = right;
+        }
+        else if (comparison.Right is CountExpr rightCount && IntegerLiteral(comparison.Left) is { } leftBound) {
+            count = rightCount;
+            bound = leftBound;
+            kind = comparison.Kind switch {
+                ComparisonKind.LessThan => ComparisonKind.GreaterThan,
+                ComparisonKind.LessThanOrEqual => ComparisonKind.GreaterThanOrEqual,
+                ComparisonKind.GreaterThan => ComparisonKind.LessThan,
+                ComparisonKind.GreaterThanOrEqual => ComparisonKind.LessThanOrEqual,
+                _ => comparison.Kind,
+            };
+        }
+        else {
+            return false;
+        }
+        bool? answer = (kind, bound) switch {
+            (ComparisonKind.Equal, 0) or (ComparisonKind.LessThanOrEqual, 0) or (ComparisonKind.LessThan, 1) => false,
+            (ComparisonKind.NotEqual, 0) or (ComparisonKind.GreaterThan, 0) or (ComparisonKind.GreaterThanOrEqual, 1) => true,
+            _ => null,
+        };
+        if (answer is not { } value) {
+            count = null!;
+            return false;
+        }
+        nonEmpty = value;
+        return true;
+
+        static long? IntegerLiteral(DomainExpression expression) => expression switch {
+            Literal { Value: long l } => l,
+            Literal { Value: int i } => i,
+            _ => null,
+        };
     }
 
     /// <summary>
@@ -271,7 +331,9 @@ public static class ActionAggregateFacts {
             // An aggregate the action evaluates over loaded rows makes the host load that collection, and then every
             // aggregate over it is computed from those rows: a fact over it would only add a query.
             var loaded = _disqualified.Select(expression => Describe(expression).Relationship).ToHashSet(StringComparer.Ordinal);
-            var facts = new List<ActionAggregateFact>();
+            // Structurally equal aggregates (the same kind over the same rows and body) are one fact.
+            var groups = new List<(ActionAggregateFactKind Kind, string Relationship, string Stem, List<DomainExpression> Occurrences)>();
+            var byShape = new Dictionary<string, int>(StringComparer.Ordinal);
             foreach (var expression in _order) {
                 if (_disqualified.Contains(expression) || loaded.Contains(Describe(expression).Relationship))
                     continue;
@@ -281,10 +343,20 @@ public static class ActionAggregateFacts {
                 if (_policyScoped.Contains(expression) && ReadsActionParameterName(expression))
                     continue;
                 var (kind, relationship, stem) = Describe(expression);
+                var shape = Shape(expression);
+                if (byShape.TryGetValue(shape, out var index)) {
+                    groups[index].Occurrences.Add(expression);
+                    continue;
+                }
+                byShape[shape] = groups.Count;
+                groups.Add((kind, relationship, stem, [expression]));
+            }
+            var facts = new List<ActionAggregateFact>(groups.Count);
+            foreach (var (kind, relationship, stem, occurrences) in groups) {
                 var name = stem;
                 for (var suffix = 2; !taken.Add(name); suffix++)
                     name = stem + suffix;
-                facts.Add(new ActionAggregateFact(expression, kind, relationship, name));
+                facts.Add(new ActionAggregateFact(occurrences, kind, relationship, name));
             }
             return facts;
         }
@@ -336,9 +408,8 @@ public static class ActionAggregateFacts {
             if (!_activePolicies.Add(key))
                 return;
             try {
-                // A fallible policy is called as its result method over the loaded rows, never inlined.
-                var inlined = DomainModuleLowering.IsInfalliblePolicy(entity, policy, domain, analysis);
-                Walk(policy.Expression, actionScope: false, inlined ? phase : Phase.Opaque);
+                // A policy that reads a fact is lowered inline, so its aggregates are read where the policy is.
+                Walk(policy.Expression, actionScope: false, phase);
             }
             finally {
                 _activePolicies.Remove(key);
@@ -349,6 +420,10 @@ public static class ActionAggregateFacts {
             if (phase != Phase.Opaque && _vacuous.Contains(expression))
                 return;
             switch (expression) {
+                case Comparison comparison
+                    when TryGetEmptinessTest(comparison, out var tested, out _) && IsCollection(tested.RelationshipName):
+                    Consider(expression, tested.RelationshipName, tested.Body, actionScope, phase);
+                    return;
                 case AnyExpr any when IsCollection(any.RelationshipName):
                     Consider(expression, any.RelationshipName, any.Body, actionScope, phase);
                     return;
@@ -476,8 +551,37 @@ public static class ActionAggregateFacts {
             expression is PropertyAccess property && _scalarParameters!.ContainsKey(property.Name)
             || expression.Children.OfType<DomainExpression>().Any(ReadsActionParameterName);
 
+        /// <summary>
+        /// The structural key two aggregates share exactly when they compute the same value over the same rows: the
+        /// kind, the relationship and the printed body (or summed property). An eligible body reads only the row's
+        /// properties, scalar action parameters, enum members and literals, and a policy-scoped body never reads a
+        /// name that is also an action parameter, so equal text is equal meaning in every scope.
+        /// </summary>
+        private static string Shape(DomainExpression expression) {
+            var (kind, relationship, _) = Describe(expression);
+            var (body, bare) = expression switch {
+                Comparison comparison when TryGetEmptinessTest(comparison, out var count, out _) => (count.Body, false),
+                CountExpr count => (count.Body, count.Body is null),
+                AnyExpr any => (any.Body, false),
+                NoneExpr none => (none.Body, false),
+                AllExpr all => (all.Body, false),
+                SumExpr => ((DomainExpression?)null, false),
+                _ => throw new System.Diagnostics.UnreachableException(
+                    $"'{expression.GetType().Name}' is not an aggregate fact."),
+            };
+            var detail = expression is SumExpr summed
+                ? "sum:" + summed.PropertyName
+                : body is null ? (bare ? "bare" : "all-rows") : "where:" + StructuralExpressionPrinter.PrintExpression(body);
+            return string.Join("\u0001", kind.ToString(), relationship, detail);
+        }
+
         private static (ActionAggregateFactKind Kind, string Relationship, string Stem) Describe(DomainExpression expression) =>
             expression switch {
+                Comparison comparison when TryGetEmptinessTest(comparison, out var tested, out var nonEmpty) => nonEmpty
+                    ? (ActionAggregateFactKind.Any, tested.RelationshipName,
+                        "any" + DomainTypeMapping.ToPascalCase(tested.RelationshipName))
+                    : (ActionAggregateFactKind.None, tested.RelationshipName,
+                        "no" + DomainTypeMapping.ToPascalCase(tested.RelationshipName)),
                 CountExpr { Body: null } count => (ActionAggregateFactKind.Count, count.RelationshipName,
                     count.RelationshipName + "Count"),
                 CountExpr count => (ActionAggregateFactKind.Count, count.RelationshipName,

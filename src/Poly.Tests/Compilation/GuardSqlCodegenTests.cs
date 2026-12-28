@@ -455,16 +455,18 @@ public sealed class GuardSqlCodegenTests {
     }
 
     [Test]
-    public async Task CountIsZeroGuard_ProjectsTheCount_InOneStatement() {
+    public async Task CountIsZeroGuard_ProjectsAnExistenceTest_InOneStatement() {
         var source = FileSource(GuardLoadShapes, "GuardLoadShapesHandlers.cs");
         var method = MethodSource(source, "MarkCompleteAsync(string id", "\n    }\n");
 
-        await Assert.That(method).Contains("var loaded = await _db.Reports.Where(x => x.Id == id).Select(x => new MarkCompleteLoad(x, x.Problems.Count)).SingleOrDefaultAsync(ct)");
+        // `count problems == 0` (the require and CompleteHasNoProblems) is one EXISTS that stops at the first row.
+        await Assert.That(method).Contains("var loaded = await _db.Reports.Where(x => x.Id == id).Select(x => new MarkCompleteLoad(x, !x.Problems.Any())).SingleOrDefaultAsync(ct)");
+        await Assert.That(method).DoesNotContain(".Count");
         await Assert.That(method).Contains("var entity = loaded.Entity;");
-        await Assert.That(method).Contains("var result = entity.__MarkCompleteWithFacts(loaded.ProblemsCount);");
+        await Assert.That(method).Contains("var result = entity.__MarkCompleteWithFacts(loaded.NoProblems);");
         await Assert.That(method).DoesNotContain(".Include(");
         await Assert.That(method).DoesNotContain("AsSplitQuery");
-        await Assert.That(source).Contains("private sealed record MarkCompleteLoad(Report Entity, int ProblemsCount);");
+        await Assert.That(source).Contains("private sealed record MarkCompleteLoad(Report Entity, bool NoProblems);");
     }
 
     [Test]
@@ -473,9 +475,11 @@ public sealed class GuardSqlCodegenTests {
         var method = MethodSource(source, "EvaluateSliceAsync(string id", "\n    }\n");
 
         await Assert.That(method).Contains(".Select(x => new EvaluateSliceLoad(x, !x.Slices.Any(item0 => ");
-        await Assert.That(method).Contains(", x.Problems.Count, ");
-        await Assert.That(method).Contains("x.Rows.Count(item0 => ");
-        await Assert.That(method).Contains("var result = entity.__EvaluateSliceWithFacts(sliceText, loaded.NoSlices, loaded.RowsMatchingCount, loaded.ProblemsCount, loaded.RowsMatchingCount2);");
+        // Every `count ... > 0` only asks for emptiness: an EXISTS per test, no COUNT.
+        await Assert.That(method).Contains(", x.Problems.Any(), ");
+        await Assert.That(method).Contains("x.Rows.Any(item0 => ");
+        await Assert.That(method).DoesNotContain(".Count");
+        await Assert.That(method).Contains("var result = entity.__EvaluateSliceWithFacts(sliceText, loaded.NoSlices, loaded.AnyRows, loaded.AnyProblems, loaded.AnyRows2);");
         await Assert.That(method).DoesNotContain(".Include(");
         await Assert.That(method).DoesNotContain("AsSplitQuery");
         await Assert.That(CountOccurrences(method, ".SingleOrDefaultAsync")).IsEqualTo(1);

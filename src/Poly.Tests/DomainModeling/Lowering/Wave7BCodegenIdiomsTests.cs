@@ -209,7 +209,12 @@ public sealed class Wave7BCodegenIdiomsTests {
 
         await Assert.That(source).DoesNotContain("__CountLines");
         await Assert.That(body).DoesNotContain("__count0");
-        await Assert.That(Occurrences(body, "this.Lines.Count")).IsEqualTo(2);
+        // The two equal counts are one aggregate fact: the action method reads the Count once and the facts method
+        // uses that value for both operands.
+        await Assert.That(Occurrences(body, "this.Lines.Count")).IsEqualTo(1);
+        await Assert.That(source).Contains("__CheckWithFacts(int linesCount)");
+        await Assert.That(source).Contains("var __arithLeft0 = linesCount;");
+        await Assert.That(source).Contains("var __arithRight1 = linesCount;");
     }
 
     [Test]

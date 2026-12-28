@@ -1,6 +1,7 @@
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Meaning;
 using Poly.DomainModeling.Ontology;
 using Action = Poly.DomainModeling.Ontology.Action;
@@ -498,6 +499,10 @@ public sealed partial class MinimalApiGenerator {
 
         private SqlValue TranslateComparison(Comparison comparison, string entityName, Node subject) {
             var entity = EntityNamed(entityName) ?? throw new SqlPolicyRefusal($"Unknown entity '{entityName}'.");
+            // A count compared only for emptiness is an EXISTS that stops at the first matching row, not a COUNT(*)
+            // over every child row: `count c [where p] == 0` is `!c.Any(p)`, `count c [where p] > 0` is `c.Any(p)`.
+            if (ActionAggregateFacts.TryGetEmptinessTest(comparison, out var tested, out var nonEmpty))
+                return TranslateEmptiness(entityName, subject, tested, nonEmpty);
             var leftEnum = EnumTypeOf(comparison.Left, entityName);
             var rightEnum = EnumTypeOf(comparison.Right, entityName);
             // The other side's enum type adapts a bare member name literally.
@@ -726,6 +731,23 @@ public sealed partial class MinimalApiGenerator {
                     SqlValueKind.Boolean, false),
                 _ => throw new SqlPolicyRefusal("Unsupported quantifier kind."),
             };
+        }
+
+        private SqlValue TranslateEmptiness(string entityName, Node subject, CountExpr count, bool nonEmpty) {
+            var relationship = ResolveNavigation(entityName, count.RelationshipName);
+            if (!IsCollection(relationship))
+                throw new SqlPolicyRefusal($"count '{count.RelationshipName}' is not a collection.");
+            var navigation = new Member(subject, DomainTypeMapping.ToPascalCase(relationship.Name));
+            Node any;
+            if (count.Body is null) {
+                any = new Invoke(new Member(navigation, "Any"));
+            }
+            else {
+                var param = new Parameter($"item{_nextLambda++}");
+                var body = ToBool(Translate(count.Body, relationship.Target.TypeName, param));
+                any = new Invoke(new Member(navigation, "Any"), new Lambda([param], body));
+            }
+            return new SqlValue(nonEmpty ? any : new SN.Not(any), SqlValueKind.Boolean, false);
         }
 
         private SqlValue TranslateCount(string entityName, Node subject, CountExpr count) {

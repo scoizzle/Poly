@@ -81,9 +81,14 @@ public static class CSharpEmit {
     /// <summary>The one shared <c>Poly.Runtime.cs</c> source a workspace emits once.</summary>
     public static string RuntimeSource() {
         var unit = new CompilationUnitNode(
-            ["System.Diagnostics.CodeAnalysis"], "Poly.Runtime", RuntimeSupport.Types, null);
+            ["System.Diagnostics.CodeAnalysis", "Microsoft.EntityFrameworkCore", "Microsoft.EntityFrameworkCore.Storage"],
+            "Poly.Runtime", RuntimeSupport.Types, null);
         var runtime = new CSharpWriter(simplifyGenerated: true).Write(unit);
-        return runtime + """
+        return runtime + WorkspaceTransactionSource() + RuntimeStorageSource();
+    }
+
+    /// <summary>The shared ambient transaction scope and provider connection matching for workspace hosts.</summary>
+    internal static string WorkspaceTransactionSource() => """
 
 
             /// <summary>Ambient storage transaction shared by synchronous cross-domain event propagation.</summary>
@@ -222,7 +227,231 @@ public static class CSharpEmit {
                 }
             }
             """;
-    }
+
+    /// <summary>
+    /// The shared generic EF storage helpers one generated runtime emits once: save with concurrency
+    /// and unique-failure mapping, unique-message identification, and the transactional event dispatch
+    /// scope. Each domain passes its own unique metadata arrays to <see cref="PolyRuntimeStorage"/>.
+    /// </summary>
+    internal static string RuntimeStorageSource() => """
+
+
+        /// <summary>Shared EF storage save, unique-failure and transaction helpers for generated domains.</summary>
+        public static class PolyRuntimeStorage
+        {
+            private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, System.Reflection.PropertyInfo?> IntProperties = new();
+
+            public static async System.Threading.Tasks.Task<DomainFailure?> SaveAsync(
+                Microsoft.EntityFrameworkCore.DbContext db,
+                string entity,
+                object? key,
+                System.Threading.CancellationToken ct,
+                string[] uniqueColumns,
+                string[] uniqueIndexes) {
+                try {
+                    await db.SaveChangesAsync(ct).ConfigureAwait(false);
+                    return null;
+                }
+                catch (Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException) {
+                    db.ChangeTracker.Clear();
+                    return DomainFailure.Conflict($"Concurrency conflict on '{entity}' '{key}': the row changed after this request read it, so the request was not applied; retry it.");
+                }
+                catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) {
+                    db.ChangeTracker.Clear();
+                    if (uniqueColumns.Length == 0 && uniqueIndexes.Length == 0)
+                        throw;
+                    var failure = UniqueFailure(ex, uniqueColumns, uniqueIndexes);
+                    if (failure != null)
+                        return failure;
+                    // A composite unique violation that no metadata entry attributes (for example a
+                    // provider whose message names no known index) must still fail closed as Unique,
+                    // never crash as an unhandled update exception.
+                    if (uniqueIndexes.Length > 0 && IsUniqueViolation(ex))
+                        return DomainFailure.Unique($"Unique constraint violated: a unique constraint on '{entity}' rejected the write.", entity);
+                    throw;
+                }
+                catch (System.Exception) {
+                    db.ChangeTracker.Clear();
+                    throw;
+                }
+            }
+
+            public static async System.Threading.Tasks.Task<DomainResult> RunEventTransactionAsync(
+                Microsoft.EntityFrameworkCore.DbContext db,
+                System.Func<System.Threading.Tasks.Task<DomainResult>> body,
+                System.Threading.CancellationToken ct) =>
+                await RunEventTransactionCoreAsync(db, body, ct).ConfigureAwait(false);
+
+            public static async System.Threading.Tasks.Task<DomainResult<T>> RunEventTransactionAsync<T>(
+                Microsoft.EntityFrameworkCore.DbContext db,
+                System.Func<System.Threading.Tasks.Task<DomainResult<T>>> body,
+                System.Threading.CancellationToken ct) =>
+                await RunEventTransactionCoreAsync(db, body, ct).ConfigureAwait(false);
+
+            private static async System.Threading.Tasks.Task<TResult> RunEventTransactionCoreAsync<TResult>(
+                Microsoft.EntityFrameworkCore.DbContext db,
+                System.Func<System.Threading.Tasks.Task<TResult>> body,
+                System.Threading.CancellationToken ct) where TResult : IDomainResult {
+                var ambient = WorkspaceTransactionScope.CurrentTransaction;
+                if (ambient != null) {
+                    if (db.Database.CurrentTransaction == null
+                        && System.Object.ReferenceEquals(db.Database.GetDbConnection(), ambient.Connection))
+                        db.Database.UseTransaction(ambient);
+                    return await body().ConfigureAwait(false);
+                }
+                var callerTransaction = db.Database.CurrentTransaction;
+                if (callerTransaction != null) {
+                    using (var callerScope = WorkspaceTransactionScope.Enter(callerTransaction.GetDbTransaction())) {
+                        return await body().ConfigureAwait(false);
+                    }
+                }
+                var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+                var scope = WorkspaceTransactionScope.Enter(transaction.GetDbTransaction());
+                try {
+                    var result = await body().ConfigureAwait(false);
+                    if (!result.IsSuccess) {
+                        await RollbackSharedTransactionAsync(transaction).ConfigureAwait(false);
+                        return result;
+                    }
+                    await transaction.CommitAsync(ct).ConfigureAwait(false);
+                    return result;
+                }
+                catch {
+                    await RollbackSharedTransactionAsync(transaction).ConfigureAwait(false);
+                    throw;
+                }
+                finally {
+                    scope.Dispose();
+                    await transaction.DisposeAsync().ConfigureAwait(false);
+                }
+            }
+
+            private static async System.Threading.Tasks.Task RollbackSharedTransactionAsync(
+                Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction) {
+                try {
+                    await transaction.RollbackAsync(System.Threading.CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (System.Exception) {
+                }
+            }
+
+            private static DomainFailure? UniqueFailure(
+                Microsoft.EntityFrameworkCore.DbUpdateException ex,
+                string[] uniqueColumns,
+                string[] uniqueIndexes) {
+                if (!IsUniqueViolation(ex))
+                    return null;
+                var inner = ex.InnerException!;
+                var message = inner.Message;
+                var normalized = UniqueIdentifyingClause(NormalizeIdentifierText(message));
+                for (var i = 0; i < uniqueIndexes.Length; i += 4) {
+                    if (MatchesUniqueIndex(normalized, uniqueIndexes[i], uniqueIndexes[i + 1]))
+                        return DomainFailure.Unique(uniqueIndexes[i + 3], uniqueIndexes[i + 2]);
+                }
+                for (var i = 0; i < uniqueColumns.Length; i += 5) {
+                    if (MatchesUniqueColumn(normalized, uniqueColumns[i], uniqueColumns[i + 1], uniqueColumns[i + 2]))
+                        return DomainFailure.Unique(uniqueColumns[i + 4], uniqueColumns[i + 3]);
+                }
+                return null;
+            }
+
+            private static bool MatchesUniqueIndex(string normalized, string patterns, string keyColumns) {
+                foreach (var pattern in patterns.Split(',')) {
+                    if (ContainsIdentifier(normalized, pattern))
+                        return true;
+                }
+                foreach (var column in keyColumns.Split(',')) {
+                    if (!ContainsIdentifier(normalized, column))
+                        return false;
+                }
+                return keyColumns.Length > 0;
+            }
+
+            private static string UniqueIdentifyingClause(string message) {
+                var clause = message;
+                var cut = clause.IndexOf("duplicate key value is", System.StringComparison.OrdinalIgnoreCase);
+                if (cut >= 0)
+                    clause = clause.Substring(0, cut);
+                cut = clause.IndexOf("DETAIL:", System.StringComparison.OrdinalIgnoreCase);
+                if (cut >= 0)
+                    clause = clause.Substring(0, cut);
+                cut = clause.IndexOf(" for key ", System.StringComparison.OrdinalIgnoreCase);
+                if (cut >= 0)
+                    clause = clause.Substring(cut + 9);
+                return clause;
+            }
+
+            private static bool MatchesUniqueColumn(string normalized, string table, string dbColumn, string column) {
+                bool Contains(string pattern) => ContainsIdentifier(normalized, pattern);
+                return Contains(table + "." + dbColumn)
+                    || Contains(table + "." + column)
+                    || Contains("IX_" + table + "_" + dbColumn)
+                    || Contains(table + "_" + dbColumn)
+                    || Contains(table + "_" + column)
+                    || Contains(table + "_" + dbColumn + "_key")
+                    || Contains(table + "_" + column + "_key")
+                    || Contains("UQ_" + table + "_" + dbColumn)
+                    || Contains("UX_" + table + "_" + dbColumn)
+                    || Contains("AK_" + table + "_" + dbColumn)
+                    || Contains("AK_" + table + "_" + column)
+                    || Contains(table + "(" + dbColumn + ")")
+                    || Contains(table + "(" + column + ")");
+            }
+
+            private static bool ContainsIdentifier(string message, string pattern) {
+                var index = message.IndexOf(pattern, System.StringComparison.OrdinalIgnoreCase);
+                while (index >= 0) {
+                    var before = index == 0 || !IsIdentifierCharacter(message[index - 1]);
+                    var afterIndex = index + pattern.Length;
+                    var after = afterIndex == message.Length || !IsIdentifierCharacter(message[afterIndex]);
+                    if (before && after)
+                        return true;
+                    index = message.IndexOf(pattern, index + 1, System.StringComparison.OrdinalIgnoreCase);
+                }
+                return false;
+            }
+
+            private static string NormalizeIdentifierText(string message) =>
+                message.Replace("\"", "").Replace("[", "").Replace("]", "").Replace("`", "");
+
+            private static bool IsIdentifierCharacter(char character) =>
+                char.IsLetterOrDigit(character) || character == '_';
+
+            private static bool IsUniqueViolation(Microsoft.EntityFrameworkCore.DbUpdateException ex) {
+                var inner = ex.InnerException;
+                if (inner == null)
+                    return false;
+                var type = inner.GetType();
+                var name = type.Name;
+                if (name == "SqliteException") {
+                    var code = ReadIntProperty(inner, type, "SqliteExtendedErrorCode");
+                    if (code == 2067 || code == 1555)
+                        return true;
+                }
+                if (name == "SqlException") {
+                    var number = ReadIntProperty(inner, type, "Number");
+                    if (number == 2601 || number == 2627)
+                        return true;
+                }
+                return false;
+            }
+
+            private static int? ReadIntProperty(System.Exception inner, System.Type type, string name) {
+                var key = type.FullName + "|" + name;
+                if (!IntProperties.ContainsKey(key)) {
+                    var property = type.GetProperty(name);
+                    if (property == null)
+                        return null;
+                    IntProperties.TryAdd(key, property);
+                }
+                var stored = IntProperties[key];
+                var value = stored?.GetValue(inner);
+                if (value == null)
+                    return null;
+                return System.Convert.ToInt32(value);
+            }
+        }
+        """;
 }
 
 /// <summary>C# emission extensions on the platform-neutral session.</summary>
@@ -296,10 +525,17 @@ public static class DomainSessionEmitExtensions {
             ? writer.Write(scaffoldingTypes)
             : writer.Write(Unit(ns, scaffoldingTypes));
         AddPrintedFile(catalog, domain, files, "Poly.Types.cs", scaffoldingSource, scaffolding);
-        var runtimeUnit = Unit("Poly.Runtime", RuntimeSupport.Types, SupportUsings);
+        var needsEfRuntime = session.SessionExtensions.Of<PackageRequirement>().Any(static requirement =>
+            requirement.Id.StartsWith("Microsoft.EntityFrameworkCore.", StringComparison.Ordinal));
+        var runtimeUnit = Unit("Poly.Runtime", RuntimeSupport.Types,
+            needsEfRuntime
+                ? [.. SupportUsings, "Microsoft.EntityFrameworkCore", "Microsoft.EntityFrameworkCore.Storage"]
+                : SupportUsings);
         var runtimeTree = GeneratedTree.Create(domain, "Poly.Runtime.cs", runtimeUnit, EmitProducer);
         catalog.Register(runtimeTree);
         var runtimeSource = writer.Write(runtimeUnit);
+        if (needsEfRuntime)
+            runtimeSource += CSharpEmit.WorkspaceTransactionSource() + CSharpEmit.RuntimeStorageSource();
         files.Add(("Poly.Runtime.cs", runtimeSource));
         catalog.Register(ContributedFile.Create(
             domain, "Poly.Runtime.cs", runtimeSource, EmitProducer, [runtimeTree.Descriptor.Id]));

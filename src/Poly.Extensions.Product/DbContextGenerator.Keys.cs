@@ -1,6 +1,8 @@
 using Poly.AbstractSyntax;
 using Poly.Extensions.Storage;
 using Poly.AbstractSyntax.Nodes;
+using Poly.DomainModeling.Ontology;
+using Poly.DomainModeling.Ontology.Constraints;
 using Poly.Extensions.CSharp;
 using Poly.Introspection;
 
@@ -26,6 +28,46 @@ public sealed partial class DbContextGenerator {
     private static Node ArgumentExceptionCall(Node message, string paramName) =>
         new New(new NamedTypeReference("ArgumentException"), message, new Constant(paramName));
 
+    private static bool IsPolyMinted(StorageColumn column) =>
+        column.Constraints.Any(static constraint => constraint is PrefixedConstraint)
+        || (column.DomainType is "Text" or "String" or "Uuid" or "Guid"
+            && column.Constraints.OfType<DefaultValueConstraint>()
+                .Any(static constraint => constraint.Expression is PropertyAccess { Name: "Guid" }));
+
+    private static bool HasUniqueConstraint(StorageColumn column) =>
+        column.Constraints.Any(static constraint => constraint is UniqueConstraint);
+
+    /// <summary>
+    /// The properties Lowering actually probes through <c>IStoragePort.Exists</c>: an explicit
+    /// <c>unique</c> property that is not Poly-minted (<see cref="UniqueConstraintCompiler"/>), and a
+    /// single declared key that is neither minted nor already covered by its own unique constraint
+    /// (<see cref="DomainModuleLowering.DeclaredKeyContributions"/>).
+    /// </summary>
+    private static IReadOnlyList<StorageColumn> ExistsProbeColumns(StorageEntity store) {
+        var result = new List<StorageColumn>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var column in store.Columns) {
+            if (!HasUniqueConstraint(column) || IsPolyMinted(column))
+                continue;
+            if (seen.Add(column.Name))
+                result.Add(column);
+        }
+        if (store.KeyIndex is { Columns.Count: 1 } singleKey) {
+            var column = singleKey.Columns[0];
+            if (!IsPolyMinted(column) && !HasUniqueConstraint(column) && seen.Add(column.Name))
+                result.Add(column);
+        }
+        return result.OrderBy(column => column.Name, StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>
+    /// True when Lowering probes <c>IStoragePort.ExistsKey</c>: only a composite declared key with no
+    /// Poly-minted component emits a create guard (<see cref="DomainModuleLowering.DeclaredKeyContributions"/>).
+    /// </summary>
+    private static bool HasCompositeProbeKey(StorageEntity store) =>
+        store.KeyIndex is { Columns.Count: > 1 } keyIndex
+        && !keyIndex.Columns.Any(IsPolyMinted);
+
     private MethodDefinitionNode ExistsMethod() {
         var entityParam = new Parameter("entity", TypeReference.To(typeof(string)));
         var propertyParam = new Parameter("property", TypeReference.To(typeof(string)));
@@ -40,13 +82,9 @@ public sealed partial class DbContextGenerator {
         };
 
         foreach (var store in _storageModel.Entities.OrderBy(e => e.Name, StringComparer.Ordinal)) {
-            // The port's Exists(entity, property, value) name serves unique properties and a
-            // single-column declared key; composite declared keys use ExistsKey below.
-            var keyColumn = store.KeyIndex is { Columns.Count: 1 } singleKey ? singleKey.Columns[0].Name : null;
-            var unique = store.Columns
-                .Where(c => c.IsUnique || string.Equals(c.Name, keyColumn, StringComparison.Ordinal))
-                .OrderBy(c => c.Name, StringComparer.Ordinal)
-                .ToList();
+            var unique = ExistsProbeColumns(store);
+            if (unique.Count == 0)
+                continue;
             var body = new List<Node>();
             foreach (var column in unique) {
                 var row = new Parameter("e");
@@ -95,14 +133,8 @@ public sealed partial class DbContextGenerator {
         };
 
         foreach (var store in _storageModel.Entities.OrderBy(e => e.Name, StringComparer.Ordinal)) {
-            if (store.KeyIndex is not { Columns.Count: > 0 } keyIndex) {
-                nodes.Add(new IfStatement(
-                    new Equal(entityParam, new Constant(QualifiedEntityName(store))),
-                    new Block([new ThrowStatement(ArgumentExceptionCall(
-                        new Constant($"Entity '{store.Name}' has no declared key."),
-                        "entity"))])));
+            if (!HasCompositeProbeKey(store) || store.KeyIndex is not { } keyIndex)
                 continue;
-            }
             var body = new List<Node>();
             Node countMismatch = new NotEqual(
                 new Member(propertiesParam, "Count"), new Constant(keyIndex.Columns.Count));

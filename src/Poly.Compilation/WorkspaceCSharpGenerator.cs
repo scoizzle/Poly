@@ -144,6 +144,9 @@ public static class WorkspaceCSharpGenerator {
         + "    <ImplicitUsings>disable</ImplicitUsings>\n"
         + "    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>\n"
         + "  </PropertyGroup>\n"
+        + "  <ItemGroup>\n"
+        + $"    <PackageReference Include=\"Microsoft.EntityFrameworkCore.Relational\" Version=\"{PersistenceEmitLibrary.EntityFrameworkCoreVersion}\" />\n"
+        + "  </ItemGroup>\n"
         + "</Project>\n";
 
     private static string HostProject(IReadOnlyList<DomainEntry> domains) {

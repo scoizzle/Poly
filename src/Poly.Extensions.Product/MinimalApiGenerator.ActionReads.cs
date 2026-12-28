@@ -74,6 +74,23 @@ public sealed partial class MinimalApiGenerator {
         return new ActionReads(entity.Name, "Create", roots);
     }
 
+    /// <summary>
+    /// The watcher-side navigations a set of subscriptions reads: the subscriber relationship its
+    /// <c>InitializeSubscriptions</c> and <c>any</c>/<c>all</c> gates walk, plus every navigation the
+    /// subscription effects read on the subscriber. Peer-bound reads belong to the notified target's
+    /// own instance and are not loaded onto the watcher.
+    /// </summary>
+    internal ActionReads ReadsOfSubscriptions(Entity watcher, IEnumerable<StageSubscription> subscriptions) {
+        ArgumentNullException.ThrowIfNull(watcher);
+        ArgumentNullException.ThrowIfNull(subscriptions);
+        var builder = new ActionReadPlanBuilder(this, watcher);
+        foreach (var subscription in subscriptions)
+            builder.AddSubscription(watcher, subscription);
+        var reads = builder.Build("subscriptions");
+        return new ActionReads(watcher.Name, "subscriptions",
+            [.. reads.Roots.Where(root => string.Equals(root.Name, "this", StringComparison.Ordinal))]);
+    }
+
     /// <summary>Precise per-action read plan: guards, effect conditions, referenced policies and
     /// called actions, without the old domain-wide structural walk.</summary>
     private sealed class ActionReadPlanBuilder {
@@ -150,6 +167,34 @@ public sealed partial class MinimalApiGenerator {
                          .Concat(entity.Stages.SelectMany(stage => stage.Policies))
                          .Where(policy => string.Equals(policy.Name, policyName, StringComparison.Ordinal))) {
                 ScanPolicy(entity, policy, ctx);
+            }
+        }
+
+        public void AddSubscription(Entity watcher, StageSubscription subscription) {
+            var root = Root("this", watcher.Name);
+            var ctx = new ScanContext(root, null, watcher.Name, "this");
+            // The subscriber walks its relationship during InitializeSubscriptions and the any/all gates.
+            TryAddNavigation(ctx, subscription.RelationshipName, out var peer);
+            var peerBinding = subscription.PeerBinding;
+            var hasPeer = !string.IsNullOrEmpty(peerBinding);
+            ScanContext? previousPeer = null;
+            if (hasPeer) {
+                // Peer-bound reads resolve on the notified target instance; scan them into a discarded
+                // root so they never widen the watcher query.
+                var peerRoot = Root("__peer", peer.Entity);
+                _binders.TryGetValue(peerBinding!, out previousPeer);
+                _binders[peerBinding!] = new ScanContext(peerRoot, null, peer.Entity, "__peer");
+            }
+            try {
+                ScanEffects(watcher, subscription.Effects, ctx);
+            }
+            finally {
+                if (hasPeer) {
+                    if (previousPeer is { } previous)
+                        _binders[peerBinding!] = previous;
+                    else
+                        _binders.Remove(peerBinding!);
+                }
             }
         }
 

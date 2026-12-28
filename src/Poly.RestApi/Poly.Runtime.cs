@@ -554,13 +554,14 @@ public static class PolyRuntimeStorage
         return null;
     }
 
-    private static bool MatchesUniqueIndex(string normalized, string patterns, string keyColumns) {
-        foreach (var pattern in patterns.Split(',')) {
-            if (ContainsIdentifier(normalized, pattern))
-                return true;
-        }
-        foreach (var column in keyColumns.Split(',')) {
-            if (!ContainsIdentifier(normalized, column))
+    private static bool MatchesUniqueIndex(string normalized, string table, string keyColumns) {
+        var columns = keyColumns.Split(',');
+        var joined = string.Join("_", columns);
+        bool HasName(string prefix) => ContainsIdentifier(normalized, prefix + table + "_" + joined);
+        if (HasName("IX_") || HasName("UQ_") || HasName("UX_") || HasName("AK_") || HasName(""))
+            return true;
+        foreach (var column in columns) {
+            if (!ContainsIdentifier(normalized, table + "." + column))
                 return false;
         }
         return keyColumns.Length > 0;
@@ -637,13 +638,7 @@ public static class PolyRuntimeStorage
 
     private static int? ReadIntProperty(System.Exception inner, System.Type type, string name) {
         var key = type.FullName + "|" + name;
-        if (!IntProperties.ContainsKey(key)) {
-            var property = type.GetProperty(name);
-            if (property == null)
-                return null;
-            IntProperties.TryAdd(key, property);
-        }
-        var stored = IntProperties[key];
+        var stored = IntProperties.GetOrAdd(key, _ => type.GetProperty(name));
         var value = stored?.GetValue(inner);
         if (value == null)
             return null;

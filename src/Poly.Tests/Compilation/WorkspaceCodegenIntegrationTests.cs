@@ -153,7 +153,7 @@ public sealed class WorkspaceCodegenIntegrationTests {
             .Contains("Poly.Runtime/Poly.Runtime.csproj");
 
         await Assert.That(plan.Files.Single(file => file.RelativePath == "Contracts/Contracts.csproj").Text)
-            .DoesNotContain("Poly.Runtime.csproj");
+            .Contains("../Poly.Runtime/Poly.Runtime.csproj");
         var billingContract = plan.Files.Single(file => file.RelativePath == "Contracts/Billing.cs").Text;
         await Assert.That(billingContract)
             .Contains("public required Meter? Meter { get; init; }");

@@ -30,15 +30,19 @@ internal sealed class RequiredPropertiesPass : INodeAnalyzer {
 
     private static void PublishEntity(AnalysisContext context, Entity entity) {
         var requiredByPolicy = new List<Property>();
-        var entityPropMap = BuildPropertyMap(entity);
+        var domain = context.GetTypeLookup()?.Domain;
+        var entityPropMap = BuildPropertyMap(entity, context, domain);
 
         foreach (var policy in entity.Policies) {
             CollectRequiredFromExpression(policy.Expression, entityPropMap, requiredByPolicy);
         }
 
-        var required = EntityStructureAnalyzer.ComputeRequiredPropertyNames(entity);
+        var required = EntityStructureAnalyzer.ComputeRequiredPropertyNames(entity, domain, context);
         var entryAssigned = EntityStructureAnalyzer.ComputeEntryAssignedPropertyNames(entity);
-        foreach (var property in entity.Properties) {
+        var effectiveProperties = domain is not null
+            ? DirectRelationshipFacts.GetProperties(domain, entity, context)
+            : entity.Properties;
+        foreach (var property in effectiveProperties) {
             if (!required.Contains(property.Name)) continue;
             if (entryAssigned.Contains(property.Name)) continue;
             if (property.Constraints.OfType<DefaultValueConstraint>().Any()) continue;
@@ -114,9 +118,13 @@ internal sealed class RequiredPropertiesPass : INodeAnalyzer {
         }
     }
 
-    private static Dictionary<string, Property> BuildPropertyMap(Entity entity) {
+    private static Dictionary<string, Property> BuildPropertyMap(
+        Entity entity, AnalysisContext context, Domain? domain) {
         var map = new Dictionary<string, Property>(StringComparer.Ordinal);
-        foreach (var prop in entity.Properties) {
+        var properties = domain is not null
+            ? DirectRelationshipFacts.GetProperties(domain, entity, context)
+            : entity.Properties;
+        foreach (var prop in properties) {
             map[prop.Name] = prop;
         }
         return map;

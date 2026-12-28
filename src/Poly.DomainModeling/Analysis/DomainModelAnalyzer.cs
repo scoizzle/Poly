@@ -19,6 +19,7 @@ public static class DomainModelAnalyzer {
     internal static IReadOnlyList<INodeAnalyzer> CorePasses(
         ExpressionMeaning? meaning = null,
         ExpressionFormRegistry? forms = null) => [
+        new DirectRelationshipAnalyzer(),
         new StructuralDomainAnalyzer(),
         new InitialStageAnalyzer(),
         new DomainCatalogPass(),

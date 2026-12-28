@@ -1,3 +1,4 @@
+using Poly.AbstractSyntax.Analysis;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Effects;
 using Poly.DomainModeling.Ontology.Constraints;
@@ -39,9 +40,10 @@ internal static class GuardClosedProperties {
     /// <summary>One assign writer; <see cref="ActionParameters"/> is null outside an action body.</summary>
     private sealed record AssignWriter(AssignEffect Assign, IReadOnlySet<string>? ActionParameters);
 
-    internal static Result Compute(Entity entity, Domain domain) {
+    internal static Result Compute(Entity entity, Domain domain, INodeMetadataProvider? analysis = null) {
         ArgumentNullException.ThrowIfNull(entity);
         ArgumentNullException.ThrowIfNull(domain);
+        var effectiveProperties = DirectRelationshipFacts.GetProperties(domain, entity, analysis);
         // The same system the emitted guards ask (ConstraintCheckWriter), so this mirror and the guards agree.
         var system = RuntimeAnalysisCache.Session(domain).TargetTypeSystem;
 
@@ -112,12 +114,12 @@ internal static class GuardClosedProperties {
             changed = false;
             iterations++;
             blockers.Clear();
-            foreach (var property in entity.Properties) {
+            foreach (var property in effectiveProperties) {
                 if (closed.Contains(property.Name))
                     continue;
                 var blocker = entityWide
                     ?? Blocker(system, property, entryAssigned.Contains(property.Name),
-                        assigns.GetValueOrDefault(property.Name), entity, closed);
+                        assigns.GetValueOrDefault(property.Name), effectiveProperties, closed);
                 if (blocker is null) {
                     closed.Add(property.Name);
                     changed = true;
@@ -133,7 +135,8 @@ internal static class GuardClosedProperties {
         new HashSet<string>(action.Parameters.Select(p => p.Name), StringComparer.Ordinal);
 
     private static string? Blocker(ITypeSystem system,
-        Property property, bool isEntryAssigned, List<AssignWriter>? assigns, Entity entity, IReadOnlySet<string> closed) {
+        Property property, bool isEntryAssigned, List<AssignWriter>? assigns,
+        IReadOnlyList<Property> properties, IReadOnlySet<string> closed) {
         var typeName = property.Type.TypeName;
         var isText = system.LengthApplies(typeName);
         var isNumber = system.RangeApplies(typeName);
@@ -164,7 +167,7 @@ internal static class GuardClosedProperties {
 
         foreach (var writer in assigns ?? []) {
             var assign = writer.Assign;
-            if (IsProvenCopy(system, property, writer, entity, closed))
+            if (IsProvenCopy(system, property, writer, properties, closed))
                 continue;
             if (assign.Value is not Literal literal)
                 return $"an assign writes {assign.Value.GetType().Name}, which is not a proven in-range literal";
@@ -180,14 +183,15 @@ internal static class GuardClosedProperties {
     /// closed set, and Source's constraints imply <paramref name="target"/>'s. Every value Source can hold is
     /// then already within Source's constraints, hence within the target's.
     /// </summary>
-    private static bool IsProvenCopy(ITypeSystem system, Property target, AssignWriter writer, Entity entity, IReadOnlySet<string> closed) {
+    private static bool IsProvenCopy(ITypeSystem system, Property target, AssignWriter writer,
+        IReadOnlyList<Property> properties, IReadOnlySet<string> closed) {
         if (writer.Assign.Value is not PropertyAccess access
             || writer.ActionParameters is null
             || writer.ActionParameters.Contains(access.Name)
             || string.Equals(access.Name, target.Name, StringComparison.Ordinal)
             || !closed.Contains(access.Name))
             return false;
-        var source = entity.Properties.FirstOrDefault(p => string.Equals(p.Name, access.Name, StringComparison.Ordinal));
+        var source = properties.FirstOrDefault(p => string.Equals(p.Name, access.Name, StringComparison.Ordinal));
         return source is not null && SourceConstraintsImplyTarget(system, source, target);
     }
 

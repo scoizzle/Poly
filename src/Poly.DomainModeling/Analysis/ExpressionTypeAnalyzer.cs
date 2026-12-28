@@ -98,11 +98,11 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
             return;
         var enumTypes = ResolveEnums(context);
         foreach (var flow in flows) {
-            var source = ObservedFlowChecks.Resolve(domain, flow.SourcePath);
-            var target = ObservedFlowChecks.Resolve(domain, flow.TargetPath);
+            var source = ObservedFlowChecks.Resolve(domain, flow.SourcePath, context);
+            var target = ObservedFlowChecks.Resolve(domain, flow.TargetPath, context);
             if (source is null || target is null)
                 continue;
-            var props = source.Value.Entity.Properties
+            var props = DirectRelationshipFacts.GetProperties(domain, source.Value.Entity, context)
                 .ToDictionary(p => p.Name, p => p.Type.TypeName, StringComparer.Ordinal);
             CheckCompatible(
                 context, new PropertyAccess(source.Value.Property.Name), target.Value.Property.Type.TypeName,
@@ -154,10 +154,11 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
 
     private void AnalyzeEntity(AnalysisContext context, Entity entity) {
         var enumTypes = ResolveEnums(context);
-        var props = new EntityScope(entity);
+        var props = new EntityScope(entity, context);
 
         // default(...) on properties
-        foreach (var prop in entity.Properties) {
+        var effectiveProperties = EffectiveProperties(context, entity);
+        foreach (var prop in effectiveProperties) {
             foreach (var dv in prop.Constraints.OfType<DefaultValueConstraint>()) {
                 CheckDefault(context, dv.Expression, prop.Type.TypeName, !EntityStructureAnalyzer.IsRequired(prop), enumTypes, consumer: prop);
             }
@@ -537,7 +538,13 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
         var lookup = context.GetTypeLookup();
         if (lookup is null || !lookup.Types.TryGetValue(entityTypeName, out var type) || type is not Entity entity)
             return null;
-        return new EntityScope(entity);
+        return new EntityScope(entity, context);
+    }
+
+    private static IReadOnlyList<Property> EffectiveProperties(AnalysisContext context, Entity entity) {
+        if (context.GetTypeLookup()?.Domain is { } domain)
+            return DirectRelationshipFacts.GetProperties(domain, entity, context);
+        return entity.Properties;
     }
 
     // ── Expressions ─────────────────────────────────────────────

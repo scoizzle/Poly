@@ -9,7 +9,7 @@ namespace Poly.Tests.DomainModeling;
 
 /// <summary>
 /// Shared contract-event subscriber analysis under the direct-relationship model: used payload
-/// fields, stateless handlers, the single direct relationship and companion key scalar, enum/type
+/// fields, stateless handlers, the single direct relationship and derived key property, enum/type
 /// shapes, field maps, forwarding, and fail-closed DMCON026/DMCON027 diagnostics.
 /// </summary>
 public sealed class ContractEventSubscriberAnalysisTests {
@@ -35,12 +35,11 @@ public sealed class ContractEventSubscriberAnalysisTests {
 
     private const string DirectRelationship = """
             draft: Proposal optional
-            draftId: Text default("")
         """;
 
     private static WorkspaceCompileResult CompileRaw(params (string File, string Source)[] documents) =>
         HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)
-            .Compile([.. documents.Select(document => new WorkspaceDocument(document.File, document.Source))]);
+            .Analyze([.. documents.Select(document => new WorkspaceDocument(document.File, document.Source))]);
 
     private static WorkspaceCompileResult Compile(params (string File, string Source)[] documents) {
         var compiled = CompileRaw(documents);
@@ -87,7 +86,6 @@ public sealed class ContractEventSubscriberAnalysisTests {
             Feed: entity {
               Id: Text
               draft: Proposal optional
-              draftId: Text default("")
               label: Text default("")
               revision: Number default(0)
               priority: Priority
@@ -133,7 +131,6 @@ public sealed class ContractEventSubscriberAnalysisTests {
             Feed: entity {
               Id: Text
               draft: Proposal optional
-              draftId: Text default("")
               label: Text default("")
               revision: Number default(0)
               priority: Priority
@@ -190,7 +187,6 @@ public sealed class ContractEventSubscriberAnalysisTests {
             Feed: entity {
               Id: Text
               draft: Proposal optional
-              draftId: Text default("")
               Handle: action (request: ProposalAcceptedPayload) require request.revision > 0 {
               }
             }
@@ -216,7 +212,6 @@ public sealed class ContractEventSubscriberAnalysisTests {
             Feed: entity {
               Id: Text
               draft: Proposal optional
-              draftId: Text default("")
               label: Text default("")
               revision: Number default(0)
               priority: Priority
@@ -261,7 +256,6 @@ public sealed class ContractEventSubscriberAnalysisTests {
             Feed: entity {
               Id: Text
               draft: Proposal optional
-              draftId: Text default("")
               label: Text default("")
               Handle: action (request: ProposalAcceptedPayload) require request.documentId == draftId {
                 assign label to request.documentId
@@ -295,7 +289,6 @@ public sealed class ContractEventSubscriberAnalysisTests {
             Feed: entity {
               Id: Text
               draft: Proposal optional
-              draftId: Text default("")
               label: Text default("")
               Handle: action (request: ProposalAcceptedPayload) {
                 invoke Apply(value: request.documentId)
@@ -324,7 +317,6 @@ public sealed class ContractEventSubscriberAnalysisTests {
             Feed: entity key(Id) {
               Id: Text
               draft: Proposal optional
-              draftId: Text default("")
               label: Text default("")
               revision: Number default(0)
               priority: Priority
@@ -441,9 +433,7 @@ public sealed class ContractEventSubscriberAnalysisTests {
             Feed: entity {
               Id: Text
               draft: Proposal optional
-              draftId: Text default("")
               backup: Proposal optional
-              backupId: Text default("")
               revision: Number default(0)
               Mark: action (request: ProposalAcceptedPayload) {
                 assign revision to request.revision
@@ -465,7 +455,7 @@ public sealed class ContractEventSubscriberAnalysisTests {
     }
 
     [Test]
-    public async Task Compile_MissingCompanionProperty_IsDmcon027OnNavAndBind() {
+    public async Task Compile_RelationshipOnly_DerivesKeyPropertyAndPlanUsesIt() {
         const string consumer = """
             domain Consumer
             uses authoring
@@ -473,29 +463,40 @@ public sealed class ContractEventSubscriberAnalysisTests {
             Feed: entity {
               Id: Text
               draft: Proposal optional
-              revision: Number default(0)
-              Mark: action (request: ProposalAcceptedPayload) {
-                assign revision to request.revision
+              label: Text default("")
+              Handle: action (request: ProposalAcceptedPayload) {
+                assign label to request.documentId
               }
             }
 
-            Observe: bind Authoring ProposalAccepted to Mark request
+            Observe: bind Authoring ProposalAccepted to Handle request
             """;
         var result = CompileRaw(("authoring.poly", Producer), ("consumer.poly", consumer));
         var document = Document(result, "consumer.poly");
-        await Assert.That(document.Succeeded).IsFalse();
-        var diagnostics = document.Diagnostics.Where(candidate =>
-            candidate.Code == DomainModelDiagnosticCodes.ContractEventReceiverBinding
-            && candidate.IsError).ToList();
-        await Assert.That(diagnostics.Count).IsGreaterThanOrEqualTo(2);
-        await Assert.That(diagnostics.Any(diagnostic =>
-            diagnostic.Line == Array.FindIndex(consumer.Split('\n'),
-                line => line.StartsWith("Observe: bind", StringComparison.Ordinal)) + 1)).IsTrue();
-        await Assert.That(diagnostics.Any(diagnostic => diagnostic.Message.Contains("draftId"))).IsTrue();
+        await Assert.That(document.Succeeded).IsTrue().Because(
+            string.Join("; ", document.Diagnostics.Select(diagnostic => $"{diagnostic.Code}: {diagnostic.Message}")));
+        var domain = DomainOf(result, "Consumer");
+        var entity = domain.Types.OfType<Entity>().Single(candidate => candidate.Name == "Feed");
+        await Assert.That(entity.Properties.Any(property => property.Name == "draftId")).IsFalse();
+        var relationship = entity.Navigations.Single(navigation => navigation.Name == "draft");
+        await Assert.That(DirectRelationshipFacts.TryGetDerivedProperty(domain, relationship, null, out var derived)).IsTrue();
+        await Assert.That(derived.Name).IsEqualTo("draftId");
+        await Assert.That(derived.Type.TypeName).IsEqualTo("Text");
+        await Assert.That(derived.Constraints).IsEmpty();
+
+        var binding = domain.ContractBindings.Single(candidate => candidate.Name == "Observe");
+        var action = entity.Actions.Single(candidate => candidate.Name == "Handle");
+        var plan = ContractEventSubscriberAnalysis.Analyze(domain, binding, entity, action);
+        await Assert.That(plan.RelationshipError).IsNull();
+        await Assert.That(plan.Relationship).IsNotNull();
+        await Assert.That(plan.Relationship!.RelationshipName).IsEqualTo("draft");
+        await Assert.That(plan.Relationship.ProducerKeyName).IsEqualTo("Id");
+        await Assert.That(plan.Relationship.ConsumerPropertyName).IsEqualTo("draftId");
+        await Assert.That(plan.Relationship.TypeName).IsEqualTo("Text");
     }
 
     [Test]
-    public async Task Compile_CompanionPropertyTypeMismatch_IsDmcon027() {
+    public async Task Compile_ExplicitCompanionPropertyWithDerivedName_IsDmcon027OnProperty() {
         const string consumer = """
             domain Consumer
             uses authoring
@@ -503,51 +504,26 @@ public sealed class ContractEventSubscriberAnalysisTests {
             Feed: entity {
               Id: Text
               draft: Proposal optional
-              draftId: Number default(0)
-              revision: Number default(0)
-              Mark: action (request: ProposalAcceptedPayload) {
-                assign revision to request.revision
+              draftId: Text default("")
+              label: Text default("")
+              Handle: action (request: ProposalAcceptedPayload) {
+                assign label to request.documentId
               }
             }
 
-            Observe: bind Authoring ProposalAccepted to Mark request
+            Observe: bind Authoring ProposalAccepted to Handle request
             """;
         var result = CompileRaw(("authoring.poly", Producer), ("consumer.poly", consumer));
         var document = Document(result, "consumer.poly");
         await Assert.That(document.Succeeded).IsFalse();
-        await Assert.That(document.Diagnostics.Any(candidate =>
+        var propertyLine = Array.FindIndex(consumer.Split('\n'),
+            line => line.TrimStart().StartsWith("draftId:", StringComparison.Ordinal)) + 1;
+        var diagnostic = document.Diagnostics.Single(candidate =>
             candidate.Code == DomainModelDiagnosticCodes.ContractEventReceiverBinding
             && candidate.IsError
-            && candidate.Message.Contains("draftId"))).IsTrue();
-    }
-
-    [Test]
-    public async Task Compile_CompanionPropertyNonScalar_IsDmcon027() {
-        const string consumer = """
-            domain Consumer
-            uses authoring
-
-            Bad: value { X: Text }
-
-            Feed: entity {
-              Id: Text
-              draft: Proposal optional
-              draftId: Bad
-              revision: Number default(0)
-              Mark: action (request: ProposalAcceptedPayload) {
-                assign revision to request.revision
-              }
-            }
-
-            Observe: bind Authoring ProposalAccepted to Mark request
-            """;
-        var result = CompileRaw(("authoring.poly", Producer), ("consumer.poly", consumer));
-        var document = Document(result, "consumer.poly");
-        await Assert.That(document.Succeeded).IsFalse();
-        await Assert.That(document.Diagnostics.Any(candidate =>
-            candidate.Code == DomainModelDiagnosticCodes.ContractEventReceiverBinding
-            && candidate.IsError
-            && candidate.Message.Contains("draftId"))).IsTrue();
+            && candidate.Line == propertyLine);
+        await Assert.That(diagnostic.Placed).IsTrue();
+        await Assert.That(diagnostic.Message.Contains("draftId")).IsTrue();
     }
 
     [Test]
@@ -569,7 +545,6 @@ public sealed class ContractEventSubscriberAnalysisTests {
             Feed: entity {
               Id: Text
               draft: Proposal optional
-              draftId: Text default("")
               label: Text default("")
               Mark: action (request: ProposalAcceptedPayload) {
                 assign label to request.documentId
@@ -605,7 +580,6 @@ public sealed class ContractEventSubscriberAnalysisTests {
             Feed: entity {
               Id: Text
               draft: Proposal optional
-              draftCode: Number default(0)
               label: Text default("")
               Mark: action (request: ProposalAcceptedPayload) {
                 assign label to request.documentId
@@ -632,7 +606,6 @@ public sealed class ContractEventSubscriberAnalysisTests {
             Feed: entity {
               Id: Text
               draft: owned Proposal optional
-              draftId: Text default("")
               label: Text default("")
               Mark: action (request: ProposalAcceptedPayload) {
                 assign label to request.documentId

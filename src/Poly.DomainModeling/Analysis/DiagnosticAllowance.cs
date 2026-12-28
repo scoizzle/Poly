@@ -45,15 +45,17 @@ internal sealed record AllowanceLedger(
 /// </summary>
 internal static class ObservedFlowChecks {
     /// <summary>Exactly two segments, the owner an Entity.</summary>
-    public static (Entity Entity, Property Property)? Resolve(Domain domain, string? path) {
+    public static (Entity Entity, Property Property)? Resolve(
+        Domain domain, string? path, INodeMetadataProvider? analysis = null) {
         if (string.IsNullOrWhiteSpace(path))
             return null;
         var parts = path.Split('.');
         if (parts.Length != 2)
             return null;
         var entity = domain.Types.OfType<Entity>().FirstOrDefault(e => e.Name == parts[0]);
-        var property = entity?.Properties.FirstOrDefault(p => p.Name == parts[1]);
-        return property is null ? null : (entity!, property);
+        if (entity is null || !DirectRelationshipFacts.TryGetProperty(domain, entity, parts[1], analysis, out var property))
+            return null;
+        return (entity, property);
     }
 
     /// <summary>

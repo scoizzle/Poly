@@ -1,3 +1,4 @@
+using Poly.AbstractSyntax.Analysis;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Contract;
@@ -24,8 +25,8 @@ public sealed record ContractEventPayloadField(
 
 /// <summary>
 /// The direct relationship a stateful contract-event subscriber uses to hydrate its receivers:
-/// the singular imported-public-keyed navigation, the producer key it stores, and the explicit
-/// companion scalar property that holds the key. <see cref="TypeName"/> is the key field type.
+/// the singular imported-public-keyed navigation, the producer key it stores, and the derived
+/// key property Poly synthesizes for it. <see cref="TypeName"/> is the key field type.
 /// </summary>
 public sealed record ContractEventRelationship(
     string RelationshipName,
@@ -57,7 +58,7 @@ public sealed record ContractEventSubscriberPlan(
 /// declared contract surface and the subscriber action body. A stateless handler (an entity-level
 /// action with no effects and only inline payload guards) needs no relationship and loads no row.
 /// A stateful handler must have exactly one direct relationship on its entity to the event's
-/// producer entity from the bound contract; its companion scalar property stores the producer key.
+/// producer entity from the bound contract; Poly derives the key property for that relationship.
 /// Nothing is inferred from names, aggregate ids, inline guards, or a default all-instances rule.
 /// Invoked same-domain actions are followed best-effort when the payload (or a top-level payload
 /// member) is forwarded to them for payload use only.
@@ -65,9 +66,18 @@ public sealed record ContractEventSubscriberPlan(
 public static class ContractEventSubscriberAnalysis {
     /// <summary>Analyzes one subscriber action variant.</summary>
     public static ContractEventSubscriberPlan Analyze(
-        Domain consumerDomain, ContractBinding binding, Entity targetEntity, Action targetAction) {
+        Domain consumerDomain, ContractBinding binding, Entity targetEntity, Action targetAction) =>
+        Analyze(consumerDomain, binding, targetEntity, targetAction, analysis: null);
+
+    /// <summary>Analyzes one subscriber action variant using the shared analysis metadata when present.</summary>
+    public static ContractEventSubscriberPlan Analyze(
+        Domain consumerDomain,
+        ContractBinding binding,
+        Entity targetEntity,
+        Action targetAction,
+        INodeMetadataProvider? analysis) {
         ArgumentNullException.ThrowIfNull(targetAction);
-        return Analyze(consumerDomain, binding, targetEntity, [targetAction]);
+        return Analyze(consumerDomain, binding, targetEntity, [targetAction], analysis);
     }
 
     /// <summary>Analyzes every action variant bound to the event, unioning their payload use.</summary>
@@ -75,7 +85,16 @@ public static class ContractEventSubscriberAnalysis {
         Domain consumerDomain,
         ContractBinding binding,
         Entity targetEntity,
-        IReadOnlyList<Action> actionVariants) {
+        IReadOnlyList<Action> actionVariants) =>
+        Analyze(consumerDomain, binding, targetEntity, actionVariants, analysis: null);
+
+    /// <summary>Analyzes every action variant bound to the event using the shared analysis metadata when present.</summary>
+    public static ContractEventSubscriberPlan Analyze(
+        Domain consumerDomain,
+        ContractBinding binding,
+        Entity targetEntity,
+        IReadOnlyList<Action> actionVariants,
+        INodeMetadataProvider? analysis) {
         ArgumentNullException.ThrowIfNull(consumerDomain);
         ArgumentNullException.ThrowIfNull(binding);
         ArgumentNullException.ThrowIfNull(targetEntity);
@@ -121,7 +140,7 @@ public static class ContractEventSubscriberAnalysis {
         var isStateless = actionVariants.All(action =>
             StatelessActionFacts.IsStateless(consumerDomain, targetEntity, action));
         var (relationship, relationshipError) = ResolveDirectRelationship(
-            consumerDomain, contract, targetEntity, endpoint, isStateless);
+            consumerDomain, contract, targetEntity, endpoint, isStateless, analysis);
         var producerDomainName = string.IsNullOrWhiteSpace(contract.SourceIdentifier)
             ? contract.UsesId ?? contract.Name
             : contract.SourceIdentifier;
@@ -155,7 +174,8 @@ public static class ContractEventSubscriberAnalysis {
         ImportedContract contract,
         Entity targetEntity,
         ContractEndpoint endpoint,
-        bool isStateless) {
+        bool isStateless,
+        INodeMetadataProvider? analysis) {
         if (isStateless)
             return (null, null);
         var producerEntity = endpoint.ObservableEntity ?? endpoint.TargetEntity;
@@ -167,7 +187,7 @@ public static class ContractEventSubscriberAnalysis {
             string.Equals(candidate.Entity, producerEntity, StringComparison.Ordinal));
         if (key is null) {
             return (null,
-                $"missing direct relationship from entity '{targetEntity.Name}' to producer entity '{producerEntity}' of contract '{contract.Name}': the imported entity has no key schema. Declare a public keyed producer entity and a singular relationship with a companion scalar key property.");
+                $"missing direct relationship from entity '{targetEntity.Name}' to producer entity '{producerEntity}' of contract '{contract.Name}': the imported entity has no key schema. Declare a public keyed producer entity and a singular relationship to it.");
         }
         var candidates = targetEntity.Navigations
             .Where(navigation =>
@@ -177,7 +197,7 @@ public static class ContractEventSubscriberAnalysis {
             .ToList();
         if (candidates.Count == 0) {
             return (null,
-                $"missing direct relationship from entity '{targetEntity.Name}' to producer entity '{producerEntity}' of contract '{contract.Name}'. Declare one singular, non-owned navigation (e.g. '{char.ToLowerInvariant(producerEntity[0])}{producerEntity[1..]}: {producerEntity} optional') and its explicit companion scalar property (e.g. '{char.ToLowerInvariant(producerEntity[0])}{producerEntity[1..]}{key.KeyFields.FirstOrDefault()?.Name ?? "Id"}').");
+                $"missing direct relationship from entity '{targetEntity.Name}' to producer entity '{producerEntity}' of contract '{contract.Name}'. Declare one singular, non-owned navigation (e.g. '{char.ToLowerInvariant(producerEntity[0])}{producerEntity[1..]}: {producerEntity} optional'); Poly derives its key property.");
         }
         if (candidates.Count > 1) {
             var names = string.Join(", ", candidates.Select(candidate => $"'{candidate.Name}'"));
@@ -185,17 +205,15 @@ public static class ContractEventSubscriberAnalysis {
                 $"entity '{targetEntity.Name}' declares {candidates.Count} direct relationships ({names}) to producer entity '{producerEntity}' of contract '{contract.Name}'; a stateful event handler requires exactly one direct relationship to its producer entity.");
         }
         var relationship = candidates[0];
-        if (!DirectRelationshipFacts.TryValidate(
-                domain, relationship, out _, out var resolvedKey, out var keyField, out var companion, out var error)) {
-            return (null, error);
-        }
+        if (!DirectRelationshipFacts.TryResolveDerivedKey(domain, relationship, analysis, out var derived))
+            return (null, DirectRelationshipFacts.ExplainMissingDerivedKey(domain, relationship));
         return (new ContractEventRelationship(
             relationship.Name,
             producerEntity,
             contract.Name,
-            keyField.Name,
-            companion.Name,
-            keyField.TypeName), null);
+            derived.KeyField.Name,
+            derived.Property.Name,
+            derived.KeyField.TypeName), null);
     }
 
     private static ContractEndpoint? ResolveEndpoint(ImportedContract contract, string endpointName) =>

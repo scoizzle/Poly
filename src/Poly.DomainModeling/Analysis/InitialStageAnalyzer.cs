@@ -16,19 +16,26 @@ internal sealed class InitialStageAnalyzer : INodeAnalyzer {
     public string PassName => Id;
 
     public void Analyze(AnalysisContext context, Node node) {
-        if (node is Entity entity)
-            Report(context, entity);
+        if (node is Domain domainNode) {
+            foreach (var entity in domainNode.Types.OfType<Entity>())
+                Report(context, domainNode, entity);
+            return;
+        }
+        if (node is Entity entityNode)
+            Report(context, context.GetTypeLookup()?.Domain, entityNode);
 
         this.AnalyzeChildren(context, node);
     }
 
-    private static void Report(AnalysisContext context, Entity entity) {
+    private static void Report(AnalysisContext context, Domain? domain, Entity entity) {
         if (entity.InitialStageName is not { } name)
             return;
         if (entity.Stages.Any(s => string.Equals(s.Name, name, StringComparison.Ordinal)))
             return;
 
-        var kind = entity.Properties.Any(p => string.Equals(p.Name, name, StringComparison.Ordinal)) ? "property"
+        var isProperty = domain is not null
+            && DirectRelationshipFacts.TryGetProperty(domain, entity, name, context, out _);
+        var kind = (isProperty || entity.Properties.Any(p => string.Equals(p.Name, name, StringComparison.Ordinal))) ? "property"
             : entity.Navigations.Any(n => string.Equals(n.Name, name, StringComparison.Ordinal)) ? "navigation"
             : null;
         var message = kind is null

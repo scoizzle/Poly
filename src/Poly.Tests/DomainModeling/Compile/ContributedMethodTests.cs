@@ -581,6 +581,9 @@ public class ContributedMethodTests {
         var trees = new[] {
             Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText("#nullable enable\n" + source),
             Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(SupportSides.SupportUnitText()),
+            Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(
+                "#nullable enable\nusing System.Threading;\nusing System.Threading.Tasks;\nnamespace Poly.Runtime;\n"
+                + CSharpEmit.DbContextSource()),
         };
         var compilation = Microsoft.CodeAnalysis.CSharp.CSharpCompilation.Create(
             "GeneratedDbContextPort",

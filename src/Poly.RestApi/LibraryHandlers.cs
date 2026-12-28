@@ -366,4 +366,6 @@ internal static class LibraryHandlerSupport
     private static readonly string[] UniqueIndexes = [];
 
     internal static Task<DomainFailure?> SaveAsync(DbContext db, string entity, object? key, CancellationToken ct) => PolyRuntimeStorage.SaveAsync(db, entity, key, ct, UniqueColumns, UniqueIndexes);
+
+    internal static DomainFailure? Save(DbContext db, string entity, object? key) => PolyRuntimeStorage.Save(db, entity, key, UniqueColumns, UniqueIndexes);
 }

@@ -22,13 +22,10 @@ internal class Site
         {
             return DomainResult<Site>.Failure(DomainFailure.Required("'City' is required.", "Site.City"));
         }
-        var __city = city;
         if (region == null)
         {
             return DomainResult<Site>.Failure(DomainFailure.Required("'Region' is required.", "Site.Region"));
         }
-        var __region = region;
-        var __created = new Site(__city, __region);
-        return DomainResult<Site>.Success(__created);
+        return DomainResult<Site>.Success(new Site(city, region));
     }
 }

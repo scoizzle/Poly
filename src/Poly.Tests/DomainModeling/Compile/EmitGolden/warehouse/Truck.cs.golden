@@ -17,15 +17,11 @@ internal enum TruckStage
 
 internal class Truck
 {
-    private readonly List<Delivery> _deliveries;
+    private readonly List<Delivery> _deliveries = new List<Delivery>();
     private IReadOnlyList<Delivery>? _deliveriesView;
-    private Truck()
-    {
-        this._deliveries = new List<Delivery>();
-    }
+    private Truck() { }
     private Truck(string vin, long maxLoad, long currentLoad, TruckStatus status, Fleet.Warehouse warehouse)
     {
-        this._deliveries = new List<Delivery>();
         this.Vin = vin;
         this.MaxLoad = maxLoad;
         this.CurrentLoad = currentLoad;
@@ -85,25 +81,23 @@ internal class Truck
         {
             return DomainResult<Truck>.Failure(DomainFailure.Required("'Vin' is required.", "Truck.Vin"));
         }
-        var __vin = vin;
-        if (__vin.Length < 17)
+        if (vin.Length < 17)
         {
             return DomainResult<Truck>.Failure(DomainFailure.Length("'Vin' must be at least 17 characters.", "Truck.Vin"));
         }
-        if (__vin.Length > 17)
+        if (vin.Length > 17)
         {
             return DomainResult<Truck>.Failure(DomainFailure.Length("'Vin' must be at most 17 characters.", "Truck.Vin"));
         }
-        if (!System.Text.RegularExpressions.Regex.IsMatch(__vin, "^[A-HJ-NPR-Z0-9]{17}\\z"))
+        if (!System.Text.RegularExpressions.Regex.IsMatch(vin, "^[A-HJ-NPR-Z0-9]{17}\\z"))
         {
             return DomainResult<Truck>.Failure(DomainFailure.Pattern("'Vin' does not match the required pattern.", "Truck.Vin"));
         }
-        var __maxLoad = maxLoad;
-        if (__maxLoad < 1L)
+        if (maxLoad < 1L)
         {
             return DomainResult<Truck>.Failure(DomainFailure.Range("'MaxLoad' must be >= 1.", "Truck.MaxLoad"));
         }
-        if (__maxLoad > 40000L)
+        if (maxLoad > 40000L)
         {
             return DomainResult<Truck>.Failure(DomainFailure.Range("'MaxLoad' must be <= 40000.", "Truck.MaxLoad"));
         }
@@ -125,12 +119,11 @@ internal class Truck
         {
             return DomainResult<Truck>.Failure(DomainFailure.Required("'warehouse' is required.", "Truck.warehouse"));
         }
-        var __warehouse = warehouse;
-        if (Truck.ExistsWithVin(db, __vin))
+        if (Truck.ExistsWithVin(db, vin))
         {
             return DomainResult<Truck>.Failure(DomainFailure.Unique("Unique constraint violated: 'Vin' value is already used on another 'Truck'.", "Truck.Vin"));
         }
-        var __created = new Truck(__vin, __maxLoad, __currentLoad, __status, __warehouse);
+        var __created = new Truck(vin, maxLoad, __currentLoad, __status, warehouse);
         warehouse.AttachTrucks(__created);
         return DomainResult<Truck>.Success(__created);
     }

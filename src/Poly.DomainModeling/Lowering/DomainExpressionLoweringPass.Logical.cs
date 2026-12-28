@@ -83,10 +83,13 @@ public sealed partial class DomainExpressionLoweringPass {
             loweredLeft = new Constant(leftInt);
         }
 
-        // Text.Length is in [0, int.MaxValue]. A bound outside that range is unconditionally
-        // true or false, so `Length(x) >= 0` from length(0, N) emits no dead guard (#1600).
+        // Text.Length and a bare collection count are in [0, int.MaxValue]. A bound outside
+        // that range is unconditionally true or false, so `Length(x) >= 0` from length(0, N)
+        // and `count lines >= 0` emit no dead guard (#1600).
         if (FoldLengthComparison(leftOperand, loweredLeft, c.Kind, loweredRight, out var foldedLength)
-            || FoldLengthComparison(rightOperand, loweredRight, InvertComparison(c.Kind), loweredLeft, out foldedLength))
+            || FoldLengthComparison(rightOperand, loweredRight, InvertComparison(c.Kind), loweredLeft, out foldedLength)
+            || FoldBareCountComparison(leftOperand, loweredLeft, c.Kind, loweredRight, out foldedLength)
+            || FoldBareCountComparison(rightOperand, loweredRight, InvertComparison(c.Kind), loweredLeft, out foldedLength))
             return LoweredExpression.Combine([left, right], new Constant(foldedLength));
 
         // Simplify boolean comparisons: boolProp == true  → boolProp
@@ -267,7 +270,6 @@ public sealed partial class DomainExpressionLoweringPass {
     /// </summary>
     internal LoweredExpression LowerCondition(DomainExpression condition, Node subject) {
         _currentSubject = subject;
-        _quantifierLocals = new Dictionary<string, Variable>(StringComparer.Ordinal);
         return RouteCondition(condition);
     }
 
@@ -337,6 +339,22 @@ public sealed partial class DomainExpressionLoweringPass {
         if (!IsLengthBuiltin(lengthOperand)
             || loweredLength is not SN.Member { MemberName: "Length" })
             return false;
+        return FoldBoundedComparison(kind, loweredBound, 0m, int.MaxValue, out alwaysTrue);
+    }
+
+    /// <summary>A bare collection count is a stored collection's Count in [0, int.MaxValue].</summary>
+    private static bool FoldBareCountComparison(
+        DomainExpression countOperand, Node loweredCount, ComparisonKind kind, Node loweredBound, out bool alwaysTrue) {
+        alwaysTrue = false;
+        if (countOperand is not CountExpr { Body: null }
+            || loweredCount is not SN.Member { MemberName: "Count" })
+            return false;
+        return FoldBoundedComparison(kind, loweredBound, 0m, int.MaxValue, out alwaysTrue);
+    }
+
+    private static bool FoldBoundedComparison(
+        ComparisonKind kind, Node loweredBound, decimal min, decimal max, out bool alwaysTrue) {
+        alwaysTrue = false;
         decimal bound;
         switch (loweredBound) {
             case Constant { Value: int i }: bound = i; break;
@@ -348,8 +366,6 @@ public sealed partial class DomainExpressionLoweringPass {
             default:
                 return false;
         }
-        const decimal min = 0m;
-        const decimal max = int.MaxValue;
         switch (kind) {
             case ComparisonKind.GreaterThanOrEqual:
                 if (bound <= min) { alwaysTrue = true; return true; }

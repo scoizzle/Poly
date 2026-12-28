@@ -30,21 +30,19 @@ internal class QuoteLine
     }
     internal static DomainResult<QuoteLine> Create(long qty, decimal unitPrice, Crm.Product product, Crm.Quote quote)
     {
-        var __qty = qty;
-        if (__qty < 1L)
+        if (qty < 1L)
         {
             return DomainResult<QuoteLine>.Failure(DomainFailure.Range("'Qty' must be >= 1.", "QuoteLine.Qty"));
         }
-        if (__qty > 10000L)
+        if (qty > 10000L)
         {
             return DomainResult<QuoteLine>.Failure(DomainFailure.Range("'Qty' must be <= 10000.", "QuoteLine.Qty"));
         }
-        var __unitPrice = unitPrice;
-        if (__unitPrice < 0m)
+        if (unitPrice < 0m)
         {
             return DomainResult<QuoteLine>.Failure(DomainFailure.Range("'UnitPrice' must be >= 0.", "QuoteLine.UnitPrice"));
         }
-        if (__unitPrice > 100000000m)
+        if (unitPrice > 100000000m)
         {
             return DomainResult<QuoteLine>.Failure(DomainFailure.Range("'UnitPrice' must be <= 100000000.", "QuoteLine.UnitPrice"));
         }
@@ -52,13 +50,11 @@ internal class QuoteLine
         {
             return DomainResult<QuoteLine>.Failure(DomainFailure.Required("'product' is required.", "QuoteLine.product"));
         }
-        var __product = product;
         if (quote == null)
         {
             return DomainResult<QuoteLine>.Failure(DomainFailure.Required("'quote' is required.", "QuoteLine.quote"));
         }
-        var __quote = quote;
-        var __created = new QuoteLine(__qty, __unitPrice, __product, __quote);
+        var __created = new QuoteLine(qty, unitPrice, product, quote);
         quote.AttachLines(__created);
         return DomainResult<QuoteLine>.Success(__created);
     }

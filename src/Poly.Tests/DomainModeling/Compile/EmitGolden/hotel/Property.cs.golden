@@ -15,19 +15,13 @@ internal enum PropertyStage
 
 internal class Property
 {
-    private readonly List<Hall> _halls;
-    private readonly List<Room> _rooms;
+    private readonly List<Hall> _halls = new List<Hall>();
+    private readonly List<Room> _rooms = new List<Room>();
     private IReadOnlyList<Hall>? _hallsView;
     private IReadOnlyList<Room>? _roomsView;
-    private Property()
-    {
-        this._halls = new List<Hall>();
-        this._rooms = new List<Room>();
-    }
+    private Property() { }
     private Property(string name, string city)
     {
-        this._halls = new List<Hall>();
-        this._rooms = new List<Room>();
         this.Name = name;
         this.City = city;
         this.CurrentStage = PropertyStage.Open;
@@ -69,8 +63,7 @@ internal class Property
         {
             return DomainResult<Hall>.Failure(__create0.Error!.At("Property.AddHall"));
         }
-        var __created1 = __create0.Value;
-        return DomainResult<Hall>.Success(__created1);
+        return DomainResult<Hall>.Success(__create0.Value);
     }
     internal DomainResult Close()
     {
@@ -90,24 +83,18 @@ internal class Property
         this.CurrentStage = PropertyStage.Open;
         return DomainResult.Success();
     }
-    public bool HasHalls()
-    {
-        var __count0 = this.__CountHalls0();
-        return __count0 > 0L;
-    }
-    private int __CountHalls0() => this.Halls.Count;
+    public bool HasHalls() => this.Halls.Count > 0;
     internal static DomainResult<Property> Create(string name, string city)
     {
         if (name == null)
         {
             return DomainResult<Property>.Failure(DomainFailure.Required("'Name' is required.", "Property.Name"));
         }
-        var __name = name;
-        if (__name.Length < 1)
+        if (name.Length < 1)
         {
             return DomainResult<Property>.Failure(DomainFailure.Length("'Name' must be at least 1 character.", "Property.Name"));
         }
-        if (__name.Length > 80)
+        if (name.Length > 80)
         {
             return DomainResult<Property>.Failure(DomainFailure.Length("'Name' must be at most 80 characters.", "Property.Name"));
         }
@@ -115,16 +102,14 @@ internal class Property
         {
             return DomainResult<Property>.Failure(DomainFailure.Required("'City' is required.", "Property.City"));
         }
-        var __city = city;
-        if (__city.Length < 1)
+        if (city.Length < 1)
         {
             return DomainResult<Property>.Failure(DomainFailure.Length("'City' must be at least 1 character.", "Property.City"));
         }
-        if (__city.Length > 60)
+        if (city.Length > 60)
         {
             return DomainResult<Property>.Failure(DomainFailure.Length("'City' must be at most 60 characters.", "Property.City"));
         }
-        var __created = new Property(__name, __city);
-        return DomainResult<Property>.Success(__created);
+        return DomainResult<Property>.Success(new Property(name, city));
     }
 }

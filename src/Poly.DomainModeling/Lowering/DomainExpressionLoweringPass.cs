@@ -36,7 +36,6 @@ public sealed partial class DomainExpressionLoweringPass : DomainExpressionDispa
     private readonly LocalNames _names;
     private readonly Dictionary<Node, PathRootMetadata> _pathMetadataOverrides;
     private IReadOnlyList<string> _activeCalls = [];
-    private Dictionary<string, Variable>? _quantifierLocals;
 
     /// <summary>
     /// Creates a pass using context from a <see cref="LoweringContext"/>.
@@ -106,7 +105,6 @@ public sealed partial class DomainExpressionLoweringPass : DomainExpressionDispa
         ArgumentNullException.ThrowIfNull(expression);
         ArgumentNullException.ThrowIfNull(subject);
         _currentSubject = subject;
-        _quantifierLocals = new Dictionary<string, Variable>(StringComparer.Ordinal);
         var lowered = Route(expression);
         if (expression.Location is not { Line: > 0 } location || lowered.Value.Location is not null)
             return lowered;

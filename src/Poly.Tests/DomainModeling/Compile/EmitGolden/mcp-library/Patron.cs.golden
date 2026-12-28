@@ -9,19 +9,13 @@ namespace Library;
 
 internal class Patron
 {
-    private readonly List<Loan> _loans;
-    private readonly List<Fine> _fines;
+    private readonly List<Loan> _loans = new List<Loan>();
+    private readonly List<Fine> _fines = new List<Fine>();
     private IReadOnlyList<Loan>? _loansView;
     private IReadOnlyList<Fine>? _finesView;
-    private Patron()
-    {
-        this._loans = new List<Loan>();
-        this._fines = new List<Fine>();
-    }
+    private Patron() { }
     private Patron(string name, string status)
     {
-        this._loans = new List<Loan>();
-        this._fines = new List<Fine>();
         this.Name = name;
         this.Status = status;
     }
@@ -73,8 +67,7 @@ internal class Patron
         {
             return DomainResult<Loan>.Failure(__create0.Error!.At("Patron.CheckOut"));
         }
-        var __created1 = __create0.Value;
-        return DomainResult<Loan>.Success(__created1);
+        return DomainResult<Loan>.Success(__create0.Value);
     }
     public bool GoodStanding() => this.Status == "Active";
     internal DomainResult WhenEachLoanOverdue(Loan loan)
@@ -92,9 +85,7 @@ internal class Patron
         {
             return DomainResult<Patron>.Failure(DomainFailure.Required("'Name' is required.", "Patron.Name"));
         }
-        var __name = name;
         var __status = status ?? "Active";
-        var __created = new Patron(__name, __status);
-        return DomainResult<Patron>.Success(__created);
+        return DomainResult<Patron>.Success(new Patron(name, __status));
     }
 }

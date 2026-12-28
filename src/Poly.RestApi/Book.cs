@@ -29,45 +29,39 @@ internal class Book
         {
             return DomainResult<Book>.Failure(DomainFailure.Required("'Title' is required.", "Book.Title"));
         }
-        var __title = title;
         if (author == null)
         {
             return DomainResult<Book>.Failure(DomainFailure.Required("'Author' is required.", "Book.Author"));
         }
-        var __author = author;
         if (isbn == null)
         {
             return DomainResult<Book>.Failure(DomainFailure.Required("'ISBN' is required.", "Book.ISBN"));
         }
-        var __isbn = isbn;
-        if (__isbn.Length < 10)
+        if (isbn.Length < 10)
         {
             return DomainResult<Book>.Failure(DomainFailure.Length("'ISBN' must be at least 10 characters.", "Book.ISBN"));
         }
-        if (__isbn.Length > 17)
+        if (isbn.Length > 17)
         {
             return DomainResult<Book>.Failure(DomainFailure.Length("'ISBN' must be at most 17 characters.", "Book.ISBN"));
         }
-        var __pages = pages;
-        if (__pages < 1L)
+        if (pages < 1L)
         {
             return DomainResult<Book>.Failure(DomainFailure.Range("'Pages' must be >= 1.", "Book.Pages"));
         }
-        if (__pages > 10000L)
+        if (pages > 10000L)
         {
             return DomainResult<Book>.Failure(DomainFailure.Range("'Pages' must be <= 10000.", "Book.Pages"));
         }
-        var __genre = genre;
-        if (!Enum.IsDefined<Library.Genre>(__genre))
+        if (!Enum.IsDefined<Library.Genre>(genre))
         {
-            return DomainResult<Book>.Failure(DomainFailure.Enum(string.Concat("'", __genre, "' is not a valid member of Genre for property 'Genre'."), "Book.Genre"));
+            return DomainResult<Book>.Failure(DomainFailure.Enum(string.Concat("'", genre, "' is not a valid member of Genre for property 'Genre'."), "Book.Genre"));
         }
-        if (Book.ExistsWithISBN(db, __isbn))
+        if (Book.ExistsWithISBN(db, isbn))
         {
             return DomainResult<Book>.Failure(DomainFailure.Unique("Unique constraint violated: 'ISBN' value is already used on another 'Book'.", "Book.ISBN"));
         }
-        var __created = new Book(__title, __author, __isbn, __pages, __genre);
-        return DomainResult<Book>.Success(__created);
+        return DomainResult<Book>.Success(new Book(title, author, isbn, pages, genre));
     }
     public static bool ExistsWithISBN(IStoragePort db, string isbn) => db.Exists("Library.Book", "ISBN", isbn);
 }

@@ -24,12 +24,11 @@ internal class Product
         {
             return DomainResult<Product>.Failure(DomainFailure.Required("'Sku' is required.", "Product.Sku"));
         }
-        var __sku = sku;
-        if (__sku.Length < 3)
+        if (sku.Length < 3)
         {
             return DomainResult<Product>.Failure(DomainFailure.Length("'Sku' must be at least 3 characters.", "Product.Sku"));
         }
-        if (__sku.Length > 32)
+        if (sku.Length > 32)
         {
             return DomainResult<Product>.Failure(DomainFailure.Length("'Sku' must be at most 32 characters.", "Product.Sku"));
         }
@@ -37,22 +36,19 @@ internal class Product
         {
             return DomainResult<Product>.Failure(DomainFailure.Required("'Name' is required.", "Product.Name"));
         }
-        var __name = name;
-        var __listPrice = listPrice;
-        if (__listPrice < 0m)
+        if (listPrice < 0m)
         {
             return DomainResult<Product>.Failure(DomainFailure.Range("'ListPrice' must be >= 0.", "Product.ListPrice"));
         }
-        if (__listPrice > 100000000m)
+        if (listPrice > 100000000m)
         {
             return DomainResult<Product>.Failure(DomainFailure.Range("'ListPrice' must be <= 100000000.", "Product.ListPrice"));
         }
-        if (Product.ExistsWithSku(db, __sku))
+        if (Product.ExistsWithSku(db, sku))
         {
             return DomainResult<Product>.Failure(DomainFailure.Unique("Unique constraint violated: 'Sku' value is already used on another 'Product'.", "Product.Sku"));
         }
-        var __created = new Product(__sku, __name, __listPrice);
-        return DomainResult<Product>.Success(__created);
+        return DomainResult<Product>.Success(new Product(sku, name, listPrice));
     }
     public static bool ExistsWithSku(IStoragePort db, string sku) => db.Exists("Crm.Product", "Sku", sku);
 }

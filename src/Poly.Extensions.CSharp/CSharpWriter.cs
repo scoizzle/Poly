@@ -2929,7 +2929,11 @@ public sealed class CSharpWriter {
     private static bool UsesRuntimeType(string text) =>
         RuntimeTypeNames.Any(name => ContainsIdentifier(text, name));
 
-    private static bool UsesLinq(string text) => ContainsIdentifier(text, "Enumerable");
+    private static bool UsesLinq(string text) =>
+        ContainsIdentifier(text, "Enumerable")
+        || text.Contains(".Any(", StringComparison.Ordinal)
+        || text.Contains(".All(", StringComparison.Ordinal)
+        || text.Contains(".Count(", StringComparison.Ordinal);
 
     /// <summary>The shared fail-closed exception's namespace: the type a void printed
     /// body throws.</summary>

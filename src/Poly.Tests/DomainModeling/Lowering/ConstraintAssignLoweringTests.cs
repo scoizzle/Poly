@@ -283,6 +283,35 @@ public class ConstraintAssignLoweringTests {
     }
 
     [Test]
+    public async Task EnumAssign_FromValidatedProperty_SkipsMembershipGuard_ActionParameterKeepsIt() {
+        var (domain, analysis) = Evolve("""
+            domain Lab
+            PatronStatus: enum { Active, Suspended }
+            Patron: entity {
+              Status: PatronStatus default(Active)
+              Other: PatronStatus default(Suspended)
+              CopyOther: action { assign Status to Other }
+              SetStatus: action (status: PatronStatus) { assign Status to status }
+            }
+            """);
+        var source = new CSharpGenerator().Generate(
+            DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
+        var copy = ExportedCSharp.ExtractMethod(source, "internal DomainResult CopyOther(");
+        var setStatus = ExportedCSharp.ExtractMethod(source, "internal DomainResult SetStatus(");
+
+        await Assert.That(copy).DoesNotContain("Enum.IsDefined");
+        await Assert.That(copy).Contains("this.Status = this.Other;");
+        await Assert.That(setStatus).Contains("Enum.IsDefined<PatronStatus>");
+
+        var exec = ModuleExec.For(domain);
+        var entity = domain.Types.OfType<Entity>().First(e => e.Name == "Patron");
+        var instance = exec.Create(entity.Name, new Dictionary<string, object?>()).Instance!;
+        var invalid = exec.Invoke(instance, "SetStatus", new Dictionary<string, object?> { ["status"] = "Bogus" });
+        await Assert.That(invalid.Succeeded).IsFalse();
+        await Assert.That((string)instance.Bag["Status"]!).IsEqualTo("Active");
+    }
+
+    [Test]
     public async Task Create_WhenEnumOutOfMember_Fails() {
         var (domain, _) = Evolve("""
             domain Lab

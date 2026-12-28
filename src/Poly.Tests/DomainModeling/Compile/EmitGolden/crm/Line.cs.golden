@@ -30,21 +30,19 @@ internal class Line
     }
     internal static DomainResult<Line> Create(long qty, decimal unitPrice, Crm.Product product, Crm.Opportunity opportunity)
     {
-        var __qty = qty;
-        if (__qty < 1L)
+        if (qty < 1L)
         {
             return DomainResult<Line>.Failure(DomainFailure.Range("'Qty' must be >= 1.", "Line.Qty"));
         }
-        if (__qty > 10000L)
+        if (qty > 10000L)
         {
             return DomainResult<Line>.Failure(DomainFailure.Range("'Qty' must be <= 10000.", "Line.Qty"));
         }
-        var __unitPrice = unitPrice;
-        if (__unitPrice < 0m)
+        if (unitPrice < 0m)
         {
             return DomainResult<Line>.Failure(DomainFailure.Range("'UnitPrice' must be >= 0.", "Line.UnitPrice"));
         }
-        if (__unitPrice > 100000000m)
+        if (unitPrice > 100000000m)
         {
             return DomainResult<Line>.Failure(DomainFailure.Range("'UnitPrice' must be <= 100000000.", "Line.UnitPrice"));
         }
@@ -52,13 +50,11 @@ internal class Line
         {
             return DomainResult<Line>.Failure(DomainFailure.Required("'product' is required.", "Line.product"));
         }
-        var __product = product;
         if (opportunity == null)
         {
             return DomainResult<Line>.Failure(DomainFailure.Required("'opportunity' is required.", "Line.opportunity"));
         }
-        var __opportunity = opportunity;
-        var __created = new Line(__qty, __unitPrice, __product, __opportunity);
+        var __created = new Line(qty, unitPrice, product, opportunity);
         opportunity.AttachLines(__created);
         return DomainResult<Line>.Success(__created);
     }

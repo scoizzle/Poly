@@ -28,17 +28,15 @@ internal class OrderItem
         {
             return DomainResult<OrderItem>.Failure(DomainFailure.Required("'Sku' is required.", "OrderItem.Sku"));
         }
-        var __sku = sku;
-        if (!System.Text.RegularExpressions.Regex.IsMatch(__sku, "^[A-Z]{3}-[0-9]{4}\\z"))
+        if (!System.Text.RegularExpressions.Regex.IsMatch(sku, "^[A-Z]{3}-[0-9]{4}\\z"))
         {
             return DomainResult<OrderItem>.Failure(DomainFailure.Pattern("'Sku' does not match the required pattern.", "OrderItem.Sku"));
         }
-        var __qty = qty;
-        if (__qty < 1L)
+        if (qty < 1L)
         {
             return DomainResult<OrderItem>.Failure(DomainFailure.Range("'Qty' must be >= 1.", "OrderItem.Qty"));
         }
-        if (__qty > 1000L)
+        if (qty > 1000L)
         {
             return DomainResult<OrderItem>.Failure(DomainFailure.Range("'Qty' must be <= 1000.", "OrderItem.Qty"));
         }
@@ -46,8 +44,7 @@ internal class OrderItem
         {
             return DomainResult<OrderItem>.Failure(DomainFailure.Required("'order' is required.", "OrderItem.order"));
         }
-        var __order = order;
-        var __created = new OrderItem(__sku, __qty, __order);
+        var __created = new OrderItem(sku, qty, order);
         order.AttachItems(__created);
         return DomainResult<OrderItem>.Success(__created);
     }

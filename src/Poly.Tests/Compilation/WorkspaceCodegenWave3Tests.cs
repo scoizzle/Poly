@@ -537,15 +537,15 @@ public sealed class WorkspaceCodegenWave3Tests {
         var ledger = files["Policies/Ledger.cs"];
         await Assert.That(ledger).Contains(
             "public bool Ready() => this.Enabled && this.NotBlank() && this.HasItems() && this.AllGood();");
-        await Assert.That(ledger).Contains("private long __CountItems");
+        await Assert.That(ledger).Contains("public bool HasItems() => this.Items.Count > 0;");
         await Assert.That(ledger).DoesNotContain("var __t");
         await Assert.That(ledger).DoesNotContain("this.Owner != null &&");
         await Assert.That(ledger).Contains(
-            "public bool AllGood() => this.__CountItems1() == 0L;");
+            "public bool AllGood() => this.__CountItems0() == 0L;");
         await Assert.That(Regex.IsMatch(ledger, @"AllGood\(\) =>[^\n]*foreach")).IsFalse();
-        // #1580 + #1582: the extracted quantifier helper still records the collection read (#1580).
-        var countItems = ExportedCSharp.ExtractMethod(ledger, "private int __CountItems0()");
-        await Assert.That(countItems).Contains("this.Items.Count");
+        // The extracted filtered-count helper prints the collection query directly.
+        var countItems = ExportedCSharp.ExtractMethod(ledger, "private long __CountItems0()");
+        await Assert.That(countItems).Contains("this.Items.Count(");
         await Assert.That(allText).DoesNotContain("ActionScope");
         await Assert.That(allText).DoesNotContain("ConditionalWeakTable");
 

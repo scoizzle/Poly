@@ -48,8 +48,6 @@ internal class Fine
         {
             return DomainResult<Fine>.Failure(DomainFailure.Required("'Reason' is required.", "Fine.Reason"));
         }
-        var __reason = reason;
-        var __created = new Fine(__amount, __reason);
-        return DomainResult<Fine>.Success(__created);
+        return DomainResult<Fine>.Success(new Fine(__amount, reason));
     }
 }

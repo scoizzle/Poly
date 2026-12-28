@@ -170,14 +170,28 @@ public sealed partial class EffectLoweringPass {
                 return false;
             }
         }
-        if (DomainModuleLowering.TryResolveEnumType(
+        if (!IsValidatedEnumSource(prop, value)
+            && DomainModuleLowering.TryResolveEnumType(
                 _domain, _analysis, prop.Type.TypeName, out var enumType)
-            && enumType is not null
-            && !(value is Member { Value: NamedTypeReference typeRef, MemberName: var member }
-                && string.Equals(typeRef.TypeName, enumType.Name, StringComparison.Ordinal)
-                && enumType.MemberNames.Contains(member, StringComparer.Ordinal)))
+            && enumType is not null)
             return false;
         return true;
+    }
+
+    /// <summary>True when the assigned value is already a validated member of the target enum:
+    /// a declared enum member, or a read of a same-enum stored property whose writes are guarded.</summary>
+    private bool IsValidatedEnumSource(Property target, Node value) {
+        if (!DomainModuleLowering.TryResolveEnumType(
+                _domain, _analysis, target.Type.TypeName, out var targetEnum)
+            || targetEnum is null)
+            return false;
+        if (value is Member { Value: NamedTypeReference typeRef, MemberName: var member }
+            && string.Equals(typeRef.TypeName, targetEnum.Name, StringComparison.Ordinal)
+            && targetEnum.MemberNames.Contains(member, StringComparer.Ordinal))
+            return true;
+        return value is Member { Value: ThisReference, MemberName: var sourceName }
+            && DirectRelationshipFacts.TryGetProperty(_domain, _entity, sourceName, _analysis, out var source)
+            && string.Equals(source.Type.TypeName, target.Type.TypeName, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -345,7 +359,7 @@ public sealed partial class EffectLoweringPass {
         };
 
         if (property is not null)
-            AppendAssignConstraintChecks(nodes, property, assignedVar, valueMayBeAbsent, guardFacts);
+            AppendAssignConstraintChecks(nodes, property, assignedVar, valueMayBeAbsent, value, guardFacts);
 
         if (uniquePropertyName is not null) {
             var checkVar = _names.Next("uniqueCheck");
@@ -432,7 +446,7 @@ public sealed partial class EffectLoweringPass {
     /// </summary>
     private void AppendAssignConstraintChecks(
         List<Node> nodes, Property prop, Node valueRef, bool valueMayBeAbsent,
-        ParameterGuardFacts? guardFacts = null) {
+        Node sourceValue, ParameterGuardFacts? guardFacts = null) {
 
         Node Fail(ConstraintCheckWriter.Check check) =>
             AssignConstraintFailure(ConstraintCheckWriter.FailureSpec(check, _entity.Name, prop.Name));
@@ -456,17 +470,12 @@ public sealed partial class EffectLoweringPass {
             lengthGroup = null;
         }
 
-        var knownEnumMember = DomainModuleLowering.TryResolveEnumType(
-                _domain, _analysis, prop.Type.TypeName, out var enumType)
-            && enumType is not null
-            && valueRef is Member { MemberName: var memberName, Value: NamedTypeReference typeRef }
-            && string.Equals(typeRef.TypeName, enumType.Name, StringComparison.Ordinal)
-            && enumType.MemberNames.Contains(memberName, StringComparer.Ordinal);
+        var skipEnumMemberCheck = IsValidatedEnumSource(prop, sourceValue);
         foreach (var check in BuiltinConstraintCompiler.Checks(
                      _entity, prop, _domain, _analysis,
                      ConstraintCheckWriter.ConstraintCheckStyle.Assign,
                      valueRef, nullableValue: valueMayBeAbsent && !EntityStructureAnalyzer.IsRequired(prop), includeRequired: true,
-                     skipEnumMemberCheck: knownEnumMember)) {
+                     skipEnumMemberCheck: skipEnumMemberCheck)) {
             if (guardFacts is not null && IsDischarged(check, guardFacts))
                 continue;
             if (check.Kind is ConstraintCheckWriter.Kind.LengthMinimum

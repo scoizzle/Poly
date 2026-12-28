@@ -24,34 +24,30 @@ internal class RoomType
         {
             return DomainResult<RoomType>.Failure(DomainFailure.Required("'Name' is required.", "RoomType.Name"));
         }
-        var __name = name;
-        if (__name.Length < 1)
+        if (name.Length < 1)
         {
             return DomainResult<RoomType>.Failure(DomainFailure.Length("'Name' must be at least 1 character.", "RoomType.Name"));
         }
-        if (__name.Length > 40)
+        if (name.Length > 40)
         {
             return DomainResult<RoomType>.Failure(DomainFailure.Length("'Name' must be at most 40 characters.", "RoomType.Name"));
         }
-        var __nightlyRate = nightlyRate;
-        if (__nightlyRate < 0m)
+        if (nightlyRate < 0m)
         {
             return DomainResult<RoomType>.Failure(DomainFailure.Range("'NightlyRate' must be >= 0.", "RoomType.NightlyRate"));
         }
-        if (__nightlyRate > 10000m)
+        if (nightlyRate > 10000m)
         {
             return DomainResult<RoomType>.Failure(DomainFailure.Range("'NightlyRate' must be <= 10000.", "RoomType.NightlyRate"));
         }
-        var __maxOccupancy = maxOccupancy;
-        if (__maxOccupancy < 1L)
+        if (maxOccupancy < 1L)
         {
             return DomainResult<RoomType>.Failure(DomainFailure.Range("'MaxOccupancy' must be >= 1.", "RoomType.MaxOccupancy"));
         }
-        if (__maxOccupancy > 8L)
+        if (maxOccupancy > 8L)
         {
             return DomainResult<RoomType>.Failure(DomainFailure.Range("'MaxOccupancy' must be <= 8.", "RoomType.MaxOccupancy"));
         }
-        var __created = new RoomType(__name, __nightlyRate, __maxOccupancy);
-        return DomainResult<RoomType>.Success(__created);
+        return DomainResult<RoomType>.Success(new RoomType(name, nightlyRate, maxOccupancy));
     }
 }

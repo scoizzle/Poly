@@ -37,6 +37,7 @@ public static class DomainModelAnalyzer {
         new ConstructionInvariantAnalyzer(),
         new ActionParameterEnvelopePass(),
         new EffectAnalyzer(),
+        new ImplicitPostconditionAnalyzer(),
         new RuntimeContractAnalyzer(),
         new CapabilityAnalyzer(),
         new SubscriptionAnalyzer(),

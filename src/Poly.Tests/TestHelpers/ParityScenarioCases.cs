@@ -222,7 +222,7 @@ public static class DomainModelingParityCases {
           Cleared: Boolean default(false)
           NotCleared: policy { Cleared is false }
           Open: stage require NotCleared {
-            Clear: action { assign Cleared to true }
+            Clear: action (value: Boolean) { assign Cleared to value }
             Close: action { transition to Closed }
           }
           Closed: stage { }

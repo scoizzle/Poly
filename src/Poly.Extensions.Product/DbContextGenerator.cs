@@ -224,9 +224,10 @@ public sealed partial class DbContextGenerator {
         }
         var usings = new List<string> {
             "Microsoft.EntityFrameworkCore",
-            "System.Collections.Generic",
             "Poly.Runtime",
         };
+        if (fields.Count > 0)
+            usings.Add("System.Collections.Generic");
         if (_entities.Any(e => _storageLookup.TryGetValue(e.Name, out var store)
                 && store.Columns.Any(c => string.Equals(c.ClrTypeName, "DateTime", StringComparison.Ordinal))))
             usings.Add("System");

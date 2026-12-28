@@ -161,8 +161,8 @@ public class UiBackendHostEventBridgeIntegrationTests {
                             db.Set<Proposal>().Add(proposal);
                             db.SaveChanges();
                         }
-                        var decompAcceptBridge = new DecompositionObserveProposalAcceptedEventHandler(decompositionOptions);
-                        var realtimeAcceptBridge = new RealtimeObserveProposalAcceptedEventHandler(realtimeOptions);
+                        var decompAcceptBridge = new DecompositionObserveProposalAcceptedEventHandler();
+                        var realtimeAcceptBridge = new RealtimeObserveProposalAcceptedEventHandler();
                         var acceptDispatcher = new AuthoringProposalAcceptedEventDispatcher {
                             DecompositionObserveProposalAcceptedHandler = decompAcceptBridge.Handle,
                             RealtimeObserveProposalAcceptedHandler = realtimeAcceptBridge.Handle,

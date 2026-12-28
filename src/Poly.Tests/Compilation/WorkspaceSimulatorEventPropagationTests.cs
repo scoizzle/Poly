@@ -1,4 +1,5 @@
 using Poly.Compilation;
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Lowering;
 using Poly.Extensions.Product;
 
@@ -237,9 +238,12 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
         Observe: bind Producer Fired to OnFire request broadcast
         """;
 
-    private static WorkspaceCompileResult Compile(params (string File, string Source)[] documents) {
-        var compiled = HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)
+    private static WorkspaceCompileResult CompileRaw(params (string File, string Source)[] documents) =>
+        HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)
             .Compile([.. documents.Select(document => new WorkspaceDocument(document.File, document.Source))]);
+
+    private static WorkspaceCompileResult Compile(params (string File, string Source)[] documents) {
+        var compiled = CompileRaw(documents);
         if (!compiled.Succeeded)
             throw new InvalidOperationException(string.Join("; ",
                 compiled.Diagnostics.Where(diagnostic => diagnostic.IsError)
@@ -452,7 +456,7 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
     }
 
     [Test]
-    public async Task Simulator_IfComparison_DoesNotFilterReceivers_SeenEveryRowHitsMatchingRows() {
+    public async Task Simulator_BroadcastIfComparison_SeenEveryRowHitsMatchingRows() {
         var compiled = Compile(
             ("producer.poly", FilterProducer),
             ("consumer.poly", ConditionalFilterConsumer));
@@ -498,6 +502,25 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
         await Assert.That(Convert.ToInt64(simulator.FindInstance("consumer", rowA1.InstanceId!)!.Properties["hits"])).IsEqualTo(1L);
         await Assert.That(Convert.ToInt64(simulator.FindInstance("consumer", rowB.InstanceId!)!.Properties["hits"])).IsEqualTo(1L);
         await Assert.That(Convert.ToInt64(simulator.FindInstance("consumer", rowA2.InstanceId!)!.Properties["hits"])).IsEqualTo(1L);
+    }
+
+    [Test]
+    public async Task Compile_IfComparisonWithoutReceiverDeclaration_FailsClosedDmcon026() {
+        var consumer = ConditionalFilterConsumer.Replace(
+            "Observe: bind Producer Fired to OnFire request broadcast",
+            "Observe: bind Producer Fired to OnFire request",
+            StringComparison.Ordinal);
+        var result = CompileRaw(("producer.poly", FilterProducer), ("consumer.poly", consumer));
+        var document = result.Documents.Single(candidate => candidate.DomainName == "Consumer");
+        await Assert.That(document.Succeeded).IsFalse();
+        var diagnostic = document.Diagnostics.Single(candidate =>
+            candidate.Code == DomainModelDiagnosticCodes.ContractEventReceiverUnidentified
+            && candidate.IsError);
+        var bindLine = Array.FindIndex(consumer.Split('\n'),
+            line => line.StartsWith("Observe: bind", StringComparison.Ordinal)) + 1;
+        await Assert.That(diagnostic.Placed).IsTrue();
+        await Assert.That(diagnostic.Line).IsEqualTo(bindLine);
+        await Assert.That(diagnostic.Column).IsEqualTo(1);
     }
 
     [Test]

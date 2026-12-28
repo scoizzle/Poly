@@ -64,6 +64,22 @@ public sealed class GeneratedHostEventBridgeTests {
         ObserveDraftRejected: bind Producer DraftRejected to OnDraftRejected request
         """;
 
+    private const string WhereOnlyConsumer = """
+        domain ConsumerWhere
+        uses sqlite
+        uses producer
+
+        ProjectionResult: entity key(Id) {
+          Id: Text
+          draftRecorded: Boolean default(false)
+          OnDraftRecorded: action (request: DraftRecordedPayload) {
+            assign draftRecorded to true
+          }
+        }
+
+        ObserveDraftRecorded: bind Producer DraftRecorded to OnDraftRecorded request where Id == request.Id
+        """;
+
     private static WorkspaceCompileResult Compile() =>
         Compile(("producer.poly", Producer), ("consumer.poly", Consumer));
 
@@ -830,6 +846,89 @@ public sealed class GeneratedHostEventBridgeTests {
             """;
         var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
         await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+    }
+
+    [Test]
+    public async Task HostEventBridge_ExplicitWhereOnly_ZeroRowsFailsClosedMissingTarget_SimulatorParity() {
+        var compiled = Compile(("producer.poly", Producer), ("consumer.poly", WhereOnlyConsumer));
+        const string probe = """
+            using System;
+            using System.Linq;
+            using ConsumerWhere;
+            using Microsoft.Data.Sqlite;
+            using Microsoft.EntityFrameworkCore;
+            using Poly.Generated.Contracts;
+            using Poly.Generated.Host;
+            using Poly.Runtime;
+            using Producer;
+
+            namespace EventBridgeProbe;
+            public static class Probe
+            {
+                private sealed class Port : IStoragePort
+                {
+                    public bool Exists(string entity, string property, string value) => false;
+                    public bool ExistsKey(string entity, System.Collections.Generic.IReadOnlyList<string> properties, System.Collections.Generic.IReadOnlyList<string> values) => false;
+                }
+
+                private static T Must<T>(DomainResult<T> result) =>
+                    result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
+
+                public static string Run()
+                {
+                    using var consumerConnection = new SqliteConnection("Data Source=:memory:");
+                    consumerConnection.Open();
+                    var consumerOptions = new DbContextOptionsBuilder<ConsumerWhereDbContext>().UseSqlite(consumerConnection).Options;
+                    using (var seed = new ConsumerWhereDbContext(consumerOptions))
+                    {
+                        seed.Database.EnsureCreated();
+                        seed.Set<ProjectionResult>().Add(Must(ProjectionResult.Create("p1", seed)));
+                        seed.SaveChanges();
+                    }
+
+                    var handler = new ConsumerWhereObserveDraftRecordedEventHandler(consumerOptions);
+                    var missing = handler.Handle(new EventEnvelope<DraftRecordedPayload>(
+                        "e0", "producer", "DraftRecorded", "k0",
+                        new DraftRecordedPayload { Id = "p2", Reason = "missing" }, "p2"));
+                    if (missing.Succeeded || missing.ErrorKind != ContractErrorKind.MissingTarget)
+                        return $"where-only zero rows did not fail MissingTarget: {missing.ErrorKind}";
+                    using (var verify = new ConsumerWhereDbContext(consumerOptions))
+                    {
+                        var rows = verify.Set<ProjectionResult>().ToList();
+                        if (rows.Count != 1 || rows[0].Id != "p1" || rows[0].DraftRecorded)
+                            return "where-only zero rows mutated a non-matching row";
+                    }
+
+                    var matched = handler.Handle(new EventEnvelope<DraftRecordedPayload>(
+                        "e1", "producer", "DraftRecorded", "k1",
+                        new DraftRecordedPayload { Id = "p1", Reason = "match" }, "p1"));
+                    if (!matched.Succeeded)
+                        return $"where-only matching row failed: {matched.ErrorMessage}";
+                    using (var verify = new ConsumerWhereDbContext(consumerOptions))
+                    {
+                        if (!verify.Set<ProjectionResult>().Single(row => row.Id == "p1").DraftRecorded)
+                            return "where-only matching row was not updated";
+                    }
+                    return "ok";
+                }
+            }
+            """;
+        var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
+        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+
+        var simulator = new WorkspaceSimulator(compiled);
+        var row = simulator.Create("consumerwhere", "ProjectionResult", new Dictionary<string, object?> { ["Id"] = "p1" });
+        var run = simulator.Create("producer", "DecompositionRun", new Dictionary<string, object?> { ["Id"] = "p2" });
+        await Assert.That(row.Succeeded && run.Succeeded).IsTrue()
+            .Because($"{row.Message} {run.Message}");
+        var missingSim = simulator.Invoke("producer", run.InstanceId!, "PublishDraft", new Dictionary<string, object?> {
+            ["reason"] = "missing",
+        });
+        await Assert.That(missingSim.Succeeded).IsFalse();
+        await Assert.That(missingSim.Deliveries.Single().Failure!.Kind)
+            .IsEqualTo(Poly.DomainModeling.Lowering.FailureKind.MissingTarget);
+        await Assert.That(Convert.ToBoolean(simulator.FindInstance("producer", run.InstanceId!)!.Properties["published"])).IsFalse();
+        await Assert.That(Convert.ToBoolean(simulator.FindInstance("consumerwhere", row.InstanceId!)!.Properties["draftRecorded"])).IsFalse();
     }
 
 }

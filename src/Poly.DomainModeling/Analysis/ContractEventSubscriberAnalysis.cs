@@ -4,6 +4,7 @@ using Poly.DomainModeling.Ontology.Contract;
 using Poly.DomainModeling.Ontology.Effects;
 
 using Action = Poly.DomainModeling.Ontology.Action;
+using PrimitiveType = Poly.DomainModeling.Ontology.PrimitiveType;
 using ValueType = Poly.DomainModeling.Ontology.ValueType;
 
 namespace Poly.DomainModeling.Analysis;
@@ -206,12 +207,21 @@ public static class ContractEventSubscriberAnalysis {
         ?? domain.Types.OfType<ValueType>().FirstOrDefault(type =>
             string.Equals(type.Name, typeName, StringComparison.Ordinal));
 
+    private static bool IsPrimitivePayloadType(Domain domain, string typeName) =>
+        ContractIntegrationAnalyzer.IsPrimitiveSurfaceType(typeName)
+        || domain.Types.OfType<PrimitiveType>().Any(type =>
+            string.Equals(type.Name, typeName, StringComparison.Ordinal));
+
     /// <summary>Builds the consumer payload fields, applying declared field maps to their local names.</summary>
     internal static IReadOnlyList<ContractEventPayloadField> BuildPayloadFields(
         Domain consumerDomain, ImportedContract contract, ContractEndpoint endpoint, ContractBinding binding) {
-        var payload = FindValueType(consumerDomain, contract, endpoint.PayloadType.TypeName)
-            ?? throw new InvalidOperationException(
+        var payload = FindValueType(consumerDomain, contract, endpoint.PayloadType.TypeName);
+        if (payload is null) {
+            if (IsPrimitivePayloadType(consumerDomain, endpoint.PayloadType.TypeName))
+                return [];
+            throw new InvalidOperationException(
                 $"Contract '{contract.Name}' event '{endpoint.Name}' payload type '{endpoint.PayloadType.TypeName}' was not found.");
+        }
         var fieldMap = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var map in binding.FieldMaps)
             fieldMap.TryAdd(map.RemoteFieldName, map.LocalFieldName);

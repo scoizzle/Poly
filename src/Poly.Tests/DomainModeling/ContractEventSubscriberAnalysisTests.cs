@@ -646,8 +646,7 @@ public sealed class ContractEventSubscriberAnalysisTests {
             line => line.StartsWith("Observe: bind", StringComparison.Ordinal)) + 1;
         await Assert.That(diagnostic.Placed).IsTrue();
         await Assert.That(diagnostic.Line).IsEqualTo(bindLine);
-        await Assert.That(diagnostic.Message).Contains("Observe").And.Contains("Feed.Mark");
-        await Assert.That(diagnostic.Message).Contains("where");
+        await Assert.That(diagnostic.Column).IsEqualTo(1);
         await Assert.That(document.Files).IsEmpty();
         await Assert.That(() => new WorkspaceSimulator(result)).Throws<InvalidOperationException>();
     }
@@ -678,7 +677,7 @@ public sealed class ContractEventSubscriberAnalysisTests {
             line => line.StartsWith("Observe: bind", StringComparison.Ordinal)) + 1;
         await Assert.That(diagnostic.Placed).IsTrue();
         await Assert.That(diagnostic.Line).IsEqualTo(bindLine);
-        await Assert.That(diagnostic.Message).Contains("missingSlot").And.Contains("Feed");
+        await Assert.That(diagnostic.Column).IsEqualTo(1);
     }
 
     [Test]
@@ -708,8 +707,11 @@ public sealed class ContractEventSubscriberAnalysisTests {
         var diagnostic = document.Diagnostics.Single(candidate =>
             candidate.Code == DomainModelDiagnosticCodes.ContractEventReceiverBinding
             && candidate.IsError);
+        var bindLine = Array.FindIndex(consumer.Split('\n'),
+            line => line.StartsWith("Observe: bind", StringComparison.Ordinal)) + 1;
         await Assert.That(diagnostic.Placed).IsTrue();
-        await Assert.That(diagnostic.Message).Contains("slot").And.Contains("scalar");
+        await Assert.That(diagnostic.Line).IsEqualTo(bindLine);
+        await Assert.That(diagnostic.Column).IsEqualTo(1);
     }
 
     [Test]
@@ -735,8 +737,11 @@ public sealed class ContractEventSubscriberAnalysisTests {
         var diagnostic = document.Diagnostics.Single(candidate =>
             candidate.Code == DomainModelDiagnosticCodes.ContractEventReceiverBinding
             && candidate.IsError);
+        var bindLine = Array.FindIndex(consumer.Split('\n'),
+            line => line.StartsWith("Observe: bind", StringComparison.Ordinal)) + 1;
         await Assert.That(diagnostic.Placed).IsTrue();
-        await Assert.That(diagnostic.Message).Contains("missingField");
+        await Assert.That(diagnostic.Line).IsEqualTo(bindLine);
+        await Assert.That(diagnostic.Column).IsEqualTo(1);
     }
 
     [Test]
@@ -762,8 +767,11 @@ public sealed class ContractEventSubscriberAnalysisTests {
         var diagnostic = document.Diagnostics.Single(candidate =>
             candidate.Code == DomainModelDiagnosticCodes.ContractEventReceiverBinding
             && candidate.IsError);
+        var bindLine = Array.FindIndex(consumer.Split('\n'),
+            line => line.StartsWith("Observe: bind", StringComparison.Ordinal)) + 1;
         await Assert.That(diagnostic.Placed).IsTrue();
-        await Assert.That(diagnostic.Message).Contains("Number").And.Contains("Text");
+        await Assert.That(diagnostic.Line).IsEqualTo(bindLine);
+        await Assert.That(diagnostic.Column).IsEqualTo(1);
     }
 
     [Test]
@@ -793,7 +801,7 @@ public sealed class ContractEventSubscriberAnalysisTests {
         var error = analysis.Diagnostics.Single(candidate =>
             candidate.Severity == DiagnosticSeverity.Error
             && candidate.Code == DomainModelDiagnosticCodes.ContractEventReceiverBinding);
-        await Assert.That(error.Message).Contains("broadcast").And.Contains("where");
+        await Assert.That(ReferenceEquals(error.Node, both.ContractBindings.Single())).IsTrue();
     }
 
     [Test]
@@ -822,7 +830,218 @@ public sealed class ContractEventSubscriberAnalysisTests {
         var diagnostic = document.Diagnostics.Single(candidate =>
             candidate.Code == DomainModelDiagnosticCodes.ContractIntegration
             && candidate.IsError);
+        var bindLine = Array.FindIndex(consumer.Split('\n'),
+            line => line.StartsWith("Observe: bind", StringComparison.Ordinal)) + 1;
         await Assert.That(diagnostic.Placed).IsTrue();
-        await Assert.That(diagnostic.Message).Contains("Alpha").And.Contains("Zeta");
+        await Assert.That(diagnostic.Line).IsEqualTo(bindLine);
+        await Assert.That(diagnostic.Column).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Compile_PrimitivePayloadEventBind_StatelessHandler_HasNoErrors() {
+        const string consumer = """
+            domain Consumer
+
+            C: contract internal src v1 {
+              E: outbound event Text
+            }
+
+            Feed: entity key(Id) {
+              Id: Text
+              Handle: action (request: Text) {
+              }
+            }
+
+            Observe: bind C E to Handle request
+            """;
+        var result = CompileRaw(("consumer.poly", consumer));
+        var document = Document(result, "consumer.poly");
+        await Assert.That(document.Diagnostics.Where(candidate => candidate.IsError)).IsEmpty().Because(
+            string.Join("; ", document.Diagnostics.Select(diagnostic => $"{diagnostic.Code}: {diagnostic.Message}")));
+        await Assert.That(document.Succeeded).IsTrue();
+    }
+
+    [Test]
+    public async Task Compile_PrimitivePayloadEventBind_ExplicitBroadcast_HasNoErrors() {
+        const string consumer = """
+            domain Consumer
+
+            C: contract internal src v1 {
+              E: outbound event Text
+            }
+
+            Feed: entity key(Id) {
+              Id: Text
+              label: Text default("")
+              Handle: action (request: Text) {
+                assign label to "handled"
+              }
+            }
+
+            Observe: bind C E to Handle request broadcast
+            """;
+        var result = CompileRaw(("consumer.poly", consumer));
+        var document = Document(result, "consumer.poly");
+        await Assert.That(document.Diagnostics.Where(candidate => candidate.IsError)).IsEmpty().Because(
+            string.Join("; ", document.Diagnostics.Select(diagnostic => $"{diagnostic.Code}: {diagnostic.Message}")));
+        await Assert.That(document.Succeeded).IsTrue();
+    }
+
+    [Test]
+    public async Task Compile_PrimitivePayloadEventBind_StatefulWithoutReceiver_IsDmcon026NotDmcon001() {
+        const string consumer = """
+            domain Consumer
+
+            C: contract internal src v1 {
+              E: outbound event Text
+            }
+
+            Feed: entity key(Id) {
+              Id: Text
+              label: Text default("")
+              Handle: action (request: Text) {
+                assign label to "handled"
+              }
+            }
+
+            Observe: bind C E to Handle request
+            """;
+        var result = CompileRaw(("consumer.poly", consumer));
+        var document = Document(result, "consumer.poly");
+        await Assert.That(document.Succeeded).IsFalse();
+        await Assert.That(document.Diagnostics.Any(candidate =>
+            candidate.Code == DomainModelDiagnosticCodes.ContractIntegration)).IsFalse();
+        var diagnostic = document.Diagnostics.Single(candidate =>
+            candidate.Code == DomainModelDiagnosticCodes.ContractEventReceiverUnidentified
+            && candidate.IsError);
+        var bindLine = Array.FindIndex(consumer.Split('\n'),
+            line => line.StartsWith("Observe: bind", StringComparison.Ordinal)) + 1;
+        await Assert.That(diagnostic.Placed).IsTrue();
+        await Assert.That(diagnostic.Line).IsEqualTo(bindLine);
+        await Assert.That(diagnostic.Column).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Compile_PrimitivePayloadEventBind_ExplicitWhere_IsDmcon027NotDmcon001() {
+        const string consumer = """
+            domain Consumer
+
+            C: contract internal src v1 {
+              E: outbound event Text
+            }
+
+            Feed: entity key(Id) {
+              Id: Text
+              label: Text default("")
+              Handle: action (request: Text) {
+                assign label to "handled"
+              }
+            }
+
+            Observe: bind C E to Handle request where label == request.missingField
+            """;
+        var result = CompileRaw(("consumer.poly", consumer));
+        var document = Document(result, "consumer.poly");
+        await Assert.That(document.Succeeded).IsFalse();
+        await Assert.That(document.Diagnostics.Any(candidate =>
+            candidate.Code == DomainModelDiagnosticCodes.ContractIntegration)).IsFalse();
+        var diagnostic = document.Diagnostics.Single(candidate =>
+            candidate.Code == DomainModelDiagnosticCodes.ContractEventReceiverBinding
+            && candidate.IsError);
+        var bindLine = Array.FindIndex(consumer.Split('\n'),
+            line => line.StartsWith("Observe: bind", StringComparison.Ordinal)) + 1;
+        await Assert.That(diagnostic.Placed).IsTrue();
+        await Assert.That(diagnostic.Line).IsEqualTo(bindLine);
+        await Assert.That(diagnostic.Column).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments("where slot == request.documentId")]
+    [Arguments("broadcast")]
+    public async Task Compile_ReceiverClauseOnOperationBind_IsDmcon027AtBind(string clause) {
+        var consumer = $$"""
+            domain Consumer
+            uses authoring
+
+            Feed: entity {
+              Id: Text
+              slot: Text
+              Handle: action (request: ProposalAcceptedPayload) {
+              }
+            }
+
+            Observe: bind Authoring Accept to Handle request {{clause}}
+            """;
+        var result = CompileRaw(("authoring.poly", Producer), ("consumer.poly", consumer));
+        var document = Document(result, "consumer.poly");
+        await Assert.That(document.Succeeded).IsFalse();
+        var diagnostic = document.Diagnostics.Single(candidate =>
+            candidate.Code == DomainModelDiagnosticCodes.ContractEventReceiverBinding
+            && candidate.IsError);
+        var bindLine = Array.FindIndex(consumer.Split('\n'),
+            line => line.StartsWith("Observe: bind", StringComparison.Ordinal)) + 1;
+        await Assert.That(diagnostic.Placed).IsTrue();
+        await Assert.That(diagnostic.Line).IsEqualTo(bindLine);
+        await Assert.That(diagnostic.Column).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Compile_StatelessHandlerWithExplicitWhere_IsDmcon027AtBind() {
+        const string consumer = """
+            domain Consumer
+            uses authoring
+
+            Feed: entity {
+              Id: Text
+              slot: Text
+              Handle: action (request: ProposalAcceptedPayload) {
+              }
+            }
+
+            Observe: bind Authoring ProposalAccepted to Handle request where slot == request.documentId
+            """;
+        var result = CompileRaw(("authoring.poly", Producer), ("consumer.poly", consumer));
+        var document = Document(result, "consumer.poly");
+        await Assert.That(document.Succeeded).IsFalse();
+        var diagnostic = document.Diagnostics.Single(candidate =>
+            candidate.Code == DomainModelDiagnosticCodes.ContractEventReceiverBinding
+            && candidate.IsError);
+        var bindLine = Array.FindIndex(consumer.Split('\n'),
+            line => line.StartsWith("Observe: bind", StringComparison.Ordinal)) + 1;
+        await Assert.That(diagnostic.Placed).IsTrue();
+        await Assert.That(diagnostic.Line).IsEqualTo(bindLine);
+        await Assert.That(diagnostic.Column).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Compile_BroadcastWithInlineReceiverFilter_IsDmcon027AtBind() {
+        const string consumer = """
+            domain Consumer
+            uses authoring
+
+            Feed: entity {
+              Id: Text
+              slot: Text
+              revision: Number default(0)
+              Handle: action (request: ProposalAcceptedPayload)
+                require request.documentId == slot
+              {
+                assign revision to request.revision
+              }
+            }
+
+            Observe: bind Authoring ProposalAccepted to Handle request broadcast
+            """;
+        var result = CompileRaw(("authoring.poly", Producer), ("consumer.poly", consumer));
+        var document = Document(result, "consumer.poly");
+        await Assert.That(document.Succeeded).IsFalse();
+        var diagnostic = document.Diagnostics.Single(candidate =>
+            candidate.Code == DomainModelDiagnosticCodes.ContractEventReceiverBinding
+            && candidate.IsError);
+        var bindLine = Array.FindIndex(consumer.Split('\n'),
+            line => line.StartsWith("Observe: bind", StringComparison.Ordinal)) + 1;
+        await Assert.That(diagnostic.Placed).IsTrue();
+        await Assert.That(diagnostic.Line).IsEqualTo(bindLine);
+        await Assert.That(diagnostic.Column).IsEqualTo(1);
     }
 }

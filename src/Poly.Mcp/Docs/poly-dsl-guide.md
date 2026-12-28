@@ -377,16 +377,21 @@ handler's entity with a payload field of the local payload shape (the field is c
 minimal internal propagation DTO even if the action never reads it), or the trailing keyword
 `broadcast` declares that every existing instance of the handler's entity receives the event.
 The two are mutually exclusive and each takes one clause; malformed `where`, duplicate clauses
-and `where ... broadcast` are positioned grammar errors. For a stateful handler (any action that
-touches its receiver), `where` and inline top-level `require` payload equality guards are the only
-receiver filters; a stateful handler with neither and no `broadcast` is a compile error
-`DMCON026` positioned on the bind, naming the binding and `Entity.Action` and saying how to fix
-it. A stateful handler with explicit `broadcast` receives the event on every instance (zero
-instances is a successful no-op); a filtered handler fails closed `MissingTarget` when no instance
-matches and never falls back to another entity or row; an inline filter is not inferred from
-`if`/`match`/quantifier bodies, names, or aggregate ids. The shared analyzer also rejects a
-`where` clause naming a missing/non-scalar receiver property, a missing payload field, a type
-mismatch, or both `where` and `broadcast` as `DMCON027`, and refuses an event bind whose action
+and `where ... broadcast` are positioned grammar errors. Receiver clauses apply only to contract
+event binds and apply uniformly to every event bind, including binds to hand-authored in-document
+(`internal`) contracts; a `where` or `broadcast` clause on an operation bind is refused as
+`DMCON027` positioned on the bind. For a stateful handler (any action that touches its receiver),
+`where` and inline top-level `require` payload equality guards are the only receiver filters; a
+stateful handler with neither and no `broadcast` is a compile error `DMCON026` positioned on the
+bind, naming the binding and `Entity.Action` and saying how to fix it. A stateful handler with
+explicit `broadcast` receives the event on every instance (zero instances is a successful no-op)
+and cannot also declare an inline receiver `require` equality filter (`DMCON027`); a filtered
+handler fails closed `MissingTarget` when no instance matches and never falls back to another
+entity or row; an inline filter is not inferred from `if`/`match`/quantifier bodies, names, or
+aggregate ids. The shared analyzer also rejects a `where` clause naming a missing/non-scalar
+receiver property, a missing payload field, a type mismatch, both `where` and `broadcast`, an
+explicit `where` clause on a stateless handler that would load no receiver row, and `broadcast`
+combined with an inline receiver equality filter as `DMCON027`, and refuses any bind whose action
 name exists on more than one entity instead of guessing the receiver (`#1678`). A receiver-free
 stateless handler (empty body, only inline payload guards) needs no receiver declaration and runs
 its payload validation without loading a row. Delivery is host-mediated synchronous in-context

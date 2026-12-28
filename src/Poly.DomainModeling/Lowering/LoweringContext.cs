@@ -178,6 +178,14 @@ public sealed record LoweringContext(
     /// <summary>Required to-one navigations already guarded before an invoke in the action body; the
     /// invoke-site guard is skipped for these so the emitted null check is not duplicated.</summary>
     internal IReadOnlySet<string>? HoistedRequiredNavigations { get; init; }
+
+    /// <summary>The aggregates an action's facts method takes as parameters (<see cref="ActionAggregateFacts"/>),
+    /// keyed by the aggregate node (by reference): each lowers to its parameter, and a named policy that reads one
+    /// is inlined so the parameter replaces its loaded-collection read.</summary>
+    internal IReadOnlyDictionary<DomainExpression, Node>? AggregateFacts { get; init; }
+
+    /// <summary>The named policies being inlined around this pass, so a policy is never inlined into itself.</summary>
+    internal IReadOnlySet<string>? InlinedPolicies { get; init; }
 }
 
 /// <summary>Collects private helper methods extracted for policy quantifiers.</summary>

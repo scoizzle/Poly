@@ -296,6 +296,7 @@ public sealed partial class DbContextGenerator {
             TypeReference.To(typeof(bool)),
             Parameters: [transactionParam],
             Body: new Block([new Return(sameTarget)]),
+            IsOverride: true,
             AccessModifier: AccessModifier.Public);
     }
 

@@ -897,6 +897,16 @@ on the element path `Entity.Create`, guarded by the policy — and nothing is cr
 So an instance never starts in a stage its own values falsify (#576); a requirement the `entry`
 establishes is satisfied, and a stage the instance is not in is not the one `Create` is judged by.
 
+Analyze judges the stage an action lands in — the destination of an unconditional `transition to`, or the
+stage it stays in — on the action's post-state: its `require`s plus its effects, with straight-line assigns
+substituted. An action whose effects provably make a landing stage's `require` false can never succeed and is
+the error `DMEFF023`. An action need not repeat a destination stage's `require`: one its effects establish
+(`assign closed to true` before `transition to Resolved` into `Resolved: stage require IsClosed`) draws no
+finding, and one that depends on an argument (`assign closed to done`) is the action's implicit post-condition,
+which the runtime re-check above enforces. A transition whose effects write what a destination `require` reads in
+a way analysis cannot follow (inside an `if`, through an `invoke`, or a `create in` a counted relationship) is the
+warning `DMEFF024`; the same re-check guards it.
+
 <!-- poly-verify: fragment:entity wrapper:entity-stage-require -->
 ```poly
 HasNote: policy { Note is not null }
@@ -1285,6 +1295,17 @@ parent's create-in action. Analysis warns (`DMSTR012`) on a workspace non-root e
 internal child factory when no action creates it; the simulator's create door matches that workspace boundary.
 `require not PolicyName` negates the policy; a `require not P` refusal reports the real policy name `P`
 (not `not_P`) as its guard.
+
+A `require` is checked before the action's effects. One that the earlier requires (or the action's stage
+`require`s) already make always true checks nothing at entry and is the warning `DMEFF022`: with
+`require not isComplete`, a later `require CompleteHasNoUnaccounted` where
+`CompleteHasNoUnaccounted: policy { not isComplete or count entries where state is Unmapped == 0 }` is vacuous.
+When the action's effects can make such a require false (`assign isComplete to true`), the action enforces it on
+the state its effects leave: a straight-line body checks it at entry with the assigns substituted (here
+`count entries where state is Unmapped == 0`), before any write; any other body re-checks it after its effects.
+Either way a violation is a `Policy` failure guarded by the policy's name, and the writes roll back. A vacuous
+require the effects cannot falsify (`require not success` then `require ColumnAccounting` where the policy is
+`not success or …` and the action never assigns `success`) is only the warning.
 
 An inline guard is `require <expression>` and reads the enclosing action's parameters alongside the entity's
 properties, with parameter types checked as ordinary properties; a dotted read on a value-type payload parameter

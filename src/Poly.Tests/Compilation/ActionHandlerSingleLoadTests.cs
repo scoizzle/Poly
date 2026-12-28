@@ -7,7 +7,8 @@ namespace Poly.Tests.Compilation;
 /// <summary>
 /// #1696: an action handler with state/collection guards loads the entity once by route key with
 /// the full action read plan; a guard miss is the entity action's Policy failure, never a filtered
-/// load followed by a guardState projection and a second retry query.
+/// load followed by a guardState projection and a second retry query. A read-only aggregate a guard
+/// needs rides that one load as a scalar subquery the entity's facts method takes.
 /// </summary>
 public sealed class ActionHandlerSingleLoadTests {
     private const string GuardMiss = """
@@ -65,20 +66,21 @@ public sealed class ActionHandlerSingleLoadTests {
         await Assert.That(CountOccurrences(method, "_db.Ledgers")).IsEqualTo(1);
         await Assert.That(CountOccurrences(method, "DomainFailure.MissingTarget")).IsEqualTo(1);
         await Assert.That(method).DoesNotContain("AnyAsync");
-        await Assert.That(method).DoesNotContain("Select(");
+        await Assert.That(CountOccurrences(method, "Select(")).IsEqualTo(1);
         await Assert.That(method).DoesNotContain("guardState");
         await Assert.That(method).DoesNotContain("GuardState");
         await Assert.That(method).DoesNotContain("AsSplitQuery");
 
         var query = method.IndexOf(".SingleOrDefaultAsync", StringComparison.Ordinal);
         var queryLine = method[method.LastIndexOf('\n', query)..method.IndexOf('\n', query)];
-        await Assert.That(queryLine).Contains(".Include(x => x.Entries.Where(");
+        await Assert.That(queryLine).Contains(".Select(x => new AddLoad(x, !x.Entries.Any(item0 => ");
         await Assert.That(queryLine).Contains("x => x.Id == id");
+        await Assert.That(queryLine).DoesNotContain(".Include(");
         await Assert.That(queryLine).DoesNotContain("Status");
 
         await Assert.That(method).DoesNotContain("blocked by guard 'status");
         await Assert.That(method).DoesNotContain("blocked by guard 'none entries");
-        await Assert.That(method).Contains("var result = entity.Add(label);");
+        await Assert.That(method).Contains("var result = entity.__AddWithFacts(label, loaded.NoEntries);");
         await Assert.That(method).Contains("if (!result.IsSuccess)");
         await Assert.That(source).DoesNotContain("GuardState");
     }
@@ -102,22 +104,40 @@ public sealed class ActionHandlerSingleLoadTests {
           {
             if (count entries > 0) { assign status to "nonempty" }
           }
+
+          Grow: action (label: Text)
+            require none entries where code == label
+          {
+            if (count entries > 0) { create in entries { code: label } }
+          }
         }
         """;
 
     [Test]
-    public async Task GuardOnlyCollection_IsFiltered_ButBodyCollectionRead_KeepsFullInclude() {
+    public async Task GuardOnlyCollection_IsProjected_ButBodyCollectionChange_KeepsFullInclude() {
         var guardOnly = FileSource(GuardMiss, "GuardMissHandlers.cs");
         var add = guardOnly[guardOnly.IndexOf("AddAsync(string id", StringComparison.Ordinal)..];
         add = add[..add.IndexOf("\n    }\n", StringComparison.Ordinal)];
-        await Assert.That(add).Contains(".Include(x => x.Entries.Where(");
-        await Assert.That(add).DoesNotContain(".Include(x => x.Entries)");
+        await Assert.That(add).Contains(".Select(x => new AddLoad(x, !x.Entries.Any(");
+        await Assert.That(add).DoesNotContain(".Include(");
 
         var bodyRead = FileSource(GuardAndBodyRead, "GuardBodyReadHandlers.cs");
+        // A body condition over a collection no effect changes is projected like the guard; `count entries > 0` only
+        // asks for emptiness, so it is an EXISTS, not a COUNT.
         var inspect = bodyRead[bodyRead.IndexOf("InspectAsync(string id", StringComparison.Ordinal)..];
         inspect = inspect[..inspect.IndexOf("\n    }\n", StringComparison.Ordinal)];
-        await Assert.That(inspect).Contains(".Include(x => x.Entries)");
-        await Assert.That(inspect).DoesNotContain(".Include(x => x.Entries.Where(");
+        await Assert.That(inspect).Contains(", x.Entries.Any())");
+        await Assert.That(inspect).DoesNotContain(".Count");
+        await Assert.That(inspect).Contains("var result = entity.__InspectWithFacts(label, loaded.NoEntries, loaded.AnyEntries);");
+        await Assert.That(inspect).DoesNotContain(".Include(");
+        // A body that changes the collection it reads loads it, and the entity method computes every aggregate
+        // over those rows: no redundant subquery.
+        var grow = bodyRead[bodyRead.IndexOf("GrowAsync(string id", StringComparison.Ordinal)..];
+        grow = grow[..grow.IndexOf("\n    }\n", StringComparison.Ordinal)];
+        await Assert.That(grow).Contains(".Include(x => x.Entries)");
+        await Assert.That(grow).DoesNotContain(".Include(x => x.Entries.Where(");
+        await Assert.That(grow).DoesNotContain("Select(");
+        await Assert.That(grow).Contains("var result = entity.Grow(label);");
     }
 
 }

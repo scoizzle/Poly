@@ -1247,7 +1247,7 @@ public sealed class CSharpWriter {
                 return FieldText(field, indent);
             case TypeDefinitionNode nestedType:
                 WriteTypeDefinition(sb, nestedType, indent, nested: true);
-                return sb.ToString();
+                return sb.ToString().TrimEnd('\n', '\r');
             default:
                 WriteStatement(sb, member, indent);
                 return sb.ToString().TrimEnd('\n', '\r');

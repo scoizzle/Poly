@@ -174,6 +174,11 @@ public sealed partial class MinimalApiGenerator {
         "System.Diagnostics.CodeAnalysis.SuppressMessage(\"Style\", \"IDE0060:Remove unused parameter\", Justification = \"Generated internal event-handler signature carries the internal propagation payload.\")",
         []);
 
+    private static AttributeNode SuppressUnreadAuthoredParameters(IReadOnlyList<string> names) => new(
+        "System.Diagnostics.CodeAnalysis.SuppressMessage(\"Style\", \"IDE0060:Remove unused parameter\", Justification = "
+        + $"\"Public DSL action signature preserves authored parameter(s): {string.Join(", ", names)}.\")",
+        []);
+
     private MethodDefinitionNode? BuildStatelessEventHandlerMethod(
         Entity entity, BehaviorAction action, EventActionSubscription subscription) {
         var definition = subscription.Definition;
@@ -265,6 +270,8 @@ public sealed partial class MinimalApiGenerator {
                     new Return(SuccessExpression(returnType, isVoid)),
                 ])));
         }
+        if (sharesTransaction)
+            nodes.Add(JoinAmbientTransactionCall());
         Node query = DbMember(Pluralizer.Pluralize(entity.Name));
         var relationship = plan.Relationship
             ?? throw new InvalidOperationException(
@@ -396,6 +403,9 @@ public sealed partial class MinimalApiGenerator {
 
         var store = GetStorageEntity(entity);
         var key = RouteKeyFor(store);
+        var sharesTransaction = DomainModuleLowering.ActionDispatchesContractEventHook(_domain, entity, action.Name);
+        if (sharesTransaction)
+            nodes.Add(JoinAmbientTransactionCall());
         Node query = DbMember(Pluralizer.Pluralize(entity.Name));
         var relationship = plan.Relationship
             ?? throw new InvalidOperationException(
@@ -425,7 +435,6 @@ public sealed partial class MinimalApiGenerator {
             new Equal(new Member(entities, "Count"), new Constant(0)),
             new Block([new Return(SuccessExpression(returnType, isVoid))])));
 
-        var sharesTransaction = DomainModuleLowering.ActionDispatchesContractEventHook(_domain, entity, action.Name);
         var actionNodes = new List<Node>();
         var actionLocals = new List<Node>();
         var authored = new Dictionary<string, Node>(StringComparer.Ordinal);
@@ -483,6 +492,9 @@ public sealed partial class MinimalApiGenerator {
             ? method with { Attributes = [SuppressUnusedPayloadParameter()] }
             : method;
     }
+
+    private static Invoke JoinAmbientTransactionCall() =>
+        new(new Member(new NamedTypeReference("PolyRuntimeStorage", "Poly.Runtime"), "JoinAmbientTransaction"), Db);
 
     private static IReadOnlyList<string> PolicyNamesOf(Entity entity) =>
         [.. entity.Policies
@@ -699,6 +711,9 @@ public sealed partial class MinimalApiGenerator {
 
     private TypeDefinitionNode? BuildActionsType(Entity entity, IReadOnlyList<BehaviorAction> actions, string dbContextName, bool createsDirectly) {
         var methods = new List<MethodDefinitionNode>();
+        _actionLoadRecords.Clear();
+        _actionLoadRecordNames.Clear();
+        _actionLoadRecordNames.Add($"{entity.Name}Actions");
         if (createsDirectly && BuildCreateHandlerMethod(entity, dbContextName) is { } createMethod)
             methods.Add(createMethod);
         var dependencies = ContractDependenciesOf(entity, actions);
@@ -724,7 +739,8 @@ public sealed partial class MinimalApiGenerator {
         }
         if (methods.Count == 0)
             return null;
-        return HandlerType($"{entity.Name}Actions", dbContextName, methods, dependencies.Values.ToList());
+        var type = HandlerType($"{entity.Name}Actions", dbContextName, methods, dependencies.Values.ToList());
+        return _actionLoadRecords.Count == 0 ? type : type with { NestedTypes = [.. _actionLoadRecords] };
     }
 
     private TypeDefinitionNode BuildQueriesType(Entity entity, IReadOnlyList<string> policies, string dbContextName) {
@@ -1060,12 +1076,25 @@ public sealed partial class MinimalApiGenerator {
                 TypeArguments: [HandlerParameterType(action.ResultTypeName)]);
         var taskType = new NamedTypeReference(TaskTypeName, TypeArguments: [returnType]);
         var handlerMethodName = $"{DomainTypeMapping.ToPascalCase(action.Name)}Async";
-        MethodDefinitionNode DefineHandler(Block body) => new(
-            handlerMethodName,
-            taskType,
-            parameters,
-            body,
-            IsAsync: true);
+        MethodDefinitionNode DefineHandler(Block body) {
+            var method = new MethodDefinitionNode(
+                handlerMethodName,
+                taskType,
+                parameters,
+                body,
+                IsAsync: true);
+            // A facts method takes only the authored parameters its body reads; the route keeps the authored
+            // signature, as the entity's action method does.
+            var referenced = new HashSet<string>(StringComparer.Ordinal);
+            CollectReferencedVariables(body, referenced);
+            var unread = actionParamNodes
+                .Where(parameter => parameters.Contains(parameter) && !referenced.Contains(parameter.Name))
+                .Select(parameter => parameter.Name)
+                .ToList();
+            return unread.Count == 0
+                ? method
+                : method with { Attributes = [SuppressUnreadAuthoredParameters(unread)] };
+        }
 
         var locals = new List<Node>();
         var nodes = new List<Node>();
@@ -1100,11 +1129,25 @@ public sealed partial class MinimalApiGenerator {
             ? new HashSet<string>(StringComparer.Ordinal)
             : ActionArgumentValidation.ParameterNames(entity, actionDefinition, _domain, _analysis, validationPlan)
                 .ToHashSet(StringComparer.Ordinal);
-        var guardCollections = FindGuardCollectionPlan(entity, action, [keyParamName]);
-        if (guardCollections is not null)
-            _handlersNeedLinq = true;
-        var reads = guardCollections is null ? ReadsOf(entity, action) : ReadsOf(entity, action, guardCollections.IgnoredNodes);
+        var factPlan = PlanHandlerFacts(entity, action, [keyParamName]);
+        var (guardCollections, reads) = PlanActionReads(factPlan);
         var thisReads = reads.Roots.FirstOrDefault(root => root.Name == "this")?.Children ?? [];
+        // A body that loads every collection a fact reads gets nothing from a subquery: the entity method computes
+        // those aggregates over the rows it loads.
+        if (factPlan is not null
+            && factPlan.Facts.All(fact => thisReads.Any(node => string.Equals(node.Navigation, fact.Navigation, StringComparison.Ordinal)))) {
+            factPlan = null;
+            (guardCollections, reads) = PlanActionReads(null);
+            thisReads = reads.Roots.FirstOrDefault(root => root.Name == "this")?.Children ?? [];
+        }
+        if (guardCollections is not null || factPlan is not null)
+            _handlersNeedLinq = true;
+        (GuardCollectionPlan? Guards, ActionReads Reads) PlanActionReads(HandlerFactPlan? facts) {
+            var guards = FindGuardCollectionPlan(entity, action, [keyParamName], facts?.Decided);
+            return (guards, guards is not null || facts is not null
+                ? ReadsOf(entity, action, guards?.IgnoredNodes, guards?.IgnoredEffectConditionNodes, facts?.Decided)
+                : ReadsOf(entity, action));
+        }
         var guardIncludes = guardCollections?.CollectionIncludes
             .Where(include => !thisReads.Any(node => string.Equals(node.Navigation, include.Navigation, StringComparison.Ordinal)))
             .ToList();
@@ -1119,6 +1162,9 @@ public sealed partial class MinimalApiGenerator {
                 if (referenced.Contains(normalized.LocalName))
                     normalizedGuardDateTimes.Add(normalized);
         }
+        foreach (var normalized in factPlan?.NormalizedDateTimes ?? [])
+            if (!normalizedGuardDateTimes.Any(existing => string.Equals(existing.LocalName, normalized.LocalName, StringComparison.Ordinal)))
+                normalizedGuardDateTimes.Add(normalized);
         var query = BuildLoadedQuery(DbMember(Pluralizer.Pluralize(entity.Name)), entity.Name, thisReads, guardIncludes,
             noTracking: IsReadOnlyBehaviorAction(entity, action));
         var keyParam = new Variable(keyParamName);
@@ -1138,6 +1184,10 @@ public sealed partial class MinimalApiGenerator {
         // Entity-reference action parameters arrive as their target's route key. Resolve each one inside
         // this DbContext, loading the navigations the action reads through it, so the domain action always
         // receives a tracked graph (a missing key is a typed MissingTarget, never a fabricated instance).
+        // A handler that shares the event transaction joins a joinable ambient transaction before its first
+        // query, so a separate same-target connection reads the caller's uncommitted writes.
+        if (sharesTransaction)
+            nodes.Add(JoinAmbientTransactionCall());
         var entityRefReads = entityRefParameters.Count == 0 ? null : reads;
         foreach (var entityRef in entityRefParameters) {
             var keyValue = new Variable(entityRef.KeyParameterName);
@@ -1182,20 +1232,41 @@ public sealed partial class MinimalApiGenerator {
                 new Member(new TypeReference("Poly.Runtime.DateTimeInstant"), "ToUtc"),
                 new Variable(normalized.ParameterName))));
         }
-        locals.Add(entityVar);
-        nodes.Add(new Assignment(entityVar, BuildEntityLoad()));
-        nodes.Add(new IfStatement(
-            new Equal(entityVar, new Constant(null!)),
-            new Block([FailureReturn(returnType, "MissingTarget",
-                new Constant($"{entity.Name} not found."),
-                new Constant($"{entity.Name}.{key.Name}"))])));
+        Variable? loadedVar = null;
+        if (factPlan is not null) {
+            // The root and every aggregate fact in one SELECT: the root stays tracked for the save, and no child
+            // row is loaded for a fact.
+            loadedVar = new Variable(FreshLocal(takenNames, "loaded"));
+            locals.Add(loadedVar);
+            nodes.Add(new Assignment(loadedVar,
+                BuildFactProjectionLoad(query, routePredicate, AddActionLoadRecord(entity, action, factPlan), factPlan)));
+            nodes.Add(new IfStatement(
+                new Equal(loadedVar, new Constant(null!)),
+                new Block([FailureReturn(returnType, "MissingTarget",
+                    new Constant($"{entity.Name} not found."),
+                    new Constant($"{entity.Name}.{key.Name}"))])));
+            locals.Add(entityVar);
+            nodes.Add(new Assignment(entityVar, new Member(loadedVar, "Entity")));
+        }
+        else {
+            locals.Add(entityVar);
+            nodes.Add(new Assignment(entityVar, BuildEntityLoad()));
+            nodes.Add(new IfStatement(
+                new Equal(entityVar, new Constant(null!)),
+                new Block([FailureReturn(returnType, "MissingTarget",
+                    new Constant($"{entity.Name} not found."),
+                    new Constant($"{entity.Name}.{key.Name}"))])));
+        }
         var restoreCall = RestoreSubscribersCall(MovesOfAction(entity, action.Name), new Variable("ct")).ToList();
         if (sharesTransaction)
             actionNodes.AddRange(restoreCall);
         else
             nodes.AddRange(restoreCall);
 
-        if (TryBuildActionInvokeArguments(entity, action, actionParamNodes, dependencies) is not { } invokeArgs)
+        var invokeArgs = factPlan is not null
+            ? TryBuildFactsInvokeArguments(entity, action, factPlan, actionParamNodes, loadedVar!, dependencies)
+            : TryBuildActionInvokeArguments(entity, action, actionParamNodes, dependencies);
+        if (invokeArgs is null)
             return null;
         var resultVar = new Variable("result");
         if (sharesTransaction)
@@ -1203,7 +1274,7 @@ public sealed partial class MinimalApiGenerator {
         else
             locals.Add(resultVar);
         actionNodes.Add(new Assignment(resultVar, new Invoke(
-            new Member(entityVar, action.Name), [.. invokeArgs])));
+            new Member(entityVar, factPlan is not null ? factPlan.FactsMethod.Name : action.Name), [.. invokeArgs])));
         if (IsActionReadOnly(entity, action)) {
             actionNodes.Add(new Return(resultVar));
             return FinishAction();
@@ -1973,8 +2044,11 @@ public sealed partial class MinimalApiGenerator {
             }
             query = current;
         }
+        var singleRowBranches = 0;
         foreach (var include in guardIncludes ?? []) {
             collectionBranches.Add("0:" + include.Navigation);
+            if (include.TakeBound is Constant { Value: int and <= 1 })
+                singleRowBranches++;
             var lambdaParam = new Parameter("x");
             Node body = new Member(new Variable("x"), include.Navigation);
             if (include.Predicate is not null) {
@@ -1987,8 +2061,12 @@ public sealed partial class MinimalApiGenerator {
                 new Member(query, "Include"),
                 new Lambda([lambdaParam], body));
         }
-        if (collectionBranches.Count >= 2)
+        // A collection read of at most one row joins without multiplying the other branches' rows, so
+        // the route load stays one SQL statement unless two branches can each return many rows.
+        if (collectionBranches.Count - singleRowBranches >= 2)
             query = new Invoke(new Member(query, "AsSplitQuery"));
+        else if (collectionBranches.Count >= 2)
+            query = new Invoke(new Member(query, "AsSingleQuery"));
         if (noTracking && !hasInversePair)
             query = new Invoke(new Member(query, "AsNoTracking"));
         return query;

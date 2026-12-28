@@ -36,13 +36,23 @@ public static class EntityDeclarationOrder {
             entity.Properties.Count + entity.Navigations.Count + entity.Stages.Count
             + entity.Actions.Count + entity.Policies.Count);
 
+        // Index the candidates by (Kind, Name) in candidate-list order, so each MemberOrder entry claims the
+        // first unclaimed match in O(1) instead of rescanning the whole member list (#1125).
+        var remaining = new Dictionary<(EntityMemberKind Kind, string Name), Queue<Node>>();
+        foreach (var kind in Enum.GetValues<EntityMemberKind>()) {
+            foreach (var node in Candidates(entity, kind)) {
+                var key = (kind, NameOf(node));
+                if (!remaining.TryGetValue(key, out var queue))
+                    remaining[key] = queue = new Queue<Node>();
+                queue.Enqueue(node);
+            }
+        }
+
         // First match per (Kind, Name); an entry that resolves to nothing places nothing.
         foreach (var entry in entity.MemberOrder) {
-            var node = Candidates(entity, entry.Kind)
-                .FirstOrDefault(n => string.Equals(NameOf(n), entry.Name, StringComparison.Ordinal)
-                    && !claimed.Contains(n));
-            if (node is null)
+            if (!remaining.TryGetValue((entry.Kind, entry.Name), out var queue) || queue.Count == 0)
                 continue;
+            var node = queue.Dequeue();
             claimed.Add(node);
             members.Add(new OrderedMember(entry.Kind, node));
         }

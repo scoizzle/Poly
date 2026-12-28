@@ -8,7 +8,9 @@ namespace Poly.Tests.Compilation;
 /// #1633/#1623/#1696: parameter-only guards stay in C# before the single route-key entity load
 /// (a null string returns Required), the entity action is the single state/collection guard
 /// evaluator with the exact typed Policy failure, and the generated handler has no guardState
-/// projection, no per-guard AnyAsync chain, and no guard-miss retry query.
+/// projection, no per-guard AnyAsync chain, and no guard-miss retry query. A read-only aggregate a
+/// guard needs is a scalar subquery next to the tracked root in that one load, passed to the
+/// entity's facts method, instead of an Include of child rows.
 /// </summary>
 public sealed class GuardSqlCodegenTests {
     private const string GuardClient = """
@@ -137,7 +139,9 @@ public sealed class GuardSqlCodegenTests {
             await Assert.That(query).IsGreaterThan(validationCall);
             await Assert.That(method).DoesNotContain("guardState");
             await Assert.That(method).DoesNotContain("GuardState");
-            await Assert.That(method).DoesNotContain("Select(x =>");
+            // The collection guard's existence fact is a scalar subquery beside the root, not loaded child rows.
+            await Assert.That(method).Contains("!x.Entries.Any(item0 => ");
+            await Assert.That(method).DoesNotContain(".Include(");
             await Assert.That(CountOccurrences(method, ".SingleOrDefaultAsync")).IsEqualTo(1);
             await Assert.That(CountOccurrences(method, "DomainFailure.MissingTarget")).IsEqualTo(1);
             await Assert.That(method).Contains("if (!result.IsSuccess)");
@@ -156,10 +160,11 @@ public sealed class GuardSqlCodegenTests {
         await Assert.That(validateAddAfter).DoesNotContain("DomainFailure.Policy");
         await Assert.That(validateAddAfter).DoesNotContain("label.Length");
         await Assert.That(addBefore).Contains("Ledger.__ValidateAddBefore(label)");
-        await Assert.That(addBefore).Contains("var result = entity.AddBefore(label);");
-        await Assert.That(addBefore).Contains(".Include(x => x.Entries.Where(");
+        await Assert.That(addBefore).Contains(".Where(x => x.Id == id).Select(x => new AddBeforeLoad(x, ");
+        await Assert.That(addBefore).Contains("var result = entity.__AddBeforeWithFacts(label, loaded.NoEntries);");
         await Assert.That(addAfter).Contains("Ledger.__ValidateAddAfter(label)");
-        await Assert.That(addAfter).Contains("var result = entity.AddAfter(label);");
+        await Assert.That(addAfter).Contains("var result = entity.__AddAfterWithFacts(label, loaded.NoEntries);");
+        await Assert.That(source).Contains("private sealed record AddBeforeLoad(Ledger Entity, bool NoEntries);");
         await Assert.That(source).DoesNotContain("GuardState");
         await Assert.That(source).DoesNotContain("guardState");
 
@@ -215,10 +220,10 @@ public sealed class GuardSqlCodegenTests {
             "DomainFailure.Policy(\"'AddEnum' blocked by guard 'tag is \\\"admin\\\"'.\", \"Ledger.AddEnum\", \"tag is \\\"admin\\\"\")");
         await Assert.That(method).DoesNotContain("guardState");
         await Assert.That(method).DoesNotContain("GuardState");
-        await Assert.That(method).DoesNotContain("Select(x =>");
         await Assert.That(CountOccurrences(method, ".SingleOrDefaultAsync")).IsEqualTo(1);
-        await Assert.That(method).Contains(".Include(x => x.Entries.Where(");
-        await Assert.That(method).Contains("var result = entity.AddEnum(mode, tag);");
+        await Assert.That(method).Contains(".Select(x => new AddEnumLoad(x, !x.Entries.Any(item0 => ");
+        await Assert.That(method).DoesNotContain(".Include(");
+        await Assert.That(method).Contains("var result = entity.__AddEnumWithFacts(mode, tag, loaded.NoEntries);");
     }
 
     [Test]
@@ -232,7 +237,7 @@ public sealed class GuardSqlCodegenTests {
         // The single load's MissingTarget branch is reachable and precedes the entity action; the
         // constant-false guard return lives in the entity action, not after a handler retry load.
         var missingTarget = method.IndexOf("DomainFailure.MissingTarget", StringComparison.Ordinal);
-        var entityCall = method.IndexOf("var result = entity.Add(label);", StringComparison.Ordinal);
+        var entityCall = method.IndexOf("var result = entity.__AddWithFacts(label, loaded.NoEntries);", StringComparison.Ordinal);
         await Assert.That(missingTarget).IsGreaterThanOrEqualTo(0);
         await Assert.That(entityCall).IsGreaterThan(missingTarget);
         await Assert.That(CountOccurrences(method, "DomainFailure.MissingTarget")).IsEqualTo(1);
@@ -307,29 +312,29 @@ public sealed class GuardSqlCodegenTests {
         """;
 
     [Test]
-    public async Task DateTimeGuard_IsFilteredIntoTheInclude_WithANormalizedUtcParameter() {
+    public async Task DateTimeGuard_IsProjectedAsAScalarSubquery_WithANormalizedUtcParameter() {
         var source = FileSource(DateTimeGuardFilter, "DateTimeGuardFilterHandlers.cs");
         var method = MethodSource(source, "ChangePlanAsync(string id", "\n    }\n");
 
         await Assert.That(method).Contains("var atUtc = DateTimeInstant.ToUtc(at);");
-        await Assert.That(method).Contains(".Include(x => x.PlanChanges.Where(guardItem => guardItem.EffectiveFrom >= atUtc))");
-        await Assert.That(method).DoesNotContain(".Include(x => x.PlanChanges)");
+        await Assert.That(method).Contains(".Select(x => new ChangePlanLoad(x, !x.PlanChanges.Any(item0 => item0.EffectiveFrom >= atUtc)))");
+        await Assert.That(method).DoesNotContain(".Include(");
         await Assert.That(method).DoesNotContain("AnyAsync");
         await Assert.That(CountOccurrences(method, ".SingleOrDefaultAsync")).IsEqualTo(1);
-        await Assert.That(method).Contains("var result = entity.ChangePlan(at);");
+        await Assert.That(method).Contains("var result = entity.__ChangePlanWithFacts(at, loaded.NoPlanChanges);");
     }
 
     [Test]
-    public async Task KeyedUsageGuard_IsFilteredIntoTheInclude_WithKeyAndNormalizedDateTimeConjuncts() {
+    public async Task KeyedUsageGuard_IsProjectedAsAScalarSubquery_WithKeyAndNormalizedDateTimeConjuncts() {
         var source = FileSource(KeyedUsageGuardFilter, "KeyedUsageGuardFilterHandlers.cs");
         var method = MethodSource(source, "ReplayKeyedUsageAsync(string id", "\n    }\n");
 
         await Assert.That(method).Contains("var eventAtUtc = DateTimeInstant.ToUtc(eventAt);");
-        await Assert.That(method).Contains(".Include(x => x.Events.Where(guardItem =>");
-        await Assert.That(method).Contains("guardItem.IdempotencyKey");
-        await Assert.That(method).Contains("guardItem.Quantity == eventQuantity");
-        await Assert.That(method).Contains("guardItem.At == eventAtUtc");
-        await Assert.That(method).DoesNotContain(".Include(x => x.Events)");
+        await Assert.That(method).Contains(".Select(x => new ReplayKeyedUsageLoad(x, !x.Events.Any(item0 =>");
+        await Assert.That(method).Contains("item0.IdempotencyKey");
+        await Assert.That(method).Contains("item0.Quantity == eventQuantity");
+        await Assert.That(method).Contains("item0.At == eventAtUtc");
+        await Assert.That(method).DoesNotContain(".Include(");
         await Assert.That(method).DoesNotContain("AnyAsync");
         await Assert.That(CountOccurrences(method, ".SingleOrDefaultAsync")).IsEqualTo(1);
     }
@@ -344,6 +349,148 @@ public sealed class GuardSqlCodegenTests {
         await Assert.That(method).Contains("label");
         await Assert.That(method).DoesNotContain("Length(note)");
         await Assert.That(method).DoesNotContain(".Include(x => x.Entries)");
+        // A superset filter keeps every row the whole body can match; a row limit could keep only
+        // rows that fail the untranslated conjunct.
+        await Assert.That(method).DoesNotContain(".Take(");
         await Assert.That(method).Contains("var result = entity.Add(label);");
+    }
+
+    private const string GuardLoadShapes = """
+        domain GuardLoadShapes
+        uses sqlite
+
+        Problem: entity key(Id) {
+          Id: Text unique prefixed("prob_")
+          detail: Text default("")
+          report: Report
+        }
+
+        Row: entity key(Id) {
+          Id: Text unique prefixed("row_")
+          sliceName: Text default("")
+          ready: Boolean default(false)
+          report: Report
+        }
+
+        Slice: entity key(Id) {
+          Id: Text unique prefixed("slc_")
+          name: Text default("")
+          report: Report
+        }
+
+        Report: entity key(Id) {
+          Id: Text unique prefixed("rep_")
+          isComplete: Boolean default(false)
+          readyRows: Number default(0)
+          problems: many Problem
+          rows: many Row
+          slices: many Slice
+
+          CompleteHasNoProblems: policy { not isComplete or count problems == 0 }
+          RowAccounting: policy { not isComplete or count rows where ready == true == readyRows }
+
+          AddRow: action (sliceText: Text) -> Row
+            require not isComplete
+            require RowAccounting
+            require CompleteHasNoProblems
+          {
+            create in rows { sliceName: sliceText }
+          }
+
+          AddRowGuardLast: action (sliceText: Text) -> Row
+            require RowAccounting
+            require not isComplete
+          {
+            create in rows { sliceName: sliceText }
+          }
+
+          MarkComplete: action ()
+            require not isComplete
+            require count problems == 0
+            require CompleteHasNoProblems
+          {
+            assign isComplete to true
+          }
+
+          EvaluateSlice: action (sliceText: Text) -> Slice
+            require none slices where name == sliceText
+            require count rows where sliceName == sliceText > 0
+          {
+            if (count problems > 0) {
+              create in slices { name: sliceText }
+            } else if (count rows where sliceName == sliceText and ready == false > 0) {
+              create in slices { name: sliceText }
+            } else {
+              create in slices { name: sliceText }
+            }
+          }
+
+          LogProblems: action (detailText: Text)
+          {
+            if (count problems > 0) {
+              create in problems { detail: detailText }
+            }
+          }
+        }
+        """;
+
+    [Test]
+    public async Task VacuousCollectionPolicy_AfterARequireFixingItsLeftOperand_LoadsOnlyTheRoot() {
+        var source = FileSource(GuardLoadShapes, "GuardLoadShapesHandlers.cs");
+        var method = MethodSource(source, "AddRowAsync(string id", "\n    }\n");
+
+        await Assert.That(method).Contains("var entity = await _db.Reports.SingleOrDefaultAsync(x => x.Id == id, ct)");
+        await Assert.That(method).DoesNotContain(".Include(");
+        await Assert.That(method).Contains("var result = entity.AddRow(sliceText);");
+    }
+
+    [Test]
+    public async Task CollectionPolicy_BeforeTheRequireThatFixesItsLeftOperand_KeepsItsCount() {
+        var source = FileSource(GuardLoadShapes, "GuardLoadShapesHandlers.cs");
+        var method = MethodSource(source, "AddRowGuardLastAsync(string id", "\n    }\n");
+
+        await Assert.That(method).Contains(".Select(x => new AddRowGuardLastLoad(x, x.Rows.Count(item0 => item0.Ready == true)))");
+        await Assert.That(method).Contains("var result = entity.__AddRowGuardLastWithFacts(sliceText, loaded.RowsMatchingCount);");
+        await Assert.That(method).DoesNotContain(".Include(");
+    }
+
+    [Test]
+    public async Task CountIsZeroGuard_ProjectsAnExistenceTest_InOneStatement() {
+        var source = FileSource(GuardLoadShapes, "GuardLoadShapesHandlers.cs");
+        var method = MethodSource(source, "MarkCompleteAsync(string id", "\n    }\n");
+
+        // `count problems == 0` (the require and CompleteHasNoProblems) is one EXISTS that stops at the first row.
+        await Assert.That(method).Contains("var loaded = await _db.Reports.Where(x => x.Id == id).Select(x => new MarkCompleteLoad(x, !x.Problems.Any())).SingleOrDefaultAsync(ct)");
+        await Assert.That(method).DoesNotContain(".Count");
+        await Assert.That(method).Contains("var entity = loaded.Entity;");
+        await Assert.That(method).Contains("var result = entity.__MarkCompleteWithFacts(loaded.NoProblems);");
+        await Assert.That(method).DoesNotContain(".Include(");
+        await Assert.That(method).DoesNotContain("AsSplitQuery");
+        await Assert.That(source).Contains("private sealed record MarkCompleteLoad(Report Entity, bool NoProblems);");
+    }
+
+    [Test]
+    public async Task EffectConditionsOverUnchangedCollections_AreProjectedLikeGuards_InOneStatement() {
+        var source = FileSource(GuardLoadShapes, "GuardLoadShapesHandlers.cs");
+        var method = MethodSource(source, "EvaluateSliceAsync(string id", "\n    }\n");
+
+        await Assert.That(method).Contains(".Select(x => new EvaluateSliceLoad(x, !x.Slices.Any(item0 => ");
+        // Every `count ... > 0` only asks for emptiness: an EXISTS per test, no COUNT.
+        await Assert.That(method).Contains(", x.Problems.Any(), ");
+        await Assert.That(method).Contains("x.Rows.Any(item0 => ");
+        await Assert.That(method).DoesNotContain(".Count");
+        await Assert.That(method).Contains("var result = entity.__EvaluateSliceWithFacts(sliceText, loaded.NoSlices, loaded.AnyRows, loaded.AnyProblems, loaded.AnyRows2);");
+        await Assert.That(method).DoesNotContain(".Include(");
+        await Assert.That(method).DoesNotContain("AsSplitQuery");
+        await Assert.That(CountOccurrences(method, ".SingleOrDefaultAsync")).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task EffectConditionOverACollectionTheActionChanges_LoadsTheWholeCollection() {
+        var source = FileSource(GuardLoadShapes, "GuardLoadShapesHandlers.cs");
+        var method = MethodSource(source, "LogProblemsAsync(string id", "\n    }\n");
+
+        await Assert.That(method).Contains(".Include(x => x.Problems)");
+        await Assert.That(method).DoesNotContain(".Take(");
     }
 }

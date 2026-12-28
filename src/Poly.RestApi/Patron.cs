@@ -157,14 +157,15 @@ internal class Patron
         this.Status = PatronStatus.Closed;
         return DomainResult.Success();
     }
-    internal DomainResult Reinstate()
+    internal DomainResult Reinstate() => this.__ReinstateWithFacts(this.__AnyLoans0());
+    internal DomainResult __ReinstateWithFacts(bool anyLoans)
     {
         if (this.CurrentStage != PatronStage.Suspended)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Reinstate' requires stage 'Suspended' on entity 'Patron'.", "Patron.Reinstate", "Suspended"));
         }
         {
-            if (this.HasOverdueLoans())
+            if (anyLoans)
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Reinstate' blocked by policy 'HasOverdueLoans'.", "Patron.Reinstate", "HasOverdueLoans"));
             }

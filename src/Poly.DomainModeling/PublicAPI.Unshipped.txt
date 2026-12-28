@@ -5438,3 +5438,22 @@ override Poly.DomainModeling.Lowering.ActionArgumentValidationPlan.GetHashCode()
 override Poly.DomainModeling.Lowering.ActionArgumentValidationPlan.ToString() -> string!
 static Poly.DomainModeling.Lowering.ActionArgumentValidationPlan.operator !=(Poly.DomainModeling.Lowering.ActionArgumentValidationPlan? left, Poly.DomainModeling.Lowering.ActionArgumentValidationPlan? right) -> bool
 static Poly.DomainModeling.Lowering.ActionArgumentValidationPlan.operator ==(Poly.DomainModeling.Lowering.ActionArgumentValidationPlan? left, Poly.DomainModeling.Lowering.ActionArgumentValidationPlan? right) -> bool
+Poly.DomainModeling.Lowering.ActionAggregateFact
+Poly.DomainModeling.Lowering.ActionAggregateFact.ActionAggregateFact(System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.DomainExpression!>! occurrences, Poly.DomainModeling.Lowering.ActionAggregateFactKind kind, string! relationshipName, string! parameterName) -> void
+Poly.DomainModeling.Lowering.ActionAggregateFact.Expression.get -> Poly.DomainModeling.Ontology.DomainExpression!
+Poly.DomainModeling.Lowering.ActionAggregateFact.Kind.get -> Poly.DomainModeling.Lowering.ActionAggregateFactKind
+Poly.DomainModeling.Lowering.ActionAggregateFact.Occurrences.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.DomainExpression!>!
+Poly.DomainModeling.Lowering.ActionAggregateFact.ParameterName.get -> string!
+Poly.DomainModeling.Lowering.ActionAggregateFact.RelationshipName.get -> string!
+Poly.DomainModeling.Lowering.ActionAggregateFactKind
+Poly.DomainModeling.Lowering.ActionAggregateFactKind.All = 3 -> Poly.DomainModeling.Lowering.ActionAggregateFactKind
+Poly.DomainModeling.Lowering.ActionAggregateFactKind.Any = 1 -> Poly.DomainModeling.Lowering.ActionAggregateFactKind
+Poly.DomainModeling.Lowering.ActionAggregateFactKind.Count = 0 -> Poly.DomainModeling.Lowering.ActionAggregateFactKind
+Poly.DomainModeling.Lowering.ActionAggregateFactKind.None = 2 -> Poly.DomainModeling.Lowering.ActionAggregateFactKind
+Poly.DomainModeling.Lowering.ActionAggregateFactKind.Sum = 4 -> Poly.DomainModeling.Lowering.ActionAggregateFactKind
+Poly.DomainModeling.Lowering.ActionAggregateFacts
+static Poly.DomainModeling.Lowering.ActionAggregateFacts.Candidates(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Ontology.Entity! entity, Poly.DomainModeling.Ontology.Action! action, Poly.AbstractSyntax.Analysis.INodeMetadataProvider! analysis) -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Lowering.ActionAggregateFact!>!
+static Poly.DomainModeling.Lowering.ActionAggregateFacts.EffectMutatedRelationships(System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Effect!>! effects) -> System.Collections.Generic.IReadOnlySet<string!>?
+static Poly.DomainModeling.Lowering.ActionAggregateFacts.MethodName(string! actionName) -> string!
+static Poly.DomainModeling.Lowering.ActionAggregateFacts.TryGetEmptinessTest(Poly.DomainModeling.Ontology.Comparison! comparison, out Poly.DomainModeling.Ontology.CountExpr! count, out bool nonEmpty) -> bool
+static Poly.DomainModeling.Lowering.ActionAggregateFacts.VacuousGuardOperands(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Ontology.Entity! entity, Poly.DomainModeling.Ontology.Action! action, Poly.AbstractSyntax.Analysis.INodeMetadataProvider! analysis) -> System.Collections.Generic.IReadOnlySet<Poly.DomainModeling.Ontology.DomainExpression!>!

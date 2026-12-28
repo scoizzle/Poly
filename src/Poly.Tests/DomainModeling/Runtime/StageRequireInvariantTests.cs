@@ -20,7 +20,7 @@ public class StageRequireInvariantTests {
           Cleared: Boolean default(false)
           NotCleared: policy { Cleared is false }
           Open: stage require NotCleared {
-            Clear: action { assign Cleared to true }
+            Clear: action (value: Boolean) { assign Cleared to value }
             Close: action { transition to Closed }
           }
           Closed: stage {}
@@ -33,7 +33,7 @@ public class StageRequireInvariantTests {
           Points: Number range(0,100) default(0)
           Small: policy { Points <= 5 }
           Review: stage require Small {
-            Bump: action { assign Points to 50 }
+            Bump: action (points: Number) { assign Points to points }
             Ok: action { assign Points to 1 }
           }
         }
@@ -42,11 +42,12 @@ public class StageRequireInvariantTests {
     [Test]
     public async Task Invoke_FalsifyingStageRequire_FailsAndRollsBack() {
         // #577: 'Clear' would leave stage 'Open' violating 'NotCleared'; the instance must not be left
-        // stranded in its stage with every action blocked.
+        // stranded in its stage with every action blocked. Wave 4: a literal `assign Cleared to true` is now the
+        // provable DMEFF023 at analysis, so the falsifying value arrives as an argument the runtime check refuses.
         var executor = ExecutorFor(BooleanStage);
         var instance = executor.Create("Case", Values()).Instance!;
 
-        var blocked = executor.Invoke(instance, "Clear");
+        var blocked = executor.Invoke(instance, "Clear", Values(("value", true)));
 
         await Assert.That(blocked.Succeeded).IsFalse();
         await Assert.That(blocked.Failure!.Kind).IsEqualTo(FailureKind.Policy);
@@ -61,11 +62,12 @@ public class StageRequireInvariantTests {
 
     [Test]
     public async Task Invoke_FalsifyingNumericStageRequire_FailsAndRollsBack() {
-        // #518: the analysed write is inside the range (0..100), so only the stage requirement refuses it.
+        // #518: the analysed write is inside the range (0..100), so only the stage requirement refuses it. Wave 4:
+        // a literal 50 is now the provable DMEFF023 at analysis, so the value arrives as an argument.
         var executor = ExecutorFor(NumericStage);
         var instance = executor.Create("X", Values()).Instance!;
 
-        var blocked = executor.Invoke(instance, "Bump");
+        var blocked = executor.Invoke(instance, "Bump", Values(("points", 50L)));
 
         await Assert.That(blocked.Succeeded).IsFalse();
         await Assert.That(blocked.Failure!.Kind).IsEqualTo(FailureKind.Policy);

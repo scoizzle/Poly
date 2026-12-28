@@ -250,6 +250,10 @@ public static class CSharpEmit {
             /// <summary>The shadow concurrency property name; a domain that already uses <c>Version</c> passes its renamed token.</summary>
             protected virtual string VersionPropertyName => _versionPropertyName;
 
+            /// <summary>True when <paramref name="transaction"/> is active on this context's database target; a provider-aware generated context overrides this for same-target enlistment across connections.</summary>
+            public virtual bool CanJoinSharedTransaction(System.Data.Common.DbTransaction transaction) =>
+                System.Object.ReferenceEquals(Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.GetDbConnection(this.Database), transaction?.Connection);
+
             private bool BeforeSave() {
                 var autoDetect = this.ChangeTracker.AutoDetectChangesEnabled;
                 this.ChangeTracker.AutoDetectChangesEnabled = false;
@@ -265,15 +269,183 @@ public static class CSharpEmit {
                 entityType.FindProperty(this.VersionPropertyName);
 
             private void BumpVersions() {
-                foreach (var entry in this.ChangeTracker.Entries()) {
-                    if (entry.State != Microsoft.EntityFrameworkCore.EntityState.Modified) {
-                        continue;
-                    }
+                void Bump(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry) {
                     var versionProperty = this.VersionProperty(entry.Metadata);
                     if (versionProperty != null) {
                         entry.Property(versionProperty).CurrentValue =
                             (long)entry.Property(versionProperty).OriginalValue! + 1L;
                     }
+                }
+                System.Collections.Generic.List<Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry>? relationshipChanges = null;
+                foreach (var entry in this.ChangeTracker.Entries()) {
+                    if (entry.State == Microsoft.EntityFrameworkCore.EntityState.Modified) {
+                        Bump(entry);
+                        if (RelationshipChanged(entry)) {
+                            relationshipChanges ??= new System.Collections.Generic.List<Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry>();
+                            relationshipChanges.Add(entry);
+                        }
+                    }
+                    else if ((entry.State == Microsoft.EntityFrameworkCore.EntityState.Added
+                            || entry.State == Microsoft.EntityFrameworkCore.EntityState.Deleted)
+                        && HasAggregateParent(entry.Metadata)) {
+                        relationshipChanges ??= new System.Collections.Generic.List<Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry>();
+                        relationshipChanges.Add(entry);
+                    }
+                }
+                if (relationshipChanges is null)
+                    return;
+                System.Collections.Generic.Dictionary<(Microsoft.EntityFrameworkCore.Metadata.IEntityType, Microsoft.EntityFrameworkCore.Metadata.IKey), System.Collections.Generic.Dictionary<object?[], Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry>>? principals = null;
+                System.Collections.Generic.List<Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry>? parents = null;
+                foreach (var entry in relationshipChanges) {
+                    if (entry.State == Microsoft.EntityFrameworkCore.EntityState.Modified) {
+                        foreach (var foreignKey in entry.Metadata.GetForeignKeys()) {
+                            if (!IsAggregateParent(foreignKey) || !ForeignKeyChanged(entry, foreignKey))
+                                continue;
+                            var original = this.FindPrincipal(foreignKey, KeyValues(entry, foreignKey, original: true), ref principals);
+                            if (original is not null)
+                                AddParent(original, ref parents);
+                            var current = this.FindPrincipal(foreignKey, KeyValues(entry, foreignKey, original: false), ref principals);
+                            if (current is not null)
+                                AddParent(current, ref parents);
+                        }
+                    }
+                    else {
+                        foreach (var foreignKey in entry.Metadata.GetForeignKeys()) {
+                            if (!IsAggregateParent(foreignKey))
+                                continue;
+                            var parent = this.FindPrincipal(foreignKey, KeyValues(entry, foreignKey,
+                                original: entry.State == Microsoft.EntityFrameworkCore.EntityState.Deleted), ref principals);
+                            if (parent is not null)
+                                AddParent(parent, ref parents);
+                        }
+                    }
+                }
+                if (parents is null)
+                    return;
+                foreach (var root in parents) {
+                    if (root.State != Microsoft.EntityFrameworkCore.EntityState.Unchanged)
+                        continue;
+                    var versionProperty = this.VersionProperty(root.Metadata);
+                    if (versionProperty is null)
+                        continue;
+                    root.State = Microsoft.EntityFrameworkCore.EntityState.Modified;
+                    foreach (var property in root.Properties) {
+                        if (!object.ReferenceEquals(property.Metadata, versionProperty))
+                            property.IsModified = false;
+                    }
+                    Bump(root);
+                }
+            }
+
+            private static bool IsAggregateParent(Microsoft.EntityFrameworkCore.Metadata.IForeignKey foreignKey) =>
+                foreignKey.PrincipalToDependent is { IsCollection: true };
+
+            private static bool HasAggregateParent(Microsoft.EntityFrameworkCore.Metadata.IEntityType entityType) {
+                foreach (var foreignKey in entityType.GetForeignKeys()) {
+                    if (IsAggregateParent(foreignKey))
+                        return true;
+                }
+                return false;
+            }
+
+            private static bool RelationshipChanged(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry) {
+                foreach (var foreignKey in entry.Metadata.GetForeignKeys()) {
+                    if (IsAggregateParent(foreignKey) && ForeignKeyChanged(entry, foreignKey))
+                        return true;
+                }
+                return false;
+            }
+
+            private static bool ForeignKeyChanged(
+                Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry,
+                Microsoft.EntityFrameworkCore.Metadata.IForeignKey foreignKey) {
+                foreach (var property in foreignKey.Properties) {
+                    var value = entry.Property(property);
+                    if (!object.Equals(value.OriginalValue, value.CurrentValue))
+                        return true;
+                }
+                return false;
+            }
+
+            private static object?[] KeyValues(
+                Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry,
+                Microsoft.EntityFrameworkCore.Metadata.IForeignKey foreignKey,
+                bool original) {
+                var values = new object?[foreignKey.Properties.Count];
+                for (var i = 0; i < values.Length; i++) {
+                    var property = entry.Property(foreignKey.Properties[i]);
+                    var value = original ? property.OriginalValue : property.CurrentValue;
+                    if (value is null)
+                        value = original ? property.CurrentValue : property.OriginalValue;
+                    values[i] = value;
+                }
+                return values;
+            }
+
+            private Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry? FindPrincipal(
+                Microsoft.EntityFrameworkCore.Metadata.IForeignKey foreignKey,
+                object?[] values,
+                ref System.Collections.Generic.Dictionary<(Microsoft.EntityFrameworkCore.Metadata.IEntityType, Microsoft.EntityFrameworkCore.Metadata.IKey), System.Collections.Generic.Dictionary<object?[], Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry>>? index) {
+                var any = false;
+                foreach (var value in values) {
+                    if (value is not null) {
+                        any = true;
+                        break;
+                    }
+                }
+                if (!any)
+                    return null;
+                index ??= new System.Collections.Generic.Dictionary<(Microsoft.EntityFrameworkCore.Metadata.IEntityType, Microsoft.EntityFrameworkCore.Metadata.IKey), System.Collections.Generic.Dictionary<object?[], Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry>>();
+                var slot = (foreignKey.PrincipalEntityType, foreignKey.PrincipalKey);
+                if (!index.TryGetValue(slot, out var entries)) {
+                    entries = new System.Collections.Generic.Dictionary<object?[], Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry>(KeyValuesComparer.Instance);
+                    var keyProperties = foreignKey.PrincipalKey.Properties;
+                    foreach (var candidate in this.ChangeTracker.Entries()) {
+                        if (!object.ReferenceEquals(candidate.Metadata, foreignKey.PrincipalEntityType))
+                            continue;
+                        var key = new object?[keyProperties.Count];
+                        for (var i = 0; i < key.Length; i++)
+                            key[i] = candidate.Property(keyProperties[i]).CurrentValue;
+                        entries.TryAdd(key, candidate);
+                    }
+                    index.Add(slot, entries);
+                }
+                return entries.TryGetValue(values, out var principal) ? principal : null;
+            }
+
+            private static void AddParent(
+                Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry parent,
+                ref System.Collections.Generic.List<Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry>? parents) {
+                if (parent.State != Microsoft.EntityFrameworkCore.EntityState.Unchanged)
+                    return;
+                parents ??= new System.Collections.Generic.List<Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry>();
+                foreach (var existing in parents) {
+                    if (object.ReferenceEquals(existing.Entity, parent.Entity))
+                        return;
+                }
+                parents.Add(parent);
+            }
+
+            private sealed class KeyValuesComparer : System.Collections.Generic.IEqualityComparer<object?[]> {
+                public static readonly KeyValuesComparer Instance = new KeyValuesComparer();
+
+                public bool Equals(object?[]? x, object?[]? y) {
+                    if (object.ReferenceEquals(x, y))
+                        return true;
+                    if (x is null || y is null || x.Length != y.Length)
+                        return false;
+                    for (var i = 0; i < x.Length; i++) {
+                        if (!object.Equals(x[i], y[i]))
+                            return false;
+                    }
+                    return true;
+                }
+
+                public int GetHashCode(object?[] obj) {
+                    var hash = new System.HashCode();
+                    foreach (var value in obj)
+                        hash.Add(value);
+                    return hash.ToHashCode();
                 }
             }
 
@@ -401,14 +573,37 @@ public static class CSharpEmit {
                 System.Func<DomainResult<T>> body) =>
                 RunEventTransactionCore(db, body);
 
+            /// <summary>Enlists <paramref name="db"/> in the ambient workspace transaction, when one is active and joinable, before the handler's first load.</summary>
+            public static void JoinAmbientTransaction(Microsoft.EntityFrameworkCore.DbContext db) {
+                System.ArgumentNullException.ThrowIfNull(db);
+                if (WorkspaceTransactionScope.CurrentTransaction is { } ambient)
+                    EnlistAmbientTransaction(db, ambient);
+            }
+
+            private static void EnlistAmbientTransaction(
+                Microsoft.EntityFrameworkCore.DbContext db,
+                System.Data.Common.DbTransaction ambient) {
+                if (db.Database.CurrentTransaction != null)
+                    return;
+                if (ambient.Connection is not { } sharedConnection)
+                    return;
+                var connection = Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.GetDbConnection(db.Database);
+                var canJoin = db is PolyDbContext shared
+                    ? shared.CanJoinSharedTransaction(ambient)
+                    : System.Object.ReferenceEquals(connection, sharedConnection);
+                if (!canJoin)
+                    return;
+                if (!System.Object.ReferenceEquals(connection, sharedConnection))
+                    db.Database.SetDbConnection(sharedConnection, false);
+                db.Database.UseTransaction(ambient);
+            }
+
             private static TResult RunEventTransactionCore<TResult>(
                 Microsoft.EntityFrameworkCore.DbContext db,
                 System.Func<TResult> body) where TResult : IDomainResult {
                 var ambient = WorkspaceTransactionScope.CurrentTransaction;
                 if (ambient != null) {
-                    if (db.Database.CurrentTransaction == null
-                        && System.Object.ReferenceEquals(db.Database.GetDbConnection(), ambient.Connection))
-                        db.Database.UseTransaction(ambient);
+                    EnlistAmbientTransaction(db, ambient);
                     return body();
                 }
                 var callerTransaction = db.Database.CurrentTransaction;
@@ -453,9 +648,7 @@ public static class CSharpEmit {
                 System.Threading.CancellationToken ct) where TResult : IDomainResult {
                 var ambient = WorkspaceTransactionScope.CurrentTransaction;
                 if (ambient != null) {
-                    if (db.Database.CurrentTransaction == null
-                        && System.Object.ReferenceEquals(db.Database.GetDbConnection(), ambient.Connection))
-                        db.Database.UseTransaction(ambient);
+                    EnlistAmbientTransaction(db, ambient);
                     return await body().ConfigureAwait(false);
                 }
                 var callerTransaction = db.Database.CurrentTransaction;

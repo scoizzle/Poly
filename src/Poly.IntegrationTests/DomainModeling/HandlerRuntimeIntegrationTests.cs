@@ -11,9 +11,10 @@ namespace Poly.IntegrationTests.DomainModeling;
 
 /// <summary>
 /// Wave 8 Slice 1 proof at the generated SQLite boundary: per-aggregate handlers load exactly the graph
-/// their policies/guards/effects read (A1/A2/A3), append-only child inserts do not bump the root (A5),
-/// generated runtime/entities contain no ActionScope or process-wide markers (A6/A7), and DbContext
-/// storage-port existence checks query the DbSet without a ChangeTracker scan (A8).
+/// their policies/guards/effects read (A1/A2/A3), append-only child inserts bump the aggregate root
+/// version once and stale saves map to Conflict (A5), generated runtime/entities contain no ActionScope
+/// or process-wide markers (A6/A7), and DbContext storage-port existence checks query the DbSet without
+/// a ChangeTracker scan (A8).
 /// </summary>
 public sealed class HandlerRuntimeIntegrationTests {
     private const string Fixture = """
@@ -168,7 +169,7 @@ public sealed class HandlerRuntimeIntegrationTests {
         var reloaded = GeneratedEntity.Find(model, verify, "Profile", 1);
         await Assert.That(Text(reloaded, "status")).IsEqualTo("blocked");
         await Assert.That(Sources.Value["SimplerHandlers.cs"]).Contains(
-            ".Include(x => x.Preconditions).SingleOrDefaultAsync(x => x.Id == id");
+            "_db.Profiles.Where(x => x.Id == id).Select(x => new EvaluateLoad(x, !x.Preconditions.Any(item0 => item0.Blocked == true))).SingleOrDefaultAsync(ct)");
     }
 
     [Test]
@@ -232,7 +233,7 @@ public sealed class HandlerRuntimeIntegrationTests {
     }
 
     [Test]
-    public async Task A5_AppendOnlyHandler_InsertsChildWithZeroParentUpdates() {
+    public async Task A5_AppendOnlyHandler_InsertsChildAndBumpsRootVersionOnce() {
         using var model = EfModel.Create(Fixture, "SimplerA5").EnsureSchema();
         var log = GeneratedEntity.Create(model, "AuditLog");
         var id = Text(log, "Id")!;
@@ -246,7 +247,7 @@ public sealed class HandlerRuntimeIntegrationTests {
             await Assert.That(Succeeded(result)).IsTrue();
         }
 
-        await Assert.That(Scalar(model, "SELECT Version FROM AuditLogs")).IsEqualTo("0");
+        await Assert.That(Scalar(model, "SELECT Version FROM AuditLogs")).IsEqualTo("1");
         await Assert.That(Scalar(model, "SELECT COUNT(*) FROM AuditEntries")).IsEqualTo("1");
         var handlers = Sources.Value["SimplerHandlers.cs"];
         var record = MethodSource(handlers, "RecordAsync(string id, string message", "\n    }\n}");
@@ -258,7 +259,7 @@ public sealed class HandlerRuntimeIntegrationTests {
     }
 
     [Test]
-    public async Task A5_ConcurrentAppendOnlyHandlers_BothSaveWithoutParentUpdate() {
+    public async Task A5_AppendOnlyHandlers_SequentialSavesAdvanceRootVersionOnceEach() {
         using var model = EfModel.Create(Fixture, "SimplerA5Concurrent").EnsureSchema();
         var log = GeneratedEntity.Create(model, "AuditLog");
         var id = Text(log, "Id")!;
@@ -269,11 +270,103 @@ public sealed class HandlerRuntimeIntegrationTests {
         using var first = model.NewContext();
         using var second = model.NewContext();
         var firstResult = await InvokeHandler(NewHandler(model, first, "AuditLogActions"), "RecordAsync", id, "one");
-        var secondResult = await InvokeHandler(NewHandler(model, second, "AuditLogActions"), "RecordAsync", id, "two");
         await Assert.That(Succeeded(firstResult)).IsTrue();
+        await Assert.That(Scalar(model, "SELECT Version FROM AuditLogs")).IsEqualTo("1");
+        var secondResult = await InvokeHandler(NewHandler(model, second, "AuditLogActions"), "RecordAsync", id, "two");
         await Assert.That(Succeeded(secondResult)).IsTrue();
-        await Assert.That(Scalar(model, "SELECT Version FROM AuditLogs")).IsEqualTo("0");
+        await Assert.That(Scalar(model, "SELECT Version FROM AuditLogs")).IsEqualTo("2");
         await Assert.That(Scalar(model, "SELECT COUNT(*) FROM AuditEntries")).IsEqualTo("2");
+    }
+
+    private const string CoverageHandlerFixture = """
+        domain CoverageHandler
+        uses sqlite
+
+        CoverageReport: entity key(Id) {
+          Id: Text unique prefixed("crep_")
+          revision: Number range(1, )
+          isComplete: Boolean default(false)
+          problems: many CoverageProblem
+          entries: many CoverageEntry
+          CompleteHasNoProblems: policy { not isComplete or count problems == 0 }
+          CompleteHasNoUnaccounted: policy { not isComplete or count entries where state == "Unmapped" == 0 }
+          MarkComplete: action require CompleteHasNoUnaccounted { assign isComplete to true }
+          AddProblem: action (kind: Text) -> CoverageProblem {
+            create in problems { kind: kind }
+          }
+        }
+
+        CoverageProblem: entity key(Id) {
+          Id: Text unique prefixed("cprob_")
+          kind: Text
+          report: CoverageReport
+        }
+
+        CoverageEntry: entity key(Id) {
+          Id: Text unique prefixed("cent_")
+          state: Text default("Mapped")
+          report: CoverageReport
+        }
+        """;
+
+    private sealed class RunOnSave(Func<Task> action) : SaveChangesInterceptor {
+        private bool _ran;
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default) {
+            if (!_ran) {
+                _ran = true;
+                await action();
+            }
+            return result;
+        }
+    }
+
+    [Test]
+    public async Task CoverageHandler_AddProblemAsync_BumpsRootVersionFromZeroToOne() {
+        using var model = EfModel.Create(CoverageHandlerFixture, "CoverageHandlerAdd").EnsureSchema();
+        var report = GeneratedEntity.Create(model, "CoverageReport", ("revision", 1L));
+        var id = Text(report, "Id")!;
+        model.Db.Add(report);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+        await Assert.That(Scalar(model, "SELECT Version FROM CoverageReports")).IsEqualTo("0");
+
+        using (var context = model.NewContext()) {
+            var result = await InvokeHandler(NewHandler(model, context, "CoverageReportActions"), "AddProblemAsync", id, "MissingFile");
+            await Assert.That(Succeeded(result)).IsTrue();
+        }
+        await Assert.That(Scalar(model, "SELECT Version FROM CoverageReports")).IsEqualTo("1");
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM CoverageProblems")).IsEqualTo("1");
+    }
+
+    [Test]
+    public async Task CoverageHandler_StaleMarkCompleteAsync_ReturnsConflictAndCompleteHasNoProblemsHolds() {
+        using var model = EfModel.Create(CoverageHandlerFixture, "CoverageHandlerRace").EnsureSchema();
+        var report = GeneratedEntity.Create(model, "CoverageReport", ("revision", 1L));
+        var id = Text(report, "Id")!;
+        model.Db.Add(report);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+
+        using var writer = model.NewContext();
+        var interceptor = new RunOnSave(async () => {
+            var result = await InvokeHandler(NewHandler(model, writer, "CoverageReportActions"), "AddProblemAsync", id, "MissingFile");
+            if (!Succeeded(result))
+                throw new InvalidOperationException($"AddProblemAsync failed: {FailureKindOf(result)}");
+        });
+        using var reviewer = NewContextWithInterceptor(model, interceptor);
+        var reviewerResult = await InvokeHandler(NewHandler(model, reviewer, "CoverageReportActions"), "MarkCompleteAsync", id);
+        await Assert.That(Succeeded(reviewerResult)).IsFalse();
+        await Assert.That(FailureKindOf(reviewerResult)).IsEqualTo("Conflict");
+        await Assert.That(Scalar(model, "SELECT Version FROM CoverageReports")).IsEqualTo("1");
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM CoverageProblems")).IsEqualTo("1");
+        await Assert.That(Scalar(model, "SELECT isComplete FROM CoverageReports")).IsEqualTo("0");
+        await Assert.That(Scalar(model,
+            "SELECT CASE WHEN isComplete = 1 AND (SELECT COUNT(*) FROM CoverageProblems) > 0 THEN 0 ELSE 1 END FROM CoverageReports"))
+            .IsEqualTo("1");
     }
 
     [Test]
@@ -571,15 +664,16 @@ public sealed class HandlerRuntimeIntegrationTests {
 
         var handlers = SourcesFor(ReadPlanFixture, "ReadPlanHandlers.cs");
         var evaluate = MethodSource(handlers, "EvaluateAsync(string id", "\n    }\n");
-        // The handler loads the entity graph once and lets the entity action evaluate its guards.
-        await Assert.That(evaluate).DoesNotContain("!x.Preconditions.Any(");
+        // The handler loads the graph the body reads once, projects the guard's existence fact beside the root,
+        // and lets the entity's facts method evaluate its guards.
         await Assert.That(evaluate).DoesNotContain("GuardState(");
-        await Assert.That(evaluate).Contains(".Include(x => x.Preconditions.Where(guardItem => guardItem.Blocked == true))");
-        await Assert.That(evaluate).DoesNotContain(".Include(x => x.Preconditions)");
+        await Assert.That(evaluate).Contains(".Select(x => new EvaluateLoad(x, !x.Preconditions.Any(item0 => item0.Blocked == true)))");
+        await Assert.That(evaluate).DoesNotContain(".Include(x => x.Preconditions");
         await Assert.That(evaluate).Contains(".Include(x => x.Notes)");
         await Assert.That(evaluate).Contains(".Include(x => x.Entitlement)");
-        await Assert.That(evaluate).Contains(".AsSplitQuery()");
-        await Assert.That(evaluate).Contains("entity.Evaluate()");
+        // Notes is the one collection branch left, so one statement suffices.
+        await Assert.That(evaluate).DoesNotContain(".AsSplitQuery()");
+        await Assert.That(evaluate).Contains("entity.__EvaluateWithFacts(loaded.NoPreconditions)");
         await Assert.That(evaluate).DoesNotContain(".Include(x => x.Profiles)");
     }
 

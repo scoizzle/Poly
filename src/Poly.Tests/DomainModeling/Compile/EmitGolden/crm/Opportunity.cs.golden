@@ -198,14 +198,15 @@ internal class Opportunity
         }
         return DomainResult<Quote>.Success(__create0.Value);
     }
-    internal DomainResult Commit()
+    internal DomainResult Commit() => this.__CommitWithFacts(this.Lines.Count > 0);
+    internal DomainResult __CommitWithFacts(bool anyLines)
     {
         if (this.CurrentStage != OpportunityStage.Propose)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Commit' requires stage 'Propose' on entity 'Opportunity'.", "Opportunity.Commit", "Propose"));
         }
         {
-            if (!this.HasLines())
+            if (!anyLines)
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Commit' blocked by policy 'HasLines'.", "Opportunity.Commit", "HasLines"));
             }

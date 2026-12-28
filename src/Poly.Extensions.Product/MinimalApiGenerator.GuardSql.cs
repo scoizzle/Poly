@@ -22,18 +22,22 @@ namespace Poly.Extensions.Product;
 public sealed partial class MinimalApiGenerator {
     private sealed record GuardCollectionInclude(string Navigation, Parameter Item, Node? Predicate, Node? TakeBound);
 
+    /// <summary>One read of a guarded collection: the rows matching <see cref="Predicate"/> (every row
+    /// when null), of which the read needs at most <see cref="TakeBound"/> (all when null).</summary>
+    private sealed record CollectionLoadTerm(Node? Predicate, Node? TakeBound);
+
     private sealed record CollectionLoad(
-        string Navigation, Parameter Item, IReadOnlyList<Node> Predicates, Node? TakeBound, bool Unfiltered);
+        string Navigation, Parameter Item, IReadOnlyList<CollectionLoadTerm> Terms, bool Unfiltered);
 
     private sealed class CollectionLoadAccumulator(Parameter item) {
         public Parameter Item { get; } = item;
-        public List<Node> Predicates { get; } = [];
-        public List<Node> TakeBounds { get; } = [];
+        public List<CollectionLoadTerm> Terms { get; } = [];
         public bool Unfiltered { get; set; }
     }
 
     private sealed record GuardCollectionPlan(
         IReadOnlySet<DomainExpression> IgnoredNodes,
+        IReadOnlySet<DomainExpression> IgnoredEffectConditionNodes,
         IReadOnlyList<GuardCollectionInclude> CollectionIncludes,
         IReadOnlyList<NormalizedDateTimeParameter> NormalizedDateTimes);
 
@@ -208,34 +212,32 @@ public sealed partial class MinimalApiGenerator {
     /// count bound matter. Nodes a term cannot translate stay unignored so the read plan keeps a full load.
     /// </summary>
     private GuardCollectionPlan? FindGuardCollectionPlan(Entity entity, BehaviorAction action,
-        IEnumerable<string>? reservedNames = null) {
+        IEnumerable<string>? reservedNames = null, IReadOnlySet<DomainExpression>? decided = null) {
         if (ResolveActionDefinition(entity, action) is not { } resolved)
             return null;
         var definition = resolved.Definition;
+        var effectConditions = EffectConditions(definition.Effects).ToList();
         if (definition.Policies.Count == 0 && !resolved.HasStageGate
             && !(resolved.StageName is not null && resolved.Stage?.Policies.Count > 0)
             && !(resolved.StageName is null && resolved.StageEnumTypeName is not null
-                && entity.Stages.Any(stage => stage.Policies.Count > 0)))
+                && entity.Stages.Any(stage => stage.Policies.Count > 0))
+            && effectConditions.Count == 0)
             return null;
 
-        var parameterEntities = new Dictionary<string, Entity>(StringComparer.Ordinal);
-        foreach (var parameter in definition.Parameters) {
-            if (_domain.Types.OfType<Entity>().FirstOrDefault(e =>
-                    string.Equals(e.Name, parameter.Type.TypeName, StringComparison.Ordinal)) is { } parameterEntity)
-                parameterEntities[parameter.Name] = parameterEntity;
-        }
-        var usedParameterNames = definition.Parameters.Select(parameter => parameter.Name)
-            .Append("x")
-            .Append("ct")
-            .Append("entity")
-            .Append("result")
-            .Append("failure")
-            .Concat(reservedNames ?? [])
-            .ToHashSet(StringComparer.Ordinal);
+        var parameterEntities = ParameterEntitiesOf(definition);
+        var usedParameterNames = GuardLocalNames(definition, reservedNames);
         var normalizedDateTimes = new List<NormalizedDateTimeParameter>();
         var parameterValues = BuildPolicyParameterValues(
             definition, parameterEntities, usedParameterNames, normalizedDateTimes);
-        var ignored = new HashSet<DomainExpression>(Poly.Interpretation.ReferenceEqualityComparer.Instance);
+        // A term the entity method never evaluates, or one the handler already decides in SQL (an aggregate fact
+        // the facts method takes), loads nothing.
+        var skipped = new HashSet<DomainExpression>(
+            ActionAggregateFacts.VacuousGuardOperands(_domain, entity, definition, _analysis),
+            Poly.Interpretation.ReferenceEqualityComparer.Instance);
+        if (decided is not null)
+            skipped.UnionWith(decided);
+        IReadOnlySet<DomainExpression> vacuous = skipped;
+        var ignored = new HashSet<DomainExpression>(vacuous, Poly.Interpretation.ReferenceEqualityComparer.Instance);
         var collectionLoads = new Dictionary<string, CollectionLoadAccumulator>(StringComparer.Ordinal);
         var subject = new Variable("x");
         foreach (var spec in GuardSpecs(entity, resolved)) {
@@ -248,32 +250,62 @@ public sealed partial class MinimalApiGenerator {
                 continue;
             if (TryDeriveCollectionIncludes(
                     entity, spec.Expression, subject, parameterValues, parameterEntities,
-                    collectionLoads, usedParameterNames, out var termLoads, out var termIgnored)) {
+                    collectionLoads, usedParameterNames, vacuous, out var termLoads, out var termIgnored)) {
                 foreach (var node in termIgnored)
                     ignored.Add(node);
                 MergeCollectionLoads(collectionLoads, termLoads);
             }
         }
-        if (ignored.Count == 0)
+        // An effect condition reads the loaded rows as they are when no effect of the action can
+        // change that relationship first, so it bounds its read exactly like a guard term.
+        var effectIgnored = new HashSet<DomainExpression>(Poly.Interpretation.ReferenceEqualityComparer.Instance);
+        if (decided is not null)
+            effectIgnored.UnionWith(decided);
+        if (effectConditions.Count > 0 && ActionAggregateFacts.EffectMutatedRelationships(definition.Effects) is { } mutated) {
+            foreach (var condition in effectConditions) {
+                var references = RootCollectionReferences(entity, condition);
+                if (references.Count == 0 || references.Any(mutated.Contains))
+                    continue;
+                if (TryDeriveCollectionIncludes(
+                        entity, condition, subject, parameterValues, parameterEntities,
+                        collectionLoads, usedParameterNames, vacuous: decided, out var termLoads, out var termIgnored)) {
+                    foreach (var node in termIgnored)
+                        effectIgnored.Add(node);
+                    MergeCollectionLoads(collectionLoads, termLoads);
+                }
+            }
+        }
+        if (ignored.Count == 0 && effectIgnored.Count == 0)
             return null;
         var collectionIncludes = collectionLoads
-            .Select(pair => {
-                var load = pair.Value;
-                var mixed = load.Predicates.Count > 0 && load.TakeBounds.Count > 0;
-                var tooManyBounds = load.TakeBounds.Count > 1;
-                var unfiltered = load.Unfiltered || mixed || tooManyBounds;
-                return new GuardCollectionInclude(
-                    pair.Key,
-                    load.Item,
-                    unfiltered || load.Predicates.Count == 0
-                        ? null
-                        : load.Predicates.Aggregate((left, right) => (Node)new SN.Or(left, right)),
-                    unfiltered || load.TakeBounds.Count == 0
-                        ? null
-                        : load.TakeBounds[0]);
-            })
+            .Select(pair => MergedInclude(pair.Key, pair.Value))
             .ToList();
-        return new GuardCollectionPlan(ignored, collectionIncludes, normalizedDateTimes);
+        return new GuardCollectionPlan(ignored, effectIgnored, collectionIncludes, normalizedDateTimes);
+    }
+
+    /// <summary>
+    /// The one include that serves every read of a navigation. A single read keeps its filter and
+    /// bound. Bare count reads with constant bounds share the largest bound. Filtered reads share the
+    /// disjunction of their filters without a bound: a row limit on the union could drop the rows one
+    /// read needs. Anything else loads the whole collection.
+    /// </summary>
+    private static GuardCollectionInclude MergedInclude(string navigation, CollectionLoadAccumulator load) {
+        var terms = load.Terms;
+        if (load.Unfiltered || terms.Count == 0)
+            return new GuardCollectionInclude(navigation, load.Item, null, null);
+        if (terms.Count == 1)
+            return new GuardCollectionInclude(navigation, load.Item, terms[0].Predicate, terms[0].TakeBound);
+        if (terms.All(term => term.Predicate is null)) {
+            return terms.All(term => term.TakeBound is Constant { Value: int })
+                ? new GuardCollectionInclude(navigation, load.Item, null,
+                    new Constant(terms.Max(term => (int)((Constant)term.TakeBound!).Value!)))
+                : new GuardCollectionInclude(navigation, load.Item, null, null);
+        }
+        if (terms.Any(term => term.Predicate is null))
+            return new GuardCollectionInclude(navigation, load.Item, null, null);
+        return new GuardCollectionInclude(navigation, load.Item,
+            terms.Select(term => term.Predicate!).Aggregate((left, right) => (Node)new SN.Or(left, right)),
+            null);
     }
 
     private static void MergeCollectionLoads(
@@ -284,22 +316,10 @@ public sealed partial class MinimalApiGenerator {
                 accumulator = new CollectionLoadAccumulator(load.Item);
                 global[load.Navigation] = accumulator;
             }
-            if (load.Unfiltered) {
+            if (load.Unfiltered)
                 accumulator.Unfiltered = true;
-                continue;
-            }
-            if (load.TakeBound is not null) {
-                if (accumulator.Predicates.Count > 0)
-                    accumulator.Unfiltered = true;
-                else
-                    accumulator.TakeBounds.Add(load.TakeBound);
-                continue;
-            }
-            if (accumulator.TakeBounds.Count > 0) {
-                accumulator.Unfiltered = true;
-                continue;
-            }
-            accumulator.Predicates.AddRange(load.Predicates);
+            else
+                accumulator.Terms.AddRange(load.Terms);
         }
     }
 
@@ -311,6 +331,7 @@ public sealed partial class MinimalApiGenerator {
         IReadOnlyDictionary<string, Entity> parameterEntities,
         Dictionary<string, CollectionLoadAccumulator> globalLoads,
         HashSet<string> usedParameterNames,
+        IReadOnlySet<DomainExpression>? vacuous,
         out List<CollectionLoad> termLoads,
         out List<DomainExpression> ignoredNodes) {
         var temp = new Dictionary<string, CollectionLoadAccumulator>(StringComparer.Ordinal);
@@ -338,7 +359,8 @@ public sealed partial class MinimalApiGenerator {
             return accumulator;
         }
 
-        bool AddPredicate(string relationshipName, Entity target, DomainExpression body, bool allowPartialConjunction) {
+        bool AddPredicate(string relationshipName, Entity target, DomainExpression body, bool allowPartialConjunction,
+            Node? takeBound = null) {
             if (ContainsNestedCollection(target, body, new HashSet<string>(StringComparer.Ordinal)))
                 return false;
             var navigation = DomainTypeMapping.ToPascalCase(relationshipName);
@@ -347,22 +369,20 @@ public sealed partial class MinimalApiGenerator {
             var accumulator = AccumulatorFor(navigation);
             if (accumulator.Unfiltered)
                 return true;
-            if (accumulator.TakeBounds.Count > 0) {
-                accumulator.Unfiltered = true;
-                return true;
-            }
             var predicate = TryTranslateGuardCollectionBody(
                 rootEntity, rootSubject, target, accumulator.Item, body, parameterValues, parameterEntities);
             if (predicate is null && allowPartialConjunction) {
                 // any/none over a conjunction only needs every row that can satisfy the whole body.
                 // Filtering by the conjunction's translatable terms keeps a superset of matching rows,
-                // so the entity action still evaluates the exact guard over loaded rows.
+                // so the entity action still evaluates the exact guard over loaded rows. A row limit
+                // on that superset could keep only rows that fail the rest of the body.
                 predicate = TryTranslateGuardCollectionConjunction(
                     rootEntity, rootSubject, target, accumulator.Item, body, parameterValues, parameterEntities);
+                takeBound = null;
             }
             if (predicate is null)
                 return false;
-            accumulator.Predicates.Add(predicate);
+            accumulator.Terms.Add(new CollectionLoadTerm(predicate, takeBound));
             return true;
         }
 
@@ -373,11 +393,7 @@ public sealed partial class MinimalApiGenerator {
             var accumulator = AccumulatorFor(navigation);
             if (accumulator.Unfiltered)
                 return true;
-            if (accumulator.Predicates.Count > 0) {
-                accumulator.Unfiltered = true;
-                return true;
-            }
-            accumulator.TakeBounds.Add(bound);
+            accumulator.Terms.Add(new CollectionLoadTerm(null, bound));
             return true;
         }
 
@@ -386,15 +402,17 @@ public sealed partial class MinimalApiGenerator {
             return true;
         }
 
-        bool TryAddBareCountComparison(Comparison comparison) {
+        // `count c [where p] <op> n` only needs min(count, n or n+1) matching rows: the comparison has
+        // the same outcome over that many rows as over all of them.
+        bool TryAddCountComparison(Comparison comparison) {
             CountExpr? count = null;
             DomainExpression? other = null;
             ComparisonKind kind = comparison.Kind;
-            if (comparison.Left is CountExpr { Body: null } leftCount && IsCollectionOf(scopeRoot, leftCount.RelationshipName)) {
+            if (comparison.Left is CountExpr leftCount && IsCollectionOf(scopeRoot, leftCount.RelationshipName)) {
                 count = leftCount;
                 other = comparison.Right;
             }
-            else if (comparison.Right is CountExpr { Body: null } rightCount && IsCollectionOf(scopeRoot, rightCount.RelationshipName)) {
+            else if (comparison.Right is CountExpr rightCount && IsCollectionOf(scopeRoot, rightCount.RelationshipName)) {
                 count = rightCount;
                 other = comparison.Left;
                 kind = comparison.Kind switch {
@@ -410,18 +428,30 @@ public sealed partial class MinimalApiGenerator {
             if (ContainsCollectionRead(rootEntity, other, new HashSet<string>(StringComparer.Ordinal)))
                 return false;
             var translated = TryTranslateGuardValue(rootEntity, rootSubject, other, parameterValues, parameterEntities);
-            if (translated is null || translated.Kind != SqlValueKind.Integer || translated.Nullable)
+            // EF cannot translate a filtered include's row limit correlated to the root row.
+            if (translated is null || translated.Kind != SqlValueKind.Integer || translated.Nullable
+                || translated.Node is Member)
                 return false;
             var plusOne = kind is ComparisonKind.Equal or ComparisonKind.NotEqual
                 or ComparisonKind.GreaterThan or ComparisonKind.LessThanOrEqual;
             var bound = BuildCountTakeBound(translated.Node, plusOne);
-            if (bound is null || !AddTakeBound(count.RelationshipName, bound))
+            if (bound is null)
                 return false;
+            if (count.Body is null) {
+                if (!AddTakeBound(count.RelationshipName, bound))
+                    return false;
+            }
+            else if (EntityTarget(rootEntity, count.RelationshipName) is not { } target
+                || !AddPredicate(count.RelationshipName, target, count.Body, allowPartialConjunction: false, bound)) {
+                return false;
+            }
             ignored.Add(count);
             return true;
         }
 
         bool Walk(Entity scope, DomainExpression current) {
+            if (vacuous is not null && vacuous.Contains(current))
+                return true;
             switch (current) {
                 case PropertyAccess property: {
                         if (scope.Navigations.Any(n => string.Equals(n.Name, property.Name, StringComparison.Ordinal))
@@ -444,15 +474,37 @@ public sealed partial class MinimalApiGenerator {
                         }
                     }
                 case Comparison comparison
+                    when vacuous is not null && (vacuous.Contains(comparison.Left) || vacuous.Contains(comparison.Right)): {
+                        // A count the entity never evaluates, or one the handler projects, bounds no load.
+                        foreach (var child in comparison.Children.OfType<DomainExpression>())
+                            if (!Walk(scope, child))
+                                return false;
+                        return true;
+                    }
+                case Comparison comparison
                     when (comparison.Left is CountExpr { Body: null } leftBare
                             && IsCollectionOf(rootEntity, leftBare.RelationshipName))
                         || (comparison.Right is CountExpr { Body: null } rightBare
                             && IsCollectionOf(rootEntity, rightBare.RelationshipName)):
-                    return TryAddBareCountComparison(comparison);
+                    return TryAddCountComparison(comparison);
+                case Comparison comparison
+                    when ReferenceEquals(scope, rootEntity)
+                        && ((comparison.Left is CountExpr { Body: not null } leftFiltered
+                                && IsCollectionOf(rootEntity, leftFiltered.RelationshipName))
+                            || (comparison.Right is CountExpr { Body: not null } rightFiltered
+                                && IsCollectionOf(rootEntity, rightFiltered.RelationshipName))): {
+                        if (TryAddCountComparison(comparison))
+                            return true;
+                        foreach (var child in comparison.Children.OfType<DomainExpression>())
+                            if (!Walk(scope, child))
+                                return false;
+                        return true;
+                    }
                 case AnyExpr any when IsCollectionOf(scope, any.RelationshipName): {
                         if (!ReferenceEquals(scope, rootEntity)
                             || EntityTarget(scope, any.RelationshipName) is not { } target
-                            || !AddPredicate(any.RelationshipName, target, any.Body, allowPartialConjunction: true))
+                            || !AddPredicate(any.RelationshipName, target, any.Body, allowPartialConjunction: true,
+                                new Constant(1)))
                             return false;
                         ignored.Add(any);
                         return true;
@@ -460,7 +512,8 @@ public sealed partial class MinimalApiGenerator {
                 case NoneExpr none when IsCollectionOf(scope, none.RelationshipName): {
                         if (!ReferenceEquals(scope, rootEntity)
                             || EntityTarget(scope, none.RelationshipName) is not { } target
-                            || !AddPredicate(none.RelationshipName, target, none.Body, allowPartialConjunction: true))
+                            || !AddPredicate(none.RelationshipName, target, none.Body, allowPartialConjunction: true,
+                                new Constant(1)))
                             return false;
                         ignored.Add(none);
                         return true;
@@ -549,13 +602,7 @@ public sealed partial class MinimalApiGenerator {
             return false;
         }
         termLoads = temp
-            .Select(pair => new CollectionLoad(
-                pair.Key,
-                pair.Value.Item,
-                pair.Value.Predicates,
-                pair.Value.TakeBounds.Count == 1 ? pair.Value.TakeBounds[0] : null,
-                pair.Value.Unfiltered || pair.Value.TakeBounds.Count > 1
-                    || (pair.Value.Predicates.Count > 0 && pair.Value.TakeBounds.Count > 0)))
+            .Select(pair => new CollectionLoad(pair.Key, pair.Value.Item, pair.Value.Terms, pair.Value.Unfiltered))
             .ToList();
         ignoredNodes = ignored;
         return true;

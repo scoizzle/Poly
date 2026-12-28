@@ -14,6 +14,9 @@ namespace Poly.DomainModeling.Lowering;
 
 public sealed partial class DomainExpressionLoweringPass {
     protected override LoweredExpression Comparison(Comparison c) {
+        // An emptiness test the facts method takes as a parameter (ActionAggregateFacts).
+        if (AggregateFact(c) is { } fact)
+            return fact;
         // An enum-typed property on one side decides the other side's type: a string
         // literal or a bare member name becomes qualified member access, through the
         // one target-type adapter. The property side adapts to itself, which the

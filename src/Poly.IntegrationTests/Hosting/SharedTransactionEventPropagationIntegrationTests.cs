@@ -561,23 +561,119 @@ public class SharedTransactionEventPropagationIntegrationTests {
                 return null;
             }
 
+            private static async Task<string?> RunAmbientSeparateContextFlow(string directory) {
+                var path = Path.Combine(directory, "ambient-separate.sqlite");
+                var producerOptions = new DbContextOptionsBuilder<ProducerDbContext>()
+                    .UseSqlite("Data Source=" + path + ";Default Timeout=1").Options;
+                var consumerOptions = new DbContextOptionsBuilder<ConsumerDbContext>()
+                    .UseSqlite("DataSource=" + Path.Combine(directory, ".", "ambient-separate.sqlite") + ";Default Timeout=1").Options;
+                using (var setup = new SqliteConnection("Data Source=" + path)) {
+                    setup.Open();
+                    using (var db = new ProducerDbContext(producerOptions))
+                        ExecuteScript(setup, db.Database.GenerateCreateScript());
+                    using (var db = new ConsumerDbContext(consumerOptions))
+                        ExecuteScript(setup, db.Database.GenerateCreateScript());
+                    ExecuteScript(setup,
+                        "CREATE TABLE OutboxMessages (EventId TEXT PRIMARY KEY, ProducerDomain TEXT NOT NULL, EventName TEXT NOT NULL, " +
+                        "IdempotencyKey TEXT NOT NULL, PayloadType TEXT NOT NULL, PayloadJson TEXT NOT NULL, AggregateType TEXT NULL, " +
+                        "AggregateId TEXT NULL, EntitySnapshotJson TEXT NULL)");
+                }
+                var runIds = SeedRuns(producerOptions, "seed-a1", "seed-a2");
+                var run1Id = runIds[0];
+                var run2Id = runIds[1];
+                const string unrelatedRunId = "run_unrelated_ambient";
+                var consumerIds = SeedConsumerRows(consumerOptions, false, run1Id, run1Id, run2Id, run2Id, unrelatedRunId);
+
+                // Factory-created consumer contexts per handler over a separate connection object.
+                var bridge = new ConsumerObserveRunPublishedEventHandler(() => new ConsumerDbContext(consumerOptions));
+                var dispatcher = new ProducerRunPublishedEventDispatcher {
+                    ConsumerObserveRunPublishedHandler = bridge.Handle,
+                };
+                var outbox = new RelayOutbox();
+
+                using (var callerDb = new ProducerDbContext(producerOptions)) {
+                    using var transaction = callerDb.Database.BeginTransaction();
+                    using (WorkspaceTransactionScope.Enter(transaction.GetDbTransaction())) {
+                        // A different DbContext/connection to the same SQLite file joins the caller's ambient transaction.
+                        using var actionDb = new ProducerDbContext(producerOptions);
+                        var actions = new RunActions(actionDb, dispatcher);
+                        var published = await actions.PublishAsync(run1Id, "ambient-commit", CancellationToken.None);
+                        if (!published.IsSuccess)
+                            return "ambient separate-context commit publish failed: " + published.ErrorMessage;
+                    }
+                    if (WorkspaceTransactionScope.TryGetCurrent(out _))
+                        return "ambient separate-context scope leaked after commit action";
+                    var entity = callerDb.Runs.Single(row => row.Id == run1Id);
+                    var payload = new RunPublishedPayload { Id = run1Id, Note = "ambient-outbox-commit" };
+                    outbox.AppendInTransaction(callerDb,
+                        ProducerOutbox.CreateRunPublishedRecord(
+                            "evt-ambient-commit", "idem-ambient-commit", "producer", "RunPublished", entity, payload, run1Id));
+                    transaction.Commit();
+                }
+                using (var db = new ProducerDbContext(producerOptions)) {
+                    if (!db.Runs.Single(row => row.Id == run1Id).Published)
+                        return "ambient separate-context commit persisted no producer state";
+                }
+                var commitFailure = VerifyConsumerRows(consumerOptions, consumerIds, run1Id, true, "ambient-commit");
+                if (commitFailure is not null)
+                    return "ambient separate-context commit " + commitFailure;
+                if (CountOutboxRows(producerOptions, "evt-ambient-commit") != 1)
+                    return "ambient separate-context commit persisted no outbox row";
+
+                using (var callerDb = new ProducerDbContext(producerOptions)) {
+                    using var transaction = callerDb.Database.BeginTransaction();
+                    using (WorkspaceTransactionScope.Enter(transaction.GetDbTransaction())) {
+                        using var actionDb = new ProducerDbContext(producerOptions);
+                        var actions = new RunActions(actionDb, dispatcher);
+                        var published = await actions.PublishAsync(run2Id, "ambient-rollback", CancellationToken.None);
+                        if (!published.IsSuccess)
+                            return "ambient separate-context rollback publish failed: " + published.ErrorMessage;
+                    }
+                    if (WorkspaceTransactionScope.TryGetCurrent(out _))
+                        return "ambient separate-context scope leaked after rollback action";
+                    var entity = callerDb.Runs.Single(row => row.Id == run2Id);
+                    var payload = new RunPublishedPayload { Id = run2Id, Note = "ambient-outbox-rollback" };
+                    outbox.AppendInTransaction(callerDb,
+                        ProducerOutbox.CreateRunPublishedRecord(
+                            "evt-ambient-rollback", "idem-ambient-rollback", "producer", "RunPublished", entity, payload, run2Id));
+                    transaction.Rollback();
+                }
+                using (var db = new ProducerDbContext(producerOptions)) {
+                    var row = db.Runs.Single(row => row.Id == run2Id);
+                    if (row.Published || row.Title != "seed-a2")
+                        return "ambient separate-context rollback persisted producer state";
+                    if (!db.Runs.Single(row => row.Id == run1Id).Published)
+                        return "ambient separate-context rollback reverted the earlier committed producer row";
+                }
+                using (var db = new ConsumerDbContext(consumerOptions)) {
+                    var related = db.ProjectionResults.Where(row => row.RunId == run2Id).ToList();
+                    if (related.Count != 2 || related.Any(row => row.Published || row.Note.Length != 0))
+                        return "ambient separate-context rollback persisted related consumer state";
+                    var committed = db.ProjectionResults.Where(row => row.RunId == run1Id).ToList();
+                    if (committed.Count != 2 || committed.Any(row => !row.Published || row.Note != "ambient-commit"))
+                        return "ambient separate-context rollback reverted the earlier committed related consumer rows";
+                    if (db.ProjectionResults.Single(row => row.RunId == unrelatedRunId).Published)
+                        return "ambient separate-context rollback mutated an unrelated consumer row";
+                }
+                if (CountOutboxRows(producerOptions, "evt-ambient-rollback") != 0)
+                    return "ambient separate-context rollback persisted the outbox row";
+                if (CountOutboxRows(producerOptions, "evt-ambient-commit") != 1)
+                    return "ambient separate-context rollback reverted the earlier committed outbox row";
+                return null;
+            }
+
             private static async Task<string?> RunSeparateDatabaseFlow(string directory) {
                 var producerOptions = new DbContextOptionsBuilder<ProducerDbContext>()
                     .UseSqlite("Data Source=" + Path.Combine(directory, "producer.sqlite")).Options;
                 var consumerOptions = new DbContextOptionsBuilder<ConsumerDbContext>()
                     .UseSqlite("Data Source=" + Path.Combine(directory, "consumer.sqlite")).Options;
-                string runId;
-                using (var db = new ProducerDbContext(producerOptions)) {
+                using (var db = new ProducerDbContext(producerOptions))
                     db.Database.EnsureCreated();
-                    var run = Must(Run.Create("seed-3"));
-                    runId = run.Id;
-                    if (!runId.StartsWith("run_", StringComparison.Ordinal))
-                        return "separate-db producer id did not use its own prefix";
-                    db.Runs.Add(run);
-                    db.SaveChanges();
-                }
+                var runIds = SeedRuns(producerOptions, "seed-3", "seed-4");
+                var runId = runIds[0];
+                var failedRunId = runIds[1];
                 const string unrelatedRunId = "run_unrelated_separate";
-                var consumerIds = SeedConsumerRows(consumerOptions, true, runId, runId, unrelatedRunId);
+                var consumerIds = SeedConsumerRows(consumerOptions, true, runId, runId, failedRunId, failedRunId, unrelatedRunId);
 
                 var bridge = new ConsumerObserveRunPublishedEventHandler(consumerOptions);
                 var dispatcher = new ProducerRunPublishedEventDispatcher {
@@ -592,10 +688,192 @@ public class SharedTransactionEventPropagationIntegrationTests {
                 using (var db = new ProducerDbContext(producerOptions)) {
                     if (!db.Runs.Single(row => row.Id == runId).Published)
                         return "separate-db producer state was not committed";
+                    if (db.Runs.Single(row => row.Id == failedRunId).Published)
+                        return "separate-db seeded failure row was unexpectedly published";
                 }
                 var verifyFailure = VerifyConsumerRows(consumerOptions, consumerIds, runId, true, "separate");
                 if (verifyFailure is not null)
                     return "separate-db " + verifyFailure;
+
+                // A consumer on a different database target keeps its own independent save:
+                // the consumer commits while the producer transaction rolls back on a conflict.
+                var failingBridge = new ConsumerObserveRunPublishedEventHandler(consumerOptions);
+                var bumpingDispatcher = new ProducerRunPublishedEventDispatcher {
+                    ConsumerObserveRunPublishedHandler = envelope => {
+                        var handled = failingBridge.Handle(envelope);
+                        if (!handled.Succeeded)
+                            return handled;
+                        var transaction = WorkspaceTransactionScope.CurrentTransaction;
+                        if (transaction?.Connection is null)
+                            return ContractCallResult.Failure("no ambient producer transaction connection", DomainFailureKind.Constraint);
+                        using var command = transaction.Connection.CreateCommand();
+                        command.Transaction = (SqliteTransaction)transaction;
+                        command.CommandText = "UPDATE Runs SET Version = Version + 1 WHERE id = $id";
+                        var parameter = command.CreateParameter();
+                        parameter.ParameterName = "$id";
+                        parameter.Value = failedRunId;
+                        command.Parameters.Add(parameter);
+                        command.ExecuteNonQuery();
+                        return handled;
+                    },
+                };
+                DomainResult failed;
+                using (var producerDb = new ProducerDbContext(producerOptions)) {
+                    var actions = new RunActions(producerDb, bumpingDispatcher);
+                    failed = await actions.PublishAsync(failedRunId, "separate-rolled-back", CancellationToken.None);
+                }
+                if (failed.IsSuccess || failed.Error?.Kind != DomainFailureKind.Conflict)
+                    return $"expected separate-db producer Conflict failure, got success={failed.IsSuccess} kind={failed.Error?.Kind}";
+                using (var db = new ProducerDbContext(producerOptions)) {
+                    var row = db.Runs.Single(candidate => candidate.Id == failedRunId);
+                    if (row.Published || row.Title != "seed-4")
+                        return "separate-db failed producer save persisted producer state";
+                    if (!db.Runs.Single(candidate => candidate.Id == runId).Published)
+                        return "separate-db rollback reverted the earlier committed producer row";
+                }
+                using (var db = new ConsumerDbContext(consumerOptions)) {
+                    var related = db.ProjectionResults.Where(row => row.RunId == failedRunId).ToList();
+                    if (related.Count != 2 || related.Any(row => !row.Published || row.Note != "separate-rolled-back"))
+                        return "separate-db independent consumer did not keep its own committed write";
+                    var committed = db.ProjectionResults.Where(row => row.RunId == runId).ToList();
+                    if (committed.Count != 2 || committed.Any(row => !row.Published || row.Note != "separate"))
+                        return "separate-db earlier consumer row changed";
+                    if (db.ProjectionResults.Single(row => row.RunId == unrelatedRunId).Published)
+                        return "separate-db failed dispatch mutated an unrelated consumer row";
+                }
+                return null;
+            }
+
+            // #1677 follow-up: the producer handler on a separate same-file connection joins the caller's ambient
+            // transaction before its root load, so it reads the caller's uncommitted write (and its version)
+            // instead of the last committed row, and every write commits or rolls back with the caller.
+            private static async Task<string?> RunAmbientSeparateContextReadsCallerWriteFlow(string directory) {
+                var path = Path.Combine(directory, "ambient-caller-write.sqlite");
+                var producerOptions = new DbContextOptionsBuilder<ProducerDbContext>()
+                    .UseSqlite("Data Source=" + path + ";Default Timeout=1").Options;
+                var consumerOptions = new DbContextOptionsBuilder<ConsumerDbContext>()
+                    .UseSqlite("Data Source=" + path + ";Default Timeout=1").Options;
+                using (var setup = new SqliteConnection("Data Source=" + path)) {
+                    setup.Open();
+                    using (var db = new ProducerDbContext(producerOptions))
+                        ExecuteScript(setup, db.Database.GenerateCreateScript());
+                    using (var db = new ConsumerDbContext(consumerOptions))
+                        ExecuteScript(setup, db.Database.GenerateCreateScript());
+                }
+                var runIds = SeedRuns(producerOptions, "seed-w1", "seed-w2", "seed-w3", "seed-w4");
+                SeedConsumerRows(consumerOptions, false, runIds[0], runIds[1], runIds[2], runIds[3]);
+                var bridge = new ConsumerObserveRunPublishedEventHandler(() => new ConsumerDbContext(consumerOptions));
+                var dispatcher = new ProducerRunPublishedEventDispatcher {
+                    ConsumerObserveRunPublishedHandler = bridge.Handle,
+                };
+
+                string? RunState(string runId, bool published, string title) {
+                    using var db = new ProducerDbContext(producerOptions);
+                    var row = db.Runs.Single(candidate => candidate.Id == runId);
+                    return row.Published == published && row.Title == title
+                        ? null
+                        : $"run {runId} had published={row.Published} title='{row.Title}', expected published={published} title='{title}'";
+                }
+                string? ConsumerState(string runId, bool published, string note) {
+                    using var db = new ConsumerDbContext(consumerOptions);
+                    var row = db.ProjectionResults.Single(candidate => candidate.RunId == runId);
+                    return row.Published == published && row.Note == note
+                        ? null
+                        : $"consumer row for {runId} had published={row.Published} note='{row.Note}'";
+                }
+
+                // Caller writes the root (bumping its version), then a separate same-file context publishes it.
+                async Task<DomainResult> PublishAfterCallerWrite(
+                    ProducerDbContext callerDb, string runId, string title, string note, ProducerRunPublishedEventDispatcher handlers) {
+                    callerDb.Database.ExecuteSqlRaw(
+                        "UPDATE Runs SET Title = {0}, Version = Version + 1 WHERE Id = {1}", title, runId);
+                    using (WorkspaceTransactionScope.Enter(callerDb.Database.CurrentTransaction!.GetDbTransaction())) {
+                        using var actionDb = new ProducerDbContext(producerOptions);
+                        var actions = new RunActions(actionDb, handlers);
+                        return await actions.PublishAsync(runId, note, CancellationToken.None);
+                    }
+                }
+
+                using (var callerDb = new ProducerDbContext(producerOptions)) {
+                    using var transaction = callerDb.Database.BeginTransaction();
+                    var published = await PublishAfterCallerWrite(callerDb, runIds[0], "caller-commit", "joined-commit", dispatcher);
+                    if (!published.IsSuccess)
+                        return $"ambient caller-write publish failed: kind={published.Error?.Kind} {published.ErrorMessage}";
+                    transaction.Commit();
+                }
+                var failure = RunState(runIds[0], true, "caller-commit") ?? ConsumerState(runIds[0], true, "joined-commit");
+                if (failure is not null)
+                    return "ambient caller-write commit " + failure;
+
+                using (var callerDb = new ProducerDbContext(producerOptions)) {
+                    using var transaction = callerDb.Database.BeginTransaction();
+                    var published = await PublishAfterCallerWrite(callerDb, runIds[1], "caller-rollback", "joined-rollback", dispatcher);
+                    if (!published.IsSuccess)
+                        return $"ambient caller-write rollback publish failed: kind={published.Error?.Kind} {published.ErrorMessage}";
+                    transaction.Rollback();
+                }
+                failure = RunState(runIds[1], false, "seed-w2") ?? ConsumerState(runIds[1], false, "");
+                if (failure is not null)
+                    return "ambient caller-write rollback " + failure;
+
+                // A later concurrency failure inside the joined transaction fails the producer save; the caller
+                // rolls back its own write, the producer state and the consumer write together.
+                var bumping = new ProducerRunPublishedEventDispatcher {
+                    ConsumerObserveRunPublishedHandler = envelope => {
+                        var handled = bridge.Handle(envelope);
+                        if (!handled.Succeeded)
+                            return handled;
+                        var ambient = WorkspaceTransactionScope.CurrentTransaction;
+                        if (ambient?.Connection is null)
+                            return ContractCallResult.Failure("no ambient transaction connection", DomainFailureKind.Constraint);
+                        using var command = ambient.Connection.CreateCommand();
+                        command.Transaction = (SqliteTransaction)ambient;
+                        command.CommandText = "UPDATE Runs SET Version = Version + 1 WHERE Id = $id";
+                        var parameter = command.CreateParameter();
+                        parameter.ParameterName = "$id";
+                        parameter.Value = runIds[2];
+                        command.Parameters.Add(parameter);
+                        command.ExecuteNonQuery();
+                        return handled;
+                    },
+                };
+                using (var callerDb = new ProducerDbContext(producerOptions)) {
+                    using var transaction = callerDb.Database.BeginTransaction();
+                    var failed = await PublishAfterCallerWrite(callerDb, runIds[2], "caller-conflict", "joined-conflict", bumping);
+                    if (failed.IsSuccess || failed.Error?.Kind != DomainFailureKind.Conflict)
+                        return $"expected ambient caller-write Conflict, got success={failed.IsSuccess} kind={failed.Error?.Kind}";
+                    transaction.Rollback();
+                }
+                failure = RunState(runIds[2], false, "seed-w3") ?? ConsumerState(runIds[2], false, "");
+                if (failure is not null)
+                    return "ambient caller-write conflict rollback " + failure;
+
+                // An ambient transaction on a different database target is not joined: the producer keeps its
+                // independent save and commits although the caller rolls back.
+                using (var other = new SqliteConnection("Data Source=" + Path.Combine(directory, "ambient-other.sqlite"))) {
+                    other.Open();
+                    ExecuteScript(other, "CREATE TABLE Marker (Id INTEGER PRIMARY KEY)");
+                    using var otherTransaction = other.BeginTransaction();
+                    using (var insert = other.CreateCommand()) {
+                        insert.Transaction = otherTransaction;
+                        insert.CommandText = "INSERT INTO Marker (Id) VALUES (1)";
+                        insert.ExecuteNonQuery();
+                    }
+                    using (WorkspaceTransactionScope.Enter(otherTransaction)) {
+                        using var actionDb = new ProducerDbContext(producerOptions);
+                        var actions = new RunActions(actionDb, dispatcher);
+                        var published = await actions.PublishAsync(runIds[3], "independent", CancellationToken.None);
+                        if (!published.IsSuccess)
+                            return "ambient different-target publish failed: " + published.ErrorMessage;
+                        if (actionDb.Database.CurrentTransaction is not null
+                            && ReferenceEquals(actionDb.Database.CurrentTransaction.GetDbTransaction(), otherTransaction))
+                            return "ambient different-target producer joined the unrelated transaction";
+                    }
+                    otherTransaction.Rollback();
+                }
+                failure = RunState(runIds[3], true, "seed-w4") ?? ConsumerState(runIds[3], true, "independent");
+                if (failure is not null)
+                    return "ambient different-target " + failure;
                 return null;
             }
 
@@ -622,6 +900,16 @@ public class SharedTransactionEventPropagationIntegrationTests {
                     if (separateFailure is not null) {
                         Console.Error.WriteLine(separateFailure);
                         return 4;
+                    }
+                    var ambientFailure = await RunAmbientSeparateContextFlow(directory);
+                    if (ambientFailure is not null) {
+                        Console.Error.WriteLine(ambientFailure);
+                        return 5;
+                    }
+                    var callerWriteFailure = await RunAmbientSeparateContextReadsCallerWriteFlow(directory);
+                    if (callerWriteFailure is not null) {
+                        Console.Error.WriteLine(callerWriteFailure);
+                        return 6;
                     }
                     Console.WriteLine("ok");
                     return 0;

@@ -44,7 +44,7 @@ public sealed partial class DomainExpressionLoweringPass {
         return LowerWithArithmeticOperands(a, () => {
             var left = Route(a.Left);
             var right = Route(a.Right);
-            return LowerCheckedArithmetic(a, left, right, CheckedArithmetic.Add, "AddOverflows");
+            return LowerCheckedArithmetic(a, a.Left, a.Right, left, right, CheckedArithmetic.Add, "AddOverflows");
         });
     }
 
@@ -54,26 +54,29 @@ public sealed partial class DomainExpressionLoweringPass {
         return LowerWithArithmeticOperands(s, () => {
             var left = Route(s.Left);
             var right = Route(s.Right);
-            return LowerCheckedArithmetic(s, left, right, CheckedArithmetic.Subtract, "SubtractOverflows");
+            return LowerCheckedArithmetic(s, s.Left, s.Right, left, right, CheckedArithmetic.Subtract, "SubtractOverflows");
         });
     }
 
     protected override LoweredExpression Multiply(Multiply m) => LowerWithArithmeticOperands(m, () => {
         var left = Route(m.Left);
         var right = Route(m.Right);
-        return LowerCheckedArithmetic(m, left, right, CheckedArithmetic.Multiply, "MultiplyOverflows");
+        return LowerCheckedArithmetic(m, m.Left, m.Right, left, right, CheckedArithmetic.Multiply, "MultiplyOverflows");
     });
 
     protected override LoweredExpression Divide(Divide d) => LowerWithArithmeticOperands(d, () => {
         var left = Route(d.Left);
         var right = Route(d.Right);
-        return LowerGuardedArithmetic(d, left, right, isModulo: false);
+        return LowerGuardedArithmetic(d, d.Left, d.Right, left, right, isModulo: false);
     });
 
     protected override LoweredExpression Negate(Negate n) => LowerWithArithmeticOperands(n, () => {
         var operand = Route(n.Operand);
         var kind = ArithmeticKindOf(n);
-        if (kind is not NumericKind.Integer64 || NegateCannotOverflow(operand.Value))
+        if (kind is not NumericKind.Integer64
+            || NegateCannotOverflow(operand.Value)
+            || (TryArithmeticOperandRange(n.Operand, out var operandMin, out _)
+                && operandMin > (decimal)long.MinValue))
             return LoweredExpression.Combine([operand], new SN.UnaryMinus(operand.Value));
 
         var statements = new List<Node>([.. operand.Statements]);
@@ -126,11 +129,13 @@ public sealed partial class DomainExpressionLoweringPass {
     /// <c>DomainResult</c> failure).
     /// </summary>
     private LoweredExpression LowerCheckedArithmetic(
-        DomainExpression node, LoweredExpression left, LoweredExpression right,
+        DomainExpression node, DomainExpression leftExpression, DomainExpression rightExpression,
+        LoweredExpression left, LoweredExpression right,
         CheckedArithmetic op, string guardMethod) {
         var kind = ArithmeticKindOf(node);
         if (kind is not (NumericKind.Integer64 or NumericKind.Decimal)
-            || CheckedArithmeticCannotOverflow(op, kind.Value, left.Value, right.Value)) {
+            || CheckedArithmeticCannotOverflow(op, kind.Value, left.Value, right.Value)
+            || ArithmeticRangesProveSafe(op, kind.Value, leftExpression, rightExpression)) {
             return LoweredExpression.Combine([left, right], RawCheckedOperation(op, left.Value, right.Value));
         }
 
@@ -242,6 +247,99 @@ public sealed partial class DomainExpressionLoweringPass {
         return false;
     }
 
+    /// <summary>
+    /// True when the declared ranges of both operands (stored properties, action parameters
+    /// discharged by inline guards, or length) bound the result inside the CLR type's range,
+    /// so the runtime overflow ladder is unreachable and the plain operation is printed.
+    /// Missing or open bounds keep the guard (fail closed).
+    /// </summary>
+    private bool ArithmeticRangesProveSafe(
+        CheckedArithmetic op, NumericKind kind,
+        DomainExpression leftExpression, DomainExpression rightExpression) {
+        if (!TryArithmeticOperandRange(leftExpression, out var leftMin, out var leftMax)
+            || !TryArithmeticOperandRange(rightExpression, out var rightMin, out var rightMax))
+            return false;
+        decimal low;
+        decimal high;
+        try {
+            switch (op) {
+                case CheckedArithmetic.Add:
+                    low = leftMin + rightMin;
+                    high = leftMax + rightMax;
+                    break;
+                case CheckedArithmetic.Subtract:
+                    low = leftMin - rightMax;
+                    high = leftMax - rightMin;
+                    break;
+                case CheckedArithmetic.Multiply: {
+                    var products = new[] {
+                        leftMin * rightMin, leftMin * rightMax,
+                        leftMax * rightMin, leftMax * rightMax,
+                    };
+                    low = products.Min();
+                    high = products.Max();
+                    break;
+                }
+                default:
+                    return false;
+            }
+        }
+        catch (OverflowException) {
+            return false;
+        }
+        return kind == NumericKind.Integer64
+            ? low >= (decimal)long.MinValue && high <= (decimal)long.MaxValue
+            : low >= decimal.MinValue && high <= decimal.MaxValue;
+    }
+
+    /// <summary>The inclusive numeric range of one operand, or false when not provable from declared bounds.</summary>
+    private bool TryArithmeticOperandRange(DomainExpression expression, out decimal min, out decimal max) {
+        min = max = 0m;
+        if (expression is Literal { Value: { } literal }
+            && Poly.DomainModeling.Analysis.ExactNumber.TryFrom(literal)?.ToDecimal() is { } exact) {
+            min = max = exact;
+            return true;
+        }
+        if (expression is PropertyAccess access) {
+            if (_parameters.ContainsKey(access.Name)
+                || _actionParameterNames?.Contains(access.Name) == true) {
+                if (_context.ParameterGuards is { } guards
+                    && guards.TryGetValue(access.Name, out var facts)
+                    && facts.RangeMin is { } guardMin
+                    && facts.RangeMax is { } guardMax) {
+                    min = guardMin;
+                    max = guardMax;
+                    return true;
+                }
+                return false;
+            }
+            if (_analysis.GetMetadata<PolicyReferenceMetadata>(access) is not null)
+                return false;
+        }
+        if (TryResolvePathLeaf(expression, out _, out var property) && property is not null)
+            return TryPropertyRange(property, out min, out max);
+        if (expression is FunctionCall { Name: "Length" }) {
+            min = 0m;
+            max = int.MaxValue;
+            return true;
+        }
+        return false;
+    }
+
+    private static bool TryPropertyRange(Property property, out decimal min, out decimal max) {
+        min = max = 0m;
+        if (property.Constraints.OfType<Poly.DomainModeling.Ontology.Constraints.RangeConstraint>().FirstOrDefault()
+                is not { } range
+            || range.Intervals is not null)
+            return false;
+        if (Poly.DomainModeling.Analysis.ExactNumber.TryFrom(range.Minimum) is not { } low
+            || Poly.DomainModeling.Analysis.ExactNumber.TryFrom(range.Maximum) is not { } high)
+            return false;
+        min = low.ToDecimal();
+        max = high.ToDecimal();
+        return true;
+    }
+
     private static bool IsConstantValue(Node node, decimal value) =>
         node is Constant { Value: long l } && l == value
         || node is Constant { Value: int i } && i == value
@@ -267,7 +365,7 @@ public sealed partial class DomainExpressionLoweringPass {
     protected override LoweredExpression Modulo(Modulo m) => LowerWithArithmeticOperands(m, () => {
         var left = Route(m.Left);
         var right = Route(m.Right);
-        return LowerGuardedArithmetic(m, left, right, isModulo: true);
+        return LowerGuardedArithmetic(m, m.Left, m.Right, left, right, isModulo: true);
     });
 
     /// <summary>
@@ -280,25 +378,43 @@ public sealed partial class DomainExpressionLoweringPass {
     /// element path; a body with no result channel (a policy method) throws instead of producing a
     /// wrong value.
     /// </summary>
-    private LoweredExpression LowerGuardedArithmetic(DomainExpression node, LoweredExpression left,
-        LoweredExpression right, bool isModulo) {
+    private LoweredExpression LowerGuardedArithmetic(DomainExpression node,
+        DomainExpression leftExpression, DomainExpression rightExpression,
+        LoweredExpression left, LoweredExpression right, bool isModulo) {
         var kind = ArithmeticKindOf(node);
         if (kind is null)
             return LoweredExpression.Combine([left, right], Operation(left.Value, right.Value, isModulo));
         var integral = kind is NumericKind.Integer64;
         var decimalDivision = kind is NumericKind.Decimal && !isModulo;
         var constant = ConstantNumber(right.Value);
-        var zeroGuard = constant is not { } divisor || divisor == 0m;
+        var divisorRangeKnown = TryArithmeticOperandRange(rightExpression, out var divisorMin, out var divisorMax);
+        var zeroGuard = constant is { } divisor
+            ? divisor == 0m
+            : !(divisorRangeKnown && (divisorMin > 0m || divisorMax < 0m));
         var overflowGuard = false;
         if (integral) {
-            overflowGuard = constant is not { } value || value == -1m;
+            if (constant is { } value) {
+                overflowGuard = value == -1m
+                    && !(TryArithmeticOperandRange(leftExpression, out var leftBound, out _)
+                        && leftBound > (decimal)long.MinValue);
+            }
+            else if (divisorRangeKnown) {
+                var mayBeMinusOne = divisorMin <= -1m && divisorMax >= -1m;
+                var dividendMayBeMin = !TryArithmeticOperandRange(leftExpression, out var leftMin, out _)
+                    || leftMin <= (decimal)long.MinValue;
+                overflowGuard = mayBeMinusOne && dividendMayBeMin;
+            }
+            else {
+                overflowGuard = true;
+            }
             if (overflowGuard && constant is null && left.Value is Constant { Value: long or int } leftConstant) {
                 var leftValue = leftConstant.Value is long l ? l : (int)leftConstant.Value;
                 if (leftValue != long.MinValue) overflowGuard = false;
             }
         }
         else if (decimalDivision) {
-            overflowGuard = DecimalDivisionMayOverflow(left.Value, right.Value);
+            overflowGuard = DecimalDivisionMayOverflow(left.Value, right.Value)
+                && !(divisorRangeKnown && (divisorMin >= 1m || divisorMax <= -1m));
         }
         if (!zeroGuard && !overflowGuard)
             return LoweredExpression.Combine([left, right], Operation(left.Value, right.Value, isModulo));

@@ -16,19 +16,13 @@ internal enum SectionStage
 
 internal class Section
 {
-    private readonly List<Enrollment> _enrollments;
-    private readonly List<WaitOffer> _waitlist;
+    private readonly List<Enrollment> _enrollments = new List<Enrollment>();
+    private readonly List<WaitOffer> _waitlist = new List<WaitOffer>();
     private IReadOnlyList<Enrollment>? _enrollmentsView;
     private IReadOnlyList<WaitOffer>? _waitlistView;
-    private Section()
-    {
-        this._enrollments = new List<Enrollment>();
-        this._waitlist = new List<WaitOffer>();
-    }
+    private Section() { }
     private Section(long cap, long seatsTaken, Term offeringTerm, University.Course course, University.Instructor? instructor, long offeredSeats, long waitCleared)
     {
-        this._enrollments = new List<Enrollment>();
-        this._waitlist = new List<WaitOffer>();
         this.Cap = cap;
         this.SeatsTaken = seatsTaken;
         this.OfferingTerm = offeringTerm;
@@ -88,11 +82,20 @@ internal class Section
         this.CurrentStage = SectionStage.Closed;
         return DomainResult.Success();
     }
-    internal DomainResult<WaitOffer> Queue(Student who)
+    internal static DomainFailure? __ValidateQueue(object? who)
     {
         if (who == null)
         {
-            return DomainResult<WaitOffer>.Failure(DomainFailure.Required("'who' is required.", "Section.Queue"));
+            return DomainFailure.Required("'who' is required.", "Section.Queue");
+        }
+        return null;
+    }
+    internal DomainResult<WaitOffer> Queue(Student who)
+    {
+        var __validationFailure0 = Section.__ValidateQueue(who);
+        if (__validationFailure0 != null)
+        {
+            return DomainResult<WaitOffer>.Failure(__validationFailure0);
         }
         if (this.CurrentStage != SectionStage.Open)
         {
@@ -103,8 +106,7 @@ internal class Section
         {
             return DomainResult<WaitOffer>.Failure(__create0.Error!.At("Section.Queue"));
         }
-        var __created1 = __create0.Value;
-        return DomainResult<WaitOffer>.Success(__created1);
+        return DomainResult<WaitOffer>.Success(__create0.Value);
     }
     internal DomainResult StaffLeave()
     {
@@ -140,12 +142,7 @@ internal class Section
     }
     public bool AtCap() => this.SeatsTaken >= this.Cap;
     public bool HasInstructor() => this.Instructor != null;
-    public bool HasWaiters()
-    {
-        var __count0 = this.__CountWaitlist0();
-        return __count0 > 0L;
-    }
-    private int __CountWaitlist0() => this.Waitlist.Count;
+    public bool HasWaiters() => this.Waitlist.Count > 0;
     internal DomainResult WhenEachEnrollmentRegistered()
     {
         var __arithLeft0 = this.SeatsTaken;
@@ -215,29 +212,25 @@ internal class Section
     }
     internal static DomainResult<Section> Create(long cap, Term offeringTerm, University.Course course, long? seatsTaken = default, University.Instructor? instructor = default, long? offeredSeats = default, long? waitCleared = default)
     {
-        var __cap = cap;
-        if (__cap < 1L)
+        if (cap < 1L)
         {
             return DomainResult<Section>.Failure(DomainFailure.Range("'Cap' must be >= 1.", "Section.Cap"));
         }
-        if (__cap > 200L)
+        if (cap > 200L)
         {
             return DomainResult<Section>.Failure(DomainFailure.Range("'Cap' must be <= 200.", "Section.Cap"));
         }
         var __seatsTaken = seatsTaken ?? 0L;
-        var __offeringTerm = offeringTerm;
-        if (!Enum.IsDefined<Term>(__offeringTerm))
+        if (!Enum.IsDefined<Term>(offeringTerm))
         {
-            return DomainResult<Section>.Failure(DomainFailure.Enum(string.Concat("'", __offeringTerm, "' is not a valid member of Term for property 'OfferingTerm'."), "Section.OfferingTerm"));
+            return DomainResult<Section>.Failure(DomainFailure.Enum(string.Concat("'", offeringTerm, "' is not a valid member of Term for property 'OfferingTerm'."), "Section.OfferingTerm"));
         }
         if (course == null)
         {
             return DomainResult<Section>.Failure(DomainFailure.Required("'course' is required.", "Section.course"));
         }
-        var __course = course;
         var __offeredSeats = offeredSeats ?? 0L;
         var __waitCleared = waitCleared ?? 0L;
-        var __created = new Section(__cap, __seatsTaken, __offeringTerm, __course, instructor, __offeredSeats, __waitCleared);
-        return DomainResult<Section>.Success(__created);
+        return DomainResult<Section>.Success(new Section(cap, __seatsTaken, offeringTerm, course, instructor, __offeredSeats, __waitCleared));
     }
 }

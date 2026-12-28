@@ -16,19 +16,13 @@ internal enum GuestStage
 
 internal class Guest
 {
-    private readonly List<EventHold> _events;
-    private readonly List<Reservation> _reservations;
+    private readonly List<EventHold> _events = new List<EventHold>();
+    private readonly List<Reservation> _reservations = new List<Reservation>();
     private IReadOnlyList<EventHold>? _eventsView;
     private IReadOnlyList<Reservation>? _reservationsView;
-    private Guest()
-    {
-        this._events = new List<EventHold>();
-        this._reservations = new List<Reservation>();
-    }
+    private Guest() { }
     private Guest(string name, string email, string phone, long stayCount, long nightCount, long eventCount)
     {
-        this._events = new List<EventHold>();
-        this._reservations = new List<Reservation>();
         this.Name = name;
         this.Email = email;
         this.Phone = phone;
@@ -64,11 +58,20 @@ internal class Guest
         this._reservations.Add(child);
         child.AttachGuest(this);
     }
-    internal DomainResult<Reservation> BookStay(Room room, long party, long nights, DateOnly arrive, DateOnly depart)
+    internal static DomainFailure? __ValidateBookStay(object? room)
     {
         if (room == null)
         {
-            return DomainResult<Reservation>.Failure(DomainFailure.Required("'room' is required.", "Guest.BookStay"));
+            return DomainFailure.Required("'room' is required.", "Guest.BookStay");
+        }
+        return null;
+    }
+    internal DomainResult<Reservation> BookStay(Room room, long party, long nights, DateOnly arrive, DateOnly depart)
+    {
+        var __validationFailure0 = Guest.__ValidateBookStay(room);
+        if (__validationFailure0 != null)
+        {
+            return DomainResult<Reservation>.Failure(__validationFailure0);
         }
         if (this.CurrentStage != GuestStage.Active)
         {
@@ -79,14 +82,22 @@ internal class Guest
         {
             return DomainResult<Reservation>.Failure(__create0.Error!.At("Guest.BookStay"));
         }
-        var __created1 = __create0.Value;
-        return DomainResult<Reservation>.Success(__created1);
+        return DomainResult<Reservation>.Success(__create0.Value);
     }
-    internal DomainResult<EventHold> BookHall(Hall hall, long party, DateOnly arrive, DateOnly depart)
+    internal static DomainFailure? __ValidateBookHall(object? hall)
     {
         if (hall == null)
         {
-            return DomainResult<EventHold>.Failure(DomainFailure.Required("'hall' is required.", "Guest.BookHall"));
+            return DomainFailure.Required("'hall' is required.", "Guest.BookHall");
+        }
+        return null;
+    }
+    internal DomainResult<EventHold> BookHall(Hall hall, long party, DateOnly arrive, DateOnly depart)
+    {
+        var __validationFailure0 = Guest.__ValidateBookHall(hall);
+        if (__validationFailure0 != null)
+        {
+            return DomainResult<EventHold>.Failure(__validationFailure0);
         }
         if (this.CurrentStage != GuestStage.Active)
         {
@@ -97,18 +108,26 @@ internal class Guest
         {
             return DomainResult<EventHold>.Failure(__create0.Error!.At("Guest.BookHall"));
         }
-        var __created1 = __create0.Value;
-        return DomainResult<EventHold>.Success(__created1);
+        return DomainResult<EventHold>.Success(__create0.Value);
     }
-    internal DomainResult<EventHold> BookSection(Section section, Hall hall, long party, DateOnly arrive, DateOnly depart)
+    internal static DomainFailure? __ValidateBookSection(object? section, object? hall)
     {
         if (section == null)
         {
-            return DomainResult<EventHold>.Failure(DomainFailure.Required("'section' is required.", "Guest.BookSection"));
+            return DomainFailure.Required("'section' is required.", "Guest.BookSection");
         }
         if (hall == null)
         {
-            return DomainResult<EventHold>.Failure(DomainFailure.Required("'hall' is required.", "Guest.BookSection"));
+            return DomainFailure.Required("'hall' is required.", "Guest.BookSection");
+        }
+        return null;
+    }
+    internal DomainResult<EventHold> BookSection(Section section, Hall hall, long party, DateOnly arrive, DateOnly depart)
+    {
+        var __validationFailure0 = Guest.__ValidateBookSection(section, hall);
+        if (__validationFailure0 != null)
+        {
+            return DomainResult<EventHold>.Failure(__validationFailure0);
         }
         if (this.CurrentStage != GuestStage.Active)
         {
@@ -119,8 +138,7 @@ internal class Guest
         {
             return DomainResult<EventHold>.Failure(__create0.Error!.At("Guest.BookSection"));
         }
-        var __created1 = __create0.Value;
-        return DomainResult<EventHold>.Success(__created1);
+        return DomainResult<EventHold>.Success(__create0.Value);
     }
     internal DomainResult Block()
     {
@@ -140,18 +158,8 @@ internal class Guest
         this.CurrentStage = GuestStage.Active;
         return DomainResult.Success();
     }
-    public bool HasStays()
-    {
-        var __count0 = this.__CountReservations0();
-        return __count0 > 0L;
-    }
-    public bool HasEvents()
-    {
-        var __count0 = this.__CountEvents1();
-        return __count0 > 0L;
-    }
-    private int __CountReservations0() => this.Reservations.Count;
-    private int __CountEvents1() => this.Events.Count;
+    public bool HasStays() => this.Reservations.Count > 0;
+    public bool HasEvents() => this.Events.Count > 0;
     internal DomainResult WhenEachReservationDeparted(Reservation stay)
     {
         var __arithLeft0 = this.StayCount;
@@ -187,13 +195,11 @@ internal class Guest
         {
             return DomainResult<Guest>.Failure(DomainFailure.Required("'Name' is required.", "Guest.Name"));
         }
-        var __name = name;
         if (email == null)
         {
             return DomainResult<Guest>.Failure(DomainFailure.Required("'Email' is required.", "Guest.Email"));
         }
-        var __email = email;
-        if (!System.Text.RegularExpressions.Regex.IsMatch(__email, "^[^@]+@[^@]+\\z"))
+        if (!System.Text.RegularExpressions.Regex.IsMatch(email, "^[^@]+@[^@]+\\z"))
         {
             return DomainResult<Guest>.Failure(DomainFailure.Pattern("'Email' does not match the required pattern.", "Guest.Email"));
         }
@@ -201,24 +207,22 @@ internal class Guest
         {
             return DomainResult<Guest>.Failure(DomainFailure.Required("'Phone' is required.", "Guest.Phone"));
         }
-        var __phone = phone;
-        if (__phone.Length < 7)
+        if (phone.Length < 7)
         {
             return DomainResult<Guest>.Failure(DomainFailure.Length("'Phone' must be at least 7 characters.", "Guest.Phone"));
         }
-        if (__phone.Length > 20)
+        if (phone.Length > 20)
         {
             return DomainResult<Guest>.Failure(DomainFailure.Length("'Phone' must be at most 20 characters.", "Guest.Phone"));
         }
         var __stayCount = stayCount ?? 0L;
         var __nightCount = nightCount ?? 0L;
         var __eventCount = eventCount ?? 0L;
-        if (Guest.ExistsWithEmail(db, __email))
+        if (Guest.ExistsWithEmail(db, email))
         {
             return DomainResult<Guest>.Failure(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Guest'.", "Guest.Email"));
         }
-        var __created = new Guest(__name, __email, __phone, __stayCount, __nightCount, __eventCount);
-        return DomainResult<Guest>.Success(__created);
+        return DomainResult<Guest>.Success(new Guest(name, email, phone, __stayCount, __nightCount, __eventCount));
     }
     public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("Hotel.Guest", "Email", email);
 }

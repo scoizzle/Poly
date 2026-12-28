@@ -80,13 +80,11 @@ internal class Ticket
         {
             return DomainResult<Ticket>.Failure(DomainFailure.Required("'Subject' is required.", "Ticket.Subject"));
         }
-        var __subject = subject;
         if (account == null)
         {
             return DomainResult<Ticket>.Failure(DomainFailure.Required("'account' is required.", "Ticket.account"));
         }
-        var __account = account;
-        var __created = new Ticket(__subject, __account);
+        var __created = new Ticket(subject, account);
         account.AttachTickets(__created);
         return DomainResult<Ticket>.Success(__created);
     }

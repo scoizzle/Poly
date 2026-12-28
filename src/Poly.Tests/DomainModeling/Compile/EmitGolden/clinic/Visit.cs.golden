@@ -56,11 +56,20 @@ internal class Visit
     {
         this.PrimaryDoctor = child;
     }
-    internal DomainResult AssignDoctor(Doctor doctor)
+    internal static DomainFailure? __ValidateAssignDoctor(object? doctor)
     {
         if (doctor == null)
         {
-            return DomainResult.Failure(DomainFailure.Required("'doctor' is required.", "Visit.AssignDoctor"));
+            return DomainFailure.Required("'doctor' is required.", "Visit.AssignDoctor");
+        }
+        return null;
+    }
+    internal DomainResult AssignDoctor(Doctor doctor)
+    {
+        var __validationFailure0 = Visit.__ValidateAssignDoctor(doctor);
+        if (__validationFailure0 != null)
+        {
+            return DomainResult.Failure(__validationFailure0);
         }
         this.Reason = "assigned";
         return DomainResult.Success();
@@ -81,12 +90,11 @@ internal class Visit
         {
             return DomainResult<Visit>.Failure(DomainFailure.Required("'Reason' is required.", "Visit.Reason"));
         }
-        var __reason = reason;
-        if (__reason.Length < 2)
+        if (reason.Length < 2)
         {
             return DomainResult<Visit>.Failure(DomainFailure.Length("'Reason' must be at least 2 characters.", "Visit.Reason"));
         }
-        if (__reason.Length > 200)
+        if (reason.Length > 200)
         {
             return DomainResult<Visit>.Failure(DomainFailure.Length("'Reason' must be at most 200 characters.", "Visit.Reason"));
         }
@@ -99,13 +107,11 @@ internal class Visit
         {
             return DomainResult<Visit>.Failure(DomainFailure.Required("'patient' is required.", "Visit.patient"));
         }
-        var __patient = patient;
         if (primaryDoctor == null)
         {
             return DomainResult<Visit>.Failure(DomainFailure.Required("'primaryDoctor' is required.", "Visit.primaryDoctor"));
         }
-        var __primaryDoctor = primaryDoctor;
-        var __created = new Visit(__reason, __state, __patient, __primaryDoctor);
+        var __created = new Visit(reason, __state, patient, primaryDoctor);
         patient.AttachVisits(__created);
         return DomainResult<Visit>.Success(__created);
     }

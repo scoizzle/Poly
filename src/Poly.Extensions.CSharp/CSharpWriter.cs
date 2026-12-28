@@ -1603,10 +1603,13 @@ public sealed class CSharpWriter {
                     // A contract value member is printed nullable on its record even when the
                     // domain model requires it, and an optional enum parameter/local is nullable
                     // in C#; an explicit cast unifies both with the generic IsDefined<T>(T).
-                    if (resolved is null
-                        || Nullable.GetUnderlyingType(resolved) is not null
-                        || enumValue is Member
-                        || (enumValue is Parameter parameter && IsOptionalParameter(parameter.Name)))
+                    // A non-optional parameter is already declared as the enum type.
+                    var needsCast = enumValue switch {
+                        Member => true,
+                        Parameter parameter => IsOptionalParameter(parameter.Name),
+                        _ => resolved is null || Nullable.GetUnderlyingType(resolved) is not null,
+                    };
+                    if (needsCast)
                         valueText = $"({TypeText(enumType)}){valueText}";
                     return $"Enum.IsDefined<{TypeText(enumType)}>({valueText})";
                 }
@@ -2929,7 +2932,11 @@ public sealed class CSharpWriter {
     private static bool UsesRuntimeType(string text) =>
         RuntimeTypeNames.Any(name => ContainsIdentifier(text, name));
 
-    private static bool UsesLinq(string text) => ContainsIdentifier(text, "Enumerable");
+    private static bool UsesLinq(string text) =>
+        ContainsIdentifier(text, "Enumerable")
+        || text.Contains(".Any(", StringComparison.Ordinal)
+        || text.Contains(".All(", StringComparison.Ordinal)
+        || text.Contains(".Count(", StringComparison.Ordinal);
 
     /// <summary>The shared fail-closed exception's namespace: the type a void printed
     /// body throws.</summary>

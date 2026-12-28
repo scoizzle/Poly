@@ -130,12 +130,11 @@ public sealed class GuardSqlCodegenTests {
 
         foreach (var method in new[] { addBefore, addAfter }) {
             await Assert.That(method).DoesNotContain("AnyAsync");
-            var required = method.IndexOf("DomainFailure.Required(\"'label' is required.\", \"Ledger.", StringComparison.Ordinal);
             var query = method.IndexOf(".SingleOrDefaultAsync", StringComparison.Ordinal);
-            await Assert.That(required).IsGreaterThanOrEqualTo(0);
-            await Assert.That(query).IsGreaterThan(required);
-            var firstQueryLine = method[query..method.IndexOf('\n', query)];
-            await Assert.That(firstQueryLine).DoesNotContain("label.Length");
+            await Assert.That(query).IsGreaterThanOrEqualTo(0);
+            var validationCall = method.IndexOf("Ledger.__ValidateAdd", StringComparison.Ordinal);
+            await Assert.That(validationCall).IsGreaterThanOrEqualTo(0);
+            await Assert.That(query).IsGreaterThan(validationCall);
             await Assert.That(method).DoesNotContain("guardState");
             await Assert.That(method).DoesNotContain("GuardState");
             await Assert.That(method).DoesNotContain("Select(x =>");
@@ -146,16 +145,21 @@ public sealed class GuardSqlCodegenTests {
             // The state and collection guards are evaluated by the entity action, not the handler.
             await Assert.That(method).DoesNotContain("blocked by guard 'status");
             await Assert.That(method).DoesNotContain("blocked by guard 'none entries");
+            await Assert.That(method).DoesNotContain("label.Length");
         }
 
-        await Assert.That(addBefore).Contains("if (!(label.Length > 0))");
-        var addBeforeLength = addBefore.IndexOf("if (!(label.Length > 0))", StringComparison.Ordinal);
-        await Assert.That(addBeforeLength).IsLessThan(addBefore.IndexOf(".SingleOrDefaultAsync", StringComparison.Ordinal));
+        var validateAddBefore = MethodSource(ledgerSource, "DomainFailure? __ValidateAddBefore(", "\n    }\n");
+        var validateAddAfter = MethodSource(ledgerSource, "DomainFailure? __ValidateAddAfter(", "\n    }\n");
+        await Assert.That(validateAddBefore).Contains("DomainFailure.Required(\"'label' is required.\", \"Ledger.AddBefore\")");
+        await Assert.That(validateAddBefore).Contains("if (!(label.Length > 0))");
+        await Assert.That(validateAddAfter).Contains("DomainFailure.Required(\"'label' is required.\", \"Ledger.AddAfter\")");
+        await Assert.That(validateAddAfter).DoesNotContain("DomainFailure.Policy");
+        await Assert.That(validateAddAfter).DoesNotContain("label.Length");
+        await Assert.That(addBefore).Contains("Ledger.__ValidateAddBefore(label)");
         await Assert.That(addBefore).Contains("var result = entity.AddBefore(label);");
         await Assert.That(addBefore).Contains(".Include(x => x.Entries.Where(");
+        await Assert.That(addAfter).Contains("Ledger.__ValidateAddAfter(label)");
         await Assert.That(addAfter).Contains("var result = entity.AddAfter(label);");
-        await Assert.That(addAfter).DoesNotContain("DomainFailure.Policy");
-        await Assert.That(addAfter).DoesNotContain("label.Length");
         await Assert.That(source).DoesNotContain("GuardState");
         await Assert.That(source).DoesNotContain("guardState");
 
@@ -187,22 +191,27 @@ public sealed class GuardSqlCodegenTests {
     [Test]
     public async Task ClientGuard_EnumAndEqualityPredicates_AreCSharpBeforeTheCollectionSqlGuard() {
         var source = FileSource(GuardEnum, "GuardEnumHandlers.cs");
+        var ledgerSource = FileSource(GuardEnum, "Ledger.cs");
         var method = MethodSource(source, "AddEnumAsync(string id", "\n    }\n");
         await Assert.That(method).DoesNotContain("AnyAsync");
-        await Assert.That(method).Contains("if (mode != Mode.Open)");
-        await Assert.That(method).Contains("if (tag != \"admin\")");
+        await Assert.That(method).Contains("Ledger.__ValidateAddEnum(mode, tag)");
+        await Assert.That(method).DoesNotContain("if (mode != Mode.Open)");
+        await Assert.That(method).DoesNotContain("if (tag != \"admin\")");
         var query = method.IndexOf(".SingleOrDefaultAsync", StringComparison.Ordinal);
+        await Assert.That(query).IsGreaterThan(method.IndexOf("Ledger.__ValidateAddEnum", StringComparison.Ordinal));
         var queryLine = method[query..method.IndexOf('\n', query)];
         await Assert.That(queryLine).DoesNotContain("Mode.Open");
         await Assert.That(queryLine).DoesNotContain("\"admin\"");
-        var modeAt = method.IndexOf("if (mode != Mode.Open)", StringComparison.Ordinal);
-        var tagAt = method.IndexOf("if (tag != \"admin\")", StringComparison.Ordinal);
+        var validate = MethodSource(ledgerSource, "DomainFailure? __ValidateAddEnum(", "\n    }\n");
+        await Assert.That(validate).Contains("if (mode != Mode.Open)");
+        await Assert.That(validate).Contains("if (tag != \"admin\")");
+        var modeAt = validate.IndexOf("if (mode != Mode.Open)", StringComparison.Ordinal);
+        var tagAt = validate.IndexOf("if (tag != \"admin\")", StringComparison.Ordinal);
         await Assert.That(modeAt).IsGreaterThanOrEqualTo(0);
         await Assert.That(tagAt).IsGreaterThan(modeAt);
-        await Assert.That(query).IsGreaterThan(tagAt);
-        await Assert.That(method).Contains(
+        await Assert.That(validate).Contains(
             "DomainFailure.Policy(\"'AddEnum' blocked by guard 'mode is Open'.\", \"Ledger.AddEnum\", \"mode is Open\")");
-        await Assert.That(method).Contains(
+        await Assert.That(validate).Contains(
             "DomainFailure.Policy(\"'AddEnum' blocked by guard 'tag is \\\"admin\\\"'.\", \"Ledger.AddEnum\", \"tag is \\\"admin\\\"\")");
         await Assert.That(method).DoesNotContain("guardState");
         await Assert.That(method).DoesNotContain("GuardState");

@@ -4,6 +4,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Poly.Runtime;
 
 namespace Library;
@@ -17,19 +18,13 @@ internal enum PatronStage
 
 internal class Patron
 {
-    private readonly List<Loan> _loans;
-    private readonly List<Fine> _fines;
+    private readonly List<Loan> _loans = new List<Loan>();
+    private readonly List<Fine> _fines = new List<Fine>();
     private IReadOnlyList<Loan>? _loansView;
     private IReadOnlyList<Fine>? _finesView;
-    private Patron()
-    {
-        this._loans = new List<Loan>();
-        this._fines = new List<Fine>();
-    }
+    private Patron() { }
     private Patron(string name, string email, DateOnly memberSince, PatronStatus status, long maxItems, long currentBorrowCount, long outstandingFines)
     {
-        this._loans = new List<Loan>();
-        this._fines = new List<Fine>();
         this.Name = name;
         this.Email = email;
         this.MemberSince = memberSince;
@@ -89,11 +84,20 @@ internal class Patron
         this._fines.Add(child);
         child.AttachPatron(this);
     }
-    internal DomainResult<Loan> CheckOut(Book book)
+    internal static DomainFailure? __ValidateCheckOut(object? book)
     {
         if (book == null)
         {
-            return DomainResult<Loan>.Failure(DomainFailure.Required("'book' is required.", "Patron.CheckOut"));
+            return DomainFailure.Required("'book' is required.", "Patron.CheckOut");
+        }
+        return null;
+    }
+    internal DomainResult<Loan> CheckOut(Book book)
+    {
+        var __validationFailure0 = Patron.__ValidateCheckOut(book);
+        if (__validationFailure0 != null)
+        {
+            return DomainResult<Loan>.Failure(__validationFailure0);
         }
         if (this.CurrentStage != PatronStage.Active)
         {
@@ -129,8 +133,7 @@ internal class Patron
         {
             return DomainResult<Loan>.Failure(__create2.Error!.At("Patron.CheckOut"));
         }
-        var __created3 = __create2.Value;
-        return DomainResult<Loan>.Success(__created3);
+        return DomainResult<Loan>.Success(__create2.Value);
     }
     internal DomainResult Suspend()
     {
@@ -176,19 +179,7 @@ internal class Patron
     public bool HasFines() => this.OutstandingFines > 0L;
     public bool HasOverdueLoans() => this.__AnyLoans0();
     public bool AccountInGoodStanding() => this.Status == PatronStatus.Active && this.OutstandingFines == 0L;
-    private bool __AnyLoans0()
-    {
-        var __any1 = false;
-        foreach (var __item0 in this.Loans)
-        {
-            if (__item0.Status == "Overdue")
-            {
-                __any1 = true;
-                break;
-            }
-        }
-        return __any1;
-    }
+    private bool __AnyLoans0() => this.Loans.Any(__item0 => __item0.Status == "Overdue");
     internal DomainResult WhenEachLoanOverdue()
     {
         var __create0 = this.CreateFines(5L, "Overdue item");
@@ -233,13 +224,11 @@ internal class Patron
         {
             return DomainResult<Patron>.Failure(DomainFailure.Required("'Name' is required.", "Patron.Name"));
         }
-        var __name = name;
         if (email == null)
         {
             return DomainResult<Patron>.Failure(DomainFailure.Required("'Email' is required.", "Patron.Email"));
         }
-        var __email = email;
-        if (!System.Text.RegularExpressions.Regex.IsMatch(__email, "^[^@]+@[^@]+\\z"))
+        if (!System.Text.RegularExpressions.Regex.IsMatch(email, "^[^@]+@[^@]+\\z"))
         {
             return DomainResult<Patron>.Failure(DomainFailure.Pattern("'Email' does not match the required pattern.", "Patron.Email"));
         }
@@ -249,23 +238,21 @@ internal class Patron
         {
             return DomainResult<Patron>.Failure(DomainFailure.Enum(string.Concat("'", __status, "' is not a valid member of PatronStatus for property 'Status'."), "Patron.Status"));
         }
-        var __maxItems = maxItems;
-        if (__maxItems < 0L)
+        if (maxItems < 0L)
         {
             return DomainResult<Patron>.Failure(DomainFailure.Range("'MaxItems' must be >= 0.", "Patron.MaxItems"));
         }
-        if (__maxItems > 20L)
+        if (maxItems > 20L)
         {
             return DomainResult<Patron>.Failure(DomainFailure.Range("'MaxItems' must be <= 20.", "Patron.MaxItems"));
         }
         var __currentBorrowCount = currentBorrowCount ?? 0L;
         var __outstandingFines = outstandingFines ?? 0L;
-        if (Patron.ExistsWithEmail(db, __email))
+        if (Patron.ExistsWithEmail(db, email))
         {
             return DomainResult<Patron>.Failure(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Patron'.", "Patron.Email"));
         }
-        var __created = new Patron(__name, __email, __memberSince, __status, __maxItems, __currentBorrowCount, __outstandingFines);
-        return DomainResult<Patron>.Success(__created);
+        return DomainResult<Patron>.Success(new Patron(name, email, __memberSince, __status, maxItems, __currentBorrowCount, __outstandingFines));
     }
     public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("Library.Patron", "Email", email);
 }

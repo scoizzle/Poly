@@ -24,12 +24,10 @@ internal class Book
         {
             return DomainResult<Book>.Failure(DomainFailure.Required("'Title' is required.", "Book.Title"));
         }
-        var __title = title;
         if (isbn == null)
         {
             return DomainResult<Book>.Failure(DomainFailure.Required("'Isbn' is required.", "Book.Isbn"));
         }
-        var __isbn = isbn;
         var __copies = copies ?? 1L;
         if (__copies < 0L)
         {
@@ -39,12 +37,11 @@ internal class Book
         {
             return DomainResult<Book>.Failure(DomainFailure.Range("'Copies' must be <= 1000.", "Book.Copies"));
         }
-        if (Book.ExistsWithIsbn(db, __isbn))
+        if (Book.ExistsWithIsbn(db, isbn))
         {
             return DomainResult<Book>.Failure(DomainFailure.Unique("Unique constraint violated: 'Isbn' value is already used on another 'Book'.", "Book.Isbn"));
         }
-        var __created = new Book(__title, __isbn, __copies);
-        return DomainResult<Book>.Success(__created);
+        return DomainResult<Book>.Success(new Book(title, isbn, __copies));
     }
     public static bool ExistsWithIsbn(IStoragePort db, string isbn) => db.Exists("Library.Book", "Isbn", isbn);
 }

@@ -97,19 +97,16 @@ internal class Fine
     }
     internal static DomainResult<Fine> Create(long amount, string reason, Library.Patron patron, DateTime? dateIssued = default)
     {
-        var __amount = amount;
         if (reason == null)
         {
             return DomainResult<Fine>.Failure(DomainFailure.Required("'Reason' is required.", "Fine.Reason"));
         }
-        var __reason = reason;
         var __dateIssued = dateIssued ?? DateTime.UtcNow;
         if (patron == null)
         {
             return DomainResult<Fine>.Failure(DomainFailure.Required("'patron' is required.", "Fine.patron"));
         }
-        var __patron = patron;
-        var __created = new Fine(__amount, __reason, __dateIssued, __patron);
+        var __created = new Fine(amount, reason, __dateIssued, patron);
         patron.AttachFines(__created);
         return DomainResult<Fine>.Success(__created);
     }

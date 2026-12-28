@@ -91,26 +91,24 @@ public class Customer
         {
             return DomainResult<Customer>.Failure(DomainFailure.Required("'Code' is required.", "Customer.Code"));
         }
-        var __code = code;
-        if (__code.Length < 1)
+        if (code.Length < 1)
         {
             return DomainResult<Customer>.Failure(DomainFailure.Length("'Code' must be at least 1 character.", "Customer.Code"));
         }
-        if (__code.Length > 20)
+        if (code.Length > 20)
         {
             return DomainResult<Customer>.Failure(DomainFailure.Length("'Code' must be at most 20 characters.", "Customer.Code"));
         }
-        var __creditLimit = creditLimit;
-        if (__creditLimit < 0m)
+        if (creditLimit < 0m)
         {
             return DomainResult<Customer>.Failure(DomainFailure.Range("'CreditLimit' must be >= 0.", "Customer.CreditLimit"));
         }
-        if (__creditLimit > 1000000m)
+        if (creditLimit > 1000000m)
         {
             return DomainResult<Customer>.Failure(DomainFailure.Range("'CreditLimit' must be <= 1000000.", "Customer.CreditLimit"));
         }
         var __owed = owed ?? 0m;
-        var __created = new Customer(__code, __creditLimit, __owed);
+        var __created = new Customer(code, creditLimit, __owed);
         if (__created.CurrentStage == CustomerStage.Active)
         {
             {

@@ -177,29 +177,26 @@ public class StockItem
         {
             return DomainResult<StockItem>.Failure(DomainFailure.Required("'Sku' is required.", "StockItem.Sku"));
         }
-        var __sku = sku;
-        if (__sku.Length < 3)
+        if (sku.Length < 3)
         {
             return DomainResult<StockItem>.Failure(DomainFailure.Length("'Sku' must be at least 3 characters.", "StockItem.Sku"));
         }
-        if (__sku.Length > 20)
+        if (sku.Length > 20)
         {
             return DomainResult<StockItem>.Failure(DomainFailure.Length("'Sku' must be at most 20 characters.", "StockItem.Sku"));
         }
-        if (!System.Text.RegularExpressions.Regex.IsMatch(__sku, "^[A-Z0-9-]+\\z"))
+        if (!System.Text.RegularExpressions.Regex.IsMatch(sku, "^[A-Z0-9-]+\\z"))
         {
             return DomainResult<StockItem>.Failure(DomainFailure.Pattern("'Sku' does not match the required pattern.", "StockItem.Sku"));
         }
-        var __unitPrice = unitPrice;
-        if (__unitPrice < 0m)
+        if (unitPrice < 0m)
         {
             return DomainResult<StockItem>.Failure(DomainFailure.Range("'UnitPrice' must be >= 0.", "StockItem.UnitPrice"));
         }
-        if (__unitPrice > 100000m)
+        if (unitPrice > 100000m)
         {
             return DomainResult<StockItem>.Failure(DomainFailure.Range("'UnitPrice' must be <= 100000.", "StockItem.UnitPrice"));
         }
-        var __available = available;
         var __reserved = reserved ?? 0L;
         var __reorderPoint = reorderPoint ?? 0L;
         if (__reorderPoint < 0L)
@@ -210,7 +207,7 @@ public class StockItem
         {
             return DomainResult<StockItem>.Failure(DomainFailure.Range("'ReorderPoint' must be <= 1000000.", "StockItem.ReorderPoint"));
         }
-        var __created = new StockItem(__sku, __unitPrice, __available, __reserved, __reorderPoint);
+        var __created = new StockItem(sku, unitPrice, available, __reserved, __reorderPoint);
         if (__created.CurrentStage == StockItemStage.Active)
         {
             {

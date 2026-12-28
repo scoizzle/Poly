@@ -133,6 +133,31 @@ public sealed class Wave9GuardOrderIntegrationTests {
         return constructor.Invoke(arguments);
     }
 
+    private const string MissingRowGuardFixture = """
+        domain MissingRowGuard
+        uses sqlite
+
+        Entry: entity key(Id) {
+          Id: Text unique prefixed("ent_")
+          code: Text default("")
+          ledger: Ledger
+        }
+
+        Ledger: entity key(Id) {
+          Id: Text unique prefixed("led_")
+          status: Text default("open")
+          entries: many Entry
+
+          Add: action (label: Text)
+            require Length(label) > 0
+            require status is "open"
+            require none entries where code == label
+          {
+            create in entries { code: label }
+          }
+        }
+        """;
+
     private static string HandlerSource(string dsl, string fileName) {
         var result = new PolyCompiler(ProductCatalog.Catalog,
                 new SessionOptions(ProductCatalog.Catalog, ProductCatalog.ImplicitIds))
@@ -154,13 +179,19 @@ public sealed class Wave9GuardOrderIntegrationTests {
     public async Task InvalidValuePayload_FailsRangeBeforeClientGuard_AndMatchesSimulator() {
         using var model = EfModel.Create(PayloadOrderFixture, "PayloadOrder").EnsureSchema();
         var source = HandlerSource(PayloadOrderFixture, "PayloadOrderHandlers.cs");
+        var ledgerSource = HandlerSource(PayloadOrderFixture, "Ledger.cs");
         var add = MethodSource(source, "AddAsync(string id", "\n    }\n");
-        var payloadGuard = add.IndexOf("'Start'", StringComparison.Ordinal);
-        var clientGuard = add.IndexOf("label.Length > 0", StringComparison.Ordinal);
+        var validate = MethodSource(ledgerSource, "DomainFailure? __ValidateAdd(", "\n    }\n");
+        var payloadGuard = validate.IndexOf("'Start'", StringComparison.Ordinal);
+        var clientGuard = validate.IndexOf("label.Length > 0", StringComparison.Ordinal);
+        var validationCall = add.IndexOf("Ledger.__ValidateAdd(", StringComparison.Ordinal);
         var query = add.IndexOf(".SingleOrDefaultAsync", StringComparison.Ordinal);
         await Assert.That(payloadGuard).IsGreaterThanOrEqualTo(0);
         await Assert.That(clientGuard).IsGreaterThan(payloadGuard);
-        await Assert.That(query).IsGreaterThan(clientGuard);
+        await Assert.That(validationCall).IsGreaterThanOrEqualTo(0);
+        await Assert.That(query).IsGreaterThan(validationCall);
+        await Assert.That(add).DoesNotContain("'Start'");
+        await Assert.That(add).DoesNotContain("label.Length > 0");
 
         var scenario = ParityScenario.FromDsl(
             PayloadOrderFixture.Replace("uses sqlite", "uses persistence", StringComparison.Ordinal),
@@ -196,11 +227,16 @@ public sealed class Wave9GuardOrderIntegrationTests {
     public async Task InvalidValuePayload_AfterStateGuard_FailsRangeBeforeGuardStateFallback() {
         using var model = EfModel.Create(PayloadAfterStateGuardFixture, "PayloadOrderState").EnsureSchema();
         var source = HandlerSource(PayloadAfterStateGuardFixture, "PayloadOrderStateHandlers.cs");
+        var ledgerSource = HandlerSource(PayloadAfterStateGuardFixture, "Ledger.cs");
         var add = MethodSource(source, "AddAsync(string id", "\n    }\n");
-        var payloadGuard = add.IndexOf("'Start'", StringComparison.Ordinal);
+        var validate = MethodSource(ledgerSource, "DomainFailure? __ValidateAdd(", "\n    }\n");
+        var payloadGuard = validate.IndexOf("'Start'", StringComparison.Ordinal);
+        var validationCall = add.IndexOf("Ledger.__ValidateAdd(", StringComparison.Ordinal);
         var entityLoad = add.IndexOf(".SingleOrDefaultAsync", StringComparison.Ordinal);
         await Assert.That(payloadGuard).IsGreaterThanOrEqualTo(0);
-        await Assert.That(entityLoad).IsGreaterThan(payloadGuard);
+        await Assert.That(validationCall).IsGreaterThanOrEqualTo(0);
+        await Assert.That(entityLoad).IsGreaterThan(validationCall);
+        await Assert.That(add).DoesNotContain("'Start'");
         await Assert.That(add).DoesNotContain("GuardState(");
         await Assert.That(add).Contains("entity.Add(");
 
@@ -234,4 +270,55 @@ public sealed class Wave9GuardOrderIntegrationTests {
         await Assert.That(FailureText(result, "Message")).IsEqualTo(expected.Message);
         await Assert.That(FailureText(result, "ElementPath")).IsEqualTo(expected.FailurePath);
     }
+    [Test]
+    public async Task InvalidArgument_FailsBeforeMissingTarget_AndMatchesSimulator() {
+        using var model = EfModel.Create(MissingRowGuardFixture, "MissingRowGuard").EnsureSchema();
+        var source = HandlerSource(MissingRowGuardFixture, "MissingRowGuardHandlers.cs");
+        var add = MethodSource(source, "AddAsync(string id", "\n    }\n");
+        await Assert.That(add).Contains("Ledger.__ValidateAdd(label)");
+
+        using (var context = model.NewContext()) {
+            var actions = NewHandler(model, context, "LedgerActions");
+            var missingLabel = await InvokeHandler(actions, "AddAsync", "led_missing", (object?)null);
+            await Assert.That(Succeeded(missingLabel)).IsFalse();
+            await Assert.That(FailureKindOf(missingLabel)).IsEqualTo("Required");
+            await Assert.That(FailureText(missingLabel, "Message")).IsEqualTo("'label' is required.");
+            await Assert.That(FailureText(missingLabel, "ElementPath")).IsEqualTo("Ledger.Add");
+        }
+        using (var context = model.NewContext()) {
+            var actions = NewHandler(model, context, "LedgerActions");
+            var emptyLabel = await InvokeHandler(actions, "AddAsync", "led_missing", "");
+            await Assert.That(Succeeded(emptyLabel)).IsFalse();
+            await Assert.That(FailureKindOf(emptyLabel)).IsEqualTo("Policy");
+            await Assert.That(FailureText(emptyLabel, "Guard")).IsEqualTo("Length(label) > 0");
+            await Assert.That(FailureText(emptyLabel, "ElementPath")).IsEqualTo("Ledger.Add");
+        }
+        using (var context = model.NewContext()) {
+            var actions = NewHandler(model, context, "LedgerActions");
+            var missingRow = await InvokeHandler(actions, "AddAsync", "led_missing", "ok");
+            await Assert.That(Succeeded(missingRow)).IsFalse();
+            await Assert.That(FailureKindOf(missingRow)).IsEqualTo("MissingTarget");
+            await Assert.That(FailureText(missingRow, "ElementPath")).IsEqualTo("Ledger.id");
+        }
+
+        var scenario = ParityScenario.FromDsl(
+            MissingRowGuardFixture.Replace("uses sqlite", "uses persistence", StringComparison.Ordinal),
+            "MissingRowGuardParity");
+        var (simulate, printed) = scenario.Run(side => {
+            var ledger = side.Create("Ledger");
+            side.Use(ledger);
+            side.Invoke("Add", ("label", null));
+            side.Invoke("Add", ("label", ""));
+            side.Invoke("Add", ("label", "ok"));
+        });
+        foreach (var outcomes in new[] { simulate, printed }) {
+            await Assert.That(string.Join(",", outcomes.Select(outcome => outcome.Success)))
+                .IsEqualTo("True,True,False,False,True");
+            await Assert.That(outcomes[2].FailureKind).IsEqualTo("Required");
+            await Assert.That(outcomes[2].FailurePath).IsEqualTo("Ledger.Add");
+            await Assert.That(outcomes[3].FailureKind).IsEqualTo("Policy");
+            await Assert.That(outcomes[3].FailurePath).IsEqualTo("Ledger.Add");
+        }
+    }
+
 }

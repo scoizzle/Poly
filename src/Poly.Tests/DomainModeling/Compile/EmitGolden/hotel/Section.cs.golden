@@ -82,30 +82,27 @@ internal class Section
         {
             return DomainResult<Section>.Failure(DomainFailure.Required("'Name' is required.", "Section.Name"));
         }
-        var __name = name;
-        if (__name.Length < 1)
+        if (name.Length < 1)
         {
             return DomainResult<Section>.Failure(DomainFailure.Length("'Name' must be at least 1 character.", "Section.Name"));
         }
-        if (__name.Length > 80)
+        if (name.Length > 80)
         {
             return DomainResult<Section>.Failure(DomainFailure.Length("'Name' must be at most 80 characters.", "Section.Name"));
         }
-        var __capacity = capacity;
-        if (__capacity < 1L)
+        if (capacity < 1L)
         {
             return DomainResult<Section>.Failure(DomainFailure.Range("'Capacity' must be >= 1.", "Section.Capacity"));
         }
-        if (__capacity > 2000L)
+        if (capacity > 2000L)
         {
             return DomainResult<Section>.Failure(DomainFailure.Range("'Capacity' must be <= 2000.", "Section.Capacity"));
         }
-        var __dayRate = dayRate;
-        if (__dayRate < 0m)
+        if (dayRate < 0m)
         {
             return DomainResult<Section>.Failure(DomainFailure.Range("'DayRate' must be >= 0.", "Section.DayRate"));
         }
-        if (__dayRate > 100000m)
+        if (dayRate > 100000m)
         {
             return DomainResult<Section>.Failure(DomainFailure.Range("'DayRate' must be <= 100000.", "Section.DayRate"));
         }
@@ -114,8 +111,7 @@ internal class Section
         {
             return DomainResult<Section>.Failure(DomainFailure.Required("'hall' is required.", "Section.hall"));
         }
-        var __hall = hall;
-        var __created = new Section(__name, __capacity, __dayRate, __occupied, __hall);
+        var __created = new Section(name, capacity, dayRate, __occupied, hall);
         hall.AttachSections(__created);
         return DomainResult<Section>.Success(__created);
     }

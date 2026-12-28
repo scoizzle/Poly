@@ -16,15 +16,11 @@ internal enum StudentStage
 
 internal class Student
 {
-    private readonly List<Enrollment> _enrollments;
+    private readonly List<Enrollment> _enrollments = new List<Enrollment>();
     private IReadOnlyList<Enrollment>? _enrollmentsView;
-    private Student()
-    {
-        this._enrollments = new List<Enrollment>();
-    }
+    private Student() { }
     private Student(string name, string email, long maxCredits, long openCredits, long holds, long completions, long lastGrade)
     {
-        this._enrollments = new List<Enrollment>();
         this.Name = name;
         this.Email = email;
         this.MaxCredits = maxCredits;
@@ -52,11 +48,20 @@ internal class Student
         this._enrollments.Add(child);
         child.AttachStudent(this);
     }
-    internal DomainResult<Enrollment> Enroll(Section offering)
+    internal static DomainFailure? __ValidateEnroll(object? offering)
     {
         if (offering == null)
         {
-            return DomainResult<Enrollment>.Failure(DomainFailure.Required("'offering' is required.", "Student.Enroll"));
+            return DomainFailure.Required("'offering' is required.", "Student.Enroll");
+        }
+        return null;
+    }
+    internal DomainResult<Enrollment> Enroll(Section offering)
+    {
+        var __validationFailure0 = Student.__ValidateEnroll(offering);
+        if (__validationFailure0 != null)
+        {
+            return DomainResult<Enrollment>.Failure(__validationFailure0);
         }
         if (this.CurrentStage != StudentStage.Active)
         {
@@ -80,8 +85,7 @@ internal class Student
         {
             return DomainResult<Enrollment>.Failure(__create2.Error!.At("Student.Enroll"));
         }
-        var __created3 = __create2.Value;
-        return DomainResult<Enrollment>.Success(__created3);
+        return DomainResult<Enrollment>.Success(__create2.Value);
     }
     internal DomainResult DropRegistered()
     {
@@ -182,12 +186,7 @@ internal class Student
         return DomainResult.Success();
     }
     public bool AtLimit() => this.OpenCredits >= this.MaxCredits;
-    public bool HasLoad()
-    {
-        var __count0 = this.__CountEnrollments0();
-        return __count0 > 0L;
-    }
-    private int __CountEnrollments0() => this.Enrollments.Count;
+    public bool HasLoad() => this.Enrollments.Count > 0;
     internal DomainResult WhenEachEnrollmentDropped()
     {
         var __arithLeft0 = this.OpenCredits;
@@ -228,13 +227,11 @@ internal class Student
         {
             return DomainResult<Student>.Failure(DomainFailure.Required("'Name' is required.", "Student.Name"));
         }
-        var __name = name;
         if (email == null)
         {
             return DomainResult<Student>.Failure(DomainFailure.Required("'Email' is required.", "Student.Email"));
         }
-        var __email = email;
-        if (!System.Text.RegularExpressions.Regex.IsMatch(__email, "^[^@]+@[^@]+\\z"))
+        if (!System.Text.RegularExpressions.Regex.IsMatch(email, "^[^@]+@[^@]+\\z"))
         {
             return DomainResult<Student>.Failure(DomainFailure.Pattern("'Email' does not match the required pattern.", "Student.Email"));
         }
@@ -251,12 +248,11 @@ internal class Student
         var __holds = holds ?? 0L;
         var __completions = completions ?? 0L;
         var __lastGrade = lastGrade ?? 0L;
-        if (Student.ExistsWithEmail(db, __email))
+        if (Student.ExistsWithEmail(db, email))
         {
             return DomainResult<Student>.Failure(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Student'.", "Student.Email"));
         }
-        var __created = new Student(__name, __email, __maxCredits, __openCredits, __holds, __completions, __lastGrade);
-        return DomainResult<Student>.Success(__created);
+        return DomainResult<Student>.Success(new Student(name, email, __maxCredits, __openCredits, __holds, __completions, __lastGrade));
     }
     public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("University.Student", "Email", email);
 }

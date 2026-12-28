@@ -885,18 +885,28 @@ public sealed class ReadPathSqlIntegrationTests {
         var ledgerId = Text(ledger, "Id")!;
 
         var source = HandlerSource(GuardClientFixture, "GuardClientHandlers.cs");
+        var ledgerSource = HandlerSource(GuardClientFixture, "Ledger.cs");
         var addBefore = MethodSource(source, "AddBeforeAsync(string id", "\n    }\n");
         var addAfter = MethodSource(source, "AddAfterAsync(string id", "\n    }\n");
-        foreach (var method in new[] { addBefore, addAfter }) {
+        var validateBefore = MethodSource(ledgerSource, "DomainFailure? __ValidateAddBefore(", "\n    }\n");
+        var validateAfter = MethodSource(ledgerSource, "DomainFailure? __ValidateAddAfter(", "\n    }\n");
+        foreach (var (method, validationCall) in new[] {
+            (addBefore, "Ledger.__ValidateAddBefore(label)"),
+            (addAfter, "Ledger.__ValidateAddAfter(label)"),
+        }) {
             await Assert.That(method).DoesNotContain("AnyAsync");
-            var requiredAt = method.IndexOf("'label' is required.", StringComparison.Ordinal);
+            var validationAt = method.IndexOf(validationCall, StringComparison.Ordinal);
             var queryAt = method.IndexOf(".SingleOrDefaultAsync", StringComparison.Ordinal);
-            await Assert.That(requiredAt).IsGreaterThanOrEqualTo(0);
-            await Assert.That(queryAt).IsGreaterThan(requiredAt);
+            await Assert.That(validationAt).IsGreaterThanOrEqualTo(0);
+            await Assert.That(queryAt).IsGreaterThan(validationAt);
             var entityQuery = method[queryAt..method.IndexOf('\n', queryAt)];
             await Assert.That(entityQuery).DoesNotContain("label.Length");
         }
-        await Assert.That(addBefore).Contains("if (!(label.Length > 0))");
+        foreach (var validate in new[] { validateBefore, validateAfter }) {
+            await Assert.That(validate).Contains("DomainFailure.Required(\"'label' is required.\", \"Ledger.");
+        }
+        await Assert.That(validateBefore).Contains("if (!(label.Length > 0))");
+        await Assert.That(validateAfter).DoesNotContain("label.Length");
         await Assert.That(addBefore).DoesNotContain("GuardState(");
         await Assert.That(addAfter).DoesNotContain("GuardState(");
         await Assert.That(addBefore).Contains("entity.AddBefore(");

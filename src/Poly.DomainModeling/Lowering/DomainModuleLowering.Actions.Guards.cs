@@ -148,6 +148,29 @@ public sealed partial class DomainModuleLowering {
         return new Block(body, [result]);
     }
 
+    private static void AddArgumentValidationCall(
+        List<Node> nodes, List<Node> locals, LocalNames names, Entity entity, Action action,
+        Node actionResultType, ActionArgumentValidationPlan plan,
+        Domain domain, INodeMetadataProvider analysis) {
+        var failure = names.Next("validationFailure");
+        locals.Add(failure);
+        var validationParameters = ArgumentValidationParameterNames(entity, action, plan, domain, analysis)
+            .ToHashSet(StringComparer.Ordinal);
+        var arguments = action.Parameters
+            .Where(parameter => validationParameters.Contains(parameter.Name))
+            .Select(parameter => (Node)new Parameter(parameter.Name)).ToList();
+        if (plan.SeparateClientGuards) {
+            arguments.Add(new Constant(true));
+            arguments.Add(new Constant(true));
+        }
+        nodes.Add(new Assignment(failure, new Invoke(
+            new Member(new NamedTypeReference(entity.Name), ActionArgumentValidation.MethodName(action.Name)),
+            [.. arguments])));
+        nodes.Add(new IfStatement(
+            new NotEqual(failure, new Constant(null)),
+            new Block([new Return(new Invoke(new Member(actionResultType, "Failure"), failure))])));
+    }
+
     /// <summary>
     /// Builds a method body with require gate guard clauses prepended before the effects.
     /// Always references entity-level policy methods (<c>bool PolicyName()</c>), not synthetic
@@ -173,7 +196,8 @@ public sealed partial class DomainModuleLowering {
         bool isVoid, INodeMetadataProvider analysis, string? policyStageName = null,
         Node? methodResultType = null, LocalNames? names = null,
         QuantifierHelperSink? quantifierHelpers = null,
-        IReadOnlySet<string>? valuePayloadGuardFields = null) {
+        IReadOnlySet<string>? valuePayloadGuardFields = null,
+        ActionArgumentValidationPlan? argumentValidation = null) {
         var methodNames = names ?? new LocalNames();
 
         // Build the DomainResult type reference for failure/success returns. A stage
@@ -205,20 +229,25 @@ public sealed partial class DomainModuleLowering {
 
         // A value-type payload is checked where it enters the action (#612/#571): the same
         // ConstraintCheckWriter checks a create runs, so both hosts refuse the same members.
-        nodes.AddRange(ValuePayloadGuardWriter.Guards(entity, action, domain, analysis, actionResultType, valuePayloadGuardFields));
+        if (argumentValidation is null) {
+            nodes.AddRange(ValuePayloadGuardWriter.Guards(entity, action, domain, analysis, actionResultType, valuePayloadGuardFields));
 
-        // A required reference parameter is guarded where it enters the action too, so passing null
-        // returns a Required DomainFailure instead of dereferencing null in a guard or effect.
-        var actionPath = $"{entity.Name}.{action.Name}";
-        foreach (var parameter in action.Parameters) {
-            if (!NeedsRequiredReferenceEntryGuard(parameter, domain, analysis))
-                continue;
-            nodes.Add(new IfStatement(
-                new Equal(new Parameter(parameter.Name), new Constant(null)),
-                new Block([FailureReturn(new FailureLowering.Spec(
-                    FailureKind.Required,
-                    new Constant($"'{parameter.Name}' is required."),
-                    actionPath))])));
+            // A required reference parameter is guarded where it enters the action too, so passing null
+            // returns a Required DomainFailure instead of dereferencing null in a guard or effect.
+            var actionPath = $"{entity.Name}.{action.Name}";
+            foreach (var parameter in action.Parameters) {
+                if (!NeedsRequiredReferenceEntryGuard(parameter, domain, analysis))
+                    continue;
+                nodes.Add(new IfStatement(
+                    new Equal(new Parameter(parameter.Name), new Constant(null)),
+                    new Block([FailureReturn(new FailureLowering.Spec(
+                        FailureKind.Required,
+                        new Constant($"'{parameter.Name}' is required."),
+                        actionPath))])));
+            }
+        }
+        else {
+            AddArgumentValidationCall(nodes, locals, methodNames, entity, action, actionResultType, argumentValidation, domain, analysis);
         }
 
         // Loop-guard backstop shares NoteAutomaticStage with the simulator.
@@ -249,7 +278,8 @@ public sealed partial class DomainModuleLowering {
         // is Policy: the policy body is absence-safe, and no pre-guard answers Required
         // for a read that has a documented absent value.
         var establishedNullGuards = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var policy in action.Policies) {
+        var firstInlinePolicy = argumentValidation?.LeadingClientPolicyCount ?? 0;
+        foreach (var policy in action.Policies.Skip(firstInlinePolicy)) {
             EmitRequiredNavigationGuardsForPolicy(
                 policy, action, entity, analysis, nodes, guardedRequiredNavigations, FailureReturn);
             if (policy.IsInlineGuard) {
@@ -319,7 +349,7 @@ public sealed partial class DomainModuleLowering {
             // If the last effect is already a Return, leave it.
             // If there are no effects (body was empty), emit a structural error.
             if (nodes.Count > 0) {
-                if (!TryWrapReturningNodes(nodes, actionResultType, action.Name)) {
+                if (!TryWrapReturningNodes(nodes, locals, actionResultType, action.Name)) {
                     // Non-returnable last node — structural error (still throw)
                     nodes.Add(new ThrowStatement(
                         new New(
@@ -379,7 +409,8 @@ public sealed partial class DomainModuleLowering {
     /// does not produce the declared type (DMEFF010). Returns false when the last node does not produce
     /// a value, so the caller keeps the existing structural throw.
     /// </summary>
-    private static bool TryWrapReturningNodes(List<Node> nodes, Node actionResultType, string actionName) {
+    private static bool TryWrapReturningNodes(
+        List<Node> nodes, List<Node> variables, Node actionResultType, string actionName) {
         var lastIdx = LastValueIndex(nodes);
         if (lastIdx < 0)
             return false;
@@ -395,6 +426,16 @@ public sealed partial class DomainModuleLowering {
         if (last is Syntactic.Assignment assignment) {
             // `var created = Fine.Create(...).Value` is already T.
             // A cast would print `(Fine)created` over a typed Value.
+            if (assignment.Destination is Variable destination
+                && variables.Any(variable => variable is Variable declared
+                    && string.Equals(declared.Name, destination.Name, StringComparison.Ordinal))
+                && !nodes.Take(lastIdx).Any(node => ReferencesVariable(node, destination.Name))) {
+                variables.RemoveAll(variable => variable is Variable declared
+                    && string.Equals(declared.Name, destination.Name, StringComparison.Ordinal));
+                nodes[lastIdx] = new Return(new Invoke(
+                    new Member(actionResultType, "Success"), [assignment.Value]));
+                return true;
+            }
             nodes.Add(new Return(new Invoke(new Member(actionResultType, "Success"), [assignment.Destination])));
             return true;
         }
@@ -413,11 +454,12 @@ public sealed partial class DomainModuleLowering {
         switch (node) {
             case Block block: {
                 var inner = block.Nodes.ToList();
-                if (!TryWrapReturningNodes(inner, actionResultType, actionName)) {
+                var innerVariables = block.Variables.ToList();
+                if (!TryWrapReturningNodes(inner, innerVariables, actionResultType, actionName)) {
                     wrapped = node;
                     return false;
                 }
-                wrapped = new Block(inner, block.Variables);
+                wrapped = new Block(inner, innerVariables);
                 return true;
             }
             case IfStatement ifs: {

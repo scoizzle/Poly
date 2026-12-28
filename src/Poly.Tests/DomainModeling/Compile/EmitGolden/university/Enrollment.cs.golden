@@ -226,13 +226,11 @@ internal class Enrollment
         {
             return DomainResult<Enrollment>.Failure(DomainFailure.Required("'section' is required.", "Enrollment.section"));
         }
-        var __section = section;
         if (student == null)
         {
             return DomainResult<Enrollment>.Failure(DomainFailure.Required("'student' is required.", "Enrollment.student"));
         }
-        var __student = student;
-        var __created = new Enrollment(__enrolledOn, __dueDate, __grade, __section, __student);
+        var __created = new Enrollment(__enrolledOn, __dueDate, __grade, section, student);
         section.AttachEnrollments(__created);
         student.AttachEnrollments(__created);
         return DomainResult<Enrollment>.Success(__created);

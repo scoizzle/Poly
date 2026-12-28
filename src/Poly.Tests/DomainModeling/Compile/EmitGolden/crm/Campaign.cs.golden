@@ -15,15 +15,11 @@ internal enum CampaignStage
 
 internal class Campaign
 {
-    private readonly List<CampaignMember> _members;
+    private readonly List<CampaignMember> _members = new List<CampaignMember>();
     private IReadOnlyList<CampaignMember>? _membersView;
-    private Campaign()
-    {
-        this._members = new List<CampaignMember>();
-    }
+    private Campaign() { }
     private Campaign(string name)
     {
-        this._members = new List<CampaignMember>();
         this.Name = name;
         this.CurrentStage = CampaignStage.Active;
     }
@@ -39,11 +35,20 @@ internal class Campaign
         this._members.Add(child);
         child.AttachCampaign(this);
     }
-    internal DomainResult<CampaignMember> Enroll(Contact who)
+    internal static DomainFailure? __ValidateEnroll(object? who)
     {
         if (who == null)
         {
-            return DomainResult<CampaignMember>.Failure(DomainFailure.Required("'who' is required.", "Campaign.Enroll"));
+            return DomainFailure.Required("'who' is required.", "Campaign.Enroll");
+        }
+        return null;
+    }
+    internal DomainResult<CampaignMember> Enroll(Contact who)
+    {
+        var __validationFailure0 = Campaign.__ValidateEnroll(who);
+        if (__validationFailure0 != null)
+        {
+            return DomainResult<CampaignMember>.Failure(__validationFailure0);
         }
         if (this.CurrentStage != CampaignStage.Active)
         {
@@ -54,8 +59,7 @@ internal class Campaign
         {
             return DomainResult<CampaignMember>.Failure(__create0.Error!.At("Campaign.Enroll"));
         }
-        var __created1 = __create0.Value;
-        return DomainResult<CampaignMember>.Success(__created1);
+        return DomainResult<CampaignMember>.Success(__create0.Value);
     }
     internal DomainResult End()
     {
@@ -72,8 +76,6 @@ internal class Campaign
         {
             return DomainResult<Campaign>.Failure(DomainFailure.Required("'Name' is required.", "Campaign.Name"));
         }
-        var __name = name;
-        var __created = new Campaign(__name);
-        return DomainResult<Campaign>.Success(__created);
+        return DomainResult<Campaign>.Success(new Campaign(name));
     }
 }

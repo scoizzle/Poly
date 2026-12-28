@@ -22,12 +22,11 @@ internal class Course
         {
             return DomainResult<Course>.Failure(DomainFailure.Required("'Code' is required.", "Course.Code"));
         }
-        var __code = code;
-        if (__code.Length < 3)
+        if (code.Length < 3)
         {
             return DomainResult<Course>.Failure(DomainFailure.Length("'Code' must be at least 3 characters.", "Course.Code"));
         }
-        if (__code.Length > 12)
+        if (code.Length > 12)
         {
             return DomainResult<Course>.Failure(DomainFailure.Length("'Code' must be at most 12 characters.", "Course.Code"));
         }
@@ -35,13 +34,11 @@ internal class Course
         {
             return DomainResult<Course>.Failure(DomainFailure.Required("'Title' is required.", "Course.Title"));
         }
-        var __title = title;
-        if (Course.ExistsWithCode(db, __code))
+        if (Course.ExistsWithCode(db, code))
         {
             return DomainResult<Course>.Failure(DomainFailure.Unique("Unique constraint violated: 'Code' value is already used on another 'Course'.", "Course.Code"));
         }
-        var __created = new Course(__code, __title);
-        return DomainResult<Course>.Success(__created);
+        return DomainResult<Course>.Success(new Course(code, title));
     }
     public static bool ExistsWithCode(IStoragePort db, string code) => db.Exists("University.Course", "Code", code);
 }

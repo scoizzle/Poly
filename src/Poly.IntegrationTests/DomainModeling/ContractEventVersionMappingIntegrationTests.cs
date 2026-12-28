@@ -294,7 +294,7 @@ public sealed class ContractEventVersionMappingIntegrationTests {
         await Assert.That(generatedKeys.Length).IsEqualTo(1);
         await Assert.That(generatedKeys[0]).IsEqualTo("9:authoring16:ProposalAccepted8:Proposal2:p11:1");
         await Assert.That(files["Authoring/Proposal.cs"]).Contains("private long _eventVersion2;");
-        await Assert.That(files["Authoring/Proposal.cs"]).Contains("private readonly List<Note2> _eventVersion;");
+        await Assert.That(files["Authoring/Proposal.cs"]).Contains("private readonly List<Note2> _eventVersion = new List<Note2>();");
 
         var simulator = new WorkspaceSimulator(compiled);
         var proposalStep = simulator.Create("authoring", "Proposal", new Dictionary<string, object?> { ["Id"] = "p1" });

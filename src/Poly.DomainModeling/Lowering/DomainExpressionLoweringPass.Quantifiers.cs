@@ -27,35 +27,9 @@ public sealed partial class DomainExpressionLoweringPass {
         LowerFilteredQuantifier(n.RelationshipName, n.Body, QuantifierKind.None);
 
     protected override LoweredExpression CountExpr(CountExpr c) {
-        if (c.Body is null) {
-            if (_context.QuantifierHelpers is { } helpers && _currentSubject is ThisReference) {
-                var relationshipName = c.RelationshipName;
-                var name = helpers.GetOrAdd("Count", relationshipName, "\0bare", helperName =>
-                    new MethodDefinitionNode(
-                        helperName,
-                        TypeReference.To(typeof(int)),
-                        Body: new Block([
-                            new Return(new Member(
-                                new Member(new ThisReference(), ResolveNavName(relationshipName)), "Count")),
-                        ]),
-                        AccessModifier: Poly.Introspection.AccessModifier.Private));
-                if (_quantifierLocals is { } cache) {
-                    if (cache.TryGetValue(name, out var cached))
-                        return LoweredExpression.Of(cached);
-                    var countValue = _names.Next("count");
-                    cache[name] = countValue;
-                    return new LoweredExpression(
-                        [new Assignment(countValue, new Invoke(new Member(new ThisReference(), name)))],
-                        [countValue],
-                        countValue);
-                }
-                return LoweredExpression.Of(new Invoke(new Member(new ThisReference(), name)));
-            }
-            return new LoweredExpression(
-                [],
-                [],
+        if (c.Body is null)
+            return LoweredExpression.Of(
                 new Member(new Member(_currentSubject, ResolveNavName(c.RelationshipName)), "Count"));
-        }
         return LowerFilteredQuantifier(c.RelationshipName, c.Body, QuantifierKind.Count);
     }
 

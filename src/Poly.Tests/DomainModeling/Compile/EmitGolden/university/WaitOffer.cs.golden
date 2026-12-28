@@ -110,13 +110,11 @@ internal class WaitOffer
         {
             return DomainResult<WaitOffer>.Failure(DomainFailure.Required("'student' is required.", "WaitOffer.student"));
         }
-        var __student = student;
         if (section == null)
         {
             return DomainResult<WaitOffer>.Failure(DomainFailure.Required("'section' is required.", "WaitOffer.section"));
         }
-        var __section = section;
-        var __created = new WaitOffer(__student, __section);
+        var __created = new WaitOffer(student, section);
         section.AttachWaitlist(__created);
         return DomainResult<WaitOffer>.Success(__created);
     }

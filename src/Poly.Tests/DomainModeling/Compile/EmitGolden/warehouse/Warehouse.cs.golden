@@ -10,15 +10,11 @@ namespace Fleet;
 
 internal class Warehouse
 {
-    private readonly List<Truck> _trucks;
+    private readonly List<Truck> _trucks = new List<Truck>();
     private IReadOnlyList<Truck>? _trucksView;
-    private Warehouse()
-    {
-        this._trucks = new List<Truck>();
-    }
+    private Warehouse() { }
     private Warehouse(string code, string name, string zip, long capacity, long safetyStock, TruckStatus status)
     {
-        this._trucks = new List<Truck>();
         this.Code = code;
         this.Name = name;
         this.Zip = zip;
@@ -72,19 +68,27 @@ internal class Warehouse
         this.Status = __assignValue0;
         return DomainResult.Success();
     }
-    internal DomainResult<Truck> RegisterTruck(string vin, long maxLoad, IStoragePort db)
+    internal static DomainFailure? __ValidateRegisterTruck(string vin)
     {
         if (vin == null)
         {
-            return DomainResult<Truck>.Failure(DomainFailure.Required("'vin' is required.", "Warehouse.RegisterTruck"));
+            return DomainFailure.Required("'vin' is required.", "Warehouse.RegisterTruck");
+        }
+        return null;
+    }
+    internal DomainResult<Truck> RegisterTruck(string vin, long maxLoad, IStoragePort db)
+    {
+        var __validationFailure0 = Warehouse.__ValidateRegisterTruck(vin);
+        if (__validationFailure0 != null)
+        {
+            return DomainResult<Truck>.Failure(__validationFailure0);
         }
         var __create0 = this.CreateTrucks(vin, maxLoad, db);
         if (!__create0.IsSuccess)
         {
             return DomainResult<Truck>.Failure(__create0.Error!.At("Warehouse.RegisterTruck"));
         }
-        var __created1 = __create0.Value;
-        return DomainResult<Truck>.Success(__created1);
+        return DomainResult<Truck>.Success(__create0.Value);
     }
     public bool IsOperational() => this.Capacity > 0L;
     public bool HasCapacity() => this.Capacity > 0L;
@@ -94,16 +98,15 @@ internal class Warehouse
         {
             return DomainResult<Warehouse>.Failure(DomainFailure.Required("'Code' is required.", "Warehouse.Code"));
         }
-        var __code = code;
-        if (__code.Length < 2)
+        if (code.Length < 2)
         {
             return DomainResult<Warehouse>.Failure(DomainFailure.Length("'Code' must be at least 2 characters.", "Warehouse.Code"));
         }
-        if (__code.Length > 10)
+        if (code.Length > 10)
         {
             return DomainResult<Warehouse>.Failure(DomainFailure.Length("'Code' must be at most 10 characters.", "Warehouse.Code"));
         }
-        if (!System.Text.RegularExpressions.Regex.IsMatch(__code, "^WH-[0-9]{3}\\z"))
+        if (!System.Text.RegularExpressions.Regex.IsMatch(code, "^WH-[0-9]{3}\\z"))
         {
             return DomainResult<Warehouse>.Failure(DomainFailure.Pattern("'Code' does not match the required pattern.", "Warehouse.Code"));
         }
@@ -111,12 +114,11 @@ internal class Warehouse
         {
             return DomainResult<Warehouse>.Failure(DomainFailure.Required("'Name' is required.", "Warehouse.Name"));
         }
-        var __name = name;
-        if (__name.Length < 3)
+        if (name.Length < 3)
         {
             return DomainResult<Warehouse>.Failure(DomainFailure.Length("'Name' must be at least 3 characters.", "Warehouse.Name"));
         }
-        if (__name.Length > 50)
+        if (name.Length > 50)
         {
             return DomainResult<Warehouse>.Failure(DomainFailure.Length("'Name' must be at most 50 characters.", "Warehouse.Name"));
         }
@@ -124,17 +126,15 @@ internal class Warehouse
         {
             return DomainResult<Warehouse>.Failure(DomainFailure.Required("'Zip' is required.", "Warehouse.Zip"));
         }
-        var __zip = zip;
-        if (!System.Text.RegularExpressions.Regex.IsMatch(__zip, "^\\d{5}\\z"))
+        if (!System.Text.RegularExpressions.Regex.IsMatch(zip, "^\\d{5}\\z"))
         {
             return DomainResult<Warehouse>.Failure(DomainFailure.Pattern("'Zip' does not match the required pattern.", "Warehouse.Zip"));
         }
-        var __capacity = capacity;
-        if (__capacity < 1L)
+        if (capacity < 1L)
         {
             return DomainResult<Warehouse>.Failure(DomainFailure.Range("'Capacity' must be >= 1.", "Warehouse.Capacity"));
         }
-        if (__capacity > 10000L)
+        if (capacity > 10000L)
         {
             return DomainResult<Warehouse>.Failure(DomainFailure.Range("'Capacity' must be <= 10000.", "Warehouse.Capacity"));
         }
@@ -152,12 +152,11 @@ internal class Warehouse
         {
             return DomainResult<Warehouse>.Failure(DomainFailure.Enum(string.Concat("'", __status, "' is not a valid member of TruckStatus for property 'Status'."), "Warehouse.Status"));
         }
-        if (Warehouse.ExistsWithCode(db, __code))
+        if (Warehouse.ExistsWithCode(db, code))
         {
             return DomainResult<Warehouse>.Failure(DomainFailure.Unique("Unique constraint violated: 'Code' value is already used on another 'Warehouse'.", "Warehouse.Code"));
         }
-        var __created = new Warehouse(__code, __name, __zip, __capacity, __safetyStock, __status);
-        return DomainResult<Warehouse>.Success(__created);
+        return DomainResult<Warehouse>.Success(new Warehouse(code, name, zip, capacity, __safetyStock, __status));
     }
     public static bool ExistsWithCode(IStoragePort db, string code) => db.Exists("Fleet.Warehouse", "Code", code);
 }

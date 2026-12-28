@@ -158,7 +158,10 @@ public sealed class NameScopeTests {
             emitted.AddRange(typeDef.Methods?.Select(m => m.Name) ?? []);
             emitted.AddRange(typeDef.Fields?.Select(f => f.Name) ?? []);
             var scopeNames = emitted.Where(ReservedNames.IsGeneratedMemberName).Order(StringComparer.Ordinal);
-            await Assert.That(scopeNames).IsEmpty();
+            // Group.Add has a required parameter, so it carries the one shared validation helper;
+            // plain actions still emit no internal body or snapshot `__` members.
+            var expectedScopeNames = typeDef.Name == "Group" ? "__ValidateAdd" : "";
+            await Assert.That(string.Join(",", scopeNames)).IsEqualTo(expectedScopeNames);
         }
     }
 

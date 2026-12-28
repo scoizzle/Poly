@@ -5410,3 +5410,31 @@ static Poly.DomainModeling.Lowering.InternalEventFacts.InternalEventTypeName(Pol
 static Poly.DomainModeling.Lowering.InternalEventFacts.SubscriberPlanForAction(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Ontology.Entity! entity, string! actionName, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Action!>! variants) -> Poly.DomainModeling.Analysis.ContractEventSubscriberPlan?
 const Poly.DomainModeling.Lowering.InternalEventFacts.Namespace = "Poly.Generated.Internal" -> string!
 static Poly.DomainModeling.Lowering.ValuePayloadGuardWriter.Guards(Poly.DomainModeling.Ontology.Entity! entity, Poly.DomainModeling.Ontology.Action! action, Poly.DomainModeling.Ontology.Domain! domain, Poly.AbstractSyntax.Analysis.INodeMetadataProvider! analysis, Poly.AbstractSyntax.Node! actionResultType, System.Collections.Generic.IReadOnlySet<string!>? includedFields) -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Node!>!
+Poly.DomainModeling.Lowering.ActionArgumentValidation
+static Poly.DomainModeling.Lowering.ActionArgumentValidation.IsClientOnlyGuard(Poly.DomainModeling.Ontology.Entity! entity, Poly.DomainModeling.Ontology.Action! action, Poly.DomainModeling.Ontology.Domain! domain, Poly.AbstractSyntax.Analysis.INodeMetadataProvider! analysis, Poly.DomainModeling.Ontology.DomainExpression! expression) -> bool
+static Poly.DomainModeling.Lowering.ActionArgumentValidation.MethodName(string! actionName) -> string!
+static Poly.DomainModeling.Lowering.ActionArgumentValidation.ParameterNames(Poly.DomainModeling.Ontology.Entity! entity, Poly.DomainModeling.Ontology.Action! action, Poly.DomainModeling.Ontology.Domain! domain, Poly.AbstractSyntax.Analysis.INodeMetadataProvider! analysis, Poly.DomainModeling.Lowering.ActionArgumentValidationPlan! plan) -> System.Collections.Generic.IReadOnlyList<string!>!
+static Poly.DomainModeling.Lowering.ActionArgumentValidation.Plan(Poly.DomainModeling.Ontology.Entity! entity, Poly.DomainModeling.Ontology.Action! action, Poly.DomainModeling.Ontology.Domain! domain, Poly.AbstractSyntax.Analysis.INodeMetadataProvider! analysis, bool hasStageGate) -> Poly.DomainModeling.Lowering.ActionArgumentValidationPlan!
+Poly.DomainModeling.Lowering.ActionArgumentValidationPlan
+Poly.DomainModeling.Lowering.ActionArgumentValidationPlan.ActionArgumentValidationPlan(bool HasEntryGuards, bool HasLeadingClientGuards, int LeadingClientPolicyCount, bool HasEntityReferenceParameters, bool SeparateClientGuards, bool PrimaryBeforeReferences) -> void
+Poly.DomainModeling.Lowering.ActionArgumentValidationPlan.<Clone>$() -> Poly.DomainModeling.Lowering.ActionArgumentValidationPlan!
+Poly.DomainModeling.Lowering.ActionArgumentValidationPlan.Deconstruct(out bool HasEntryGuards, out bool HasLeadingClientGuards, out int LeadingClientPolicyCount, out bool HasEntityReferenceParameters, out bool SeparateClientGuards, out bool PrimaryBeforeReferences) -> void
+Poly.DomainModeling.Lowering.ActionArgumentValidationPlan.Equals(Poly.DomainModeling.Lowering.ActionArgumentValidationPlan? other) -> bool
+Poly.DomainModeling.Lowering.ActionArgumentValidationPlan.HasEntityReferenceParameters.get -> bool
+Poly.DomainModeling.Lowering.ActionArgumentValidationPlan.HasEntityReferenceParameters.init -> void
+Poly.DomainModeling.Lowering.ActionArgumentValidationPlan.HasEntryGuards.get -> bool
+Poly.DomainModeling.Lowering.ActionArgumentValidationPlan.HasEntryGuards.init -> void
+Poly.DomainModeling.Lowering.ActionArgumentValidationPlan.HasLeadingClientGuards.get -> bool
+Poly.DomainModeling.Lowering.ActionArgumentValidationPlan.HasLeadingClientGuards.init -> void
+Poly.DomainModeling.Lowering.ActionArgumentValidationPlan.HasPrimaryMethod.get -> bool
+Poly.DomainModeling.Lowering.ActionArgumentValidationPlan.LeadingClientPolicyCount.get -> int
+Poly.DomainModeling.Lowering.ActionArgumentValidationPlan.LeadingClientPolicyCount.init -> void
+Poly.DomainModeling.Lowering.ActionArgumentValidationPlan.PrimaryBeforeReferences.get -> bool
+Poly.DomainModeling.Lowering.ActionArgumentValidationPlan.PrimaryBeforeReferences.init -> void
+Poly.DomainModeling.Lowering.ActionArgumentValidationPlan.SeparateClientGuards.get -> bool
+Poly.DomainModeling.Lowering.ActionArgumentValidationPlan.SeparateClientGuards.init -> void
+override Poly.DomainModeling.Lowering.ActionArgumentValidationPlan.Equals(object? obj) -> bool
+override Poly.DomainModeling.Lowering.ActionArgumentValidationPlan.GetHashCode() -> int
+override Poly.DomainModeling.Lowering.ActionArgumentValidationPlan.ToString() -> string!
+static Poly.DomainModeling.Lowering.ActionArgumentValidationPlan.operator !=(Poly.DomainModeling.Lowering.ActionArgumentValidationPlan? left, Poly.DomainModeling.Lowering.ActionArgumentValidationPlan? right) -> bool
+static Poly.DomainModeling.Lowering.ActionArgumentValidationPlan.operator ==(Poly.DomainModeling.Lowering.ActionArgumentValidationPlan? left, Poly.DomainModeling.Lowering.ActionArgumentValidationPlan? right) -> bool

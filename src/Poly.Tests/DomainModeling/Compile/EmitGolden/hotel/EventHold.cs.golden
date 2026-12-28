@@ -214,46 +214,39 @@ internal class EventHold
     }
     internal static DomainResult<EventHold> Create(long headcount, long capacity, decimal dayRate, DateOnly startDate, DateOnly endDate, Hotel.Guest guest, Hotel.Hall hall, Hotel.Section? section = default)
     {
-        var __headcount = headcount;
-        if (__headcount < 1L)
+        if (headcount < 1L)
         {
             return DomainResult<EventHold>.Failure(DomainFailure.Range("'Headcount' must be >= 1.", "EventHold.Headcount"));
         }
-        if (__headcount > 5000L)
+        if (headcount > 5000L)
         {
             return DomainResult<EventHold>.Failure(DomainFailure.Range("'Headcount' must be <= 5000.", "EventHold.Headcount"));
         }
-        var __capacity = capacity;
-        if (__capacity < 1L)
+        if (capacity < 1L)
         {
             return DomainResult<EventHold>.Failure(DomainFailure.Range("'Capacity' must be >= 1.", "EventHold.Capacity"));
         }
-        if (__capacity > 5000L)
+        if (capacity > 5000L)
         {
             return DomainResult<EventHold>.Failure(DomainFailure.Range("'Capacity' must be <= 5000.", "EventHold.Capacity"));
         }
-        var __dayRate = dayRate;
-        if (__dayRate < 0m)
+        if (dayRate < 0m)
         {
             return DomainResult<EventHold>.Failure(DomainFailure.Range("'DayRate' must be >= 0.", "EventHold.DayRate"));
         }
-        if (__dayRate > 100000m)
+        if (dayRate > 100000m)
         {
             return DomainResult<EventHold>.Failure(DomainFailure.Range("'DayRate' must be <= 100000.", "EventHold.DayRate"));
         }
-        var __startDate = startDate;
-        var __endDate = endDate;
         if (guest == null)
         {
             return DomainResult<EventHold>.Failure(DomainFailure.Required("'guest' is required.", "EventHold.guest"));
         }
-        var __guest = guest;
         if (hall == null)
         {
             return DomainResult<EventHold>.Failure(DomainFailure.Required("'hall' is required.", "EventHold.hall"));
         }
-        var __hall = hall;
-        var __created = new EventHold(__headcount, __capacity, __dayRate, __startDate, __endDate, __guest, __hall, section);
+        var __created = new EventHold(headcount, capacity, dayRate, startDate, endDate, guest, hall, section);
         guest.AttachEvents(__created);
         return DomainResult<EventHold>.Success(__created);
     }

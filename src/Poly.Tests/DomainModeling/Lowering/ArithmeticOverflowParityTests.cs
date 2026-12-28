@@ -1,5 +1,9 @@
 using System.Globalization;
 
+using Poly.DomainModeling;
+using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Lowering;
+
 namespace Poly.Tests.DomainModeling.Lowering;
 
 /// <summary>
@@ -418,5 +422,37 @@ public class ArithmeticOverflowParityTests {
         await Assert.That(outcomes[4].Success).IsTrue()
             .Because($"{outcomes[4].ExceptionType} {outcomes[4].Message}");
         await Assert.That(decimal.Parse(outcomes[4].State["OutDec"]!, CultureInfo.InvariantCulture)).IsEqualTo(3m);
+    }
+
+    [Test]
+    public async Task BoundedPropertyOperands_ElideUnreachableOverflowLadder_UnboundedKeepsGuard() {
+        var (domain, analysis) = EvolvedDomain.FromDsl("""
+            domain BoundedMath
+            Box: entity {
+              Width: Number range(0, 1000)
+              Height: Number range(0, 1000)
+              Area: Number
+              Divisor: Number range(1, 10)
+              Bounded: action { assign Width to Width + Height }
+              Multiply: action { assign Area to Width * Height }
+              Cut: action { assign Area to Width / Divisor }
+              Unbounded: action (extra: Number) { assign Width to Width + extra }
+            }
+            """);
+        var source = new CSharpGenerator().Generate(
+            DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
+        var bounded = ExportedCSharp.ExtractMethod(source, "internal DomainResult Bounded(");
+        var multiply = ExportedCSharp.ExtractMethod(source, "internal DomainResult Multiply(");
+        var cut = ExportedCSharp.ExtractMethod(source, "internal DomainResult Cut(");
+        var unbounded = ExportedCSharp.ExtractMethod(source, "internal DomainResult Unbounded(");
+
+        await Assert.That(bounded).DoesNotContain("ArithmeticOverflow");
+        await Assert.That(bounded).Contains("this.Width + this.Height");
+        await Assert.That(multiply).DoesNotContain("ArithmeticOverflow");
+        await Assert.That(multiply).Contains("this.Width * this.Height");
+        await Assert.That(cut).DoesNotContain("ArithmeticOverflow");
+        await Assert.That(cut).DoesNotContain("Failure");
+        await Assert.That(cut).Contains("this.Width / this.Divisor");
+        await Assert.That(unbounded).Contains("ArithmeticOverflow.AddOverflows(");
     }
 }

@@ -19,15 +19,11 @@ internal enum OrderStage
 
 internal class Order
 {
-    private readonly List<OrderItem> _items;
+    private readonly List<OrderItem> _items = new List<OrderItem>();
     private IReadOnlyList<OrderItem>? _itemsView;
-    private Order()
-    {
-        this._items = new List<OrderItem>();
-    }
+    private Order() { }
     private Order(decimal total, decimal discount, OrderState state, Logistics.Customer customer, string cancelReason)
     {
-        this._items = new List<OrderItem>();
         this.Total = total;
         this.Discount = discount;
         this.State = state;
@@ -70,11 +66,20 @@ internal class Order
         this._items.Add(child);
         child.AttachOrder(this);
     }
-    internal DomainResult Cancel(string reason)
+    internal static DomainFailure? __ValidateCancel(string reason)
     {
         if (reason == null)
         {
-            return DomainResult.Failure(DomainFailure.Required("'reason' is required.", "Order.Cancel"));
+            return DomainFailure.Required("'reason' is required.", "Order.Cancel");
+        }
+        return null;
+    }
+    internal DomainResult Cancel(string reason)
+    {
+        var __validationFailure0 = Order.__ValidateCancel(reason);
+        if (__validationFailure0 != null)
+        {
+            return DomainResult.Failure(__validationFailure0);
         }
         var __assignValue0 = reason;
         if (__assignValue0.Length > 200)
@@ -123,21 +128,19 @@ internal class Order
     public bool IsPaid() => this.State == OrderState.Paid;
     internal static DomainResult<Order> Create(decimal total, decimal discount, Logistics.Customer customer, string cancelReason, OrderState? state = default)
     {
-        var __total = total;
-        if (__total < 0m)
+        if (total < 0m)
         {
             return DomainResult<Order>.Failure(DomainFailure.Range("'Total' must be >= 0.", "Order.Total"));
         }
-        if (__total > 100000m)
+        if (total > 100000m)
         {
             return DomainResult<Order>.Failure(DomainFailure.Range("'Total' must be <= 100000.", "Order.Total"));
         }
-        var __discount = discount;
-        if (__discount < 0m)
+        if (discount < 0m)
         {
             return DomainResult<Order>.Failure(DomainFailure.Range("'Discount' must be >= 0.", "Order.Discount"));
         }
-        if (__discount > 100m)
+        if (discount > 100m)
         {
             return DomainResult<Order>.Failure(DomainFailure.Range("'Discount' must be <= 100.", "Order.Discount"));
         }
@@ -150,17 +153,15 @@ internal class Order
         {
             return DomainResult<Order>.Failure(DomainFailure.Required("'customer' is required.", "Order.customer"));
         }
-        var __customer = customer;
         if (cancelReason == null)
         {
             return DomainResult<Order>.Failure(DomainFailure.Required("'CancelReason' is required.", "Order.CancelReason"));
         }
-        var __cancelReason = cancelReason;
-        if (__cancelReason.Length > 200)
+        if (cancelReason.Length > 200)
         {
             return DomainResult<Order>.Failure(DomainFailure.Length("'CancelReason' must be at most 200 characters.", "Order.CancelReason"));
         }
-        var __created = new Order(__total, __discount, __state, __customer, __cancelReason);
+        var __created = new Order(total, discount, __state, customer, cancelReason);
         customer.AttachOrders(__created);
         return DomainResult<Order>.Success(__created);
     }

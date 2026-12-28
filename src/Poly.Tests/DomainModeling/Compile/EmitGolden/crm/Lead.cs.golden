@@ -64,13 +64,11 @@ internal class Lead
         {
             return DomainResult<Lead>.Failure(DomainFailure.Required("'Name' is required.", "Lead.Name"));
         }
-        var __name = name;
         if (email == null)
         {
             return DomainResult<Lead>.Failure(DomainFailure.Required("'Email' is required.", "Lead.Email"));
         }
-        var __email = email;
-        if (!System.Text.RegularExpressions.Regex.IsMatch(__email, "^[^@]+@[^@]+\\z"))
+        if (!System.Text.RegularExpressions.Regex.IsMatch(email, "^[^@]+@[^@]+\\z"))
         {
             return DomainResult<Lead>.Failure(DomainFailure.Pattern("'Email' does not match the required pattern.", "Lead.Email"));
         }
@@ -78,13 +76,11 @@ internal class Lead
         {
             return DomainResult<Lead>.Failure(DomainFailure.Required("'Company' is required.", "Lead.Company"));
         }
-        var __company = company;
-        if (Lead.ExistsWithEmail(db, __email))
+        if (Lead.ExistsWithEmail(db, email))
         {
             return DomainResult<Lead>.Failure(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Lead'.", "Lead.Email"));
         }
-        var __created = new Lead(__name, __email, __company, account);
-        return DomainResult<Lead>.Success(__created);
+        return DomainResult<Lead>.Success(new Lead(name, email, company, account));
     }
     public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("Crm.Lead", "Email", email);
 }

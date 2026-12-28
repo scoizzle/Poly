@@ -956,7 +956,6 @@ public class PolyCliTests {
         DocumentFeed: entity {
           Id: Text
           proposal: Proposal optional
-          proposalId: Text default("")
           Revision: Number default(0)
           DocumentId: Text default("")
           Accepted: action (request: ProposalAcceptedPayload) {
@@ -1134,7 +1133,6 @@ public class PolyCliTests {
             AuditLog: entity {
               Id: Text
               proposal: Proposal optional
-              proposalId: Text default("")
               Revision: Number default(0)
               DocumentId: Text default("")
               Accepted: action (request: ProposalAcceptedPayload) require Never {

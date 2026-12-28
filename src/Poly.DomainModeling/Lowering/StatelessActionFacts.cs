@@ -89,7 +89,7 @@ public static class StatelessActionFacts {
         };
 
     private static bool IsEnumMemberReference(Domain domain, Entity entity, string name) {
-        if (entity.Properties.Any(property => string.Equals(property.Name, name, StringComparison.Ordinal))
+        if (DirectRelationshipFacts.TryGetProperty(domain, entity, name, null, out _)
             || entity.Policies.Any(policy => string.Equals(policy.Name, name, StringComparison.Ordinal))
             || entity.Stages.Any(stage => stage.Policies.Any(policy =>
                 string.Equals(policy.Name, name, StringComparison.Ordinal)))

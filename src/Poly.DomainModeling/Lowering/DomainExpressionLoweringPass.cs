@@ -199,8 +199,9 @@ public sealed partial class DomainExpressionLoweringPass : DomainExpressionDispa
             string.Equals(n.Name, relationshipName, StringComparison.Ordinal))?.IsRequiredToOne() == true;
 
     private bool IsOptionalMember(string? entityName, string member) =>
-        EntityOf(entityName)?.Properties.FirstOrDefault(p => string.Equals(p.Name, member, StringComparison.Ordinal))
-            is { } property && !EntityStructureAnalyzer.IsRequired(property);
+        EntityOf(entityName) is { } entity
+        && DirectRelationshipFacts.TryGetProperty(_domain, entity, member, _analysis, out var property)
+        && !EntityStructureAnalyzer.IsRequired(property);
 
     private LoweredExpression Route(DomainExpression expr, Node subject) {
         var saved = _currentSubject;
@@ -297,7 +298,7 @@ public sealed partial class DomainExpressionLoweringPass : DomainExpressionDispa
                     return true;
                 return _parameters.ContainsKey(pa.Name) != true
                     && _actionParameterNames?.Contains(pa.Name) != true
-                    && targetEntity.Properties.Any(p => string.Equals(p.Name, pa.Name, StringComparison.Ordinal));
+                    && DirectRelationshipFacts.TryGetProperty(_domain, targetEntity, pa.Name, _analysis, out _);
             case RelationshipNavigation rn:
                 var rootMeta = PathMetadata(rn);
                 if (rootMeta is not null)
@@ -322,7 +323,7 @@ public sealed partial class DomainExpressionLoweringPass : DomainExpressionDispa
                 if (_parameters.ContainsKey(pa.Name) || _actionParameterNames?.Contains(pa.Name) == true)
                     return true;
                 return caller is not null
-                    && (caller.Properties.Any(p => string.Equals(p.Name, pa.Name, StringComparison.Ordinal))
+                    && (DirectRelationshipFacts.TryGetProperty(_domain, caller, pa.Name, _analysis, out _)
                         || caller.Policies.Any(p => string.Equals(p.Name, pa.Name, StringComparison.Ordinal)));
             case RelationshipNavigation rn:
                 if (PathMetadata(rn)?.ParameterName is not null)
@@ -432,8 +433,13 @@ public sealed partial class DomainExpressionLoweringPass : DomainExpressionDispa
         property = null;
         if (expr is PropertyAccess direct) {
             entity = EntityOf(_context.SourceEntityName);
-            property = entity?.Properties.FirstOrDefault(p => string.Equals(p.Name, direct.Name, StringComparison.Ordinal));
-            return property is not null;
+            if (entity is not null
+                && DirectRelationshipFacts.TryGetProperty(_domain, entity, direct.Name, _analysis, out var found)) {
+                property = found;
+                return true;
+            }
+            property = null;
+            return false;
         }
         if (expr is not RelationshipNavigation navigation)
             return false;
@@ -459,8 +465,13 @@ public sealed partial class DomainExpressionLoweringPass : DomainExpressionDispa
         }
         if (hop is not PropertyAccess leaf)
             return false;
-        property = entity?.Properties.FirstOrDefault(p => string.Equals(p.Name, leaf.Name, StringComparison.Ordinal));
-        return property is not null;
+        if (entity is not null
+            && DirectRelationshipFacts.TryGetProperty(_domain, entity, leaf.Name, _analysis, out var foundLeaf)) {
+            property = foundLeaf;
+            return true;
+        }
+        property = null;
+        return false;
     }
 
     /// <summary>
@@ -493,8 +504,10 @@ public sealed partial class DomainExpressionLoweringPass : DomainExpressionDispa
             string.Equals(e.Name, _context.SourceEntityName, StringComparison.Ordinal));
     }
 
-    /// <summary>A declared property of <see cref="SourceEntity"/>, or null.</summary>
+    /// <summary>An effective property of <see cref="SourceEntity"/>, or null.</summary>
     private Property? SourceProperty(string name) =>
-        SourceEntity()?.Properties.FirstOrDefault(p =>
-            string.Equals(p.Name, name, StringComparison.Ordinal));
+        SourceEntity() is { } entity
+        && DirectRelationshipFacts.TryGetProperty(_domain, entity, name, _analysis, out var property)
+            ? property
+            : null;
 }

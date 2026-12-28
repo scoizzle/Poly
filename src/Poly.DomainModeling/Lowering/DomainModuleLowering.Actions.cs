@@ -591,7 +591,7 @@ public sealed partial class DomainModuleLowering {
             EnumPropertyNames: enumProps,
             NavigationNameResolver: EffectLoweringPass.BuildNavigationNameResolver(entity, domain, analysis),
             IsCollectionNavigation: EffectLoweringPass.BuildIsCollectionNavigation(entity, domain, analysis),
-            PropertyTypeResolver: EffectLoweringPass.BuildPropertyTypeResolver(entity),
+            PropertyTypeResolver: EffectLoweringPass.BuildPropertyTypeResolver(entity, domain, analysis),
             SourceEntityName: entity.Name) {
             BoolPredicateFailsClosed = true,
             QuantifierHelpers = quantifierHelpers,
@@ -622,7 +622,7 @@ public sealed partial class DomainModuleLowering {
             ActionName: policyName,
             NavigationNameResolver: EffectLoweringPass.BuildNavigationNameResolver(entity, domain, analysis),
             IsCollectionNavigation: EffectLoweringPass.BuildIsCollectionNavigation(entity, domain, analysis),
-            PropertyTypeResolver: EffectLoweringPass.BuildPropertyTypeResolver(entity),
+            PropertyTypeResolver: EffectLoweringPass.BuildPropertyTypeResolver(entity, domain, analysis),
             ActionResultType: resultType,
             SourceEntityName: entity.Name) {
             ActiveGuard = policyName,

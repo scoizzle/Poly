@@ -19,9 +19,9 @@ public sealed partial class EffectLoweringPass {
         // The target property decides the value's type: enum members, string literals,
         // the default(...) fold, Decimal literals and clock/session folds all adapt here.
         var assignProp = a.Target is PropertyAccess propAccess
-            ? _entity.Properties.FirstOrDefault(p =>
-                string.Equals(p.Name, propAccess.Name, StringComparison.Ordinal))
-            : null;
+            && DirectRelationshipFacts.TryGetProperty(_domain, _entity, propAccess.Name, _analysis, out var resolvedProp)
+                ? resolvedProp
+                : null;
         var value = assignProp is not null
             ? _expressionPass.AdaptTo(a.Value, assignProp.Type, Subject)
             : _expressionPass.LowerExpression(a.Value, Subject);
@@ -45,7 +45,7 @@ public sealed partial class EffectLoweringPass {
             ? assignProp.Name
             : null;
         var declaredKey = assignProp is not null && DomainModuleLowering.DeclaredKeyStorageBacked(_domain)
-            ? DomainModuleLowering.DeclaredKeyProperties(_entity, _domain)
+            ? DomainModuleLowering.DeclaredKeyProperties(_entity, _domain, _analysis)
             : null;
         var declaredKeyTarget = declaredKey is not null && assignProp is not null
             && declaredKey.Any(property => string.Equals(property.Name, assignProp.Name, StringComparison.Ordinal))
@@ -208,9 +208,7 @@ public sealed partial class EffectLoweringPass {
             || !Equals(member.Value, Subject))
             return false;
 
-        var source = _entity.Properties.FirstOrDefault(p =>
-            string.Equals(p.Name, sourceAccess.Name, StringComparison.Ordinal));
-        if (source is null)
+        if (!DirectRelationshipFacts.TryGetProperty(_domain, _entity, sourceAccess.Name, _analysis, out var source))
             return false;
 
         var closed = _analysis.GetStructure(_entity)?.GuardClosedPropertyNames;
@@ -324,9 +322,8 @@ public sealed partial class EffectLoweringPass {
     /// expression the storage analyzer records, read from the model so the two cannot disagree.
     /// </summary>
     private bool IsUniqueProperty(string propertyName) =>
-        _entity.Properties.Any(p =>
-            string.Equals(p.Name, propertyName, StringComparison.Ordinal)
-            && p.Constraints.OfType<UniqueConstraint>().Any());
+        DirectRelationshipFacts.TryGetProperty(_domain, _entity, propertyName, _analysis, out var property)
+        && property.Constraints.OfType<UniqueConstraint>().Any();
 
     /// <summary>
     /// Fail-before-mutate wrap for assign: local RHS, constraint Failure checks

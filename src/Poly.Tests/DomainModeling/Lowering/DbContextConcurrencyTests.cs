@@ -385,6 +385,75 @@ public class DbContextConcurrencyTests {
         }
         """;
 
+    private const string TenantPrincipalFixture = """
+        domain McpTenant
+        uses sqlite
+
+        Tenant: entity {
+          Id: Text unique
+          Name: Text default("")
+          principals: many Principal
+          AddPrincipal: action (pid: Text) -> Principal {
+            create in principals { Id: pid }
+          }
+          Rename: action (nameText: Text) { assign Name to nameText }
+        }
+        Principal: entity {
+          Id: Text unique
+          tenant: Tenant
+          decisions: many AuthDecision
+          Authorize: action (allowed: Boolean) {
+            create in decisions { Allowed: allowed }
+          }
+        }
+        AuthDecision: entity {
+          Allowed: Boolean
+        }
+        """;
+
+    private const string CoverageContainerFixture = """
+        domain CoverageContainer
+        uses sqlite
+
+        Document: entity key(Id) {
+          Id: Text unique prefixed("doc_")
+          reports: many CoverageReport
+        }
+
+        CoverageReport: entity key(Id) {
+          Id: Text unique prefixed("crep_")
+          isComplete: Boolean default(false)
+          document: Document
+          problems: many CoverageProblem
+          CompleteHasNoProblems: policy { not isComplete or count problems == 0 }
+          MarkComplete: action { assign isComplete to true }
+          AddProblem: action (kind: Text) -> CoverageProblem {
+            create in problems { kind: kind }
+          }
+        }
+
+        CoverageProblem: entity key(Id) {
+          Id: Text unique prefixed("cprob_")
+          kind: Text
+          report: CoverageReport
+        }
+        """;
+
+    private static EfModel SeedTenant(string name) {
+        var model = EfModel.Create(TenantPrincipalFixture, name).EnsureSchema();
+        var tenant = GeneratedEntity.Create(model, "Tenant", ("Id", "t1"));
+        GeneratedEntity.Invoke(model, tenant, "AddPrincipal", ("pid", "p1"));
+        GeneratedEntity.Invoke(model, tenant, "AddPrincipal", ("pid", "p2"));
+        model.Db.Add(tenant);
+        model.Db.SaveChanges();
+        model.Db.ChangeTracker.Clear();
+        return model;
+    }
+
+    private static object PrincipalWithTenant(EfModel model, DbContext db, string id) =>
+        GeneratedEntity.LoadAllWithInclude(model, db, "Principal", "Tenant")
+            .Single(p => (string)GeneratedEntity.Property(p, "Id")! == id);
+
     private static EfModel SeedAppendOnly() {
         var model = EfModel.Create(AppendOnlyFixture, "McpAppendOnly").EnsureSchema();
         var principal = GeneratedEntity.Create(model, "Principal", ("Id", "p1"));
@@ -1054,6 +1123,107 @@ public class DbContextConcurrencyTests {
         await Assert.That(exception).IsNotNull();
         await Assert.That(Scalar(model, "SELECT Version FROM CoverageReports")).IsEqualTo("1");
         await Assert.That(Scalar(model, "SELECT COUNT(*) FROM CoverageProblems")).IsEqualTo("0");
+    }
+
+    [Test]
+    public async Task AuthorizeOnTwoPrincipals_TenantIncluded_BothCommitAndOnlyEachDirectParentBumps() {
+        using var model = SeedTenant("McpTenantDirectParent");
+        var baseline = Scalar(model, "SELECT Version FROM Tenants");
+
+        using var first = model.NewContext();
+        using var second = model.NewContext();
+        var p1 = PrincipalWithTenant(model, first, "p1");
+        var p2 = PrincipalWithTenant(model, second, "p2");
+        GeneratedEntity.Invoke(model, p1, "Authorize", ("allowed", true));
+        GeneratedEntity.Invoke(model, p2, "Authorize", ("allowed", true));
+        await first.SaveChangesAsync();
+        await second.SaveChangesAsync();
+
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM AuthDecisions")).IsEqualTo("2");
+        await Assert.That(Scalar(model, "SELECT Version FROM Principals WHERE Id = 'p1'")).IsEqualTo("1");
+        await Assert.That(Scalar(model, "SELECT Version FROM Principals WHERE Id = 'p2'")).IsEqualTo("1");
+        await Assert.That(Scalar(model, "SELECT Version FROM Tenants")).IsEqualTo(baseline);
+        await Assert.That(first.Entry(GeneratedEntity.Property(p1, "Tenant")!).State).IsEqualTo(EntityState.Unchanged);
+    }
+
+    [Test]
+    public async Task SiblingRootsUnderLoadedAncestor_HandlerMarksRootModified_NeitherConflictsAndAncestorUnchanged() {
+        using var model = SeedTenant("McpTenantSiblings");
+        var baseline = Scalar(model, "SELECT Version FROM Tenants");
+
+        using var first = model.NewContext();
+        using var second = model.NewContext();
+        using var renamer = model.NewContext();
+        var p1 = PrincipalWithTenant(model, first, "p1");
+        var p2 = PrincipalWithTenant(model, second, "p2");
+        var tenant = GeneratedEntity.LoadSingle(model, renamer, "Tenant");
+        Bump(first, p1);
+        GeneratedEntity.Invoke(model, p1, "Authorize", ("allowed", true));
+        Bump(second, p2);
+        GeneratedEntity.Invoke(model, p2, "Authorize", ("allowed", false));
+        GeneratedEntity.Invoke(model, tenant, "Rename", ("nameText", "renamed"));
+        await first.SaveChangesAsync();
+        await second.SaveChangesAsync();
+        await renamer.SaveChangesAsync();
+
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM AuthDecisions")).IsEqualTo("2");
+        await Assert.That(Scalar(model, "SELECT Version FROM Principals WHERE Id = 'p1'")).IsEqualTo("1");
+        await Assert.That(Scalar(model, "SELECT Version FROM Principals WHERE Id = 'p2'")).IsEqualTo("1");
+        await Assert.That(baseline).IsEqualTo("0");
+        await Assert.That(Scalar(model, "SELECT Version FROM Tenants")).IsEqualTo("1");
+        await Assert.That(Scalar(model, "SELECT Name FROM Tenants")).IsEqualTo("renamed");
+    }
+
+    [Test]
+    public async Task ReparentPrincipal_BumpsOriginalAndCurrentDirectParentsOnce() {
+        using var model = EfModel.Create(TenantPrincipalFixture, "McpTenantReparent").EnsureSchema();
+        var t1 = GeneratedEntity.Create(model, "Tenant", ("Id", "t1"));
+        var t2 = GeneratedEntity.Create(model, "Tenant", ("Id", "t2"));
+        GeneratedEntity.Invoke(model, t1, "AddPrincipal", ("pid", "p1"));
+        model.Db.AddRange(t1, t2);
+        model.Db.SaveChanges();
+        model.Db.ChangeTracker.Clear();
+
+        using var context = model.NewContext();
+        var tenants = GeneratedEntity.LoadAllWithInclude(model, context, "Tenant", "Principals");
+        var target = tenants.Single(t => (string)GeneratedEntity.Property(t, "Id")! == "t2");
+        var principal = PrincipalWithTenant(model, context, "p1");
+        context.Entry(principal).Reference("Tenant").CurrentValue = target;
+        await context.SaveChangesAsync();
+
+        await Assert.That(Scalar(model, "SELECT Version FROM Tenants WHERE Id = 't1'")).IsEqualTo("1");
+        await Assert.That(Scalar(model, "SELECT Version FROM Tenants WHERE Id = 't2'")).IsEqualTo("1");
+        await Assert.That(Scalar(model, "SELECT Version FROM Principals")).IsEqualTo("1");
+        using var fresh = model.NewContext();
+        var reloaded = GeneratedEntity.Property(PrincipalWithTenant(model, fresh, "p1"), "Tenant")!;
+        await Assert.That(GeneratedEntity.Property(reloaded, "Id")).IsEqualTo("t2");
+    }
+
+    [Test]
+    public async Task CoverageRace_ContainerIncluded_AddProblemBumpsDirectReport_MarkCompleteConflicts() {
+        using var model = EfModel.Create(CoverageContainerFixture, "CoverageContainerSkew").EnsureSchema();
+        var document = GeneratedEntity.Create(model, "Document");
+        var report = GeneratedEntity.Create(model, "CoverageReport", ("document", document));
+        model.Db.AddRange(document, report);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+
+        using var writer = model.NewContext();
+        using var reviewer = model.NewContext();
+        var writerReport = GeneratedEntity.LoadWithIncludeChain(model, writer, "CoverageReport", "Problems", "Document");
+        var reviewerReport = GeneratedEntity.LoadWithIncludeChain(model, reviewer, "CoverageReport", "Problems", "Document");
+
+        GeneratedEntity.Invoke(model, writerReport, "AddProblem", ("kind", "MissingFile"));
+        await writer.SaveChangesAsync();
+        await Assert.That(Scalar(model, "SELECT Version FROM CoverageReports")).IsEqualTo("1");
+        await Assert.That(Scalar(model, "SELECT Version FROM Documents")).IsEqualTo("0");
+
+        GeneratedEntity.Invoke(model, reviewerReport, "MarkComplete");
+        var exception = await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => reviewer.SaveChangesAsync());
+        await Assert.That(exception).IsNotNull();
+        await Assert.That(Scalar(model, "SELECT isComplete FROM CoverageReports")).IsEqualTo("0");
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM CoverageProblems")).IsEqualTo("1");
+        await Assert.That(Scalar(model, "SELECT Version FROM Documents")).IsEqualTo("0");
     }
 
 }

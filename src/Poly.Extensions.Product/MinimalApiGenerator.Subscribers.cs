@@ -305,12 +305,14 @@ public sealed partial class MinimalApiGenerator {
             }
 
             var trackedEntry = new Variable("entry");
+            var trackedEntryListName = FreshLocal(locals, DomainTypeMapping.ToCamelCase(watcher.Name) + "TrackedEntries");
             var trackedRowName = FreshLocal(locals, DomainTypeMapping.ToCamelCase(watcher.Name) + "TrackedRow");
             var trackedRow = new Variable(trackedRowName);
             var trackedKeyName = FreshLocal(locals, trackedRowName + "Key");
             var trackedKey = new Variable(trackedKeyName);
             var trackedBranch = new List<Node> {
-                new ForEachLoop(trackedEntry, Tracked(watcher), Stmts([
+                Init(trackedEntryListName, new Invoke(new Member(Tracked(watcher), "ToList"))),
+                new ForEachLoop(trackedEntry, new Variable(trackedEntryListName), Stmts([
                     Init(trackedRowName, new Member(trackedEntry, "Entity")),
                     Init(trackedKeyName, KeyOfEntry(trackedEntry, watcher)),
                     new IfStatement(

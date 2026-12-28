@@ -145,6 +145,28 @@ public sealed class SubscriberLoaderCodegenTests {
         TargetFired: event FiredPayload on Target.Fire
         """;
 
+    private const string WatchCreatedTarget = """
+        domain WatchCreate
+        uses sqlite
+
+        Owner: entity {
+          Code: Text
+          Closed: Number default(0)
+          tickets: many Ticket
+          notes: many Note
+          AddNote: action (text: Text) { create in notes { Text: text } }
+          Open: action (code: Text) -> Ticket { create in tickets { Code: code } }
+          when tickets Done { assign Closed to Closed + count notes }
+        }
+
+        Ticket: entity {
+          Code: Text
+          Done: stage { }
+        }
+
+        Note: entity { Text: Text }
+        """;
+
     private static string FileSource(string dsl, string fileName) {
         var result = new HostCompilation(ProductCatalog.Create, ProductCatalog.ImplicitIds)
             .AddHostId("http")
@@ -273,6 +295,27 @@ public sealed class SubscriberLoaderCodegenTests {
             await Assert.That(Succeeded(await InvokeHandler(actions, "CloseAsync", ticketId))).IsTrue();
         }
 
+        await Assert.That(Scalar(model, "SELECT Closed FROM Owners")).IsEqualTo("2");
+    }
+
+    [Test]
+    public async Task CreatedTargetInWatchedStage_RestoresTrackedWatcherWithoutEnumerationFault() {
+        using var model = EfModel.Create(WatchCreatedTarget, "WatchCreate").EnsureSchema();
+        var owner = GeneratedEntity.Create(model, "Owner", ("Code", "o1"));
+        model.Db.Add(owner);
+        model.Db.SaveChanges();
+        var ownerId = Convert.ToInt32(model.Db.Entry(owner).Property("Id").CurrentValue,
+            System.Globalization.CultureInfo.InvariantCulture);
+        model.Db.ChangeTracker.Clear();
+        using (var context = model.NewContext()) {
+            var actions = NewHandler(model, context, "OwnerActions");
+            await Assert.That(Succeeded(await InvokeHandler(actions, "AddNoteAsync", ownerId, "first"))).IsTrue();
+            await Assert.That(Succeeded(await InvokeHandler(actions, "AddNoteAsync", ownerId, "second"))).IsTrue();
+        }
+        using (var context = model.NewContext()) {
+            var actions = NewHandler(model, context, "OwnerActions");
+            await Assert.That(Succeeded(await InvokeHandler(actions, "OpenAsync", ownerId, "t1"))).IsTrue();
+        }
         await Assert.That(Scalar(model, "SELECT Closed FROM Owners")).IsEqualTo("2");
     }
 }

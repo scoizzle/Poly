@@ -81,10 +81,10 @@ public static class CSharpEmit {
     /// <summary>The one shared <c>Poly.Runtime.cs</c> source a workspace emits once.</summary>
     public static string RuntimeSource() {
         var unit = new CompilationUnitNode(
-            ["System.Diagnostics.CodeAnalysis", "Microsoft.EntityFrameworkCore", "Microsoft.EntityFrameworkCore.Storage"],
+            ["System.Diagnostics.CodeAnalysis", "System.Threading", "System.Threading.Tasks", "Microsoft.EntityFrameworkCore", "Microsoft.EntityFrameworkCore.Storage"],
             "Poly.Runtime", RuntimeSupport.Types, null);
         var runtime = new CSharpWriter(simplifyGenerated: true).Write(unit);
-        return runtime + WorkspaceTransactionSource() + RuntimeStorageSource();
+        return runtime + WorkspaceTransactionSource() + RuntimeStorageSource() + DbContextSource();
     }
 
     /// <summary>The shared ambient transaction scope and provider connection matching for workspace hosts.</summary>
@@ -227,6 +227,77 @@ public static class CSharpEmit {
                 }
             }
             """;
+
+    /// <summary>
+    /// The shared EF Core DbContext base one generated runtime emits once: optimistic-concurrency
+    /// version bumping around SaveChanges and change-tracker auto-detection restoration.
+    /// </summary>
+    internal static string DbContextSource() => """
+
+
+        /// <summary>Shared EF Core DbContext base for generated domains: optimistic-concurrency version bumping around saves.</summary>
+        public abstract class PolyDbContext : Microsoft.EntityFrameworkCore.DbContext
+        {
+            private readonly string _versionPropertyName;
+
+            protected PolyDbContext(
+                Microsoft.EntityFrameworkCore.DbContextOptions options,
+                string versionPropertyName = "Version") : base(options) {
+                System.ArgumentNullException.ThrowIfNull(versionPropertyName);
+                _versionPropertyName = versionPropertyName;
+            }
+
+            /// <summary>The shadow concurrency property name; a domain that already uses <c>Version</c> passes its renamed token.</summary>
+            protected virtual string VersionPropertyName => _versionPropertyName;
+
+            private bool BeforeSave() {
+                var autoDetect = this.ChangeTracker.AutoDetectChangesEnabled;
+                this.ChangeTracker.AutoDetectChangesEnabled = false;
+                if (autoDetect) {
+                    this.ChangeTracker.DetectChanges();
+                }
+                this.BumpVersions();
+                return autoDetect;
+            }
+
+            private Microsoft.EntityFrameworkCore.Metadata.IProperty? VersionProperty(
+                Microsoft.EntityFrameworkCore.Metadata.IEntityType entityType) =>
+                entityType.FindProperty(this.VersionPropertyName);
+
+            private void BumpVersions() {
+                foreach (var entry in this.ChangeTracker.Entries()) {
+                    if (entry.State != Microsoft.EntityFrameworkCore.EntityState.Modified) {
+                        continue;
+                    }
+                    var versionProperty = this.VersionProperty(entry.Metadata);
+                    if (versionProperty != null) {
+                        entry.Property(versionProperty).CurrentValue =
+                            (long)entry.Property(versionProperty).OriginalValue! + 1L;
+                    }
+                }
+            }
+
+            public override int SaveChanges(bool acceptAllChangesOnSuccess) {
+                var autoDetect = this.BeforeSave();
+                try {
+                    return base.SaveChanges(acceptAllChangesOnSuccess);
+                }
+                finally {
+                    this.ChangeTracker.AutoDetectChangesEnabled = autoDetect;
+                }
+            }
+
+            public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default) {
+                var autoDetect = this.BeforeSave();
+                try {
+                    return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken).ConfigureAwait(false);
+                }
+                finally {
+                    this.ChangeTracker.AutoDetectChangesEnabled = autoDetect;
+                }
+            }
+        }
+        """;
 
     /// <summary>
     /// The shared generic EF storage helpers one generated runtime emits once: save with concurrency
@@ -614,13 +685,13 @@ public static class DomainSessionEmitExtensions {
                 string.Equals(contributor.GetType().FullName, "Poly.Extensions.Product.DbContextArtifactContributor", StringComparison.Ordinal));
         var runtimeUnit = Unit("Poly.Runtime", RuntimeSupport.Types,
             needsEfRuntime
-                ? [.. SupportUsings, "Microsoft.EntityFrameworkCore", "Microsoft.EntityFrameworkCore.Storage"]
+                ? [.. SupportUsings, "System.Threading", "System.Threading.Tasks", "Microsoft.EntityFrameworkCore", "Microsoft.EntityFrameworkCore.Storage"]
                 : SupportUsings);
         var runtimeTree = GeneratedTree.Create(domain, "Poly.Runtime.cs", runtimeUnit, EmitProducer);
         catalog.Register(runtimeTree);
         var runtimeSource = writer.Write(runtimeUnit);
         if (needsEfRuntime)
-            runtimeSource += CSharpEmit.WorkspaceTransactionSource() + CSharpEmit.RuntimeStorageSource();
+            runtimeSource += CSharpEmit.WorkspaceTransactionSource() + CSharpEmit.RuntimeStorageSource() + CSharpEmit.DbContextSource();
         files.Add(("Poly.Runtime.cs", runtimeSource));
         catalog.Register(ContributedFile.Create(
             domain, "Poly.Runtime.cs", runtimeSource, EmitProducer, [runtimeTree.Descriptor.Id]));

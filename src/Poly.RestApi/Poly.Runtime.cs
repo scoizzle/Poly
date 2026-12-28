@@ -5,6 +5,8 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 
@@ -731,5 +733,68 @@ public static class PolyRuntimeStorage
         if (value == null)
             return null;
         return System.Convert.ToInt32(value);
+    }
+}
+
+/// <summary>Shared EF Core DbContext base for generated domains: optimistic-concurrency version bumping around saves.</summary>
+public abstract class PolyDbContext : Microsoft.EntityFrameworkCore.DbContext
+{
+    private readonly string _versionPropertyName;
+
+    protected PolyDbContext(
+        Microsoft.EntityFrameworkCore.DbContextOptions options,
+        string versionPropertyName = "Version") : base(options) {
+        System.ArgumentNullException.ThrowIfNull(versionPropertyName);
+        _versionPropertyName = versionPropertyName;
+    }
+
+    /// <summary>The shadow concurrency property name; a domain that already uses <c>Version</c> passes its renamed token.</summary>
+    protected virtual string VersionPropertyName => _versionPropertyName;
+
+    private bool BeforeSave() {
+        var autoDetect = this.ChangeTracker.AutoDetectChangesEnabled;
+        this.ChangeTracker.AutoDetectChangesEnabled = false;
+        if (autoDetect) {
+            this.ChangeTracker.DetectChanges();
+        }
+        this.BumpVersions();
+        return autoDetect;
+    }
+
+    private Microsoft.EntityFrameworkCore.Metadata.IProperty? VersionProperty(
+        Microsoft.EntityFrameworkCore.Metadata.IEntityType entityType) =>
+        entityType.FindProperty(this.VersionPropertyName);
+
+    private void BumpVersions() {
+        foreach (var entry in this.ChangeTracker.Entries()) {
+            if (entry.State != Microsoft.EntityFrameworkCore.EntityState.Modified) {
+                continue;
+            }
+            var versionProperty = this.VersionProperty(entry.Metadata);
+            if (versionProperty != null) {
+                entry.Property(versionProperty).CurrentValue =
+                    (long)entry.Property(versionProperty).OriginalValue! + 1L;
+            }
+        }
+    }
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess) {
+        var autoDetect = this.BeforeSave();
+        try {
+            return base.SaveChanges(acceptAllChangesOnSuccess);
+        }
+        finally {
+            this.ChangeTracker.AutoDetectChangesEnabled = autoDetect;
+        }
+    }
+
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default) {
+        var autoDetect = this.BeforeSave();
+        try {
+            return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken).ConfigureAwait(false);
+        }
+        finally {
+            this.ChangeTracker.AutoDetectChangesEnabled = autoDetect;
+        }
     }
 }

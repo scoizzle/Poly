@@ -784,25 +784,37 @@ public class DbContextGeneratorTests {
     }
 
     /// <summary>#626/#653: the optimistic-concurrency token is one shadow column per entity, and the save-time bump
-    /// the action routes call is on the context. Both are storage-only: no entity CLR member and no DTO change.</summary>
+    /// lives once on the shared <c>Poly.Runtime.PolyDbContext</c> base. Both are storage-only: no entity CLR member
+    /// and no DTO change.</summary>
     [Test]
-    public async Task ConcurrencyToken_IsAShadowColumnWithABumpOnTheContext() {
+    public async Task ConcurrencyToken_IsAShadowColumnWithABumpOnTheSharedContextBase() {
         var domain = ParseDomain("""
             domain Test
             Item: entity { Name: Text }
             """);
         var unit = GenerationAssertions.DbContextIr(domain);
         var rendered = new CSharpWriter().Write(unit);
+        var runtime = CSharpEmit.RuntimeSource();
 
         await Assert.That(rendered).Contains("""b.Property<long>("Version").IsConcurrencyToken().HasDefaultValue(0L);""");
-        await Assert.That(rendered).Contains("private void BumpVersions()");
-        await Assert.That(rendered).Contains("private IProperty? VersionProperty(IEntityType entityType)");
-        await Assert.That(rendered).Contains("""entry.Property(versionProperty).CurrentValue""");
-        await Assert.That(rendered).Contains("this.ChangeTracker.DetectChanges();");
+        await Assert.That(rendered).Contains("class TestDbContext : Poly.Runtime.PolyDbContext");
+        await Assert.That(rendered).DoesNotContain("BeforeSave");
+        await Assert.That(rendered).DoesNotContain("BumpVersions");
+        await Assert.That(rendered).DoesNotContain("VersionProperty");
+        await Assert.That(rendered).DoesNotContain("_versionProperties");
+        await Assert.That(rendered).DoesNotContain("SaveChanges");
+        await Assert.That(runtime).Contains("public abstract class PolyDbContext : Microsoft.EntityFrameworkCore.DbContext");
+        await Assert.That(runtime).Contains("private bool BeforeSave()");
+        await Assert.That(runtime).Contains("private void BumpVersions()");
+        await Assert.That(runtime).Contains("private Microsoft.EntityFrameworkCore.Metadata.IProperty? VersionProperty(");
+        await Assert.That(runtime).Contains("""entry.Property(versionProperty).CurrentValue""");
+        await Assert.That(runtime).Contains("this.ChangeTracker.DetectChanges();");
+        await Assert.That(runtime.Split("public abstract class PolyDbContext").Length - 1).IsEqualTo(1);
     }
 
     /// <summary>#1542: the save overrides bump every modified row from <c>OriginalValue + 1</c> through one shared
-    /// helper and one cached <c>IProperty</c> per <c>IEntityType</c>; the handler marks the route entity Modified.</summary>
+    /// helper; every generated context inherits them from <c>Poly.Runtime.PolyDbContext</c> and keeps no per-context
+    /// copy or <c>IProperty</c> cache. The handler marks the route entity Modified.</summary>
     [Test]
     public async Task ConcurrencyToken_SaveOverridesBumpModifiedRowsThroughOneSharedHelper() {
         var domain = ParseDomain("""
@@ -810,19 +822,30 @@ public class DbContextGeneratorTests {
             Item: entity { Name: Text }
             """);
         var rendered = new CSharpWriter().Write(GenerationAssertions.DbContextIr(domain));
+        var runtime = CSharpEmit.RuntimeSource();
 
-        await Assert.That(rendered).Contains("public override int SaveChanges(bool acceptAllChangesOnSuccess)");
-        await Assert.That(rendered).Contains("public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)");
-        await Assert.That(rendered).Contains("return base.SaveChanges(acceptAllChangesOnSuccess);");
-        await Assert.That(rendered).Contains("return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken).ConfigureAwait(false);");
-        await Assert.That(rendered).Contains("private void BumpVersions()");
-        await Assert.That(rendered).DoesNotContain("BumpVersionsCore");
-        await Assert.That(rendered).Contains("this.BumpVersions();");
-        await Assert.That(rendered).Contains("private readonly Dictionary<IEntityType, IProperty?> _versionProperties");
-        await Assert.That(rendered).Contains("this._versionProperties.ContainsKey(entityType)");
-        await Assert.That(rendered).Contains("""entry.Property(versionProperty).CurrentValue = (long)entry.Property(versionProperty).OriginalValue! + 1L;""");
-        await Assert.That(rendered.Split("OriginalValue! + 1L", StringSplitOptions.None).Length - 1).IsEqualTo(1);
-        await Assert.That(rendered).Contains("this.ChangeTracker.DetectChanges();");
+        await Assert.That(rendered).Contains("class TestDbContext : Poly.Runtime.PolyDbContext");
+        await Assert.That(rendered).DoesNotContain("BeforeSave");
+        await Assert.That(rendered).DoesNotContain("VersionProperty(");
+        await Assert.That(rendered).DoesNotContain("BumpVersions");
+        await Assert.That(rendered).DoesNotContain("_versionProperties");
+        await Assert.That(rendered).DoesNotContain("ContainsKey");
+        await Assert.That(rendered).DoesNotContain("public override int SaveChanges(");
+        await Assert.That(rendered).DoesNotContain("public override async Task<int> SaveChangesAsync(");
+        await Assert.That(runtime).Contains("public override int SaveChanges(bool acceptAllChangesOnSuccess)");
+        await Assert.That(runtime).Contains("public override async Task<int> SaveChangesAsync(");
+        await Assert.That(runtime).Contains("return base.SaveChanges(acceptAllChangesOnSuccess);");
+        await Assert.That(runtime).Contains("return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken).ConfigureAwait(false);");
+        await Assert.That(runtime).Contains("private bool BeforeSave()");
+        await Assert.That(runtime).Contains("private void BumpVersions()");
+        await Assert.That(runtime).DoesNotContain("BumpVersionsCore");
+        await Assert.That(runtime).Contains("this.BumpVersions();");
+        await Assert.That(runtime).Contains("entityType.FindProperty(this.VersionPropertyName)");
+        await Assert.That(runtime).DoesNotContain("_versionProperties");
+        await Assert.That(runtime).DoesNotContain("ContainsKey(entityType)");
+        await Assert.That(runtime).Contains("""entry.Property(versionProperty).CurrentValue""");
+        await Assert.That(runtime.Split("OriginalValue! + 1L", StringSplitOptions.None).Length - 1).IsEqualTo(1);
+        await Assert.That(runtime).Contains("this.ChangeTracker.DetectChanges();");
         await Assert.That(rendered).DoesNotContain("ActionScope");
         await Assert.That(rendered).DoesNotContain("_reservedKeys");
         await Assert.That(rendered).DoesNotContain("ClearTouchedMarkers");
@@ -896,10 +919,18 @@ public class DbContextGeneratorTests {
             """);
         var rendered = new CSharpWriter().Write(GenerationAssertions.DbContextIr(domain));
 
+        var runtime = CSharpEmit.RuntimeSource();
+
         await Assert.That(rendered).Contains("""b.Property<long>("PolyVersion").IsConcurrencyToken().HasDefaultValue(0L);""");
-        await Assert.That(rendered).Contains("""entry.Property(versionProperty).CurrentValue""");
+        await Assert.That(rendered).Contains("""public TestDbContext(DbContextOptions<TestDbContext> options) : base(options, "PolyVersion") { }""");
         await Assert.That(rendered).Contains("b.Property(x => x.Version)");
         await Assert.That(rendered).DoesNotContain("""b.Property<long>("Version")""");
+        await Assert.That(rendered).DoesNotContain("BumpVersions");
+        await Assert.That(rendered).DoesNotContain("VersionProperty");
+        await Assert.That(runtime).Contains("string versionPropertyName = \"Version\"");
+        await Assert.That(runtime).Contains("protected virtual string VersionPropertyName => _versionPropertyName;");
+        await Assert.That(runtime).Contains("entityType.FindProperty(this.VersionPropertyName)");
+        await Assert.That(runtime).Contains("""entry.Property(versionProperty).CurrentValue""");
     }
 
     /// <summary>Wave 7A H3: two or more active auto-includes configure split queries, and a collection only

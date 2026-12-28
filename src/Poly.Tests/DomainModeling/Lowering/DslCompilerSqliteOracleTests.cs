@@ -186,7 +186,7 @@ public class DslCompilerSqliteOracleTests {
         // Structural markers: IR-backed DbContext
         var files = result.Files!;
         var dbFile = files.Single(f => f.FileName == "CatalogDbContext.cs");
-        await Assert.That(dbFile.Source).Contains("class CatalogDbContext : DbContext");
+        await Assert.That(dbFile.Source).Contains("class CatalogDbContext : PolyDbContext");
         await Assert.That(dbFile.Source).Contains("DbSet<Item> Items");
         await Assert.That(dbFile.Source).Contains("OnModelCreating(ModelBuilder modelBuilder)");
 

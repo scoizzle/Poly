@@ -525,8 +525,10 @@ public sealed class WorkspaceCodegenWave3Tests {
         // #1553 leftovers: no empty Poly.Types.cs; no parameterless-ish unused BumpVersions parameter.
         await Assert.That(files.ContainsKey("Billing/Poly.Types.cs")).IsFalse();
         var dbContext = files["Durability/DurabilityDbContext.cs"];
-        await Assert.That(dbContext).Contains("private void BumpVersions()");
-        await Assert.That(dbContext).DoesNotContain("BumpVersions(object? entity = null)");
+        await Assert.That(dbContext).Contains(": PolyDbContext");
+        await Assert.That(dbContext).DoesNotContain("BumpVersions");
+        await Assert.That(files["Poly.Runtime/Poly.Runtime.cs"]).Contains("private void BumpVersions()");
+        await Assert.That(files["Poly.Runtime/Poly.Runtime.cs"]).DoesNotContain("BumpVersions(object? entity = null)");
 
         // Read-only wrappers have no dead return branch.
         await Assert.That(allText).DoesNotContain("return __result;\n        return __result;");

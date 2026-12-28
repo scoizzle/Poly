@@ -1222,12 +1222,8 @@ public static class WorkspaceCSharpGenerator {
                         sb.AppendLine("            }");
                         sb.AppendLine("            else if (db.CanJoinSharedTransaction(tx))");
                         sb.AppendLine("            {");
-                        sb.AppendLine($"                using var sharedDb = new {dbContextType}(");
-                        sb.AppendLine($"                    {dbContextType}.CreateSharedTransactionOptions(tx.Connection!));");
-                        sb.AppendLine("                sharedDb.Database.UseTransaction(tx);");
-                        sb.AppendLine("                var sharedActions = _actionsFactory(sharedDb);");
-                        sb.AppendLine($"                var sharedResult = sharedActions.__Event{actionMethodName}Async({dtoVariable}, envelope.AggregateId, global::System.Threading.CancellationToken.None).GetAwaiter().GetResult();");
-                        sb.AppendLine("                return WorkspaceContractResults.FromDomainResult(sharedResult);");
+                        sb.AppendLine("                db.Database.SetDbConnection(tx.Connection!, false);");
+                        sb.AppendLine("                db.Database.UseTransaction(tx);");
                         sb.AppendLine("            }");
                         sb.AppendLine("        }");
                     }

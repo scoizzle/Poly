@@ -160,7 +160,6 @@ public class PolyWorkspaceProcessTests {
           Id: Text
           documentId: Text default("")
           proposal: Proposal optional
-          proposalId: Text default("")
           Revision: Number default(0)
           Accepted: action (request: ProposalAcceptedPayload) {
             assign Revision to 7

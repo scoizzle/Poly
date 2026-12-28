@@ -53,7 +53,6 @@ public sealed class CrossDomainV13Tests {
         DocumentFeed: entity {
           Id: Text
           sourceProposal: Proposal optional
-          sourceProposalId: Text default("")
           Revision: Number default(0)
           ProposalId: Text default("")
           DocumentId: Text default("")
@@ -507,7 +506,6 @@ public sealed class CrossDomainV13Tests {
             DocumentFeed: entity {
               Id: Text
               proposal: Proposal optional
-              proposalId: Text default("")
               Revision: Number default(0)
               DocumentId: Text default("")
               Accepted: action (request: ProposalAcceptedPayload) require Never {
@@ -773,7 +771,6 @@ public sealed class CrossDomainV13Tests {
         public entity AlphaFeed key(Id) {
           Id: Text
           proposal: Proposal optional
-          proposalId: Text default("")
           Tag: Text default("alpha")
           State: Text default("")
           Revision: Number default(0)
@@ -799,7 +796,6 @@ public sealed class CrossDomainV13Tests {
         Sink: entity {
           Id: Text
           feed: AlphaFeed optional
-          feedId: Text default("")
           Tag: Text default("")
           State: Text default("")
           HandleAlpha: action (request: AlphaPing) {
@@ -817,7 +813,6 @@ public sealed class CrossDomainV13Tests {
         AuditLog: entity {
           Id: Text
           proposal: Proposal optional
-          proposalId: Text default("")
           State: Text default("")
           Revision: Number default(0)
           DocumentId: Text default("")
@@ -839,7 +834,6 @@ public sealed class CrossDomainV13Tests {
             Feed: entity {
               Id: Text
               proposal: Proposal optional
-              proposalId: Text default("")
               State: Number default(0)
               DocumentId: Text default("")
               Accepted: action (request: ProposalAcceptedPayload) require Never {
@@ -887,7 +881,6 @@ public sealed class CrossDomainV13Tests {
             AuditLog: entity {
               Id: Text
               proposal: Proposal optional
-              proposalId: Text default("")
               State: Text default("")
               Accepted: action (request: ProposalAcceptedPayload) {
                 assign State to "zeta"
@@ -961,7 +954,6 @@ public sealed class CrossDomainV13Tests {
             Feed: entity {
               Id: Text
               proposal: Proposal optional
-              proposalId: Text default("")
               State: Number default(0)
               DocumentId: Text default("")
               Accepted: action (request: ProposalAcceptedPayload) require Never {

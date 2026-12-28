@@ -149,7 +149,7 @@ public sealed partial class MinimalApiGenerator {
             ?? plan.PayloadTypeName;
         var payloadType = HandlerParameterType(payloadTypeName);
         var valueType = FindSubscriberPayloadType(binding, plan.PayloadTypeName);
-        if (valueType is null)
+        if (valueType is null || plan.Fields.Count == 0)
             return new Default(payloadType);
         var assignments = new List<WithMemberAssignment>();
         foreach (var property in valueType.Properties) {
@@ -157,10 +157,11 @@ public sealed partial class MinimalApiGenerator {
                     string.Equals(candidate.SourceMemberName, property.Name, StringComparison.Ordinal))
                 ?? plan.Fields.FirstOrDefault(candidate =>
                     string.Equals(candidate.DomainName, property.Name, StringComparison.Ordinal));
-            Node value = field is not null
-                ? new Member(internalEvent, field.MemberName)
-                : new NullForgiving(new Default());
-            assignments.Add(new WithMemberAssignment(ContractValueShape.PropertyName(property.Name), value));
+            if (field is null)
+                continue;
+            assignments.Add(new WithMemberAssignment(
+                ContractValueShape.PropertyName(property.Name),
+                new Member(internalEvent, field.MemberName)));
         }
         return assignments.Count == 0
             ? new Default(payloadType)
@@ -348,6 +349,136 @@ public sealed partial class MinimalApiGenerator {
             parameters,
             new Block(nodes, locals),
             IsAsync: true);
+        return plan.Fields.Count == 0
+            ? method with { Attributes = [SuppressUnusedPayloadParameter()] }
+            : method;
+    }
+
+    private MethodDefinitionNode? BuildInternalEventStatefulSyncMethod(
+        Entity entity,
+        BehaviorAction action,
+        EventActionSubscription subscription,
+        IReadOnlyDictionary<string, ContractDependency> dependencies) {
+        var definition = subscription.Definition;
+        var binding = subscription.Binding;
+        var plan = subscription.Plan;
+        var isVoid = action.IsVoid || action.ResultTypeName is null;
+        var returnType = isVoid
+            ? new NamedTypeReference("DomainResult", "Poly.Runtime")
+            : new NamedTypeReference("DomainResult", "Poly.Runtime",
+                TypeArguments: [HandlerParameterType(action.ResultTypeName!)]);
+        var takenNames = new HashSet<string>(StringComparer.Ordinal) {
+            "payload", "db", "result", "entity", "entities", "failure", "x",
+        };
+        foreach (var parameter in action.Parameters)
+            takenNames.Add(parameter.Name);
+        var aggregateIdName = "aggregateId";
+        for (var suffix = 2; !takenNames.Add(aggregateIdName); suffix++)
+            aggregateIdName = $"aggregateId{suffix}";
+        var aggregateId = new Variable(aggregateIdName);
+        var parameters = new List<Parameter> {
+            new("payload", InternalEventDtoType(binding)),
+            new(aggregateIdName, ClrTypeNode("string")),
+        };
+        var locals = new List<Node>();
+        var nodes = new List<Node>();
+        var carriedFields = InternalEventFacts.CarriedPayloadFieldNames(plan);
+        var payloadName = binding.LocalParameterName;
+        var canUseAuthoredPayloadName = payloadName is not ("payload" or "db" or "result" or "entity" or "entities" or "failure" or "x");
+        var publicPayload = new Variable(canUseAuthoredPayloadName ? payloadName : "__publicPayload");
+        locals.Add(publicPayload);
+        nodes.Add(new Assignment(publicPayload,
+            BuildPublicPayloadFromInternalEvent(binding, plan, definition, new Variable("payload"))));
+        if (canUseAuthoredPayloadName) {
+            nodes.AddRange(ValuePayloadGuardWriter.Guards(
+                entity, definition, _domain, _analysis, returnType, carriedFields));
+        }
+
+        var store = GetStorageEntity(entity);
+        var key = RouteKeyFor(store);
+        Node query = DbMember(Pluralizer.Pluralize(entity.Name));
+        var relationship = plan.Relationship
+            ?? throw new InvalidOperationException(
+                $"Event binding '{binding.Name}' on domain '{_domain.Name}' has no direct relationship for stateful action '{entity.Name}.{action.Name}'.");
+        Node condition = new Equal(
+            new Member(new Variable("x"), relationship.ConsumerPropertyName),
+            aggregateId);
+        query = new Invoke(new Member(query, "Where"),
+            new Lambda([new Parameter("x")], condition));
+        var reads = ReadsOf(entity, action);
+        var thisReads = reads.Roots.FirstOrDefault(root => root.Name == "this")?.Children ?? [];
+        query = BuildLoadedQuery(query, entity.Name, thisReads,
+            noTracking: IsReadOnlyBehaviorAction(entity, action));
+        Node keyExpression = key.Property is { } keyProperty
+            ? new Member(new Variable("x"), keyProperty.Name)
+            : new Invoke(new Member(new NamedTypeReference("Microsoft.EntityFrameworkCore.EF"), "Property"),
+                new Variable("x"), new Constant(DbContextGenerator.ShadowKeyName(entity, store))) {
+                TypeArguments = [ClrTypeNode(key.ClrType)],
+            };
+        query = new Invoke(new Member(query, "OrderBy"),
+            new Lambda([new Parameter("x")], keyExpression));
+        _handlersNeedLinq = true;
+        var entities = new Variable("entities");
+        locals.Add(entities);
+        nodes.Add(new Assignment(entities, new Invoke(new Member(query, "ToList"))));
+        nodes.Add(new IfStatement(
+            new Equal(new Member(entities, "Count"), new Constant(0)),
+            new Block([new Return(SuccessExpression(returnType, isVoid))])));
+
+        var sharesTransaction = DomainModuleLowering.ActionDispatchesContractEventHook(_domain, entity, action.Name);
+        var actionNodes = new List<Node>();
+        var actionLocals = new List<Node>();
+        var authored = new Dictionary<string, Node>(StringComparer.Ordinal);
+        foreach (var parameter in action.Parameters) {
+            authored[parameter.Name] = string.Equals(parameter.Name, binding.LocalParameterName, StringComparison.Ordinal)
+                ? (Node)publicPayload
+                : DefaultArgument();
+        }
+        if (TryBuildActionInvokeArguments(entity, action, authored, dependencies) is not { } invokeArgs)
+            return null;
+        var entityVariable = new Variable("entity");
+        var resultVariable = new Variable("result");
+        var loopBody = new Block([
+            new Assignment(resultVariable, new Invoke(
+                new Member(entityVariable, InternalEventFacts.EntityActionMethodName(action.Name)),
+                [.. invokeArgs])),
+            new IfStatement(
+                new Poly.AbstractSyntax.Nodes.Not(new Member(resultVariable, "IsSuccess")),
+                new Block([new Return(resultVariable)])),
+        ], [resultVariable]);
+        actionNodes.Add(new ForEachLoop(entityVariable, entities, loopBody));
+
+        if (!IsActionReadOnly(entity, action)) {
+            var failure = new Variable("failure") {
+                DeclaredType = new OptionalTypeReference(new NamedTypeReference("DomainFailure", "Poly.Runtime")),
+            };
+            if (sharesTransaction)
+                actionLocals.Add(failure);
+            else
+                locals.Add(failure);
+            actionNodes.Add(new Assignment(failure, SharedSaveCallSync(entity, new Constant(null!))));
+            actionNodes.Add(new IfStatement(
+                new NotEqual(failure, new Constant(null!)),
+                new Block([new Return(new Invoke(new Member(returnType, "Failure"), failure))])));
+        }
+        actionNodes.Add(new Return(SuccessExpression(returnType, isVoid)));
+        if (sharesTransaction) {
+            var lambda = new Lambda([], new Block(actionNodes, actionLocals));
+            var call = new Invoke(
+                new Member(new NamedTypeReference("PolyRuntimeStorage", "Poly.Runtime"), "RunEventTransaction"),
+                [Db, lambda]);
+            if (!isVoid)
+                call = call with { TypeArguments = [HandlerParameterType(action.ResultTypeName!)] };
+            nodes.Add(new Return(call));
+        }
+        else {
+            nodes.AddRange(actionNodes);
+        }
+        var method = new MethodDefinitionNode(
+            $"__Event{DomainTypeMapping.ToPascalCase(action.Name)}",
+            returnType,
+            parameters,
+            new Block(nodes, locals));
         return plan.Fields.Count == 0
             ? method with { Attributes = [SuppressUnusedPayloadParameter()] }
             : method;
@@ -581,8 +712,11 @@ public sealed partial class MinimalApiGenerator {
                     if (BuildStatelessEventHandlerMethod(entity, action, subscription) is { } statelessMethod)
                         methods.Add(statelessMethod);
                 }
-                else if (BuildInternalEventStatefulMethod(entity, action, subscription, dependencies) is { } eventMethod) {
-                    methods.Add(eventMethod);
+                else {
+                    if (BuildInternalEventStatefulMethod(entity, action, subscription, dependencies) is { } eventMethod)
+                        methods.Add(eventMethod);
+                    if (BuildInternalEventStatefulSyncMethod(entity, action, subscription, dependencies) is { } syncEventMethod)
+                        methods.Add(syncEventMethod);
                 }
                 if (Refusal is not null)
                     return null;
@@ -1968,6 +2102,11 @@ public sealed partial class MinimalApiGenerator {
             new Member(new NamedTypeReference(HandlerSupportName()), "SaveAsync"),
             Db, new Constant(entity.Name), keyExpr, ct));
 
+    private Node SharedSaveCallSync(Entity entity, Node keyExpr) =>
+        new Invoke(
+            new Member(new NamedTypeReference(HandlerSupportName()), "Save"),
+            Db, new Constant(entity.Name), keyExpr);
+
     private TypeDefinitionNode BuildHandlerSupportType() {
         var stringType = TypeReference.To(typeof(string));
         var failureType = new OptionalTypeReference(new NamedTypeReference("DomainFailure", "Poly.Runtime"));
@@ -2010,6 +2149,7 @@ public sealed partial class MinimalApiGenerator {
 
         var methods = new List<MethodDefinitionNode> {
             BuildSharedSaveMethod(stringType, failureType),
+            BuildSharedSaveSyncMethod(stringType, failureType),
         };
 
         return new TypeDefinitionNode(
@@ -2037,6 +2177,24 @@ public sealed partial class MinimalApiGenerator {
             "SaveAsync",
             new NamedTypeReference("Task", TypeArguments: [failureType]),
             [dbVar, entityParam, keyParam, ctParam],
+            new Block([new Return(call)]),
+            IsStatic: true,
+            AccessModifier: Poly.Introspection.AccessModifier.Internal);
+    }
+
+    private MethodDefinitionNode BuildSharedSaveSyncMethod(Node stringType, Node failureType) {
+        var db = new NamedTypeReference("DbContext");
+        var dbVar = new Parameter("db", db);
+        var entityParam = new Parameter("entity", stringType);
+        var keyParam = new Parameter("key", new OptionalTypeReference(TypeReference.To(typeof(object))));
+        var call = new Invoke(
+            new Member(new NamedTypeReference("PolyRuntimeStorage", "Poly.Runtime"), "Save"),
+            [new Variable("db"), new Variable("entity"), new Variable("key"),
+             new Variable("UniqueColumns"), new Variable("UniqueIndexes")]);
+        return new MethodDefinitionNode(
+            "Save",
+            failureType,
+            [dbVar, entityParam, keyParam],
             new Block([new Return(call)]),
             IsStatic: true,
             AccessModifier: Poly.Introspection.AccessModifier.Internal);

@@ -633,8 +633,10 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
         await Assert.That(internalEvents).DoesNotContain("Extra");
         var integration = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceIntegration.cs").Text;
         await Assert.That(integration).Contains(
-            "actions.__EventOnFireAsync(__internalEvent, envelope.AggregateId, global::System.Threading.CancellationToken.None)");
+            "var result = await actions.__EventOnFireAsync(__internalEvent, envelope.AggregateId, ct).ConfigureAwait(false);");
+        await Assert.That(integration).Contains("var result = actions.__EventOnFire(payload, aggregateId);");
         await Assert.That(integration).DoesNotContain("__EventOnFireAsync(envelope.AggregateId,");
+        await Assert.That(integration).DoesNotContain("GetAwaiter().GetResult()");
         var handlers = compiled.Documents.Single(document => document.DomainName == "Consumer")
             .Files.Single(file => file.FileName == "ConsumerHandlers.cs").Source;
         var eventStart = handlers.IndexOf("__EventOnFireAsync", StringComparison.Ordinal);

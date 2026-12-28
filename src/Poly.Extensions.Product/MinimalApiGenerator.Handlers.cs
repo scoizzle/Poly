@@ -699,6 +699,9 @@ public sealed partial class MinimalApiGenerator {
 
     private TypeDefinitionNode? BuildActionsType(Entity entity, IReadOnlyList<BehaviorAction> actions, string dbContextName, bool createsDirectly) {
         var methods = new List<MethodDefinitionNode>();
+        _actionLoadRecords.Clear();
+        _actionLoadRecordNames.Clear();
+        _actionLoadRecordNames.Add($"{entity.Name}Actions");
         if (createsDirectly && BuildCreateHandlerMethod(entity, dbContextName) is { } createMethod)
             methods.Add(createMethod);
         var dependencies = ContractDependenciesOf(entity, actions);
@@ -724,7 +727,8 @@ public sealed partial class MinimalApiGenerator {
         }
         if (methods.Count == 0)
             return null;
-        return HandlerType($"{entity.Name}Actions", dbContextName, methods, dependencies.Values.ToList());
+        var type = HandlerType($"{entity.Name}Actions", dbContextName, methods, dependencies.Values.ToList());
+        return _actionLoadRecords.Count == 0 ? type : type with { NestedTypes = [.. _actionLoadRecords] };
     }
 
     private TypeDefinitionNode BuildQueriesType(Entity entity, IReadOnlyList<string> policies, string dbContextName) {
@@ -1100,11 +1104,25 @@ public sealed partial class MinimalApiGenerator {
             ? new HashSet<string>(StringComparer.Ordinal)
             : ActionArgumentValidation.ParameterNames(entity, actionDefinition, _domain, _analysis, validationPlan)
                 .ToHashSet(StringComparer.Ordinal);
-        var guardCollections = FindGuardCollectionPlan(entity, action, [keyParamName]);
-        if (guardCollections is not null)
-            _handlersNeedLinq = true;
-        var reads = guardCollections is null ? ReadsOf(entity, action) : ReadsOf(entity, action, guardCollections.IgnoredNodes, guardCollections.IgnoredEffectConditionNodes);
+        var factPlan = PlanHandlerFacts(entity, action, [keyParamName]);
+        var (guardCollections, reads) = PlanActionReads(factPlan);
         var thisReads = reads.Roots.FirstOrDefault(root => root.Name == "this")?.Children ?? [];
+        // A body that loads every collection a fact reads gets nothing from a subquery: the entity method computes
+        // those aggregates over the rows it loads.
+        if (factPlan is not null
+            && factPlan.Facts.All(fact => thisReads.Any(node => string.Equals(node.Navigation, fact.Navigation, StringComparison.Ordinal)))) {
+            factPlan = null;
+            (guardCollections, reads) = PlanActionReads(null);
+            thisReads = reads.Roots.FirstOrDefault(root => root.Name == "this")?.Children ?? [];
+        }
+        if (guardCollections is not null || factPlan is not null)
+            _handlersNeedLinq = true;
+        (GuardCollectionPlan? Guards, ActionReads Reads) PlanActionReads(HandlerFactPlan? facts) {
+            var guards = FindGuardCollectionPlan(entity, action, [keyParamName], facts?.Decided);
+            return (guards, guards is not null || facts is not null
+                ? ReadsOf(entity, action, guards?.IgnoredNodes, guards?.IgnoredEffectConditionNodes, facts?.Decided)
+                : ReadsOf(entity, action));
+        }
         var guardIncludes = guardCollections?.CollectionIncludes
             .Where(include => !thisReads.Any(node => string.Equals(node.Navigation, include.Navigation, StringComparison.Ordinal)))
             .ToList();
@@ -1119,6 +1137,9 @@ public sealed partial class MinimalApiGenerator {
                 if (referenced.Contains(normalized.LocalName))
                     normalizedGuardDateTimes.Add(normalized);
         }
+        foreach (var normalized in factPlan?.NormalizedDateTimes ?? [])
+            if (!normalizedGuardDateTimes.Any(existing => string.Equals(existing.LocalName, normalized.LocalName, StringComparison.Ordinal)))
+                normalizedGuardDateTimes.Add(normalized);
         var query = BuildLoadedQuery(DbMember(Pluralizer.Pluralize(entity.Name)), entity.Name, thisReads, guardIncludes,
             noTracking: IsReadOnlyBehaviorAction(entity, action));
         var keyParam = new Variable(keyParamName);
@@ -1182,20 +1203,41 @@ public sealed partial class MinimalApiGenerator {
                 new Member(new TypeReference("Poly.Runtime.DateTimeInstant"), "ToUtc"),
                 new Variable(normalized.ParameterName))));
         }
-        locals.Add(entityVar);
-        nodes.Add(new Assignment(entityVar, BuildEntityLoad()));
-        nodes.Add(new IfStatement(
-            new Equal(entityVar, new Constant(null!)),
-            new Block([FailureReturn(returnType, "MissingTarget",
-                new Constant($"{entity.Name} not found."),
-                new Constant($"{entity.Name}.{key.Name}"))])));
+        Variable? loadedVar = null;
+        if (factPlan is not null) {
+            // The root and every aggregate fact in one SELECT: the root stays tracked for the save, and no child
+            // row is loaded for a fact.
+            loadedVar = new Variable(FreshLocal(takenNames, "loaded"));
+            locals.Add(loadedVar);
+            nodes.Add(new Assignment(loadedVar,
+                BuildFactProjectionLoad(query, routePredicate, AddActionLoadRecord(entity, action, factPlan), factPlan)));
+            nodes.Add(new IfStatement(
+                new Equal(loadedVar, new Constant(null!)),
+                new Block([FailureReturn(returnType, "MissingTarget",
+                    new Constant($"{entity.Name} not found."),
+                    new Constant($"{entity.Name}.{key.Name}"))])));
+            locals.Add(entityVar);
+            nodes.Add(new Assignment(entityVar, new Member(loadedVar, "Entity")));
+        }
+        else {
+            locals.Add(entityVar);
+            nodes.Add(new Assignment(entityVar, BuildEntityLoad()));
+            nodes.Add(new IfStatement(
+                new Equal(entityVar, new Constant(null!)),
+                new Block([FailureReturn(returnType, "MissingTarget",
+                    new Constant($"{entity.Name} not found."),
+                    new Constant($"{entity.Name}.{key.Name}"))])));
+        }
         var restoreCall = RestoreSubscribersCall(MovesOfAction(entity, action.Name), new Variable("ct")).ToList();
         if (sharesTransaction)
             actionNodes.AddRange(restoreCall);
         else
             nodes.AddRange(restoreCall);
 
-        if (TryBuildActionInvokeArguments(entity, action, actionParamNodes, dependencies) is not { } invokeArgs)
+        var invokeArgs = factPlan is not null
+            ? TryBuildFactsInvokeArguments(entity, action, factPlan, actionParamNodes, loadedVar!, dependencies)
+            : TryBuildActionInvokeArguments(entity, action, actionParamNodes, dependencies);
+        if (invokeArgs is null)
             return null;
         var resultVar = new Variable("result");
         if (sharesTransaction)
@@ -1203,7 +1245,7 @@ public sealed partial class MinimalApiGenerator {
         else
             locals.Add(resultVar);
         actionNodes.Add(new Assignment(resultVar, new Invoke(
-            new Member(entityVar, action.Name), [.. invokeArgs])));
+            new Member(entityVar, factPlan is not null ? factPlan.FactsMethod.Name : action.Name), [.. invokeArgs])));
         if (IsActionReadOnly(entity, action)) {
             actionNodes.Add(new Return(resultVar));
             return FinishAction();

@@ -492,29 +492,27 @@ public sealed class ReadPathSqlIntegrationTests {
 
         var source = HandlerSource(GuardFixture, "GuardPathHandlers.cs");
         var addEntry = MethodSource(source, "AddEntryAsync(string id", "\n    }\n");
-        await Assert.That(addEntry).Contains(".Include(x => x.Entries.Where(guardItem =>");
-        await Assert.That(addEntry).Contains("guardItem.Code");
-        await Assert.That(addEntry).DoesNotContain(".Include(x => x.Entries)");
-        await Assert.That(addEntry).DoesNotContain("!x.Entries.Any(");
-        await Assert.That(addEntry).Contains("entity.AddEntry(");
+        // The guard's existence fact is a scalar subquery beside the root; the entity's facts method decides it.
+        await Assert.That(addEntry).Contains(".Select(x => new AddEntryLoad(x, !x.Entries.Any(item0 =>");
+        await Assert.That(addEntry).Contains("item0.Code");
+        await Assert.That(addEntry).DoesNotContain(".Include(");
+        await Assert.That(addEntry).Contains("entity.__AddEntryWithFacts(codeText, loaded.NoEntries)");
         var addKeyed = MethodSource(source, "AddKeyedAsync(string id", "\n    }\n");
-        await Assert.That(addKeyed).Contains(".Include(x => x.Entries.Where(guardItem =>");
-        await Assert.That(addKeyed).Contains("guardItem.Key");
-        await Assert.That(addKeyed).DoesNotContain(".Include(x => x.Entries)");
-        await Assert.That(addKeyed).Contains("entity.AddKeyed(");
+        await Assert.That(addKeyed).Contains(".Select(x => new AddKeyedLoad(x, !x.Entries.Any(item0 => item0.Key != null && ");
+        await Assert.That(addKeyed).DoesNotContain(".Include(");
+        await Assert.That(addKeyed).Contains("entity.__AddKeyedWithFacts(keyText, loaded.NoEntries)");
         var append = MethodSource(source, "AppendEntryAsync(string id", "\n    }\n");
         await Assert.That(append).DoesNotContain(".Include(x => x.Entries)");
 
-        // Success path is one reader carrying the filtered guard rows, not the full collection.
+        // Success path is one reader carrying the guard's existence fact, not child rows.
         var successRecorder = new CommandRecorder();
         using (var context = NewContextWith(model, successRecorder)) {
             var actions = NewHandler(model, context, "LedgerActions");
             var added = await InvokeHandler(actions, "AddEntryAsync", ledgerId, "C1");
             await Assert.That(Succeeded(added)).IsTrue();
-            // The guard's matching rows are loaded with the single entity load so the entity method
-            // enforces its invariant on real data without fetching the full collection.
+            // The entity's facts method enforces its invariant on the projected fact without loading the collection.
             await Assert.That(context.Entry(GeneratedEntity.Find(model, context, "Ledger", 1))
-                .Collection("Entries").IsLoaded).IsTrue();
+                .Collection("Entries").IsLoaded).IsFalse();
         }
         await Assert.That(successRecorder.Readers.Count(t => t.Contains("SELECT", StringComparison.OrdinalIgnoreCase))).IsEqualTo(1);
         await Assert.That(successRecorder.Readers.Any(t => t.Contains("\"Entries\"", StringComparison.Ordinal))).IsTrue();
@@ -578,11 +576,11 @@ public sealed class ReadPathSqlIntegrationTests {
 
         var source = HandlerSource(HopGuardFixture, "HopGuardHandlers.cs");
         var retag = MethodSource(source, "RetagAsync(string id", "\n    }\n");
+        // The hop is still loaded for the entity's guard; the collection guard is a projected fact beside it.
         await Assert.That(retag).Contains(".Include(x => x.Tag)");
-        await Assert.That(retag).Contains(".Include(x => x.Notes.Where(guardItem =>");
-        await Assert.That(retag).DoesNotContain(".Include(x => x.Notes)");
-        await Assert.That(retag).DoesNotContain("item0.Status");
-        await Assert.That(retag).Contains("entity.Retag(");
+        await Assert.That(retag).Contains(".Select(x => new RetagLoad(x, !x.Notes.Any(item0 => item0.Status != null && ");
+        await Assert.That(retag).DoesNotContain(".Include(x => x.Notes");
+        await Assert.That(retag).Contains("entity.__RetagWithFacts(nextLabel, loaded.NoNotes)");
 
         using (var context = model.NewContext()) {
             var actions = NewHandler(model, context, "BoxActions");
@@ -703,7 +701,7 @@ public sealed class ReadPathSqlIntegrationTests {
     }
 
     [Test]
-    public async Task DateTimeParameterGuards_FallBackToEntityEvaluation_AndMatchNormalizedInstants() {
+    public async Task DateTimeParameterGuards_ProjectTheNormalizedInstant_AndMatchNormalizedInstants() {
         using var model = EfModel.Create(DateTimeGuardFixture, "DateTimeGuardSql").EnsureSchema();
         var stamp = GeneratedEntity.Create(model, "Stamp");
         var stampId = Text(stamp, "Id")!;
@@ -713,11 +711,12 @@ public sealed class ReadPathSqlIntegrationTests {
 
         var source = HandlerSource(DateTimeGuardFixture, "DateTimeGuardHandlers.cs");
         var mark = MethodSource(source, "MarkAsync(string id", "\n    }\n");
-        await Assert.That(mark).DoesNotContain("x.Rows.Any(item0");
         await Assert.That(mark).Contains("var startAtUtc = DateTimeInstant.ToUtc(startAt);");
-        await Assert.That(mark).Contains(".Include(x => x.Rows.Where(guardItem => guardItem.At == startAtUtc).Take(1))");
-        await Assert.That(mark).DoesNotContain(".Include(x => x.Rows)");
-        await Assert.That(mark).Contains("entity.Mark(startAt, endAt");
+        // The SQL fact compares the stored instant with the normalized parameter, never the caller's raw Kind.
+        await Assert.That(mark).Contains(".Select(x => new MarkLoad(x, !x.Rows.Any(item0 => item0.At == startAtUtc)))");
+        await Assert.That(mark).DoesNotContain("== startAt)");
+        await Assert.That(mark).DoesNotContain(".Include(");
+        await Assert.That(mark).Contains("entity.__MarkWithFacts(startAt, endAt, loaded.NoRows)");
 
         var utc = new DateTime(2026, 12, 1, 12, 0, 0, DateTimeKind.Utc);
         var offset = TimeZoneInfo.Local.GetUtcOffset(utc);
@@ -766,7 +765,7 @@ public sealed class ReadPathSqlIntegrationTests {
 
 
     [Test]
-    public async Task DateTimeAndKeyedGuardIncludes_FilterInSql_AndMatchSimulatorAcrossMixedKindsAndOptionalNulls() {
+    public async Task DateTimeAndKeyedGuardFacts_FilterInSql_AndMatchSimulatorAcrossMixedKindsAndOptionalNulls() {
         using var model = EfModel.Create(DateTimeFilterFixture, "DateTimeFilterSql").EnsureSchema();
         var tenant = GeneratedEntity.Create(model, "Tenant");
         model.Db.Add(tenant);
@@ -777,24 +776,24 @@ public sealed class ReadPathSqlIntegrationTests {
         var source = HandlerSource(DateTimeFilterFixture, "DateTimeFilterHandlers.cs");
         var changePlan = MethodSource(source, "ChangePlanAsync(string id", "\n    }\n");
         await Assert.That(changePlan).Contains("var atUtc = DateTimeInstant.ToUtc(at);");
-        await Assert.That(changePlan).Contains(".Include(x => x.PlanChanges.Where(guardItem => guardItem.EffectiveFrom >= atUtc).Take(1))");
-        await Assert.That(changePlan).DoesNotContain(".Include(x => x.PlanChanges)");
+        await Assert.That(changePlan).Contains(".Select(x => new ChangePlanLoad(x, !x.PlanChanges.Any(item0 => item0.EffectiveFrom >= atUtc)))");
+        await Assert.That(changePlan).DoesNotContain(".Include(");
         await Assert.That(changePlan).DoesNotContain("AnyAsync");
         await Assert.That(CountOccurrences(changePlan, ".SingleOrDefaultAsync")).IsEqualTo(1);
 
         var deadlineOrdering = MethodSource(source, "ChangePlanDeadlineOrderingAsync(string id", "\n    }\n");
         await Assert.That(deadlineOrdering).Contains("var atUtc = DateTimeInstant.ToUtc(at);");
-        await Assert.That(deadlineOrdering).Contains(".Include(x => x.PlanChanges.Where(guardItem => guardItem.Deadline != null && guardItem.Deadline >= atUtc).Take(1))");
+        await Assert.That(deadlineOrdering).Contains("!x.PlanChanges.Any(item0 => item0.Deadline != null && item0.Deadline >= atUtc)");
         var deadlineEquality = MethodSource(source, "ChangePlanDeadlineEqualityAsync(string id", "\n    }\n");
-        await Assert.That(deadlineEquality).Contains(".Include(x => x.PlanChanges.Where(guardItem => guardItem.Deadline != null && guardItem.Deadline == atUtc).Take(1))");
+        await Assert.That(deadlineEquality).Contains("!x.PlanChanges.Any(item0 => item0.Deadline != null && item0.Deadline == atUtc)");
 
         var replay = MethodSource(source, "ReplayKeyedUsageAsync(string id", "\n    }\n");
         await Assert.That(replay).Contains("var eventAtUtc = DateTimeInstant.ToUtc(eventAt);");
-        await Assert.That(replay).Contains(".Include(x => x.Events.Where(guardItem =>");
-        await Assert.That(replay).Contains("guardItem.IdempotencyKey");
-        await Assert.That(replay).Contains("guardItem.Quantity == eventQuantity");
-        await Assert.That(replay).Contains("guardItem.At == eventAtUtc");
-        await Assert.That(replay).DoesNotContain(".Include(x => x.Events)");
+        await Assert.That(replay).Contains(".Select(x => new ReplayKeyedUsageLoad(x, !x.Events.Any(item0 =>");
+        await Assert.That(replay).Contains("item0.IdempotencyKey");
+        await Assert.That(replay).Contains("item0.Quantity == eventQuantity");
+        await Assert.That(replay).Contains("item0.At == eventAtUtc");
+        await Assert.That(replay).DoesNotContain(".Include(");
         await Assert.That(replay).DoesNotContain("AnyAsync");
 
         var t = new DateTime(2026, 12, 1, 12, 0, 0, DateTimeKind.Utc);
@@ -909,8 +908,8 @@ public sealed class ReadPathSqlIntegrationTests {
         await Assert.That(validateAfter).DoesNotContain("label.Length");
         await Assert.That(addBefore).DoesNotContain("GuardState(");
         await Assert.That(addAfter).DoesNotContain("GuardState(");
-        await Assert.That(addBefore).Contains("entity.AddBefore(");
-        await Assert.That(addAfter).Contains("entity.AddAfter(");
+        await Assert.That(addBefore).Contains("entity.__AddBeforeWithFacts(label, loaded.NoEntries)");
+        await Assert.That(addAfter).Contains("entity.__AddAfterWithFacts(label, loaded.NoEntries)");
 
         var scenario = ParityScenario.FromDsl(GuardClientFixture.Replace("uses sqlite", "uses persistence", StringComparison.Ordinal), "GuardClientParity");
         var (simulate, _) = scenario.Run(side => {

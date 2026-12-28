@@ -212,7 +212,7 @@ public sealed partial class MinimalApiGenerator {
     /// count bound matter. Nodes a term cannot translate stay unignored so the read plan keeps a full load.
     /// </summary>
     private GuardCollectionPlan? FindGuardCollectionPlan(Entity entity, BehaviorAction action,
-        IEnumerable<string>? reservedNames = null) {
+        IEnumerable<string>? reservedNames = null, IReadOnlySet<DomainExpression>? decided = null) {
         if (ResolveActionDefinition(entity, action) is not { } resolved)
             return null;
         var definition = resolved.Definition;
@@ -224,24 +224,19 @@ public sealed partial class MinimalApiGenerator {
             && effectConditions.Count == 0)
             return null;
 
-        var parameterEntities = new Dictionary<string, Entity>(StringComparer.Ordinal);
-        foreach (var parameter in definition.Parameters) {
-            if (_domain.Types.OfType<Entity>().FirstOrDefault(e =>
-                    string.Equals(e.Name, parameter.Type.TypeName, StringComparison.Ordinal)) is { } parameterEntity)
-                parameterEntities[parameter.Name] = parameterEntity;
-        }
-        var usedParameterNames = definition.Parameters.Select(parameter => parameter.Name)
-            .Append("x")
-            .Append("ct")
-            .Append("entity")
-            .Append("result")
-            .Append("failure")
-            .Concat(reservedNames ?? [])
-            .ToHashSet(StringComparer.Ordinal);
+        var parameterEntities = ParameterEntitiesOf(definition);
+        var usedParameterNames = GuardLocalNames(definition, reservedNames);
         var normalizedDateTimes = new List<NormalizedDateTimeParameter>();
         var parameterValues = BuildPolicyParameterValues(
             definition, parameterEntities, usedParameterNames, normalizedDateTimes);
-        var vacuous = FindVacuousGuardOperands(entity, definition);
+        // A term the entity method never evaluates, or one the handler already decides in SQL (an aggregate fact
+        // the facts method takes), loads nothing.
+        var skipped = new HashSet<DomainExpression>(
+            ActionAggregateFacts.VacuousGuardOperands(_domain, entity, definition, _analysis),
+            Poly.Interpretation.ReferenceEqualityComparer.Instance);
+        if (decided is not null)
+            skipped.UnionWith(decided);
+        IReadOnlySet<DomainExpression> vacuous = skipped;
         var ignored = new HashSet<DomainExpression>(vacuous, Poly.Interpretation.ReferenceEqualityComparer.Instance);
         var collectionLoads = new Dictionary<string, CollectionLoadAccumulator>(StringComparer.Ordinal);
         var subject = new Variable("x");
@@ -264,14 +259,16 @@ public sealed partial class MinimalApiGenerator {
         // An effect condition reads the loaded rows as they are when no effect of the action can
         // change that relationship first, so it bounds its read exactly like a guard term.
         var effectIgnored = new HashSet<DomainExpression>(Poly.Interpretation.ReferenceEqualityComparer.Instance);
-        if (effectConditions.Count > 0 && EffectMutatedRelationships(definition.Effects) is { } mutated) {
+        if (decided is not null)
+            effectIgnored.UnionWith(decided);
+        if (effectConditions.Count > 0 && ActionAggregateFacts.EffectMutatedRelationships(definition.Effects) is { } mutated) {
             foreach (var condition in effectConditions) {
                 var references = RootCollectionReferences(entity, condition);
                 if (references.Count == 0 || references.Any(mutated.Contains))
                     continue;
                 if (TryDeriveCollectionIncludes(
                         entity, condition, subject, parameterValues, parameterEntities,
-                        collectionLoads, usedParameterNames, vacuous: null, out var termLoads, out var termIgnored)) {
+                        collectionLoads, usedParameterNames, vacuous: decided, out var termLoads, out var termIgnored)) {
                     foreach (var node in termIgnored)
                         effectIgnored.Add(node);
                     MergeCollectionLoads(collectionLoads, termLoads);
@@ -475,6 +472,14 @@ public sealed partial class MinimalApiGenerator {
                         finally {
                             activePolicies.Remove(key);
                         }
+                    }
+                case Comparison comparison
+                    when vacuous is not null && (vacuous.Contains(comparison.Left) || vacuous.Contains(comparison.Right)): {
+                        // A count the entity never evaluates, or one the handler projects, bounds no load.
+                        foreach (var child in comparison.Children.OfType<DomainExpression>())
+                            if (!Walk(scope, child))
+                                return false;
+                        return true;
                     }
                 case Comparison comparison
                     when (comparison.Left is CountExpr { Body: null } leftBare

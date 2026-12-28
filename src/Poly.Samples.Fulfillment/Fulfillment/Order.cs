@@ -254,14 +254,15 @@ public class Order
         }
         return DomainResult.Success();
     }
-    public DomainResult Submit()
+    public DomainResult Submit() => this.__SubmitWithFacts(this.Lines.Count);
+    internal DomainResult __SubmitWithFacts(int linesCount)
     {
         if (this.CurrentStage != OrderStage.Draft)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Submit' requires stage 'Draft' on entity 'Order'.", "Order.Submit", "Draft"));
         }
         {
-            if (!this.HasLines())
+            if (!(linesCount > 0L))
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Submit' blocked by policy 'HasLines'.", "Order.Submit", "HasLines"));
             }

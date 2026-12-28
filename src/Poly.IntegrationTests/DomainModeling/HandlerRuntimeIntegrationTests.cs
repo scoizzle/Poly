@@ -169,7 +169,7 @@ public sealed class HandlerRuntimeIntegrationTests {
         var reloaded = GeneratedEntity.Find(model, verify, "Profile", 1);
         await Assert.That(Text(reloaded, "status")).IsEqualTo("blocked");
         await Assert.That(Sources.Value["SimplerHandlers.cs"]).Contains(
-            ".Include(x => x.Preconditions.Where(guardItem => guardItem.Blocked == true).Take(1)).SingleOrDefaultAsync(x => x.Id == id");
+            "_db.Profiles.Where(x => x.Id == id).Select(x => new EvaluateLoad(x, !x.Preconditions.Any(item0 => item0.Blocked == true))).SingleOrDefaultAsync(ct)");
     }
 
     [Test]
@@ -664,17 +664,16 @@ public sealed class HandlerRuntimeIntegrationTests {
 
         var handlers = SourcesFor(ReadPlanFixture, "ReadPlanHandlers.cs");
         var evaluate = MethodSource(handlers, "EvaluateAsync(string id", "\n    }\n");
-        // The handler loads the entity graph once and lets the entity action evaluate its guards.
-        await Assert.That(evaluate).DoesNotContain("!x.Preconditions.Any(");
+        // The handler loads the graph the body reads once, projects the guard's existence fact beside the root,
+        // and lets the entity's facts method evaluate its guards.
         await Assert.That(evaluate).DoesNotContain("GuardState(");
-        await Assert.That(evaluate).Contains(".Include(x => x.Preconditions.Where(guardItem => guardItem.Blocked == true).Take(1))");
-        await Assert.That(evaluate).DoesNotContain(".Include(x => x.Preconditions)");
+        await Assert.That(evaluate).Contains(".Select(x => new EvaluateLoad(x, !x.Preconditions.Any(item0 => item0.Blocked == true)))");
+        await Assert.That(evaluate).DoesNotContain(".Include(x => x.Preconditions");
         await Assert.That(evaluate).Contains(".Include(x => x.Notes)");
         await Assert.That(evaluate).Contains(".Include(x => x.Entitlement)");
-        // The one-row Preconditions load joins without multiplying Notes, so one statement suffices.
-        await Assert.That(evaluate).Contains(".AsSingleQuery()");
+        // Notes is the one collection branch left, so one statement suffices.
         await Assert.That(evaluate).DoesNotContain(".AsSplitQuery()");
-        await Assert.That(evaluate).Contains("entity.Evaluate()");
+        await Assert.That(evaluate).Contains("entity.__EvaluateWithFacts(loaded.NoPreconditions)");
         await Assert.That(evaluate).DoesNotContain(".Include(x => x.Profiles)");
     }
 

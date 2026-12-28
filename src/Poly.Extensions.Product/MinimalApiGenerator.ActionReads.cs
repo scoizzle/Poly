@@ -23,12 +23,13 @@ public sealed partial class MinimalApiGenerator {
         ReadsOf(entity, action, ignoredGuardNodes: null);
 
     /// <summary><see cref="ReadsOf(Entity, BehaviorAction)"/> with guard terms the handler decides in SQL,
-    /// so the collection a term alone reads is not included.</summary>
+    /// so the collection a term alone reads is not included. A decided node (an aggregate fact the handler projects)
+    /// reads nothing wherever it occurs, a destination stage's invariants included.</summary>
     internal ActionReads ReadsOf(Entity entity, BehaviorAction action, IReadOnlySet<DomainExpression>? ignoredGuardNodes,
-        IReadOnlySet<DomainExpression>? ignoredEffectConditionNodes = null) {
+        IReadOnlySet<DomainExpression>? ignoredEffectConditionNodes = null, IReadOnlySet<DomainExpression>? decidedNodes = null) {
         ArgumentNullException.ThrowIfNull(entity);
         ArgumentNullException.ThrowIfNull(action);
-        var builder = new ActionReadPlanBuilder(this, entity, ignoredGuardNodes, ignoredEffectConditionNodes);
+        var builder = new ActionReadPlanBuilder(this, entity, ignoredGuardNodes, ignoredEffectConditionNodes, decidedNodes);
         builder.AddAction(entity, action.Name);
         return builder.Build(action.Name);
     }
@@ -106,17 +107,19 @@ public sealed partial class MinimalApiGenerator {
         private readonly HashSet<(string Target, string Stage, string Subscriber, string Relationship)> _subscriptions = [];
         private readonly IReadOnlySet<DomainExpression>? _ignoredGuardNodes;
         private readonly IReadOnlySet<DomainExpression>? _ignoredEffectConditionNodes;
+        private readonly IReadOnlySet<DomainExpression>? _decidedNodes;
         private bool _ignoringGuardTerms;
         private bool _ignoringEffectConditionTerms;
 
         public ActionReadPlanBuilder(MinimalApiGenerator gen, Entity entity, IReadOnlySet<DomainExpression>? ignoredGuardNodes = null,
-            IReadOnlySet<DomainExpression>? ignoredEffectConditionNodes = null) {
+            IReadOnlySet<DomainExpression>? ignoredEffectConditionNodes = null, IReadOnlySet<DomainExpression>? decidedNodes = null) {
             _gen = gen;
             _domain = gen._domain;
             _entity = entity;
             _entities = _domain.Types.OfType<Entity>().ToDictionary(e => e.Name, StringComparer.Ordinal);
             _ignoredGuardNodes = ignoredGuardNodes;
             _ignoredEffectConditionNodes = ignoredEffectConditionNodes;
+            _decidedNodes = decidedNodes;
         }
 
         public void AddAction(Entity entity, string actionName) {
@@ -247,6 +250,8 @@ public sealed partial class MinimalApiGenerator {
         }
 
         private void ScanExpression(Entity scope, DomainExpression expression, ScanContext ctx) {
+            if (_decidedNodes is not null && _decidedNodes.Contains(expression))
+                return;
             if (_ignoringGuardTerms && _ignoredGuardNodes is not null && _ignoredGuardNodes.Contains(expression))
                 return;
             if (_ignoringEffectConditionTerms && _ignoredEffectConditionNodes!.Contains(expression))

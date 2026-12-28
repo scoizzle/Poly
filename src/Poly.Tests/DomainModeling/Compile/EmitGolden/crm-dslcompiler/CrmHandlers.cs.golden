@@ -486,12 +486,13 @@ internal sealed class OpportunityActions
 
     public async Task<DomainResult> CommitAsync(int id, CancellationToken ct = default)
     {
-        var entity = await _db.Opportunities.Include(x => x.Lines.Take(1)).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
-        if (entity == null)
+        var loaded = await _db.Opportunities.Where(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id).Select(x => new CommitLoad(x, x.Lines.Count)).SingleOrDefaultAsync(ct).ConfigureAwait(false);
+        if (loaded == null)
         {
             return DomainResult.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id"));
         }
-        var result = entity.Commit();
+        var entity = loaded.Entity;
+        var result = entity.__CommitWithFacts(loaded.LinesCount);
         if (!result.IsSuccess)
         {
             return result;
@@ -539,6 +540,8 @@ internal sealed class OpportunityActions
         var failure = await CrmHandlerSupport.SaveAsync(_db, "Opportunity", id, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult.Failure(failure));
     }
+
+    private sealed record CommitLoad(Opportunity Entity, int LinesCount);
 }
 
 internal sealed class OpportunityQueries

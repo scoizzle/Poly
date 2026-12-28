@@ -431,18 +431,18 @@ public sealed class Wave9Slice4IntegrationTests {
     }
 
     [Test]
-    public async Task StagedAction_HandlerLoadsFilteredRows_NoSplitQuery_AndMatchesSimulatorFailures() {
+    public async Task StagedAction_HandlerProjectsTheGuardFact_NoSplitQuery_AndMatchesSimulatorFailures() {
         using var model = EfModel.Create(StagedFixture, "Wave9Staged").EnsureSchema();
         var source = HandlerSource(StagedFixture, "Wave9StagedHandlers.cs");
         var addRow = MethodSource(source, "AddRowAsync(string id", "\n    }\n");
-        await Assert.That(addRow).Contains(".Include(x => x.Rows.Where(guardItem =>");
-        await Assert.That(addRow).DoesNotContain(".Include(x => x.Rows)");
+        // The existence fact is a scalar subquery; the stage gate and the guard stay in the entity's facts method.
+        await Assert.That(addRow).Contains(".Select(x => new AddRowLoad(x, !x.Rows.Any(item0 => ");
+        await Assert.That(addRow).DoesNotContain(".Include(");
         await Assert.That(addRow).DoesNotContain(".AsSplitQuery()");
         await Assert.That(addRow).DoesNotContain("AnyAsync");
         await Assert.That(addRow).DoesNotContain("GuardState(");
         await Assert.That(addRow).DoesNotContain("CurrentStage == PlanStage.Open");
-        await Assert.That(addRow).DoesNotContain("!x.Rows.Any(");
-        await Assert.That(addRow).Contains("entity.AddRow(rowName)");
+        await Assert.That(addRow).Contains("entity.__AddRowWithFacts(rowName, loaded.NoRows)");
 
         var scenario = ParityScenario.FromDsl(
             StagedFixture.Replace("uses sqlite", "uses persistence", StringComparison.Ordinal),
@@ -485,19 +485,19 @@ public sealed class Wave9Slice4IntegrationTests {
     }
 
     [Test]
-    public async Task CountAndArithmeticGuards_FilteredInclude_AndMatchSimulatorParity() {
+    public async Task CountAndArithmeticGuards_ProjectedCount_AndMatchSimulatorParity() {
         using var model = EfModel.Create(CountArithmeticFixture, "Wave9Count").EnsureSchema();
         var source = HandlerSource(CountArithmeticFixture, "Wave9CountHandlers.cs");
         var add = MethodSource(source, "AddAsync(string id", "\n    }\n");
-        await Assert.That(add).Contains(".Include(x => x.Items.Where(guardItem =>");
-        await Assert.That(add).Contains("guardItem.Active == true");
-        await Assert.That(add).DoesNotContain(".Include(x => x.Items)");
+        // SQL computes the filtered count; the comparison and the arithmetic guard stay in the entity.
+        await Assert.That(add).Contains(".Select(x => new AddLoad(x, x.Items.Count(item0 => item0.Active == true)))");
+        await Assert.That(add).DoesNotContain(".Include(");
         await Assert.That(add).DoesNotContain(".AsSplitQuery()");
         await Assert.That(add).DoesNotContain("GuardState(");
         await Assert.That(add).DoesNotContain("x.Total + 1L <= 100L");
-        await Assert.That(add).DoesNotContain("x.Items.Count(");
+        await Assert.That(add).DoesNotContain("< 2");
         await Assert.That(add).DoesNotContain("AnyAsync");
-        await Assert.That(add).Contains("entity.Add(flag)");
+        await Assert.That(add).Contains("entity.__AddWithFacts(flag, loaded.ItemsMatchingCount)");
         var bump = MethodSource(source, "BumpAsync(string id", "\n    }\n");
         await Assert.That(bump).DoesNotContain("x.Total + delta");
 
@@ -554,17 +554,17 @@ public sealed class Wave9Slice4IntegrationTests {
     }
 
     [Test]
-    public async Task BareCountGuard_LoadsOnlyBoundedRows_AndMatchesSimulatorParity() {
+    public async Task BareCountGuard_ProjectsTheCount_AndMatchesSimulatorParity() {
         using var model = EfModel.Create(CountArithmeticFixture, "Wave9BareCount").EnsureSchema();
         var source = HandlerSource(CountArithmeticFixture, "Wave9CountHandlers.cs");
         var exact = MethodSource(source, "ExactCountAsync(string id", "\n    }\n");
-        await Assert.That(exact).Contains(".Include(x => x.Items.Take(");
-        await Assert.That(exact).DoesNotContain(".Include(x => x.Items)");
+        await Assert.That(exact).Contains(".Select(x => new ExactCountLoad(x, x.Items.Count))");
+        await Assert.That(exact).DoesNotContain(".Include(");
         await Assert.That(exact).DoesNotContain(".AsSplitQuery()");
         await Assert.That(exact).DoesNotContain("GuardState(");
         await Assert.That(exact).DoesNotContain("x.Items.Count == expected");
         await Assert.That(exact).DoesNotContain("AnyAsync");
-        await Assert.That(exact).Contains("entity.ExactCount(expected)");
+        await Assert.That(exact).Contains("entity.__ExactCountWithFacts(expected, loaded.ItemsCount)");
 
         var scenario = ParityScenario.FromDsl(
             CountArithmeticFixture.Replace("uses sqlite", "uses persistence", StringComparison.Ordinal),

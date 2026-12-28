@@ -10,11 +10,12 @@ namespace Poly.IntegrationTests.DomainModeling;
 
 /// <summary>
 /// The generated action handler loads only what the entity method will evaluate, in one SQL
-/// statement: a collection policy an earlier require makes vacuous loads nothing; an
-/// existence or count check loads at most the rows that decide it; an effect condition over a
-/// relationship the action does not change is bounded like a guard. The entity method stays the
-/// single guard evaluator, so a rejected guard returns the same typed failure as the entity method
-/// over the fully loaded aggregate, and the root stays tracked for its optimistic-concurrency save.
+/// statement: a collection policy an earlier require makes vacuous loads nothing; an existence,
+/// count or sum check is a scalar subquery projected next to the tracked root, so no child row is
+/// loaded or tracked for it; an effect condition over a relationship the action does not change is
+/// projected like a guard. The entity's facts method stays the single guard evaluator, so a rejected
+/// guard returns the same typed failure as the entity method over the fully loaded aggregate, and the
+/// root stays tracked for its optimistic-concurrency save.
 /// </summary>
 public sealed class GuardLoadPruningIntegrationTests {
     private const string Fixture = """
@@ -316,8 +317,8 @@ public sealed class GuardLoadPruningIntegrationTests {
             var result = await InvokeHandler(actions, "MarkCompleteAsync", id);
             await Assert.That(Succeeded(result)).IsFalse();
             await Assert.That(FailureShape(result)).IsEqualTo(expected);
-            // The failing count check needs only one witness row, not the whole collection.
-            await Assert.That(TrackedChildren(context)).IsEqualTo(1);
+            // The failing count check is a projected scalar: no problem row is loaded or tracked.
+            await Assert.That(TrackedChildren(context)).IsEqualTo(0);
         }
         await Assert.That(recorder.Selects).IsEqualTo(1);
         await Assert.That(Scalar(model, $"SELECT IsComplete FROM Reports WHERE id = '{id}'")).IsEqualTo("0");
@@ -369,8 +370,14 @@ public sealed class GuardLoadPruningIntegrationTests {
         await Assert.That(Succeeded(await Act(model, id, "CountReadyAsync", 2L))).IsTrue();
         await Assert.That(Succeeded(await Act(model, id, "MarkCompleteAsync"))).IsTrue();
 
-        // isComplete is true, so RowAccounting compares the ready-row count with readyRows.
-        await Assert.That(Succeeded(await Act(model, id, "CountReadyAsync", 2L))).IsTrue();
+        // isComplete is true, so RowAccounting compares the ready-row count with readyRows: a projected count.
+        var recorder = new CommandRecorder();
+        using (var context = NewContextWith(model, recorder)) {
+            var actions = NewHandler(model, context, "ReportActions");
+            await Assert.That(Succeeded(await InvokeHandler(actions, "CountReadyAsync", id, 2L))).IsTrue();
+            await Assert.That(TrackedChildren(context)).IsEqualTo(0);
+        }
+        await Assert.That(recorder.Selects).IsEqualTo(1);
         await Assert.That(Succeeded(await Act(model, id, "CountReadyAsync", 1L))).IsTrue();
         var expected = FailureShape(EntityResultOverFullAggregate(model, "CountReady", ("readyCount", 1L)));
         var rejected = await Act(model, id, "CountReadyAsync", 1L);
@@ -380,16 +387,22 @@ public sealed class GuardLoadPruningIntegrationTests {
     }
 
     [Test]
-    public async Task CountComparedWithARootProperty_LoadsTheCollection_AndDecidesLikeTheEntityMethod() {
+    public async Task CountComparedWithARootProperty_ProjectsTheCount_AndDecidesLikeTheEntityMethod() {
         using var model = EfModel.Create(Fixture, "GuardLoadRootBound").EnsureSchema();
         var id = await SeedReport(model);
         await Assert.That(Succeeded(await Act(model, id, "SyncReadyRowsAsync"))).IsTrue();
         await Assert.That(Succeeded(await Act(model, id, "AddRowAsync", "s", true))).IsTrue();
 
         var expected = FailureShape(EntityResultOverFullAggregate(model, "SyncReadyRows"));
-        var rejected = await Act(model, id, "SyncReadyRowsAsync");
-        await Assert.That(Succeeded(rejected)).IsFalse();
-        await Assert.That(FailureShape(rejected)).IsEqualTo(expected);
+        var recorder = new CommandRecorder();
+        using (var context = NewContextWith(model, recorder)) {
+            var actions = NewHandler(model, context, "ReportActions");
+            var rejected = await InvokeHandler(actions, "SyncReadyRowsAsync", id);
+            await Assert.That(Succeeded(rejected)).IsFalse();
+            await Assert.That(FailureShape(rejected)).IsEqualTo(expected);
+            await Assert.That(TrackedChildren(context)).IsEqualTo(0);
+        }
+        await Assert.That(recorder.Selects).IsEqualTo(1);
         await Assert.That(expected.Kind).IsEqualTo("Policy");
     }
 
@@ -440,25 +453,28 @@ public sealed class GuardLoadPruningIntegrationTests {
                 existing.Count(entry => entry.Entity.GetType().Name == "Row"));
         }
 
+        // Every guard and branch count is a projected scalar: no existing child row is loaded or tracked.
         var ok = await Evaluate("ok");
         await Assert.That(ok.MayMove).IsTrue();
         await Assert.That(ok.Selects).IsEqualTo(1);
         await Assert.That(ok.TrackedProblems).IsEqualTo(0);
         await Assert.That(ok.TrackedSlices).IsEqualTo(0);
-        // Only the evaluated slice's rows: never another slice's.
-        await Assert.That(ok.TrackedRows).IsEqualTo(2);
+        await Assert.That(ok.TrackedRows).IsEqualTo(0);
 
         var wait = await Evaluate("wait");
         await Assert.That(wait.MayMove).IsFalse();
         await Assert.That(wait.Selects).IsEqualTo(1);
-        await Assert.That(wait.TrackedRows).IsEqualTo(2);
+        await Assert.That(wait.TrackedRows).IsEqualTo(0);
 
         await Assert.That(Succeeded(await Act(model, id, "AddProblemAsync", "p1"))).IsTrue();
         await Assert.That(Succeeded(await Act(model, id, "AddProblemAsync", "p2"))).IsTrue();
         var blocked = await Evaluate("other");
         await Assert.That(blocked.MayMove).IsFalse();
         await Assert.That(blocked.Selects).IsEqualTo(1);
-        await Assert.That(blocked.TrackedProblems).IsEqualTo(1);
+        await Assert.That(blocked.TrackedProblems).IsEqualTo(0);
+        await Assert.That(blocked.TrackedRows).IsEqualTo(0);
+        await Assert.That(Scalar(model, "SELECT group_concat(name || ':' || mayMove, ',') FROM (SELECT name, mayMove FROM Slices ORDER BY name)"))
+            .IsEqualTo("ok:1,other:0,wait:0");
 
         var expectedDuplicate = FailureShape(EntityResultOverFullAggregate(model, "EvaluateSlice", ("sliceText", "ok")));
         var duplicate = await Act(model, id, "EvaluateSliceAsync", "ok");

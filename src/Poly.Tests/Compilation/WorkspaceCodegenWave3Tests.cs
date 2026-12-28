@@ -584,15 +584,16 @@ public sealed class WorkspaceCodegenWave3Tests {
 
             Feed: entity {
               Id: Text
+              DocumentId: Text default("")
               Never: policy { Id is "never" }
               Handle: action (request: OpenedPayload) require Never { }
             }
 
-            ObserveOpened: bind Authoring ProposalOpened to Handle request
+            ObserveOpened: bind Authoring ProposalOpened to Handle request where DocumentId == request.id
             """;
         var compiled = Compile(("authoring.poly", producer), ("realtime.poly", consumer));
         var simulator = new WorkspaceSimulator(compiled);
-        var feed = simulator.Create("realtime", "Feed", new Dictionary<string, object?> { ["Id"] = "f1" });
+        var feed = simulator.Create("realtime", "Feed", new Dictionary<string, object?> { ["Id"] = "f1", ["DocumentId"] = "p1" });
         await Assert.That(feed.Succeeded).IsTrue().Because(feed.Message ?? "");
         var created = simulator.Create("authoring", "Proposal", new Dictionary<string, object?> { ["Id"] = "p1" });
         await Assert.That(created.Succeeded).IsFalse();
@@ -620,11 +621,12 @@ public sealed class WorkspaceCodegenWave3Tests {
 
             Feed: entity {
               Id: Text
+              Tag: Text default("")
               State: Number default(0)
               Handle: action (request: PingPayload) { assign State to 5 }
             }
 
-            BindAlpha: bind Producer Pinged to Handle request
+            BindAlpha: bind Producer Pinged to Handle request where Tag == request.tag
             """;
         const string zeta = """
             domain Zeta
@@ -633,12 +635,13 @@ public sealed class WorkspaceCodegenWave3Tests {
 
             Sink: entity {
               Id: Text
+              Tag: Text default("")
               State: Number default(0)
               Never: policy { State < 0 }
               Handle: action (request: PingPayload) require Never { assign State to 7 }
             }
 
-            BindZeta: bind Producer Pinged to Handle request
+            BindZeta: bind Producer Pinged to Handle request where Tag == request.tag
             """;
         var compiled = Compile(("producer.poly", producer), ("alpha.poly", alpha), ("zeta.poly", zeta));
         const string probe = """
@@ -673,7 +676,7 @@ public sealed class WorkspaceCodegenWave3Tests {
                     var alphaOptions = new DbContextOptionsBuilder<AlphaDbContext>().UseSqlite(alphaConnection).Options;
                     using (var seed = new AlphaDbContext(alphaOptions)) {
                         seed.Database.EnsureCreated();
-                        seed.Set<Feed>().Add(Must(Feed.Create(id: "p1")));
+                        seed.Set<Feed>().Add(Must(Feed.Create(id: "p1", tag: "hello")));
                         seed.SaveChanges();
                     }
                     using var zetaConnection = new SqliteConnection("Data Source=:memory:");
@@ -681,7 +684,7 @@ public sealed class WorkspaceCodegenWave3Tests {
                     var zetaOptions = new DbContextOptionsBuilder<ZetaDbContext>().UseSqlite(zetaConnection).Options;
                     using (var seed = new ZetaDbContext(zetaOptions)) {
                         seed.Database.EnsureCreated();
-                        seed.Set<Sink>().Add(Must(Sink.Create(id: "p1")));
+                        seed.Set<Sink>().Add(Must(Sink.Create(id: "p1", tag: "hello")));
                         seed.SaveChanges();
                     }
                     var pinger = Must(Pinger.Create(id: "p1", db: port));
@@ -762,13 +765,14 @@ public sealed class WorkspaceCodegenWave3Tests {
 
             Sink: entity {
               Id: Text
+              Tag: Text default("")
               State: Number default(0)
               entries: many Entry
               HasEntries: policy { count entries > 0 }
               Handle: action (request: TappedPayload) require HasEntries { assign State to 9 }
             }
 
-            BindSink: bind MarkerProducer Tapped to Handle request
+            BindSink: bind MarkerProducer Tapped to Handle request where Tag == request.tag
             """;
         var compiled = Compile(("markerproducer.poly", producer), ("markerconsumer.poly", consumer));
         const string probe = """
@@ -802,7 +806,7 @@ public sealed class WorkspaceCodegenWave3Tests {
                     var options = new DbContextOptionsBuilder<MarkerConsumerDbContext>().UseSqlite(connection).Options;
                     using (var seed = new MarkerConsumerDbContext(options)) {
                         seed.Database.EnsureCreated();
-                        seed.Set<Sink>().Add(Must(Sink.Create(id: "t1")));
+                        seed.Set<Sink>().Add(Must(Sink.Create(id: "t1", tag: "x")));
                         seed.SaveChanges();
                     }
                     var tapper = Must(Tapper.Create(id: "t1", db: port));

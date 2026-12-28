@@ -10,8 +10,8 @@ namespace Poly.Tests.Compilation;
 /// <summary>
 /// Generated Host event bridges build minimal internal propagation DTOs and invoke the generated
 /// consumer handlers: a declared equality filter hydrates only matching receiver rows and fails
-/// closed MissingTarget; an unfiltered handler applies to every existing receiver row (zero rows is
-/// a successful no-op). The public envelope/aggregate id is never used to look up consumer rows.
+/// closed MissingTarget; an explicit-broadcast handler applies to every existing receiver row (zero
+/// rows is a successful no-op). The public envelope/aggregate id is never used to look up consumer rows.
 /// </summary>
 public sealed class GeneratedHostEventBridgeTests {
     private const string Producer = """
@@ -410,7 +410,7 @@ public sealed class GeneratedHostEventBridgeTests {
           done: Boolean default(false)
           OnP: action (request: P) { assign done to true }
         }
-        Observe: bind Producer PFinished to OnP request
+        Observe: bind Producer PFinished to OnP request broadcast
         """;
 
 
@@ -423,7 +423,7 @@ public sealed class GeneratedHostEventBridgeTests {
           done: Boolean default(false)
           OnP: action (request: P) { assign done to true }
         }
-        Observe: bind Producer PFinished to OnP request
+        Observe: bind Producer PFinished to OnP request broadcast
         """;
 
     [Test]
@@ -680,7 +680,7 @@ public sealed class GeneratedHostEventBridgeTests {
     }
 
     [Test]
-    public async Task HostEventBridge_UnfilteredAllInstancesIgnoresAggregateIdAndUpdatesEveryRow_SimulatorParity() {
+    public async Task HostEventBridge_ExplicitBroadcastIgnoresAggregateIdAndUpdatesEveryRow_SimulatorParity() {
         var compiled = Compile(("producer.poly", BadIdProducer), ("consumer.poly", BadIdConsumer));
         var plan = WorkspaceCSharpGenerator.Plan(compiled.Documents);
         var integration = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceIntegration.cs").Text;
@@ -727,14 +727,14 @@ public sealed class GeneratedHostEventBridgeTests {
                     var fired = handler.Handle(new EventEnvelope<P>(
                         "e0", "producer", "PFinished", "k0", new P { Reason = "ok" }, "run_abc"));
                     if (!fired.Succeeded)
-                        return "arbitrary aggregate id failed despite AllInstances scope: " + fired.ErrorMessage;
+                        return "arbitrary aggregate id failed despite explicit broadcast scope: " + fired.ErrorMessage;
                     using (var verify = new ConsumerDbContext(consumerOptions))
                     {
                         var items = verify.Set<Item>().OrderBy(item => EF.Property<int>(item, "Id")).ToList();
                         if (items.Count != 2)
-                            return "all-instances dispatch changed consumer row count";
+                            return "explicit-broadcast dispatch changed consumer row count";
                         if (items.Any(item => !item.Done))
-                            return "all-instances dispatch did not update every row";
+                            return "explicit-broadcast dispatch did not update every row";
                     }
 
                     using (var db = new ConsumerDbContext(consumerOptions))
@@ -745,7 +745,7 @@ public sealed class GeneratedHostEventBridgeTests {
                     var empty = handler.Handle(new EventEnvelope<P>(
                         "e1", "producer", "PFinished", "k1", new P { Reason = "none" }, "not-an-int"));
                     if (!empty.Succeeded)
-                        return $"zero-row AllInstances dispatch did not succeed: {empty.ErrorKind}";
+                        return $"zero-row explicit-broadcast dispatch did not succeed: {empty.ErrorKind}";
                     return "ok";
                 }
             }
@@ -768,7 +768,7 @@ public sealed class GeneratedHostEventBridgeTests {
     }
 
     [Test]
-    public async Task HostEventBridge_BadGuidAggregateId_IsNotParsed_AllInstancesUpdatesEveryRow() {
+    public async Task HostEventBridge_BadGuidAggregateId_IsNotParsed_ExplicitBroadcastUpdatesEveryRow() {
         var compiled = Compile(("producer.poly", BadIdProducer), ("consumer.poly", BadGuidConsumer));
         var plan = WorkspaceCSharpGenerator.Plan(compiled.Documents);
         var integration = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceIntegration.cs").Text;
@@ -816,13 +816,13 @@ public sealed class GeneratedHostEventBridgeTests {
                     var fired = handler.Handle(new EventEnvelope<P>(
                         "e1", "producer", "PFinished", "k1", new P { Reason = "bad" }, "not-a-guid"));
                     if (!fired.Succeeded)
-                        return $"unparseable aggregate id failed despite AllInstances scope: {fired.ErrorKind}";
+                        return $"unparseable aggregate id failed despite explicit broadcast scope: {fired.ErrorKind}";
                     using (var verify = new ConsumerDbContext(consumerOptions))
                     {
                         if (!verify.Set<Item>().Single(item => item.Id == id).Done)
-                            return "all-instances dispatch did not update the first Guid row";
+                            return "explicit-broadcast dispatch did not update the first Guid row";
                         if (!verify.Set<Item>().Single(item => item.Id == other).Done)
-                            return "all-instances dispatch did not update the second Guid row";
+                            return "explicit-broadcast dispatch did not update the second Guid row";
                     }
                     return "ok";
                 }

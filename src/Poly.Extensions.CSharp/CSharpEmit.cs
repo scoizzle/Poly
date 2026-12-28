@@ -565,6 +565,13 @@ public static class CSharpEmit {
                 System.Func<DomainResult<T>> body) =>
                 RunEventTransactionCore(db, body);
 
+            /// <summary>Enlists <paramref name="db"/> in the ambient workspace transaction, when one is active and joinable, before the handler's first load.</summary>
+            public static void JoinAmbientTransaction(Microsoft.EntityFrameworkCore.DbContext db) {
+                System.ArgumentNullException.ThrowIfNull(db);
+                if (WorkspaceTransactionScope.CurrentTransaction is { } ambient)
+                    EnlistAmbientTransaction(db, ambient);
+            }
+
             private static void EnlistAmbientTransaction(
                 Microsoft.EntityFrameworkCore.DbContext db,
                 System.Data.Common.DbTransaction ambient) {

@@ -273,6 +273,23 @@ public sealed class SubscriberLoaderCodegenTests {
     }
 
     [Test]
+    public async Task SharedEventTransaction_JoinsAmbientTransactionBeforeRootLoad() {
+        var compiled = HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)
+            .Compile([new WorkspaceDocument("watchtx.poly", SharedTransactionWatch)]);
+        await Assert.That(compiled.Succeeded).IsTrue().Because(
+            string.Join("; ", compiled.Diagnostics.Select(diagnostic => $"{diagnostic.Code}: {diagnostic.Message}")));
+        var unit = compiled.Documents.Single(document => Path.GetFileName(document.File) == "watchtx.poly");
+        var handlers = unit.Files.Single(file => file.FileName.EndsWith("Handlers.cs", StringComparison.Ordinal)).Source;
+        var fire = MethodSource(handlers, "FireAsync(", "\n    }\n");
+        var join = fire.IndexOf("PolyRuntimeStorage.JoinAmbientTransaction(_db);", StringComparison.Ordinal);
+        var query = fire.IndexOf(".SingleOrDefaultAsync", StringComparison.Ordinal);
+        var transaction = fire.IndexOf("RunEventTransactionAsync", StringComparison.Ordinal);
+        await Assert.That(join).IsGreaterThanOrEqualTo(0);
+        await Assert.That(query).IsGreaterThan(join);
+        await Assert.That(transaction).IsGreaterThan(query);
+    }
+
+    [Test]
     public async Task OneWaySubscriptionHandler_RestoresWatcherWithEffectReadNavigations() {
         using var model = EfModel.Create(WatchReads, "WatchReads").EnsureSchema();
         var owner = GeneratedEntity.Create(model, "Owner", ("Code", "o1"));

@@ -744,6 +744,139 @@ public class SharedTransactionEventPropagationIntegrationTests {
                 return null;
             }
 
+            // #1677 follow-up: the producer handler on a separate same-file connection joins the caller's ambient
+            // transaction before its root load, so it reads the caller's uncommitted write (and its version)
+            // instead of the last committed row, and every write commits or rolls back with the caller.
+            private static async Task<string?> RunAmbientSeparateContextReadsCallerWriteFlow(string directory) {
+                var path = Path.Combine(directory, "ambient-caller-write.sqlite");
+                var producerOptions = new DbContextOptionsBuilder<ProducerDbContext>()
+                    .UseSqlite("Data Source=" + path + ";Default Timeout=1").Options;
+                var consumerOptions = new DbContextOptionsBuilder<ConsumerDbContext>()
+                    .UseSqlite("Data Source=" + path + ";Default Timeout=1").Options;
+                using (var setup = new SqliteConnection("Data Source=" + path)) {
+                    setup.Open();
+                    using (var db = new ProducerDbContext(producerOptions))
+                        ExecuteScript(setup, db.Database.GenerateCreateScript());
+                    using (var db = new ConsumerDbContext(consumerOptions))
+                        ExecuteScript(setup, db.Database.GenerateCreateScript());
+                }
+                var runIds = SeedRuns(producerOptions, "seed-w1", "seed-w2", "seed-w3", "seed-w4");
+                SeedConsumerRows(consumerOptions, false, runIds[0], runIds[1], runIds[2], runIds[3]);
+                var bridge = new ConsumerObserveRunPublishedEventHandler(() => new ConsumerDbContext(consumerOptions));
+                var dispatcher = new ProducerRunPublishedEventDispatcher {
+                    ConsumerObserveRunPublishedHandler = bridge.Handle,
+                };
+
+                string? RunState(string runId, bool published, string title) {
+                    using var db = new ProducerDbContext(producerOptions);
+                    var row = db.Runs.Single(candidate => candidate.Id == runId);
+                    return row.Published == published && row.Title == title
+                        ? null
+                        : $"run {runId} had published={row.Published} title='{row.Title}', expected published={published} title='{title}'";
+                }
+                string? ConsumerState(string runId, bool published, string note) {
+                    using var db = new ConsumerDbContext(consumerOptions);
+                    var row = db.ProjectionResults.Single(candidate => candidate.RunId == runId);
+                    return row.Published == published && row.Note == note
+                        ? null
+                        : $"consumer row for {runId} had published={row.Published} note='{row.Note}'";
+                }
+
+                // Caller writes the root (bumping its version), then a separate same-file context publishes it.
+                async Task<DomainResult> PublishAfterCallerWrite(
+                    ProducerDbContext callerDb, string runId, string title, string note, ProducerRunPublishedEventDispatcher handlers) {
+                    callerDb.Database.ExecuteSqlRaw(
+                        "UPDATE Runs SET Title = {0}, Version = Version + 1 WHERE Id = {1}", title, runId);
+                    using (WorkspaceTransactionScope.Enter(callerDb.Database.CurrentTransaction!.GetDbTransaction())) {
+                        using var actionDb = new ProducerDbContext(producerOptions);
+                        var actions = new RunActions(actionDb, handlers);
+                        return await actions.PublishAsync(runId, note, CancellationToken.None);
+                    }
+                }
+
+                using (var callerDb = new ProducerDbContext(producerOptions)) {
+                    using var transaction = callerDb.Database.BeginTransaction();
+                    var published = await PublishAfterCallerWrite(callerDb, runIds[0], "caller-commit", "joined-commit", dispatcher);
+                    if (!published.IsSuccess)
+                        return $"ambient caller-write publish failed: kind={published.Error?.Kind} {published.ErrorMessage}";
+                    transaction.Commit();
+                }
+                var failure = RunState(runIds[0], true, "caller-commit") ?? ConsumerState(runIds[0], true, "joined-commit");
+                if (failure is not null)
+                    return "ambient caller-write commit " + failure;
+
+                using (var callerDb = new ProducerDbContext(producerOptions)) {
+                    using var transaction = callerDb.Database.BeginTransaction();
+                    var published = await PublishAfterCallerWrite(callerDb, runIds[1], "caller-rollback", "joined-rollback", dispatcher);
+                    if (!published.IsSuccess)
+                        return $"ambient caller-write rollback publish failed: kind={published.Error?.Kind} {published.ErrorMessage}";
+                    transaction.Rollback();
+                }
+                failure = RunState(runIds[1], false, "seed-w2") ?? ConsumerState(runIds[1], false, "");
+                if (failure is not null)
+                    return "ambient caller-write rollback " + failure;
+
+                // A later concurrency failure inside the joined transaction fails the producer save; the caller
+                // rolls back its own write, the producer state and the consumer write together.
+                var bumping = new ProducerRunPublishedEventDispatcher {
+                    ConsumerObserveRunPublishedHandler = envelope => {
+                        var handled = bridge.Handle(envelope);
+                        if (!handled.Succeeded)
+                            return handled;
+                        var ambient = WorkspaceTransactionScope.CurrentTransaction;
+                        if (ambient?.Connection is null)
+                            return ContractCallResult.Failure("no ambient transaction connection", DomainFailureKind.Constraint);
+                        using var command = ambient.Connection.CreateCommand();
+                        command.Transaction = (SqliteTransaction)ambient;
+                        command.CommandText = "UPDATE Runs SET Version = Version + 1 WHERE Id = $id";
+                        var parameter = command.CreateParameter();
+                        parameter.ParameterName = "$id";
+                        parameter.Value = runIds[2];
+                        command.Parameters.Add(parameter);
+                        command.ExecuteNonQuery();
+                        return handled;
+                    },
+                };
+                using (var callerDb = new ProducerDbContext(producerOptions)) {
+                    using var transaction = callerDb.Database.BeginTransaction();
+                    var failed = await PublishAfterCallerWrite(callerDb, runIds[2], "caller-conflict", "joined-conflict", bumping);
+                    if (failed.IsSuccess || failed.Error?.Kind != DomainFailureKind.Conflict)
+                        return $"expected ambient caller-write Conflict, got success={failed.IsSuccess} kind={failed.Error?.Kind}";
+                    transaction.Rollback();
+                }
+                failure = RunState(runIds[2], false, "seed-w3") ?? ConsumerState(runIds[2], false, "");
+                if (failure is not null)
+                    return "ambient caller-write conflict rollback " + failure;
+
+                // An ambient transaction on a different database target is not joined: the producer keeps its
+                // independent save and commits although the caller rolls back.
+                using (var other = new SqliteConnection("Data Source=" + Path.Combine(directory, "ambient-other.sqlite"))) {
+                    other.Open();
+                    ExecuteScript(other, "CREATE TABLE Marker (Id INTEGER PRIMARY KEY)");
+                    using var otherTransaction = other.BeginTransaction();
+                    using (var insert = other.CreateCommand()) {
+                        insert.Transaction = otherTransaction;
+                        insert.CommandText = "INSERT INTO Marker (Id) VALUES (1)";
+                        insert.ExecuteNonQuery();
+                    }
+                    using (WorkspaceTransactionScope.Enter(otherTransaction)) {
+                        using var actionDb = new ProducerDbContext(producerOptions);
+                        var actions = new RunActions(actionDb, dispatcher);
+                        var published = await actions.PublishAsync(runIds[3], "independent", CancellationToken.None);
+                        if (!published.IsSuccess)
+                            return "ambient different-target publish failed: " + published.ErrorMessage;
+                        if (actionDb.Database.CurrentTransaction is not null
+                            && ReferenceEquals(actionDb.Database.CurrentTransaction.GetDbTransaction(), otherTransaction))
+                            return "ambient different-target producer joined the unrelated transaction";
+                    }
+                    otherTransaction.Rollback();
+                }
+                failure = RunState(runIds[3], true, "seed-w4") ?? ConsumerState(runIds[3], true, "independent");
+                if (failure is not null)
+                    return "ambient different-target " + failure;
+                return null;
+            }
+
             private static async Task<int> Main() {
                 var directory = Path.Combine(Path.GetTempPath(), "polyws_shared_tx_" + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(directory);
@@ -772,6 +905,11 @@ public class SharedTransactionEventPropagationIntegrationTests {
                     if (ambientFailure is not null) {
                         Console.Error.WriteLine(ambientFailure);
                         return 5;
+                    }
+                    var callerWriteFailure = await RunAmbientSeparateContextReadsCallerWriteFlow(directory);
+                    if (callerWriteFailure is not null) {
+                        Console.Error.WriteLine(callerWriteFailure);
+                        return 6;
                     }
                     Console.WriteLine("ok");
                     return 0;

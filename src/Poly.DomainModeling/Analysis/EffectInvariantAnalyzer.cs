@@ -259,6 +259,39 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
     }
 
     /// <summary>
+    /// Union of two entered-action sets that preserves structural sharing: add the smaller set's entries into the
+    /// larger persistent set, so replaying a long invoke chain copies only a path per link instead of the whole
+    /// growing closure (#1125).
+    /// </summary>
+    private static ImmutableHashSet<Action> UnionEntered(ImmutableHashSet<Action> left, ImmutableHashSet<Action> right) {
+        if (left.IsEmpty) return right;
+        if (right.IsEmpty) return left;
+        if (left.Count < right.Count)
+            (left, right) = (right, left);
+        var merged = left;
+        foreach (var action in right)
+            merged = merged.Add(action);
+        return merged;
+    }
+
+    /// <summary>Whether any action in <paramref name="visited"/> is in <paramref name="entered"/>, probing the
+    /// smaller collection's entries into the other so a deep active stack is not scanned when the closure is large.</summary>
+    private static bool EntersVisited(ImmutableHashSet<Action> entered, HashSet<Action> visited) {
+        if (entered.IsEmpty || visited.Count == 0)
+            return false;
+        if (entered.Count <= visited.Count) {
+            foreach (var action in entered)
+                if (visited.Contains(action))
+                    return true;
+            return false;
+        }
+        foreach (var action in visited)
+            if (entered.Contains(action))
+                return true;
+        return false;
+    }
+
+    /// <summary>
     /// Every action of the domain ordered so a self-invoke's callee is published before its caller, in post-order
     /// over the invoke graph (a cycle keeps one arbitrary order and is cut by the walk itself). Publishing a callee
     /// first lets <see cref="Publish"/> find the callee's walk already cached when a caller reaches it, so a chain of
@@ -1537,7 +1570,7 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
         // A cached walk is only reusable when its own entered closure misses THIS stack: the cycle guard was checked
         // against the stack the outcome was computed under, and a cross-entity hop can resolve an action name
         // differently at replay time, so a hit must also be safe for the caller's stack.
-        if (flow.Cache.TryGet(key, out var cached) && !cached.Entered.Overlaps(visited)) {
+        if (flow.Cache.TryGet(key, out var cached) && !EntersVisited(cached.Entered, visited)) {
             ReplayWalk(cached, entity, env, result, flow, domain);
             return true;
         }
@@ -1567,7 +1600,7 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
             flow.Entered = parentEntered;
             visited.Remove(target);
         }
-        flow.Entered = parentEntered.IsEmpty ? childEntered : parentEntered.Union(childEntered);
+        flow.Entered = UnionEntered(parentEntered, childEntered);
 
         var changes = CalleeChanges(targetEnv, atEntry);
         MergeCalleeChanges(env, changes, entity, domain);
@@ -1610,7 +1643,7 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
         result.AddRange(cached.Posts);
         flow.Trusted = cached.FinalTrusted;
         MergeCalleeChanges(env, cached.Changes, entity, domain);
-        flow.Entered = flow.Entered.IsEmpty ? cached.Entered : flow.Entered.Union(cached.Entered);
+        flow.Entered = UnionEntered(flow.Entered, cached.Entered);
     }
 
     /// <summary>#367 B-3: a self-invoke runs on the SAME entity (the callee env is keyed by this

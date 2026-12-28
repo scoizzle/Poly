@@ -145,7 +145,7 @@ public static class WorkspaceCSharpGenerator {
         + "    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>\n"
         + "  </PropertyGroup>\n"
         + "  <ItemGroup>\n"
-        + $"    <PackageReference Include=\"Microsoft.EntityFrameworkCore.Relational\" Version=\"{PersistenceEmitLibrary.EntityFrameworkCoreVersion}\" />\n"
+        + $"    <PackageReference Include=\"Microsoft.EntityFrameworkCore.Relational\" Version=\"{PersistenceEmitLibrary.EntityFrameworkCoreVersion}\" PrivateAssets=\"all\" />\n"
         + "  </ItemGroup>\n"
         + "</Project>\n";
 

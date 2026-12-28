@@ -317,6 +317,8 @@ public sealed class WorkspaceCodegenQualityTests {
         await Assert.That(contracts).Contains("public DomainFailureKind? ErrorKind { get; }");
         await Assert.That(plan.Files.Single(file => file.RelativePath == "Contracts/Contracts.csproj").Text)
             .Contains("../Poly.Runtime/Poly.Runtime.csproj");
+        await Assert.That(plan.Files.Single(file => file.RelativePath == "Poly.Runtime/Poly.Runtime.csproj").Text)
+            .Contains("PrivateAssets=\"all\"");
         var runtime = plan.Files.Single(file => file.RelativePath == "Poly.Runtime/Poly.Runtime.cs").Text;
         await Assert.That(runtime).Contains("public enum DomainFailureKind");
         await Assert.That(runtime).Contains("MissingHandler = 14,");

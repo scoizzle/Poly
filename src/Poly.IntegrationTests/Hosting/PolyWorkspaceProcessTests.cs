@@ -159,13 +159,15 @@ public class PolyWorkspaceProcessTests {
         DocumentFeed: entity {
           Id: Text
           documentId: Text default("")
+          proposal: Proposal optional
+          proposalId: Text default("")
           Revision: Number default(0)
           Accepted: action (request: ProposalAcceptedPayload) {
             assign Revision to 7
           }
         }
 
-        ObserveProposalAccepted: bind Authoring ProposalAccepted to Accepted request where documentId == request.documentId
+        ObserveProposalAccepted: bind Authoring ProposalAccepted to Accepted request
         """;
 
     private const string V13Billing = """
@@ -451,8 +453,15 @@ public class PolyWorkspaceProcessTests {
                         new DbContextOptionsBuilder<AuthoringDbContext>().UseSqlite("Data Source=:memory:").Options)) {
                         if (context.Model.FindEntityType(typeof(Proposal)) is null) return 13;
                     }
-                    var proposal = Proposal.Create("p1", port);
+                    var proposal = Proposal.Create("prop_p1", port);
                     if (!proposal.IsSuccess) return 3;
+                    var secondProposal = Proposal.Create("prop_p2", port);
+                    if (!secondProposal.IsSuccess) return 24;
+                    var proposalId = proposal.Value!.Id;
+                    var secondProposalId = secondProposal.Value!.Id;
+                    if (!proposalId.StartsWith("prop_", StringComparison.Ordinal)
+                        || !secondProposalId.StartsWith("prop_", StringComparison.Ordinal)
+                        || proposalId == secondProposalId) return 25;
                     var dbPath = Path.Combine(Path.GetTempPath(), "polyws_" + Guid.NewGuid().ToString("N") + ".sqlite");
                     var realtimePath = Path.Combine(Path.GetTempPath(), "polyws_rt_" + Guid.NewGuid().ToString("N") + ".sqlite");
                     var authoringOptions = new DbContextOptionsBuilder<AuthoringDbContext>()
@@ -460,13 +469,27 @@ public class PolyWorkspaceProcessTests {
                     var realtimeOptions = new DbContextOptionsBuilder<RealtimeDbContext>()
                         .UseSqlite("Data Source=" + realtimePath).Options;
                     try {
+                        string feed1Id;
+                        string feed2Id;
+                        string feed3Id;
                         using (var seedRealtime = new RealtimeDbContext(realtimeOptions)) {
                             seedRealtime.Database.EnsureCreated();
-                            var feed1 = DocumentFeed.Create("p1", documentId: "doc_1");
-                            var feed2 = DocumentFeed.Create("p2", documentId: "doc_3");
-                            if (!feed1.IsSuccess || !feed2.IsSuccess) return 4;
+                            var feed1 = DocumentFeed.Create("feed_p1", documentId: "doc_1", proposalId: proposalId);
+                            var feed2 = DocumentFeed.Create("feed_p2", documentId: "doc_3", proposalId: secondProposalId);
+                            var feed3 = DocumentFeed.Create("feed_p3", documentId: "doc_other", proposalId: "prop_unrelated");
+                            if (!feed1.IsSuccess || !feed2.IsSuccess || !feed3.IsSuccess) return 4;
+                            feed1Id = feed1.Value!.Id;
+                            feed2Id = feed2.Value!.Id;
+                            feed3Id = feed3.Value!.Id;
+                            if (!feed1Id.StartsWith("feed_", StringComparison.Ordinal)
+                                || !feed2Id.StartsWith("feed_", StringComparison.Ordinal)
+                                || !feed3Id.StartsWith("feed_", StringComparison.Ordinal)
+                                || feed1Id == proposalId || feed1Id == secondProposalId
+                                || feed1Id == feed2Id || feed1Id == feed3Id || feed2Id == feed3Id)
+                                return 26;
                             seedRealtime.Set<DocumentFeed>().Add(feed1.Value!);
                             seedRealtime.Set<DocumentFeed>().Add(feed2.Value!);
+                            seedRealtime.Set<DocumentFeed>().Add(feed3.Value!);
                             seedRealtime.SaveChanges();
                         }
 
@@ -481,8 +504,10 @@ public class PolyWorkspaceProcessTests {
                         }, dispatcher);
                         if (!accepted.IsSuccess) return 5;
                         using (var verifyRealtime = new RealtimeDbContext(realtimeOptions)) {
-                            if (verifyRealtime.Set<DocumentFeed>().Single(f => f.Id == "p1").Revision != 7) return 6;
-                            if (verifyRealtime.Set<DocumentFeed>().Single(f => f.Id == "p2").Revision != 0) return 23;
+                            if (verifyRealtime.Set<DocumentFeed>().Count() != 3) return 27;
+                            if (verifyRealtime.Set<DocumentFeed>().Single(f => f.Id == feed1Id).Revision != 7) return 6;
+                            if (verifyRealtime.Set<DocumentFeed>().Single(f => f.Id == feed2Id).Revision != 0) return 23;
+                            if (verifyRealtime.Set<DocumentFeed>().Single(f => f.Id == feed3Id).Revision != 0) return 28;
                         }
 
                         // #1578: a failed synchronous handler returns its failure before the caller saves; the
@@ -493,13 +518,11 @@ public class PolyWorkspaceProcessTests {
                         };
                         using (var seed = new AuthoringDbContext(authoringOptions)) {
                             seed.Database.EnsureCreated();
-                            var stored = Proposal.Create("p2", port);
-                            if (!stored.IsSuccess) return 15;
-                            seed.Set<Proposal>().Add(stored.Value!);
+                            seed.Set<Proposal>().Add(secondProposal.Value!);
                             seed.SaveChanges();
                         }
                         using (var failedDb = new AuthoringDbContext(authoringOptions)) {
-                            var loaded = failedDb.Set<Proposal>().Single(p => p.Id == "p2");
+                            var loaded = failedDb.Set<Proposal>().Single(p => p.Id == secondProposalId);
                             var failedAccept = loaded.Accept(new ProposalAcceptedPayload {
                                 DocumentId = "doc_2",
                                 Revision = 1,
@@ -508,11 +531,17 @@ public class PolyWorkspaceProcessTests {
                             // The failed unit of work never saves and its scoped DbContext is discarded.
                         }
                         using (var verify = new AuthoringDbContext(authoringOptions)) {
-                            var reloaded = verify.Set<Proposal>().Single(p => p.Id == "p2");
+                            var reloaded = verify.Set<Proposal>().Single(p => p.Id == secondProposalId);
                             if (reloaded.CurrentStage != ProposalStage.Open) return 17;
                         }
+                        using (var verifyRealtime = new RealtimeDbContext(realtimeOptions)) {
+                            var rows = verifyRealtime.Set<DocumentFeed>().ToList();
+                            if (rows.Single(f => f.Id == feed1Id).Revision != 7
+                                || rows.Single(f => f.Id == feed2Id).Revision != 0
+                                || rows.Single(f => f.Id == feed3Id).Revision != 0) return 29;
+                        }
                         using (var retryDb = new AuthoringDbContext(authoringOptions)) {
-                            var loaded = retryDb.Set<Proposal>().Single(p => p.Id == "p2");
+                            var loaded = retryDb.Set<Proposal>().Single(p => p.Id == secondProposalId);
                             var retry = loaded.Accept(new ProposalAcceptedPayload {
                                 DocumentId = "doc_3",
                                 Revision = 1,
@@ -521,11 +550,15 @@ public class PolyWorkspaceProcessTests {
                             retryDb.SaveChanges();
                         }
                         using (var finalDb = new AuthoringDbContext(authoringOptions)) {
-                            var reloaded = finalDb.Set<Proposal>().Single(p => p.Id == "p2");
+                            var reloaded = finalDb.Set<Proposal>().Single(p => p.Id == secondProposalId);
                             if (reloaded.CurrentStage != ProposalStage.Accepted) return 21;
                         }
                         using (var finalRealtime = new RealtimeDbContext(realtimeOptions)) {
-                            if (finalRealtime.Set<DocumentFeed>().Single(f => f.Id == "p2").Revision != 7) return 22;
+                            var rows = finalRealtime.Set<DocumentFeed>().ToList();
+                            if (rows.Count != 3) return 30;
+                            if (rows.Single(f => f.Id == feed1Id).Revision != 7) return 31;
+                            if (rows.Single(f => f.Id == feed2Id).Revision != 7) return 22;
+                            if (rows.Single(f => f.Id == feed3Id).Revision != 0) return 32;
                         }
                     }
                     finally {

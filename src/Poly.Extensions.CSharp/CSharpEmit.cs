@@ -250,6 +250,10 @@ public static class CSharpEmit {
             /// <summary>The shadow concurrency property name; a domain that already uses <c>Version</c> passes its renamed token.</summary>
             protected virtual string VersionPropertyName => _versionPropertyName;
 
+            /// <summary>True when <paramref name="transaction"/> is active on this context's database target; a provider-aware generated context overrides this for same-target enlistment across connections.</summary>
+            public virtual bool CanJoinSharedTransaction(System.Data.Common.DbTransaction transaction) =>
+                System.Object.ReferenceEquals(this.Database.GetDbConnection(), transaction?.Connection);
+
             private bool BeforeSave() {
                 var autoDetect = this.ChangeTracker.AutoDetectChangesEnabled;
                 this.ChangeTracker.AutoDetectChangesEnabled = false;
@@ -401,14 +405,30 @@ public static class CSharpEmit {
                 System.Func<DomainResult<T>> body) =>
                 RunEventTransactionCore(db, body);
 
+            private static void EnlistAmbientTransaction(
+                Microsoft.EntityFrameworkCore.DbContext db,
+                System.Data.Common.DbTransaction ambient) {
+                if (db.Database.CurrentTransaction != null)
+                    return;
+                if (ambient.Connection is not { } sharedConnection)
+                    return;
+                var connection = db.Database.GetDbConnection();
+                var canJoin = db is PolyDbContext shared
+                    ? shared.CanJoinSharedTransaction(ambient)
+                    : System.Object.ReferenceEquals(connection, sharedConnection);
+                if (!canJoin)
+                    return;
+                if (!System.Object.ReferenceEquals(connection, sharedConnection))
+                    db.Database.SetDbConnection(sharedConnection, false);
+                db.Database.UseTransaction(ambient);
+            }
+
             private static TResult RunEventTransactionCore<TResult>(
                 Microsoft.EntityFrameworkCore.DbContext db,
                 System.Func<TResult> body) where TResult : IDomainResult {
                 var ambient = WorkspaceTransactionScope.CurrentTransaction;
                 if (ambient != null) {
-                    if (db.Database.CurrentTransaction == null
-                        && System.Object.ReferenceEquals(db.Database.GetDbConnection(), ambient.Connection))
-                        db.Database.UseTransaction(ambient);
+                    EnlistAmbientTransaction(db, ambient);
                     return body();
                 }
                 var callerTransaction = db.Database.CurrentTransaction;
@@ -453,9 +473,7 @@ public static class CSharpEmit {
                 System.Threading.CancellationToken ct) where TResult : IDomainResult {
                 var ambient = WorkspaceTransactionScope.CurrentTransaction;
                 if (ambient != null) {
-                    if (db.Database.CurrentTransaction == null
-                        && System.Object.ReferenceEquals(db.Database.GetDbConnection(), ambient.Connection))
-                        db.Database.UseTransaction(ambient);
+                    EnlistAmbientTransaction(db, ambient);
                     return await body().ConfigureAwait(false);
                 }
                 var callerTransaction = db.Database.CurrentTransaction;

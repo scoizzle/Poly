@@ -7,6 +7,7 @@ using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Contract;
 using Poly.DomainModeling.Runtime;
+using Poly.Extensions.Storage;
 
 using Action = Poly.DomainModeling.Ontology.Action;
 using ValueType = Poly.DomainModeling.Ontology.ValueType;
@@ -849,6 +850,7 @@ public sealed class WorkspaceSimulator {
                             workspaceEvent.AggregateId,
                             StringComparison.Ordinal))
                     .ToList();
+                targets = OrderSubscriberTargets(consumer, owner, targets);
                 plans.Add(new EventDeliveryPlan(
                     consumer, binding, subscriberPlan, targets, deliveredPayload, owner.Name));
             }
@@ -947,6 +949,70 @@ public sealed class WorkspaceSimulator {
                 payload[field.DomainName] = null;
         }
         return payload;
+    }
+
+    private static List<ModuleInstance> OrderSubscriberTargets(
+        DomainState consumer, Entity owner, List<ModuleInstance> targets) {
+        if (targets.Count < 2)
+            return targets;
+        var keyProperty = SubscriberRouteKeyProperty(consumer.Domain, consumer.Analysis, owner);
+        if (keyProperty is not null) {
+            return targets
+                .OrderBy(instance => instance.Bag.TryGetValue(keyProperty.Name, out var value) ? value : null,
+                    RouteKeyValueComparer.Instance)
+                .ToList();
+        }
+        return targets
+            .OrderBy(instance => consumer.CreatedInstances.TryGetValue(instance.Id, out var ordinal)
+                ? ordinal
+                : long.MaxValue)
+            .ToList();
+    }
+
+    /// <summary>Mirrors <c>MinimalApiGenerator.RouteKeyFor</c> for a workspace domain's subscriber entity:</summary>
+    /// the declared single <c>key(...)</c> property when declared, else <c>Id</c> when the store has no
+    /// natural key, else the store's legacy unique key property, else null for a shadow key.
+    private static Property? SubscriberRouteKeyProperty(Domain domain, AnalysisResult analysis, Entity entity) {
+        var store = analysis.GetMetadata<StorageMappingMetadata>(domain)?.Storage.Entities
+            .FirstOrDefault(candidate => string.Equals(candidate.Name, entity.Name, StringComparison.Ordinal));
+        if (DomainAccess.WorkspaceDomainApi(domain)) {
+            if (entity.KeyProperties.Count == 1) {
+                var declared = entity.Properties.FirstOrDefault(property =>
+                    string.Equals(property.Name, entity.KeyProperties[0], StringComparison.Ordinal));
+                if (declared is not null)
+                    return declared;
+            }
+            if (store?.KeyProperty is null) {
+                var id = entity.Properties.FirstOrDefault(property =>
+                    string.Equals(property.Name, "Id", StringComparison.Ordinal));
+                if (id is not null)
+                    return id;
+            }
+        }
+        return store?.KeyProperty;
+    }
+
+    /// <summary>Compares natural route-key values the way the generated Host's SQLite query orders
+    /// them: CLR comparison for equal comparable types, ordinal string comparison otherwise (SQLite's
+    /// default binary collation for text). Null sorts first, matching SQLite ascending order.</summary>
+    private sealed class RouteKeyValueComparer : IComparer<object?> {
+        public static readonly RouteKeyValueComparer Instance = new();
+
+        public int Compare(object? x, object? y) {
+            if (ReferenceEquals(x, y))
+                return 0;
+            if (x is null)
+                return -1;
+            if (y is null)
+                return 1;
+            if (x is string leftText && y is string rightText)
+                return string.CompareOrdinal(leftText, rightText);
+            if (x.GetType() == y.GetType() && x is IComparable comparable)
+                return comparable.CompareTo(y);
+            var left = Convert.ToString(x, CultureInfo.InvariantCulture) ?? "";
+            var right = Convert.ToString(y, CultureInfo.InvariantCulture) ?? "";
+            return string.CompareOrdinal(left, right);
+        }
     }
 
     private static WorkspaceDeliveryTrace DeliveryFailure(

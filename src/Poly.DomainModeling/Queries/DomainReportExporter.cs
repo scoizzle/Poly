@@ -30,7 +30,8 @@ public static class DomainReportExporter {
         var entities = ordered.OfType<Entity>().ToList();
         var valueTypes = ordered.OfType<ValueType>().ToList();
         var enums = ordered.OfType<EnumType>().ToList();
-        var properties = entities.Sum(e => e.Properties.Count) + valueTypes.Sum(v => v.Properties.Count);
+        var properties = entities.Sum(e => DirectRelationshipFacts.GetProperties(domain, e).Count)
+            + valueTypes.Sum(v => v.Properties.Count);
         var relationships = entities.Sum(e => e.Navigations.Count);
 
         var sb = new StringBuilder();
@@ -48,7 +49,7 @@ public static class DomainReportExporter {
             sb.AppendLine("## Entities");
             sb.AppendLine();
             foreach (var entity in entities)
-                AppendEntity(sb, entity, printer);
+                AppendEntity(sb, entity, domain, printer);
         }
 
         if (enums.Count > 0) {
@@ -83,16 +84,17 @@ public static class DomainReportExporter {
         return sb.ToString().TrimEnd() + "\n";
     }
 
-    private static void AppendEntity(StringBuilder sb, Entity entity, Lazy<PrinterOutcome> printer) {
+    private static void AppendEntity(StringBuilder sb, Entity entity, Domain domain, Lazy<PrinterOutcome> printer) {
         sb.AppendLine($"### {entity.Name}");
         sb.AppendLine();
         AppendTerm(sb, entity.Facets);
 
-        if (entity.Properties.Count > 0) {
+        var effectiveProperties = DirectRelationshipFacts.GetProperties(domain, entity);
+        if (effectiveProperties.Count > 0) {
             sb.AppendLine("| Property | Type | Constraints | Required | IRI |");
             sb.AppendLine("| --- | --- | --- | --- | --- |");
             var entryAssigned = EntityStructureAnalyzer.ComputeEntryAssignedPropertyNames(entity);
-            foreach (var property in EntityDeclarationOrder.Properties(entity)) {
+            foreach (var property in effectiveProperties) {
                 var term = TermFacets.Read(property.Facets);
                 sb.AppendLine($"| {Cell(property.Name)} | {Cell(property.Type.TypeName)} | " +
                     $"{CodeOrDash(DomainPresentation.Constraints(property))} | " +

@@ -626,7 +626,7 @@ public static class WorkspaceCSharpGenerator {
                 var target = FindActionVariants(entry.Domain, binding.ActionName);
                 var targetActions = target?.Actions ?? [];
                 ContractEventSubscriberPlan? subscriberPlan = target is { } resolvedTarget && targetActions.Count > 0
-                    ? ContractEventSubscriberAnalysis.Analyze(entry.Domain, binding, resolvedTarget.Entity, targetActions)
+                    ? ContractEventSubscriberAnalysis.Analyze(entry.Domain, binding, resolvedTarget.Entity, targetActions, entry.Analysis)
                     : null;
                 if (subscriberPlan is { IsStateless: false, Relationship: null } && target is { } ownerTarget) {
                     throw new InvalidOperationException(
@@ -1530,7 +1530,7 @@ public static class WorkspaceCSharpGenerator {
         var enumNames = entry.Domain.Types.OfType<EnumType>().Select(candidate => candidate.Name)
             .Concat(entry.Domain.ImportedContracts.SelectMany(contract => contract.Enums).Select(candidate => candidate.Name))
             .ToHashSet(StringComparer.Ordinal);
-        foreach (var property in entity.Properties) {
+        foreach (var property in DirectRelationshipFacts.GetProperties(entry.Domain, entity, entry.Analysis)) {
             var domainType = property.Type.TypeName;
             if (entityNames.Contains(domainType) || valueTypeNames.Contains(domainType))
                 continue;
@@ -1677,7 +1677,7 @@ public static class WorkspaceCSharpGenerator {
                 sb.AppendLine($"            \"{EscapeString(eventPlan.PayloadTypeName)}\",");
                 sb.AppendLine("            payloadJson,");
                 sb.AppendLine($"            \"{EscapeString(snapshot.Entity.Name)}\",");
-                sb.AppendLine($"            aggregateId ?? ({AggregateIdExpression(snapshot.Entity)}),");
+                sb.AppendLine($"            aggregateId ?? ({AggregateIdExpression(snapshot.Entity, plan.Entry.Domain, plan.Entry.Analysis)}),");
                 sb.AppendLine("            snapshotJson);");
                 sb.AppendLine("    }");
             }
@@ -1695,19 +1695,17 @@ public static class WorkspaceCSharpGenerator {
         return member;
     }
 
-    private static string AggregateIdExpression(Entity entity) {
+    private static string AggregateIdExpression(Entity entity, Domain domain, INodeMetadataProvider? analysis) {
         var keyNames = entity.KeyProperties.Count > 0
             ? entity.KeyProperties
-            : entity.Properties.Any(property => string.Equals(property.Name, "Id", StringComparison.Ordinal))
+            : DirectRelationshipFacts.TryGetProperty(domain, entity, "Id", analysis, out _)
                 ? ["Id"]
                 : [];
         if (keyNames.Count == 0)
             return "string.Empty";
         var parts = new List<string>();
         foreach (var keyName in keyNames) {
-            var property = entity.Properties.FirstOrDefault(candidate =>
-                string.Equals(candidate.Name, keyName, StringComparison.Ordinal));
-            if (property is null) {
+            if (!DirectRelationshipFacts.TryGetProperty(domain, entity, keyName, analysis, out var property)) {
                 parts.Add("string.Empty");
                 continue;
             }

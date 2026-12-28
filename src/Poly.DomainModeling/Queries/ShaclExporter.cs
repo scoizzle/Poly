@@ -102,9 +102,11 @@ public static class ShaclExporter {
 
         var entryAssigned = EntityStructureAnalyzer.ComputeEntryAssignedPropertyNames(entity);
         var properties = new JsonArray();
-        var propertyNames = entity.Properties.Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+        var propertyNames = DirectRelationshipFacts.GetProperties(domain, entity)
+            .Select(p => p.Name)
+            .ToHashSet(StringComparer.Ordinal);
 
-        foreach (var member in EntityDeclarationOrder.Members(entity)) {
+        foreach (var member in DomainExportOrder.EffectiveMembers(domain, entity)) {
             switch (member.Node) {
                 case Property property:
                     var propertyIri = DomainIris.Property(domain, entity.Name, property);

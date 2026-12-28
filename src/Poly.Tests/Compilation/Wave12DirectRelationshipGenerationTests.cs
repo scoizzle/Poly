@@ -1,13 +1,14 @@
 using Poly.Compilation;
+using Poly.DomainModeling.Analysis;
 using Poly.Extensions.Product;
 
 namespace Poly.Tests.Compilation;
 
 /// <summary>
-/// Wave 12 generation follow-ups: direct-relationship companion scalar columns get a non-unique
+/// Wave 12 generation follow-ups: direct-relationship derived scalar columns get a non-unique
 /// index for event subscriber hydration unless an existing usable leading index already covers
-/// them, and the stateful shared-transaction bridge reuses its consumer DbContext instead of
-/// allocating a second one.
+/// them, an explicit companion property is rejected, and the stateful shared-transaction bridge
+/// reuses its consumer DbContext instead of allocating a second one.
 /// </summary>
 public sealed class Wave12DirectRelationshipGenerationTests {
     private const string Producer = """
@@ -35,9 +36,12 @@ public sealed class Wave12DirectRelationshipGenerationTests {
         Fired: event FiredPayload on Run.Fire
         """;
 
-    private static WorkspaceCompileResult Compile(params (string File, string Source)[] documents) {
-        var compiled = HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)
+    private static WorkspaceCompileResult CompileRaw(params (string File, string Source)[] documents) =>
+        HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)
             .Compile([.. documents.Select(document => new WorkspaceDocument(document.File, document.Source))]);
+
+    private static WorkspaceCompileResult Compile(params (string File, string Source)[] documents) {
+        var compiled = CompileRaw(documents);
         if (!compiled.Succeeded)
             throw new InvalidOperationException(string.Join("; ",
                 compiled.Diagnostics.Select(diagnostic => $"{diagnostic.Code}: {diagnostic.Message}")));
@@ -57,7 +61,7 @@ public sealed class Wave12DirectRelationshipGenerationTests {
     }
 
     [Test]
-    public async Task DirectRelationshipCompanion_EmitsNonUniqueIndex() {
+    public async Task DirectRelationship_DerivesNonUniqueIndex() {
         const string consumer = """
             domain Consumer
             uses sqlite
@@ -66,39 +70,45 @@ public sealed class Wave12DirectRelationshipGenerationTests {
             Projection: entity key(Id) {
               Id: Text unique prefixed("proj_")
               run: Run optional
-              runId: Text default("")
             }
             """;
         var compiled = Compile(("producer.poly", Producer), ("consumer.poly", consumer));
         var source = DbContextSource(compiled, "Consumer");
 
+        await Assert.That(source).Contains("RunId");
         await Assert.That(source).Contains("b.HasIndex(x => x.RunId);");
         await Assert.That(source).DoesNotContain("b.HasIndex(x => x.RunId).IsUnique()");
     }
 
     [Test]
-    public async Task DirectRelationshipCompanion_UniqueColumnSuppressesDuplicateIndex() {
-        var source = ConsumerContextSource(
-            """
-            Projection: entity key(Id) {
-              Id: Text unique prefixed("proj_")
-              run: Run optional
-              runId: Text unique default("")
-            }
-            """);
+    public async Task DirectRelationship_ExplicitCompanionProperty_IsRejected() {
+        var result = CompileRaw(
+            ("producer.poly", Producer),
+            ("consumer.poly", """
+                domain Consumer
+                uses sqlite
+                uses producer
 
-        await Assert.That(source).Contains("b.HasIndex(x => x.RunId).IsUnique();");
-        await Assert.That(CountOccurrences(source, "b.HasIndex(x => x.RunId)")).IsEqualTo(1);
+                Projection: entity key(Id) {
+                  Id: Text unique prefixed("proj_")
+                  run: Run optional
+                  runId: Text unique default("")
+                }
+                """));
+
+        await Assert.That(result.Succeeded).IsFalse();
+        await Assert.That(result.Diagnostics.Any(diagnostic =>
+            diagnostic.Code == DomainModelDiagnosticCodes.ContractEventReceiverBinding
+            && diagnostic.IsError)).IsTrue();
     }
 
     [Test]
-    public async Task DirectRelationshipCompanion_SingleColumnKeySuppressesDuplicateIndex() {
+    public async Task DirectRelationship_SingleColumnKeySuppressesDuplicateIndex() {
         var source = ConsumerContextSource(
             """
             Projection: entity key(runId) {
               Id: Text unique prefixed("proj_")
               run: Run optional
-              runId: Text default("")
             }
             """);
 
@@ -107,14 +117,13 @@ public sealed class Wave12DirectRelationshipGenerationTests {
     }
 
     [Test]
-    public async Task DirectRelationshipCompanion_LeadingCompositeKeySuppressesDuplicateIndex() {
+    public async Task DirectRelationship_LeadingCompositeKeySuppressesDuplicateIndex() {
         var source = ConsumerContextSource(
             """
             Projection: entity key(runId, Code) {
               Id: Text unique prefixed("proj_")
               Code: Text
               run: Run optional
-              runId: Text default("")
             }
             """);
 
@@ -123,7 +132,7 @@ public sealed class Wave12DirectRelationshipGenerationTests {
     }
 
     [Test]
-    public async Task DirectRelationshipCompanion_LeadingScopedUniqueIndexSuppressesDuplicateIndex() {
+    public async Task DirectRelationship_LeadingScopedUniqueIndexSuppressesDuplicateIndex() {
         const string consumer = """
             domain Consumer
             uses sqlite
@@ -142,7 +151,6 @@ public sealed class Wave12DirectRelationshipGenerationTests {
             Entry: entity key(Id) {
               Id: Text unique prefixed("ent_")
               run: Run optional
-              runId: Text
               parent: Parent
             }
             """;
@@ -165,7 +173,6 @@ public sealed class Wave12DirectRelationshipGenerationTests {
             ProjectionResult: entity key(Id) {
               Id: Text unique prefixed("proj_")
               run: Run optional
-              runId: Text default("")
               fired: Boolean default(false)
               OnFired: action (request: FiredPayload) {
                 assign fired to true

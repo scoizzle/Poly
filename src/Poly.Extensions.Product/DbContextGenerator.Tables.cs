@@ -402,7 +402,8 @@ public sealed partial class DbContextGenerator {
             var target = _entities.FirstOrDefault(candidate =>
                 string.Equals(candidate.Name, navigation.TargetEntityName, StringComparison.Ordinal));
             var keyName = target?.KeyProperties.FirstOrDefault()
-                ?? target?.Properties.FirstOrDefault(property => string.Equals(property.Name, "Id", StringComparison.Ordinal))?.Name
+                ?? (target is not null
+                    && DirectRelationshipFacts.TryGetProperty(_domain, target, "Id", null, out var id) ? id.Name : null)
                 ?? "Id";
             yield return navigation.PropertyName + keyName;
         }
@@ -430,7 +431,7 @@ public sealed partial class DbContextGenerator {
     private string VersionPropertyName() {
         var taken = new HashSet<string>(StringComparer.Ordinal);
         foreach (var entity in _entities) {
-            foreach (var property in entity.Properties)
+            foreach (var property in DirectRelationshipFacts.GetProperties(_domain, entity))
                 taken.Add(property.Name);
             foreach (var column in GetStorageEntity(entity).Columns)
                 taken.Add(column.Name);

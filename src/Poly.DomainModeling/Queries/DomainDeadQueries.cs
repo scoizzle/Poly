@@ -62,7 +62,7 @@ public static class DomainDeadQueries {
         foreach (var entity in entities) {
             var assigned = EntityStructureAnalyzer.ComputeAssignOnlyPropertyNames(entity);
             var createInitialized = createInitializedByEntity.GetValueOrDefault(entity.Name) ?? [];
-            foreach (var property in entity.Properties.Where(property =>
+            foreach (var property in DirectRelationshipFacts.GetProperties(domain, entity).Where(property =>
                 !assigned.Contains(property.Name)
                 && !createInitialized.Contains(property.Name)
                 && !property.Constraints.Any(static c => c is PrefixedConstraint)
@@ -101,7 +101,7 @@ public static class DomainDeadQueries {
     private static Dictionary<string, HashSet<string>> ComputeCreateInitializedProperties(Domain domain) {
         var initialized = domain.Types.OfType<Entity>().ToDictionary(
             e => e.Name,
-            e => e.Properties
+            e => DirectRelationshipFacts.GetProperties(domain, e)
                 .Where(property => property.Constraints.Any(static c => c is DefaultValueConstraint or PrefixedConstraint))
                 .Select(property => property.Name)
                 .ToHashSet(StringComparer.Ordinal),

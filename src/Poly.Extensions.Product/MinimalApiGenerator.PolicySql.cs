@@ -295,9 +295,7 @@ public sealed partial class MinimalApiGenerator {
 
         private SqlValue TranslateProperty(PropertyAccess property, string entityName, Node subject) {
             var entity = EntityNamed(entityName) ?? throw new SqlPolicyRefusal($"Unknown entity '{entityName}'.");
-            var declared = entity.Properties.FirstOrDefault(p =>
-                string.Equals(p.Name, property.Name, StringComparison.Ordinal));
-            if (declared is not null)
+            if (_gen.TryGetEffectiveProperty(entity, property.Name, out var declared))
                 return PropertyValue(entity, subject, declared);
             if (TryResolvePolicy(entity, property.Name, out var policy, out var owner)) {
                 return ExpandPolicy(owner, policy, subject);
@@ -449,9 +447,8 @@ public sealed partial class MinimalApiGenerator {
             Comparison comparison, PropertyAccess leftLeaf, string targetEntityName, Node targetSubject, IReadOnlyList<Node> pathGuards) {
             var targetEntity = EntityNamed(targetEntityName)
                 ?? throw new SqlPolicyRefusal($"Unknown entity '{targetEntityName}'.");
-            var leftProperty = targetEntity.Properties.FirstOrDefault(p =>
-                string.Equals(p.Name, leftLeaf.Name, StringComparison.Ordinal))
-                ?? throw new SqlPolicyRefusal($"Property '{leftLeaf.Name}' not found on '{targetEntityName}'.");
+            if (!_gen.TryGetEffectiveProperty(targetEntity, leftLeaf.Name, out var leftProperty))
+                throw new SqlPolicyRefusal($"Property '{leftLeaf.Name}' not found on '{targetEntityName}'.");
             var left = PropertyValue(targetEntity, targetSubject, leftProperty);
             if (pathGuards.Count > 0)
                 left = ThroughPath(left, pathGuards);
@@ -511,9 +508,7 @@ public sealed partial class MinimalApiGenerator {
             switch (expression) {
                 case PropertyAccess property: {
                         var entity = EntityNamed(entityName);
-                        var declared = entity?.Properties.FirstOrDefault(p =>
-                            string.Equals(p.Name, property.Name, StringComparison.Ordinal));
-                        if (declared is null)
+                        if (entity is null || !_gen.TryGetEffectiveProperty(entity, property.Name, out var declared))
                             return null;
                         return _gen._enumLookup.ContainsKey(declared.Type.TypeName) ? declared.Type.TypeName : null;
                     }
@@ -543,9 +538,10 @@ public sealed partial class MinimalApiGenerator {
                                 return null;
                             current = relationship.Target.TypeName;
                         }
-                        var target = EntityNamed(current)?.Properties.FirstOrDefault(p =>
-                            string.Equals(p.Name, propertyLeaf.Name, StringComparison.Ordinal));
-                        return target is not null && _gen._enumLookup.ContainsKey(target.Type.TypeName)
+                        var targetEntity = EntityNamed(current);
+                        return targetEntity is not null
+                            && _gen.TryGetEffectiveProperty(targetEntity, propertyLeaf.Name, out var target)
+                            && _gen._enumLookup.ContainsKey(target.Type.TypeName)
                             ? target.Type.TypeName
                             : null;
                     }
@@ -575,8 +571,7 @@ public sealed partial class MinimalApiGenerator {
                 return false;
             // A bare name that is a property or parameter in scope stays an instance read.
             var entity = EntityNamed(entityName);
-            if (expression is PropertyAccess && (entity?.Properties.Any(p =>
-                    string.Equals(p.Name, memberName, StringComparison.Ordinal)) == true
+            if (expression is PropertyAccess && ((entity is not null && _gen.TryGetEffectiveProperty(entity, memberName, out _))
                 || _parameters.ContainsKey(memberName)))
                 return false;
             value = new SqlValue(
@@ -757,9 +752,8 @@ public sealed partial class MinimalApiGenerator {
                 throw new SqlPolicyRefusal($"sum '{sum.RelationshipName}' is not a collection.");
             var target = EntityNamed(relationship.Target.TypeName)
                 ?? throw new SqlPolicyRefusal($"Unknown sum target '{relationship.Target.TypeName}'.");
-            var property = target.Properties.FirstOrDefault(p =>
-                string.Equals(p.Name, sum.PropertyName, StringComparison.Ordinal))
-                ?? throw new SqlPolicyRefusal($"Sum property '{sum.PropertyName}' not found on '{target.Name}'.");
+            if (!_gen.TryGetEffectiveProperty(target, sum.PropertyName, out var property))
+                throw new SqlPolicyRefusal($"Sum property '{sum.PropertyName}' not found on '{target.Name}'.");
             var kind = KindOf(property.Type.TypeName, out _);
             if (kind is not (SqlValueKind.Integer or SqlValueKind.Decimal or SqlValueKind.Float))
                 throw new SqlPolicyRefusal($"Sum property '{sum.PropertyName}' is not numeric.");
@@ -799,10 +793,8 @@ public sealed partial class MinimalApiGenerator {
                     var any = new Invoke(new Member(navigation, "Any"));
                     return new SqlValue(negated ? new SN.Not(any) : any, SqlValueKind.Boolean, false);
                 }
-                var declared = entity?.Properties.FirstOrDefault(p =>
-                    string.Equals(p.Name, property.Name, StringComparison.Ordinal));
-                if (declared is not null) {
-                    var value = PropertyValue(entity!, subject, declared);
+                if (entity is not null && _gen.TryGetEffectiveProperty(entity, property.Name, out var declared)) {
+                    var value = PropertyValue(entity, subject, declared);
                     if (!value.Nullable && value.Kind is not (SqlValueKind.String or SqlValueKind.Entity or SqlValueKind.Other))
                         return new SqlValue(new Constant(negated), SqlValueKind.Boolean, false);
                     Node test = new Equal(value.Node, new Constant(null!));

@@ -126,9 +126,9 @@ public sealed partial class MinimalApiGenerator {
             string.Equals(c.Name, propertyName, StringComparison.Ordinal));
         if (column?.VerifiedRange is { } verified && column.IsRangeVerified)
             return new RangeConstraint(verified.Min, verified.Max);
-        return entity.Properties.FirstOrDefault(p =>
-            string.Equals(p.Name, propertyName, StringComparison.Ordinal))
-            ?.Constraints.OfType<RangeConstraint>().FirstOrDefault();
+        return TryGetEffectiveProperty(entity, propertyName, out var property)
+            ? property.Constraints.OfType<RangeConstraint>().FirstOrDefault()
+            : null;
     }
 
     /// <summary>Maps effective constraints to DataAnnotations validation attributes, when
@@ -206,8 +206,9 @@ public sealed partial class MinimalApiGenerator {
             var effective = new List<Constraint>();
             var range = GetPropertyRange(entity, param.Name);
             if (range is not null) effective.Add(range);
-            var declared = entity.Properties.FirstOrDefault(p =>
-                string.Equals(p.Name, param.Name, StringComparison.Ordinal))?.Constraints ?? [];
+            IReadOnlyList<Constraint> declared = TryGetEffectiveProperty(entity, param.Name, out var property)
+                ? property.Constraints
+                : [];
             effective.AddRange(declared.Where(c =>
                 c is LengthConstraint or PatternConstraint or RequiredConstraint
                     or EqualityConstraint));

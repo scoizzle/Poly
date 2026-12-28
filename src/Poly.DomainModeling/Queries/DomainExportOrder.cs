@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 
 using Entity = Poly.DomainModeling.Ontology.Entity;
@@ -51,9 +52,31 @@ internal static class DomainExportOrder {
         return types;
     }
 
+    /// <summary>
+    /// Declaration-order members with each cross-domain direct relationship replaced by the
+    /// scalar key property Poly derives for it, so document exports publish that stored column.
+    /// </summary>
+    public static IReadOnlyList<OrderedMember> EffectiveMembers(Domain domain, Entity entity) {
+        ArgumentNullException.ThrowIfNull(domain);
+        ArgumentNullException.ThrowIfNull(entity);
+        var members = new List<OrderedMember>();
+        foreach (var member in EntityDeclarationOrder.Members(entity)) {
+            if (member.Node is Relationship relationship
+                && DirectRelationshipFacts.TryGetDerivedProperty(domain, relationship, null, out var derived)) {
+                members.Add(new OrderedMember(EntityMemberKind.Property, derived));
+                continue;
+            }
+            members.Add(member);
+        }
+        return members;
+    }
+
     private static IEnumerable<string> ReferencedNames(Domain domain) {
         foreach (var type in domain.Types) {
-            foreach (var property in type.Properties)
+            var properties = type is Entity entityForProperties
+                ? DirectRelationshipFacts.GetProperties(domain, entityForProperties)
+                : type.Properties;
+            foreach (var property in properties)
                 yield return property.Type.TypeName;
             if (type is Entity entity) {
                 foreach (var navigation in entity.Navigations)

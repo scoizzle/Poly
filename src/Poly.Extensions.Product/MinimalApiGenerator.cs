@@ -97,6 +97,12 @@ public sealed partial class MinimalApiGenerator {
     private IReadOnlyList<BehaviorAction> GetBehaviorActions(Entity entity) =>
         _behaviorLookup.TryGetValue(entity.Name, out var beh) ? beh.Actions : [];
 
+    private IReadOnlyList<Property> GetEffectiveProperties(Entity entity) =>
+        DirectRelationshipFacts.GetProperties(_domain, entity, _analysis);
+
+    private bool TryGetEffectiveProperty(Entity entity, string name, out Property property) =>
+        DirectRelationshipFacts.TryGetProperty(_domain, entity, name, _analysis, out property);
+
     private StorageEntity GetStorageEntity(Entity entity) => _storageLookup[entity.Name];
 
     private AggregateEntity GetAggregateEntity(Entity entity) => _aggregateLookup[entity.Name];
@@ -156,9 +162,8 @@ public sealed partial class MinimalApiGenerator {
                 args[DomainTypeMapping.ToCamelCase(slot.Name)] = new Constant(null!);
                 continue;
             }
-            var prop = entity.Properties.FirstOrDefault(p =>
-                string.Equals(p.Name, slot.Name, StringComparison.Ordinal))
-                ?? throw new InvalidOperationException(
+            if (!TryGetEffectiveProperty(entity, slot.Name, out var prop))
+                throw new InvalidOperationException(
                     $"Create slot '{slot.Name}' on entity '{entity.Name}' does not match a property.");
             args[DomainTypeMapping.ToCamelCase(slot.Name)] = scalar(prop);
         }

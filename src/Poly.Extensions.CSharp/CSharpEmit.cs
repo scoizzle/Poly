@@ -547,7 +547,7 @@ public static class DomainSessionEmitExtensions {
                 map[name] = mapped;
         }
         foreach (var entity in domain.Types.OfType<Entity>())
-            foreach (var property in entity.Properties)
+            foreach (var property in DirectRelationshipFacts.GetProperties(domain, entity))
                 Add(property.Name);
         foreach (var valueType in domain.Types.OfType<Poly.DomainModeling.Ontology.ValueType>())
             foreach (var property in valueType.Properties)

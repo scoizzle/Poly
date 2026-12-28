@@ -115,11 +115,28 @@ public sealed partial class DomainModuleLowering {
         if (validationPlan is not null)
             methods.AddRange(BuildArgumentValidationMethods(
                 entity, action, validationPlan, actionResultType, domain, analysis));
+        // The primary action method of a uniquely defined action may lower its body into a facts method that takes
+        // the aggregates its guards and conditions read as parameters (ActionAggregateFacts).
+        var factCandidates = methodNameOverride is null && !internalEventVariant && validateArguments && hooks.Count == 0
+            ? ActionAggregateFacts.Candidates(domain, entity, action, analysis)
+            : [];
+        var factParameters = factCandidates.Count == 0
+            ? null
+            : factCandidates.ToDictionary<ActionAggregateFact, DomainExpression, Node>(
+                fact => fact.Expression, fact => new Parameter(fact.ParameterName),
+                Poly.Interpretation.ReferenceEqualityComparer.Instance);
         var body = BuildFullActionBody(entity, action, stageEnumTypeName,
             postTransitionNotifyStages, previousStageNotifyStages,
             loweringSourceStage: sourceStageName, guardSourceStage: sourceStageName,
             domain, analysis, isVoid, splice: splice, quantifierHelpers: quantifierHelpers,
-            valuePayloadGuardFields: payloadGuardFields, argumentValidation: validationPlan);
+            valuePayloadGuardFields: payloadGuardFields, argumentValidation: validationPlan,
+            aggregateFacts: factParameters);
+        var realizedFacts = new List<ActionAggregateFact>();
+        if (factParameters is not null) {
+            var read = new HashSet<string>(StringComparer.Ordinal);
+            CollectParameterNames(body, read);
+            realizedFacts.AddRange(factCandidates.Where(fact => read.Contains(fact.ParameterName)));
+        }
         var actionPath = LoweringSourceLocations.Path(domain, action);
         var actionLocation = LoweringSourceLocations.ForAction(action);
         var methodName = methodNameOverride ?? action.Name;
@@ -166,6 +183,24 @@ public sealed partial class DomainModuleLowering {
             domain, entity, action, hooks, mappedParameters, new ThisReference(), returnType,
             stageEnumTypeName, $"{entity.Name}.{action.Name}", analysis, methods,
             trackVersion: hooks.Count > 0);
+        if (realizedFacts.Count > 0) {
+            var factsMethodName = ActionAggregateFacts.MethodName(methodName);
+            provenance?.AddMethod(entity.Name, factsMethodName, actionPath, actionLocation);
+            var wrapper = BuildAggregateFactsCall(entity, action, domain, analysis, returnType, quantifierHelpers,
+                body, realizedFacts, factsMethodName, out var factsMethodParameters);
+            provenance?.AnchorSubtree(wrapper, actionPath, actionLocation);
+            AddScopedActionMethods(methods, methodName, returnType, mappedParameters, wrapper,
+                DomainAccess.Demote(
+                    access ?? DomainAccess.ForAction(domain, action), domain,
+                    [.. action.Parameters.Select(p => MapDomainTypeRef(p.Type, domain, analysis)), returnType]));
+            methods.Add(new MethodDefinitionNode(
+                factsMethodName,
+                returnType,
+                Parameters: factsMethodParameters,
+                Body: body,
+                AccessModifier: AccessModifier.Internal));
+            return;
+        }
         AddScopedActionMethods(methods, methodName, returnType,
             mappedParameters,
             body,
@@ -180,6 +215,45 @@ public sealed partial class DomainModuleLowering {
     }
 
     internal const string ActionBodyPrefix = "__BodyOf";
+
+    /// <summary>
+    /// The action method of an action with a facts method (<see cref="ActionAggregateFacts"/>): it computes each
+    /// realized aggregate over the loaded collections and calls the facts method, which holds the whole body.
+    /// <paramref name="factsMethodParameters"/> is the facts method's parameter list: the authored parameters its
+    /// body reads, in declaration order, then the aggregates in plan order.
+    /// </summary>
+    private static Block BuildAggregateFactsCall(
+        Entity entity, Action action, Domain domain, INodeMetadataProvider analysis, Node returnType,
+        QuantifierHelperSink? quantifierHelpers, Block factsBody, IReadOnlyList<ActionAggregateFact> facts,
+        string factsMethodName, out List<Parameter> factsMethodParameters) {
+        var read = new HashSet<string>(StringComparer.Ordinal);
+        CollectParameterNames(factsBody, read);
+        factsMethodParameters = action.Parameters
+            .Where(parameter => read.Contains(parameter.Name))
+            .Select(parameter => new Parameter(parameter.Name, MapDomainTypeRef(parameter.Type, domain, analysis)))
+            .ToList();
+        var arguments = factsMethodParameters.Select(parameter => (Node)new Parameter(parameter.Name)).ToList();
+        var context = InlineGuardContext(action, entity, domain, analysis, new LocalNames(), returnType, action.Name,
+            quantifierHelpers, aggregateFacts: null);
+        var pass = new DomainExpressionLoweringPass(context);
+        var nodes = new List<Node>();
+        var locals = new List<Node>();
+        foreach (var fact in facts) {
+            var lowered = pass.LowerExpression(fact.Expression, new ThisReference());
+            nodes.AddRange(lowered.Statements);
+            locals.AddRange(lowered.Variables);
+            arguments.Add(lowered.Value);
+            factsMethodParameters.Add(new Parameter(fact.ParameterName, AggregateFactType(fact)));
+        }
+        nodes.Add(new Return(new Invoke(new Member(new ThisReference(), factsMethodName), [.. arguments])));
+        return new Block(nodes, locals);
+    }
+
+    private static Node AggregateFactType(ActionAggregateFact fact) => fact switch {
+        { Kind: ActionAggregateFactKind.Count, Expression: CountExpr { Body: null } } => TypeReference.To(typeof(int)),
+        { Kind: ActionAggregateFactKind.Count or ActionAggregateFactKind.Sum } => TypeReference.To(typeof(long)),
+        _ => TypeReference.To(typeof(bool)),
+    };
 
     /// <summary>
     /// Collects every <see cref="Parameter"/> node the lowered body (or its wrapper prologue/success
@@ -288,7 +362,8 @@ public sealed partial class DomainModuleLowering {
         ContractSplicePlan? splice = null, Node? methodResultType = null,
         QuantifierHelperSink? quantifierHelpers = null,
         IReadOnlySet<string>? valuePayloadGuardFields = null,
-        ActionArgumentValidationPlan? argumentValidation = null) {
+        ActionArgumentValidationPlan? argumentValidation = null,
+        IReadOnlyDictionary<DomainExpression, Node>? aggregateFacts = null) {
         var paramNames = new HashSet<string>(
             action.Parameters.Select(p => p.Name), StringComparer.Ordinal);
         // One local-name source for the guards and the effects body when a guard is present: both lower into
@@ -300,11 +375,11 @@ public sealed partial class DomainModuleLowering {
         var effectsBody = LowerActionToMethodBody(entity, action, paramNames, stageEnumTypeName,
             postTransitionNotifyStages, previousStageNotifyStages,
             loweringSourceStage, domain, analysis, isVoid, methodNames, methodResultType,
-            hoistedRequiredNavigations);
+            hoistedRequiredNavigations, aggregateFacts);
         effectsBody = SpliceContractBody(domain, entity, action, effectsBody, isVoid, analysis, splice, names);
         return BuildActionBodyWithGuards(action, entity, effectsBody, domain,
             guardSourceStage, stageEnumTypeName, isVoid, analysis, loweringSourceStage, methodResultType,
-            methodNames, quantifierHelpers, valuePayloadGuardFields, argumentValidation);
+            methodNames, quantifierHelpers, valuePayloadGuardFields, argumentValidation, aggregateFacts);
     }
 
     private static void AddStageDispatchedActionMethod(Entity entity,
@@ -497,7 +572,8 @@ public sealed partial class DomainModuleLowering {
         string? sourceStageName, Domain domain,
         INodeMetadataProvider analysis, bool isVoid = true, LocalNames? names = null,
         Node? methodResultType = null,
-        IReadOnlySet<string>? hoistedRequiredNavigations = null) {
+        IReadOnlySet<string>? hoistedRequiredNavigations = null,
+        IReadOnlyDictionary<DomainExpression, Node>? aggregateFacts = null) {
         if (action.Effects.Count == 0) return null;
         Node actionResultType = methodResultType ?? (isVoid
             ? new NamedTypeReference("DomainResult")
@@ -507,6 +583,8 @@ public sealed partial class DomainModuleLowering {
             entity, action, domain, analysis, actionResultType, paramNames,
             stageEnumTypeName, postTransitionNotifyStages, previousStageNotifyStages,
             sourceStageName, names, hoistedRequiredNavigations);
+        if (aggregateFacts is not null)
+            context = context with { AggregateFacts = aggregateFacts };
         var effectPass = new EffectLoweringPass(entity, context);
         return effectPass.LowerActionBody(action.Effects);
     }

@@ -117,12 +117,13 @@ internal sealed class PatronActions
 
     public async Task<DomainResult> ReinstateAsync(string email, CancellationToken ct = default)
     {
-        var entity = await _db.Patrons.Include(x => x.Loans.Where(guardItem => guardItem.Status != null && Microsoft.EntityFrameworkCore.EF.Functions.Collate(guardItem.Status, "BINARY") == "Overdue").Take(1)).SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
-        if (entity == null)
+        var loaded = await _db.Patrons.Where(x => x.Email == email).Select(x => new ReinstateLoad(x, x.Loans.Any(item0 => item0.Status != null && Microsoft.EntityFrameworkCore.EF.Functions.Collate(item0.Status, "BINARY") == "Overdue"))).SingleOrDefaultAsync(ct).ConfigureAwait(false);
+        if (loaded == null)
         {
             return DomainResult.Failure(DomainFailure.MissingTarget("Patron not found.", "Patron.email"));
         }
-        var result = entity.Reinstate();
+        var entity = loaded.Entity;
+        var result = entity.__ReinstateWithFacts(loaded.AnyLoans);
         if (!result.IsSuccess)
         {
             return result;
@@ -131,6 +132,8 @@ internal sealed class PatronActions
         var failure = await LibraryHandlerSupport.SaveAsync(_db, "Patron", email, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult.Failure(failure));
     }
+
+    private sealed record ReinstateLoad(Patron Entity, bool AnyLoans);
 }
 
 internal sealed class PatronQueries

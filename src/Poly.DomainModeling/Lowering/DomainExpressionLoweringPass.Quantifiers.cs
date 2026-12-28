@@ -6,6 +6,7 @@ using SN = Poly.AbstractSyntax.Nodes;
 using Poly.AbstractSyntax.Nodes;
 using Poly.AbstractSyntax;
 using Poly.DomainModeling.Meaning;
+using Poly.AbstractSyntax.Analysis;
 
 namespace Poly.DomainModeling.Lowering;
 
@@ -18,15 +19,24 @@ public sealed partial class DomainExpressionLoweringPass {
     // (or sawItem && result for all, so an empty collection is false).
     // Bare `count Rel` is the collection's Count.
     protected override LoweredExpression AnyExpr(AnyExpr a) =>
-        LowerFilteredQuantifier(a.RelationshipName, a.Body, QuantifierKind.Any);
+        AggregateFact(a) ?? LowerFilteredQuantifier(a.RelationshipName, a.Body, QuantifierKind.Any);
 
     protected override LoweredExpression AllExpr(AllExpr a) =>
-        LowerFilteredQuantifier(a.RelationshipName, a.Body, QuantifierKind.All);
+        AggregateFact(a) ?? LowerFilteredQuantifier(a.RelationshipName, a.Body, QuantifierKind.All);
 
     protected override LoweredExpression NoneExpr(NoneExpr n) =>
-        LowerFilteredQuantifier(n.RelationshipName, n.Body, QuantifierKind.None);
+        AggregateFact(n) ?? LowerFilteredQuantifier(n.RelationshipName, n.Body, QuantifierKind.None);
+
+    /// <summary>The facts-method parameter standing for <paramref name="aggregate"/>
+    /// (<see cref="LoweringContext.AggregateFacts"/>), or null when it reads the loaded collection.</summary>
+    private LoweredExpression? AggregateFact(DomainExpression aggregate) =>
+        _context.AggregateFacts is { } facts && facts.TryGetValue(aggregate, out var parameter)
+            ? LoweredExpression.Of(parameter)
+            : null;
 
     protected override LoweredExpression CountExpr(CountExpr c) {
+        if (AggregateFact(c) is { } fact)
+            return fact;
         if (c.Body is null)
             return LoweredExpression.Of(
                 new Member(new Member(_currentSubject, ResolveNavName(c.RelationshipName)), "Count"));
@@ -34,6 +44,8 @@ public sealed partial class DomainExpressionLoweringPass {
     }
 
     protected override LoweredExpression SumExpr(SumExpr s) {
+        if (AggregateFact(s) is { } fact)
+            return fact;
         var collection = new Member(_currentSubject, ResolveNavName(s.RelationshipName));
         var item = _names.Next("item");
         var result = _names.Next("result");
@@ -58,12 +70,14 @@ public sealed partial class DomainExpressionLoweringPass {
         var target = ResolveRelationshipTarget(sum.RelationshipName);
         var targetEntity = _domain.Types.OfType<Entity>()
             .FirstOrDefault(e => string.Equals(e.Name, target, StringComparison.Ordinal));
-        Property? property = null;
-        if (targetEntity is not null
-            && DirectRelationshipFacts.TryGetProperty(_domain, targetEntity, sum.PropertyName, _analysis, out var found))
-            property = found;
-        if (property is null) return 0L;
-        var model = new DomainTypeModel(_domain, RuntimeAnalysisCache.Session(_domain).TypeMaps, RuntimeAnalysisCache.Session(_domain).TargetTypeSystem);
+        return targetEntity is null ? 0L : SumSeedOf(_domain, targetEntity, sum.PropertyName, _analysis);
+    }
+
+    /// <summary>The zero of a sum of <paramref name="propertyName"/> over rows of <paramref name="target"/>.</summary>
+    internal static object SumSeedOf(Domain domain, Entity target, string propertyName, INodeMetadataProvider analysis) {
+        if (!DirectRelationshipFacts.TryGetProperty(domain, target, propertyName, analysis, out var property))
+            return 0L;
+        var model = new DomainTypeModel(domain, RuntimeAnalysisCache.Session(domain).TypeMaps, RuntimeAnalysisCache.Session(domain).TargetTypeSystem);
         return model.KindOf(model.SumResult(model.OfProperty(property))) switch {
             NumericKind.Decimal => 0m,
             NumericKind.Float64 => 0.0,

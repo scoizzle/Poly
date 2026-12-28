@@ -335,7 +335,7 @@ public sealed class Wave11EntityReferenceHandlerIntegrationTests {
         var open = MethodSource(handlers, "OpenAsync(string id", "\n    }\n");
         var entryCall = open.IndexOf("Tenant.__ValidateOpen(entitlementRefId, label, true, false)", StringComparison.Ordinal);
         var refLoad = open.IndexOf("_db.Entitlements.SingleOrDefaultAsync(x => x.Id == entitlementRefId", StringComparison.Ordinal);
-        var clientCall = open.IndexOf("Tenant.__ValidateOpen(entitlementRefId, label, false, true)", StringComparison.Ordinal);
+        var clientCall = open.IndexOf("Tenant.__ValidateOpen(entitlementRef, label, false, true)", StringComparison.Ordinal);
         var entityLoad = open.IndexOf("_db.Tenants.SingleOrDefaultAsync(x => x.Id == id", StringComparison.Ordinal);
         await Assert.That(entryCall).IsGreaterThanOrEqualTo(0);
         await Assert.That(refLoad).IsGreaterThan(entryCall);

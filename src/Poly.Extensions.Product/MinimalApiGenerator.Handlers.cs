@@ -983,11 +983,11 @@ public sealed partial class MinimalApiGenerator {
     private static void AddArgumentValidationCall(
         List<Node> nodes, List<Node> locals, ISet<string> takenNames, Node returnType, Entity entity,
         Poly.DomainModeling.Ontology.Action action, IReadOnlyDictionary<string, string> entityRefKeyParameters,
-        ActionArgumentValidationPlan plan, bool entry, bool client) {
+        ActionArgumentValidationPlan plan, bool entry, bool client, bool referencesResolved) {
         var arguments = new List<Node>();
         foreach (var parameter in action.Parameters) {
             arguments.Add(entityRefKeyParameters.TryGetValue(parameter.Name, out var keyName)
-                ? new Variable(keyName)
+                ? new Variable(referencesResolved ? parameter.Name : keyName)
                 : new Variable(parameter.Name));
         }
         if (plan.SeparateClientGuards) {
@@ -1126,7 +1126,8 @@ public sealed partial class MinimalApiGenerator {
         // never loses to a client guard or a missing row.
         if (validationPlan is not null && actionDefinition is not null && validationPlan.PrimaryBeforeReferences)
             AddArgumentValidationCall(nodes, locals, takenNames, returnType, entity, actionDefinition,
-                entityRefKeyParameters, validationPlan, entry: true, client: !validationPlan.SeparateClientGuards);
+                entityRefKeyParameters, validationPlan, entry: true,
+                client: !validationPlan.SeparateClientGuards, referencesResolved: false);
         // Entity-reference action parameters arrive as their target's route key. Resolve each one inside
         // this DbContext, loading the navigations the action reads through it, so the domain action always
         // receives a tracked graph (a missing key is a typed MissingTarget, never a fabricated instance).
@@ -1160,10 +1161,10 @@ public sealed partial class MinimalApiGenerator {
         if (validationPlan is not null && actionDefinition is not null) {
             if (validationPlan.SeparateClientGuards)
                 AddArgumentValidationCall(nodes, locals, takenNames, returnType, entity, actionDefinition,
-                    entityRefKeyParameters, validationPlan, entry: false, client: true);
+                    entityRefKeyParameters, validationPlan, entry: false, client: true, referencesResolved: true);
             else if (!validationPlan.PrimaryBeforeReferences)
                 AddArgumentValidationCall(nodes, locals, takenNames, returnType, entity, actionDefinition,
-                    entityRefKeyParameters, validationPlan, entry: true, client: true);
+                    entityRefKeyParameters, validationPlan, entry: true, client: true, referencesResolved: true);
         }
         foreach (var normalized in normalizedGuardDateTimes) {
             var local = new Variable(normalized.LocalName);

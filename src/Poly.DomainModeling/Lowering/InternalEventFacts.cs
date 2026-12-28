@@ -68,9 +68,9 @@ public static class InternalEventFacts {
             if (endpoint is null)
                 continue;
             var plan = ContractEventSubscriberAnalysis.Analyze(domain, binding, entity, variants);
-            if (plan.ReceiverScope == ContractEventReceiverScope.Unidentified) {
+            if (!plan.IsStateless && (plan.Relationship is null || plan.RelationshipError is not null)) {
                 throw new InvalidOperationException(
-                    $"Event binding '{binding.Name}' on domain '{domain.Name}' does not identify its receiver for action '{entity.Name}.{actionName}'; analysis must reject it before lowering.");
+                    $"Event binding '{binding.Name}' on domain '{domain.Name}' does not resolve a direct relationship for stateful action '{entity.Name}.{actionName}'; analysis must reject it before lowering.");
             }
             return plan;
         }

@@ -34,7 +34,7 @@ internal sealed class DomainCatalogPass : INodeAnalyzer {
                 ResolveTypeReference(context, resultMember.Type, resultMember, $"Result member '{resultMember.Name}'");
                 break;
             case Relationship relationship:
-                ValidateRelationship(context, relationship);
+                ValidateRelationship(context, relationship, context.GetTypeLookup()?.Domain);
                 break;
             case CreateEntityInstance createEntityInstance:
                 ValidateCreateEntity(context, createEntityInstance);
@@ -258,10 +258,17 @@ internal sealed class DomainCatalogPass : INodeAnalyzer {
         return null;
     }
 
-    private static void ValidateRelationship(AnalysisContext context, Relationship relationship) {
+    private static void ValidateRelationship(
+        AnalysisContext context, Relationship relationship, Domain? domain) {
         ValidateRelationshipEndpoint(context, relationship.Source, relationship, relationship.Name, "source");
+        if (domain is not null && IsImportedKeyedEntity(domain, relationship.Target.TypeName))
+            return;
         ValidateRelationshipEndpoint(context, relationship.Target, relationship, relationship.Name, "target");
     }
+
+    private static bool IsImportedKeyedEntity(Domain domain, string typeName) =>
+        domain.ImportedContracts.Any(contract =>
+            contract.EntityKeys.Any(key => string.Equals(key.Entity, typeName, StringComparison.Ordinal)));
 
     private static void ValidateRelationshipEndpoint(
         AnalysisContext context,

@@ -407,7 +407,7 @@ public sealed partial class DomainResolver {
     }
 
     /// <summary>
-    /// <c>Name: bind Contract Endpoint to Action param [where Property == param.field | broadcast]</c>
+    /// <c>Name: bind Contract Endpoint to Action param</c>
     /// </summary>
     private void ParseBind(List<DomainChange> changes) {
         var name = ExpectIdentifier(TokenKind.Identifier, "binding name");
@@ -418,52 +418,7 @@ public sealed partial class DomainResolver {
         Expect(TokenKind.To);
         var actionName = ExpectIdentifier(TokenKind.Identifier, "action name");
         var paramName = ExpectIdentifier(TokenKind.Identifier, "action parameter");
-        string? receiverProperty = null;
-        string? receiverPayloadField = null;
-        var broadcast = false;
-        var sawWhere = false;
-        while (Current.Kind == TokenKind.Identifier
-               && (Current.TextEquals("where") || Current.TextEquals("broadcast"))
-               && !PeekIs(TokenKind.Colon)) {
-            var clauseToken = Current;
-            var isWhere = Current.TextEquals("where");
-            var clauseError = "";
-            var clauseErrorToken = clauseToken;
-            if (isWhere) {
-                if (sawWhere || broadcast) {
-                    clauseError = sawWhere
-                        ? $"Bind '{name}' declares more than one 'where' clause; each bind takes one receiver clause."
-                        : $"Bind '{name}' cannot declare both 'where' and 'broadcast'; they are mutually exclusive.";
-                }
-                else {
-                    sawWhere = true;
-                    Advance();
-                    receiverProperty = ExpectIdentifier(TokenKind.Identifier, "receiver property");
-                    Expect(TokenKind.Eq);
-                    var whereParamToken = Current;
-                    var whereParam = ExpectIdentifier(TokenKind.Identifier, "payload parameter");
-                    Expect(TokenKind.Dot);
-                    receiverPayloadField = ExpectIdentifier(TokenKind.Identifier, "payload field");
-                    if (!string.Equals(whereParam, paramName, StringComparison.Ordinal)) {
-                        clauseError = $"Bind '{name}' where clause must compare receiver property '{receiverProperty}' with '{paramName}.{receiverPayloadField}', not '{whereParam}.{receiverPayloadField}'.";
-                        clauseErrorToken = whereParamToken;
-                    }
-                }
-            }
-            else if (broadcast || sawWhere) {
-                clauseError = broadcast
-                    ? $"Bind '{name}' declares 'broadcast' more than once; each bind takes one receiver clause."
-                    : $"Bind '{name}' cannot declare both 'where' and 'broadcast'; they are mutually exclusive.";
-            }
-            else {
-                broadcast = true;
-                Advance();
-            }
-            if (clauseError.Length > 0)
-                throw GrammarError.Error(clauseError, clauseErrorToken.Line, clauseErrorToken.Col);
-        }
-        changes.Add(new AddContractBindingChange(name, contractName, endpointName, actionName, paramName,
-            receiverProperty, receiverPayloadField, broadcast));
+        changes.Add(new AddContractBindingChange(name, contractName, endpointName, actionName, paramName));
     }
 
     private void ExpectWord(string word) {

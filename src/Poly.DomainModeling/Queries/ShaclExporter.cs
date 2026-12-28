@@ -112,6 +112,8 @@ public static class ShaclExporter {
                     properties.Add(PropertyShape(propertyIri, property, entryAssigned, byName, typeIris));
                     break;
                 case Relationship navigation:
+                    if (!byName.ContainsKey(navigation.Target.TypeName))
+                        break;
                     if (propertyNames.Contains(navigation.Name))
                         throw new InvalidOperationException(
                             $"Entity '{entity.Name}' declares both a property and a navigation named '{navigation.Name}'.");

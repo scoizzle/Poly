@@ -120,9 +120,9 @@ public sealed partial class MinimalApiGenerator {
             if (variants.Count == 0)
                 continue;
             var plan = ContractEventSubscriberAnalysis.Analyze(_domain, binding, entity, variants);
-            if (plan.ReceiverScope == ContractEventReceiverScope.Unidentified) {
+            if (!plan.IsStateless && (plan.Relationship is null || plan.RelationshipError is not null)) {
                 throw new InvalidOperationException(
-                    $"Event binding '{binding.Name}' on domain '{_domain.Name}' does not identify its receiver for action '{entity.Name}.{action.Name}'; analysis must reject it before generation.");
+                    $"Event binding '{binding.Name}' on domain '{_domain.Name}' does not resolve a direct relationship for stateful action '{entity.Name}.{action.Name}'; analysis must reject it before generation.");
             }
             return new EventActionSubscription(binding, plan, variants[0], variants);
         }
@@ -241,24 +241,18 @@ public sealed partial class MinimalApiGenerator {
         var store = GetStorageEntity(entity);
         var key = RouteKeyFor(store);
         Node query = DbMember(Pluralizer.Pluralize(entity.Name));
-        if (plan.ReceiverScope == ContractEventReceiverScope.Filtered) {
-            Node? predicate = null;
-            foreach (var filter in plan.ReceiverFilters) {
-                var field = plan.Fields.FirstOrDefault(candidate =>
-                        string.Equals(candidate.DomainName, filter.PayloadMemberName, StringComparison.Ordinal))
-                    ?? plan.Fields.FirstOrDefault(candidate =>
-                        string.Equals(candidate.MemberName, filter.PayloadMemberName, StringComparison.Ordinal))
-                    ?? throw new InvalidOperationException(
-                        $"Subscriber filter for '{filter.EntityPropertyName}' names payload member '{filter.PayloadMemberName}' that the internal DTO does not carry.");
+        if (plan.Relationship is { } relationship) {
+            var keyField = plan.Fields.FirstOrDefault(candidate =>
+                    string.Equals(candidate.SourceMemberName, relationship.ProducerKeyName, StringComparison.Ordinal))
+                ?? plan.Fields.FirstOrDefault(candidate =>
+                    string.Equals(candidate.DomainName, relationship.ProducerKeyName, StringComparison.Ordinal));
+            if (keyField is not null) {
                 Node condition = new Equal(
-                    new Member(new Variable("x"), filter.EntityPropertyName),
-                    new Member(new Variable("payload"), field.MemberName));
-                predicate = predicate is null
-                    ? condition
-                    : new Poly.AbstractSyntax.Nodes.And(predicate, condition);
+                    new Member(new Variable("x"), relationship.ConsumerPropertyName),
+                    new Member(new Variable("payload"), keyField.MemberName));
+                query = new Invoke(new Member(query, "Where"),
+                    new Lambda([new Parameter("x")], condition));
             }
-            query = new Invoke(new Member(query, "Where"),
-                new Lambda([new Parameter("x")], predicate!));
         }
         var reads = ReadsOf(entity, action);
         var thisReads = reads.Roots.FirstOrDefault(root => root.Name == "this")?.Children ?? [];
@@ -277,11 +271,9 @@ public sealed partial class MinimalApiGenerator {
         locals.Add(entities);
         nodes.Add(new Assignment(entities, ConfiguredAwait(new Invoke(
             new Member(query, "ToListAsync"), new Variable("ct")))));
-        var zeroRows = plan.ReceiverScope == ContractEventReceiverScope.Filtered
-            ? FailureReturn(returnType, "MissingTarget",
+        var zeroRows = FailureReturn(returnType, "MissingTarget",
                 new Constant($"{entity.Name} not found."),
-                new Constant($"{entity.Name}.{action.Name}"))
-            : new Return(SuccessExpression(returnType, isVoid));
+                new Constant($"{entity.Name}.{action.Name}"));
         nodes.Add(new IfStatement(
             new Equal(new Member(entities, "Count"), new Constant(0)),
             new Block([zeroRows])));

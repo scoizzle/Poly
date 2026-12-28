@@ -139,6 +139,8 @@ internal sealed class OwnershipAggregatePass : INodeAnalyzer {
         foreach (var entity in entities) {
             if (counts[entity.Name] != 1) continue;
             foreach (var nav in entity.Navigations) {
+                if (DirectRelationshipFacts.IsCrossDomain(domain, nav))
+                    continue;
                 if (nav.SourceOwnsTarget && counts.GetValueOrDefault(nav.Target.TypeName) == 1)
                     edges.Add((entity, nav));
             }
@@ -162,9 +164,11 @@ internal sealed class OwnershipAggregatePass : INodeAnalyzer {
             .GroupBy(e => e.Name, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.Last(), StringComparer.Ordinal);
         var uniqueEntities = entityLookup.Values.ToList();
-        var relationships = context is not null
-            ? context.GetAllRelationships(domain).ToList()
-            : uniqueEntities.SelectMany(e => e.Navigations).ToList();
+        var relationships = (context is not null
+                ? context.GetAllRelationships(domain)
+                : uniqueEntities.SelectMany(e => e.Navigations))
+            .Where(relationship => !DirectRelationshipFacts.IsCrossDomain(domain, relationship))
+            .ToList();
 
         var incomingRels = new Dictionary<string, List<Relationship>>(StringComparer.Ordinal);
         foreach (var rel in relationships) {

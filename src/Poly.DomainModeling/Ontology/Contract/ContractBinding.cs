@@ -8,8 +8,5 @@ public sealed record ContractBinding(
     string EndpointName,
     string ActionName,
     string LocalParameterName,
-    IReadOnlyList<ContractFieldMap> FieldMaps,
-    string? ReceiverProperty = null,
-    string? ReceiverPayloadField = null,
-    bool Broadcast = false
+    IReadOnlyList<ContractFieldMap> FieldMaps
 ) : DomainMember(Name);

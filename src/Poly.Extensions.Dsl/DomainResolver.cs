@@ -44,6 +44,9 @@ public sealed partial class DomainResolver : DslCursor {
     private readonly HashSet<string> _entityNames = new(StringComparer.Ordinal);
     private readonly HashSet<string> _enumTypeNames = new(StringComparer.Ordinal);
     private readonly HashSet<string> _valueTypeNames = new(StringComparer.Ordinal);
+    // Imported public entity names are navigation targets for cross-domain direct relationships,
+    // not value/property types: a stored reference is the exported <Entity>Ref or the key scalar.
+    private readonly HashSet<string> _importedEntityNames = new(StringComparer.Ordinal);
     private readonly HashSet<string> _primitiveTypeNames = new(StringComparer.Ordinal);
 
     private readonly Dictionary<string, HashSet<string>> _entityStageNames = new(StringComparer.Ordinal);
@@ -239,7 +242,7 @@ public sealed partial class DomainResolver : DslCursor {
                 _enumTypeNames.Add(importedEnum.Name);
             foreach (var entity in contract.Entities) {
                 _valueTypeNames.Add(entity + "Ref");
-                _valueTypeNames.Add(entity);
+                _importedEntityNames.Add(entity);
             }
         }
 
@@ -272,7 +275,9 @@ public sealed partial class DomainResolver : DslCursor {
     /// </summary>
     private bool IsPropertyTypeName(string name) =>
         IsKnownPrimitiveName(name)
-        || (!_entityNames.Contains(name) && (_enumTypeNames.Contains(name) || _valueTypeNames.Contains(name)));
+        || (!_entityNames.Contains(name)
+            && !_importedEntityNames.Contains(name)
+            && (_enumTypeNames.Contains(name) || _valueTypeNames.Contains(name)));
 
     private void IndexPrimitiveNames(List<DomainChange> changes) {
         foreach (var def in CanonicalBuiltInTypeCatalog.Definitions)

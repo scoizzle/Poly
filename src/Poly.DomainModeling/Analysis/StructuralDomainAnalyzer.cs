@@ -177,7 +177,9 @@ internal sealed class StructuralDomainAnalyzer : INodeAnalyzer {
                     continue;
                 }
 
-                var nav = entity.Navigations.FirstOrDefault(n => string.Equals(n.Name, member, StringComparison.Ordinal));
+                var nav = entity.Navigations.FirstOrDefault(n =>
+                    !DirectRelationshipFacts.IsCrossDomain(domain, n)
+                    && string.Equals(n.Name, member, StringComparison.Ordinal));
                 if (nav is null) {
                     ReportInvalidKey(context, entity,
                         $"Entity '{entity.Name}' key names '{member}', which is not a property or navigation of the entity.");
@@ -219,6 +221,8 @@ internal sealed class StructuralDomainAnalyzer : INodeAnalyzer {
 
         foreach (var entity in domain.Types.OfType<Entity>()) {
             foreach (var nav in entity.Navigations) {
+                if (DirectRelationshipFacts.IsCrossDomain(domain, nav))
+                    continue;
                 if (nav.IsRequiredToOne() && string.Equals(nav.Target.TypeName, entity.Name, StringComparison.Ordinal))
                     context.ReportError(
                         nav,
@@ -235,6 +239,8 @@ internal sealed class StructuralDomainAnalyzer : INodeAnalyzer {
             state[entity.Name] = false;
             path.Add(entity.Name);
             foreach (var nav in entity.Navigations) {
+                if (DirectRelationshipFacts.IsCrossDomain(domain, nav))
+                    continue;
                 if (!nav.IsRequiredToOne()
                     || string.Equals(nav.Target.TypeName, entity.Name, StringComparison.Ordinal)
                     || !entities.TryGetValue(nav.Target.TypeName, out var target))
@@ -314,9 +320,12 @@ internal sealed class StructuralDomainAnalyzer : INodeAnalyzer {
         var reportedPairs = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var entity in domain.Types.OfType<Entity>()) {
-            foreach (var nav in entity.Navigations)
+            foreach (var nav in entity.Navigations) {
+                if (DirectRelationshipFacts.IsCrossDomain(domain, nav))
+                    continue;
                 ReportDeclaredInverse(context, entities, entity, nav, reportedPairs);
-            ReportDuplicateViaClaims(context, entities, entity);
+            }
+            ReportDuplicateViaClaims(context, domain, entities, entity);
         }
 
         // D4 (Q10): an undeclared pairing with more than one candidate is ambiguous —
@@ -343,6 +352,8 @@ internal sealed class StructuralDomainAnalyzer : INodeAnalyzer {
             var byTarget = new Dictionary<string, List<Relationship>>(StringComparer.Ordinal);
             var targetOrder = new List<string>();
             foreach (var nav in entity.Navigations) {
+                if (DirectRelationshipFacts.IsCrossDomain(domain, nav))
+                    continue;
                 if (!byTarget.TryGetValue(nav.Target.TypeName, out var navs)) {
                     navs = [];
                     byTarget[nav.Target.TypeName] = navs;
@@ -458,10 +469,13 @@ internal sealed class StructuralDomainAnalyzer : INodeAnalyzer {
     /// </summary>
     private static void ReportDuplicateViaClaims(
         AnalysisContext context,
+        Domain domain,
         IReadOnlyDictionary<string, Entity> entities,
         Entity entity) {
         Dictionary<string, Relationship>? claimed = null;
         foreach (var nav in entity.Navigations) {
+            if (DirectRelationshipFacts.IsCrossDomain(domain, nav))
+                continue;
             if (nav.Inverse is not { Length: > 0 } inverseName)
                 continue;
             if (!entities.TryGetValue(nav.Target.TypeName, out var target))

@@ -708,27 +708,3 @@ E	ladder:TopLevel:ParseContractEvent#3/TopLevel:ParseContractEvent#4	TopLevel:Pa
 R	ladder:TopLevel:ParseContractEvent#3/TopLevel:ParseContractEvent#4	domain A\nNote: event Payload on E	GrammarException @2:25 off=-1 len=0 :: Expected Dot, got '' (EndOfFile)
 E	ladder:TopLevel:ParseContractEvent#4/TopLevel:ParseContractEvent#5	TopLevel:ParseContractEvent#4	TopLevel:ParseContractEvent#5	domain A\nNote: event Payload on E	GrammarException @2:25 off=-1 len=0 :: Expected Dot, got '' (EndOfFile)
 R	ladder:TopLevel:ParseContractEvent#4/TopLevel:ParseContractEvent#5	domain A\nNote: event Payload on E.	GrammarException @2:26 off=-1 len=0 :: Expected observable stage or action, got ''
-E	site:TopLevel:ParseBind#8	TopLevel:ParseBind#8	-	domain D\nB: bind C E to Go request where	GrammarException @2:32 off=-1 len=0 :: Expected receiver property, got ''
-E	site:TopLevel:ParseBind#9	TopLevel:ParseBind#9	-	domain D\nB: bind C E to Go request where slot	GrammarException @2:37 off=-1 len=0 :: Expected Eq, got '' (EndOfFile)
-E	site:TopLevel:ParseBind#10	TopLevel:ParseBind#10	-	domain D\nB: bind C E to Go request where slot ==	GrammarException @2:40 off=-1 len=0 :: Expected payload parameter, got ''
-E	site:TopLevel:ParseBind#11	TopLevel:ParseBind#11	-	domain D\nB: bind C E to Go request where slot == request	GrammarException @2:48 off=-1 len=0 :: Expected Dot, got '' (EndOfFile)
-E	site:TopLevel:ParseBind#12	TopLevel:ParseBind#12	-	domain D\nB: bind C E to Go request where slot == request.	GrammarException @2:49 off=-1 len=0 :: Expected payload field, got ''
-E	site:TopLevel:ParseBind#13	TopLevel:ParseBind#13	-	domain D\nB: bind C E to Go request where slot == request.slot where slot == request.slot	GrammarException @2:54 off=-1 len=0 :: Bind 'B' declares more than one 'where' clause; each bind takes one receiver clause.
-E	off:E:Eq:eof	TopLevel:ParseBind#9	-	domain D\nB: bind C E to Go request where slot	GrammarException @2:37 off=-1 len=0 :: Expected Eq, got '' (EndOfFile)
-E	off:E:Eq:kw	TopLevel:ParseBind#9	-	domain D\nB: bind C E to Go request where slot entity	GrammarException @2:38 off=-1 len=0 :: Expected Eq, got 'entity' (Entity)
-E	off:E:Eq:str	TopLevel:ParseBind#9	-	domain D\nB: bind C E to Go request where slot "s"	GrammarException @2:38 off=-1 len=0 :: Expected Eq, got 's' (StringLiteral)
-E	off:EI:receiver property:eof	TopLevel:ParseBind#8	-	domain D\nB: bind C E to Go request where	GrammarException @2:32 off=-1 len=0 :: Expected receiver property, got ''
-E	off:EI:receiver property:kw	TopLevel:ParseBind#8	-	domain D\nB: bind C E to Go request where entity	GrammarException @2:33 off=-1 len=0 :: Expected receiver property, got 'entity'
-E	off:EI:receiver property:str	TopLevel:ParseBind#8	-	domain D\nB: bind C E to Go request where "s"	GrammarException @2:33 off=-1 len=0 :: Expected receiver property, got 's'
-E	off:EI:payload parameter:eof	TopLevel:ParseBind#10	-	domain D\nB: bind C E to Go request where slot ==	GrammarException @2:40 off=-1 len=0 :: Expected payload parameter, got ''
-E	off:EI:payload parameter:kw	TopLevel:ParseBind#10	-	domain D\nB: bind C E to Go request where slot == entity	GrammarException @2:41 off=-1 len=0 :: Expected payload parameter, got 'entity'
-E	off:EI:payload parameter:str	TopLevel:ParseBind#10	-	domain D\nB: bind C E to Go request where slot == "s"	GrammarException @2:41 off=-1 len=0 :: Expected payload parameter, got 's'
-E	off:EI:payload field:eof	TopLevel:ParseBind#12	-	domain D\nB: bind C E to Go request where slot == request.	GrammarException @2:49 off=-1 len=0 :: Expected payload field, got ''
-E	off:EI:payload field:kw	TopLevel:ParseBind#12	-	domain D\nB: bind C E to Go request where slot == request.entity	GrammarException @2:49 off=-1 len=0 :: Expected payload field, got 'entity'
-E	off:EI:payload field:str	TopLevel:ParseBind#12	-	domain D\nB: bind C E to Go request where slot == request."s"	GrammarException @2:49 off=-1 len=0 :: Expected payload field, got 's'
-E	ladder:TopLevel:ParseBind#7/TopLevel:ParseBind#8	TopLevel:ParseBind#7	-	domain D\nB: bind C E to Go	GrammarException @2:18 off=-1 len=0 :: Expected action parameter, got ''
-E	ladder:TopLevel:ParseBind#8/TopLevel:ParseBind#9	TopLevel:ParseBind#8	-	domain D\nB: bind C E to Go request where	GrammarException @2:32 off=-1 len=0 :: Expected receiver property, got ''
-E	ladder:TopLevel:ParseBind#9/TopLevel:ParseBind#10	TopLevel:ParseBind#9	-	domain D\nB: bind C E to Go request where slot	GrammarException @2:37 off=-1 len=0 :: Expected Eq, got '' (EndOfFile)
-E	ladder:TopLevel:ParseBind#10/TopLevel:ParseBind#11	TopLevel:ParseBind#10	-	domain D\nB: bind C E to Go request where slot ==	GrammarException @2:40 off=-1 len=0 :: Expected payload parameter, got ''
-E	ladder:TopLevel:ParseBind#11/TopLevel:ParseBind#12	TopLevel:ParseBind#11	-	domain D\nB: bind C E to Go request where slot == request	GrammarException @2:48 off=-1 len=0 :: Expected Dot, got '' (EndOfFile)
-E	ladder:TopLevel:ParseBind#12/TopLevel:ParseBind#13	TopLevel:ParseBind#12	-	domain D\nB: bind C E to Go request where slot == request.	GrammarException @2:49 off=-1 len=0 :: Expected payload field, got ''

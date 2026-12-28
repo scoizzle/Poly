@@ -27,6 +27,13 @@ internal sealed partial class EffectAnalyzer {
                 DomainModelDiagnosticCodes.EffectBinding);
             return;
         }
+        if (DirectRelationshipFacts.IsCrossDomain(domain, relationship)) {
+            context.ReportError(
+                effect,
+                $"'{form}' cannot target cross-domain direct relationship '{entity.Name}.{relationshipName}' to imported entity '{relationship.Target.TypeName}'. Cross-domain entities are read-only references: store the companion key scalar instead.",
+                DomainModelDiagnosticCodes.ImportedEntityReadOnlyReference);
+            return;
+        }
         if (relationship.SourceOwnsTarget) {
             context.ReportError(
                 effect,

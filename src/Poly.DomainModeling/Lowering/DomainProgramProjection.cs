@@ -51,7 +51,9 @@ public static class DomainProgramProjection {
         ArgumentNullException.ThrowIfNull(metadata);
         ContractToleranceGate.ThrowIfAny(domain, metadata);
         using var paths = LoweringSourceLocations.IndexPaths(domain);
-        var domainRelationships = metadata.GetAllRelationships(domain);
+        var domainRelationships = metadata.GetAllRelationships(domain)
+            .Where(relationship => !DirectRelationshipFacts.IsCrossDomain(domain, relationship))
+            .ToList();
         var entities = domain.Types.OfType<Entity>().ToList();
         var entityLookup = entities.ToDictionary(e => e.Name, StringComparer.Ordinal);
         var result = new List<TypeDefinitionNode>();

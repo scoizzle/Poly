@@ -136,6 +136,10 @@ public static class JsonSchemaExporter {
                         required.Add(property.Name);
                     break;
                 case Relationship navigation:
+                    // A cross-domain direct relationship is a local key scalar (companion property),
+                    // not a schema reference to a foreign entity type.
+                    if (!byName.ContainsKey(navigation.Target.TypeName))
+                        break;
                     if (propertyNames.Contains(navigation.Name))
                         throw new InvalidOperationException(
                             $"Entity '{name}' declares both a property and a navigation named '{navigation.Name}'.");

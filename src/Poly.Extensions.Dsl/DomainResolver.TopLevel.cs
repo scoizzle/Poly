@@ -423,7 +423,8 @@ public sealed partial class DomainResolver {
         var broadcast = false;
         var sawWhere = false;
         while (Current.Kind == TokenKind.Identifier
-               && (Current.TextEquals("where") || Current.TextEquals("broadcast"))) {
+               && (Current.TextEquals("where") || Current.TextEquals("broadcast"))
+               && !PeekIs(TokenKind.Colon)) {
             var clauseToken = Current;
             var isWhere = Current.TextEquals("where");
             var clauseError = "";

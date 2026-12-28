@@ -560,7 +560,7 @@ public class GeneratedHostEventBridgeIntegrationTests {
 
     [Test]
     [Timeout(600_000)]
-    public async Task BuiltWorkspace_UnfilteredAllInstances_IgnoresAggregateIdAndPersistsEveryRow(CancellationToken cancellationToken) {
+    public async Task BuiltWorkspace_ExplicitBroadcast_IgnoresAggregateIdAndPersistsEveryRow(CancellationToken cancellationToken) {
         _ = cancellationToken;
         var directory = await BuildWorkspaceAsync(new Dictionary<string, string> {
             ["producer.poly"] = BadIdProducer,
@@ -610,17 +610,17 @@ public class GeneratedHostEventBridgeIntegrationTests {
                             "e0", "producer", "PFinished", "k0", new P { Reason = "ok" },
                             shadowKey.ToString(CultureInfo.InvariantCulture)));
                         if (!valid.Succeeded)
-                            return Fail("all-instances dispatch failed: " + valid.ErrorMessage);
+                            return Fail("explicit-broadcast dispatch failed: " + valid.ErrorMessage);
                         var arbitrary = handler.Handle(new EventEnvelope<P>(
                             "e1", "producer", "PFinished", "k1", new P { Reason = "bad" }, "run_abc"));
                         if (!arbitrary.Succeeded)
-                            return Fail("arbitrary aggregate id failed despite AllInstances scope");
+                            return Fail("arbitrary aggregate id failed despite explicit broadcast scope");
                         using (var verify = new ConsumerBadDbContext(consumerOptions)) {
                             var items = verify.Set<Item>().OrderBy(item => EF.Property<int>(item, "Id")).ToList();
                             if (items.Count != 2)
-                                return Fail("all-instances dispatch changed consumer row count");
+                                return Fail("explicit-broadcast dispatch changed consumer row count");
                             if (items.Any(item => !item.Done))
-                                return Fail("all-instances dispatch did not update every row");
+                                return Fail("explicit-broadcast dispatch did not update every row");
                         }
                         using (var db = new ConsumerBadDbContext(consumerOptions)) {
                             db.Set<Item>().RemoveRange(db.Set<Item>().ToList());
@@ -629,7 +629,7 @@ public class GeneratedHostEventBridgeIntegrationTests {
                         var empty = handler.Handle(new EventEnvelope<P>(
                             "e2", "producer", "PFinished", "k2", new P { Reason = "none" }, "not-an-int"));
                         if (!empty.Succeeded)
-                            return Fail("zero-row AllInstances dispatch did not succeed");
+                            return Fail("zero-row explicit-broadcast dispatch did not succeed");
                         Console.WriteLine("ok");
                         return 0;
                     }

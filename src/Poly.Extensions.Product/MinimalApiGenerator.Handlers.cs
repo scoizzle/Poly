@@ -212,10 +212,6 @@ public sealed partial class MinimalApiGenerator {
         var definition = subscription.Definition;
         var binding = subscription.Binding;
         var plan = subscription.Plan;
-        if (plan.ReceiverScope == ContractEventReceiverScope.Unidentified) {
-            throw new InvalidOperationException(
-                $"Event binding '{binding.Name}' on domain '{_domain.Name}' does not identify its receiver for action '{entity.Name}.{action.Name}'; analysis must reject it before generation.");
-        }
         var isVoid = action.IsVoid || action.ResultTypeName is null;
         var returnType = isVoid
             ? new NamedTypeReference("DomainResult", "Poly.Runtime")

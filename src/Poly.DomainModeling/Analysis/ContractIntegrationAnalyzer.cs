@@ -198,7 +198,7 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
         }
     }
 
-    private static bool IsPrimitiveSurfaceType(string typeName) => typeName is
+    internal static bool IsPrimitiveSurfaceType(string typeName) => typeName is
         "Text" or "String" or "Number" or "Int" or "Int32" or "Int64" or "Boolean" or "Bool"
         or "Decimal" or "Float" or "Float32" or "Float64" or "Double" or "Uuid" or "Guid"
         or "Date" or "Time" or "DateTime" or "Timestamp" or "Duration" or "TimeSpan" or "Binary";
@@ -688,6 +688,15 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
             ValidateEventReceiverBinding(
                 context, domain, binding, actionOwner, actionVariants, localParam, contract, boundaryEndpoint);
         }
+        else if (boundaryEndpoint is { Kind: ContractEndpointKind.Operation }
+                 && (binding.Broadcast
+                     || !string.IsNullOrWhiteSpace(binding.ReceiverProperty)
+                     || !string.IsNullOrWhiteSpace(binding.ReceiverPayloadField))) {
+            context.ReportError(
+                binding,
+                $"Contract binding '{binding.Name}' targets operation '{boundaryEndpoint.Name}' on contract '{contract.Name}' and declares a receiver 'where' or 'broadcast' clause; receiver clauses apply only to contract event binds.",
+                DomainModelDiagnosticCodes.ContractEventReceiverBinding);
+        }
     }
 
     private static void ValidateEventReceiverBinding(
@@ -768,6 +777,20 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
                 binding,
                 $"{subject} could not be analyzed: {ex.Message}",
                 DomainModelDiagnosticCodes.ContractIntegration);
+            return;
+        }
+        if (plan.IsStateless && hasReceiverProperty) {
+            context.ReportError(
+                binding,
+                $"{subject} is a stateless handler and cannot declare a receiver 'where' clause; a stateless handler validates payload without loading a receiver row. Remove the where clause or make the handler touch its receiver.",
+                DomainModelDiagnosticCodes.ContractEventReceiverBinding);
+            return;
+        }
+        if (binding.Broadcast && plan.ReceiverFilters.Count > 0) {
+            context.ReportError(
+                binding,
+                $"{subject} combines 'broadcast' with an inline receiver require equality filter; broadcast sends the event to every '{actionOwner.Name}' instance and cannot filter receivers. Remove the inline receiver equality filter or replace 'broadcast' with a receiver 'where' clause.",
+                DomainModelDiagnosticCodes.ContractEventReceiverBinding);
             return;
         }
         if (plan.ReceiverScope == ContractEventReceiverScope.Unidentified) {

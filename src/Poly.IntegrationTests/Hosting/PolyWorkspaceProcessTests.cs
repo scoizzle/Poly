@@ -482,6 +482,7 @@ public class PolyWorkspaceProcessTests {
                         if (!accepted.IsSuccess) return 5;
                         using (var verifyRealtime = new RealtimeDbContext(realtimeOptions)) {
                             if (verifyRealtime.Set<DocumentFeed>().Single(f => f.Id == "p1").Revision != 7) return 6;
+                            if (verifyRealtime.Set<DocumentFeed>().Single(f => f.Id == "p2").Revision != 0) return 23;
                         }
 
                         // #1578: a failed synchronous handler returns its failure before the caller saves; the

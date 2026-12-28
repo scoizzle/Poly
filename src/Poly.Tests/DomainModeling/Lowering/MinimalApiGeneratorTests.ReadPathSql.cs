@@ -228,12 +228,19 @@ public partial class MinimalApiGeneratorTests {
     }
 
     [Test]
-    public async Task DbContext_BumpVersionsUsesCachedVersionProperty() {
+    public async Task DbContext_BumpVersionsResolvesVersionPropertyOnSharedBase() {
         var compiled = new HostCompilation(ProductCatalog.Create, ProductCatalog.ImplicitIds)
             .Compile("domain Bump\nItem: entity { Name: Text unique }", CompileMode.Db, DbmsPack.Sqlite);
         await Assert.That(compiled.Success).IsTrue().Because(compiled.Errors is null ? "" : string.Join("; ", compiled.Errors));
         var context = compiled.Files!.Single(f => f.FileName == "BumpDbContext.cs").Source;
-        var bump = MethodSource(context, "private void BumpVersions()", "\n    }\n");
+        var runtime = compiled.Files!.Single(f => f.FileName == "Poly.Runtime.cs").Source;
+        await Assert.That(context).Contains(": PolyDbContext");
+        await Assert.That(context).DoesNotContain("BumpVersions");
+        await Assert.That(runtime).Contains("private void BumpVersions()");
+        await Assert.That(runtime).Contains("entityType.FindProperty(this.VersionPropertyName)");
+        await Assert.That(runtime).DoesNotContain("_versionProperties");
+        await Assert.That(runtime).DoesNotContain("ContainsKey(entityType)");
+        var bump = MethodSource(runtime, "private void BumpVersions()", "\n    }\n");
         await Assert.That(bump).Contains("entry.Property(versionProperty).CurrentValue");
         await Assert.That(bump).DoesNotContain("entry.Property(\"Version\")");
     }

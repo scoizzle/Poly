@@ -251,8 +251,50 @@ public sealed class WorkspaceCodegenQualityTests {
         var dbContext = Source("PagesDbContext.cs");
         await Assert.That(dbContext).Contains("modelBuilder.Entity<Page>(b => {");
         await Assert.That(dbContext).DoesNotContain("=>        {");
-        await Assert.That(dbContext).DoesNotContain("public void BumpVersions(");
-        await Assert.That(dbContext).Contains("private void BumpVersions()");
+        await Assert.That(dbContext).Contains("class PagesDbContext : PolyDbContext");
+        await Assert.That(dbContext).DoesNotContain("BumpVersions");
+        await Assert.That(dbContext).DoesNotContain("BeforeSave");
+        await Assert.That(dbContext).DoesNotContain("_versionProperties");
+        await Assert.That(dbContext).DoesNotContain("SaveChanges(");
+        await Assert.That(dbContext).DoesNotContain("SaveChangesAsync(");
+        await Assert.That(runtime).Contains("public abstract class PolyDbContext");
+        await Assert.That(runtime).Contains("private void BumpVersions()");
+        await Assert.That(runtime).Contains("private bool BeforeSave()");
+        await Assert.That(runtime.Split("public abstract class PolyDbContext").Length - 1).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task WorkspacePlan_EveryGeneratedDbContextInheritsOneSharedRuntimeBase() {
+        const string alpha = """
+            domain Alpha
+            uses persistence
+            Item: entity { Name: Text }
+            """;
+        const string beta = """
+            domain Beta
+            uses persistence
+            Item: entity { Name: Text }
+            """;
+        var compiled = Compile(("alpha.poly", alpha), ("beta.poly", beta));
+        await Assert.That(compiled.Succeeded).IsTrue().Because(
+            string.Join("; ", compiled.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
+        var plan = WorkspaceCSharpGenerator.Plan(compiled.Documents);
+        var contexts = compiled.Documents
+            .SelectMany(document => document.Files)
+            .Where(file => file.FileName.EndsWith("DbContext.cs", StringComparison.Ordinal))
+            .ToList();
+        await Assert.That(contexts.Count).IsGreaterThanOrEqualTo(2);
+        foreach (var context in contexts) {
+            await Assert.That(context.Source).Contains(": PolyDbContext").Because(context.FileName);
+            await Assert.That(context.Source).DoesNotContain("BeforeSave").Because(context.FileName);
+            await Assert.That(context.Source).DoesNotContain("BumpVersions").Because(context.FileName);
+            await Assert.That(context.Source).DoesNotContain("_versionProperties").Because(context.FileName);
+            await Assert.That(context.Source).DoesNotContain("SaveChanges(").Because(context.FileName);
+        }
+        var runtime = plan.Files.Single(file => file.RelativePath == "Poly.Runtime/Poly.Runtime.cs").Text;
+        await Assert.That(runtime.Split("public abstract class PolyDbContext").Length - 1).IsEqualTo(1);
+        await Assert.That(runtime).Contains("public override int SaveChanges(bool acceptAllChangesOnSuccess)");
+        await Assert.That(runtime).Contains("private void BumpVersions()");
     }
 
     [Test]

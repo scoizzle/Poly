@@ -24,11 +24,20 @@ internal class Delivery
     {
         this.Truck = child;
     }
-    internal DomainResult Confirm(string notes)
+    internal static DomainFailure? __ValidateConfirm(string notes)
     {
         if (notes == null)
         {
-            return DomainResult.Failure(DomainFailure.Required("'notes' is required.", "Delivery.Confirm"));
+            return DomainFailure.Required("'notes' is required.", "Delivery.Confirm");
+        }
+        return null;
+    }
+    internal DomainResult Confirm(string notes)
+    {
+        var __validationFailure0 = Delivery.__ValidateConfirm(notes);
+        if (__validationFailure0 != null)
+        {
+            return DomainResult.Failure(__validationFailure0);
         }
         this.Notes = notes;
         return DomainResult.Success();

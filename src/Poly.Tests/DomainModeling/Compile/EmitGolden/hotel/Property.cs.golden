@@ -54,11 +54,20 @@ internal class Property
         this._rooms.Add(child);
         child.AttachProperty(this);
     }
-    internal DomainResult<Hall> AddHall(string name, long seats, long rate)
+    internal static DomainFailure? __ValidateAddHall(string name, long seats, long rate)
     {
         if (name == null)
         {
-            return DomainResult<Hall>.Failure(DomainFailure.Required("'name' is required.", "Property.AddHall"));
+            return DomainFailure.Required("'name' is required.", "Property.AddHall");
+        }
+        return null;
+    }
+    internal DomainResult<Hall> AddHall(string name, long seats, long rate)
+    {
+        var __validationFailure0 = Property.__ValidateAddHall(name, seats, rate);
+        if (__validationFailure0 != null)
+        {
+            return DomainResult<Hall>.Failure(__validationFailure0);
         }
         if (this.CurrentStage != PropertyStage.Open)
         {

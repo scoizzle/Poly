@@ -56,11 +56,20 @@ internal class Visit
     {
         this.PrimaryDoctor = child;
     }
-    internal DomainResult AssignDoctor(Doctor doctor)
+    internal static DomainFailure? __ValidateAssignDoctor(object? doctor)
     {
         if (doctor == null)
         {
-            return DomainResult.Failure(DomainFailure.Required("'doctor' is required.", "Visit.AssignDoctor"));
+            return DomainFailure.Required("'doctor' is required.", "Visit.AssignDoctor");
+        }
+        return null;
+    }
+    internal DomainResult AssignDoctor(Doctor doctor)
+    {
+        var __validationFailure0 = Visit.__ValidateAssignDoctor(doctor);
+        if (__validationFailure0 != null)
+        {
+            return DomainResult.Failure(__validationFailure0);
         }
         this.Reason = "assigned";
         return DomainResult.Success();

@@ -240,15 +240,24 @@ internal class Opportunity
         }
         return DomainResult.Success();
     }
-    internal DomainResult Capture(ChargeRequest request)
+    internal static DomainFailure? __ValidateCapture(ChargeRequest request)
     {
         if (request == null)
         {
-            return DomainResult.Failure(DomainFailure.Required("'request' is required.", "Opportunity.Capture"));
+            return DomainFailure.Required("'request' is required.", "Opportunity.Capture");
         }
         if (request.Currency == null)
         {
-            return DomainResult.Failure(DomainFailure.Required("'Currency' is required.", "request.Currency"));
+            return DomainFailure.Required("'Currency' is required.", "request.Currency");
+        }
+        return null;
+    }
+    internal DomainResult Capture(ChargeRequest request)
+    {
+        var __validationFailure0 = Opportunity.__ValidateCapture(request);
+        if (__validationFailure0 != null)
+        {
+            return DomainResult.Failure(__validationFailure0);
         }
         if (this.CurrentStage != OpportunityStage.Commit)
         {

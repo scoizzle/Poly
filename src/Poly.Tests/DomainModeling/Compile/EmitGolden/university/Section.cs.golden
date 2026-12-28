@@ -88,11 +88,20 @@ internal class Section
         this.CurrentStage = SectionStage.Closed;
         return DomainResult.Success();
     }
-    internal DomainResult<WaitOffer> Queue(Student who)
+    internal static DomainFailure? __ValidateQueue(object? who)
     {
         if (who == null)
         {
-            return DomainResult<WaitOffer>.Failure(DomainFailure.Required("'who' is required.", "Section.Queue"));
+            return DomainFailure.Required("'who' is required.", "Section.Queue");
+        }
+        return null;
+    }
+    internal DomainResult<WaitOffer> Queue(Student who)
+    {
+        var __validationFailure0 = Section.__ValidateQueue(who);
+        if (__validationFailure0 != null)
+        {
+            return DomainResult<WaitOffer>.Failure(__validationFailure0);
         }
         if (this.CurrentStage != SectionStage.Open)
         {

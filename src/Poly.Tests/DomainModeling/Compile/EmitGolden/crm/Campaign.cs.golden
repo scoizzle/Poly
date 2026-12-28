@@ -39,11 +39,20 @@ internal class Campaign
         this._members.Add(child);
         child.AttachCampaign(this);
     }
-    internal DomainResult<CampaignMember> Enroll(Contact who)
+    internal static DomainFailure? __ValidateEnroll(object? who)
     {
         if (who == null)
         {
-            return DomainResult<CampaignMember>.Failure(DomainFailure.Required("'who' is required.", "Campaign.Enroll"));
+            return DomainFailure.Required("'who' is required.", "Campaign.Enroll");
+        }
+        return null;
+    }
+    internal DomainResult<CampaignMember> Enroll(Contact who)
+    {
+        var __validationFailure0 = Campaign.__ValidateEnroll(who);
+        if (__validationFailure0 != null)
+        {
+            return DomainResult<CampaignMember>.Failure(__validationFailure0);
         }
         if (this.CurrentStage != CampaignStage.Active)
         {

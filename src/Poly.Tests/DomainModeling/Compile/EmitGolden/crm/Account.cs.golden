@@ -113,15 +113,24 @@ internal class Account
         this._tickets.Add(child);
         child.AttachAccount(this);
     }
-    internal DomainResult<Site> PlaceHq(string city, string region)
+    internal static DomainFailure? __ValidatePlaceHq(string city, string region)
     {
         if (city == null)
         {
-            return DomainResult<Site>.Failure(DomainFailure.Required("'city' is required.", "Account.PlaceHq"));
+            return DomainFailure.Required("'city' is required.", "Account.PlaceHq");
         }
         if (region == null)
         {
-            return DomainResult<Site>.Failure(DomainFailure.Required("'region' is required.", "Account.PlaceHq"));
+            return DomainFailure.Required("'region' is required.", "Account.PlaceHq");
+        }
+        return null;
+    }
+    internal DomainResult<Site> PlaceHq(string city, string region)
+    {
+        var __validationFailure0 = Account.__ValidatePlaceHq(city, region);
+        if (__validationFailure0 != null)
+        {
+            return DomainResult<Site>.Failure(__validationFailure0);
         }
         if (this.CurrentStage != AccountStage.Open)
         {
@@ -139,15 +148,24 @@ internal class Account
         var __created1 = __create0.Value;
         return DomainResult<Site>.Success(__created1);
     }
-    internal DomainResult<Contact> AddContact(string name, string email, IStoragePort db)
+    internal static DomainFailure? __ValidateAddContact(string name, string email)
     {
         if (name == null)
         {
-            return DomainResult<Contact>.Failure(DomainFailure.Required("'name' is required.", "Account.AddContact"));
+            return DomainFailure.Required("'name' is required.", "Account.AddContact");
         }
         if (email == null)
         {
-            return DomainResult<Contact>.Failure(DomainFailure.Required("'email' is required.", "Account.AddContact"));
+            return DomainFailure.Required("'email' is required.", "Account.AddContact");
+        }
+        return null;
+    }
+    internal DomainResult<Contact> AddContact(string name, string email, IStoragePort db)
+    {
+        var __validationFailure0 = Account.__ValidateAddContact(name, email);
+        if (__validationFailure0 != null)
+        {
+            return DomainResult<Contact>.Failure(__validationFailure0);
         }
         if (this.CurrentStage != AccountStage.Open)
         {
@@ -161,11 +179,20 @@ internal class Account
         var __created1 = __create0.Value;
         return DomainResult<Contact>.Success(__created1);
     }
-    internal DomainResult<Contact> ConvertLead(Lead lead, IStoragePort db)
+    internal static DomainFailure? __ValidateConvertLead(object? lead)
     {
         if (lead == null)
         {
-            return DomainResult<Contact>.Failure(DomainFailure.Required("'lead' is required.", "Account.ConvertLead"));
+            return DomainFailure.Required("'lead' is required.", "Account.ConvertLead");
+        }
+        return null;
+    }
+    internal DomainResult<Contact> ConvertLead(Lead lead, IStoragePort db)
+    {
+        var __validationFailure0 = Account.__ValidateConvertLead(lead);
+        if (__validationFailure0 != null)
+        {
+            return DomainResult<Contact>.Failure(__validationFailure0);
         }
         if (this.CurrentStage != AccountStage.Open)
         {
@@ -179,11 +206,20 @@ internal class Account
         var __created1 = __create0.Value;
         return DomainResult<Contact>.Success(__created1);
     }
-    internal DomainResult<Opportunity> OpenDeal(string title, long amount)
+    internal static DomainFailure? __ValidateOpenDeal(string title, long amount)
     {
         if (title == null)
         {
-            return DomainResult<Opportunity>.Failure(DomainFailure.Required("'title' is required.", "Account.OpenDeal"));
+            return DomainFailure.Required("'title' is required.", "Account.OpenDeal");
+        }
+        return null;
+    }
+    internal DomainResult<Opportunity> OpenDeal(string title, long amount)
+    {
+        var __validationFailure0 = Account.__ValidateOpenDeal(title, amount);
+        if (__validationFailure0 != null)
+        {
+            return DomainResult<Opportunity>.Failure(__validationFailure0);
         }
         if (this.CurrentStage != AccountStage.Open)
         {
@@ -206,11 +242,20 @@ internal class Account
         this.CurrentStage = AccountStage.Archived;
         return DomainResult.Success();
     }
-    internal DomainResult<Ticket> OpenTicket(string subject)
+    internal static DomainFailure? __ValidateOpenTicket(string subject)
     {
         if (subject == null)
         {
-            return DomainResult<Ticket>.Failure(DomainFailure.Required("'subject' is required.", "Account.OpenTicket"));
+            return DomainFailure.Required("'subject' is required.", "Account.OpenTicket");
+        }
+        return null;
+    }
+    internal DomainResult<Ticket> OpenTicket(string subject)
+    {
+        var __validationFailure0 = Account.__ValidateOpenTicket(subject);
+        if (__validationFailure0 != null)
+        {
+            return DomainResult<Ticket>.Failure(__validationFailure0);
         }
         if (this.CurrentStage != AccountStage.Open)
         {

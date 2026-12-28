@@ -207,8 +207,9 @@ public sealed class Wave10GeneratedParityIntegrationTests {
     public async Task ClientGuard_DateTimeParameters_NormalizeThroughToUtc_AndMatchEntityMethod() {
         var handlers = Source(GuardInstantFixture, "GuardInstantHandlers.cs");
         var checkHandler = MethodSource(handlers, "CheckAsync(string id", "\n    }\n");
-        await Assert.That(checkHandler).Contains("DateTimeInstant.ToUtc(fromAt) < DateTimeInstant.ToUtc(toAt)");
+        await Assert.That(checkHandler).Contains("Record.__ValidateCheck(fromAt, toAt)");
         await Assert.That(checkHandler).DoesNotContain("if (!(fromAt < toAt))");
+        await Assert.That(checkHandler).DoesNotContain("DateTimeInstant.ToUtc");
 
         var record = Source(GuardInstantFixture, "Record.cs");
         await Assert.That(record).Contains("DateTimeInstant.ToUtc(fromAt) < DateTimeInstant.ToUtc(toAt)");

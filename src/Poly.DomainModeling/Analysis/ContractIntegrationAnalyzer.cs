@@ -576,8 +576,15 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
             return;
         }
 
-        var action = DomainAnalysis.FindAnyNamedActionOnAnyEntity(domain, binding.ActionName);
-        if (action is null) {
+        var actionOwners = new List<(Entity Entity, IReadOnlyList<Action> Actions)>();
+        foreach (var type in domain.Types) {
+            if (type is not Entity owner)
+                continue;
+            var namedActions = DomainAnalysis.FindNamedActions(owner, binding.ActionName);
+            if (namedActions.Count > 0)
+                actionOwners.Add((owner, namedActions));
+        }
+        if (actionOwners.Count == 0) {
             RecordBinding(context, binding, contract, ContractBindingStatus.Unresolved, endpoint: null);
             context.ReportError(
                 binding,
@@ -585,11 +592,21 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
                 DomainModelDiagnosticCodes.ContractIntegration);
             return;
         }
+        if (actionOwners.Count > 1) {
+            RecordBinding(context, binding, contract, ContractBindingStatus.Unresolved, endpoint: null);
+            context.ReportError(
+                binding,
+                $"Contract binding '{binding.Name}' references action '{binding.ActionName}', which is declared on multiple entities ({string.Join(", ", actionOwners.Select(entry => entry.Entity.Name))}). A bind must identify one receiver entity; rename the actions so the handler is unambiguous.",
+                DomainModelDiagnosticCodes.ContractIntegration);
+            return;
+        }
+        var (actionOwner, actionVariants) = actionOwners[0];
+        var action = actionVariants[0];
 
         // One bind covers every variant of the name (entity-level and each stage). If those
         // variants disagree on a parameter's name or type, there is no single signature to
         // bind; first-wins would splice a body whose payload the other stage never accepted.
-        if (DisagreeingSignatures(domain, binding.ActionName) is { } signatures) {
+        if (DisagreeingSignatures(actionVariants) is { } signatures) {
             RecordBinding(context, binding, contract, ContractBindingStatus.Unresolved, endpoint: null);
             context.ReportError(
                 binding,
@@ -665,6 +682,100 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
                     DomainModelDiagnosticCodes.ContractIntegration);
             }
         }
+
+        if (classified.Status == ContractBindingStatus.Bound
+            && boundaryEndpoint is { Kind: ContractEndpointKind.Event }) {
+            ValidateEventReceiverBinding(
+                context, domain, binding, actionOwner, actionVariants, localParam, contract, boundaryEndpoint);
+        }
+    }
+
+    private static void ValidateEventReceiverBinding(
+        AnalysisContext context,
+        Domain domain,
+        ContractBinding binding,
+        Entity actionOwner,
+        IReadOnlyList<Action> actionVariants,
+        Property localParam,
+        ImportedContract contract,
+        ContractEndpoint endpoint) {
+        var hasReceiverProperty = !string.IsNullOrWhiteSpace(binding.ReceiverProperty);
+        var hasReceiverPayloadField = !string.IsNullOrWhiteSpace(binding.ReceiverPayloadField);
+        var subject = $"Contract event binding '{binding.Name}' for '{actionOwner.Name}.{binding.ActionName}'";
+        if (binding.Broadcast && (hasReceiverProperty || hasReceiverPayloadField)) {
+            context.ReportError(
+                binding,
+                $"{subject} declares both a receiver 'where' clause and 'broadcast'; they are mutually exclusive. Declare the where clause, or broadcast when every '{actionOwner.Name}' instance should receive the event.",
+                DomainModelDiagnosticCodes.ContractEventReceiverBinding);
+            return;
+        }
+        if (hasReceiverProperty != hasReceiverPayloadField) {
+            context.ReportError(
+                binding,
+                $"{subject} has an incomplete receiver where clause; name both the receiver property and the payload field as 'where <Property> == {localParam.Name}.<field>'.",
+                DomainModelDiagnosticCodes.ContractEventReceiverBinding);
+            return;
+        }
+        if (hasReceiverProperty) {
+            var receiverName = binding.ReceiverProperty!;
+            var receiverProperty = actionOwner.Properties.FirstOrDefault(property =>
+                string.Equals(property.Name, receiverName, StringComparison.Ordinal));
+            if (receiverProperty is null
+                || !ContractEventSubscriberAnalysis.IsScalarReceiverProperty(domain, actionOwner, receiverName)) {
+                var isNavigation = actionOwner.Navigations.Any(navigation =>
+                    string.Equals(navigation.Name, receiverName, StringComparison.Ordinal));
+                context.ReportError(
+                    binding,
+                    receiverProperty is null && !isNavigation
+                        ? $"{subject} names receiver property '{receiverName}' that entity '{actionOwner.Name}' does not declare."
+                        : $"{subject} names receiver property '{receiverName}' on entity '{actionOwner.Name}', which is not a simple scalar property; a receiver filter must compare a scalar entity property.",
+                    DomainModelDiagnosticCodes.ContractEventReceiverBinding);
+                return;
+            }
+            IReadOnlyList<ContractEventPayloadField> fields;
+            try {
+                fields = ContractEventSubscriberAnalysis.BuildPayloadFields(domain, contract, endpoint, binding);
+            }
+            catch (InvalidOperationException ex) {
+                context.ReportError(
+                    binding,
+                    $"{subject} could not resolve its local payload shape: {ex.Message}",
+                    DomainModelDiagnosticCodes.ContractIntegration);
+                return;
+            }
+            if (!ContractEventSubscriberAnalysis.TryFindPayloadField(fields, binding.ReceiverPayloadField!, out var payloadField)) {
+                context.ReportError(
+                    binding,
+                    $"{subject} names payload field '{binding.ReceiverPayloadField}' that the local payload shape of action parameter '{localParam.Name}' does not declare.",
+                    DomainModelDiagnosticCodes.ContractEventReceiverBinding);
+                return;
+            }
+            if (!string.Equals(receiverProperty.Type.TypeName, payloadField.TypeName, StringComparison.Ordinal)) {
+                context.ReportError(
+                    binding,
+                    $"{subject} receiver property '{receiverName}' has type '{receiverProperty.Type.TypeName}', but payload field '{binding.ReceiverPayloadField}' has type '{payloadField.TypeName}'. Both sides of a receiver where clause must have the same type.",
+                    DomainModelDiagnosticCodes.ContractEventReceiverBinding);
+                return;
+            }
+        }
+
+        ContractEventSubscriberPlan plan;
+        try {
+            plan = ContractEventSubscriberAnalysis.Analyze(domain, binding, actionOwner, actionVariants);
+        }
+        catch (InvalidOperationException ex) {
+            context.ReportError(
+                binding,
+                $"{subject} could not be analyzed: {ex.Message}",
+                DomainModelDiagnosticCodes.ContractIntegration);
+            return;
+        }
+        if (plan.ReceiverScope == ContractEventReceiverScope.Unidentified) {
+            context.ReportError(
+                binding,
+                $"{subject} does not identify its receiver. Add 'where <Property> == {localParam.Name}.<field>' to the bind, add an inline 'require {localParam.Name}.<field> == <Property>' payload equality guard to the action, or declare 'broadcast' explicitly if every '{actionOwner.Name}' instance should receive the event.",
+                DomainModelDiagnosticCodes.ContractEventReceiverUnidentified);
+        }
     }
 
     /// <summary>
@@ -734,26 +845,17 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
             || string.Equals(endpoint.SourceName ?? endpoint.Name, authoredEndpoint, StringComparison.Ordinal));
 
     /// <summary>
-    /// The distinct parameter lists of the named action's variants on the entity that owns the
-    /// name (the same first-entity rule as <see cref="DomainAnalysis.FindAnyNamedActionOnAnyEntity"/>),
-    /// formatted for the diagnostic, or null when every variant agrees.
+    /// The distinct parameter lists of the bound action's variants, formatted for the diagnostic,
+    /// or null when every variant agrees.
     /// </summary>
-    private static string? DisagreeingSignatures(Domain domain, string actionName) {
-        foreach (var type in domain.Types) {
-            if (type is not Entity entity)
-                continue;
-            var actions = DomainAnalysis.FindNamedActions(entity, actionName);
-            if (actions.Count == 0)
-                continue;
-            var signatures = actions
-                .Select(DomainAnalysis.ParameterSignature)
-                .Distinct(StringComparer.Ordinal)
-                .ToList();
-            return signatures.Count > 1
-                ? string.Join(" vs ", signatures.Select(signature => $"'{signature}'"))
-                : null;
-        }
-        return null;
+    private static string? DisagreeingSignatures(IReadOnlyList<Action> actions) {
+        var signatures = actions
+            .Select(DomainAnalysis.ParameterSignature)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        return signatures.Count > 1
+            ? string.Join(" vs ", signatures.Select(signature => $"'{signature}'"))
+            : null;
     }
 
     /// <summary>

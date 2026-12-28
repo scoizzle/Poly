@@ -1236,10 +1236,14 @@ public sealed record AddContractBindingChange(
     string ContractName,
     string EndpointName,
     string ActionName,
-    string LocalParameterName
+    string LocalParameterName,
+    string? ReceiverProperty = null,
+    string? ReceiverPayloadField = null,
+    bool Broadcast = false
 ) : DomainChange {
     internal override void ApplyTo(DomainMutationContext context) {
-        var binding = new ContractBinding(Name, ContractName, EndpointName, ActionName, LocalParameterName, []);
+        var binding = new ContractBinding(Name, ContractName, EndpointName, ActionName, LocalParameterName, [],
+            ReceiverProperty, ReceiverPayloadField, Broadcast);
         context.ContractBindings.Add(binding);
         context.ModifiedNodes.Add(binding);
     }

@@ -120,6 +120,10 @@ public sealed partial class MinimalApiGenerator {
             if (variants.Count == 0)
                 continue;
             var plan = ContractEventSubscriberAnalysis.Analyze(_domain, binding, entity, variants);
+            if (plan.ReceiverScope == ContractEventReceiverScope.Unidentified) {
+                throw new InvalidOperationException(
+                    $"Event binding '{binding.Name}' on domain '{_domain.Name}' does not identify its receiver for action '{entity.Name}.{action.Name}'; analysis must reject it before generation.");
+            }
             return new EventActionSubscription(binding, plan, variants[0], variants);
         }
         return null;
@@ -208,6 +212,10 @@ public sealed partial class MinimalApiGenerator {
         var definition = subscription.Definition;
         var binding = subscription.Binding;
         var plan = subscription.Plan;
+        if (plan.ReceiverScope == ContractEventReceiverScope.Unidentified) {
+            throw new InvalidOperationException(
+                $"Event binding '{binding.Name}' on domain '{_domain.Name}' does not identify its receiver for action '{entity.Name}.{action.Name}'; analysis must reject it before generation.");
+        }
         var isVoid = action.IsVoid || action.ResultTypeName is null;
         var returnType = isVoid
             ? new NamedTypeReference("DomainResult", "Poly.Runtime")
@@ -237,7 +245,7 @@ public sealed partial class MinimalApiGenerator {
         var store = GetStorageEntity(entity);
         var key = RouteKeyFor(store);
         Node query = DbMember(Pluralizer.Pluralize(entity.Name));
-        if (plan.ReceiverFilters.Count > 0) {
+        if (plan.ReceiverScope == ContractEventReceiverScope.Filtered) {
             Node? predicate = null;
             foreach (var filter in plan.ReceiverFilters) {
                 var field = plan.Fields.FirstOrDefault(candidate =>

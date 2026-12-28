@@ -3,6 +3,7 @@ using Poly.Extensions.Storage;
 using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Constraints;
+using Poly.DomainModeling.Ontology.Effects;
 using Poly.Extensions.CSharp;
 using Poly.Introspection;
 
@@ -38,35 +39,84 @@ public sealed partial class DbContextGenerator {
         column.Constraints.Any(static constraint => constraint is UniqueConstraint);
 
     /// <summary>
-    /// The properties Lowering actually probes through <c>IStoragePort.Exists</c>: an explicit
-    /// <c>unique</c> property that is not Poly-minted (<see cref="UniqueConstraintCompiler"/>), and a
-    /// single declared key that is neither minted nor already covered by its own unique constraint
-    /// (<see cref="DomainModuleLowering.DeclaredKeyContributions"/>).
+    /// Properties an action, stage hook or subscription assigns. Lowering's assign guard probes
+    /// every <c>unique</c> property and every declared-key property it writes, including Poly-minted
+    /// ones whose create guard was skipped; those columns must stay in <c>Exists</c>/<c>ExistsKey</c>.
     /// </summary>
-    private static IReadOnlyList<StorageColumn> ExistsProbeColumns(StorageEntity store) {
+    private HashSet<string> AssignedProperties(string entityName) {
+        var entity = _domain.Types.OfType<Entity>()
+            .FirstOrDefault(candidate => string.Equals(candidate.Name, entityName, StringComparison.Ordinal));
+        var assigned = new HashSet<string>(StringComparer.Ordinal);
+        if (entity is null)
+            return assigned;
+        void Walk(IEnumerable<Effect> effects) {
+            foreach (var effect in effects) {
+                switch (effect) {
+                    case AssignEffect { Target: PropertyAccess property }:
+                        assigned.Add(property.Name);
+                        break;
+                    case CompositeEffect composite:
+                        Walk(composite.Effects);
+                        break;
+                    case ConditionalEffect conditional:
+                        Walk(conditional.ThenEffects);
+                        if (conditional.ElseEffects is { Count: > 0 } otherwise)
+                            Walk(otherwise);
+                        break;
+                    case ForEachEffect forEach:
+                        Walk(forEach.Body);
+                        break;
+                }
+            }
+        }
+        foreach (var action in entity.Actions.Concat(entity.Stages.SelectMany(stage => stage.Actions)))
+            Walk(action.Effects);
+        foreach (var stage in entity.Stages) {
+            Walk(stage.OnEntryEffects);
+            Walk(stage.OnExitEffects);
+            foreach (var subscription in stage.Subscriptions)
+                Walk(subscription.Effects);
+        }
+        foreach (var subscription in entity.Subscriptions)
+            Walk(subscription.Effects);
+        return assigned;
+    }
+
+    /// <summary>
+    /// The properties Lowering actually probes through <c>IStoragePort.Exists</c>: an explicit
+    /// <c>unique</c> property that is not Poly-minted (<see cref="UniqueConstraintCompiler"/>), a
+    /// single declared key that is neither minted nor already covered by its own unique constraint
+    /// (<see cref="DomainModuleLowering.DeclaredKeyContributions"/>), and every column an assign
+    /// probe can reach.
+    /// </summary>
+    private IReadOnlyList<StorageColumn> ExistsProbeColumns(StorageEntity store) {
+        var assigned = AssignedProperties(store.Name);
         var result = new List<StorageColumn>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var column in store.Columns) {
-            if (!HasUniqueConstraint(column) || IsPolyMinted(column))
+            if (!HasUniqueConstraint(column) || (IsPolyMinted(column) && !assigned.Contains(column.Name)))
                 continue;
             if (seen.Add(column.Name))
                 result.Add(column);
         }
         if (store.KeyIndex is { Columns.Count: 1 } singleKey) {
             var column = singleKey.Columns[0];
-            if (!IsPolyMinted(column) && !HasUniqueConstraint(column) && seen.Add(column.Name))
+            if (((!IsPolyMinted(column) && !HasUniqueConstraint(column)) || assigned.Contains(column.Name))
+                && seen.Add(column.Name))
                 result.Add(column);
         }
         return result.OrderBy(column => column.Name, StringComparer.Ordinal).ToList();
     }
 
     /// <summary>
-    /// True when Lowering probes <c>IStoragePort.ExistsKey</c>: only a composite declared key with no
-    /// Poly-minted component emits a create guard (<see cref="DomainModuleLowering.DeclaredKeyContributions"/>).
+    /// True when Lowering probes <c>IStoragePort.ExistsKey</c>: a composite declared key with no
+    /// Poly-minted component emits a create guard (<see cref="DomainModuleLowering.DeclaredKeyContributions"/>),
+    /// and assigning any key member emits an assign probe for the whole tuple.
     /// </summary>
-    private static bool HasCompositeProbeKey(StorageEntity store) =>
+    private bool HasCompositeProbeKey(StorageEntity store) =>
         store.KeyIndex is { Columns.Count: > 1 } keyIndex
-        && !keyIndex.Columns.Any(IsPolyMinted);
+        && (!keyIndex.Columns.Any(IsPolyMinted)
+            || keyIndex.Columns.Any(column => AssignedProperties(store.Name).Contains(column.Name)));
 
     private MethodDefinitionNode ExistsMethod() {
         var entityParam = new Parameter("entity", TypeReference.To(typeof(string)));

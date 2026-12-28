@@ -574,7 +574,8 @@ public sealed class HandlerRuntimeIntegrationTests {
         // The handler loads the entity graph once and lets the entity action evaluate its guards.
         await Assert.That(evaluate).DoesNotContain("!x.Preconditions.Any(");
         await Assert.That(evaluate).DoesNotContain("GuardState(");
-        await Assert.That(evaluate).Contains(".Include(x => x.Preconditions)");
+        await Assert.That(evaluate).Contains(".Include(x => x.Preconditions.Where(guardItem => guardItem.Blocked == true))");
+        await Assert.That(evaluate).DoesNotContain(".Include(x => x.Preconditions)");
         await Assert.That(evaluate).Contains(".Include(x => x.Notes)");
         await Assert.That(evaluate).Contains(".Include(x => x.Entitlement)");
         await Assert.That(evaluate).Contains(".AsSplitQuery()");

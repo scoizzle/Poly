@@ -751,9 +751,15 @@ public sealed partial class MinimalApiGenerator {
         var guardPlan = FindActionGuardPlan(entity, action);
         var actionDefinition = guardPlan?.Definition;
         var leadingClientTerms = guardPlan?.ClientTerms ?? [];
-        var reads = ReadsOf(entity, action);
+        var guardCollections = FindGuardCollectionPlan(entity, action);
+        if (guardCollections is not null)
+            _handlersNeedLinq = true;
+        var reads = guardCollections is null ? ReadsOf(entity, action) : ReadsOf(entity, action, guardCollections.IgnoredNodes);
         var thisReads = reads.Roots.FirstOrDefault(root => root.Name == "this")?.Children ?? [];
-        var query = BuildLoadedQuery(DbMember(Pluralizer.Pluralize(entity.Name)), entity.Name, thisReads,
+        var guardIncludes = guardCollections?.CollectionIncludes
+            .Where(include => !thisReads.Any(node => string.Equals(node.Navigation, include.Navigation, StringComparison.Ordinal)))
+            .ToList();
+        var query = BuildLoadedQuery(DbMember(Pluralizer.Pluralize(entity.Name)), entity.Name, thisReads, guardIncludes,
             noTracking: IsReadOnlyBehaviorAction(entity, action));
         var keyParam = new Variable(keyParamName);
         var routePredicate = RouteKeyPredicate(entity, store, key, new Variable("x"), keyParam);
@@ -1544,6 +1550,7 @@ public sealed partial class MinimalApiGenerator {
         Node source,
         string rootEntity,
         IReadOnlyList<ReadNode> reads,
+        IReadOnlyList<GuardCollectionInclude>? guardIncludes = null,
         bool noTracking = false) {
         var plan = BuildLoadedIncludePlan(rootEntity, reads, out var hasInversePair);
         var paths = new List<List<LoadedIncludeNode>>();
@@ -1558,7 +1565,7 @@ public sealed partial class MinimalApiGenerator {
             }
         }
         Collect(plan, []);
-        if (paths.Count == 0) {
+        if (paths.Count == 0 && (guardIncludes is null || guardIncludes.Count == 0)) {
             return noTracking && !hasInversePair
                 ? new Invoke(new Member(source, "AsNoTracking"))
                 : source;
@@ -1585,6 +1592,20 @@ public sealed partial class MinimalApiGenerator {
                     lambda);
             }
             query = current;
+        }
+        foreach (var include in guardIncludes ?? []) {
+            collectionBranches.Add("0:" + include.Navigation);
+            var lambdaParam = new Parameter("x");
+            Node body = new Member(new Variable("x"), include.Navigation);
+            if (include.Predicate is not null) {
+                var predicate = new Lambda([include.Item], include.Predicate);
+                body = new Invoke(new Member(body, "Where"), predicate);
+            }
+            if (include.TakeBound is not null)
+                body = new Invoke(new Member(body, "Take"), include.TakeBound);
+            query = new Invoke(
+                new Member(query, "Include"),
+                new Lambda([lambdaParam], body));
         }
         if (collectionBranches.Count >= 2)
             query = new Invoke(new Member(query, "AsSplitQuery"));

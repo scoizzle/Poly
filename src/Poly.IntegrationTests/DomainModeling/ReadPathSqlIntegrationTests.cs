@@ -437,24 +437,27 @@ public sealed class ReadPathSqlIntegrationTests {
 
         var source = HandlerSource(GuardFixture, "GuardPathHandlers.cs");
         var addEntry = MethodSource(source, "AddEntryAsync(string id", "\n    }\n");
-        await Assert.That(addEntry).Contains(".Include(x => x.Entries)");
+        await Assert.That(addEntry).Contains(".Include(x => x.Entries.Where(guardItem =>");
+        await Assert.That(addEntry).Contains("guardItem.Code");
+        await Assert.That(addEntry).DoesNotContain(".Include(x => x.Entries)");
         await Assert.That(addEntry).DoesNotContain("!x.Entries.Any(");
         await Assert.That(addEntry).Contains("entity.AddEntry(");
         var addKeyed = MethodSource(source, "AddKeyedAsync(string id", "\n    }\n");
-        await Assert.That(addKeyed).Contains(".Include(x => x.Entries)");
-        await Assert.That(addKeyed).DoesNotContain("x.Entries.Any(");
+        await Assert.That(addKeyed).Contains(".Include(x => x.Entries.Where(guardItem =>");
+        await Assert.That(addKeyed).Contains("guardItem.Key");
+        await Assert.That(addKeyed).DoesNotContain(".Include(x => x.Entries)");
         await Assert.That(addKeyed).Contains("entity.AddKeyed(");
         var append = MethodSource(source, "AppendEntryAsync(string id", "\n    }\n");
         await Assert.That(append).DoesNotContain(".Include(x => x.Entries)");
 
-        // Success path is one reader: the entity graph is loaded once.
+        // Success path is one reader carrying the filtered guard rows, not the full collection.
         var successRecorder = new CommandRecorder();
         using (var context = NewContextWith(model, successRecorder)) {
             var actions = NewHandler(model, context, "LedgerActions");
             var added = await InvokeHandler(actions, "AddEntryAsync", ledgerId, "C1");
             await Assert.That(Succeeded(added)).IsTrue();
-            // The guard collection is loaded with the single entity load so the entity method
-            // enforces its invariant on real data.
+            // The guard's matching rows are loaded with the single entity load so the entity method
+            // enforces its invariant on real data without fetching the full collection.
             await Assert.That(context.Entry(GeneratedEntity.Find(model, context, "Ledger", 1))
                 .Collection("Entries").IsLoaded).IsTrue();
         }
@@ -521,7 +524,8 @@ public sealed class ReadPathSqlIntegrationTests {
         var source = HandlerSource(HopGuardFixture, "HopGuardHandlers.cs");
         var retag = MethodSource(source, "RetagAsync(string id", "\n    }\n");
         await Assert.That(retag).Contains(".Include(x => x.Tag)");
-        await Assert.That(retag).Contains(".Include(x => x.Notes)");
+        await Assert.That(retag).Contains(".Include(x => x.Notes.Where(guardItem =>");
+        await Assert.That(retag).DoesNotContain(".Include(x => x.Notes)");
         await Assert.That(retag).DoesNotContain("item0.Status");
         await Assert.That(retag).Contains("entity.Retag(");
 

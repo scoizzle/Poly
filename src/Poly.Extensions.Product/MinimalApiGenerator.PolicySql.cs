@@ -60,6 +60,56 @@ public sealed partial class MinimalApiGenerator {
         }
     }
 
+    private Node? TryTranslateGuardCollectionBody(
+        Entity rootEntity,
+        Node rootSubject,
+        Entity targetEntity,
+        Node targetSubject,
+        DomainExpression expression,
+        IReadOnlyDictionary<string, SqlValue>? parameters,
+        IReadOnlyDictionary<string, Entity>? parameterEntities) {
+        try {
+            var translator = new PolicySqlTranslator(this, rootEntity.Name, rootSubject, parameters, parameterEntities,
+                allowArithmetic: true);
+            return translator.TranslateBody(expression, targetEntity.Name, targetSubject);
+        }
+        catch (SqlPolicyRefusal) {
+            return null;
+        }
+    }
+
+    private SqlValue? TryTranslateGuardValue(
+        Entity rootEntity,
+        Node rootSubject,
+        DomainExpression expression,
+        IReadOnlyDictionary<string, SqlValue>? parameters,
+        IReadOnlyDictionary<string, Entity>? parameterEntities) {
+        try {
+            var translator = new PolicySqlTranslator(this, rootEntity.Name, rootSubject, parameters, parameterEntities,
+                allowArithmetic: true);
+            return translator.TranslateValue(expression, rootEntity.Name, rootSubject);
+        }
+        catch (SqlPolicyRefusal) {
+            return null;
+        }
+    }
+
+    private IReadOnlyDictionary<string, SqlValue> BuildPolicyParameterValues(Action action,
+        IReadOnlyDictionary<string, Entity> parameterEntities) {
+        var values = new Dictionary<string, SqlValue>(StringComparer.Ordinal);
+        foreach (var parameter in action.Parameters) {
+            var nullable = parameter.Constraints.Any(static c => c is OptionalConstraint);
+            if (parameterEntities.TryGetValue(parameter.Name, out var entity)) {
+                values[parameter.Name] = new SqlValue(new Variable(parameter.Name), SqlValueKind.Entity, nullable, entity.Name);
+                continue;
+            }
+            var kind = SqlKindOf(parameter.Type.TypeName, out var enumName);
+            var clr = SqlClrOf(parameter.Type.TypeName);
+            values[parameter.Name] = new SqlValue(new Variable(parameter.Name), kind, nullable, null, enumName, clr);
+        }
+        return values;
+    }
+
     private SqlValueKind SqlKindOf(string domainType, out string? enumName) {
         enumName = null;
         if (_enumLookup.TryGetValue(domainType, out _)) {
@@ -130,6 +180,12 @@ public sealed partial class MinimalApiGenerator {
             _gen.SqlKindOf(domainType, out enumName);
 
         public SqlValue Translate(DomainExpression expression) => Translate(expression, _rootEntityName, _rootSubject);
+
+        public Node TranslateBody(DomainExpression expression, string entityName, Node subject) =>
+            ToBool(Translate(expression, entityName, subject));
+
+        public SqlValue TranslateValue(DomainExpression expression, string entityName, Node subject) =>
+            Translate(expression, entityName, subject);
 
         private SqlValue Translate(DomainExpression expression, string entityName, Node subject) {
             switch (expression) {

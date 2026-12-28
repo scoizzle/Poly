@@ -435,7 +435,8 @@ public sealed class Wave9Slice4IntegrationTests {
         using var model = EfModel.Create(StagedFixture, "Wave9Staged").EnsureSchema();
         var source = HandlerSource(StagedFixture, "Wave9StagedHandlers.cs");
         var addRow = MethodSource(source, "AddRowAsync(string id", "\n    }\n");
-        await Assert.That(addRow).Contains(".Include(x => x.Rows)");
+        await Assert.That(addRow).Contains(".Include(x => x.Rows.Where(guardItem =>");
+        await Assert.That(addRow).DoesNotContain(".Include(x => x.Rows)");
         await Assert.That(addRow).DoesNotContain(".AsSplitQuery()");
         await Assert.That(addRow).DoesNotContain("AnyAsync");
         await Assert.That(addRow).DoesNotContain("GuardState(");
@@ -488,7 +489,9 @@ public sealed class Wave9Slice4IntegrationTests {
         using var model = EfModel.Create(CountArithmeticFixture, "Wave9Count").EnsureSchema();
         var source = HandlerSource(CountArithmeticFixture, "Wave9CountHandlers.cs");
         var add = MethodSource(source, "AddAsync(string id", "\n    }\n");
-        await Assert.That(add).Contains(".Include(x => x.Items)");
+        await Assert.That(add).Contains(".Include(x => x.Items.Where(guardItem =>");
+        await Assert.That(add).Contains("guardItem.Active == true");
+        await Assert.That(add).DoesNotContain(".Include(x => x.Items)");
         await Assert.That(add).DoesNotContain(".AsSplitQuery()");
         await Assert.That(add).DoesNotContain("GuardState(");
         await Assert.That(add).DoesNotContain("x.Total + 1L <= 100L");
@@ -555,7 +558,8 @@ public sealed class Wave9Slice4IntegrationTests {
         using var model = EfModel.Create(CountArithmeticFixture, "Wave9BareCount").EnsureSchema();
         var source = HandlerSource(CountArithmeticFixture, "Wave9CountHandlers.cs");
         var exact = MethodSource(source, "ExactCountAsync(string id", "\n    }\n");
-        await Assert.That(exact).Contains(".Include(x => x.Items)");
+        await Assert.That(exact).Contains(".Include(x => x.Items.Take(");
+        await Assert.That(exact).DoesNotContain(".Include(x => x.Items)");
         await Assert.That(exact).DoesNotContain(".AsSplitQuery()");
         await Assert.That(exact).DoesNotContain("GuardState(");
         await Assert.That(exact).DoesNotContain("x.Items.Count == expected");

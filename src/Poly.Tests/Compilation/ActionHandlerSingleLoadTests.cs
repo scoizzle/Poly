@@ -72,7 +72,7 @@ public sealed class ActionHandlerSingleLoadTests {
 
         var query = method.IndexOf(".SingleOrDefaultAsync", StringComparison.Ordinal);
         var queryLine = method[method.LastIndexOf('\n', query)..method.IndexOf('\n', query)];
-        await Assert.That(queryLine).Contains(".Include(x => x.Entries)");
+        await Assert.That(queryLine).Contains(".Include(x => x.Entries.Where(");
         await Assert.That(queryLine).Contains("x => x.Id == id");
         await Assert.That(queryLine).DoesNotContain("Status");
 
@@ -82,4 +82,42 @@ public sealed class ActionHandlerSingleLoadTests {
         await Assert.That(method).Contains("if (!result.IsSuccess)");
         await Assert.That(source).DoesNotContain("GuardState");
     }
+    private const string GuardAndBodyRead = """
+        domain GuardBodyRead
+        uses sqlite
+
+        Entry: entity key(Id) {
+          Id: Text unique prefixed("ent_")
+          code: Text default("")
+          ledger: Ledger
+        }
+
+        Ledger: entity key(Id) {
+          Id: Text unique prefixed("led_")
+          status: Text default("open")
+          entries: many Entry
+
+          Inspect: action (label: Text)
+            require none entries where code == label
+          {
+            if (count entries > 0) { assign status to "nonempty" }
+          }
+        }
+        """;
+
+    [Test]
+    public async Task GuardOnlyCollection_IsFiltered_ButBodyCollectionRead_KeepsFullInclude() {
+        var guardOnly = FileSource(GuardMiss, "GuardMissHandlers.cs");
+        var add = guardOnly[guardOnly.IndexOf("AddAsync(string id", StringComparison.Ordinal)..];
+        add = add[..add.IndexOf("\n    }\n", StringComparison.Ordinal)];
+        await Assert.That(add).Contains(".Include(x => x.Entries.Where(");
+        await Assert.That(add).DoesNotContain(".Include(x => x.Entries)");
+
+        var bodyRead = FileSource(GuardAndBodyRead, "GuardBodyReadHandlers.cs");
+        var inspect = bodyRead[bodyRead.IndexOf("InspectAsync(string id", StringComparison.Ordinal)..];
+        inspect = inspect[..inspect.IndexOf("\n    }\n", StringComparison.Ordinal)];
+        await Assert.That(inspect).Contains(".Include(x => x.Entries)");
+        await Assert.That(inspect).DoesNotContain(".Include(x => x.Entries.Where(");
+    }
+
 }

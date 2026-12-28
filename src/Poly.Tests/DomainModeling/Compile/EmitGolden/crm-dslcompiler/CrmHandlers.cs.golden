@@ -492,7 +492,7 @@ internal sealed class OpportunityActions
 
     public async Task<DomainResult> CommitAsync(int id, CancellationToken ct = default)
     {
-        var entity = await _db.Opportunities.Include(x => x.Lines).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        var entity = await _db.Opportunities.Include(x => x.Lines.Take(1)).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
             return DomainResult.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id"));

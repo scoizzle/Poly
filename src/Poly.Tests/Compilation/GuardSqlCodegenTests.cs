@@ -152,7 +152,7 @@ public sealed class GuardSqlCodegenTests {
         var addBeforeLength = addBefore.IndexOf("if (!(label.Length > 0))", StringComparison.Ordinal);
         await Assert.That(addBeforeLength).IsLessThan(addBefore.IndexOf(".SingleOrDefaultAsync", StringComparison.Ordinal));
         await Assert.That(addBefore).Contains("var result = entity.AddBefore(label);");
-        await Assert.That(addBefore).Contains(".Include(x => x.Entries)");
+        await Assert.That(addBefore).Contains(".Include(x => x.Entries.Where(");
         await Assert.That(addAfter).Contains("var result = entity.AddAfter(label);");
         await Assert.That(addAfter).DoesNotContain("DomainFailure.Policy");
         await Assert.That(addAfter).DoesNotContain("label.Length");
@@ -208,7 +208,7 @@ public sealed class GuardSqlCodegenTests {
         await Assert.That(method).DoesNotContain("GuardState");
         await Assert.That(method).DoesNotContain("Select(x =>");
         await Assert.That(CountOccurrences(method, ".SingleOrDefaultAsync")).IsEqualTo(1);
-        await Assert.That(method).Contains(".Include(x => x.Entries)");
+        await Assert.That(method).Contains(".Include(x => x.Entries.Where(");
         await Assert.That(method).Contains("var result = entity.AddEnum(mode, tag);");
     }
 

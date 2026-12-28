@@ -49,6 +49,8 @@ CutoverProblemKind: enum {
 public entity CutoverPlan key(Id) {
   Id: Text unique prefixed("cutover_")
   documentRevision: Text default("")
+  reportId: Text default("")
+  report: ParityReport optional
   parityLinked: Boolean default(false)
 
   rows: many CutoverRow
@@ -61,8 +63,10 @@ public entity CutoverPlan key(Id) {
   IsComplete: policy { count problems == 0 }
   ParityReady: policy { parityLinked }
 
-  // Cross-domain Parity event/query seams: row mapping requires the Parity
-  // completion event, and CheckReady is a read-only query for Deployment.
+  // Cross-domain Parity event/query seams: a CutoverPlan holds a direct
+  // relationship to its ParityReport through the companion reportId key. Row
+  // mapping requires the Parity completion event, and CheckReady is a read-only
+  // query for Deployment.
   OnParityCompleted: action (request: ParityCompletedPayload) {
     assign parityLinked to true
   }
@@ -241,4 +245,4 @@ CutoverNotEvaluated: entity key(Id) {
   plan: CutoverPlan
 }
 
-ObserveParityCompleted: bind Parity ParityCompleted to OnParityCompleted request where documentRevision == request.documentRevision
+ObserveParityCompleted: bind Parity ParityCompleted to OnParityCompleted request

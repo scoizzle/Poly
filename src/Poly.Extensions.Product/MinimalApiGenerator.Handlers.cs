@@ -15,7 +15,6 @@ namespace Poly.Extensions.Product;
 // constructor-injected DbContext, explicit per-action loading, and one standard EF unit of work.
 public sealed partial class MinimalApiGenerator {
     private bool _handlersNeedLinq;
-    private bool _handlersNeedSharedTransaction;
 
     /// <summary>The single generated handler file for a persistent domain, or null when the
     /// domain exposes neither actions, creates, nor policies.</summary>
@@ -50,8 +49,6 @@ public sealed partial class MinimalApiGenerator {
             "Microsoft.EntityFrameworkCore",
             "Poly.Runtime",
         };
-        if (_handlersNeedSharedTransaction)
-            usings.Add("Microsoft.EntityFrameworkCore.Storage");
         if (_restoresSubscribers || _handlersNeedLinq)
             usings.Insert(0, "System.Linq");
         return new CompilationUnitNode(
@@ -281,8 +278,6 @@ public sealed partial class MinimalApiGenerator {
             new Block([new Return(SuccessExpression(returnType, isVoid))])));
 
         var sharesTransaction = DomainModuleLowering.ActionDispatchesContractEventHook(_domain, entity, action.Name);
-        if (sharesTransaction)
-            _handlersNeedSharedTransaction = true;
         var actionNodes = new List<Node>();
         var actionLocals = new List<Node>();
         var authored = new Dictionary<string, Node>(StringComparer.Ordinal);
@@ -735,8 +730,6 @@ public sealed partial class MinimalApiGenerator {
         var nodes = new List<Node>();
         var entityVar = new Variable("entity");
         var sharesTransaction = DomainModuleLowering.ActionDispatchesContractEventHook(_domain, entity, action.Name);
-        if (sharesTransaction)
-            _handlersNeedSharedTransaction = true;
         var actionNodes = new List<Node>();
         var actionLocals = new List<Node>();
         MethodDefinitionNode FinishAction() {

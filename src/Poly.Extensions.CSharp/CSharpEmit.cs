@@ -526,7 +526,9 @@ public static class DomainSessionEmitExtensions {
             : writer.Write(Unit(ns, scaffoldingTypes));
         AddPrintedFile(catalog, domain, files, "Poly.Types.cs", scaffoldingSource, scaffolding);
         var needsEfRuntime = session.SessionExtensions.Of<PackageRequirement>().Any(static requirement =>
-            requirement.Id.StartsWith("Microsoft.EntityFrameworkCore.", StringComparison.Ordinal));
+                requirement.Id.Contains("EntityFrameworkCore", StringComparison.Ordinal))
+            || session.Artifacts.Any(static contributor =>
+                string.Equals(contributor.GetType().FullName, "Poly.Extensions.Product.DbContextArtifactContributor", StringComparison.Ordinal));
         var runtimeUnit = Unit("Poly.Runtime", RuntimeSupport.Types,
             needsEfRuntime
                 ? [.. SupportUsings, "Microsoft.EntityFrameworkCore", "Microsoft.EntityFrameworkCore.Storage"]

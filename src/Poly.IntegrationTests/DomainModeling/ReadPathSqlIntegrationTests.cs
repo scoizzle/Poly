@@ -437,27 +437,29 @@ public sealed class ReadPathSqlIntegrationTests {
 
         var source = HandlerSource(GuardFixture, "GuardPathHandlers.cs");
         var addEntry = MethodSource(source, "AddEntryAsync(string id", "\n    }\n");
-        await Assert.That(addEntry).DoesNotContain(".Include(x => x.Entries)");
-        await Assert.That(addEntry).Contains("!x.Entries.Any(item0 => Microsoft.EntityFrameworkCore.EF.Functions.Collate(item0.Code, \"BINARY\") == Microsoft.EntityFrameworkCore.EF.Functions.Collate(codeText, \"BINARY\"))");
+        await Assert.That(addEntry).Contains(".Include(x => x.Entries)");
+        await Assert.That(addEntry).DoesNotContain("!x.Entries.Any(");
+        await Assert.That(addEntry).Contains("entity.AddEntry(");
         var addKeyed = MethodSource(source, "AddKeyedAsync(string id", "\n    }\n");
-        await Assert.That(addKeyed).DoesNotContain(".Include(x => x.Entries)");
-        await Assert.That(addKeyed).Contains("item0.Key != null && Microsoft.EntityFrameworkCore.EF.Functions.Collate(item0.Key, \"BINARY\") == Microsoft.EntityFrameworkCore.EF.Functions.Collate(keyText, \"BINARY\")");
+        await Assert.That(addKeyed).Contains(".Include(x => x.Entries)");
+        await Assert.That(addKeyed).DoesNotContain("x.Entries.Any(");
+        await Assert.That(addKeyed).Contains("entity.AddKeyed(");
         var append = MethodSource(source, "AppendEntryAsync(string id", "\n    }\n");
         await Assert.That(append).DoesNotContain(".Include(x => x.Entries)");
 
-        // Success path is one reader: the guard is part of the entity load query.
+        // Success path is one reader: the entity graph is loaded once.
         var successRecorder = new CommandRecorder();
         using (var context = NewContextWith(model, successRecorder)) {
             var actions = NewHandler(model, context, "LedgerActions");
             var added = await InvokeHandler(actions, "AddEntryAsync", ledgerId, "C1");
             await Assert.That(Succeeded(added)).IsTrue();
-            // The guard collection is loaded through a filtered Include of the rows the guard reads,
-            // so the entity method enforces its invariant on real data without an unbounded load.
+            // The guard collection is loaded with the single entity load so the entity method
+            // enforces its invariant on real data.
             await Assert.That(context.Entry(GeneratedEntity.Find(model, context, "Ledger", 1))
                 .Collection("Entries").IsLoaded).IsTrue();
         }
         await Assert.That(successRecorder.Readers.Count(t => t.Contains("SELECT", StringComparison.OrdinalIgnoreCase))).IsEqualTo(1);
-        await Assert.That(successRecorder.Readers.Any(t => t.Contains("FROM \"Entries\"", StringComparison.Ordinal))).IsTrue();
+        await Assert.That(successRecorder.Readers.Any(t => t.Contains("\"Entries\"", StringComparison.Ordinal))).IsTrue();
 
         // Failed guard keeps the exact reused Policy failure fields and does not add the child.
         using (var context = model.NewContext()) {
@@ -518,9 +520,10 @@ public sealed class ReadPathSqlIntegrationTests {
 
         var source = HandlerSource(HopGuardFixture, "HopGuardHandlers.cs");
         var retag = MethodSource(source, "RetagAsync(string id", "\n    }\n");
-        await Assert.That(retag).DoesNotContain(".Include(x => x.Notes)");
-        await Assert.That(retag).Contains("x.Tag != null ? x.Tag!.Label : default(string?)");
-        await Assert.That(retag).Contains("item0.Status");
+        await Assert.That(retag).Contains(".Include(x => x.Tag)");
+        await Assert.That(retag).Contains(".Include(x => x.Notes)");
+        await Assert.That(retag).DoesNotContain("item0.Status");
+        await Assert.That(retag).Contains("entity.Retag(");
 
         using (var context = model.NewContext()) {
             var actions = NewHandler(model, context, "BoxActions");
@@ -722,8 +725,10 @@ public sealed class ReadPathSqlIntegrationTests {
             await Assert.That(entityQuery).DoesNotContain("label.Length");
         }
         await Assert.That(addBefore).Contains("if (!(label.Length > 0))");
-        await Assert.That(addBefore).Contains("Select(x => new LedgerAddBeforeGuardState(");
-        await Assert.That(addAfter).Contains("Select(x => new LedgerAddAfterGuardState(");
+        await Assert.That(addBefore).DoesNotContain("GuardState(");
+        await Assert.That(addAfter).DoesNotContain("GuardState(");
+        await Assert.That(addBefore).Contains("entity.AddBefore(");
+        await Assert.That(addAfter).Contains("entity.AddAfter(");
 
         var scenario = ParityScenario.FromDsl(GuardClientFixture.Replace("uses sqlite", "uses persistence", StringComparison.Ordinal), "GuardClientParity");
         var (simulate, _) = scenario.Run(side => {
@@ -796,14 +801,14 @@ public sealed class ReadPathSqlIntegrationTests {
         await Assert.That(FailureProperty(beforeFailure, "Guard")).IsEqualTo(simulate[^7].FailureGuard);
         await Assert.That(FailureProperty(beforeFailure, "Message")).IsEqualTo(simulate[^7].Message);
 
-        // The state guard precedes the parameter guard: status failure wins, from one reconstruction read.
+        // The state guard precedes the parameter guard: status failure wins from the single entity load.
         var afterRecorder = new CommandRecorder();
         object afterFailure;
         using (var context = NewContextWith(model, afterRecorder)) {
             var actions = NewHandler(model, context, "LedgerActions");
             afterFailure = await InvokeHandler(actions, "AddAfterAsync", closedId, "");
         }
-        await Assert.That(afterRecorder.Readers.Count).IsEqualTo(2);
+        await Assert.That(afterRecorder.Readers.Count).IsEqualTo(1);
         await Assert.That(Succeeded(afterFailure)).IsFalse();
         await Assert.That(FailureKindOf(afterFailure)).IsEqualTo(simulate[^6].FailureKind);
         await Assert.That(FailureProperty(afterFailure, "ElementPath")).IsEqualTo(simulate[^6].FailurePath);
@@ -826,7 +831,7 @@ public sealed class ReadPathSqlIntegrationTests {
         await Assert.That(FailureProperty(openFailure, "Message")).IsEqualTo(simulate[^3].Message);
         await Assert.That(FailureProperty(openFailure, "Guard")).Contains("Length(label)");
 
-        // A collection guard failure reconstructs the exact guard from one extra projection read.
+        // A collection guard failure is reported by the entity method from the same single load.
         using (var context = model.NewContext()) {
             var actions = NewHandler(model, context, "LedgerActions");
             await Assert.That(Succeeded(await InvokeHandler(actions, "AddBeforeAsync", openId, "dup"))).IsTrue();
@@ -837,20 +842,20 @@ public sealed class ReadPathSqlIntegrationTests {
             var actions = NewHandler(model, context, "LedgerActions");
             duplicateFailure = await InvokeHandler(actions, "AddBeforeAsync", openId, "dup");
         }
-        await Assert.That(duplicateRecorder.Readers.Count).IsEqualTo(2);
+        await Assert.That(duplicateRecorder.Readers.Count).IsEqualTo(1);
         await Assert.That(Succeeded(duplicateFailure)).IsFalse();
         await Assert.That(FailureKindOf(duplicateFailure)).IsEqualTo(simulate[^1].FailureKind);
         await Assert.That(FailureProperty(duplicateFailure, "Guard")).IsEqualTo(simulate[^1].FailureGuard);
         await Assert.That(FailureProperty(duplicateFailure, "Guard")).Contains("none entries");
 
-        // A missing row reports MissingTarget from the single reconstruction read, never a guard failure.
+        // A missing row reports MissingTarget from the single load, never a guard failure.
         var missingRecorder = new CommandRecorder();
         object missingFailure;
         using (var context = NewContextWith(model, missingRecorder)) {
             var actions = NewHandler(model, context, "LedgerActions");
             missingFailure = await InvokeHandler(actions, "AddAfterAsync", "led_missing", "valid");
         }
-        await Assert.That(missingRecorder.Readers.Count).IsEqualTo(2);
+        await Assert.That(missingRecorder.Readers.Count).IsEqualTo(1);
         await Assert.That(Succeeded(missingFailure)).IsFalse();
         await Assert.That(FailureKindOf(missingFailure)).IsEqualTo("MissingTarget");
         await Assert.That(FailureProperty(missingFailure, "Message")).IsEqualTo("Ledger not found.");

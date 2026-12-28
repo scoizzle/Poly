@@ -289,11 +289,14 @@ public sealed class CompositeKeyIntegrationTests {
     public async Task CompositeKey_UniqueFailureMatchesSqliteAndSqlServerIndexMessages() {
         using var model = EfModel.Create(CompositeKeyFixture, "Decomposition").EnsureSchema();
         var support = model.Assembly.GetTypes().Single(type => type.Name == "DecompositionHandlerSupport");
-        var uniqueFailure = support.GetMethod("UniqueFailure",
+        var columns = (string[])support.GetField("UniqueColumns", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+        var indexes = (string[]?)support.GetField("UniqueIndexes", BindingFlags.Static | BindingFlags.NonPublic)?.GetValue(null) ?? [];
+        var runtimeStorage = model.Assembly.GetTypes().Single(type => type.Name == "PolyRuntimeStorage");
+        var uniqueFailure = runtimeStorage.GetMethod("UniqueFailure",
             BindingFlags.Static | BindingFlags.NonPublic)!;
         string? PathFor(Exception inner) {
             var ex = new DbUpdateException("save failed", inner);
-            var result = uniqueFailure.Invoke(null, [ex]);
+            var result = uniqueFailure.Invoke(null, [ex, columns, indexes]);
             return result?.GetType().GetProperty("ElementPath")!.GetValue(result) as string;
         }
 

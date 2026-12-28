@@ -54,6 +54,7 @@ public sealed class CrossDomainV13Tests {
           Id: Text
           Revision: Number default(0)
           ProposalId: Text default("")
+          DocumentId: Text default("")
           Accepted: action (request: ProposalAcceptedPayload) {
             assign Revision to 7
             assign ProposalId to "doc_1"
@@ -64,8 +65,8 @@ public sealed class CrossDomainV13Tests {
           }
         }
 
-        ObserveProposalAccepted: bind Authoring ProposalAccepted to Accepted request
-        ObserveProposalRevised: bind Authoring ProposalRevised to Revised request
+        ObserveProposalAccepted: bind Authoring ProposalAccepted to Accepted request where DocumentId == request.documentId
+        ObserveProposalRevised: bind Authoring ProposalRevised to Revised request where DocumentId == request.documentId
         """;
 
     private static WorkspaceCompiler Compiler() =>
@@ -302,7 +303,7 @@ public sealed class CrossDomainV13Tests {
         await Assert.That(simulator.DeliveryMode).IsEqualTo(WorkspaceDeliveryMode.Synchronous);
         var producer = simulator.Create("authoring", "Proposal", new Dictionary<string, object?> { ["Id"] = "p1" });
         await Assert.That(producer.Succeeded).IsTrue().Because(producer.Message ?? "");
-        var feed = simulator.Create("realtime", "DocumentFeed", new Dictionary<string, object?> { ["Id"] = "p1" });
+        var feed = simulator.Create("realtime", "DocumentFeed", new Dictionary<string, object?> { ["Id"] = "p1", ["DocumentId"] = "doc_1" });
         await Assert.That(feed.Succeeded).IsTrue().Because(feed.Message ?? "");
 
         var accepted = simulator.Invoke("authoring", producer.InstanceId!, "Accept", new Dictionary<string, object?> {
@@ -339,8 +340,8 @@ public sealed class CrossDomainV13Tests {
         var simulator = new WorkspaceSimulator(compiled);
         var first = simulator.Create("authoring", "Proposal", new Dictionary<string, object?> { ["Id"] = "p1" });
         var second = simulator.Create("authoring", "Proposal", new Dictionary<string, object?> { ["Id"] = "p2" });
-        var feed = simulator.Create("realtime", "DocumentFeed", new Dictionary<string, object?> { ["Id"] = "p1" });
-        var secondFeed = simulator.Create("realtime", "DocumentFeed", new Dictionary<string, object?> { ["Id"] = "p2" });
+        var feed = simulator.Create("realtime", "DocumentFeed", new Dictionary<string, object?> { ["Id"] = "p1", ["DocumentId"] = "doc_1" });
+        var secondFeed = simulator.Create("realtime", "DocumentFeed", new Dictionary<string, object?> { ["Id"] = "p2", ["DocumentId"] = "doc_1" });
         await Assert.That(first.Succeeded && second.Succeeded && feed.Succeeded && secondFeed.Succeeded).IsTrue();
 
         var payload = new Dictionary<string, object?> {
@@ -371,7 +372,7 @@ public sealed class CrossDomainV13Tests {
         var simulator = new WorkspaceSimulator(compiled);
         var producer = simulator.Create("authoring", "Proposal", new Dictionary<string, object?> { ["Id"] = "p2" });
         await Assert.That(producer.Succeeded).IsTrue();
-        var feed = simulator.Create("realtime", "DocumentFeed", new Dictionary<string, object?> { ["Id"] = "p2" });
+        var feed = simulator.Create("realtime", "DocumentFeed", new Dictionary<string, object?> { ["Id"] = "p2", ["DocumentId"] = "doc_2" });
         await Assert.That(feed.Succeeded).IsTrue();
         var accept = simulator.Invoke("authoring", producer.InstanceId!, "Accept", new Dictionary<string, object?> {
             ["request"] = new Dictionary<string, object?> { ["documentId"] = "doc_2", ["revision"] = 7L },
@@ -401,7 +402,7 @@ public sealed class CrossDomainV13Tests {
             DeliveryMode = WorkspaceDeliveryMode.DeferredExternalRelay,
         };
         var producer = simulator.Create("authoring", "Proposal", new Dictionary<string, object?> { ["Id"] = "p5" });
-        var feed = simulator.Create("realtime", "DocumentFeed", new Dictionary<string, object?> { ["Id"] = "p5" });
+        var feed = simulator.Create("realtime", "DocumentFeed", new Dictionary<string, object?> { ["Id"] = "p5", ["DocumentId"] = "doc_5" });
         await Assert.That(producer.Succeeded && feed.Succeeded).IsTrue();
         var accepted = simulator.Invoke("authoring", producer.InstanceId!, "Accept", new Dictionary<string, object?> {
             ["request"] = new Dictionary<string, object?> { ["documentId"] = "doc_5", ["revision"] = 5L },
@@ -504,13 +505,14 @@ public sealed class CrossDomainV13Tests {
             DocumentFeed: entity {
               Id: Text
               Revision: Number default(0)
+              DocumentId: Text default("")
               Accepted: action (request: ProposalAcceptedPayload) require Never {
                 assign Revision to 3
               }
               Never: policy { Revision < 0 }
             }
 
-            ObserveProposalAccepted: bind Authoring ProposalAccepted to Accepted request
+            ObserveProposalAccepted: bind Authoring ProposalAccepted to Accepted request where DocumentId == request.documentId
             """;
         var compiled = Compile(("authoring.poly", Authoring), ("realtime.poly", realtimeFail));
         await Assert.That(compiled.Succeeded).IsTrue().Because(
@@ -518,7 +520,7 @@ public sealed class CrossDomainV13Tests {
         var simulator = new WorkspaceSimulator(compiled);
         var producer = simulator.Create("authoring", "Proposal", new Dictionary<string, object?> { ["Id"] = "p3" });
         await Assert.That(producer.Succeeded).IsTrue();
-        var feed = simulator.Create("realtime", "DocumentFeed", new Dictionary<string, object?> { ["Id"] = "f3" });
+        var feed = simulator.Create("realtime", "DocumentFeed", new Dictionary<string, object?> { ["Id"] = "f3", ["DocumentId"] = "doc_3" });
         await Assert.That(feed.Succeeded).IsTrue();
         var accepted = simulator.Invoke("authoring", producer.InstanceId!, "Accept", new Dictionary<string, object?> {
             ["request"] = new Dictionary<string, object?> { ["documentId"] = "doc_3", ["revision"] = 9L },
@@ -604,7 +606,7 @@ public sealed class CrossDomainV13Tests {
         var steps = """
             [
               {"op":"create","domain":"authoring","entity":"Proposal","properties":{"Id":"p1"},"as":"p"},
-              {"op":"create","domain":"realtime","entity":"DocumentFeed","properties":{"Id":"p1"},"as":"f"},
+              {"op":"create","domain":"realtime","entity":"DocumentFeed","properties":{"Id":"p1","DocumentId":"doc_1"},"as":"f"},
               {"op":"invoke","domain":"authoring","instanceId":"p","action":"Accept","args":{"request":{"documentId":"doc_1","revision":42}}},
               {"op":"get","domain":"realtime","instanceId":"f"}
             ]
@@ -735,7 +737,7 @@ public sealed class CrossDomainV13Tests {
         var steps = """
             [
               {"op":"create","domain":"authoring","entity":"Proposal","properties":{"Id":"p1"},"as":"p"},
-              {"op":"create","domain":"realtime","entity":"DocumentFeed","properties":{"Id":"p1"},"as":"f"},
+              {"op":"create","domain":"realtime","entity":"DocumentFeed","properties":{"Id":"p1","DocumentId":"doc_1"},"as":"f"},
               {"op":"invoke","domain":"authoring","instanceId":"p","action":"Accept","args":{"request":{"documentId":"doc_1","revision":42}}},
               {"op":"get","domain":"realtime","instanceId":"f"},
               {"op":"drain"},
@@ -769,6 +771,7 @@ public sealed class CrossDomainV13Tests {
           Tag: Text default("alpha")
           State: Text default("")
           Revision: Number default(0)
+          DocumentId: Text default("")
           Open: stage {
             Accepted: action (request: ProposalAcceptedPayload) {
               assign State to "alpha"
@@ -780,7 +783,7 @@ public sealed class CrossDomainV13Tests {
         }
 
         AlphaAccepted: event AlphaPing on AlphaFeed.Fired
-        ObserveProposalAccepted: bind Authoring ProposalAccepted to Accepted request
+        ObserveProposalAccepted: bind Authoring ProposalAccepted to Accepted request where DocumentId == request.documentId
         """;
 
     private const string BetaCascade = """
@@ -789,13 +792,14 @@ public sealed class CrossDomainV13Tests {
 
         Sink: entity {
           Id: Text
+          Tag: Text default("")
           State: Text default("")
           HandleAlpha: action (request: AlphaPing) {
             assign State to "beta"
           }
         }
 
-        ObserveAlphaAccepted: bind Alpha AlphaAccepted to HandleAlpha request
+        ObserveAlphaAccepted: bind Alpha AlphaAccepted to HandleAlpha request where Tag == request.Tag
         """;
 
     private const string ZetaSuccess = """
@@ -806,13 +810,14 @@ public sealed class CrossDomainV13Tests {
           Id: Text
           State: Text default("")
           Revision: Number default(0)
+          DocumentId: Text default("")
           Accepted: action (request: ProposalAcceptedPayload) {
             assign State to "zeta"
             assign Revision to 11
           }
         }
 
-        ObserveProposalAccepted: bind Authoring ProposalAccepted to Accepted request
+        ObserveProposalAccepted: bind Authoring ProposalAccepted to Accepted request where DocumentId == request.documentId
         """;
 
     [Test]
@@ -824,13 +829,14 @@ public sealed class CrossDomainV13Tests {
             Feed: entity {
               Id: Text
               State: Number default(0)
+              DocumentId: Text default("")
               Accepted: action (request: ProposalAcceptedPayload) require Never {
                 assign State to 1
               }
               Never: policy { State < 0 }
             }
 
-            ObserveProposalAccepted: bind Authoring ProposalAccepted to Accepted request
+            ObserveProposalAccepted: bind Authoring ProposalAccepted to Accepted request where DocumentId == request.documentId
             """;
         var compiled = Compile(
             ("authoring.poly", Authoring),
@@ -840,8 +846,8 @@ public sealed class CrossDomainV13Tests {
             string.Join("; ", compiled.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
         var simulator = new WorkspaceSimulator(compiled);
         var producer = simulator.Create("authoring", "Proposal", new Dictionary<string, object?> { ["Id"] = "p1" });
-        var alpha = simulator.Create("alpha", "Feed", new Dictionary<string, object?> { ["Id"] = "p1" });
-        var zeta = simulator.Create("zeta", "AuditLog", new Dictionary<string, object?> { ["Id"] = "p1" });
+        var alpha = simulator.Create("alpha", "Feed", new Dictionary<string, object?> { ["Id"] = "p1", ["DocumentId"] = "doc_1" });
+        var zeta = simulator.Create("zeta", "AuditLog", new Dictionary<string, object?> { ["Id"] = "p1", ["DocumentId"] = "doc_1" });
         await Assert.That(producer.Succeeded && alpha.Succeeded && zeta.Succeeded).IsTrue().Because(
             $"{producer.Message} {alpha.Message} {zeta.Message}");
 
@@ -884,7 +890,7 @@ public sealed class CrossDomainV13Tests {
             string.Join("; ", compiled.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
         var simulator = new WorkspaceSimulator(compiled);
         var producer = simulator.Create("authoring", "Proposal", new Dictionary<string, object?> { ["Id"] = "p1" });
-        var alpha = simulator.Create("alpha", "AlphaFeed", new Dictionary<string, object?> { ["Id"] = "p1" });
+        var alpha = simulator.Create("alpha", "AlphaFeed", new Dictionary<string, object?> { ["Id"] = "p1", ["DocumentId"] = "doc_1" });
         var zeta = simulator.Create("zeta", "AuditLog", new Dictionary<string, object?> { ["Id"] = "unrelated" });
         await Assert.That(producer.Succeeded && alpha.Succeeded && zeta.Succeeded).IsTrue().Because(
             $"{producer.Message} {alpha.Message} {zeta.Message}");
@@ -912,9 +918,9 @@ public sealed class CrossDomainV13Tests {
             string.Join("; ", compiled.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
         var simulator = new WorkspaceSimulator(compiled);
         var producer = simulator.Create("authoring", "Proposal", new Dictionary<string, object?> { ["Id"] = "p1" });
-        var alpha = simulator.Create("alpha", "AlphaFeed", new Dictionary<string, object?> { ["Id"] = "p1" });
-        var beta = simulator.Create("beta", "Sink", new Dictionary<string, object?> { ["Id"] = "p1" });
-        var zeta = simulator.Create("zeta", "AuditLog", new Dictionary<string, object?> { ["Id"] = "p1" });
+        var alpha = simulator.Create("alpha", "AlphaFeed", new Dictionary<string, object?> { ["Id"] = "p1", ["DocumentId"] = "doc_1" });
+        var beta = simulator.Create("beta", "Sink", new Dictionary<string, object?> { ["Id"] = "p1", ["Tag"] = "alpha" });
+        var zeta = simulator.Create("zeta", "AuditLog", new Dictionary<string, object?> { ["Id"] = "p1", ["DocumentId"] = "doc_1" });
         await Assert.That(producer.Succeeded && alpha.Succeeded && beta.Succeeded && zeta.Succeeded).IsTrue();
 
         var accepted = simulator.Invoke("authoring", producer.InstanceId!, "Accept", new Dictionary<string, object?> {
@@ -939,13 +945,14 @@ public sealed class CrossDomainV13Tests {
             Feed: entity {
               Id: Text
               State: Number default(0)
+              DocumentId: Text default("")
               Accepted: action (request: ProposalAcceptedPayload) require Never {
                 assign State to 1
               }
               Never: policy { State < 0 }
             }
 
-            ObserveProposalAccepted: bind Authoring ProposalAccepted to Accepted request
+            ObserveProposalAccepted: bind Authoring ProposalAccepted to Accepted request where DocumentId == request.documentId
             """;
         var dir = HostingTestSupport.TempDir();
         await System.IO.File.WriteAllTextAsync(Path.Combine(dir, "authoring.poly"), Authoring);
@@ -957,8 +964,8 @@ public sealed class CrossDomainV13Tests {
         var steps = """
             [
               {"op":"create","domain":"authoring","entity":"Proposal","properties":{"Id":"p1"},"as":"p"},
-              {"op":"create","domain":"alpha","entity":"Feed","properties":{"Id":"p1"},"as":"f"},
-              {"op":"create","domain":"zeta","entity":"AuditLog","properties":{"Id":"p1"},"as":"z"},
+              {"op":"create","domain":"alpha","entity":"Feed","properties":{"Id":"p1","DocumentId":"doc_1"},"as":"f"},
+              {"op":"create","domain":"zeta","entity":"AuditLog","properties":{"Id":"p1","DocumentId":"doc_1"},"as":"z"},
               {"op":"invoke","domain":"authoring","instanceId":"p","action":"Accept","args":{"request":{"documentId":"doc_1","revision":42}}},
               {"op":"get","domain":"zeta","instanceId":"z"}
             ]
@@ -986,7 +993,7 @@ public sealed class CrossDomainV13Tests {
         var produce = """
             [
               {"op":"create","domain":"authoring","entity":"Proposal","properties":{"Id":"p1"},"as":"p"},
-              {"op":"create","domain":"realtime","entity":"DocumentFeed","properties":{"Id":"p1"},"as":"f"},
+              {"op":"create","domain":"realtime","entity":"DocumentFeed","properties":{"Id":"p1","DocumentId":"doc_1"},"as":"f"},
               {"op":"invoke","domain":"authoring","instanceId":"p","action":"Accept","args":{"request":{"documentId":"doc_1","revision":42}}}
             ]
             """;
@@ -999,7 +1006,7 @@ public sealed class CrossDomainV13Tests {
         var recovered = harness.Simulate(workspace, """
             [
               {"op":"create","domain":"authoring","entity":"Proposal","properties":{"Id":"p2"},"as":"p"},
-              {"op":"create","domain":"realtime","entity":"DocumentFeed","properties":{"Id":"p2"},"as":"f"},
+              {"op":"create","domain":"realtime","entity":"DocumentFeed","properties":{"Id":"p2","DocumentId":"doc_2"},"as":"f"},
               {"op":"invoke","domain":"authoring","instanceId":"p","action":"Accept","args":{"request":{"documentId":"doc_2","revision":9}}},
               {"op":"get","domain":"realtime","instanceId":"f"}
             ]

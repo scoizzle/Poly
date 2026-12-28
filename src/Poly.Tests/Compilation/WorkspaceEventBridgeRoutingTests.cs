@@ -11,8 +11,8 @@ namespace Poly.Tests.Compilation;
 /// <summary>
 /// Event subscriber generation over internal propagation DTOs: stateless handlers validate only
 /// carried payload fields without a context or row; stateful handlers hydrate declared receivers
-/// (AllInstances updates every row; a declared equality filter updates only matching rows and
-/// fails closed MissingTarget when none matches); zero rows is an AllInstances no-op.
+/// (explicit broadcast updates every row; a declared equality filter updates only matching rows
+/// and fails closed MissingTarget when none matches); zero rows is an explicit-broadcast no-op.
 /// </summary>
 public sealed class WorkspaceEventBridgeRoutingTests {
     private const string StatelessProducer = """
@@ -80,7 +80,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
           }
         }
 
-        ObserveRunChanged: bind Producer RunChanged to OnChanged request
+        ObserveRunChanged: bind Producer RunChanged to OnChanged request broadcast
         """;
 
     private const string ShadowProducer = """
@@ -114,7 +114,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
           }
         }
 
-        ObserveRunChanged: bind Producer RunChanged to OnChanged request
+        ObserveRunChanged: bind Producer RunChanged to OnChanged request broadcast
         """;
 
     private static WorkspaceCompileResult Compile(params (string File, string Source)[] documents) {
@@ -310,7 +310,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
     }
 
     [Test]
-    public async Task HostEventBridge_AllInstancesStatefulHandler_UpdatesEveryRow_ZeroRowsNoOp_SimulatorParity() {
+    public async Task HostEventBridge_ExplicitBroadcastStatefulHandler_UpdatesEveryRow_ZeroRowsNoOp_SimulatorParity() {
         var compiled = Compile(("producer.poly", StatefulProducer), ("consumer.poly", StatefulConsumer));
         var plan = WorkspaceCSharpGenerator.Plan(compiled.Documents);
         var integration = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceIntegration.cs").Text;
@@ -386,18 +386,18 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                         var actions = new RunActions(db, dispatcher);
                         var fired = actions.FireAsync(firstRunId, "why", System.Threading.CancellationToken.None).GetAwaiter().GetResult();
                         if (!fired.IsSuccess)
-                            return $"all-instances dispatch failed: {fired.ErrorMessage}";
+                            return $"explicit-broadcast dispatch failed: {fired.ErrorMessage}";
                     }
                     using (var verifyProducer = new ProducerDbContext(producerOptions))
                     {
                         if (!verifyProducer.Set<global::Producer.Run>().Single(run => run.Id == firstRunId).Fired)
-                            return "all-instances dispatch did not persist producer state";
+                            return "explicit-broadcast dispatch did not persist producer state";
                     }
                     using (var verifyConsumer = new ConsumerDbContext(consumerOptions))
                     {
                         var receipts = verifyConsumer.Set<Receipt>().ToList();
                         if (receipts.Count != 1 || receipts[0].Id != soleReceiptId || !receipts[0].Changed)
-                            return "all-instances dispatch did not update the sole consumer row";
+                            return "explicit-broadcast dispatch did not update the sole consumer row";
                     }
 
                     // Multiple consumer rows: the unfiltered handler updates every one of them.
@@ -417,12 +417,12 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                         var actions = new RunActions(db, dispatcher);
                         var updated = actions.FireAsync(run.Id, "why", System.Threading.CancellationToken.None).GetAwaiter().GetResult();
                         if (!updated.IsSuccess)
-                            return $"multiple-row all-instances dispatch failed: {updated.ErrorMessage}";
+                            return $"multiple-row explicit-broadcast dispatch failed: {updated.ErrorMessage}";
                     }
                     using (var verifyProducer = new ProducerDbContext(producerOptions))
                     {
                         if (verifyProducer.Set<global::Producer.Run>().Count(run => run.Fired) != 2)
-                            return "failed multiple-row dispatch persisted producer state";
+                            return "failed multiple-row explicit-broadcast dispatch persisted producer state";
                     }
                     using (var verifyConsumer = new ConsumerDbContext(consumerOptions))
                     {
@@ -468,7 +468,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
         await Assert.That(runId).StartsWith("prun_");
         await Assert.That(receiptId).StartsWith("rcpt_");
         await Assert.That(runId).IsNotEqualTo(receiptId);
-        // The handler declares no receiver filter, so the event applies to every Receipt.
+        // The handler declares explicit broadcast, so the event applies to every Receipt.
         var sole = simulator.Invoke("producer", run.InstanceId!, "Fire",
             new Dictionary<string, object?> { ["reason"] = "why" });
         await Assert.That(sole.Succeeded).IsTrue().Because(sole.Message ?? "");
@@ -498,7 +498,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
     }
 
     [Test]
-    public async Task HostEventBridge_ShadowKeyEntity_AllInstancesIgnoresAggregateId_WithoutParsing_SimulatorParity() {
+    public async Task HostEventBridge_ShadowKeyEntity_ExplicitBroadcastIgnoresAggregateId_WithoutParsing_SimulatorParity() {
         var compiled = Compile(("producer.poly", ShadowProducer), ("consumer.poly", ShadowKeyConsumer));
         var plan = WorkspaceCSharpGenerator.Plan(compiled.Documents);
         var integration = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceIntegration.cs").Text;
@@ -563,7 +563,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                         var actions = new RunActions(db, dispatcher);
                         var fired = actions.FireAsync("run_abc", "ok", System.Threading.CancellationToken.None).GetAwaiter().GetResult();
                         if (!fired.IsSuccess)
-                            return $"all-instances shadow-key dispatch failed: {fired.ErrorMessage}";
+                            return $"explicit-broadcast shadow-key dispatch failed: {fired.ErrorMessage}";
                     }
                     using (var verify = new ProducerDbContext(producerOptions))
                     {
@@ -580,7 +580,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                     var direct = bridge.Handle(new EventEnvelope<Changed>(
                         "e1", "producer", "RunChanged", "k1", new Changed { Reason = "bad" }, "not-an-int"));
                     if (!direct.Succeeded)
-                        return $"unparseable aggregate id failed despite AllInstances scope: {direct.ErrorKind}";
+                        return $"unparseable aggregate id failed despite explicit broadcast scope: {direct.ErrorKind}";
 
                     using (var db = new ConsumerDbContext(consumerOptions))
                     {
@@ -600,7 +600,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                     using (var verify = new ConsumerDbContext(consumerOptions))
                     {
                         if (verify.Set<Item>().ToList().Any(item => !item.Changed))
-                            return "all-instances dispatch did not update every row";
+                            return "explicit-broadcast dispatch did not update every row";
                     }
 
                     using (var db = new ConsumerDbContext(consumerOptions))
@@ -611,7 +611,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                     var empty = bridge.Handle(new EventEnvelope<Changed>(
                         "e2", "producer", "RunChanged", "k2", new Changed { Reason = "empty" }, "whatever"));
                     if (!empty.Succeeded)
-                        return $"zero-row AllInstances dispatch did not succeed: {empty.ErrorKind}";
+                        return $"zero-row explicit-broadcast dispatch did not succeed: {empty.ErrorKind}";
                     return "ok";
                 }
             }
@@ -623,7 +623,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
         var run = simulator.Create("producer", "Run", new Dictionary<string, object?> { ["Id"] = "42" });
         var item = simulator.Create("consumer", "Item");
         await Assert.That(run.Succeeded && item.Succeeded).IsTrue().Because($"{run.Message} {item.Message}");
-        // No declared receiver filter: the entity-level handler applies to the existing Item.
+        // Explicit broadcast applies the event to the existing Item.
         var fire = simulator.Invoke("producer", run.InstanceId!, "Fire",
             new Dictionary<string, object?> { ["reason"] = "unmatched" });
         await Assert.That(fire.Succeeded).IsTrue().Because(fire.Message ?? "");
@@ -721,11 +721,11 @@ public sealed class WorkspaceEventBridgeRoutingTests {
           }
         }
 
-        Observe: bind Producer Fired to OnFire request
+        Observe: bind Producer Fired to OnFire request broadcast
         """;
 
     [Test]
-    public async Task HostEventBridge_IfComparison_DoesNotFilterReceivers_SimulatorParity() {
+    public async Task HostEventBridge_ExplicitBroadcastIgnoresIfComparison_SimulatorParity() {
         var compiled = Compile(("producer.poly", ConditionalProducer), ("consumer.poly", ConditionalConsumer));
 
         const string probe = """

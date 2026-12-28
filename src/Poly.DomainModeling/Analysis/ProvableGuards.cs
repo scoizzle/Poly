@@ -72,7 +72,7 @@ internal static class ProvableGuards {
     /// <summary>Runs every in-tree nullable-copy check for one entity.</summary>
     public static void Validate(AnalysisContext context, Domain domain, Entity entity) {
         var initial = entity.InitialStage;
-        var hits = CollectEntries(entity);
+        var hits = CollectEntries(entity, context, domain);
 
         var entryProven = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         // A stage entered on create borrows no transition seed: its entry proof is only reached by a
@@ -110,7 +110,7 @@ internal static class ProvableGuards {
             bool changed;
             do {
                 var renulled = stage.Actions.Concat(entity.Actions)
-                    .SelectMany(action => Renulls(action, stage, entity, valid))
+                    .SelectMany(action => Renulls(action, stage, entity, valid, context, domain))
                     .Select(r => r.Property)
                     .ToHashSet(StringComparer.Ordinal);
                 changed = valid.RemoveWhere(renulled.Contains) > 0;
@@ -123,7 +123,7 @@ internal static class ProvableGuards {
             var required = StagePresence(action, stage);
             if (required.Count == 0)
                 return;
-            foreach (var (node, property) in Renulls(action, stage, entity, ValidSeed(stage))) {
+            foreach (var (node, property) in Renulls(action, stage, entity, ValidSeed(stage), context, domain)) {
                 if (!required.Contains(property))
                     continue;
                 context.ReportError(
@@ -142,7 +142,7 @@ internal static class ProvableGuards {
         }
 
         void Check(IReadOnlyList<Effect> effects, FactSet facts, Action? action) =>
-            Walk(effects, facts, action, entity,
+            Walk(effects, facts, action, entity, context, domain,
                 (assign, current) => CheckCopy(context, domain, entity, action, assign, current));
 
         foreach (var action in entity.Actions) {
@@ -193,15 +193,16 @@ internal static class ProvableGuards {
     }
 
     private static List<(AssignEffect Node, string Property)> Renulls(
-        Action action, Stage stage, Entity entity, IReadOnlySet<string> entrySeed) {
+        Action action, Stage stage, Entity entity, IReadOnlySet<string> entrySeed,
+        AnalysisContext context, Domain domain) {
         var facts = FactsOf(Presence(action.Policies));
         foreach (var property in StagePresence(action, stage))
             facts.Borrow(Property + property);
         foreach (var property in entrySeed)
             facts.Borrow(Property + property);
         var list = new List<(AssignEffect, string)>();
-        Walk(action.Effects, facts, action, entity, (assign, current) => {
-            if (assign.Target is PropertyAccess target && MayBeNull(assign.Value, current, action, entity))
+        Walk(action.Effects, facts, action, entity, context, domain, (assign, current) => {
+            if (assign.Target is PropertyAccess target && MayBeNull(assign.Value, current, action, entity, context, domain))
                 list.Add((assign, target.Name));
         });
         return list;
@@ -212,18 +213,18 @@ internal static class ProvableGuards {
     /// what that path may null after it, including effects that follow an <c>if</c> the transition
     /// sat in. A transition from entry, exit or a subscription starts with no action policies.
     /// </summary>
-    private static List<EntryHit> CollectEntries(Entity entity) {
+    private static List<EntryHit> CollectEntries(Entity entity, AnalysisContext context, Domain domain) {
         var hits = new List<EntryHit>();
 
         void Collect(IReadOnlyList<Effect> effects, FactSet facts, Action? action, List<EntryHit> open) {
             foreach (var effect in effects) {
                 switch (effect) {
                     case AssignEffect assign:
-                        if (assign.Target is PropertyAccess target && MayBeNull(assign.Value, facts, action, entity)) {
+                        if (assign.Target is PropertyAccess target && MayBeNull(assign.Value, facts, action, entity, context, domain)) {
                             foreach (var hit in open)
                                 hit.RenulledAfter.Add(target.Name);
                         }
-                        NoteAssign(facts, assign, action, entity);
+                        NoteAssign(facts, assign, action, entity, context, domain);
                         break;
                     case StageTransitionEffect transition:
                         var entered = new EntryHit {
@@ -327,10 +328,12 @@ internal static class ProvableGuards {
         AnalysisContext context, Domain domain, Entity entity, Action? action, AssignEffect assign, FactSet facts) {
         if (assign.Target is not PropertyAccess target)
             return;
-        var targetProperty = entity.Properties.FirstOrDefault(p => p.Name == target.Name);
+        var targetProperty = DirectRelationshipFacts.TryGetProperty(domain, entity, target.Name, context, out var found)
+            ? found
+            : null;
         if (targetProperty is null || !EntityStructureAnalyzer.IsRequired(targetProperty))
             return;
-        if (SourceKey(assign.Value, action) is not { } key || !IsNullable(key, action, entity) || facts.Has(key))
+        if (SourceKey(assign.Value, action) is not { } key || !IsNullable(key, action, entity, context, domain) || facts.Has(key))
             return;
 
         context.ReportError(
@@ -349,15 +352,19 @@ internal static class ProvableGuards {
         _ => null,
     };
 
-    private static bool IsNullable(string key, Action? action, Entity entity) {
+    private static bool IsNullable(string key, Action? action, Entity entity, AnalysisContext context, Domain domain) {
         var name = key[2..];
-        var property = key.StartsWith(Parameter, StringComparison.Ordinal)
-            ? action?.Parameters.FirstOrDefault(p => p.Name == name)
-            : entity.Properties.FirstOrDefault(p => p.Name == name);
+        Property? property = null;
+        if (key.StartsWith(Parameter, StringComparison.Ordinal))
+            property = action?.Parameters.FirstOrDefault(p => p.Name == name);
+        else if (DirectRelationshipFacts.TryGetProperty(domain, entity, name, context, out var found))
+            property = found;
         return property is not null && !EntityStructureAnalyzer.IsRequired(property);
     }
 
-    private static bool MayBeNull(DomainExpression value, FactSet facts, Action? action, Entity entity) {
+    private static bool MayBeNull(
+        DomainExpression value, FactSet facts, Action? action, Entity entity,
+        AnalysisContext context, Domain domain) {
         switch (value) {
             case Literal literal:
                 return literal.Value is null;
@@ -366,8 +373,8 @@ internal static class ProvableGuards {
                 var name = key[2..];
                 var known = key.StartsWith(Parameter, StringComparison.Ordinal)
                     ? action?.Parameters.Any(p => p.Name == name) == true
-                    : entity.Properties.Any(p => p.Name == name);
-                return !known || (IsNullable(key, action, entity) && !facts.Has(key));
+                    : DirectRelationshipFacts.TryGetProperty(domain, entity, name, context, out _);
+                return !known || (IsNullable(key, action, entity, context, domain) && !facts.Has(key));
             case Add or Subtract or Multiply or Divide or Modulo or Comparison or And or Or or Not
                 or Exists or NotExists or CountExpr or AnyExpr or AllExpr or NoneExpr or SumExpr:
                 return false;
@@ -386,12 +393,14 @@ internal static class ProvableGuards {
         FactSet facts,
         Action? action,
         Entity entity,
+        AnalysisContext context,
+        Domain domain,
         System.Action<AssignEffect, FactSet> onAssign) {
         foreach (var effect in effects) {
             switch (effect) {
                 case AssignEffect assign:
                     onAssign(assign, facts);
-                    NoteAssign(facts, assign, action, entity);
+                    NoteAssign(facts, assign, action, entity, context, domain);
                     break;
                 case StageTransitionEffect:
                     facts.LeaveStage();
@@ -401,18 +410,18 @@ internal static class ProvableGuards {
                         var whenFalse = facts.Clone();
                         Prove(conditional.Condition, true, whenTrue, action);
                         Prove(conditional.Condition, false, whenFalse, action);
-                        Walk(conditional.ThenEffects, whenTrue, action, entity, onAssign);
+                        Walk(conditional.ThenEffects, whenTrue, action, entity, context, domain, onAssign);
                         if (conditional.ElseEffects is not null)
-                            Walk(conditional.ElseEffects, whenFalse, action, entity, onAssign);
+                            Walk(conditional.ElseEffects, whenFalse, action, entity, context, domain, onAssign);
                         Intersect(facts, whenTrue, whenFalse, conditional.ElseEffects is not null);
                         break;
                     }
                 case CompositeEffect composite:
-                    Walk(composite.Effects, facts, action, entity, onAssign);
+                    Walk(composite.Effects, facts, action, entity, context, domain, onAssign);
                     break;
                 case ForEachEffect forEach: {
                         var bodyFacts = facts.Clone();
-                        Walk(forEach.Body, bodyFacts, action, entity, onAssign);
+                        Walk(forEach.Body, bodyFacts, action, entity, context, domain, onAssign);
                         Intersect(facts, bodyFacts, bodyFacts, hasElse: false);
                         break;
                     }
@@ -420,11 +429,12 @@ internal static class ProvableGuards {
         }
     }
 
-    private static void NoteAssign(FactSet facts, AssignEffect assign, Action? action, Entity entity) {
+    private static void NoteAssign(
+        FactSet facts, AssignEffect assign, Action? action, Entity entity, AnalysisContext context, Domain domain) {
         if (assign.Target is not PropertyAccess target)
             return;
         var key = Property + target.Name;
-        if (MayBeNull(assign.Value, facts, action, entity))
+        if (MayBeNull(assign.Value, facts, action, entity, context, domain))
             facts.Drop(key);
         else
             facts.ProveLocal(key);

@@ -333,10 +333,8 @@ internal sealed class SubscriptionAnalyzer : INodeAnalyzer {
         HashSet<string> subscriberRelNames) {
         if (subscription.Effects.Count == 0) return;
 
-        var subscriberProps = new HashSet<string>(
-            subscriberEntity.Properties.Select(p => p.Name), StringComparer.Ordinal);
-        var targetProps = new HashSet<string>(
-            targetEntity.Properties.Select(p => p.Name), StringComparer.Ordinal);
+        var subscriberProps = PropertyNames(context, subscriberEntity);
+        var targetProps = PropertyNames(context, targetEntity);
         var peerBinding = subscription.PeerBinding;
         // #509: a bare name can be an enum member used as a value, not a property read.
         var enumValues = EnumValues.Of(context);
@@ -401,6 +399,14 @@ internal sealed class SubscriptionAnalyzer : INodeAnalyzer {
         }
     }
 
+    private static HashSet<string> PropertyNames(AnalysisContext context, Entity entity) {
+        var domain = context.GetTypeLookup()?.Domain;
+        var properties = domain is not null
+            ? DirectRelationshipFacts.GetProperties(domain, entity, context)
+            : entity.Properties;
+        return new HashSet<string>(properties.Select(p => p.Name), StringComparer.Ordinal);
+    }
+
     private static string Available(HashSet<string> props) =>
         props.Count == 0
             ? "The entity declares no properties."
@@ -420,18 +426,18 @@ internal sealed class SubscriptionAnalyzer : INodeAnalyzer {
     /// hinted enum (the initializer's target property's type), else of the one enum declaring it.
     /// A name two enums declare and nothing hints is left unresolved.
     /// </summary>
-    private sealed class EnumValues(DomainTypeLookupMetadata lookup) {
+    private sealed class EnumValues(DomainTypeLookupMetadata lookup, AnalysisContext context) {
         private readonly IReadOnlyDictionary<string, EnumType> _enums = DomainEnums.ByName(lookup.Domain);
 
         public static EnumValues? Of(AnalysisContext context) =>
-            context.GetTypeLookup() is { } lookup ? new EnumValues(lookup) : null;
+            context.GetTypeLookup() is { } lookup ? new EnumValues(lookup, context) : null;
 
         /// <summary>The declared type name of <paramref name="propertyName"/> on <paramref name="entityTypeName"/>.</summary>
         public string? DeclaredTypeOf(string? entityTypeName, string propertyName) =>
             entityTypeName is not null
             && lookup.Types.TryGetValue(entityTypeName, out var type)
             && type is Entity entity
-            && entity.Properties.FirstOrDefault(p => string.Equals(p.Name, propertyName, StringComparison.Ordinal)) is { } property
+            && DirectRelationshipFacts.TryGetProperty(lookup.Domain, entity, propertyName, context, out var property)
                 ? property.Type.TypeName
                 : null;
 

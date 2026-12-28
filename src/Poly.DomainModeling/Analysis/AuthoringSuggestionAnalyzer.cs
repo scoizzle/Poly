@@ -70,19 +70,25 @@ internal sealed class AuthoringSuggestionAnalyzer : INodeAnalyzer {
         }
     }
 
+    private static IReadOnlyList<Property> EffectiveProperties(AnalysisContext context, Entity entity) =>
+        context.GetTypeLookup()?.Domain is { } domain
+            ? DirectRelationshipFacts.GetProperties(domain, entity, context)
+            : entity.Properties;
+
     /// <summary>
     /// Suggests adding lifecycle stages when an entity has properties but no stages.
     /// </summary>
     private static void SuggestMissingStages(AnalysisContext context, Entity entity) {
         if (entity.Stages.Count > 0)
             return;
-        if (entity.Properties.Count == 0)
+        var propertyCount = EffectiveProperties(context, entity).Count;
+        if (propertyCount == 0)
             return;
 
-        var noun = entity.Properties.Count == 1 ? "property" : "properties";
+        var noun = propertyCount == 1 ? "property" : "properties";
         context.ReportHint(
             entity,
-            $"Entity '{entity.Name}' has {entity.Properties.Count} {noun} but no stages defined. " +
+            $"Entity '{entity.Name}' has {propertyCount} {noun} but no stages defined. " +
             "Consider declaring lifecycle stages to model state transitions, e.g. 'Draft: stage { ... }'.",
             DomainModelDiagnosticCodes.AuthoringSuggestion);
     }
@@ -118,7 +124,7 @@ internal sealed class AuthoringSuggestionAnalyzer : INodeAnalyzer {
         if (entity.Policies.Count > 0)
             return;
 
-        bool hasPolicyRelevantProps = entity.Properties.Any(p =>
+        bool hasPolicyRelevantProps = EffectiveProperties(context, entity).Any(p =>
             string.Equals(p.Type.TypeName, "Boolean", StringComparison.Ordinal) ||
             p.Constraints.Any(c => c is RangeConstraint));
 

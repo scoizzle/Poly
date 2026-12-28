@@ -31,7 +31,7 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
 
     private static void AnalyzeEntity(AnalysisContext context, Entity entity) {
         var lookup = context.GetTypeLookup();
-        var entityPropMap = BuildPropertyMap(entity);
+        var entityPropMap = BuildPropertyMap(entity, context);
 
         // #483: a `require P` copy holds P's expression object, so one tree is reachable by two
         // paths and would be validated — and reported — twice. Identity is the object, and the set
@@ -194,7 +194,7 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
         if (targetEntity is null) return;
 
         // Build property map for target entity and validate body references
-        var targetPropMap = BuildPropertyMap(targetEntity);
+        var targetPropMap = BuildPropertyMap(targetEntity, context);
         ValidateRelatedPropertyAccess(context, body, targetEntity, targetPropMap, targetEntity,
             new HashSet<Node>(ReferenceEqualityComparer.Instance), parameterMap, inlineGuard);
     }
@@ -228,8 +228,10 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
     internal static void CheckSumProperty(AnalysisContext context, SumExpr sum, Entity targetEntity) {
         if (context.GetMetadata<CheckedSumMetadata>(sum) is not null) return;
         context.SetMetadata(sum, new CheckedSumMetadata());
-        var property = targetEntity.Properties.FirstOrDefault(p =>
-            string.Equals(p.Name, sum.PropertyName, StringComparison.Ordinal));
+        var sumDomain = context.GetTypeLookup()?.Domain;
+        Property? property = null;
+        if (sumDomain is not null && DirectRelationshipFacts.TryGetProperty(sumDomain, targetEntity, sum.PropertyName, context, out var found))
+            property = found;
         if (property is null) {
             context.ReportError(sum,
                 $"Sum references property '{sum.PropertyName}' which does not exist " +
@@ -375,9 +377,12 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
                     DomainModelDiagnosticCodes.SemanticReferenceResolution);
             }
             else {
-                var valueProp = entity.Properties.FirstOrDefault(p =>
-                    string.Equals(p.Name, rn.RelationshipName, StringComparison.Ordinal));
+                Property? valueProp = null;
+                if (lookup is not null
+                    && DirectRelationshipFacts.TryGetProperty(lookup.Domain, entity, rn.RelationshipName, context, out var foundValue))
+                    valueProp = foundValue;
                 if (valueProp is not null
+                    && lookup is not null
                     && lookup.Types.TryGetValue(valueProp.Type.TypeName, out var resolved)
                     && resolved is ValueType valueType) {
                     context.ReportError(rn,
@@ -397,7 +402,7 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
 
         if (DirectRelationshipFacts.IsCrossDomain(domain, relationship)) {
             context.ReportError(rn,
-                $"Path-prefix '{entity.Name}.{rn.RelationshipName}' reads cross-domain direct relationship to imported entity '{relationship.Target.TypeName}'. Cross-domain entities are read-only references: read the companion key scalar or query through a bound operation instead.",
+                $"Path-prefix '{entity.Name}.{rn.RelationshipName}' reads cross-domain direct relationship to imported entity '{relationship.Target.TypeName}'. Cross-domain entities are read-only references: read the derived key property or query through a bound operation instead.",
                 DomainModelDiagnosticCodes.ImportedEntityReadOnlyReference);
             return;
         }
@@ -468,7 +473,7 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
                 allowParameterRoot: false);
             return;
         }
-        var targetPropMap = BuildPropertyMap(targetEntity);
+        var targetPropMap = BuildPropertyMap(targetEntity, context);
         ValidateRelatedPropertyAccess(context, rn.TargetProperty, targetEntity, targetPropMap, outerScope,
             new HashSet<Node>(ReferenceEqualityComparer.Instance), parameterMap, inlineGuard);
     }
@@ -565,7 +570,7 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
         Dictionary<string, Property>? parameterMap = null,
         bool inlineGuard = false) {
         if (lookup is null) return;
-        var outerMap = BuildPropertyMap(outerScope);
+        var outerMap = BuildPropertyMap(outerScope, context);
         // Caller preference: the enclosing scope resolves an unqualified name it declares
         // (`document revision == baseRevision`, `entitlementRef tenant Id == Id`); a name only the
         // related entity declares resolves in its scope (`document revision == Title`).
@@ -703,7 +708,7 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
         if (!lookup.Types.TryGetValue(owned.OwnedName, out var resolved) || resolved is not ValueType) {
             // Only report an error if the name isn't already known as an entity property
             // (backward compatibility — entity properties may shadow value-type names).
-            if (!entity.Properties.Any(p => string.Equals(p.Name, owned.OwnedName, StringComparison.Ordinal))) {
+            if (!DirectRelationshipFacts.TryGetProperty(lookup.Domain, entity, owned.OwnedName, context, out _)) {
                 context.ReportError(
                     owned,
                     $"Policy references value type '{owned.OwnedName}' which does not exist in the domain. " +
@@ -734,7 +739,7 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
         var edges = new Dictionary<(string Entity, string Policy), List<(Node At, (string Entity, string Policy) Target)>>();
         foreach (var (key, policy) in definitions) {
             var outgoing = new List<(Node At, (string Entity, string Policy) Target)>();
-            CollectPolicyEdges(policy.Expression, byName[key.Entity], byName, outgoing,
+            CollectPolicyEdges(context, domain, policy.Expression, byName[key.Entity], byName, outgoing,
                 new HashSet<Node>(ReferenceEqualityComparer.Instance));
             edges[key] = outgoing;
         }
@@ -769,6 +774,8 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
     }
 
     private static void CollectPolicyEdges(
+        AnalysisContext context,
+        Domain domain,
         DomainExpression expr,
         Entity current,
         IReadOnlyDictionary<string, Entity> entities,
@@ -777,7 +784,7 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
         if (!visited.Add(expr)) return;
         switch (expr) {
             case PropertyAccess pa:
-                if (!current.Properties.Any(p => string.Equals(p.Name, pa.Name, StringComparison.Ordinal))
+                if (!DirectRelationshipFacts.TryGetProperty(domain, current, pa.Name, context, out _)
                     && current.Policies.FirstOrDefault(p => string.Equals(p.Name, pa.Name, StringComparison.Ordinal)) is { } policy)
                     edges.Add((pa, (current.Name, policy.Name)));
                 return;
@@ -785,35 +792,37 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
                 if (current.Navigations.FirstOrDefault(n =>
                         string.Equals(n.Name, rn.RelationshipName, StringComparison.Ordinal)) is { } navigation
                     && entities.TryGetValue(navigation.Target.TypeName, out var target))
-                    CollectPolicyEdges(rn.TargetProperty, target, entities, edges, visited);
+                    CollectPolicyEdges(context, domain, rn.TargetProperty, target, entities, edges, visited);
                 return;
             case OwnedAccess:
             case ParameterAccess:
                 return;
             case AnyExpr any:
-                CollectQuantifierEdges(any.RelationshipName, any.Body, current, entities, edges, visited);
+                CollectQuantifierEdges(context, domain, any.RelationshipName, any.Body, current, entities, edges, visited);
                 return;
             case AllExpr all:
-                CollectQuantifierEdges(all.RelationshipName, all.Body, current, entities, edges, visited);
+                CollectQuantifierEdges(context, domain, all.RelationshipName, all.Body, current, entities, edges, visited);
                 return;
             case NoneExpr none:
-                CollectQuantifierEdges(none.RelationshipName, none.Body, current, entities, edges, visited);
+                CollectQuantifierEdges(context, domain, none.RelationshipName, none.Body, current, entities, edges, visited);
                 return;
             case CountExpr count:
                 if (count.Body is not null)
-                    CollectQuantifierEdges(count.RelationshipName, count.Body, current, entities, edges, visited);
+                    CollectQuantifierEdges(context, domain, count.RelationshipName, count.Body, current, entities, edges, visited);
                 return;
             case SumExpr:
             case Literal:
                 return;
             default:
                 foreach (var child in expr.Children.OfType<DomainExpression>())
-                    CollectPolicyEdges(child, current, entities, edges, visited);
+                    CollectPolicyEdges(context, domain, child, current, entities, edges, visited);
                 return;
         }
     }
 
     private static void CollectQuantifierEdges(
+        AnalysisContext context,
+        Domain domain,
         string relationshipName,
         DomainExpression body,
         Entity current,
@@ -823,13 +832,17 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
         if (current.Navigations.FirstOrDefault(n =>
                 string.Equals(n.Name, relationshipName, StringComparison.Ordinal)) is { } navigation
             && entities.TryGetValue(navigation.Target.TypeName, out var target))
-            CollectPolicyEdges(body, target, entities, edges, visited);
+            CollectPolicyEdges(context, domain, body, target, entities, edges, visited);
     }
 
-    private static Dictionary<string, Property> BuildPropertyMap(Entity entity) {
+    private static Dictionary<string, Property> BuildPropertyMap(Entity entity, AnalysisContext context) {
         var map = new Dictionary<string, Property>(StringComparer.Ordinal);
+        var domain = context.GetTypeLookup()?.Domain;
+        var properties = domain is not null
+            ? DirectRelationshipFacts.GetProperties(domain, entity, context)
+            : entity.Properties;
 
-        foreach (var prop in entity.Properties) {
+        foreach (var prop in properties) {
             map[prop.Name] = prop;
         }
 

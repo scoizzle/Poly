@@ -97,8 +97,8 @@ internal sealed partial class EffectAnalyzer : INodeAnalyzer {
     /// </summary>
     private static void ValidateObservedFlows(AnalysisContext context, Domain domain) {
         foreach (var flow in RuntimeAnalysisCache.Session(domain).ObservedFlows) {
-            var source = ObservedFlowChecks.Resolve(domain, flow.SourcePath);
-            var target = ObservedFlowChecks.Resolve(domain, flow.TargetPath);
+            var source = ObservedFlowChecks.Resolve(domain, flow.SourcePath, context);
+            var target = ObservedFlowChecks.Resolve(domain, flow.TargetPath, context);
             if (source is null || target is null
                 || string.Equals(flow.SourcePath, flow.TargetPath, StringComparison.Ordinal)) {
                 context.ReportError(
@@ -593,10 +593,12 @@ internal sealed partial class EffectAnalyzer : INodeAnalyzer {
         }
 
         if (resolvedType is Entity targetEntity) {
-            var entryAssigned = EntryAssignedOrEmpty(targetEntity, domain);
+            var entryAssigned = EntryAssignedOrEmpty(targetEntity, domain, context);
             foreach (var initializer in cei.Initializers) {
-                var targetProp = targetEntity.Properties
-                    .FirstOrDefault(p => string.Equals(p.Name, initializer.PropertyName, StringComparison.Ordinal));
+                var targetProp = DirectRelationshipFacts.TryGetProperty(
+                        domain, targetEntity, initializer.PropertyName, context, out var foundInitializerProp)
+                    ? foundInitializerProp
+                    : null;
 
                 // Initializers may also bind a singular navigation property of the
                 // target entity (e.g. `create in loans { book: book }`) — the runtime
@@ -778,8 +780,9 @@ internal sealed partial class EffectAnalyzer : INodeAnalyzer {
 
     // DMEFF019 reads the may-assign fact (Q15 b); every relief consumer keeps the definite flat fact.
     // An unresolvable hop is reported on its own, so the check sees no names rather than throwing.
-    private static IReadOnlySet<string> EntryAssignedOrEmpty(Entity targetEntity, Domain domain) {
-        StageEntryFacts.TryEntryAssignedProperties(targetEntity, domain, out var names);
+    private static IReadOnlySet<string> EntryAssignedOrEmpty(
+        Entity targetEntity, Domain domain, AnalysisContext context) {
+        StageEntryFacts.TryEntryAssignedProperties(targetEntity, domain, out var names, context);
         return names;
     }
 
@@ -883,10 +886,12 @@ internal sealed partial class EffectAnalyzer : INodeAnalyzer {
         // ResolvedRelationshipTargetMetadata is published by EffectFactsPass (fact emitter).
 
         // Validate initializer property names against target entity
-        var entryAssigned = EntryAssignedOrEmpty(targetEntity, domain);
+        var entryAssigned = EntryAssignedOrEmpty(targetEntity, domain, context);
         foreach (var initializer in createIn.Initializers) {
-            var targetProp = targetEntity.Properties
-                .FirstOrDefault(p => string.Equals(p.Name, initializer.PropertyName, StringComparison.Ordinal));
+            var targetProp = DirectRelationshipFacts.TryGetProperty(
+                    domain, targetEntity, initializer.PropertyName, context, out var foundCreateInProp)
+                ? foundCreateInProp
+                : null;
 
             // Singular nav bindings are legal (see ValidateCreateEntityInstance) —
             // the demo's `create in loans { book: book }` relies on this.
@@ -952,10 +957,10 @@ internal sealed partial class EffectAnalyzer : INodeAnalyzer {
         var provided = new HashSet<string>(
             initializers.Select(i => i.PropertyName), StringComparer.Ordinal);
         var required = context.GetStructure(targetEntity)?.RequiredPropertyNames
-            ?? EntityStructureAnalyzer.ComputeRequiredPropertyNames(targetEntity);
+            ?? EntityStructureAnalyzer.ComputeRequiredPropertyNames(targetEntity, domain, context);
         var entryAssigned = context.GetStructure(targetEntity)?.EntryAssignedPropertyNames
             ?? EntityStructureAnalyzer.ComputeEntryAssignedPropertyNames(targetEntity);
-        foreach (var prop in targetEntity.Properties) {
+        foreach (var prop in DirectRelationshipFacts.GetProperties(domain, targetEntity, context)) {
             if (!required.Contains(prop.Name)) continue;
             if (prop.Constraints.Any(static c => c is DefaultValueConstraint or PrefixedConstraint)) continue;
             if (entryAssigned.Contains(prop.Name)) continue;
@@ -1086,7 +1091,7 @@ internal sealed partial class EffectAnalyzer : INodeAnalyzer {
             return;
 
         // Binder must not collide with the caller's own members (property/stage/policy/action).
-        if (entity.Properties.Any(p => string.Equals(p.Name, efe.BinderName, StringComparison.Ordinal))
+        if (DirectRelationshipFacts.TryGetProperty(domain, entity, efe.BinderName, context, out _)
             || entity.Stages.Any(s => string.Equals(s.Name, efe.BinderName, StringComparison.Ordinal))
             || entity.Policies.Any(p => string.Equals(p.Name, efe.BinderName, StringComparison.Ordinal))
             || entity.Actions.Any(a => string.Equals(a.Name, efe.BinderName, StringComparison.Ordinal))) {
@@ -1198,7 +1203,7 @@ internal sealed partial class EffectAnalyzer : INodeAnalyzer {
         AnalysisContext context, Domain domain, DomainExpression expr, Entity entity) {
         var target = expr switch { Exists e => e.Target, NotExists ne => ne.Target, _ => null };
         if (target is PropertyAccess pa
-            && entity.Properties.Any(p => string.Equals(p.Name, pa.Name, StringComparison.Ordinal)))
+            && DirectRelationshipFacts.TryGetProperty(domain, entity, pa.Name, context, out _))
             return true;
         var quantified = expr switch {
             AnyExpr a => a.RelationshipName,

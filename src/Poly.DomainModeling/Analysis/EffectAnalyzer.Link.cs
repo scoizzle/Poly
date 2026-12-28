@@ -30,7 +30,7 @@ internal sealed partial class EffectAnalyzer {
         if (DirectRelationshipFacts.IsCrossDomain(domain, relationship)) {
             context.ReportError(
                 effect,
-                $"'{form}' cannot target cross-domain direct relationship '{entity.Name}.{relationshipName}' to imported entity '{relationship.Target.TypeName}'. Cross-domain entities are read-only references: store the companion key scalar instead.",
+                $"'{form}' cannot target cross-domain direct relationship '{entity.Name}.{relationshipName}' to imported entity '{relationship.Target.TypeName}'. Cross-domain entities are read-only references: store the derived key property instead.",
                 DomainModelDiagnosticCodes.ImportedEntityReadOnlyReference);
             return;
         }

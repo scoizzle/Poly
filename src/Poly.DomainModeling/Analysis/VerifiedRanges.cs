@@ -16,7 +16,17 @@ namespace Poly.DomainModeling.Analysis;
 public static class VerifiedRanges {
     public static Dictionary<string, (ValueRange? Range, bool Verified)> Compute(
         Entity entity,
-        Func<Action, ActionInvariantMetadata?> invariants) {
+        Func<Action, ActionInvariantMetadata?> invariants) =>
+        Compute(entity, invariants, domain: null, analysis: null);
+
+    internal static Dictionary<string, (ValueRange? Range, bool Verified)> Compute(
+        Entity entity,
+        Func<Action, ActionInvariantMetadata?> invariants,
+        Domain? domain,
+        Poly.AbstractSyntax.Analysis.INodeMetadataProvider? analysis = null) {
+        var effectiveProperties = domain is not null
+            ? DirectRelationshipFacts.GetProperties(domain, entity, analysis)
+            : entity.Properties;
         var violated = new HashSet<string>(StringComparer.Ordinal);
 
         void Scan(Action action) {
@@ -24,7 +34,7 @@ public static class VerifiedRanges {
             if (meta is null) return;
             foreach (var stageCtx in meta.StageContexts) {
                 foreach (var post in stageCtx.Postconditions) {
-                    var declared = entity.Properties
+                    var declared = effectiveProperties
                         .FirstOrDefault(p => string.Equals(p.Name, post.TargetProperty, StringComparison.Ordinal))
                         ?.Constraints.OfType<RangeConstraint>().FirstOrDefault();
                     if (declared is null) continue;
@@ -43,7 +53,7 @@ public static class VerifiedRanges {
             foreach (var action in stage.Actions) Scan(action);
 
         var result = new Dictionary<string, (ValueRange?, bool)>(StringComparer.Ordinal);
-        foreach (var prop in entity.Properties) {
+        foreach (var prop in effectiveProperties) {
             if (violated.Contains(prop.Name)) continue;
             var declared = prop.Constraints.OfType<RangeConstraint>().FirstOrDefault();
             if (declared is null || WriteVerification.HasUnorderableBound(declared)) continue;

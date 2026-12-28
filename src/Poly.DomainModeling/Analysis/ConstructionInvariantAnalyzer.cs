@@ -27,7 +27,8 @@ internal sealed class ConstructionInvariantAnalyzer : INodeAnalyzer {
             if (structure is null)
                 continue;
             foreach (var policy in entity.Policies) {
-                var classification = ConstructionInvariantFacts.Classify(entity, structure, policy);
+                var classification = ConstructionInvariantFacts.Classify(
+                    entity, structure, policy, DirectRelationshipFacts.GetProperties(lookup.Domain, entity, context));
                 if (classification.UnsupportedReason is not { } reason)
                     continue;
                 context.ReportError(

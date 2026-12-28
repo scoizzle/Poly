@@ -202,16 +202,19 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
     /// can be typed. Every other caller passes a plain map, and those forms stay Unresolved there.
     /// </summary>
     private sealed class EntityScope : Dictionary<string, string> {
-        public EntityScope(Entity entity)
+        public EntityScope(Entity entity, AnalysisContext? analysis)
+            : this(ScopeProperties(analysis, entity), entity) { }
+
+        private EntityScope(IReadOnlyList<Property> properties, Entity entity)
             // A property declared twice is a positioned DMSTR001 the structural pass reports; keep the
             // last declaration here so this pass reaches it instead of throwing on the repeated key.
-            : base(entity.Properties
+            : base(properties
                 .GroupBy(p => p.Name, StringComparer.Ordinal)
                 .ToDictionary(g => g.Key, g => g.Last().Type.TypeName, StringComparer.Ordinal), StringComparer.Ordinal) {
             Entity = entity;
             EntityName = entity.Name;
             Binders = new Dictionary<string, string>(StringComparer.Ordinal);
-            Optional = entity.Properties.Where(p => !EntityStructureAnalyzer.IsRequired(p))
+            Optional = properties.Where(p => !EntityStructureAnalyzer.IsRequired(p))
                 .Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
             Policies = entity.Policies
                 .GroupBy(p => p.Name, StringComparer.Ordinal)
@@ -223,10 +226,16 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
         /// with their declared optionality (the target exists while its condition is evaluated) and the enclosing scope's
         /// binders, which lowering resolves inside the hop too.
         /// </summary>
-        public EntityScope(Entity entity, IReadOnlyDictionary<string, string> outerBinders) : this(entity) {
+        public EntityScope(Entity entity, IReadOnlyDictionary<string, string> outerBinders, AnalysisContext? analysis)
+            : this(entity, analysis) {
             Binders = new Dictionary<string, string>(outerBinders, StringComparer.Ordinal);
             ThroughHop = true;
         }
+
+        private static IReadOnlyList<Property> ScopeProperties(AnalysisContext? analysis, Entity entity) =>
+            analysis is not null && analysis.GetTypeLookup()?.Domain is { } domain
+                ? DirectRelationshipFacts.GetProperties(domain, entity, analysis)
+                : entity.Properties;
 
         private EntityScope(EntityScope outer, string binder, string entityTypeName) : base(outer, StringComparer.Ordinal) {
             Entity = outer.Entity;
@@ -343,7 +352,7 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
             hop = next.TargetProperty;
         }
         if (hop is PropertyAccess leaf && EntityNamed(context, target) is { } entity
-            && !entity.Properties.Any(p => string.Equals(p.Name, leaf.Name, StringComparison.Ordinal))
+            && !EffectiveProperties(context, entity).Any(p => string.Equals(p.Name, leaf.Name, StringComparison.Ordinal))
             && entity.Policies.FirstOrDefault(p => string.Equals(p.Name, leaf.Name, StringComparison.Ordinal)) is { } policy) {
             targetEntity = entity;
             return policy;
@@ -370,7 +379,7 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
         }
         if (EntityNamed(context, target) is not { } entity) return;
         var outerBinders = props is EntityScope outer ? outer.Binders : new Dictionary<string, string>(StringComparer.Ordinal);
-        var targetProps = new EntityScope(entity, outerBinders);
+        var targetProps = new EntityScope(entity, outerBinders, context);
         if (hop is Comparison comparison) {
             var rightProps = ChoosePathComparisonRightScope(context, targetProps, props, parameters, comparison.Right);
             CheckComparisonWithScopes(context, comparison, targetProps, rightProps, parameters, enumTypes,
@@ -469,22 +478,23 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
         var (target, _) = ResolveNavigationRoot(context, navigation, props, parameters);
         var hop = navigation.TargetProperty;
         while (EntityNamed(context, target) is { } current) {
+            var currentProperties = EffectiveProperties(context, current);
             switch (hop) {
                 case PropertyAccess property:
-                    if (current.Properties.Any(p => string.Equals(p.Name, property.Name, StringComparison.Ordinal)))
-                        return MemberType(context, current.Properties, property.Name, enumTypes);
+                    if (currentProperties.Any(p => string.Equals(p.Name, property.Name, StringComparison.Ordinal)))
+                        return MemberType(context, currentProperties, property.Name, enumTypes);
                     if (current.Policies.FirstOrDefault(p =>
                             string.Equals(p.Name, property.Name, StringComparison.Ordinal)) is { } policy) {
                         context.SetMetadata(property, new PolicyReferenceMetadata(policy, current));
                         return BooleanFamily;
                     }
-                    return MemberType(context, current.Properties, property.Name, enumTypes);
+                    return MemberType(context, currentProperties, property.Name, enumTypes);
                 case RelationshipNavigation next:
                     target = StampNavigationHop(context, current, next);
                     hop = next.TargetProperty;
                     continue;
                 default:
-                    return WithoutPrimitiveName(InferType(context, hop, new EntityScope(current), null, enumTypes));
+                    return WithoutPrimitiveName(InferType(context, hop, new EntityScope(current, context), null, enumTypes));
             }
         }
         return ExprType.Unresolved;
@@ -575,14 +585,14 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
             || EntityNamed(context, scope.EntityName) is not { } entity
             || owned.Inner is not PropertyAccess member)
             return ExprType.Unresolved;
-        if (entity.Properties.FirstOrDefault(p => string.Equals(p.Name, owned.OwnedName, StringComparison.Ordinal)) is { } property) {
+        if (EffectiveProperties(context, entity).FirstOrDefault(p => string.Equals(p.Name, owned.OwnedName, StringComparison.Ordinal)) is { } property) {
             return context.GetTypeLookup()?.Domain.Types.OfType<Ontology.ValueType>()
                 .FirstOrDefault(v => string.Equals(v.Name, property.Type.TypeName, StringComparison.Ordinal)) is { } valueType
                 ? MemberType(context, valueType.Properties, member.Name, enumTypes)
                 : ExprType.Unresolved;
         }
         return EntityNamed(context, ToOneTarget(entity, owned.OwnedName)) is { } target
-            ? MemberType(context, target.Properties, member.Name, enumTypes)
+            ? MemberType(context, EffectiveProperties(context, target), member.Name, enumTypes)
             : ExprType.Unresolved;
     }
 
@@ -597,7 +607,7 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
     /// </summary>
     private static ExprType InferSum(AnalysisContext context, SumExpr sum, Dictionary<string, string>? props) {
         if (QuantifiedEntity(context, sum, props) is { } target
-            && target.Properties.FirstOrDefault(p => string.Equals(p.Name, sum.PropertyName, StringComparison.Ordinal)) is { } property
+            && EffectiveProperties(context, target).FirstOrDefault(p => string.Equals(p.Name, sum.PropertyName, StringComparison.Ordinal)) is { } property
             && ModelOf(context) is { } model
             && model.SumResult(model.OfProperty(property)) is { IsResolved: true } result) {
             context.SetMetadata(sum, new TypedExpressionMetadata(result));

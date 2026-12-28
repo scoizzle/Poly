@@ -48,19 +48,21 @@ internal sealed record ConstructionInvariantClassification(
 /// </summary>
 internal static class ConstructionInvariantFacts {
     internal static ConstructionInvariantClassification Classify(
-        Entity entity, EntityStructureMetadata structure, Policy policy) {
+        Entity entity, EntityStructureMetadata structure, Policy policy,
+        IReadOnlyList<Property>? effectiveProperties = null) {
         if (policy.IsInlineGuard)
             return ConstructionInvariantClassification.Predicate;
 
+        var properties = effectiveProperties ?? entity.Properties;
         var policyNames = entity.Policies
             .Where(static p => !p.IsInlineGuard)
             .Select(static p => p.Name)
             .ToHashSet(StringComparer.Ordinal);
-        var boolProperties = entity.Properties
+        var boolProperties = properties
             .Where(static p => string.Equals(p.Type.TypeName, "Boolean", StringComparison.Ordinal))
             .Select(static p => p.Name)
             .ToHashSet(StringComparer.Ordinal);
-        var propertyNames = entity.Properties.Select(static p => p.Name)
+        var propertyNames = properties.Select(static p => p.Name)
             .ToHashSet(StringComparer.Ordinal);
         var navigationNames = entity.Navigations.Select(static n => n.Name)
             .ToHashSet(StringComparer.Ordinal);

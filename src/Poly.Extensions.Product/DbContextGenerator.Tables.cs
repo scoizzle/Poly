@@ -146,7 +146,7 @@ public sealed partial class DbContextGenerator {
         var directIndexProperties = new HashSet<string>(StringComparer.Ordinal);
         foreach (var relationship in entity.Navigations) {
             if (!DirectRelationshipFacts.IsCrossDomain(_domain, relationship)
-                || !DirectRelationshipFacts.TryResolveCompanionProperty(_domain, relationship, out var property, out _))
+                || !DirectRelationshipFacts.TryGetDerivedProperty(_domain, relationship, analysis: null, out var property))
                 continue;
             var column = store.Columns.FirstOrDefault(candidate =>
                 string.Equals(candidate.Name, property.Name, StringComparison.Ordinal));

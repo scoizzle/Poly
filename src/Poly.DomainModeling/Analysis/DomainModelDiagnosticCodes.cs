@@ -333,7 +333,7 @@ internal static class DomainModelDiagnosticCodes {
     /// A stateful contract-event handler has no direct relationship to the event's producer entity:
     /// its entity declares no singular navigation to the imported public keyed producer entity from the
     /// bound contract (or the producer has no key schema). Fail closed: declare exactly one such
-    /// navigation and its explicit companion scalar property <c>&lt;relationshipName&gt;&lt;KeyFieldName&gt;</c>.
+    /// navigation from which Poly derives the key property <c>&lt;relationshipName&gt;&lt;KeyFieldName&gt;</c>.
     /// Stateless handlers need no direct relationship.
     /// </summary>
     public const string ContractEventReceiverUnidentified = "DMCON026";
@@ -341,8 +341,8 @@ internal static class DomainModelDiagnosticCodes {
     /// <summary>
     /// A contract-event handler's direct relationship is ambiguous or malformed: more than one
     /// relationship targets the producer entity, the navigation is owned or a collection, the producer
-    /// key is not a single Text/String field, or the companion scalar property is missing, not scalar,
-    /// or typed differently from the key field. Fail closed.
+    /// key is not a single Text/String field, or an explicit property collides with the derived key
+    /// property name. Fail closed.
     /// </summary>
     public const string ContractEventReceiverBinding = "DMCON027";
 

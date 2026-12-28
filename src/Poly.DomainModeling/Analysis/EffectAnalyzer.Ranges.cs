@@ -44,7 +44,7 @@ internal sealed partial class EffectAnalyzer {
         ValidateWrittenValue(
             context, domain, assign, assign.Value,
             $"assign {targetProp.Name} to {StructuralExpressionPrinter.PrintExpression(assign.Value)}",
-            targetProp, values, TextLengths.Of(assign.Value, entity, action, domain));
+            targetProp, values, TextLengths.Of(assign.Value, entity, action, domain, context));
     }
 
     /// <summary>
@@ -70,7 +70,7 @@ internal sealed partial class EffectAnalyzer {
             context, domain, initializer, initializer.Expression,
             $"create {targetEntity.Name} {{ {targetProp.Name}: {StructuralExpressionPrinter.PrintExpression(initializer.Expression)} }}",
             targetProp, InitializerValues(context, initializer, creatorEntity, action),
-            TextLengths.Of(initializer.Expression, creatorEntity, action, domain));
+            TextLengths.Of(initializer.Expression, creatorEntity, action, domain, context));
     }
 
     /// <summary>

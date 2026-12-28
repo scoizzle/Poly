@@ -1,6 +1,7 @@
 using Poly.Compilation;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
+using Poly.DomainModeling.Ontology.Constraints;
 using Poly.Extensions.Product;
 
 using Action = Poly.DomainModeling.Ontology.Action;
@@ -482,7 +483,8 @@ public sealed class ContractEventSubscriberAnalysisTests {
         await Assert.That(DirectRelationshipFacts.TryGetDerivedProperty(domain, relationship, null, out var derived)).IsTrue();
         await Assert.That(derived.Name).IsEqualTo("draftId");
         await Assert.That(derived.Type.TypeName).IsEqualTo("Text");
-        await Assert.That(derived.Constraints).IsEmpty();
+        await Assert.That(derived.Constraints.Count).IsEqualTo(1);
+        await Assert.That(derived.Constraints.Single()).IsTypeOf<OptionalConstraint>();
 
         var binding = domain.ContractBindings.Single(candidate => candidate.Name == "Observe");
         var action = entity.Actions.Single(candidate => candidate.Name == "Handle");

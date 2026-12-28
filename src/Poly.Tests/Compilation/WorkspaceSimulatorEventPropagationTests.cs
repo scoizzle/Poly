@@ -342,10 +342,12 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
         var second = simulator.Create("projection", "ProjectionResult", new Dictionary<string, object?> { ["runId"] = runId });
         var third = simulator.Create("projection", "ProjectionResult", new Dictionary<string, object?> { ["runId"] = runId });
         var unrelatedRun = simulator.Create("projection", "ProjectionResult", new Dictionary<string, object?> { ["runId"] = "drun_other" });
+        var unlinked = simulator.Create("projection", "ProjectionResult");
         var unrelated = simulator.Create("projection", "AuditNote");
-        await Assert.That(first.Succeeded && second.Succeeded && third.Succeeded && unrelatedRun.Succeeded && unrelated.Succeeded)
-            .IsTrue().Because($"{first.Message} {second.Message} {third.Message} {unrelatedRun.Message} {unrelated.Message}");
-        foreach (var result in new[] { first, second, third, unrelatedRun }) {
+        await Assert.That(first.Succeeded && second.Succeeded && third.Succeeded && unrelatedRun.Succeeded
+            && unlinked.Succeeded && unrelated.Succeeded)
+            .IsTrue().Because($"{first.Message} {second.Message} {third.Message} {unrelatedRun.Message} {unlinked.Message} {unrelated.Message}");
+        foreach (var result in new[] { first, second, third, unrelatedRun, unlinked }) {
             var id = Convert.ToString(simulator.FindInstance("projection", result.InstanceId!)!.Properties["Id"])!;
             await Assert.That(id).StartsWith("proj_");
         }
@@ -359,6 +361,9 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
             await Assert.That(Convert.ToBoolean(simulator.FindInstance("projection", result.InstanceId!)!.Properties["draftRecorded"]))
                 .IsTrue();
         await Assert.That(Convert.ToBoolean(simulator.FindInstance("projection", unrelatedRun.InstanceId!)!.Properties["draftRecorded"]))
+            .IsFalse();
+        await Assert.That(simulator.FindInstance("projection", unlinked.InstanceId!)!.Properties["runId"]).IsNull();
+        await Assert.That(Convert.ToBoolean(simulator.FindInstance("projection", unlinked.InstanceId!)!.Properties["draftRecorded"]))
             .IsFalse();
         await Assert.That(Convert.ToBoolean(simulator.FindInstance("projection", unrelated.InstanceId!)!.Properties["marked"]))
             .IsFalse();
@@ -430,9 +435,10 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
         var rowB1 = simulator.Create("consumer", "Row", new Dictionary<string, object?> { ["runId"] = runId, ["slot"] = "b" });
         var rowA2 = simulator.Create("consumer", "Row", new Dictionary<string, object?> { ["runId"] = "run_other", ["slot"] = "a" });
         var rowB2 = simulator.Create("consumer", "Row", new Dictionary<string, object?> { ["runId"] = "run_other", ["slot"] = "b" });
+        var unlinked = simulator.Create("consumer", "Row", new Dictionary<string, object?> { ["slot"] = "b" });
         var unrelated = simulator.Create("consumer", "Unrelated");
         await Assert.That(rowA1.Succeeded && rowB1.Succeeded && rowA2.Succeeded
-            && rowB2.Succeeded && unrelated.Succeeded).IsTrue();
+            && rowB2.Succeeded && unlinked.Succeeded && unrelated.Succeeded).IsTrue();
 
         var matched = simulator.Invoke("producer", run.InstanceId!, "Fire", new Dictionary<string, object?> {
             ["request"] = new Dictionary<string, object?> {
@@ -452,6 +458,9 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
         await Assert.That(Convert.ToString(simulator.FindInstance("consumer", rowA2.InstanceId!)!.Properties["note"]))
             .IsEqualTo("");
         await Assert.That(Convert.ToString(simulator.FindInstance("consumer", rowB2.InstanceId!)!.Properties["note"]))
+            .IsEqualTo("");
+        await Assert.That(simulator.FindInstance("consumer", unlinked.InstanceId!)!.Properties["runId"]).IsNull();
+        await Assert.That(Convert.ToString(simulator.FindInstance("consumer", unlinked.InstanceId!)!.Properties["note"]))
             .IsEqualTo("");
         await Assert.That(Convert.ToString(simulator.FindInstance("consumer", unrelated.InstanceId!)!.Properties["note"]))
             .IsEqualTo("");

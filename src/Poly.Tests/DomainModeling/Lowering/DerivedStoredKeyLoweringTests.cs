@@ -39,7 +39,7 @@ public sealed class DerivedStoredKeyLoweringTests {
 
         Projection: entity key(runId) {
           Id: Text unique prefixed("proj_")
-          run: Run optional
+          run: Run
           label: Text default("")
           HasRun: policy { runId != "" }
           Handle: action (value: Text) require runId != "blocked" {
@@ -68,8 +68,21 @@ public sealed class DerivedStoredKeyLoweringTests {
 
         Entry: entity key(Id) {
           Id: Text unique prefixed("ent_")
-          run: Run optional
+          run: Run
           parent: Parent
+        }
+        """;
+
+
+    private const string OptionalConsumer = """
+        domain Consumer
+        uses sqlite
+        uses producer
+
+        Projection: entity key(Id) {
+          Id: Text unique prefixed("proj_")
+          run: Run optional
+          label: Text default("")
         }
         """;
 
@@ -197,5 +210,67 @@ public sealed class DerivedStoredKeyLoweringTests {
         await Assert.That(instance.Bag["label"]).IsEqualTo("run_abc");
 
         await Assert.That(executor.EvaluatePolicy(instance, "HasRun")).IsTrue();
+    }
+
+    [Test]
+    public async Task Lowering_OptionalRelationship_DerivesNullableOptionalPropertyAndCreateParameter() {
+        var document = Document(Compile(("producer.poly", Producer), ("consumer.poly", OptionalConsumer)), "consumer.poly");
+        var domain = document.Domain!;
+        var entity = domain.Types.OfType<Entity>().Single(candidate => candidate.Name == "Projection");
+        await Assert.That(entity.Properties.Any(property => property.Name == "runId")).IsFalse();
+
+        var module = DomainProgramProjection.ToSyntax(domain, document.Analysis!.RequireClean());
+        var projection = module.Single(type => type.Name == "Projection");
+        var properties = projection.Properties ?? [];
+        var derived = properties.Single(property => property.Name == "runId");
+        await Assert.That(derived.MemberType).IsTypeOf<OptionalTypeReference>();
+        await Assert.That(((OptionalTypeReference)derived.MemberType!).InnerType.States(typeof(string))).IsTrue();
+        await Assert.That(derived.Constraints).IsNull();
+
+        var create = Method(projection, "Create");
+        var runIdParameter = create.Parameters!.Single(parameter => parameter.Name == "runId");
+        await Assert.That(runIdParameter.TypeReference).IsTypeOf<OptionalTypeReference>();
+        await Assert.That(runIdParameter.DefaultValue).IsTypeOf<Default>();
+    }
+
+    [Test]
+    public async Task Storage_OptionalRelationship_DerivesNullableColumnAndIndex() {
+        var document = Document(Compile(("producer.poly", Producer), ("consumer.poly", OptionalConsumer)), "consumer.poly");
+        var domain = document.Domain!;
+        var storage = document.Analysis!.GetMetadata<StorageMappingMetadata>(domain)!.Storage;
+        var projection = storage.Entities.Single(entity => entity.Name == "Projection");
+        var runId = projection.Columns.Single(column => column.Name == "runId");
+        await Assert.That(runId.DomainType).IsEqualTo("Text");
+        await Assert.That(runId.ClrTypeName).IsEqualTo("string");
+        await Assert.That(runId.ColumnType).IsEqualTo("TEXT");
+        await Assert.That(runId.IsRequired).IsFalse();
+        await Assert.That(runId.IsUnique).IsFalse();
+
+        await Assert.That(projection.KeyIndex).IsNotNull();
+        await Assert.That(projection.KeyIndex!.Columns.Select(column => column.Name).ToList())
+            .IsEquivalentTo(["Id"], CollectionOrdering.Matching);
+
+        var standalone = new StorageAnalyzer(domain).Analyze();
+        var standaloneRunId = standalone.Entities.Single(entity => entity.Name == "Projection")
+            .Columns.Single(column => column.Name == "runId");
+        await Assert.That(standaloneRunId.IsRequired).IsFalse();
+    }
+
+    [Test]
+    public async Task Runtime_CreateWithoutOptionalDerivedKey_SucceedsAndStoresNull() {
+        var document = Document(Compile(("producer.poly", Producer), ("consumer.poly", OptionalConsumer)), "consumer.poly");
+        var domain = document.Domain!;
+        var session = document.Session!;
+        _ = RuntimeAnalysisCache.GetOrLower(domain, session, document.Analysis!.RequireClean());
+        var executor = new ModuleInstanceExecutor(domain);
+
+        var created = executor.Create("Projection", new Dictionary<string, object?>());
+        await Assert.That(created.Succeeded).IsTrue().Because(created.Error ?? "");
+        await Assert.That(created.Instance!.Bag.TryGetValue("runId", out var unlinked)).IsTrue();
+        await Assert.That(unlinked).IsNull();
+
+        var linked = executor.Create("Projection", new Dictionary<string, object?> { ["runId"] = "run_abc" });
+        await Assert.That(linked.Succeeded).IsTrue().Because(linked.Error ?? "");
+        await Assert.That(linked.Instance!.Bag["runId"]).IsEqualTo("run_abc");
     }
 }

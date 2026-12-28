@@ -178,16 +178,23 @@ public static class DirectRelationshipFacts {
         relationship.Name + keyField.Name;
 
     /// <summary>
-    /// Builds the required stored scalar property for one direct relationship, mirroring the
-    /// producer key field's type and bounded Text/String length onto the derived property.
+    /// Builds the stored scalar property for one direct relationship, mirroring the producer key
+    /// field's type and bounded Text/String length onto the derived property. A required
+    /// relationship derives a required key; an optional relationship derives a nullable optional key.
     /// </summary>
-    internal static Property DerivedProperty(Relationship relationship, ContractKeyField keyField) =>
-        new(
+    internal static Property DerivedProperty(Relationship relationship, ContractKeyField keyField) {
+        var constraints = new List<Constraint>();
+        if (keyField.MaxLength is { } max)
+            constraints.Add(new LengthConstraint(keyField.MinLength ?? 0, max));
+        if (relationship.IsOptional)
+            constraints.Add(new OptionalConstraint());
+        return new Property(
             DerivedPropertyName(relationship, keyField),
             new DomainTypeReference(keyField.TypeName),
-            keyField.MaxLength is { } max ? [new LengthConstraint(keyField.MinLength ?? 0, max)] : []) {
+            constraints) {
             Location = relationship.Location,
         };
+    }
 
     internal static bool IsSupportedKeyType(string typeName) =>
         string.Equals(typeName, "Text", StringComparison.Ordinal)

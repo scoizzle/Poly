@@ -845,6 +845,7 @@ public sealed class WorkspaceSimulator {
                 var relationship = subscriberPlan.Relationship!;
                 var targets = instances
                     .Where(instance => instance.Bag.TryGetValue(relationship.ConsumerPropertyName, out var key)
+                        && key is not null
                         && string.Equals(
                             Convert.ToString(key, CultureInfo.InvariantCulture),
                             workspaceEvent.AggregateId,

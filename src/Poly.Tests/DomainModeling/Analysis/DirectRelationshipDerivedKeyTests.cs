@@ -68,7 +68,8 @@ public sealed class DirectRelationshipDerivedKeyTests {
         await Assert.That(DirectRelationshipFacts.TryGetDerivedProperty(domain, relationship, document.Analysis, out var derived)).IsTrue();
         await Assert.That(derived.Name).IsEqualTo("draftId");
         await Assert.That(derived.Type.TypeName).IsEqualTo("Text");
-        await Assert.That(derived.Constraints).IsEmpty();
+        await Assert.That(derived.Constraints.Count).IsEqualTo(1);
+        await Assert.That(derived.Constraints.Single()).IsTypeOf<OptionalConstraint>();
         await Assert.That(derived.Location).IsEqualTo(relationship.Location);
 
         var effective = DirectRelationshipFacts.GetProperties(domain, entity, document.Analysis);
@@ -85,11 +86,43 @@ public sealed class DirectRelationshipDerivedKeyTests {
         var slots = structure.CreateSlots;
         await Assert.That(slots.Select(slot => slot.Name).ToList()).IsEquivalentTo(["Id", "draftId", "label"]);
         var derivedSlot = slots.Single(slot => slot.Name == "draftId");
-        await Assert.That(derivedSlot.Kind).IsEqualTo(CreateSlotKind.Required);
+        await Assert.That(derivedSlot.Kind).IsEqualTo(CreateSlotKind.Optional);
         await Assert.That(derivedSlot.Shape).IsEqualTo(CreateSlotShape.Scalar);
         await Assert.That(derivedSlot.Type.TypeName).IsEqualTo("Text");
-        await Assert.That(structure.RequiredPropertyNames.Contains("draftId")).IsTrue();
+        await Assert.That(structure.RequiredPropertyNames.Contains("draftId")).IsFalse();
         await Assert.That(structure.EnumPropertyNames?.ContainsKey("draftId") ?? false).IsFalse();
+    }
+
+    [Test]
+    public async Task Compile_RequiredRelationship_PublishesRequiredDerivedProperty() {
+        const string consumer = """
+            domain Consumer
+            uses authoring
+
+            Feed: entity {
+              Id: Text
+              draft: Proposal
+              label: Text default("")
+              Handle: action (request: ProposalAcceptedPayload) {
+                assign label to request.documentId
+              }
+            }
+
+            Observe: bind Authoring ProposalAccepted to Handle request
+            """;
+        var result = Compile(("authoring.poly", Producer), ("consumer.poly", consumer));
+        var document = Document(result, "consumer.poly");
+        await Assert.That(document.Succeeded).IsTrue().Because(Diagnostics(result));
+        var domain = document.Domain!;
+        var entity = domain.Types.OfType<Entity>().Single(candidate => candidate.Name == "Feed");
+        var relationship = entity.Navigations.Single(navigation => navigation.Name == "draft");
+        await Assert.That(DirectRelationshipFacts.TryGetDerivedProperty(domain, relationship, document.Analysis, out var derived)).IsTrue();
+        await Assert.That(derived.Constraints).IsEmpty();
+
+        var structure = document.Analysis!.GetStructure(entity)!;
+        var derivedSlot = structure.CreateSlots.Single(slot => slot.Name == "draftId");
+        await Assert.That(derivedSlot.Kind).IsEqualTo(CreateSlotKind.Required);
+        await Assert.That(structure.RequiredPropertyNames.Contains("draftId")).IsTrue();
     }
 
     [Test]
@@ -99,7 +132,7 @@ public sealed class DirectRelationshipDerivedKeyTests {
             uses authoring
 
             Feed: entity key(draftId) {
-              draft: Proposal optional
+              draft: Proposal
               label: Text default("")
               Handle: action (request: ProposalAcceptedPayload) {
                 assign label to request.documentId
@@ -153,7 +186,7 @@ public sealed class DirectRelationshipDerivedKeyTests {
             uses authoring
 
             Feed: entity {
-              draft: Proposal optional
+              draft: Proposal
               label: Text default("")
               HasKey: policy { draftId != "" }
               Handle: action (request: ProposalAcceptedPayload) require draftId != "blocked" {
@@ -208,7 +241,8 @@ public sealed class DirectRelationshipDerivedKeyTests {
         var length = derived.Constraints.OfType<LengthConstraint>().Single();
         await Assert.That(length.MinLength).IsEqualTo(1);
         await Assert.That(length.MaxLength).IsEqualTo(64);
-        await Assert.That(derived.Constraints.Count).IsEqualTo(1);
+        await Assert.That(derived.Constraints.Count).IsEqualTo(2);
+        await Assert.That(derived.Constraints.OfType<OptionalConstraint>().Count()).IsEqualTo(1);
         await Assert.That(derived.Location).IsEqualTo(relationship.Location);
 
         var fallback = DirectRelationshipFacts.GetProperties(domain, entity)

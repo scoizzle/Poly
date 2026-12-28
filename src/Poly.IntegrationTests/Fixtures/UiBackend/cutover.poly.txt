@@ -48,6 +48,7 @@ CutoverProblemKind: enum {
 
 public entity CutoverPlan key(Id) {
   Id: Text unique prefixed("cutover_")
+  documentRevision: Text default("")
   parityLinked: Boolean default(false)
 
   rows: many CutoverRow
@@ -240,4 +241,4 @@ CutoverNotEvaluated: entity key(Id) {
   plan: CutoverPlan
 }
 
-ObserveParityCompleted: bind Parity ParityCompleted to OnParityCompleted request
+ObserveParityCompleted: bind Parity ParityCompleted to OnParityCompleted request where documentRevision == request.documentRevision

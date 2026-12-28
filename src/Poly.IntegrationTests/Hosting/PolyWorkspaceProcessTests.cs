@@ -158,13 +158,14 @@ public class PolyWorkspaceProcessTests {
 
         DocumentFeed: entity {
           Id: Text
+          documentId: Text default("")
           Revision: Number default(0)
           Accepted: action (request: ProposalAcceptedPayload) {
             assign Revision to 7
           }
         }
 
-        ObserveProposalAccepted: bind Authoring ProposalAccepted to Accepted request
+        ObserveProposalAccepted: bind Authoring ProposalAccepted to Accepted request where documentId == request.documentId
         """;
 
     private const string V13Billing = """
@@ -461,8 +462,8 @@ public class PolyWorkspaceProcessTests {
                     try {
                         using (var seedRealtime = new RealtimeDbContext(realtimeOptions)) {
                             seedRealtime.Database.EnsureCreated();
-                            var feed1 = DocumentFeed.Create("p1");
-                            var feed2 = DocumentFeed.Create("p2");
+                            var feed1 = DocumentFeed.Create("p1", documentId: "doc_1");
+                            var feed2 = DocumentFeed.Create("p2", documentId: "doc_3");
                             if (!feed1.IsSuccess || !feed2.IsSuccess) return 4;
                             seedRealtime.Set<DocumentFeed>().Add(feed1.Value!);
                             seedRealtime.Set<DocumentFeed>().Add(feed2.Value!);

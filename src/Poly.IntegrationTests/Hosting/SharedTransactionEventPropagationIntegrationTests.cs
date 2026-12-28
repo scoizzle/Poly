@@ -50,7 +50,7 @@ public class SharedTransactionEventPropagationIntegrationTests {
           }
         }
 
-        ObserveRunPublished: bind Producer RunPublished to OnRunPublished request
+        ObserveRunPublished: bind Producer RunPublished to OnRunPublished request where Id == request.Id
         """;
 
     [Test]

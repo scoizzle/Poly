@@ -46,7 +46,7 @@ public class GeneratedHostEventBridgeIntegrationTests {
           }
         }
 
-        ObserveDraftRecorded: bind Producer DraftRecorded to OnDraftRecorded request
+        ObserveDraftRecorded: bind Producer DraftRecorded to OnDraftRecorded request where Id == request.Id
         """;
 
     [Test]
@@ -262,7 +262,7 @@ public class GeneratedHostEventBridgeIntegrationTests {
           Observed: stage { }
         }
         MidSeen: event BPayload on Mid.Observed
-        ObserveA: bind Alpha AFinished to OnA request
+        ObserveA: bind Alpha AFinished to OnA request where Id == request.Id
         """;
 
     private const string ChainGamma = """
@@ -274,7 +274,7 @@ public class GeneratedHostEventBridgeIntegrationTests {
           Hit: Boolean default(false)
           OnB: action (request: BPayload) require request.Id == Id { assign Hit to true }
         }
-        ObserveB: bind Beta MidSeen to OnB request
+        ObserveB: bind Beta MidSeen to OnB request where Id == request.Id
         """;
 
     [Test]
@@ -434,7 +434,7 @@ public class GeneratedHostEventBridgeIntegrationTests {
           }
           Check: action (quantity: Number) { }
         }
-        Observe: bind Provider SignalPublished to OnP request
+        Observe: bind Provider SignalPublished to OnP request where Id == request.Id
         CallUsage: bind Provider CheckUsage to Check quantity
         """;
 
@@ -555,7 +555,7 @@ public class GeneratedHostEventBridgeIntegrationTests {
           done: Boolean default(false)
           OnP: action (request: P) { assign done to true }
         }
-        Observe: bind Producer PFinished to OnP request
+        Observe: bind Producer PFinished to OnP request broadcast
         """;
 
     [Test]

@@ -189,7 +189,7 @@ public class ConstraintCheckShapeTests {
         await Assert.That(create).DoesNotContain("if (choice == null)");
         await Assert.That(create).DoesNotContain("(object)");
         await Assert.That(create).DoesNotContain("(Kind)choice");
-        await Assert.That(create).Contains("Enum.IsDefined<Kind>((Kind)__choice)");
+        await Assert.That(create).Contains("Enum.IsDefined<Kind>(choice)");
 
         var sim = ModuleExec.For(domain).Create("Tag", new Dictionary<string, object?> { ["Choice"] = "B" });
         await Assert.That(sim.Succeeded).IsTrue();

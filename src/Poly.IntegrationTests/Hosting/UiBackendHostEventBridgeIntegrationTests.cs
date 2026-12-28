@@ -51,6 +51,7 @@ public class UiBackendHostEventBridgeIntegrationTests {
             """);
         await File.WriteAllTextAsync(Path.Combine(harness, "Program.cs"), """
             using System;
+            using System.Collections.Generic;
             using System.IO;
             using System.Linq;
             using System.Reflection;
@@ -163,30 +164,60 @@ public class UiBackendHostEventBridgeIntegrationTests {
                                 return Fail("stateless Realtime handler created a consumer row");
                         }
 
-                        // Seed an unrelated-domain row that neither stateful flow targets.
-                        string cutoverId;
+                        // Seed multiple unrelated-domain CutoverPlan rows that the Projection flow must
+                        // leave untouched; one matches the ParityReport revision used in flow 3.
+                        const string matchingRevision = "doc_rev";
+                        var cutoverRevisions = new[] { matchingRevision, "other_rev", "third_rev" };
+                        var cutoverIds = new List<string>();
                         using (var db = new CutoverDbContext(cutoverOptions)) {
-                            var plan = Must(CutoverPlan.Create());
-                            cutoverId = plan.Id;
-                            db.Set<CutoverPlan>().Add(plan);
+                            foreach (var revision in cutoverRevisions) {
+                                var plan = Must(CutoverPlan.Create(documentRevision: revision));
+                                if (!plan.Id.StartsWith("cutover_", StringComparison.Ordinal))
+                                    return Fail("cutover id did not use consumer prefix: " + plan.Id);
+                                cutoverIds.Add(plan.Id);
+                                db.Set<CutoverPlan>().Add(plan);
+                            }
                             db.SaveChanges();
                         }
-                        if (!cutoverId.StartsWith("cutover_", StringComparison.Ordinal))
-                            return Fail("cutover id did not use consumer prefix: " + cutoverId);
+                        string matchingCutoverId;
+                        using (var verify = new CutoverDbContext(cutoverOptions)) {
+                            var plans = verify.Set<CutoverPlan>().ToList();
+                            if (plans.Count != cutoverRevisions.Length
+                                || plans.Select(plan => plan.Id).Distinct(StringComparer.Ordinal).Count() != cutoverRevisions.Length
+                                || plans.Select(plan => plan.DocumentRevision).Distinct(StringComparer.Ordinal).Count() != cutoverRevisions.Length)
+                                return Fail("seeded CutoverPlan rows did not persist with distinct ids and revisions");
+                            matchingCutoverId = plans.Single(plan => plan.DocumentRevision == matchingRevision).Id;
+                            if (plans.Any(plan => plan.ParityLinked))
+                                return Fail("seeded CutoverPlan rows were already parityLinked");
+                        }
 
                         // Flow 2: Decomposition PublishDraft (drun_...) -> Projection stateful handler.
-                        // The consumer action declares AllInstances scope (no payload correlation): the
-                        // generated internal DTO is empty, the handler hydrates the receiver row via its
-                        // variant with only carried fields guarded, and persists the change.
-                        string projectionId;
+                        // The consumer binds `where domainName == request.domainName`, so only the seeded
+                        // ProjectionResult whose domainName matches the DecompositionRun is updated.
+                        const string draftDomain = "demo";
+                        var projectionDomains = new[] { draftDomain, "other_domain", "third_domain" };
+                        var projectionIds = new List<string>();
                         using (var db = new ProjectionDbContext(projectionOptions)) {
-                            var result = Must(ProjectionResult.Create(1));
-                            projectionId = result.Id;
-                            db.Set<ProjectionResult>().Add(result);
+                            foreach (var domainName in projectionDomains) {
+                                var result = Must(ProjectionResult.Create(1, domainName: domainName));
+                                if (!result.Id.StartsWith("proj_", StringComparison.Ordinal))
+                                    return Fail("projection id did not use consumer prefix: " + result.Id);
+                                projectionIds.Add(result.Id);
+                                db.Set<ProjectionResult>().Add(result);
+                            }
                             db.SaveChanges();
                         }
-                        if (!projectionId.StartsWith("proj_", StringComparison.Ordinal))
-                            return Fail("projection id did not use consumer prefix: " + projectionId);
+                        string matchingProjectionId;
+                        using (var verify = new ProjectionDbContext(projectionOptions)) {
+                            var results = verify.Set<ProjectionResult>().ToList();
+                            if (results.Count != projectionDomains.Length
+                                || results.Select(result => result.Id).Distinct(StringComparer.Ordinal).Count() != projectionDomains.Length
+                                || results.Select(result => result.DomainName).Distinct(StringComparer.Ordinal).Count() != projectionDomains.Length)
+                                return Fail("seeded ProjectionResult rows did not persist with distinct ids and domain names");
+                            matchingProjectionId = results.Single(result => result.DomainName == draftDomain).Id;
+                            if (results.Any(result => result.DraftRecorded))
+                                return Fail("seeded ProjectionResult rows were already draftRecorded");
+                        }
                         var projectionBridge = new ProjectionObserveDraftRecordedEventHandler(projectionOptions);
                         var draftDispatcher = new DecompositionDraftRecordedEventDispatcher {
                             ProjectionObserveDraftRecordedHandler = projectionBridge.Handle,
@@ -197,11 +228,11 @@ public class UiBackendHostEventBridgeIntegrationTests {
                             if (!workspace.IsSuccess)
                                 return Fail("decomposition workspace create failed: " + workspace.ErrorMessage);
                             var analyzed = await new DecompositionWorkspaceActions(db).AnalyzeAsync(
-                                workspace.Value.Id, "demo", 1, CancellationToken.None);
+                                workspace.Value.Id, draftDomain, 1, CancellationToken.None);
                             if (!analyzed.IsSuccess)
                                 return Fail("decomposition analyze failed: " + analyzed.ErrorMessage);
                             runId = analyzed.Value.Id;
-                            if (!runId.StartsWith("drun_", StringComparison.Ordinal) || runId == projectionId)
+                            if (!runId.StartsWith("drun_", StringComparison.Ordinal) || projectionIds.Contains(runId, StringComparer.Ordinal))
                                 return Fail("producer/consumer ids were not independently prefixed");
                         }
                         using (var db = new DecompositionDbContext(decompositionOptions)) {
@@ -212,8 +243,17 @@ public class UiBackendHostEventBridgeIntegrationTests {
                         }
                         using (var verify = new ProjectionDbContext(projectionOptions)) {
                             var results = verify.Set<ProjectionResult>().ToList();
-                            if (results.Count != 1 || results[0].Id != projectionId || !results[0].DraftRecorded)
-                                return Fail("Projection event did not persist draftRecorded on the seeded row");
+                            if (results.Count != projectionDomains.Length
+                                || !results.Select(result => result.Id).OrderBy(id => id, StringComparer.Ordinal)
+                                    .SequenceEqual(projectionIds.OrderBy(id => id, StringComparer.Ordinal), StringComparer.Ordinal)
+                                || !results.Select(result => result.DomainName).OrderBy(name => name, StringComparer.Ordinal)
+                                    .SequenceEqual(projectionDomains.OrderBy(name => name, StringComparer.Ordinal), StringComparer.Ordinal))
+                                return Fail("Projection event changed the seeded row count, ids or domain names");
+                            foreach (var row in results) {
+                                var shouldMatch = row.Id == matchingProjectionId;
+                                if (row.DraftRecorded != shouldMatch)
+                                    return Fail($"Projection event set draftRecorded={row.DraftRecorded} on {row.DomainName} ({row.Id}); expected {shouldMatch}");
+                            }
                         }
                         using (var verify = new DecompositionDbContext(decompositionOptions)) {
                             if (!verify.Set<DecompositionRun>().Single(run => run.Id == runId).Published)
@@ -221,17 +261,30 @@ public class UiBackendHostEventBridgeIntegrationTests {
                         }
                         using (var verify = new CutoverDbContext(cutoverOptions)) {
                             var plans = verify.Set<CutoverPlan>().ToList();
-                            if (plans.Count != 1 || plans[0].Id != cutoverId || plans[0].ParityLinked)
-                                return Fail("Projection flow mutated an unrelated CutoverPlan row");
+                            if (plans.Count != cutoverRevisions.Length
+                                || !plans.Select(plan => plan.Id).OrderBy(id => id, StringComparer.Ordinal)
+                                    .SequenceEqual(cutoverIds.OrderBy(id => id, StringComparer.Ordinal), StringComparer.Ordinal)
+                                || !plans.Select(plan => plan.DocumentRevision).OrderBy(revision => revision, StringComparer.Ordinal)
+                                    .SequenceEqual(cutoverRevisions.OrderBy(revision => revision, StringComparer.Ordinal), StringComparer.Ordinal)
+                                || plans.Any(plan => plan.ParityLinked))
+                                return Fail("Projection flow mutated unrelated CutoverPlan rows");
                         }
                         using (var verify = new AuthoringDbContext(authoringOptions)) {
                             if (verify.Set<Proposal>().Count() != 1 || verify.Set<Document>().Count() != 1)
                                 return Fail("Projection flow mutated unrelated Authoring rows");
                         }
+                        using (var verify = new RealtimeDbContext(realtimeOptions)) {
+                            if (verify.Set<DocumentFeed>().Count() != 0)
+                                return Fail("Projection flow mutated unrelated Realtime rows");
+                        }
+                        using (var verify = new ParityDbContext(parityOptions)) {
+                            if (verify.Set<ParityReport>().Count() != 0)
+                                return Fail("Projection flow mutated unrelated Parity rows");
+                        }
 
                         // Flow 3: Parity Report.Complete (parity_...) -> Cutover stateful handler.
-                        // The consumer action declares AllInstances scope; the generated handler hydrates
-                        // the seeded CutoverPlan row and persists parityLinked.
+                        // The consumer binds `where documentRevision == request.documentRevision`, so
+                        // only the seeded CutoverPlan matching the report's revision flips parityLinked.
                         var cutoverBridge = new CutoverObserveParityCompletedEventHandler(cutoverOptions);
                         var parityDispatcher = new ParityCompletedEventDispatcher {
                             CutoverObserveParityCompletedHandler = cutoverBridge.Handle,
@@ -239,11 +292,11 @@ public class UiBackendHostEventBridgeIntegrationTests {
                         string parityId;
                         using (var db = new ParityDbContext(parityOptions)) {
                             var actions = new ParityReportActions(db, parityDispatcher);
-                            var created = await actions.CreateAsync("doc_rev", CancellationToken.None);
+                            var created = await actions.CreateAsync(matchingRevision, CancellationToken.None);
                             if (!created.IsSuccess)
                                 return Fail("parity report create failed: " + created.ErrorMessage);
                             parityId = created.Value.Id;
-                            if (!parityId.StartsWith("parity_", StringComparison.Ordinal) || parityId == cutoverId)
+                            if (!parityId.StartsWith("parity_", StringComparison.Ordinal) || cutoverIds.Contains(parityId, StringComparer.Ordinal))
                                 return Fail("parity/cutover ids were not independently prefixed");
                             var completed = await actions.CompleteAsync(parityId, 0, CancellationToken.None);
                             if (!completed.IsSuccess)
@@ -251,8 +304,17 @@ public class UiBackendHostEventBridgeIntegrationTests {
                         }
                         using (var verify = new CutoverDbContext(cutoverOptions)) {
                             var plans = verify.Set<CutoverPlan>().ToList();
-                            if (plans.Count != 1 || plans[0].Id != cutoverId || !plans[0].ParityLinked)
-                                return Fail("Cutover event did not persist parityLinked on the seeded row");
+                            if (plans.Count != cutoverRevisions.Length
+                                || !plans.Select(plan => plan.Id).OrderBy(id => id, StringComparer.Ordinal)
+                                    .SequenceEqual(cutoverIds.OrderBy(id => id, StringComparer.Ordinal), StringComparer.Ordinal)
+                                || !plans.Select(plan => plan.DocumentRevision).OrderBy(revision => revision, StringComparer.Ordinal)
+                                    .SequenceEqual(cutoverRevisions.OrderBy(revision => revision, StringComparer.Ordinal), StringComparer.Ordinal))
+                                return Fail("Cutover event changed the seeded plan count, ids or revisions");
+                            foreach (var row in plans) {
+                                var shouldMatch = row.Id == matchingCutoverId;
+                                if (row.ParityLinked != shouldMatch)
+                                    return Fail($"Cutover event set parityLinked={row.ParityLinked} on {row.DocumentRevision} ({row.Id}); expected {shouldMatch}");
+                            }
                         }
                         using (var verify = new ParityDbContext(parityOptions)) {
                             var reports = verify.Set<ParityReport>().ToList();
@@ -261,7 +323,9 @@ public class UiBackendHostEventBridgeIntegrationTests {
                         }
                         using (var verify = new ProjectionDbContext(projectionOptions)) {
                             var results = verify.Set<ProjectionResult>().ToList();
-                            if (results.Count != 1 || results[0].Id != projectionId || !results[0].DraftRecorded)
+                            if (results.Count != projectionDomains.Length
+                                || results.Count(result => result.DraftRecorded) != 1
+                                || results.Single(result => result.DraftRecorded).Id != matchingProjectionId)
                                 return Fail("Cutover flow mutated an unrelated ProjectionResult row");
                         }
                         using (var verify = new AuthoringDbContext(authoringOptions)) {
@@ -271,6 +335,10 @@ public class UiBackendHostEventBridgeIntegrationTests {
                         using (var verify = new DecompositionDbContext(decompositionOptions)) {
                             if (!verify.Set<DecompositionRun>().Single(run => run.Id == runId).Published)
                                 return Fail("Cutover flow mutated unrelated Decomposition rows");
+                        }
+                        using (var verify = new RealtimeDbContext(realtimeOptions)) {
+                            if (verify.Set<DocumentFeed>().Count() != 0)
+                                return Fail("Cutover flow mutated unrelated Realtime rows");
                         }
                         // Flow 4: flow 1 already covered both Authoring Proposal.Accept stateless consumers
                         // (Decomposition and Realtime) with no consumer rows; re-check them still have none.

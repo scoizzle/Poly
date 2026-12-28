@@ -25,6 +25,7 @@ ProjectionResult: entity key(Id) {
   success: Boolean default(false)
   hasDdl: Boolean default(false)
   revision: Number range(1,)
+  domainName: Text default("")
   gateStamp: Text length(0, 1024) default("")
   mappingDigest: Text length(0, 64) default("")
   catalogColumns: Number range(0,) default(0)
@@ -247,4 +248,4 @@ MappingReview: entity key(Id) {
   }
 }
 
-ObserveDraftRecorded: bind Decomposition DraftRecorded to OnDraftRecorded request
+ObserveDraftRecorded: bind Decomposition DraftRecorded to OnDraftRecorded request where domainName == request.domainName

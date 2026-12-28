@@ -80,12 +80,12 @@ public sealed partial class MinimalApiGenerator {
     /// subscription effects read on the subscriber. Peer-bound reads belong to the notified target's
     /// own instance and are not loaded onto the watcher.
     /// </summary>
-    internal ActionReads ReadsOfSubscriptions(Entity watcher, IEnumerable<StageSubscription> subscriptions) {
+    internal ActionReads ReadsOfSubscriptions(Entity watcher, IEnumerable<StageSubscription> subscriptions, bool includeRelationship = true) {
         ArgumentNullException.ThrowIfNull(watcher);
         ArgumentNullException.ThrowIfNull(subscriptions);
         var builder = new ActionReadPlanBuilder(this, watcher);
         foreach (var subscription in subscriptions)
-            builder.AddSubscription(watcher, subscription);
+            builder.AddSubscription(watcher, subscription, includeRelationship);
         var reads = builder.Build("subscriptions");
         return new ActionReads(watcher.Name, "subscriptions",
             [.. reads.Roots.Where(root => string.Equals(root.Name, "this", StringComparison.Ordinal))]);
@@ -170,20 +170,22 @@ public sealed partial class MinimalApiGenerator {
             }
         }
 
-        public void AddSubscription(Entity watcher, StageSubscription subscription) {
+        public void AddSubscription(Entity watcher, StageSubscription subscription, bool includeRelationship = true) {
             var root = Root("this", watcher.Name);
             var ctx = new ScanContext(root, null, watcher.Name, "this");
+            var peerEntity = ChildEntity(ctx, subscription.RelationshipName);
             // The subscriber walks its relationship during InitializeSubscriptions and the any/all gates.
-            TryAddNavigation(ctx, subscription.RelationshipName, out var peer);
+            if (includeRelationship)
+                TryAddNavigation(ctx, subscription.RelationshipName, out _);
             var peerBinding = subscription.PeerBinding;
             var hasPeer = !string.IsNullOrEmpty(peerBinding);
             ScanContext? previousPeer = null;
             if (hasPeer) {
                 // Peer-bound reads resolve on the notified target instance; scan them into a discarded
                 // root so they never widen the watcher query.
-                var peerRoot = Root("__peer", peer.Entity);
+                var peerRoot = Root("__peer", peerEntity);
                 _binders.TryGetValue(peerBinding!, out previousPeer);
-                _binders[peerBinding!] = new ScanContext(peerRoot, null, peer.Entity, "__peer");
+                _binders[peerBinding!] = new ScanContext(peerRoot, null, peerEntity, "__peer");
             }
             try {
                 ScanEffects(watcher, subscription.Effects, ctx);

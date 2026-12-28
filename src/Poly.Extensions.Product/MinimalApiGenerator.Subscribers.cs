@@ -44,10 +44,16 @@ public sealed partial class MinimalApiGenerator {
 
     /// <summary>
     /// The call that restores the stored watchers of everything <paramref name="moves"/> can transition, or nothing when it
-    /// transitions nothing a one-way <c>when</c> watches. Inverse-resolved subscriptions need no loader: notification
-    /// resolves through the target's inverse navigation. Cascades still propagate through every fired subscription so a
-    /// route that only triggers an inverse watcher can still reach a one-way watcher whose handler runs in the cascade.
+    /// transitions nothing whose handler needs state loaded. Inverse-resolved subscriptions need no restoration when their
+    /// effects read no navigations, but still need the loader when a handler reads through the watcher. Cascades still
+    /// propagate through every fired subscription so a route that only triggers an inverse watcher can still reach a
+    /// one-way watcher whose handler runs in the cascade.
     /// </summary>
+    private bool NeedsSubscriberLoad(WatchedNavigation watched) =>
+        watched.RequiresRestore
+        || ReadsOfSubscriptions(watched.Watcher, watched.Subscriptions, includeRelationship: false)
+            .Roots.Any(root => root.Children.Count > 0);
+
     private IEnumerable<Node> RestoreSubscribersCall(StageMoves moves, Node cancellationToken) {
         if (_catalog is null)
             return [];
@@ -68,8 +74,8 @@ public sealed partial class MinimalApiGenerator {
         // A handler that creates can hand the action a row only the handler reached, so the action's own moves stay in play.
         if (cascade.Created.Count > 0)
             cascaded.AddRange(fired);
-        var restoreFired = fired.Where(f => f.Watched.RequiresRestore).ToList();
-        var restoreCascaded = cascaded.Where(f => f.Watched.RequiresRestore).ToList();
+        var restoreFired = fired.Where(f => NeedsSubscriberLoad(f.Watched)).ToList();
+        var restoreCascaded = cascaded.Where(f => NeedsSubscriberLoad(f.Watched)).ToList();
         if (restoreFired.Count == 0 && restoreCascaded.Count == 0)
             return [];
         _restoresSubscribers = true;
@@ -187,7 +193,7 @@ public sealed partial class MinimalApiGenerator {
     private TypeDefinitionNode? BuildSubscriberLoaderType(string dbContextName) {
         if (!_restoresSubscribers)
             return null;
-        var restoreWatchers = WatchedNavigations.Where(w => w.RequiresRestore).ToList();
+        var restoreWatchers = WatchedNavigations.Where(NeedsSubscriberLoad).ToList();
         if (restoreWatchers.Count == 0)
             return null;
         var loaderTypeName = $"{_domain.Name}SubscriberLoader";
@@ -237,7 +243,8 @@ public sealed partial class MinimalApiGenerator {
             var restoredKeysName = FreshLocal(locals, DomainTypeMapping.ToCamelCase(watcher.Name) + "RestoredKeys");
             nodes.Add(Init(restoredKeysName, new New(intList)));
             restoredKeysLocals.Add(restoredKeysName);
-            var reads = ReadsOfSubscriptions(watcher, group.SelectMany(w => w.Subscriptions));
+            var needsRestore = group.Any(w => w.RequiresRestore);
+            var reads = ReadsOfSubscriptions(watcher, group.SelectMany(w => w.Subscriptions), includeRelationship: needsRestore);
             var readChildren = reads.Roots.FirstOrDefault()?.Children ?? [];
             string? readHelperName = null;
             if (readChildren.Count > 0) {
@@ -296,7 +303,7 @@ public sealed partial class MinimalApiGenerator {
                                 new Invoke(new Member(restoredKeys, "Contains"), rowKey),
                                 new Block([new ContinueStatement()])),
                             new Invoke(new Member(restoredKeys, "Add"), rowKey),
-                            new Invoke(new Member(rowVariable, "InitializeSubscriptions")),
+                            .. (needsRestore ? [new Invoke(new Member(rowVariable, "InitializeSubscriptions"))] : Array.Empty<Node>()),
                         ])),
                     ])));
                 whileBody.Add(new IfStatement(
@@ -322,7 +329,7 @@ public sealed partial class MinimalApiGenerator {
                         new Member(new NamedTypeReference(loaderTypeName), readHelperName),
                         new Variable("db"), trackedRow, new Variable("ct")))]),
                     new Invoke(new Member(restoredKeys, "Add"), trackedKey),
-                    new Invoke(new Member(trackedRow, "InitializeSubscriptions")),
+                    .. (needsRestore ? [new Invoke(new Member(trackedRow, "InitializeSubscriptions"))] : Array.Empty<Node>()),
                 ])),
             };
             whileBody.Add(new IfStatement(

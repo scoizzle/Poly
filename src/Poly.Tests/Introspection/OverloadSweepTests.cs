@@ -47,7 +47,16 @@ public class OverloadSweepTests {
     /// <b>a later slice that legitimately changes a winner adds a row here and explains it in its PR</b>, as T-16 does for
     /// <c>PopCount(1)</c>. Each row is pinned in a test of its own.
     /// </summary>
-    private static readonly (string Key, string Before, string After, string Why)[] ExplainedDeltas = [];
+    private static readonly (string Key, string Before, string After, string Why)[] ExplainedDeltas = [
+        ("poly file demo/invoicing/invoicing.poly",
+         "  System.DateTime.get_UtcNow()\n  System.Collections.ICollection.get_Count()\n",
+         "  System.Collections.ICollection.get_Count()\n  System.DateTime.get_UtcNow()\n",
+         "Wave 4 aggregate facts compute the count guard in the action facts wrapper before the body's temporal Now call; both call sites bind the same single overload."),
+        ("poly file docs/missions/evolve-2026-10-13/library.poly",
+         "  System.DateTime.get_UtcNow()\n  System.DateOnly.FromDateTime(System.DateTime)\n  System.DateOnly.AddDays(System.Int32)\n  System.Collections.ICollection.get_Count()\n",
+         "  System.Collections.ICollection.get_Count()\n  System.DateTime.get_UtcNow()\n  System.DateOnly.FromDateTime(System.DateTime)\n  System.DateOnly.AddDays(System.Int32)\n",
+         "Wave 4 aggregate facts compute the count guard in the action facts wrapper before the body's temporal Today calls; both call sites bind the same single overload."),
+    ];
 
     /// <summary>
     /// Identities a slice adds at new call sites, where nothing rebinds: each method has exactly one overload, so the

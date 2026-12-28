@@ -1,6 +1,8 @@
 using Poly.Compilation;
 using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.ContractFill;
 using Poly.DomainModeling.Ontology;
+using Poly.DomainModeling.Ontology.Constraints;
 using Poly.Extensions.Product;
 
 namespace Poly.Tests.DomainModeling.Analysis;
@@ -171,6 +173,78 @@ public sealed class DirectRelationshipDerivedKeyTests {
         await Assert.That(plan.RelationshipError).IsNull();
         await Assert.That(plan.Relationship!.ConsumerPropertyName).IsEqualTo("draftId");
         await Assert.That(plan.Relationship.TypeName).IsEqualTo("Text");
+    }
+
+    [Test]
+    public async Task Compile_ProducerKeyLength_IsMirroredOnDerivedPropertyAndContractSchema() {
+        const string producer = """
+            domain Authoring
+
+            public entity Proposal key(Id) {
+              Id: Text unique length(1, 64) prefixed("prop_")
+            }
+            """;
+        const string consumer = """
+            domain Consumer
+            uses authoring
+
+            Feed: entity {
+              draft: Proposal optional
+            }
+            """;
+        var result = Compile(("authoring.poly", producer), ("consumer.poly", consumer));
+        var document = Document(result, "consumer.poly");
+        await Assert.That(document.Succeeded).IsTrue().Because(Diagnostics(result));
+        var domain = document.Domain!;
+
+        var keyField = domain.ImportedContracts.Single()
+            .EntityKeys.Single().KeyFields.Single();
+        await Assert.That(keyField.MinLength).IsEqualTo(1);
+        await Assert.That(keyField.MaxLength).IsEqualTo(64);
+
+        var entity = domain.Types.OfType<Entity>().Single(candidate => candidate.Name == "Feed");
+        var relationship = entity.Navigations.Single(navigation => navigation.Name == "draft");
+        await Assert.That(DirectRelationshipFacts.TryGetDerivedProperty(domain, relationship, document.Analysis, out var derived)).IsTrue();
+        var length = derived.Constraints.OfType<LengthConstraint>().Single();
+        await Assert.That(length.MinLength).IsEqualTo(1);
+        await Assert.That(length.MaxLength).IsEqualTo(64);
+        await Assert.That(derived.Constraints.Count).IsEqualTo(1);
+        await Assert.That(derived.Location).IsEqualTo(relationship.Location);
+
+        var fallback = DirectRelationshipFacts.GetProperties(domain, entity)
+            .Single(property => property.Name == "draftId");
+        var fallbackLength = fallback.Constraints.OfType<LengthConstraint>().Single();
+        await Assert.That(fallbackLength.MinLength).IsEqualTo(1);
+        await Assert.That(fallbackLength.MaxLength).IsEqualTo(64);
+    }
+
+    [Test]
+    public async Task SurfaceFingerprint_ChangesWhenProducerKeyLengthChanges() {
+        const string bounded = """
+            domain Authoring
+
+            public entity Proposal key(Id) {
+              Id: Text unique length(1, 64) prefixed("prop_")
+            }
+            """;
+        const string unbounded = """
+            domain Authoring
+
+            public entity Proposal key(Id) {
+              Id: Text unique prefixed("prop_")
+            }
+            """;
+        var boundedResult = Compile(("authoring.poly", bounded));
+        var unboundedResult = Compile(("authoring.poly", unbounded));
+        var boundedDocument = Document(boundedResult, "authoring.poly");
+        var unboundedDocument = Document(unboundedResult, "authoring.poly");
+        await Assert.That(boundedDocument.Succeeded).IsTrue().Because(Diagnostics(boundedResult));
+        await Assert.That(unboundedDocument.Succeeded).IsTrue().Because(Diagnostics(unboundedResult));
+
+        var boundedContract = new InternalDomainProducer().Produce(boundedDocument.Domain!);
+        var unboundedContract = new InternalDomainProducer().Produce(unboundedDocument.Domain!);
+
+        await Assert.That(boundedContract.Fingerprint).IsNotEqualTo(unboundedContract.Fingerprint);
     }
 
     [Test]

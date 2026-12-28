@@ -178,6 +178,47 @@ public sealed class DerivedStoredKeyGenerationTests {
     }
 
     [Test]
+    public async Task SqlServer_BoundedProducerKey_MirrorsLengthOnDerivedColumnAndKeepsIndex() {
+        const string producer = """
+            domain Producer
+            uses sqlserver
+
+            public entity Run key(Id) {
+              Id: Text unique length(1, 64) prefixed("run_")
+            }
+            """;
+        const string consumer = """
+            domain Consumer
+            uses sqlserver
+            uses http
+            uses producer
+
+            Projection: entity key(Id) {
+              Id: Text unique length(1, 64) prefixed("proj_")
+              run: Run optional
+            }
+            """;
+        var compiled = HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)
+            .Compile([
+                new WorkspaceDocument("producer.poly", producer),
+                new WorkspaceDocument("consumer.poly", consumer),
+            ]);
+        await Assert.That(compiled.Succeeded).IsTrue().Because(string.Join("; ",
+            compiled.Diagnostics.Select(diagnostic => $"{diagnostic.Code}: {diagnostic.Message}")));
+        var (files, errors) = CompileWorkspace(compiled);
+        await Assert.That(errors).IsEmpty().Because(string.Join("\n", errors.Select(error => error.ToString())));
+
+        var entity = files["Consumer/Projection.cs"];
+        var dbContext = files["Consumer/ConsumerDbContext.cs"];
+
+        await Assert.That(entity).Contains("public string RunId { get; private set; } = default!;");
+        await Assert.That(dbContext).Contains("b.Property(x => x.RunId).IsRequired().HasMaxLength(64);");
+        await Assert.That(dbContext).Contains("b.HasIndex(x => x.RunId);");
+        await Assert.That(dbContext).DoesNotContain("x.RunId).HasColumnType(\"nvarchar(max)\")");
+        await Assert.That(CountOccurrences(dbContext, "b.HasIndex(x => x.RunId)")).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task GeneratedEventHandler_FiltersByDerivedRunId() {
         var files = Files();
         var handlers = files["Consumer/ConsumerHandlers.cs"];

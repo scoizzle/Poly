@@ -54,9 +54,7 @@ internal sealed class DirectRelationshipAnalyzer : INodeAnalyzer {
                         DomainModelDiagnosticCodes.ContractEventReceiverBinding);
                     continue;
                 }
-                var property = new Property(derivedName, new DomainTypeReference(keyField.TypeName), []) {
-                    Location = navigation.Location,
-                };
+                var property = DirectRelationshipFacts.DerivedProperty(navigation, keyField);
                 derived.Add(new DerivedRelationshipKey(navigation, property, contract, key, keyField));
             }
             context.SetMetadata(entity, new DirectRelationshipMetadata(derived));

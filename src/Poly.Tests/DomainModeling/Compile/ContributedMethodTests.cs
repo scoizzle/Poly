@@ -128,8 +128,8 @@ public class ContributedMethodTests {
 
         var issue = Method(module, "Lot", "Issue");
         await Assert.That(Names(issue)).IsEqualTo("code,db");
-        // The direct action body (the internal wrapper body) threads the contributed port into the child factory.
-        var issueBody = Method(module, "Lot", DomainModuleLowering.ActionBodyPrefix + "Issue");
+        // The plain action body threads the contributed port into the child factory.
+        var issueBody = Method(module, "Lot", "Issue");
         await Assert.That(LastArgument(issueBody, "CreateWidgets")).IsEqualTo("db");
 
         var touch = Method(module, "Lot", "Touch");

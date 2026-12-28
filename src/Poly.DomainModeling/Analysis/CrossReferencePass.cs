@@ -20,7 +20,9 @@ internal sealed class CrossReferencePass : INodeAnalyzer {
         if (node is not Domain domain) return;
 
         var topology = context.GetMetadata<EffectTopologyMetadata>(domain)?.Topology;
-        var relationships = context.GetAllRelationships(domain);
+        var relationships = context.GetAllRelationships(domain)
+            .Where(r => !DirectRelationshipFacts.IsCrossDomain(domain, r))
+            .ToList();
         var entities = domain.Types.OfType<Entity>().ToList();
         var entityNames = entities.Select(e => e.Name).ToHashSet(StringComparer.Ordinal);
         var relLookup = relationships

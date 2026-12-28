@@ -63,6 +63,8 @@ public static class JsonLdExporter {
                                     propertyIri, property, typeIri, DomainIris.Range(property.Type, byName, typeIris)));
                                 break;
                             case Relationship navigation:
+                                if (!byName.ContainsKey(navigation.Target.TypeName))
+                                    break;
                                 if (propertyNames.Contains(navigation.Name))
                                     throw new InvalidOperationException(
                                         $"Entity '{entity.Name}' declares both a property and a navigation named '{navigation.Name}'.");

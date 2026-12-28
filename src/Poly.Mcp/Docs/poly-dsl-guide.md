@@ -351,8 +351,15 @@ and endpoints from another loaded domain; it contributes no implementation body.
 in-solution bind therefore compiles away. A sibling contract carries **public enums** and each public
 entity's `key(...)` schema (names and types) as key-based `<Entity>Ref` payload types; consumers may
 use an `<Entity>Ref` in a value-type payload or action parameter, and store the underlying key scalar
-when persistence needs it. Naming the sibling entity itself as a type, stored property, navigation,
-ownership or quantifier is `DMCON020`; a stored contract value type or reference type stays `DMCON001`.
+when persistence needs it. Naming the sibling entity itself as a stored property, value-type field,
+owned navigation, collection navigation or quantifier is `DMCON020`; a stored contract value type or
+reference type stays `DMCON001`. A consumer entity may declare a singular, non-owned navigation to an
+imported public keyed entity as a **direct relationship** (`draft: DecompositionRun optional`) together
+with an explicit companion scalar property holding the producer key named
+`<relationshipName><KeyFieldName>` in exact spelling (`draftId: Text default("")` for key `Id`). The
+producer key must be a single `Text`/`String` key field, and the companion must be a scalar of the
+matching type; the navigation lowers to no foreign-typed CLR property or storage column — the
+companion scalar is the stored column.
 A public action with no mutating effects exports as a read-only query operation; a bind to a mutating
 producer operation is refused (`DMCON021`). Sibling entities are never merged
 into the consumer's `Domain.Types` or generated `DbContext`.
@@ -370,13 +377,36 @@ type whose fields are primitives, enums or public value types — never another 
 domain event bus. A consumer binds a local handler action with the existing `bind`
 (`ObserveProposalAccepted: bind Authoring ProposalAccepted to Accepted request`); the handler's
 parameter type must accept the event payload, and the binding fact records endpoint kind `Event`.
-Delivery is host-mediated synchronous in-context dispatch by default: a producer completion
-immediately dispatches the event (identity = producer domain + event + producer key + revision) to
-each bound handler in the consumer domain, inside the caller's execution context, with its own
-guards/atomicity; a generated Host uses a reentrant `WorkspaceExecutionContext` so domains that
-share storage can put the producer save and `Dispatch` inside one `Run` transaction boundary (nested
-`Run` calls execute inside the outer boundary instead of opening a second transaction). Every bound
-handler runs in order; a failed handler is surfaced cleanly and never rolls back the producer.
+A `bind` has no trailing receiver clause: the superseded `where <Property> == <param>.<Field>` and
+`broadcast` trailing words are no longer parsed; a bind is always
+`Name: bind Contract Endpoint to Action param`. Receiver selection is subscription-driven and
+explicit in the model. A **stateless** handler (empty body, only inline payload guards) needs no
+receiver declaration and runs its payload validation without loading a row. A **stateful** handler
+(any action with effects) must have exactly one direct relationship on its entity to the event's
+producer entity from the bound contract: the singular navigation to that imported public keyed
+entity plus its companion scalar property. The shared `ContractEventSubscriberAnalysis` resolves
+the plan's `Relationship` from that navigation and key (never by name, aggregate id, inline
+`require`, or default all-instances); a stateful handler with no such relationship is refused as
+`DMCON026` positioned on the bind, while an ambiguous relationship (more than one targeting the
+producer) or a malformed one (owned/collection nav, a producer key with more than one field or a
+non-`Text`/`String` key, a missing/non-scalar/mismatched companion property) is refused as `DMCON027`
+(positioned on the relationship and/or bind). Cross-domain direct relationships are validated
+globally with the same key/companion rules; owned or collection navigations to imported entities
+remain `DMCON020`. A bind whose action name exists on more than one entity is refused instead of
+guessing the receiver (`#1678`). Consumer hydration matches the companion scalar property against
+the producer event's aggregate key: only related rows of the subscriber entity are loaded and
+updated (multiple rows are supported); zero related rows is a successful no-op. Delivery is
+host-mediated synchronous in-context dispatch by default: a producer completion immediately
+dispatches the event (identity = producer
+domain + event + producer key + revision) to each bound handler in the consumer domain, inside the
+caller's execution context, with its own guards/atomicity; a generated Host uses a reentrant
+`WorkspaceExecutionContext` so domains that share storage can put the producer save and `Dispatch`
+inside one `Run` transaction boundary (nested `Run` calls execute inside the outer boundary instead
+of opening a second transaction). Every bound handler runs in order; the fan-out fails fast and
+atomically — the first failed handler stops later deliveries and rolls back the producer (a
+generated consumer handler runs inside the producer action and a failing handler makes the caller
+discard its scoped DbContext; the simulator restores every domain state). Consumer domains on a
+different database/target keep independent saves, so cross-database fan-out is not atomic.
 Owned in-process domains do not use an in-memory outbox queue. An explicit `TransactionalOutbox`
 abstract contract + `TransactionalOutboxBoundary` exists only for external/async boundaries
 (third-party APIs or cross-service relays): its base constructor admits only those boundary kinds,
@@ -2787,14 +2817,17 @@ shows the producing step, each `event` entry (name, payload, idempotency key) an
 handler step or failure, in deterministic depth-first consumer/binding order (a handler that raises a
 nested contract event delivers it before the next sibling handler). Every bound handler runs; a
 failed handler surfaces as a failed delivery trace that marks the step (and CLI/MCP scenario)
-unsuccessful while never rolling back the producer. `poly_simulate`'s `autoDeliver` (default true)
-selects this synchronous mode. `autoDeliver: false` (CLI `--defer`) explicitly simulates an
-external/cross-service outbox relay: it holds events until a `drain` step, calling `drain` without
-that explicit mode is refused, and switching back to synchronous mode while relay events are pending
-is refused until they are drained or the simulator is reset. Each event is delivered to every existing instance
-of the consumer entity that owns the bound handler action, in creation order; the handler action
-runs once per instance. Ordering, event ids and idempotency keys are deterministic (executor-created
-instance ids remain process-local GUIDs). A bind to a read-only operation endpoint dispatches to the
+unsuccessful and rolls back the producer and every consumer state atomically. `poly_simulate`'s
+`autoDeliver` (default true) selects this synchronous mode. `autoDeliver: false` (CLI `--defer`)
+explicitly simulates an external/cross-service outbox relay: it holds events until a `drain` step,
+calling `drain` without that explicit mode is refused, and switching back to synchronous mode while
+relay events are pending is refused until they are drained or the simulator is reset. Each event is
+delivered by the subscriber plan: a stateless handler runs payload validation with no row; a
+stateful handler hydrates the consumer entity instances whose companion key scalar matches the
+event's producer key through the handler's single direct relationship (failing closed `MissingTarget`
+when none matches, never falling back to another entity or row). Ordering,
+event ids and idempotency keys are deterministic (executor-created instance ids remain process-local
+GUIDs). A bind to a read-only operation endpoint dispatches to the
 producer domain's lowered action on the same simulator, translating producer failure kind, path and
 guard without running the consumer local body; a successful producer call then runs the consumer
 body.

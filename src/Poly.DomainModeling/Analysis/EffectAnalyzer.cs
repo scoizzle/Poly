@@ -637,7 +637,7 @@ internal sealed partial class EffectAnalyzer : INodeAnalyzer {
             }
 
             // D: every required property must be provided (auto-wire only in create-in).
-            ValidateRequiredInitializerCoverage(context, cei, targetEntity,
+            ValidateRequiredInitializerCoverage(context, domain, cei, targetEntity,
                 autoWireSourceEntity: null, createInRelationship: null, cei.Initializers);
 
             // P2′.3 / P2′′.2: When RelationshipName is set, validate relationship exists,
@@ -693,6 +693,8 @@ internal sealed partial class EffectAnalyzer : INodeAnalyzer {
         bool isOwnedTarget = false;
 
         foreach (var rel in context.GetAllRelationships(domain)) {
+            if (DirectRelationshipFacts.IsCrossDomain(domain, rel))
+                continue;
             if (string.Equals(rel.Source.TypeName, entityName, StringComparison.Ordinal)) {
                 isSource = true;
             }
@@ -910,7 +912,7 @@ internal sealed partial class EffectAnalyzer : INodeAnalyzer {
 
         // D: every required property must be provided — the back-reference nav
         // (typed as the source entity) is auto-wired and may be omitted.
-        ValidateRequiredInitializerCoverage(context, createIn, targetEntity,
+        ValidateRequiredInitializerCoverage(context, domain, createIn, targetEntity,
             autoWireSourceEntity: entity, createInRelationship: relationship, createIn.Initializers);
     }
 
@@ -941,6 +943,7 @@ internal sealed partial class EffectAnalyzer : INodeAnalyzer {
     /// </summary>
     private static void ValidateRequiredInitializerCoverage(
         AnalysisContext context,
+        Domain domain,
         Effect effect,
         Entity targetEntity,
         Entity? autoWireSourceEntity,
@@ -972,6 +975,7 @@ internal sealed partial class EffectAnalyzer : INodeAnalyzer {
             ? CreateInWiring.FilledNavigation(autoWireSourceEntity, createInRelationship, targetEntity)
             : null;
         foreach (var nav in targetEntity.Navigations) {
+            if (DirectRelationshipFacts.IsCrossDomain(domain, nav)) continue;
             if (!nav.IsRequiredToOne()) continue;
             if (ReferenceEquals(nav, filled)) continue; // `create in` fills it with the source
             if (provided.Contains(nav.Name)) continue;
@@ -1030,6 +1034,13 @@ internal sealed partial class EffectAnalyzer : INodeAnalyzer {
                 reportNode,
                 $"{formName} references relationship '{relationshipName}' which does not exist on domain.",
                 DomainModelDiagnosticCodes.EffectBinding);
+            return null;
+        }
+        if (DirectRelationshipFacts.IsCrossDomain(domain, relationship)) {
+            context.ReportError(
+                reportNode,
+                $"{formName} cannot iterate cross-domain direct relationship '{entity.Name}.{relationshipName}' to imported entity '{relationship.Target.TypeName}'. Cross-domain entities are read-only references: query through a bound operation instead.",
+                DomainModelDiagnosticCodes.ImportedEntityReadOnlyReference);
             return null;
         }
         if (!string.Equals(relationship.Source.TypeName, entity.Name, StringComparison.Ordinal)) {
@@ -1247,6 +1258,14 @@ internal sealed partial class EffectAnalyzer : INodeAnalyzer {
                     iae,
                     $"InvokeAction effect references relationship '{iae.TargetRelationship}' which does not exist on domain.",
                     DomainModelDiagnosticCodes.EffectBinding);
+                return;
+            }
+
+            if (DirectRelationshipFacts.IsCrossDomain(domain, relationship)) {
+                context.ReportError(
+                    iae,
+                    $"InvokeAction cannot traverse cross-domain direct relationship '{entity.Name}.{iae.TargetRelationship}' to imported entity '{relationship.Target.TypeName}'. Cross-domain entities are read-only references: invoke through a bound operation instead.",
+                    DomainModelDiagnosticCodes.ImportedEntityReadOnlyReference);
                 return;
             }
 

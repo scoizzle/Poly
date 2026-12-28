@@ -85,7 +85,8 @@ public static class CSharpReader {
         private bool AtTypeDeclaration() => Current.Kind is
             CSharpTokenKind.KwClass or CSharpTokenKind.KwRecord or CSharpTokenKind.KwInterface
             or CSharpTokenKind.KwEnum or CSharpTokenKind.KwPublic or CSharpTokenKind.KwPrivate
-            or CSharpTokenKind.KwInternal or CSharpTokenKind.KwProtected or CSharpTokenKind.KwSealed or CSharpTokenKind.LBracket;
+            or CSharpTokenKind.KwInternal or CSharpTokenKind.KwProtected or CSharpTokenKind.KwSealed
+            or CSharpTokenKind.KwReadonly or CSharpTokenKind.LBracket;
 
         // ── match plumbing ───────────────────────────────────────────────────
 
@@ -274,6 +275,17 @@ public static class CSharpReader {
                 ValidateModifiers(modifiers, "enum declaration", [.. AccessModifierKinds]);
             else if (isInterface)
                 ValidateModifiers(modifiers, "interface declaration", [.. AccessModifierKinds]);
+            else if (match.PatternName == "struct") {
+                ValidateModifiers(modifiers, "struct declaration", [.. AccessModifierKinds, "readonly"]);
+                if (!modifiers.Readonly) {
+                    var structToken = match.Tokens.FirstOrDefault(token => token.Kind == CSharpTokenKind.KwStruct);
+                    if (structToken.Kind == CSharpTokenKind.KwStruct)
+                        throw GrammarError.Error(
+                            "mutable struct is not supported; only a readonly struct is part of the exported C# subset.",
+                            structToken.Line, structToken.Col);
+                    throw Error("mutable struct is not supported; only a readonly struct is part of the exported C# subset.");
+                }
+            }
             else
                 ValidateModifiers(modifiers, "type declaration", [.. AccessModifierKinds, "static", "sealed"]);
             if (isInterface && body is not null) {
@@ -304,6 +316,7 @@ public static class CSharpReader {
                 "record-semi" or "record" => BuildRecordOrClassBody(body, name, baseType, interfaces, genericParameters, primaryParameters, TypeDeclarationForm.Record, Semantics: TypeDefinitionSemantics.ImmutableValue, modifiers),
                 "record-struct" or "record-struct-semi" => throw Error(
                     "record struct is not supported; only a record class is part of the exported subset."),
+                "struct" => BuildRecordOrClassBody(body, name, baseType, interfaces, genericParameters, null, TypeDeclarationForm.Struct, Semantics: TypeDefinitionSemantics.ImmutableValue, modifiers),
                 "class" => BuildRecordOrClassBody(body, name, baseType, interfaces, genericParameters, null, TypeDeclarationForm.Class, Semantics: null, modifiers),
                 _ => throw new InvalidOperationException($"Cannot fold type-decl '{match.PatternName}'."),
             };
@@ -334,6 +347,12 @@ public static class CSharpReader {
                     switch (member.PatternName) {
                         case "field": {
                                 var folded = FoldField(member);
+                                if (form == TypeDeclarationForm.Struct
+                                    && !folded.IsStatic && !folded.IsConst && !folded.IsReadOnly) {
+                                    var token = member.Tokens.Count > 0 ? member.Tokens[0] : Current;
+                                    throw GrammarError.Error(
+                                        "a field of a readonly struct must be readonly.", token.Line, token.Col);
+                                }
                                 fields.Add(folded);
                                 order.Add(folded);
                                 break;
@@ -346,6 +365,14 @@ public static class CSharpReader {
                             }
                         case "property": {
                                 var folded = FoldProperty(member);
+                                if (form == TypeDeclarationForm.Struct && !folded.IsStatic && folded.Setter is not null) {
+                                    var token = member.Tokens.FirstOrDefault(candidate => candidate.Kind == CSharpTokenKind.KwSet);
+                                    if (token.Kind != CSharpTokenKind.KwSet && member.Tokens.Count > 0)
+                                        token = member.Tokens[0];
+                                    throw GrammarError.Error(
+                                        "a property of a readonly struct must be read-only; setters are not supported.",
+                                        token.Line, token.Col);
+                                }
                                 properties.Add(folded);
                                 order.Add(folded);
                                 break;

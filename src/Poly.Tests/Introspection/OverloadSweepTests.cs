@@ -54,14 +54,7 @@ public class OverloadSweepTests {
     /// line can only appear, never change winner. The run drops these lines before comparing, so every baseline entry is
     /// still compared on what it had; a changed winner anywhere still fails. Each row names its slice and is pinned below.
     /// </summary>
-    private static readonly (string Identity, string Why)[] ExplainedAdditions = [
-        ("System.Collections.IList.Clear()",
-         "#1648 selective action-state rollback clears a list field when its captured count was zero"),
-        ("System.Collections.Generic.List`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].get_Count()",
-         "#1648 selective action-state rollback captures a list field's element count"),
-        ("System.Nullable`1[[System.Int32, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].get_Value()",
-         "#1648 selective action-state rollback reads an optional collection's captured count"),
-    ];
+    private static readonly (string Identity, string Why)[] ExplainedAdditions = [];
 
     /// <summary>
     /// Identities of single-overload methods whose sites a slice adds, removes or moves: the filter hides both the presence
@@ -72,12 +65,7 @@ public class OverloadSweepTests {
     /// from the run AND from the baseline, so every other line of every entry is still compared and a changed winner anywhere
     /// else still fails. Pinned below.
     /// </summary>
-    private static readonly (string Identity, string Why)[] ExplainedSites = [
-        ("System.Collections.IList.RemoveAt(System.Int32)",
-         "#1627 action-state rollback trims a collection field to its captured count"),
-        ("System.Collections.ICollection.get_Count()",
-         "#1627 action-state rollback reads a collection field's captured count"),
-    ];
+    private static readonly (string Identity, string Why)[] ExplainedSites = [];
 
     /// <summary>
     /// Identities of the create-time deferral queue that #1553 stops emitting for entities whose initial stage has no

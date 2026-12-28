@@ -51,7 +51,7 @@ internal sealed class UnwrittenRelationshipPass : INodeAnalyzer {
 
         foreach (var entity in domain.Types.OfType<Entity>()) {
             foreach (var subscription in SubscriptionsOf(entity)) {
-                if (IsUnwrittenCollection(entity, subscription.RelationshipName, written))
+                if (IsUnwrittenCollection(domain, entity, subscription.RelationshipName, written))
                     context.ReportWarning(subscription,
                         DeadEdgeMessage(entity, subscription.RelationshipName,
                             $"the subscription on {StageList(subscription)}"),
@@ -59,14 +59,14 @@ internal sealed class UnwrittenRelationshipPass : INodeAnalyzer {
             }
 
             foreach (var forLoop in ForLoopsOf(entity)) {
-                if (IsUnwrittenCollection(entity, forLoop.RelationshipName, written))
+                if (IsUnwrittenCollection(domain, entity, forLoop.RelationshipName, written))
                     context.ReportWarning(forLoop.Node,
                         DeadEdgeMessage(entity, forLoop.RelationshipName, "'for' loop"),
                         DomainModelDiagnosticCodes.UnwrittenRelationship);
             }
 
             foreach (var read in ExpressionReadsOf(entity)) {
-                if (IsUnwrittenCollection(entity, read.RelationshipName, written))
+                if (IsUnwrittenCollection(domain, entity, read.RelationshipName, written))
                     context.ReportWarning(read.Node,
                         DeadEdgeMessage(entity, read.RelationshipName, read.Reader),
                         DomainModelDiagnosticCodes.UnwrittenRelationship);
@@ -80,10 +80,10 @@ internal sealed class UnwrittenRelationshipPass : INodeAnalyzer {
     /// relationship — i.e. an edge only an explicit link can populate.
     /// </summary>
     private static bool IsUnwrittenCollection(
-        Entity entity, string relationshipName, HashSet<(string, string)> written) {
+        Domain domain, Entity entity, string relationshipName, HashSet<(string, string)> written) {
         var rel = entity.Navigations.FirstOrDefault(r =>
             string.Equals(r.Name, relationshipName, StringComparison.Ordinal));
-        if (rel is null) return false;
+        if (rel is null || DirectRelationshipFacts.IsCrossDomain(domain, rel)) return false;
         if (rel.Cardinality is not (RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany))
             return false;
         return !written.Contains((entity.Name, relationshipName));

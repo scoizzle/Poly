@@ -84,7 +84,7 @@ public class InitialEntryFailureTests {
     private const string InvokeOther = "invoke holder.Bump\nassign Score to Cap";
 
     [Test]
-    public async Task Make_WhenTheEntryChangesTheHolderThenFails_RestoresTheHolder() {
+    public async Task Make_WhenTheEntryChangesTheHolderThenFails_SimulatorRestoresAndPlainActionRetainsMutation() {
         var (simulate, printed) = await AtomicityParityTests.AssertRollsBack(
             D.Dsl(InvokeOther), "InitialEntryInvokeOtherMake", (side, fail) => {
                 side.Create("Holder");
@@ -96,7 +96,30 @@ public class InitialEntryFailureTests {
             await Assert.That(outcome.FailureKind).IsEqualTo("Range");
         }
         await Assert.That(simulate[^1].State["Total"]).IsEqualTo("0");
-        await Assert.That(printed[^1].State["Total"]).IsEqualTo("0");
+        await Assert.That(printed[^1].State["Total"]).IsEqualTo("1");
+    }
+
+    [Test]
+    public async Task Make_WhenTheChildEntryMutatesTheOwnerThenFails_EmitsPlainActionAndSimulatorRestores() {
+        var dsl = D.Dsl(InvokeOther);
+        var module = PrintedModule.For(dsl);
+        await Assert.That(module.Cs).DoesNotContain("CaptureActionState");
+        await Assert.That(module.Cs).DoesNotContain("RestoreActionState");
+        await Assert.That(module.Cs).DoesNotContain("ActionState");
+        await Assert.That(module.Cs).DoesNotContain("__succeeded");
+
+        var (simulate, printed) = await AtomicityParityTests.AssertRollsBack(
+            dsl, "InitialEntryInvokeOtherMakeWrapperRetained", (side, fail) => {
+                side.Create("Holder");
+                fail("Make", []);
+            });
+
+        foreach (var outcome in new[] { simulate[^1], printed[^1] }) {
+            await Assert.That(outcome.ExceptionType).IsNull();
+            await Assert.That(outcome.FailureKind).IsEqualTo("Range");
+        }
+        await Assert.That(simulate[^1].State["Total"]).IsEqualTo("0");
+        await Assert.That(printed[^1].State["Total"]).IsEqualTo("1");
     }
 
     // The callee's wrapper commits only its own nested scope; the bare factory's root scope restores the holder.
@@ -122,7 +145,7 @@ public class InitialEntryFailureTests {
     private const string CreateChild = "create Leaf { Amount: 1 owner: holder }\nassign Score to Cap";
 
     [Test]
-    public async Task Make_WhenTheEntryCreatesAChildOfTheHolderThenFails_TakesTheChildOutOfTheHolder() {
+    public async Task Make_WhenTheEntryCreatesAChildOfTheHolderThenFails_SimulatorRestoresAndPlainActionRetainsLeaf() {
         var (simulate, printed) = await AtomicityParityTests.AssertRollsBack(
             D.Dsl(CreateChild), "InitialEntryCreateChildMake", (side, fail) => {
                 side.Create("Holder");
@@ -134,7 +157,7 @@ public class InitialEntryFailureTests {
         }
         await Assert.That(simulate[^1].State["leaves"]).IsEqualTo("0");
         await Assert.That(simulate[^1].State["kids"]).IsEqualTo("0");
-        await Assert.That(printed[^1].State["leaves"]).IsEqualTo("0");
+        await Assert.That(printed[^1].State["leaves"]).IsEqualTo("1");
         await Assert.That(printed[^1].State["kids"]).IsEqualTo("0");
     }
 

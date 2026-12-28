@@ -36,28 +36,6 @@ internal class Contact
         {
             return DomainResult.Failure(DomainFailure.Stage("'Retire' requires stage 'Active' on entity 'Contact'.", "Contact.Retire", "Active"));
         }
-        var __savedThisState = this.CaptureActionState();
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfRetire();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                this.RestoreActionState(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfRetire()
-    {
         this.CurrentStage = ContactStage.Inactive;
         return DomainResult.Success();
     }
@@ -67,28 +45,6 @@ internal class Contact
         {
             return DomainResult.Failure(DomainFailure.Stage("'Reactivate' requires stage 'Inactive' on entity 'Contact'.", "Contact.Reactivate", "Inactive"));
         }
-        var __savedThisState = this.CaptureActionState();
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfReactivate();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                this.RestoreActionState(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfReactivate()
-    {
         this.CurrentStage = ContactStage.Active;
         return DomainResult.Success();
     }
@@ -120,11 +76,6 @@ internal class Contact
         var __created = new Contact(__name, __email, __account);
         account.AttachContacts(__created);
         return DomainResult<Contact>.Success(__created);
-    }
-    internal __ContactActionState CaptureActionState() => new __ContactActionState(this.CurrentStage);
-    internal void RestoreActionState(__ContactActionState state)
-    {
-        this.CurrentStage = state.F0;
     }
     public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("Crm.Contact", "Email", email);
 }

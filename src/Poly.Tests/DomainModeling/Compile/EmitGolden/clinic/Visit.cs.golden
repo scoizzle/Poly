@@ -71,28 +71,6 @@ internal class Visit
         {
             return DomainResult.Failure(DomainFailure.Stage("'CheckIn' requires stage 'Scheduled' on entity 'Visit'.", "Visit.CheckIn", "Scheduled"));
         }
-        var __savedThisState = this.CaptureActionState();
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfCheckIn();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                this.RestoreActionState(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfCheckIn()
-    {
         this.CurrentStage = VisitStage.CheckedIn;
         this.State = VisitState.CheckedIn;
         return DomainResult.Success();
@@ -130,11 +108,5 @@ internal class Visit
         var __created = new Visit(__reason, __state, __patient, __primaryDoctor);
         patient.AttachVisits(__created);
         return DomainResult<Visit>.Success(__created);
-    }
-    internal __VisitActionState CaptureActionState() => new __VisitActionState(this.State, this.CurrentStage);
-    internal void RestoreActionState(__VisitActionState state)
-    {
-        this.State = state.F0;
-        this.CurrentStage = state.F1;
     }
 }

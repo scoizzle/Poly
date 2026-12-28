@@ -133,28 +133,6 @@ internal class Hall
                 return DomainResult.Failure(DomainFailure.Policy("'TakeOffline' blocked by policy 'ChildrenFree'.", "Hall.TakeOffline", "ChildrenFree"));
             }
         }
-        var __savedThisState = this.CaptureActionState_1();
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfTakeOffline();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                this.RestoreActionState_1(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfTakeOffline()
-    {
         this.Offline = true;
         this.CurrentStage = HallStage.OutOfService;
         return DomainResult.Success();
@@ -165,28 +143,6 @@ internal class Hall
         {
             return DomainResult.Failure(DomainFailure.Stage("'ReturnToService' requires stage 'OutOfService' on entity 'Hall'.", "Hall.ReturnToService", "OutOfService"));
         }
-        var __savedThisState = this.CaptureActionState_1();
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfReturnToService();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                this.RestoreActionState_1(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfReturnToService()
-    {
         this.Offline = false;
         this.CurrentStage = HallStage.InService;
         return DomainResult.Success();
@@ -239,21 +195,5 @@ internal class Hall
         var __created = new Hall(__name, __capacity, __dayRate, __occupied, __offline, __busySections, __property);
         property.AttachHalls(__created);
         return DomainResult<Hall>.Success(__created);
-    }
-    internal __HallActionState CaptureActionState() => new __HallActionState(this.BusySections);
-    internal void RestoreActionState(__HallActionState state)
-    {
-        this.BusySections = state.F0;
-    }
-    internal __HallActionState_1 CaptureActionState_1() => new __HallActionState_1(this.Offline, this.CurrentStage);
-    internal void RestoreActionState_1(__HallActionState_1 state)
-    {
-        this.Offline = state.F0;
-        this.CurrentStage = state.F1;
-    }
-    internal __HallActionState_2 CaptureActionState_2() => new __HallActionState_2(this.Occupied);
-    internal void RestoreActionState_2(__HallActionState_2 state)
-    {
-        this.Occupied = state.F0;
     }
 }

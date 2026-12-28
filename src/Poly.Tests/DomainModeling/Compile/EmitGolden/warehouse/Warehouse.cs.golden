@@ -88,28 +88,6 @@ internal class Warehouse
         {
             return DomainResult<Truck>.Failure(DomainFailure.Required("'vin' is required.", "Warehouse.RegisterTruck"));
         }
-        var __savedThisState = this.CaptureActionState();
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfRegisterTruck(vin, maxLoad, db);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                this.RestoreActionState(__savedThisState);
-            }
-        }
-    }
-    private DomainResult<Truck> __BodyOfRegisterTruck(string vin, long maxLoad, IStoragePort db)
-    {
         var __create0 = this.CreateTrucks(vin, maxLoad, db);
         if (!__create0.IsSuccess)
         {
@@ -190,21 +168,6 @@ internal class Warehouse
         }
         var __created = new Warehouse(__code, __name, __zip, __capacity, __safetyStock, __status);
         return DomainResult<Warehouse>.Success(__created);
-    }
-    internal __WarehouseActionState CaptureActionState() => new __WarehouseActionState(this._trucks.Count);
-    internal void RestoreActionState(__WarehouseActionState state)
-    {
-        if (state.F0 == 0)
-        {
-            this._trucks.Clear();
-        }
-        else
-        {
-            while (this._trucks.Count > state.F0)
-            {
-                this._trucks.RemoveAt(this._trucks.Count - 1);
-            }
-        }
     }
     public static bool ExistsWithCode(IStoragePort db, string code) => db.Exists("Fleet.Warehouse", "Code", code);
 }

@@ -584,6 +584,9 @@ public sealed class WorkspaceCodegenWave3Tests {
 
             Feed: entity {
               Id: Text
+              proposal: Proposal optional
+              proposalId: Text default("")
+              DocumentId: Text default("")
               Never: policy { Id is "never" }
               Handle: action (request: OpenedPayload) require Never { }
             }
@@ -592,7 +595,7 @@ public sealed class WorkspaceCodegenWave3Tests {
             """;
         var compiled = Compile(("authoring.poly", producer), ("realtime.poly", consumer));
         var simulator = new WorkspaceSimulator(compiled);
-        var feed = simulator.Create("realtime", "Feed", new Dictionary<string, object?> { ["Id"] = "f1" });
+        var feed = simulator.Create("realtime", "Feed", new Dictionary<string, object?> { ["Id"] = "f1", ["proposalId"] = "p1", ["DocumentId"] = "p1" });
         await Assert.That(feed.Succeeded).IsTrue().Because(feed.Message ?? "");
         var created = simulator.Create("authoring", "Proposal", new Dictionary<string, object?> { ["Id"] = "p1" });
         await Assert.That(created.Succeeded).IsFalse();
@@ -620,6 +623,9 @@ public sealed class WorkspaceCodegenWave3Tests {
 
             Feed: entity {
               Id: Text
+              pinger: Pinger optional
+              pingerId: Text default("")
+              Tag: Text default("")
               State: Number default(0)
               Handle: action (request: PingPayload) { assign State to 5 }
             }
@@ -633,6 +639,9 @@ public sealed class WorkspaceCodegenWave3Tests {
 
             Sink: entity {
               Id: Text
+              pinger: Pinger optional
+              pingerId: Text default("")
+              Tag: Text default("")
               State: Number default(0)
               Never: policy { State < 0 }
               Handle: action (request: PingPayload) require Never { assign State to 7 }
@@ -673,7 +682,7 @@ public sealed class WorkspaceCodegenWave3Tests {
                     var alphaOptions = new DbContextOptionsBuilder<AlphaDbContext>().UseSqlite(alphaConnection).Options;
                     using (var seed = new AlphaDbContext(alphaOptions)) {
                         seed.Database.EnsureCreated();
-                        seed.Set<Feed>().Add(Must(Feed.Create(id: "p1")));
+                        seed.Set<Feed>().Add(Must(Feed.Create(id: "p1", pingerId: "p1", tag: "hello")));
                         seed.SaveChanges();
                     }
                     using var zetaConnection = new SqliteConnection("Data Source=:memory:");
@@ -681,7 +690,7 @@ public sealed class WorkspaceCodegenWave3Tests {
                     var zetaOptions = new DbContextOptionsBuilder<ZetaDbContext>().UseSqlite(zetaConnection).Options;
                     using (var seed = new ZetaDbContext(zetaOptions)) {
                         seed.Database.EnsureCreated();
-                        seed.Set<Sink>().Add(Must(Sink.Create(id: "p1")));
+                        seed.Set<Sink>().Add(Must(Sink.Create(id: "p1", pingerId: "p1", tag: "hello")));
                         seed.SaveChanges();
                     }
                     var pinger = Must(Pinger.Create(id: "p1", db: port));
@@ -762,6 +771,9 @@ public sealed class WorkspaceCodegenWave3Tests {
 
             Sink: entity {
               Id: Text
+              tapper: Tapper optional
+              tapperId: Text default("")
+              Tag: Text default("")
               State: Number default(0)
               entries: many Entry
               HasEntries: policy { count entries > 0 }
@@ -802,7 +814,7 @@ public sealed class WorkspaceCodegenWave3Tests {
                     var options = new DbContextOptionsBuilder<MarkerConsumerDbContext>().UseSqlite(connection).Options;
                     using (var seed = new MarkerConsumerDbContext(options)) {
                         seed.Database.EnsureCreated();
-                        seed.Set<Sink>().Add(Must(Sink.Create(id: "t1")));
+                        seed.Set<Sink>().Add(Must(Sink.Create(id: "t1", tapperId: "t1", tag: "x")));
                         seed.SaveChanges();
                     }
                     var tapper = Must(Tapper.Create(id: "t1", db: port));

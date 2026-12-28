@@ -42,9 +42,14 @@ internal sealed class LeadActions
         _db = db;
     }
 
-    public async Task<DomainResult<Lead>> CreateAsync(string name, string email, string company, Account? account, CancellationToken ct = default)
+    public async Task<DomainResult<Lead>> CreateAsync(string name, string email, string company, int? accountId, CancellationToken ct = default)
     {
-        var result = Lead.Create(name!, email!, company!, _db, null);
+        var account = (accountId == null ? null : await _db.Accounts.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == accountId, ct).ConfigureAwait(false));
+        if (accountId != null && account == null)
+        {
+            return DomainResult<Lead>.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id"));
+        }
+        var result = Lead.Create(name!, email!, company!, _db, account);
         if (!result.IsSuccess)
         {
             return result;
@@ -118,9 +123,19 @@ internal sealed class AccountActions
         _db = db;
     }
 
-    public async Task<DomainResult<Account>> CreateAsync(string name, Industry industry, Account? parent, long? wonCount, decimal? openPipeline, Site? hq, long? closedTickets, CancellationToken ct = default)
+    public async Task<DomainResult<Account>> CreateAsync(string name, Industry industry, int? parentId, long? wonCount, decimal? openPipeline, int? hqId, long? closedTickets, CancellationToken ct = default)
     {
-        var result = Account.Create(name!, industry, null, wonCount, openPipeline, null, closedTickets);
+        var parent = (parentId == null ? null : await _db.Accounts.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == parentId, ct).ConfigureAwait(false));
+        if (parentId != null && parent == null)
+        {
+            return DomainResult<Account>.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id"));
+        }
+        var hq = (hqId == null ? null : await _db.Sites.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == hqId, ct).ConfigureAwait(false));
+        if (hqId != null && hq == null)
+        {
+            return DomainResult<Account>.Failure(DomainFailure.MissingTarget("Site not found.", "Site.id"));
+        }
+        var result = Account.Create(name!, industry, parent, wonCount, openPipeline, hq, closedTickets);
         if (!result.IsSuccess)
         {
             return result;

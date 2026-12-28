@@ -71,7 +71,10 @@ public sealed class WorkspaceCodegenIntegrationTests {
 
         DocumentFeed: entity {
           Id: Text
+          proposal: Proposal optional
+          proposalId: Text default("")
           Revision: Number default(0)
+          DocumentId: Text default("")
           Accepted: action (request: ProposalAcceptedPayload) {
             assign Revision to 7
           }

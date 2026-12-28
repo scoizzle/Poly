@@ -4,9 +4,11 @@ using Poly.Tests.Hosting;
 namespace Poly.IntegrationTests.Hosting;
 
 /// <summary>
-/// #1647: a built workspace's generated Host event bridge routes a producer event by aggregateId
-/// into the consumer's generated <c>*Actions</c> handler and commits through its DbContext, so a
-/// fresh SQLite context observes the consumer write; a missing consumer aggregate fails closed.
+/// A built workspace's generated Host event bridge builds the internal propagation DTO and
+/// invokes the consumer's generated <c>*Actions</c> handler, which hydrates only the subscriber
+/// rows related through the handler's direct relationship companion key and commits through its
+/// DbContext; a fresh SQLite context observes the consumer write, and zero related rows is a
+/// successful no-op.
 /// </summary>
 [NotInParallel("ChildProcessSlots")]
 public class GeneratedHostEventBridgeIntegrationTests {
@@ -15,11 +17,12 @@ public class GeneratedHostEventBridgeIntegrationTests {
         uses sqlite
 
         public value DraftRecordedPayload {
+          Id: Text
           reason: Text
         }
 
         public entity DecompositionRun key(Id) {
-          Id: Text
+          Id: Text unique prefixed("drun_")
           published: Boolean default(false)
           public action PublishDraft (reason: Text) require not published {
             assign published to true
@@ -35,7 +38,9 @@ public class GeneratedHostEventBridgeIntegrationTests {
         uses producer
 
         ProjectionResult: entity key(Id) {
-          Id: Text
+          Id: Text unique prefixed("proj_")
+          run: DecompositionRun optional
+          runId: Text default("")
           draftRecorded: Boolean default(false)
           OnDraftRecorded: action (request: DraftRecordedPayload) {
             assign draftRecorded to true
@@ -47,7 +52,7 @@ public class GeneratedHostEventBridgeIntegrationTests {
 
     [Test]
     [Timeout(600_000)]
-    public async Task BuiltWorkspace_EventBridge_PersistsConsumerByAggregateId_AndReloads(CancellationToken cancellationToken) {
+    public async Task BuiltWorkspace_EventBridge_PersistsRelatedConsumerRows_AndReloads(CancellationToken cancellationToken) {
         _ = cancellationToken;
         var directory = HostingTestSupport.TempDir();
         await File.WriteAllTextAsync(Path.Combine(directory, "producer.poly"), Producer);
@@ -81,6 +86,7 @@ public class GeneratedHostEventBridgeIntegrationTests {
             """);
         await File.WriteAllTextAsync(Path.Combine(harness, "Program.cs"), """
             using System;
+            using System.Collections.Generic;
             using System.IO;
             using System.Linq;
             using System.Threading;
@@ -113,15 +119,34 @@ public class GeneratedHostEventBridgeIntegrationTests {
                             .UseSqlite("Data Source=" + consumerPath).Options;
                         using (var seedProducer = new ProducerDbContext(producerOptions)) {
                             seedProducer.Database.EnsureCreated();
-                            foreach (var id in new[] { "p1", "p2", "p3" })
-                                seedProducer.Set<DecompositionRun>().Add(Must(DecompositionRun.Create(id, seedProducer)));
+                            for (var index = 0; index < 3; index++) {
+                                var run = Must(DecompositionRun.Create());
+                                if (!run.Id.StartsWith("drun_", StringComparison.Ordinal))
+                                    return Fail("producer id did not use its own prefix: " + run.Id);
+                                seedProducer.Set<DecompositionRun>().Add(run);
+                            }
                             seedProducer.SaveChanges();
                         }
+                        List<string> producerIds;
+                        using (var verifyProducer = new ProducerDbContext(producerOptions))
+                            producerIds = verifyProducer.Set<DecompositionRun>().OrderBy(run => run.Id).Select(run => run.Id).ToList();
+                        if (producerIds.Count != 3 || producerIds.Distinct(StringComparer.Ordinal).Count() != 3)
+                            return Fail("seeded producer ids were not distinct");
+
+                        var consumerRunIds = new[] { producerIds[0], producerIds[0], producerIds[1], "drun_unrelated" };
+                        List<string> consumerIds;
                         using (var seedConsumer = new ConsumerDbContext(consumerOptions)) {
                             seedConsumer.Database.EnsureCreated();
-                            foreach (var id in new[] { "p1", "p2" })
-                                seedConsumer.Set<ProjectionResult>().Add(Must(ProjectionResult.Create(id, seedConsumer)));
+                            foreach (var runId in consumerRunIds)
+                                seedConsumer.Set<ProjectionResult>().Add(Must(ProjectionResult.Create(runId: runId)));
                             seedConsumer.SaveChanges();
+                            var rows = seedConsumer.Set<ProjectionResult>().ToList();
+                            consumerIds = rows.OrderBy(row => row.Id, StringComparer.Ordinal).Select(row => row.Id).ToList();
+                            if (rows.Count != consumerRunIds.Length
+                                || rows.Any(row => !row.Id.StartsWith("proj_", StringComparison.Ordinal)
+                                    || producerIds.Contains(row.Id, StringComparer.Ordinal))
+                                || rows.Select(row => row.Id).Distinct(StringComparer.Ordinal).Count() != rows.Count)
+                                return Fail("consumer ids were not independently prefixed");
                         }
 
                         var handler = new ConsumerObserveDraftRecordedEventHandler(consumerOptions);
@@ -131,42 +156,56 @@ public class GeneratedHostEventBridgeIntegrationTests {
 
                         using (var producerDb = new ProducerDbContext(producerOptions)) {
                             var actions = new DecompositionRunActions(producerDb, dispatcher);
-                            var published = await actions.PublishDraftAsync("p1", "draft", CancellationToken.None);
+                            var published = await actions.PublishDraftAsync(producerIds[0], "draft", CancellationToken.None);
                             if (!published.IsSuccess)
                                 return Fail("publish p1 failed: " + published.ErrorMessage);
                         }
-                        // A fresh context sees the consumer write committed by the synchronous bridge.
                         using (var consumerDb = new ConsumerDbContext(consumerOptions)) {
-                            if (!consumerDb.Set<ProjectionResult>().Single(result => result.Id == "p1").DraftRecorded)
-                                return Fail("consumer p1 DraftRecorded was not persisted");
-                            if (consumerDb.Set<ProjectionResult>().Single(result => result.Id == "p2").DraftRecorded)
-                                return Fail("consumer p2 was mutated by the p1 event");
+                            var rows = consumerDb.Set<ProjectionResult>().ToList();
+                            if (!consumerIds.SequenceEqual(rows.OrderBy(row => row.Id, StringComparer.Ordinal).Select(row => row.Id), StringComparer.Ordinal))
+                                return Fail("related dispatch changed the seeded consumer row ids");
+                            foreach (var row in rows) {
+                                var related = row.RunId == producerIds[0];
+                                if (row.DraftRecorded != related)
+                                    return Fail($"consumer row {row.Id} DraftRecorded={row.DraftRecorded}; expected {related}");
+                            }
                         }
                         using (var producerDb = new ProducerDbContext(producerOptions)) {
                             var actions = new DecompositionRunActions(producerDb, dispatcher);
-                            var published = await actions.PublishDraftAsync("p2", "draft", CancellationToken.None);
+                            var published = await actions.PublishDraftAsync(producerIds[1], "draft", CancellationToken.None);
                             if (!published.IsSuccess)
                                 return Fail("publish p2 failed: " + published.ErrorMessage);
                         }
                         using (var consumerDb = new ConsumerDbContext(consumerOptions)) {
-                            if (!consumerDb.Set<ProjectionResult>().Single(result => result.Id == "p2").DraftRecorded)
-                                return Fail("consumer p2 DraftRecorded was not persisted");
+                            foreach (var row in consumerDb.Set<ProjectionResult>().ToList()) {
+                                var related = row.RunId == producerIds[0] || row.RunId == producerIds[1];
+                                if (row.DraftRecorded != related)
+                                    return Fail($"consumer row {row.Id} DraftRecorded={row.DraftRecorded} after second publish; expected {related}");
+                            }
                         }
 
-                        // Missing consumer aggregate: the consumer handler fails closed with MissingTarget,
-                        // the producer action fails, and neither side saves.
-                        DomainResult missing;
+                        // Zero related rows is a successful no-op, never MissingTarget.
                         using (var producerDb = new ProducerDbContext(producerOptions)) {
                             var actions = new DecompositionRunActions(producerDb, dispatcher);
-                            missing = await actions.PublishDraftAsync("p3", "draft", CancellationToken.None);
+                            var empty = await actions.PublishDraftAsync(producerIds[2], "draft", CancellationToken.None);
+                            if (!empty.IsSuccess)
+                                return Fail("zero-related dispatch failed: " + empty.ErrorMessage);
                         }
-                        if (missing.IsSuccess || missing.Error?.Kind != DomainFailureKind.MissingTarget)
-                            return Fail("missing consumer aggregate did not fail MissingTarget");
                         using (var producerDb = new ProducerDbContext(producerOptions)) {
-                            if (producerDb.Set<DecompositionRun>().Single(run => run.Id == "p3").Published)
-                                return Fail("failed dispatch persisted producer state");
+                            if (!producerDb.Set<DecompositionRun>().Single(run => run.Id == producerIds[2]).Published)
+                                return Fail("zero-related no-op did not persist producer state");
                         }
-
+                        using (var consumerDb = new ConsumerDbContext(consumerOptions)) {
+                            var rows = consumerDb.Set<ProjectionResult>().ToList();
+                            if (rows.Count != consumerRunIds.Length
+                                || !rows.Select(row => row.Id).OrderBy(id => id, StringComparer.Ordinal).SequenceEqual(consumerIds, StringComparer.Ordinal))
+                                return Fail("zero-related no-op changed consumer row count or ids");
+                            foreach (var row in rows) {
+                                var related = row.RunId == producerIds[0] || row.RunId == producerIds[1];
+                                if (row.DraftRecorded != related)
+                                    return Fail("zero-related no-op mutated a consumer row");
+                            }
+                        }
                         Console.WriteLine("ok");
                         return 0;
                     }
@@ -236,9 +275,9 @@ public class GeneratedHostEventBridgeIntegrationTests {
     private const string ChainAlpha = """
         domain Alpha
         uses sqlite
-        public value APayload { reason: Text }
+        public value APayload { Id: Text reason: Text }
         public entity Run key(Id) {
-          Id: Text
+          Id: Text unique prefixed("arun_")
           Done: Boolean default(false)
           public action Finish (reason: Text) { assign Done to true }
         }
@@ -251,9 +290,16 @@ public class GeneratedHostEventBridgeIntegrationTests {
         uses alpha
         public value BPayload { Id: Text }
         public entity Mid key(Id) {
-          Id: Text
+          Id: Text unique prefixed("bmid_")
+          run: Run optional
+          runId: Text default("")
           Waiting: stage {
-            OnA: action (request: APayload) { transition to Observed }
+            OnA: action (request: APayload)
+              require Length(request.Id) > 0
+              require Length(request.reason) > 0
+            {
+              transition to Observed
+            }
           }
           Observed: stage { }
         }
@@ -266,9 +312,15 @@ public class GeneratedHostEventBridgeIntegrationTests {
         uses sqlite
         uses beta
         Leaf: entity key(Id) {
-          Id: Text
+          Id: Text unique prefixed("gleaf_")
+          mid: Mid optional
+          midId: Text default("")
           Hit: Boolean default(false)
-          OnB: action (request: BPayload) { assign Hit to true }
+          OnB: action (request: BPayload)
+            require Length(request.Id) > 0
+          {
+            assign Hit to true
+          }
         }
         ObserveB: bind Beta MidSeen to OnB request
         """;
@@ -284,6 +336,7 @@ public class GeneratedHostEventBridgeIntegrationTests {
         });
         var run = await RunHarnessAsync(directory, """
             using System;
+            using System.Collections.Generic;
             using System.IO;
             using System.Linq;
             using System.Threading;
@@ -316,23 +369,53 @@ public class GeneratedHostEventBridgeIntegrationTests {
                             .UseSqlite("Data Source=" + Path.Combine(directory, "beta.sqlite")).Options;
                         var gammaOptions = new DbContextOptionsBuilder<GammaDbContext>()
                             .UseSqlite("Data Source=" + Path.Combine(directory, "gamma.sqlite")).Options;
+                        List<string> runIds;
                         using (var seed = new AlphaDbContext(alphaOptions)) {
                             seed.Database.EnsureCreated();
-                            foreach (var id in new[] { "r1", "r2" })
-                                seed.Set<Run>().Add(Must(Run.Create(id, seed)));
+                            for (var index = 0; index < 3; index++)
+                                seed.Set<Run>().Add(Must(Run.Create()));
                             seed.SaveChanges();
+                            var runs = seed.Set<Run>().ToList().OrderBy(instance => instance.Id, StringComparer.Ordinal).ToList();
+                            runIds = runs.Select(instance => instance.Id).ToList();
+                            if (runs.Count != 3
+                                || runs.Any(instance => !instance.Id.StartsWith("arun_", StringComparison.Ordinal))
+                                || runIds.Distinct(StringComparer.Ordinal).Count() != 3)
+                                return Fail("seeded alpha run ids were not independently prefixed");
                         }
+                        string mid1Id;
+                        string mid2Id;
+                        string mid3Id;
                         using (var seed = new BetaDbContext(betaOptions)) {
                             seed.Database.EnsureCreated();
-                            foreach (var id in new[] { "r1", "r2" })
-                                seed.Set<Mid>().Add(Must(Mid.Create(id, seed)));
+                            var mid1 = Must(Mid.Create(runId: runIds[0]));
+                            var mid2 = Must(Mid.Create(runId: runIds[1]));
+                            var mid3 = Must(Mid.Create(runId: "arun_unrelated"));
+                            seed.Set<Mid>().Add(mid1);
+                            seed.Set<Mid>().Add(mid2);
+                            seed.Set<Mid>().Add(mid3);
                             seed.SaveChanges();
+                            mid1Id = mid1.Id;
+                            mid2Id = mid2.Id;
+                            mid3Id = mid3.Id;
+                            var mids = seed.Set<Mid>().ToList();
+                            if (mids.Count != 3
+                                || mids.Any(mid => !mid.Id.StartsWith("bmid_", StringComparison.Ordinal)
+                                    || runIds.Contains(mid.Id, StringComparer.Ordinal))
+                                || mids.Select(mid => mid.Id).Distinct(StringComparer.Ordinal).Count() != 3)
+                                return Fail("seeded beta mid ids were not independently prefixed");
                         }
                         using (var seed = new GammaDbContext(gammaOptions)) {
                             seed.Database.EnsureCreated();
-                            foreach (var id in new[] { "r1", "r2" })
-                                seed.Set<Leaf>().Add(Must(Leaf.Create(id, seed)));
+                            seed.Set<Leaf>().Add(Must(Leaf.Create(midId: mid1Id)));
+                            seed.Set<Leaf>().Add(Must(Leaf.Create(midId: mid2Id)));
+                            seed.Set<Leaf>().Add(Must(Leaf.Create(midId: "bmid_unrelated")));
                             seed.SaveChanges();
+                            var leaves = seed.Set<Leaf>().ToList();
+                            if (leaves.Count != 3
+                                || leaves.Any(leaf => !leaf.Id.StartsWith("gleaf_", StringComparison.Ordinal)
+                                    || leaf.Id == mid1Id || leaf.Id == mid2Id || leaf.Id == mid3Id)
+                                || leaves.Select(leaf => leaf.Id).Distinct(StringComparer.Ordinal).Count() != 3)
+                                return Fail("seeded gamma leaf ids were not independently prefixed");
                         }
 
                         var gammaBridge = new GammaObserveBEventHandler(gammaOptions);
@@ -347,21 +430,29 @@ public class GeneratedHostEventBridgeIntegrationTests {
                         };
                         using (var alphaDb = new AlphaDbContext(alphaOptions)) {
                             var actions = new RunActions(alphaDb, dispatcher);
-                            var finished = await actions.FinishAsync("r1", "done", CancellationToken.None);
+                            var finished = await actions.FinishAsync(runIds[0], "done", CancellationToken.None);
                             if (!finished.IsSuccess)
                                 return Fail("chained finish failed: " + finished.ErrorMessage);
                         }
                         using (var alphaDb = new AlphaDbContext(alphaOptions)) {
-                            if (!alphaDb.Set<Run>().Single(instance => instance.Id == "r1").Done)
+                            if (!alphaDb.Set<Run>().Single(instance => instance.Id == runIds[0]).Done)
                                 return Fail("producer r1 was not persisted");
+                            if (alphaDb.Set<Run>().Single(instance => instance.Id == runIds[1]).Done)
+                                return Fail("unrelated producer r2 was mutated");
                         }
                         using (var betaDb = new BetaDbContext(betaOptions)) {
-                            if (betaDb.Set<Mid>().Single(instance => instance.Id == "r1").CurrentStage != MidStage.Observed)
-                                return Fail("intermediate consumer r1 was not persisted");
+                            if (betaDb.Set<Mid>().Single(instance => instance.Id == mid1Id).CurrentStage != MidStage.Observed)
+                                return Fail("related intermediate mid was not persisted");
+                            if (betaDb.Set<Mid>().Single(instance => instance.Id == mid2Id).CurrentStage != MidStage.Waiting
+                                || betaDb.Set<Mid>().Single(instance => instance.Id == mid3Id).CurrentStage != MidStage.Waiting)
+                                return Fail("chained dispatch mutated an unrelated intermediate row");
                         }
                         using (var gammaDb = new GammaDbContext(gammaOptions)) {
-                            if (!gammaDb.Set<Leaf>().Single(instance => instance.Id == "r1").Hit)
-                                return Fail("final consumer r1 was not persisted");
+                            var leaves = gammaDb.Set<Leaf>().ToList();
+                            if (leaves.Count != 3
+                                || leaves.Count(leaf => leaf.Hit && leaf.MidId == mid1Id) != 1
+                                || leaves.Any(leaf => leaf.MidId != mid1Id && leaf.Hit))
+                                return Fail("related final consumer row was not persisted or an unrelated row changed");
                         }
 
                         var unwiredBridge = new BetaObserveAEventHandler(betaOptions);
@@ -370,20 +461,20 @@ public class GeneratedHostEventBridgeIntegrationTests {
                         };
                         using (var alphaDb = new AlphaDbContext(alphaOptions)) {
                             var actions = new RunActions(alphaDb, unwiredDispatcher);
-                            var failed = await actions.FinishAsync("r2", "done", CancellationToken.None);
+                            var failed = await actions.FinishAsync(runIds[1], "done", CancellationToken.None);
                             if (failed.IsSuccess || failed.Error?.Kind != DomainFailureKind.MissingHandler)
                                 return Fail("missing dependency did not fail MissingHandler");
                         }
                         using (var alphaDb = new AlphaDbContext(alphaOptions)) {
-                            if (alphaDb.Set<Run>().Single(instance => instance.Id == "r2").Done)
+                            if (alphaDb.Set<Run>().Single(instance => instance.Id == runIds[1]).Done)
                                 return Fail("missing dependency persisted producer state");
                         }
                         using (var betaDb = new BetaDbContext(betaOptions)) {
-                            if (betaDb.Set<Mid>().Single(instance => instance.Id == "r2").CurrentStage != MidStage.Waiting)
+                            if (betaDb.Set<Mid>().Single(instance => instance.Id == mid2Id).CurrentStage != MidStage.Waiting)
                                 return Fail("missing dependency persisted intermediate state");
                         }
                         using (var gammaDb = new GammaDbContext(gammaOptions)) {
-                            if (gammaDb.Set<Leaf>().Single(instance => instance.Id == "r2").Hit)
+                            if (gammaDb.Set<Leaf>().Single(leaf => leaf.MidId == mid2Id).Hit)
                                 return Fail("missing dependency persisted final state");
                         }
                         Console.WriteLine("ok");
@@ -410,7 +501,7 @@ public class GeneratedHostEventBridgeIntegrationTests {
         uses sqlite
         public value Signal { Id: Text }
         public entity Account key(Id) {
-          Id: Text
+          Id: Text unique prefixed("acct_")
           public action Publish (request: Signal) { }
           public action CheckUsage (quantity: Number) { }
         }
@@ -422,7 +513,9 @@ public class GeneratedHostEventBridgeIntegrationTests {
         uses sqlite
         uses provider
         Item: entity key(Id) {
-          Id: Text
+          Id: Text unique prefixed("item_")
+          account: Account optional
+          accountId: Text default("")
           Done: Boolean default(false)
           OnP: action (request: Signal) {
             assign Done to true
@@ -444,6 +537,7 @@ public class GeneratedHostEventBridgeIntegrationTests {
         });
         var run = await RunHarnessAsync(directory, """
             using System;
+            using System.Collections.Generic;
             using System.IO;
             using System.Linq;
             using System.Threading;
@@ -473,19 +567,37 @@ public class GeneratedHostEventBridgeIntegrationTests {
                             .UseSqlite("Data Source=" + Path.Combine(directory, "provider.sqlite")).Options;
                         var consumerOptions = new DbContextOptionsBuilder<ConsumerPortDbContext>()
                             .UseSqlite("Data Source=" + Path.Combine(directory, "consumer.sqlite")).Options;
-                        Account account;
+                        List<string> accountIds;
                         using (var seed = new ProviderDbContext(providerOptions)) {
                             seed.Database.EnsureCreated();
-                            account = Must(Account.Create("a1", seed));
-                            seed.Set<Account>().Add(account);
+                            for (var index = 0; index < 2; index++)
+                                seed.Set<Account>().Add(Must(Account.Create()));
                             seed.SaveChanges();
+                            var accounts = seed.Set<Account>().ToList().OrderBy(account => account.Id, StringComparer.Ordinal).ToList();
+                            accountIds = accounts.Select(account => account.Id).ToList();
+                            if (accounts.Count != 2
+                                || accounts.Any(account => !account.Id.StartsWith("acct_", StringComparison.Ordinal))
+                                || accountIds.Distinct(StringComparer.Ordinal).Count() != 2)
+                                return Fail("seeded provider account ids were not independently prefixed");
                         }
+                        var itemAccountIds = new[] { accountIds[0], accountIds[0], accountIds[1] };
+                        List<string> itemIds;
                         using (var seed = new ConsumerPortDbContext(consumerOptions)) {
                             seed.Database.EnsureCreated();
-                            foreach (var id in new[] { "a1", "a2" })
-                                seed.Set<Item>().Add(Must(Item.Create(id, seed)));
+                            foreach (var accountId in itemAccountIds)
+                                seed.Set<Item>().Add(Must(Item.Create(accountId: accountId)));
                             seed.SaveChanges();
+                            var items = seed.Set<Item>().ToList();
+                            itemIds = items.OrderBy(item => item.Id, StringComparer.Ordinal).Select(item => item.Id).ToList();
+                            if (items.Count != itemAccountIds.Length
+                                || items.Any(item => !item.Id.StartsWith("item_", StringComparison.Ordinal)
+                                    || accountIds.Contains(item.Id, StringComparer.Ordinal))
+                                || items.Select(item => item.Id).Distinct(StringComparer.Ordinal).Count() != items.Count)
+                                return Fail("seeded consumer item ids were not independently prefixed");
                         }
+                        Account account;
+                        using (var lookup = new ProviderDbContext(providerOptions))
+                            account = lookup.Set<Account>().Single(candidate => candidate.Id == accountIds[0]);
                         var operations = new ProviderOperationsAdapter(account);
                         var bridge = new ConsumerPortObserveEventHandler(
                             consumerOptions,
@@ -495,21 +607,31 @@ public class GeneratedHostEventBridgeIntegrationTests {
                         };
                         using (var providerDb = new ProviderDbContext(providerOptions)) {
                             var actions = new AccountActions(providerDb, dispatcher);
-                            var published = await actions.PublishAsync("a1", new Signal { Id = "a1" }, CancellationToken.None);
+                            var published = await actions.PublishAsync(accountIds[0], new Signal { Id = accountIds[0] }, CancellationToken.None);
                             if (!published.IsSuccess)
                                 return Fail("operation-port publish failed: " + published.ErrorMessage);
                         }
                         using (var consumerDb = new ConsumerPortDbContext(consumerOptions)) {
-                            if (!consumerDb.Set<Item>().Single(item => item.Id == "a1").Done)
-                                return Fail("operation-port consumer a1 was not persisted");
+                            var items = consumerDb.Set<Item>().ToList();
+                            if (items.Count != itemAccountIds.Length
+                                || !items.Select(item => item.Id).OrderBy(id => id, StringComparer.Ordinal).SequenceEqual(itemIds, StringComparer.Ordinal))
+                                return Fail("operation-port dispatch changed consumer row count or ids");
+                            foreach (var item in items) {
+                                var related = item.AccountId == accountIds[0];
+                                if (item.Done != related)
+                                    return Fail($"operation-port consumer {item.Id} Done={item.Done}; expected {related}");
+                            }
                         }
                         var unwired = new ConsumerPortObserveEventHandler(consumerOptions);
                         var failed = unwired.Handle(new EventEnvelope<Signal>(
-                            "e1", "provider", "SignalPublished", "k1", new Signal { Id = "a2" }, "a2"));
+                            "e1", "provider", "SignalPublished", "k1", new Signal { Id = accountIds[1] }, accountIds[1]));
                         if (failed.Succeeded || failed.ErrorKind != ContractErrorKind.MissingHandler)
                             return Fail("missing operation port did not fail MissingHandler");
                         using (var consumerDb = new ConsumerPortDbContext(consumerOptions)) {
-                            if (consumerDb.Set<Item>().Single(item => item.Id == "a2").Done)
+                            var items = consumerDb.Set<Item>().ToList();
+                            if (items.Count != itemAccountIds.Length
+                                || items.Count(item => item.Done) != 2
+                                || items.Any(item => item.AccountId == accountIds[1] && item.Done))
                                 return Fail("missing operation port persisted consumer state");
                         }
                         Console.WriteLine("ok");
@@ -548,6 +670,8 @@ public class GeneratedHostEventBridgeIntegrationTests {
         uses sqlite
         uses producer
         Item: entity {
+          run: Run optional
+          runId: Text default("")
           done: Boolean default(false)
           OnP: action (request: P) { assign done to true }
         }
@@ -556,7 +680,7 @@ public class GeneratedHostEventBridgeIntegrationTests {
 
     [Test]
     [Timeout(600_000)]
-    public async Task BuiltWorkspace_BadAggregateId_FailsClosedMissingTarget_WithoutThrowingOrPersisting(CancellationToken cancellationToken) {
+    public async Task BuiltWorkspace_RelationshipBridge_ShadowKeyMatchesCompanionAndUpdatesOnlyRelatedRows(CancellationToken cancellationToken) {
         _ = cancellationToken;
         var directory = await BuildWorkspaceAsync(new Dictionary<string, string> {
             ["producer.poly"] = BadIdProducer,
@@ -564,10 +688,9 @@ public class GeneratedHostEventBridgeIntegrationTests {
         });
         var run = await RunHarnessAsync(directory, """
             using System;
-            using System.Globalization;
+            using System.Collections.Generic;
             using System.IO;
             using System.Linq;
-            using System.Threading.Tasks;
             using ConsumerBad;
             using Microsoft.EntityFrameworkCore;
             using Poly.Generated.Contracts;
@@ -577,56 +700,54 @@ public class GeneratedHostEventBridgeIntegrationTests {
             using Producer;
 
             internal static class Program {
-                private sealed class Port : IStoragePort {
-                    public bool Exists(string entity, string property, string value) => false;
-                    public bool ExistsKey(string entity, System.Collections.Generic.IReadOnlyList<string> properties, System.Collections.Generic.IReadOnlyList<string> values) => false;
-                }
-
                 private static T Must<T>(DomainResult<T> result) =>
                     result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
 
                 private static int Main() {
-                    var directory = Path.Combine(Path.GetTempPath(), "polyws_badid_" + Guid.NewGuid().ToString("N"));
+                    var directory = Path.Combine(Path.GetTempPath(), "polyws_allinst_" + Guid.NewGuid().ToString("N"));
                     Directory.CreateDirectory(directory);
                     try {
-                        var producerOptions = new DbContextOptionsBuilder<ProducerDbContext>()
-                            .UseSqlite("Data Source=" + Path.Combine(directory, "producer.sqlite")).Options;
                         var consumerOptions = new DbContextOptionsBuilder<ConsumerBadDbContext>()
                             .UseSqlite("Data Source=" + Path.Combine(directory, "consumer.sqlite")).Options;
-                        using (var seed = new ProducerDbContext(producerOptions)) {
-                            seed.Database.EnsureCreated();
-                            foreach (var id in new[] { "run_abc", "run_2" })
-                                seed.Set<global::Producer.Run>().Add(Must(global::Producer.Run.Create(id, seed)));
-                            seed.SaveChanges();
-                        }
-                        int shadowKey;
+                        List<int> shadowKeys;
                         using (var seed = new ConsumerBadDbContext(consumerOptions)) {
                             seed.Database.EnsureCreated();
-                            var first = Must(Item.Create());
-                            seed.Set<Item>().Add(first);
+                            var runIds = new[] { "run_abc", "run_abc", "other", "" };
+                            foreach (var runId in runIds)
+                                seed.Set<Item>().Add(Must(Item.Create(runId: runId)));
                             seed.SaveChanges();
-                            shadowKey = seed.Entry(first).Property<int>("Id").CurrentValue;
-                            seed.Set<Item>().Add(Must(Item.Create()));
-                            seed.SaveChanges();
+                            shadowKeys = seed.Set<Item>().OrderBy(item => EF.Property<int>(item, "Id"))
+                                .Select(item => EF.Property<int>(item, "Id")).ToList();
+                            if (shadowKeys.Count != runIds.Length || shadowKeys.Distinct().Count() != shadowKeys.Count)
+                                return Fail("seeded shadow-key consumer rows did not persist");
                         }
                         var handler = new ConsumerBadObserveEventHandler(consumerOptions);
                         var valid = handler.Handle(new EventEnvelope<P>(
-                            "e0", "producer", "PFinished", "k0", new P { Reason = "ok" },
-                            shadowKey.ToString(CultureInfo.InvariantCulture)));
+                            "e0", "producer", "PFinished", "k0", new P { Reason = "ok" }, "run_abc"));
                         if (!valid.Succeeded)
-                            return Fail("valid numeric aggregate id did not route: " + valid.ErrorMessage);
-                        var bad = handler.Handle(new EventEnvelope<P>(
-                            "e1", "producer", "PFinished", "k1", new P { Reason = "bad" }, "run_abc"));
-                        if (bad.Succeeded || bad.ErrorKind != ContractErrorKind.MissingTarget)
-                            return Fail("bad aggregate id did not fail MissingTarget");
+                            return Fail("relationship dispatch failed: " + valid.ErrorMessage);
                         using (var verify = new ConsumerBadDbContext(consumerOptions)) {
-                            var items = verify.Set<Item>().OrderBy(item => EF.Property<int>(item, "Id")).ToList();
-                            if (items.Count != 2)
-                                return Fail("bad aggregate id changed consumer row count");
-                            if (!items[0].Done)
-                                return Fail("valid numeric routing did not persist");
-                            if (items[1].Done)
-                                return Fail("bad aggregate id persisted consumer state");
+                            var items = verify.Set<Item>()
+                                .OrderBy(item => EF.Property<int>(item, "Id"))
+                                .Select(item => new { Key = EF.Property<int>(item, "Id"), item.RunId, item.Done })
+                                .ToList();
+                            if (items.Count != shadowKeys.Count
+                                || !items.Select(item => item.Key).SequenceEqual(shadowKeys))
+                                return Fail("relationship dispatch changed consumer row count or shadow keys");
+                            foreach (var item in items) {
+                                var related = item.RunId == "run_abc";
+                                if (item.Done != related)
+                                    return Fail($"shadow-key row {item.Key} Done={item.Done}; expected {related}");
+                            }
+                        }
+                        var empty = handler.Handle(new EventEnvelope<P>(
+                            "e2", "producer", "PFinished", "k2", new P { Reason = "none" }, "run_missing"));
+                        if (!empty.Succeeded)
+                            return Fail("zero-related shadow-key dispatch did not succeed");
+                        using (var verify = new ConsumerBadDbContext(consumerOptions)) {
+                            var items = verify.Set<Item>().ToList();
+                            if (items.Count != shadowKeys.Count || items.Count(item => item.Done) != 2)
+                                return Fail("zero-related dispatch mutated consumer rows");
                         }
                         Console.WriteLine("ok");
                         return 0;

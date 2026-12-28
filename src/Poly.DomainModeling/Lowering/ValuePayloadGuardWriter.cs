@@ -22,7 +22,17 @@ namespace Poly.DomainModeling.Lowering;
 public static class ValuePayloadGuardWriter {
     /// <summary>The entry checks for every value-type action parameter, in declaration order.</summary>
     public static IReadOnlyList<Node> Guards(
-        Entity entity, Action action, Domain domain, INodeMetadataProvider analysis, Node actionResultType) {
+        Entity entity, Action action, Domain domain, INodeMetadataProvider analysis, Node actionResultType) =>
+        Guards(entity, action, domain, analysis, actionResultType, includedFields: null);
+
+    /// <summary>
+    /// The entry checks for every value-type action parameter, in declaration order, restricted to
+    /// the top-level payload fields named by <paramref name="includedFields"/> when given. Null
+    /// means every declared field (the ordinary action entry rule).
+    /// </summary>
+    public static IReadOnlyList<Node> Guards(
+        Entity entity, Action action, Domain domain, INodeMetadataProvider analysis, Node actionResultType,
+        IReadOnlySet<string>? includedFields) {
         var guards = new List<Node>();
         foreach (var parameter in action.Parameters) {
             if (ValueTypeOf(domain, parameter.Type.TypeName) is not { } valueType)
@@ -37,7 +47,7 @@ public static class ValuePayloadGuardWriter {
             if (required && !isValueStruct)
                 guards.Add(RequiredGuard(value, parameter.Name, path, actionResultType));
             var memberGuards = MemberGuards(valueType, value, domain, analysis, actionResultType,
-                parameter.Name, new HashSet<string>(StringComparer.Ordinal) { valueType.Name });
+                parameter.Name, new HashSet<string>(StringComparer.Ordinal) { valueType.Name }, includedFields);
             if (required) {
                 guards.AddRange(memberGuards);
                 continue;
@@ -55,51 +65,84 @@ public static class ValuePayloadGuardWriter {
         return guards;
     }
 
-    private static List<Node> MemberGuards(
-        ValueType valueType, Node value, Domain domain, INodeMetadataProvider analysis, Node actionResultType,
-        string pathPrefix, HashSet<string> nesting) {
+    /// <summary>
+    /// The member checks for one declared value type whose top-level member expressions are
+    /// supplied by <paramref name="sourceOf"/> (a contract-event producer's resolved payload
+    /// sources). Every declared member is checked, covering the full public payload.
+    /// </summary>
+    internal static IReadOnlyList<Node> GuardsForResolvedPayload(
+        ValueType payloadType,
+        Domain domain,
+        INodeMetadataProvider analysis,
+        Node actionResultType,
+        Func<Property, Node> sourceOf,
+        string pathPrefix) {
+        ArgumentNullException.ThrowIfNull(payloadType);
+        ArgumentNullException.ThrowIfNull(sourceOf);
         var guards = new List<Node>();
-        foreach (var prop in valueType.Properties) {
-            var required = !prop.Constraints.OfType<OptionalConstraint>().Any();
-            var access = (Node)new Member(value, prop.Name);
-            var path = $"{pathPrefix}.{prop.Name}";
-            if (ValueTypeOf(domain, prop.Type.TypeName) is { } nested) {
-                if (!nesting.Add(nested.Name))
-                    throw new NotSupportedException(
-                        $"Value type '{nested.Name}' contains itself, so its payload constraints cannot be lowered soundly.");
-                var nestedIsStruct = ContractValueShape.IsWorkspaceContractValueType(domain, nested.Name);
-                if (required && !nestedIsStruct)
-                    guards.Add(RequiredGuard(access, prop.Name, path, actionResultType));
-                var nestedGuards = MemberGuards(nested, access, domain, analysis, actionResultType, path, nesting);
-                nesting.Remove(nested.Name);
-                if (required) {
-                    guards.AddRange(nestedGuards);
-                    continue;
-                }
-                if (nestedGuards.Count > 0) {
-                    if (nestedIsStruct) {
-                        guards.AddRange(nestedGuards);
-                    }
-                    else {
-                        guards.Add(new IfStatement(
-                            new NotEqual(access, new Constant(null)),
-                            new Block(nestedGuards)));
-                    }
-                }
-                continue;
-            }
-
-            foreach (var check in ConstraintCheckWriter.ChecksForValueMember(
-                         prop, required, domain, analysis,
-                         ConstraintCheckWriter.ConstraintCheckStyle.Create,
-                         access, nullableValue: !required, includeRequired: true)) {
-                guards.Add(new IfStatement(
-                    check.GuardedCondition,
-                    new Block([FailureLowering.Return(actionResultType, new FailureLowering.Spec(
-                        ConstraintCheckWriter.FailureKindOf(check.Kind), check.Message, path))])));
-            }
+        var nesting = new HashSet<string>(StringComparer.Ordinal) { payloadType.Name };
+        foreach (var prop in payloadType.Properties) {
+            AppendPropertyGuards(
+                guards, prop, sourceOf(prop), domain, analysis, actionResultType, pathPrefix, nesting);
         }
         return guards;
+    }
+
+    private static List<Node> MemberGuards(
+        ValueType valueType, Node value, Domain domain, INodeMetadataProvider analysis, Node actionResultType,
+        string pathPrefix, HashSet<string> nesting, IReadOnlySet<string>? includedFields = null) {
+        var guards = new List<Node>();
+        foreach (var prop in valueType.Properties) {
+            if (includedFields is not null
+                && !includedFields.Contains(prop.Name)
+                && !includedFields.Contains(ContractValueShape.PropertyName(prop.Name)))
+                continue;
+            AppendPropertyGuards(
+                guards, prop, new Member(value, prop.Name), domain, analysis, actionResultType, pathPrefix, nesting);
+        }
+        return guards;
+    }
+
+    private static void AppendPropertyGuards(
+        List<Node> guards, Property prop, Node access, Domain domain, INodeMetadataProvider analysis,
+        Node actionResultType, string pathPrefix, HashSet<string> nesting) {
+        var required = !prop.Constraints.OfType<OptionalConstraint>().Any();
+        var path = $"{pathPrefix}.{prop.Name}";
+        if (ValueTypeOf(domain, prop.Type.TypeName) is { } nested) {
+            if (!nesting.Add(nested.Name))
+                throw new NotSupportedException(
+                    $"Value type '{nested.Name}' contains itself, so its payload constraints cannot be lowered soundly.");
+            var nestedIsStruct = ContractValueShape.IsWorkspaceContractValueType(domain, nested.Name);
+            if (required && !nestedIsStruct)
+                guards.Add(RequiredGuard(access, prop.Name, path, actionResultType));
+            var nestedGuards = MemberGuards(nested, access, domain, analysis, actionResultType, path, nesting, includedFields: null);
+            nesting.Remove(nested.Name);
+            if (required) {
+                guards.AddRange(nestedGuards);
+                return;
+            }
+            if (nestedGuards.Count > 0) {
+                if (nestedIsStruct) {
+                    guards.AddRange(nestedGuards);
+                }
+                else {
+                    guards.Add(new IfStatement(
+                        new NotEqual(access, new Constant(null)),
+                        new Block(nestedGuards)));
+                }
+            }
+            return;
+        }
+
+        foreach (var check in ConstraintCheckWriter.ChecksForValueMember(
+                     prop, required, domain, analysis,
+                     ConstraintCheckWriter.ConstraintCheckStyle.Create,
+                     access, nullableValue: !required, includeRequired: true)) {
+            guards.Add(new IfStatement(
+                check.GuardedCondition,
+                new Block([FailureLowering.Return(actionResultType, new FailureLowering.Spec(
+                    ConstraintCheckWriter.FailureKindOf(check.Kind), check.Message, path))])));
+        }
     }
 
     private static Node RequiredGuard(Node value, string name, string path, Node actionResultType) =>

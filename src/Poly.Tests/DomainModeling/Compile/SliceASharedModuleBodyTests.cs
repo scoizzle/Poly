@@ -36,8 +36,9 @@ public class SliceASharedModuleBodyTests {
         await Assert.That(issue).IsNotNull();
         await Assert.That(issue!.Body).IsNotNull();
         var bodyMethod = lotType.Methods.BodyMethod("Issue");
-        await Assert.That(bodyMethod!.Name).IsEqualTo(ActionBodies.Prefix + "Issue");
-        var body = bodyMethod.Body!;
+        await Assert.That(ReferenceEquals(bodyMethod, issue)).IsTrue()
+            .Because("a plain action method is its own body method");
+        var body = bodyMethod!.Body!;
 
         // Export-shaped: ThisReference present — not a Parameter("entity")-rooted twin.
         await Assert.That(ContainsNode<ThisReference>(body)).IsTrue();
@@ -62,6 +63,7 @@ public class SliceASharedModuleBodyTests {
         var lotCs = files.First(f => f.FileName == "Lot.cs").Source;
         await Assert.That(lotCs.Contains("Issue", StringComparison.Ordinal)).IsTrue();
         foreach (var line in printedFromModule.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                     .Select(l => l.Replace("Poly.Runtime.", "", StringComparison.Ordinal))
                      .Where(l => l.Length > 8)
                      .Take(5)) {
             await Assert.That(lotCs.Contains(line, StringComparison.Ordinal)).IsTrue();

@@ -115,16 +115,19 @@ public static partial class AbiEmitter {
                     }
 
                     Expression callExpr;
+                    Expression? receiverObjectExpr = null;
                     if (isStatic) {
                         callExpr = Call(null, methodInfo, methodArgs);
                     }
                     else {
                         var declaringType = methodInfo.DeclaringType!;
                         var receiverClr = ctx.ClrTypeOf(member.Value) ?? declaringType;
-                        callExpr = Call(
-                            MemberReceiver(member.Value, ctx.RingVar(instanceSlot), receiverClr, declaringType, ctx),
-                            methodInfo, methodArgs);
+                        receiverObjectExpr = MemberReceiver(member.Value, ctx.RingVar(instanceSlot), receiverClr, declaringType, ctx);
+                        callExpr = Call(receiverObjectExpr, methodInfo, methodArgs);
                     }
+                    callExpr = WrapStructValueClrCall(
+                        methodInfo, isStatic, member.Value is BaseConstructorInvocationNode,
+                        receiverObjectExpr, methodArgs, callExpr, ctx);
 
                     // Build the full expression sequence: instance → args → call → result
                     var fullBody = new List<Expression>();
@@ -2364,6 +2367,62 @@ public static partial class AbiEmitter {
             return enumerable.GetEnumerator();
         throw new InvalidOperationException(
             $"foreach collection type '{collection.GetType().Name}' is not IEnumerable.");
+    }
+
+    /// <summary>Routes object-typed Equals/GetHashCode and static object.Equals on a declared struct
+    /// receiver through field-wise value semantics instead of the bag's CLR reference behaviour.</summary>
+    private static Expression WrapStructValueClrCall(
+        MethodInfo methodInfo, bool isStatic, bool isBaseCall, Expression? receiver,
+        Expression[] methodArgs, Expression callExpr, Context ctx) {
+        if (methodInfo.DeclaringType != typeof(object))
+            return callExpr;
+        if (!isStatic && receiver is not null && methodInfo.Name == "Equals"
+            && methodInfo.GetParameters() is [{ ParameterType: var parameterType }]) {
+            var recv = Variable(typeof(object), "_structRecv");
+            var arg = Variable(typeof(object), "_structArg");
+            var dispatch = isBaseCall ? Call(null, StructEqualsInfo, recv, arg) : null;
+            if (dispatch is null) {
+                var dispatcher = SyntaxToStringFor(ctx);
+                dispatch = Call(Constant(dispatcher, typeof(SyntaxToStringDispatcher)),
+                    StructDispatcherEqualsInfo, ctx.State, recv, arg);
+            }
+            return Block([recv, arg],
+                Assign(recv, Convert(receiver, typeof(object))),
+                Assign(arg, Convert(methodArgs[0], typeof(object))),
+                Condition(
+                    Call(null, StructIsValueInfo, recv),
+                    dispatch,
+                    Call(recv, methodInfo, parameterType == typeof(object) ? arg : Convert(arg, parameterType))));
+        }
+        if (!isStatic && receiver is not null && methodInfo.Name == "GetHashCode"
+            && methodInfo.GetParameters().Length == 0) {
+            var recv = Variable(typeof(object), "_structRecv");
+            Expression dispatch;
+            if (isBaseCall)
+                dispatch = Call(null, StructGetHashCodeInfo, recv);
+            else {
+                var dispatcher = SyntaxToStringFor(ctx);
+                dispatch = Call(Constant(dispatcher, typeof(SyntaxToStringDispatcher)),
+                    StructDispatcherGetHashCodeInfo, ctx.State, recv);
+            }
+            return Block([recv],
+                Assign(recv, Convert(receiver, typeof(object))),
+                Condition(
+                    Call(null, StructIsValueInfo, recv),
+                    dispatch,
+                    Call(recv, methodInfo)));
+        }
+        if (isStatic && methodInfo.Name == "Equals" && methodInfo.GetParameters().Length == 2) {
+            var left = Variable(typeof(object), "_equalsLeft");
+            var right = Variable(typeof(object), "_equalsRight");
+            var dispatcher = SyntaxToStringFor(ctx);
+            return Block([left, right],
+                Assign(left, Convert(methodArgs[0], typeof(object))),
+                Assign(right, Convert(methodArgs[1], typeof(object))),
+                Call(Constant(dispatcher, typeof(SyntaxToStringDispatcher)),
+                    StructDispatcherObjectEqualsStaticInfo, ctx.State, left, right));
+        }
+        return callExpr;
     }
 
     /// <summary>Receiver guards for a CLR instance call: an unset heap receiver, and a record

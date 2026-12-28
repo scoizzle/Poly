@@ -140,6 +140,23 @@ public sealed partial class DbContextGenerator {
         }
 
 
+        // A cross-domain direct relationship stores its producer key in a companion scalar column; subscriber
+        // hydration looks rows up by that column, so give it a non-unique index unless an existing usable
+        // index already leads with it. Deduplicate per companion column.
+        var directIndexProperties = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var relationship in entity.Navigations) {
+            if (!DirectRelationshipFacts.IsCrossDomain(_domain, relationship)
+                || !DirectRelationshipFacts.TryResolveCompanionProperty(_domain, relationship, out var property, out _))
+                continue;
+            var column = store.Columns.FirstOrDefault(candidate =>
+                string.Equals(candidate.Name, property.Name, StringComparison.Ordinal));
+            if (column is null
+                || !directIndexProperties.Add(property.Name)
+                || IsLeadingIndexCovered(entity, store, column, property.Name))
+                continue;
+            bodyNodes.Add(BuildIndexNode(bParam, property.Name));
+        }
+
         // A navigation the exporter prints internal (public owner, internal target) is invisible to EF's
         // public-member discovery, so it is mapped explicitly, before its access mode is set below.
         foreach (var nav in store.CollectionNavigations.Concat(store.ReferenceNavigations).Where(n => IsPrintedInternal(entity, n)))
@@ -319,6 +336,55 @@ public sealed partial class DbContextGenerator {
             new Lambda([xParam], new Member(xParam, propertyName)));
         return new Invoke(new Member(index, "IsUnique"));
     }
+
+    private static Node BuildIndexNode(Parameter bParam, string propertyName) {
+        var xParam = new Parameter("x");
+        return new Invoke(
+            new Member(bParam, "HasIndex"),
+            new Lambda([xParam], new Member(xParam, propertyName)));
+    }
+
+    /// <summary>
+    /// True when an existing generated index already leads with <paramref name="column"/>, so a second
+    /// non-unique index over the same column would be redundant for equality lookups: the column is unique,
+    /// a declared key index starts with it, a scoped unique index for this entity starts with it, or a
+    /// configured relationship uses it as an EF-indexed foreign key.
+    /// </summary>
+    private bool IsLeadingIndexCovered(Entity entity, StorageEntity store, StorageColumn column, string propertyName) {
+        if (column.IsUnique)
+            return true;
+        if (store.KeyIndex is { Columns.Count: > 0 } keyIndex && SameColumn(keyIndex.Columns[0], column))
+            return true;
+        foreach (var scoped in _storageModel.ScopedUniqueIndexes) {
+            if (!string.Equals(scoped.EntityName, entity.Name, StringComparison.Ordinal))
+                continue;
+            if (scoped.Properties.Count > 0
+                && (string.Equals(scoped.Properties[0], propertyName, StringComparison.Ordinal)
+                    || string.Equals(scoped.Properties[0], DomainTypeMapping.ToPascalCase(propertyName), StringComparison.Ordinal)))
+                return true;
+            if (scoped.Columns.Count > 0
+                && string.Equals(scoped.Columns[0], column.ColumnName, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        foreach (var nav in store.ReferenceNavigations.Concat(store.CollectionNavigations)) {
+            if (!nav.ConfiguresForeignKey || nav.OnDelete is null)
+                continue;
+            if (nav.ForeignKeyPropertyName is { } foreignKey
+                && string.Equals(foreignKey, propertyName, StringComparison.Ordinal))
+                return true;
+            if (!nav.IsCollection
+                && nav.InversePropertyName is not null
+                && !nav.InverseIsCollection
+                && string.Equals(nav.PropertyName + "Id", propertyName, StringComparison.Ordinal))
+                return true;
+        }
+        return false;
+    }
+
+    private static bool SameColumn(StorageColumn left, StorageColumn right) =>
+        ReferenceEquals(left, right)
+        || string.Equals(left.Name, right.Name, StringComparison.Ordinal)
+        || string.Equals(left.ColumnName, right.ColumnName, StringComparison.Ordinal);
 
     /// <summary>
     /// Every column name EF will map on <paramref name="entity"/>: the entity's own columns,

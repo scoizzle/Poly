@@ -39,25 +39,6 @@ internal class Patron
     }
     internal DomainResult<Fine> AssessByType()
     {
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfAssessByType();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            { }
-        }
-    }
-    private DomainResult<Fine> __BodyOfAssessByType()
-    {
         var __create0 = Fine.Create(5L, "TypeCreate");
         if (!__create0.IsSuccess)
         {
@@ -67,28 +48,6 @@ internal class Patron
         return DomainResult<Fine>.Success(__created1);
     }
     internal DomainResult<Fine> AssessByRel()
-    {
-        var __savedThisState = this.CaptureActionState();
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfAssessByRel();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                this.RestoreActionState(__savedThisState);
-            }
-        }
-    }
-    private DomainResult<Fine> __BodyOfAssessByRel()
     {
         var __create0 = this.CreateFines(7L, "CreateIn");
         if (!__create0.IsSuccess)
@@ -119,20 +78,5 @@ internal class Patron
         var __name = name;
         var __created = new Patron(__name);
         return DomainResult<Patron>.Success(__created);
-    }
-    internal __PatronActionState CaptureActionState() => new __PatronActionState(this._fines.Count);
-    internal void RestoreActionState(__PatronActionState state)
-    {
-        if (state.F0 == 0)
-        {
-            this._fines.Clear();
-        }
-        else
-        {
-            while (this._fines.Count > state.F0)
-            {
-                this._fines.RemoveAt(this._fines.Count - 1);
-            }
-        }
     }
 }

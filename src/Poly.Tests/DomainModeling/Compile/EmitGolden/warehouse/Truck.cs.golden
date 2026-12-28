@@ -75,28 +75,6 @@ internal class Truck
     }
     internal DomainResult Dispatch()
     {
-        var __savedThisState = this.CaptureActionState();
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfDispatch();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                this.RestoreActionState(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfDispatch()
-    {
         this.CurrentStage = TruckStage.EnRoute;
         this.Status = TruckStatus.EnRoute;
         return DomainResult.Success();
@@ -156,12 +134,6 @@ internal class Truck
         var __created = new Truck(__vin, __maxLoad, __currentLoad, __status, __warehouse);
         warehouse.AttachTrucks(__created);
         return DomainResult<Truck>.Success(__created);
-    }
-    internal __TruckActionState CaptureActionState() => new __TruckActionState(this.Status, this.CurrentStage);
-    internal void RestoreActionState(__TruckActionState state)
-    {
-        this.Status = state.F0;
-        this.CurrentStage = state.F1;
     }
     public static bool ExistsWithVin(IStoragePort db, string vin) => db.Exists("Fleet.Truck", "Vin", vin);
 }

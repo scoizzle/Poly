@@ -37,73 +37,10 @@ internal class Ticket
         {
             return DomainResult.Failure(DomainFailure.Stage("'Work' requires stage 'New' on entity 'Ticket'.", "Ticket.Work", "New"));
         }
-        var __savedThisState = this.CaptureActionState();
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfWork();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                this.RestoreActionState(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfWork()
-    {
         this.CurrentStage = TicketStage.Working;
         return DomainResult.Success();
     }
     internal DomainResult Close()
-    {
-        if (this.CurrentStage == TicketStage.New || this.CurrentStage == TicketStage.Working)
-        {
-            if (this.CurrentStage == TicketStage.New || this.CurrentStage == TicketStage.Working)
-            { }
-        }
-        else
-        {
-            return DomainResult.Failure(DomainFailure.Stage("'Close' is not valid for the current stage on entity 'Ticket'.", "Ticket.Close"));
-        }
-        var __savedThisState = this.CaptureActionState_1();
-        var __savedTarget0 = this.Account;
-        __AccountActionState __savedTargetState0 = default(__AccountActionState)!;
-        if (__savedTarget0 != null)
-        {
-            __savedTargetState0 = __savedTarget0.CaptureActionState();
-        }
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfClose();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                if (__savedTarget0 != null)
-                {
-                    __savedTarget0.RestoreActionState(__savedTargetState0);
-                }
-                this.RestoreActionState_1(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfClose()
     {
         if (this.CurrentStage == TicketStage.New || this.CurrentStage == TicketStage.Working)
         {
@@ -165,16 +102,5 @@ internal class Ticket
     private void ExitNotifyCascade(int depth)
     {
         this._notifyDepth = depth;
-    }
-    internal __TicketActionState CaptureActionState() => new __TicketActionState(this.CurrentStage);
-    internal void RestoreActionState(__TicketActionState state)
-    {
-        this.CurrentStage = state.F0;
-    }
-    internal __TicketActionState_1 CaptureActionState_1() => new __TicketActionState_1(this.CurrentStage, this._notifyDepth);
-    internal void RestoreActionState_1(__TicketActionState_1 state)
-    {
-        this.CurrentStage = state.F0;
-        this._notifyDepth = state.F1;
     }
 }

@@ -98,6 +98,36 @@ public class UiBackendAnalyzerGateTests {
         await Assert.That(text).DoesNotContain("new List<CreatedInstance>(frame.Created)");
         await Assert.That(text).DoesNotContain("EnsureUnique");
         await Assert.That(text).DoesNotContain("__attach");
+        // Plain actions: no rollback state snapshots, capture/restore helpers, or wrapper success flags.
+        await Assert.That(Regex.IsMatch(text, @"__\w+ActionState\b")).IsFalse();
+        await Assert.That(text).DoesNotContain("CaptureActionState");
+        await Assert.That(text).DoesNotContain("RestoreActionState");
+        await Assert.That(text).DoesNotContain("__succeeded");
+        // #1665: a declared key with an explicit unique constraint emits exactly one synchronous probe.
+        foreach (var (relative, entity) in new[] {
+            ("Billing/Tenant.cs", "Tenant"),
+            ("Billing/Plan.cs", "Plan"),
+            ("Mcp/Tenant.cs", "Tenant"),
+        }) {
+            var source = codeFiles.Single(file => file.Relative == relative).Text;
+            var create = MethodSlice(source, $"public static DomainResult<{entity}> Create(");
+            await Assert.That(create).IsNotEmpty().Because(relative);
+            await Assert.That(Regex.Matches(create, @"ExistsWithId\(").Count).IsEqualTo(1).Because(relative);
+            await Assert.That(Regex.Matches(create, @"db\.Exists\(").Count).IsEqualTo(0).Because(relative);
+        }
+        // Plain actions carry no rollback capture wrapper or success flag.
+        foreach (var (relative, signature) in new[] {
+            ("Authoring/Document.cs", "public DomainResult<Proposal> Propose("),
+            ("Billing/Tenant.cs", "public DomainResult<PlanChange> ChangePlan("),
+            ("Mcp/AuditLog.cs", "public DomainResult<AuditEntry> Record("),
+        }) {
+            var source = codeFiles.Single(file => file.Relative == relative).Text;
+            var method = MethodSlice(source, signature);
+            await Assert.That(method).IsNotEmpty().Because(relative);
+            await Assert.That(method).DoesNotContain("__succeeded").Because(relative);
+            await Assert.That(method).DoesNotContain("CaptureActionState").Because(relative);
+            await Assert.That(method).DoesNotContain("RestoreActionState").Because(relative);
+        }
 
         // No null-check-then-`!` and no public bool wrapper for an infallible policy.
         await Assert.That(Regex.IsMatch(text, @"\bthis\.[A-Za-z_][A-Za-z0-9_.]*!")).IsFalse();
@@ -125,5 +155,13 @@ public class UiBackendAnalyzerGateTests {
                     .Because($"{relative}: duplicate helper body {name} and {shapes.GetValueOrDefault(shape)}");
             }
         }
+    }
+
+    private static string MethodSlice(string source, string signature) {
+        var start = source.IndexOf(signature, StringComparison.Ordinal);
+        if (start < 0)
+            return "";
+        var next = source.IndexOf("\n    public ", start + signature.Length, StringComparison.Ordinal);
+        return next < 0 ? source[start..] : source[start..next];
     }
 }

@@ -79,6 +79,23 @@ public static partial class AbiEmitter {
             (value, boundary) => RecordRuntime.StringConversionArgument(value, boundary)));
     private static readonly MethodInfo RecordEnumerableToObjectArrayInfo =
         Ref.Method((Expression<Func<object?, object?[]>>)(value => RecordRuntime.EnumerableToObjectArray(value)));
+    private static readonly MethodInfo StructDefaultInfo =
+        Ref.Method((Expression<Func<AstTypeDefinition, object?>>)(type => StructRuntime.CreateDefault(type)));
+    private static readonly MethodInfo StructIsValueInfo =
+        Ref.Method((Expression<Func<object?, bool>>)(value => StructRuntime.IsStructValue(value)));
+    private static readonly MethodInfo StructEqualsInfo =
+        Ref.Method((Expression<Func<object?, object?, bool>>)((left, right) => StructRuntime.EqualsObject(left, right)));
+    private static readonly MethodInfo StructGetHashCodeInfo =
+        Ref.Method((Expression<Func<object?, int>>)(value => StructRuntime.GetHashCode(value)));
+    private static readonly MethodInfo StructDispatcherEqualsInfo =
+        Ref.Method((Expression<Func<SyntaxToStringDispatcher, VmState, object?, object?, bool>>)(
+            (dispatcher, state, value, other) => dispatcher.CallStructEquals(state, value, other)));
+    private static readonly MethodInfo StructDispatcherGetHashCodeInfo =
+        Ref.Method((Expression<Func<SyntaxToStringDispatcher, VmState, object?, int>>)(
+            (dispatcher, state, value) => dispatcher.CallStructGetHashCode(state, value)));
+    private static readonly MethodInfo StructDispatcherObjectEqualsStaticInfo =
+        Ref.Method((Expression<Func<SyntaxToStringDispatcher, VmState, object?, object?, bool>>)(
+            (dispatcher, state, left, right) => dispatcher.CallStructObjectEqualsStatic(state, left, right)));
 
     private static object? TagCollectionSyntax(object? value, AstCollectionTypeDefinition type) {
         SyntaxRuntime.TagCollection(value, type);
@@ -307,6 +324,8 @@ public static partial class AbiEmitter {
         };
         if (defaultValue is Constant constant)
             return constant.Value is null ? null : Convert(Constant(constant.Value), typeof(object));
+        if (member.MemberTypeDefinition is AstTypeDefinition { Form: TypeDeclarationForm.Struct } structType)
+            return Convert(Call(null, StructDefaultInfo, Constant(structType, typeof(AstTypeDefinition))), typeof(object));
         var clr = member.MemberTypeDefinition.GetRuntimeType();
         if (clr is { IsValueType: true } && Nullable.GetUnderlyingType(clr) is null) {
             var value = Activator.CreateInstance(clr);
@@ -766,6 +785,7 @@ public static partial class AbiEmitter {
         private readonly CompilationMode _mode;
         private readonly Dictionary<AstTypeDefinition, Action<VmState>[]> _compiled = new(ReferenceEqualityComparer.Instance);
         private readonly Dictionary<(AstTypeDefinition RuntimeType, string? DisplayName), RecordFormatterEntry> _recordFormatters = new();
+        private readonly Dictionary<(AstTypeDefinition Type, AstMethodDefinition Method), Action<VmState>[]> _overrideTables = new();
         private readonly object _gate = new();
 
         private sealed record RecordFormatterEntry(Func<VmState, object?, string>? Formatter, Exception? Error);
@@ -888,6 +908,101 @@ public static partial class AbiEmitter {
                 }
                 _recordFormatters[key] = synthesized;
                 return synthesized;
+            }
+        }
+
+        internal bool CallStructEquals(VmState state, object? value, object? other) {
+            if (value is null)
+                return other is null;
+            if (SyntaxRuntime.TypeOf(value) is not { Form: TypeDeclarationForm.Struct } type)
+                return object.Equals(value, other);
+            var method = FindStructOverride(type, "Equals", parameterCount: 1, objectParameter: true);
+            if (method is null)
+                return StructRuntime.EqualsObject(value, other);
+            var table = GetOverrideTable(type, method, "Equals");
+            var receiver = (long)state.Heap.Allocate(value);
+            var argument = other is null ? 0L : (long)state.Heap.Allocate(other);
+            return VmCall.Invoke(state, table[0], receiver, argument) != 0L;
+        }
+
+        internal int CallStructGetHashCode(VmState state, object? value) {
+            if (value is null)
+                return 0;
+            if (SyntaxRuntime.TypeOf(value) is not { Form: TypeDeclarationForm.Struct } type)
+                return value.GetHashCode();
+            var method = FindStructOverride(type, "GetHashCode", parameterCount: 0, objectParameter: false);
+            if (method is null)
+                return RecordRuntime.GetHashCode(value, type);
+            var table = GetOverrideTable(type, method, "GetHashCode");
+            var receiver = (long)state.Heap.Allocate(value);
+            return unchecked((int)VmCall.Invoke(state, table[0], receiver));
+        }
+
+        internal bool CallStructObjectEqualsStatic(VmState state, object? left, object? right) =>
+            left is null ? right is null : CallStructEquals(state, left, right);
+
+        private static AstMethodDefinition? FindStructOverride(
+            AstTypeDefinition type, string name, int parameterCount, bool objectParameter) {
+            foreach (var method in type.Methods.OfType<AstMethodDefinition>()) {
+                if (method.IsStatic
+                    || !method.DefinitionNode.IsOverride
+                    || !string.Equals(method.Name, name, StringComparison.Ordinal)
+                    || method.Parameters.Count() != parameterCount
+                    || !ReferenceEquals(method.DeclaringTypeDefinition, type))
+                    continue;
+                if (!objectParameter)
+                    return method;
+                var parameter = method.Parameters.First().ParameterTypeDefinition;
+                if (parameter.GetRuntimeType() == typeof(object))
+                    return method;
+            }
+            return null;
+        }
+
+        private Action<VmState>[] GetOverrideTable(AstTypeDefinition runtimeType, AstMethodDefinition method, string label) {
+            lock (_gate) {
+                var key = (runtimeType, method);
+                if (_overrideTables.TryGetValue(key, out var cached))
+                    return cached;
+                try {
+                    var caller = new Context {
+                        Mode = _mode,
+                        Analysis = _analysis,
+                        StaticState = _state,
+                        ClosedOwnerType = runtimeType,
+                    };
+                    var table = TryCompileAstCallable(
+                        method.DefinitionNode,
+                        method.DefinitionNode.Body!,
+                        method.DefinitionNode.Parameters ?? [],
+                        caller,
+                        instanceSlot: true,
+                        rejection: out var rejection,
+                        closedOwner: ClosedMemberOwner(runtimeType, method.DeclaringTypeDefinition as AstTypeDefinition));
+                    if (table is null) {
+                        throw rejection switch {
+                            VmCompileRejectedException rejected => rejected,
+                            null => new VmCompileRejectedException(
+                                $"user {label} on '{runtimeType.Name}' could not be compiled."),
+                            _ => new VmCompileRejectedException(
+                                $"user {label} on '{runtimeType.Name}' could not be compiled. "
+                                + VmCompileRejectedException.ReasonOf(rejection),
+                                rejection),
+                        };
+                    }
+                    _overrideTables[key] = table;
+                    return table;
+                }
+                catch (VmCompileRejectedException rejected) {
+                    throw PositionedRecordError(rejected, runtimeType);
+                }
+                catch (Exception ex) {
+                    throw new VmCompileRejectedException(
+                        $"user {label} on '{runtimeType.Name}' could not be compiled. "
+                        + VmCompileRejectedException.ReasonOf(ex),
+                        ex,
+                        runtimeType.Syntax);
+                }
             }
         }
 

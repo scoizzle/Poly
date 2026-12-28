@@ -3,11 +3,36 @@ using Poly.Compilation;
 namespace Poly.Tests.DomainModeling.Lowering;
 
 /// <summary>
-/// #1646: a generated *Actions handler takes an entity-reference action parameter as its target's
-/// route key, loads the tracked target (and the navigations the action reads through it) in its own
-/// DbContext, and fails closed with MissingTarget. The HTTP endpoint forwards the DTO key once.
+/// #1646 / #1662: a generated *Actions handler takes an entity-reference action or root-Create
+/// parameter as its target's route key, loads the tracked target (and the navigations read through
+/// it) in its own DbContext, and fails closed with MissingTarget/Required. The HTTP endpoint
+/// forwards the DTO key once.
 /// </summary>
 public sealed class EntityReferenceHandlerGenerationTests {
+    private const string RootCreateFixture = """
+        domain RootCreateRef
+        uses sqlite
+        uses http
+
+        SeedOwner: entity key(Id) {
+          Id: Text unique prefixed("own_")
+          active: Boolean default(true)
+        }
+
+        ProcedureSeed: entity key(Id) {
+          Id: Text unique prefixed("seed_")
+          owner: SeedOwner
+          procedureName: Text length(1, 64)
+        }
+
+        ExtractedAction: entity key(Id) {
+          Id: Text unique prefixed("xact_")
+          proposalKey: Text unique length(1, 64)
+          procedureName: Text length(1, 1024)
+          seed: ProcedureSeed
+        }
+        """;
+
     private const string Fixture = """
         domain EntityRefGen
         uses sqlite
@@ -35,19 +60,19 @@ public sealed class EntityReferenceHandlerGenerationTests {
         }
         """;
 
-    private static string HandlerSource() {
+    private static string HandlerSource(string fixture = Fixture, string fileName = "EntityRefGenHandlers.cs") {
         var result = new HostCompilation(ProductCatalog.Create, ProductCatalog.ImplicitIds)
             .AddHostId("http")
-            .Compile(Fixture, CompileMode.All, DbmsPack.Sqlite);
+            .Compile(fixture, CompileMode.All, DbmsPack.Sqlite);
         if (!result.Success)
             throw new InvalidOperationException(string.Join("; ", result.Errors ?? []));
-        return result.Files!.Single(file => file.FileName == "EntityRefGenHandlers.cs").Source;
+        return result.Files!.Single(file => file.FileName == fileName).Source;
     }
 
-    private static string ProgramSource() {
+    private static string ProgramSource(string fixture = Fixture) {
         var result = new HostCompilation(ProductCatalog.Create, ProductCatalog.ImplicitIds)
             .AddHostId("http")
-            .Compile(Fixture, CompileMode.All, DbmsPack.Sqlite);
+            .Compile(fixture, CompileMode.All, DbmsPack.Sqlite);
         if (!result.Success)
             throw new InvalidOperationException(string.Join("; ", result.Errors ?? []));
         return result.Files!.Single(file => file.FileName == "Program.cs").Source;
@@ -86,5 +111,29 @@ public sealed class EntityReferenceHandlerGenerationTests {
         await Assert.That(route).Contains("return StatusProblem(404, \"Not Found\", result.Error!.Message);");
         await Assert.That(route).DoesNotContain("await db.Entitlements");
         await Assert.That(route).DoesNotContain("var entitlementRef");
+    }
+
+    [Test]
+    public async Task RootCreateHandler_TakesSeedKey_LoadsTrackedSeedAndReadNavigation() {
+        var handlers = HandlerSource(RootCreateFixture, "RootCreateRefHandlers.cs");
+        var create = MethodSource(handlers, "CreateAsync(string proposalKey", "\n    }\n");
+        await Assert.That(create).Contains("CreateAsync(string proposalKey, string procedureName, string? seedId, CancellationToken ct = default)");
+        await Assert.That(create).DoesNotContain("ProcedureSeed seed");
+        await Assert.That(create).Contains("if (seedId == null)");
+        await Assert.That(create).Contains("DomainFailure.Required(\"'seed' is required.\", \"ExtractedAction.seed\")");
+        await Assert.That(create).Contains("var seed = await _db.ProcedureSeeds.Include(x => x.Owner).SingleOrDefaultAsync(x => x.Id == seedId, ct).ConfigureAwait(false);");
+        await Assert.That(create).Contains("DomainFailure.MissingTarget(\"ProcedureSeed not found.\", \"ProcedureSeed.id\")");
+        await Assert.That(create).Contains("ExtractedAction.Create(proposalKey!, procedureName!, seed, _db)");
+    }
+
+    [Test]
+    public async Task RootCreateEndpoint_PassesSeedKeyOnce_AndMapsMissingSeedTo404() {
+        var program = ProgramSource(RootCreateFixture);
+        var route = MethodSource(program, "app.MapPost(\"/api/extractedactions\"", "\n});");
+        await Assert.That(route).Contains("var extractedActionResult = await actions.CreateAsync(dto.ProposalKey!, dto.ProcedureName!, dto.SeedId);");
+        await Assert.That(route).Contains("extractedActionResult.Error!.Kind == DomainFailureKind.MissingTarget");
+        await Assert.That(route).Contains("return StatusProblem(404, \"Not Found\", extractedActionResult.Error!.Message);");
+        await Assert.That(route).DoesNotContain("db.ProcedureSeeds");
+        await Assert.That(route).DoesNotContain("var seed");
     }
 }

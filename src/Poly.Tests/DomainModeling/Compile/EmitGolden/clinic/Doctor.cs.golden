@@ -24,36 +24,6 @@ internal class Doctor
     }
     internal DomainResult StartShift()
     {
-        var __savedTarget0 = this.Schedule;
-        __ScheduleActionState __savedTargetState0 = default(__ScheduleActionState)!;
-        if (__savedTarget0 != null)
-        {
-            __savedTargetState0 = __savedTarget0.CaptureActionState();
-        }
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfStartShift();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                if (__savedTarget0 != null)
-                {
-                    __savedTarget0.RestoreActionState(__savedTargetState0);
-                }
-            }
-        }
-    }
-    private DomainResult __BodyOfStartShift()
-    {
         if (this.Schedule == null)
         {
             return DomainResult.Failure(DomainFailure.Required("'StartShift' requires a linked 'schedule' on entity 'Doctor'.", "Doctor.schedule"));

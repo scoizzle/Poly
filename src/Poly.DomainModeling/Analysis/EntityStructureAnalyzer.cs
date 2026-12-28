@@ -54,7 +54,7 @@ internal sealed class EntityStructureAnalyzer : INodeAnalyzer {
         // An entity is a root unless something owns it: a required reference to
         // another entity (a singular nav to its owner, or an entity-typed property),
         // or another entity's `owned` nav (which makes that target a child).
-        var isRoot = !HasRequiredEntityRef(entity, lookup) && !IsOwnedTarget(entity, domain);
+        var isRoot = !HasRequiredEntityRef(entity, domain, lookup) && !IsOwnedTarget(entity, domain);
 
         // ── Stage tracking ────────────────────────────────────
         // A single stage with no entry/exit, no stage policy, and no transition
@@ -70,7 +70,7 @@ internal sealed class EntityStructureAnalyzer : INodeAnalyzer {
 
         var assignOnlyPropertyNames = ComputeAssignOnlyPropertyNames(entity);
         var entryAssignedPropertyNames = ComputeEntryAssignedPropertyNames(entity);
-        var createSlots = ComputeCreateSlots(entity, entryAssignedPropertyNames,
+        var createSlots = ComputeCreateSlots(entity, domain, entryAssignedPropertyNames,
             RuntimeAnalysisCache.BoundSession(domain)?.Options.WorkspaceDomainApi == true);
         var requiredPropertyNames = ComputeRequiredPropertyNames(entity);
 
@@ -287,7 +287,7 @@ internal sealed class EntityStructureAnalyzer : INodeAnalyzer {
     /// public factory starts them empty instead of accepting unvalidated children.
     /// </summary>
     private static IReadOnlyList<CreateSlot> ComputeCreateSlots(
-        Entity entity, IReadOnlySet<string> entryAssigned, bool workspaceApi) {
+        Entity entity, Domain domain, IReadOnlySet<string> entryAssigned, bool workspaceApi) {
         var actionAssigned = ComputeActionAssignedPropertyNames(entity);
         var slots = new List<CreateSlot>();
         foreach (var member in EntityDeclarationOrder.Members(entity)) {
@@ -310,6 +310,8 @@ internal sealed class EntityStructureAnalyzer : INodeAnalyzer {
                         prop.Constraints.OfType<DefaultValueConstraint>().FirstOrDefault()));
                     break;
                 case Relationship rel: {
+                        if (DirectRelationshipFacts.IsCrossDomain(domain, rel))
+                            break;
                         var isMany = rel.Cardinality is RelationshipCardinality.OneToMany
                             or RelationshipCardinality.ManyToMany;
                         if (isMany)
@@ -400,7 +402,7 @@ internal sealed class EntityStructureAnalyzer : INodeAnalyzer {
     /// Determines if an entity has a required entity reference in its
     /// constructor params (either as a property or an outgoing singular nav).
     /// </summary>
-    private static bool HasRequiredEntityRef(Entity entity, DomainTypeLookupMetadata lookup) {
+    private static bool HasRequiredEntityRef(Entity entity, Domain domain, DomainTypeLookupMetadata lookup) {
         var requiredProps = ComputeRequiredPropertyNames(entity);
         if (entity.Properties.Any(p =>
             requiredProps.Contains(p.Name) &&
@@ -412,6 +414,8 @@ internal sealed class EntityStructureAnalyzer : INodeAnalyzer {
         // the owner of the target, and an `optional` one may stay unset, so neither does. A bare
         // self-navigation is refused (DMREL006), so it does not decide root-ness either.
         foreach (var rel in entity.Navigations) {
+            if (DirectRelationshipFacts.IsCrossDomain(domain, rel))
+                continue;
             if (rel.IsRequiredToOne()
                 && !string.Equals(rel.Target.TypeName, entity.Name, StringComparison.Ordinal))
                 return true;

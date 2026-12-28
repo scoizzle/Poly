@@ -281,6 +281,7 @@ public sealed class HandlerRuntimeIntegrationTests {
         foreach (var forbidden in new[] {
             "ActionScope", "IActionScoped", "ConditionalWeakTable", "RequiredCollection", "PendingTouched",
             "FrameState", "__Snapshot", "__Restore", "SnapshotState", "Savepoint", "__CreateWithState",
+            "CaptureActionState", "RestoreActionState", "ActionState", "__succeeded",
         })
             await Assert.That(all).DoesNotContain(forbidden);
 

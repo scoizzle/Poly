@@ -172,7 +172,8 @@ public sealed partial class DomainModuleLowering {
         Domain domain, string? sourceStageName, string? stageEnumTypeName,
         bool isVoid, INodeMetadataProvider analysis, string? policyStageName = null,
         Node? methodResultType = null, LocalNames? names = null,
-        QuantifierHelperSink? quantifierHelpers = null) {
+        QuantifierHelperSink? quantifierHelpers = null,
+        IReadOnlySet<string>? valuePayloadGuardFields = null) {
         var methodNames = names ?? new LocalNames();
 
         // Build the DomainResult type reference for failure/success returns. A stage
@@ -204,7 +205,7 @@ public sealed partial class DomainModuleLowering {
 
         // A value-type payload is checked where it enters the action (#612/#571): the same
         // ConstraintCheckWriter checks a create runs, so both hosts refuse the same members.
-        nodes.AddRange(ValuePayloadGuardWriter.Guards(entity, action, domain, analysis, actionResultType));
+        nodes.AddRange(ValuePayloadGuardWriter.Guards(entity, action, domain, analysis, actionResultType, valuePayloadGuardFields));
 
         // A required reference parameter is guarded where it enters the action too, so passing null
         // returns a Required DomainFailure instead of dereferencing null in a guard or effect.

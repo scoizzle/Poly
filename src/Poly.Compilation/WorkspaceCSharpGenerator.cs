@@ -3,10 +3,13 @@ using System.Text;
 using Poly.AbstractSyntax.Analysis;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.ContractFill;
+using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Meaning;
 using Poly.DomainModeling.Ontology;
+using Poly.DomainModeling.Ontology.Constraints;
 using Poly.DomainModeling.Ontology.Contract;
 using Poly.Extensions.CSharp;
+using Poly.Extensions.Storage;
 
 using Action = Poly.DomainModeling.Ontology.Action;
 
@@ -53,7 +56,8 @@ public static class WorkspaceCSharpGenerator {
             .Select(unit => new DomainEntry(
                 unit.Domain!,
                 unit.Domain!.Name.ToLowerInvariant(),
-                HasGeneratedHandlers(unit)))
+                HasGeneratedHandlers(unit),
+                unit.Analysis))
             .OrderBy(entry => entry.Domain.Name, StringComparer.Ordinal)
             .ToList();
         var surfaceIndex = BuildSurfaceIndex(domains);
@@ -61,6 +65,7 @@ public static class WorkspaceCSharpGenerator {
         var domainSurfaces = surfaceIndex.ByDomain;
 
         var projectDomains = ProjectDomainNames(domains, workspaceUnits);
+        var outboxPlans = BuildOutboxPlans(domains, surfaces, domainSurfaces);
         var files = new List<WorkspaceGeneratedFile>();
         var contracts = new StringBuilder();
         EmitContractsCore(contracts);
@@ -68,6 +73,17 @@ public static class WorkspaceCSharpGenerator {
         files.Add(new WorkspaceGeneratedFile("Poly.Runtime/Poly.Runtime.csproj", RuntimeProject()));
         files.Add(new WorkspaceGeneratedFile("Contracts/Contracts.cs", contracts.ToString()));
         files.Add(new WorkspaceGeneratedFile("Contracts/Contracts.csproj", ContractsProject()));
+        if (EmitOutboxSnapshots(outboxPlans) is { } outboxSnapshots)
+            files.Add(new WorkspaceGeneratedFile("Contracts/OutboxSnapshots.cs", outboxSnapshots));
+        var eventBindings = BuildEventBindings(domains, surfaces);
+        if (EmitInternalEvents(eventBindings, surfaces) is { } internalEvents)
+            files.Add(new WorkspaceGeneratedFile("Contracts/InternalEvents.cs", internalEvents));
+        foreach (var outbox in outboxPlans) {
+            if (!projectDomains.Contains(outbox.Entry.Domain.Name))
+                continue;
+            files.Add(new WorkspaceGeneratedFile(
+                $"{outbox.Entry.Domain.Name}/{outbox.Entry.Domain.Name}Outbox.cs", EmitDomainOutbox(outbox)));
+        }
 
         var consumerDomains = new HashSet<string>(StringComparer.Ordinal);
         foreach (var entry in domains) {
@@ -82,7 +98,6 @@ public static class WorkspaceCSharpGenerator {
         }
 
         var operationBindings = BuildOperationBindings(domains, surfaces);
-        var eventBindings = BuildEventBindings(domains, surfaces);
         var host = new StringBuilder();
         EmitHost(host, domains, surfaces, operationBindings, eventBindings);
         var integration = new StringBuilder();
@@ -265,7 +280,10 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine("    string EventName,");
         sb.AppendLine("    string IdempotencyKey,");
         sb.AppendLine("    string PayloadType,");
-        sb.AppendLine("    string PayloadJson);");
+        sb.AppendLine("    string PayloadJson,");
+        sb.AppendLine("    string? AggregateType = null,");
+        sb.AppendLine("    string? AggregateId = null,");
+        sb.AppendLine("    string? EntitySnapshotJson = null);");
         sb.AppendLine();
         sb.AppendLine("public abstract class TransactionalOutbox");
         sb.AppendLine("{");
@@ -437,6 +455,18 @@ public static class WorkspaceCSharpGenerator {
                         $"global::Poly.Generated.{ownerName}.I{ownerName}Operations");
                 }
             }
+            foreach (var binding in entry.Domain.ContractBindings) {
+                var contract = entry.Domain.ImportedContracts.FirstOrDefault(candidate =>
+                    string.Equals(candidate.Name, binding.ContractName, StringComparison.Ordinal));
+                if (contract is null || !contract.Endpoints.Any(endpoint =>
+                        endpoint.Kind == ContractEndpointKind.Event
+                        && (string.Equals(endpoint.Name, binding.EndpointName, StringComparison.Ordinal)
+                            || string.Equals(endpoint.SourceName ?? endpoint.Name, binding.EndpointName, StringComparison.Ordinal))))
+                    continue;
+                var internalEventName = InternalEventFacts.InternalEventTypeName(entry.Domain, binding);
+                aliases.TryAdd(internalEventName,
+                    $"global::Poly.Generated.Internal.{internalEventName}");
+            }
             result[entry.Domain.Name] = aliases;
         }
         return result;
@@ -530,7 +560,8 @@ public static class WorkspaceCSharpGenerator {
         string ProducerDomainId,
         IReadOnlyList<ContractValueMember> PayloadProperties,
         Entity? TargetEntity,
-        Action? TargetAction);
+        Action? TargetAction,
+        ContractEventSubscriberPlan? SubscriberPlan);
 
     private sealed record OperationBindingEntry(
         DomainEntry Consumer,
@@ -592,13 +623,94 @@ public static class WorkspaceCSharpGenerator {
                 var payloadProperties = payloadValue is null
                     ? []
                     : ContractValueShape.Members(ownerSurface, payloadValue);
-                var target = FindAction(entry.Domain, binding.ActionName);
+                var target = FindActionVariants(entry.Domain, binding.ActionName);
+                var targetActions = target?.Actions ?? [];
+                ContractEventSubscriberPlan? subscriberPlan = target is { } resolvedTarget && targetActions.Count > 0
+                    ? ContractEventSubscriberAnalysis.Analyze(entry.Domain, binding, resolvedTarget.Entity, targetActions)
+                    : null;
+                if (subscriberPlan is { IsStateless: false, Relationship: null } && target is { } ownerTarget) {
+                    throw new InvalidOperationException(
+                        $"Event binding '{binding.Name}' on domain '{entry.Domain.Name}' does not resolve a direct relationship for stateful action '{ownerTarget.Entity.Name}.{binding.ActionName}'; analysis must reject it before generation.");
+                }
                 eventBindings.Add(new EventBindingEntry(
                     entry, binding, OwnerNamespace(contract.Name), ownerSurface, endpoint, payload,
-                    producer.Domain.Name, producer.Id, payloadProperties, target?.Entity, target?.Action));
+                    producer.Domain.Name, producer.Id, payloadProperties, target?.Entity,
+                    targetActions.Count > 0 ? targetActions[0] : null, subscriberPlan));
             }
         }
         return eventBindings;
+    }
+
+    private static string? EmitInternalEvents(
+        IReadOnlyList<EventBindingEntry> bindings,
+        IReadOnlyDictionary<string, ImportedContract> surfaces) {
+        var planned = new List<(string Name, EventBindingEntry Item, ContractEventSubscriberPlan Plan)>();
+        foreach (var item in bindings) {
+            if (item.SubscriberPlan is not { } plan)
+                continue;
+            planned.Add((InternalEventFacts.InternalEventTypeName(item.Consumer.Domain, item.Binding), item, plan));
+        }
+        if (planned.Count == 0)
+            return null;
+        var body = new StringBuilder();
+        foreach (var (name, item, plan) in planned.OrderBy(entry => entry.Name, StringComparer.Ordinal)) {
+            body.AppendLine($"public sealed record {name}");
+            body.AppendLine("{");
+            foreach (var field in plan.Fields) {
+                var type = InternalEventFieldType(item, field, surfaces);
+                body.AppendLine($"    public required {type} {Escape(field.MemberName)} {{ get; init; }}");
+            }
+            body.AppendLine("}");
+            body.AppendLine();
+        }
+        var bodyText = body.ToString();
+        var output = new StringBuilder();
+        output.AppendLine("// <auto-generated/>");
+        output.AppendLine();
+        output.AppendLine("#nullable enable");
+        output.AppendLine();
+        if (UsesSystemContractType(bodyText))
+            output.AppendLine("using System;");
+        output.AppendLine();
+        output.AppendLine($"namespace {InternalEventFacts.Namespace};");
+        output.AppendLine();
+        output.Append(bodyText);
+        return output.ToString();
+    }
+
+    private static string InternalEventFieldType(
+        EventBindingEntry item,
+        ContractEventPayloadField field,
+        IReadOnlyDictionary<string, ImportedContract> surfaces) {
+        var text = ContractValueShape.IsBuiltInClrType(field.TypeName)
+            ? ContractValueShape.ClrTypeName(field.TypeName)
+            : ResolveContractTypeName(item, field.TypeName, surfaces);
+        return field.IsEnum ? text + "?" : text;
+    }
+
+    private static string ResolveContractTypeName(
+        EventBindingEntry item,
+        string typeName,
+        IReadOnlyDictionary<string, ImportedContract> surfaces) {
+        string? Resolve(ImportedContract surface) {
+            var qualifies = surface.Enums.Any(candidate => string.Equals(candidate.Name, typeName, StringComparison.Ordinal))
+                || surface.Types.Any(candidate => string.Equals(candidate.Name, typeName, StringComparison.Ordinal))
+                || surface.EntityKeys.Any(candidate => string.Equals(candidate.ReferenceTypeName, typeName, StringComparison.Ordinal));
+            return qualifies
+                ? $"global::Poly.Generated.{Escape(OwnerNamespace(surface.Name))}.{Escape(typeName)}"
+                : null;
+        }
+        if (Resolve(item.OwnerSurface) is { } own)
+            return own;
+        foreach (var imported in item.Consumer.Domain.ImportedContracts.OrderBy(contract => contract.Name, StringComparer.Ordinal)) {
+            if (surfaces.TryGetValue(imported.Name, out var surface) && Resolve(surface) is { } resolved)
+                return resolved;
+        }
+        foreach (var surface in surfaces.Values.OrderBy(candidate => candidate.Name, StringComparer.Ordinal)) {
+            if (Resolve(surface) is { } resolved)
+                return resolved;
+        }
+        return Escape(ContractValueShape.ClrTypeName(typeName));
     }
 
     private static void EmitHost(
@@ -787,6 +899,8 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine("#nullable enable");
         sb.AppendLine();
         sb.AppendLine("using System;");
+        if (eventBindings.Any(item => item.Consumer.HasHandlers && item.SubscriberPlan is { IsStateless: false }))
+            sb.AppendLine("using Microsoft.EntityFrameworkCore;");
         sb.AppendLine("using Poly.Runtime;");
         sb.AppendLine("using Poly.Generated.Contracts;");
         foreach (var owner in IntegrationOwnerUsings(operationBindings, eventBindings))
@@ -983,41 +1097,71 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine($"public sealed class {className} : {domainInterface}");
         sb.AppendLine("{");
         var hasTargetAction = item.TargetEntity is not null && item.TargetAction is not null
+            && item.SubscriberPlan is not null
             && item.TargetAction.Parameters.Count == 1
             && string.Equals(item.TargetAction.Parameters[0].Type.TypeName, item.Endpoint.PayloadType.TypeName, StringComparison.Ordinal);
         if (hasTargetAction) {
             var dbContextType = $"global::{Escape(item.Consumer.Domain.Name)}.{Escape(item.Consumer.Domain.Name)}DbContext";
             var actionsType = $"global::{Escape(item.Consumer.Domain.Name)}.{Escape(item.TargetEntity!.Name)}Actions";
+            var isStateless = item.SubscriberPlan!.IsStateless;
             if (item.Consumer.HasHandlers) {
-                sb.AppendLine($"    private readonly Func<{dbContextType}> _dbContextFactory;");
-                sb.AppendLine($"    private readonly Func<{dbContextType}, {actionsType}> _actionsFactory;");
-                sb.AppendLine();
-                sb.AppendLine($"    public {className}(Func<{dbContextType}> dbContextFactory)");
-                sb.AppendLine($"        : this(dbContextFactory, db => new {actionsType}(db))");
-                sb.AppendLine("    {");
-                sb.AppendLine("        ArgumentNullException.ThrowIfNull(dbContextFactory);");
-                sb.AppendLine("    }");
-                sb.AppendLine();
-                sb.AppendLine($"    public {className}(global::Microsoft.EntityFrameworkCore.DbContextOptions<{dbContextType}> options)");
-                sb.AppendLine($"        : this(options, db => new {actionsType}(db))");
-                sb.AppendLine("    {");
-                sb.AppendLine("        ArgumentNullException.ThrowIfNull(options);");
-                sb.AppendLine("    }");
-                sb.AppendLine();
-                sb.AppendLine($"    public {className}(Func<{dbContextType}> dbContextFactory, Func<{dbContextType}, {actionsType}> actionsFactory)");
-                sb.AppendLine("    {");
-                sb.AppendLine("        ArgumentNullException.ThrowIfNull(dbContextFactory);");
-                sb.AppendLine("        ArgumentNullException.ThrowIfNull(actionsFactory);");
-                sb.AppendLine("        _dbContextFactory = dbContextFactory;");
-                sb.AppendLine("        _actionsFactory = actionsFactory;");
-                sb.AppendLine("    }");
-                sb.AppendLine();
-                sb.AppendLine($"    public {className}(global::Microsoft.EntityFrameworkCore.DbContextOptions<{dbContextType}> options, Func<{dbContextType}, {actionsType}> actionsFactory)");
-                sb.AppendLine($"        : this(() => new {dbContextType}(options), actionsFactory)");
-                sb.AppendLine("    {");
-                sb.AppendLine("        ArgumentNullException.ThrowIfNull(options);");
-                sb.AppendLine("    }");
-                sb.AppendLine();
+                if (isStateless) {
+                    // A stateless payload-validation action needs no DbContext or row; the
+                    // constructors keep the generated Host wiring signature for callers.
+                    sb.AppendLine($"    public {className}(Func<{dbContextType}> dbContextFactory)");
+                    sb.AppendLine("    {");
+                    sb.AppendLine("        ArgumentNullException.ThrowIfNull(dbContextFactory);");
+                    sb.AppendLine("    }");
+                    sb.AppendLine();
+                    sb.AppendLine($"    public {className}(global::Microsoft.EntityFrameworkCore.DbContextOptions<{dbContextType}> options)");
+                    sb.AppendLine("    {");
+                    sb.AppendLine("        ArgumentNullException.ThrowIfNull(options);");
+                    sb.AppendLine("    }");
+                    sb.AppendLine();
+                    sb.AppendLine($"    public {className}(Func<{dbContextType}> dbContextFactory, Func<{dbContextType}, {actionsType}> actionsFactory)");
+                    sb.AppendLine("    {");
+                    sb.AppendLine("        ArgumentNullException.ThrowIfNull(dbContextFactory);");
+                    sb.AppendLine("        ArgumentNullException.ThrowIfNull(actionsFactory);");
+                    sb.AppendLine("    }");
+                    sb.AppendLine();
+                    sb.AppendLine($"    public {className}(global::Microsoft.EntityFrameworkCore.DbContextOptions<{dbContextType}> options, Func<{dbContextType}, {actionsType}> actionsFactory)");
+                    sb.AppendLine("    {");
+                    sb.AppendLine("        ArgumentNullException.ThrowIfNull(options);");
+                    sb.AppendLine("        ArgumentNullException.ThrowIfNull(actionsFactory);");
+                    sb.AppendLine("    }");
+                    sb.AppendLine();
+                }
+                else {
+                    sb.AppendLine($"    private readonly Func<{dbContextType}> _dbContextFactory;");
+                    sb.AppendLine($"    private readonly Func<{dbContextType}, {actionsType}> _actionsFactory;");
+                    sb.AppendLine();
+                    sb.AppendLine($"    public {className}(Func<{dbContextType}> dbContextFactory)");
+                    sb.AppendLine($"        : this(dbContextFactory, db => new {actionsType}(db))");
+                    sb.AppendLine("    {");
+                    sb.AppendLine("        ArgumentNullException.ThrowIfNull(dbContextFactory);");
+                    sb.AppendLine("    }");
+                    sb.AppendLine();
+                    sb.AppendLine($"    public {className}(global::Microsoft.EntityFrameworkCore.DbContextOptions<{dbContextType}> options)");
+                    sb.AppendLine($"        : this(options, db => new {actionsType}(db))");
+                    sb.AppendLine("    {");
+                    sb.AppendLine("        ArgumentNullException.ThrowIfNull(options);");
+                    sb.AppendLine("    }");
+                    sb.AppendLine();
+                    sb.AppendLine($"    public {className}(Func<{dbContextType}> dbContextFactory, Func<{dbContextType}, {actionsType}> actionsFactory)");
+                    sb.AppendLine("    {");
+                    sb.AppendLine("        ArgumentNullException.ThrowIfNull(dbContextFactory);");
+                    sb.AppendLine("        ArgumentNullException.ThrowIfNull(actionsFactory);");
+                    sb.AppendLine("        _dbContextFactory = dbContextFactory;");
+                    sb.AppendLine("        _actionsFactory = actionsFactory;");
+                    sb.AppendLine("    }");
+                    sb.AppendLine();
+                    sb.AppendLine($"    public {className}(global::Microsoft.EntityFrameworkCore.DbContextOptions<{dbContextType}> options, Func<{dbContextType}, {actionsType}> actionsFactory)");
+                    sb.AppendLine($"        : this(() => new {dbContextType}(options), actionsFactory)");
+                    sb.AppendLine("    {");
+                    sb.AppendLine("        ArgumentNullException.ThrowIfNull(options);");
+                    sb.AppendLine("    }");
+                    sb.AppendLine();
+                }
             }
             sb.Append($"    public DomainResult Handle(string aggregateId, long version");
             foreach (var property in item.PayloadProperties)
@@ -1045,15 +1189,56 @@ public static class WorkspaceCSharpGenerator {
             sb.AppendLine("    {");
             sb.AppendLine("        ArgumentNullException.ThrowIfNull(envelope);");
             if (item.Consumer.HasHandlers) {
-                var methodName = $"{DomainTypeMapping.ToPascalCase(item.TargetAction!.Name)}Async";
-                var keyProperty = EventHandlerKeyProperty(item.TargetEntity!);
-                var aggregateKey = AggregateKeyRoute(keyProperty);
-                foreach (var line in aggregateKey.Setup)
-                    sb.AppendLine(line);
-                sb.AppendLine("        using var db = _dbContextFactory();");
-                sb.AppendLine($"        var actions = _actionsFactory(db);");
-                sb.AppendLine($"        var result = actions.{Escape(methodName)}({aggregateKey.Expression}, envelope.Payload, global::System.Threading.CancellationToken.None).GetAwaiter().GetResult();");
-                sb.AppendLine("        return WorkspaceContractResults.FromDomainResult(result);");
+                var internalType = $"global::Poly.Generated.Internal.{InternalEventFacts.InternalEventTypeName(item.Consumer.Domain, item.Binding)}";
+                const string dtoVariable = "__internalEvent";
+                if (item.SubscriberPlan.Fields.Count == 0) {
+                    sb.AppendLine($"        var {dtoVariable} = new {internalType}();");
+                }
+                else {
+                    sb.AppendLine($"        var {dtoVariable} = new {internalType}");
+                    sb.AppendLine("        {");
+                    foreach (var field in item.SubscriberPlan.Fields) {
+                        var sourceMember = Escape(ContractValueShape.PropertyName(field.SourceMemberName));
+                        var value = $"envelope.Payload.{sourceMember}";
+                        if (field.TypeName is "DateTime" or "Timestamp")
+                            value = $"DateTimeInstant.ToUtc({value})";
+                        sb.AppendLine($"            {Escape(field.MemberName)} = {value},");
+                    }
+                    sb.AppendLine("        };");
+                }
+                var actionMethodName = DomainTypeMapping.ToPascalCase(item.TargetAction!.Name);
+                if (isStateless) {
+                    sb.AppendLine($"        return WorkspaceContractResults.FromDomainResult({actionsType}.__Event{actionMethodName}({dtoVariable}));");
+                }
+                else {
+                    sb.AppendLine("        using var db = _dbContextFactory();");
+                    if (SupportsSharedTransactionJoin(item.Consumer)) {
+                        sb.AppendLine("        if (Poly.Runtime.WorkspaceTransactionScope.CurrentTransaction is { } tx");
+                        sb.AppendLine("            && db.Database.CurrentTransaction is null)");
+                        sb.AppendLine("        {");
+                        sb.AppendLine("            if (ReferenceEquals(db.Database.GetDbConnection(), tx.Connection))");
+                        sb.AppendLine("            {");
+                        sb.AppendLine("                db.Database.UseTransaction(tx);");
+                        sb.AppendLine("            }");
+                        sb.AppendLine("            else if (db.CanJoinSharedTransaction(tx))");
+                        sb.AppendLine("            {");
+                        sb.AppendLine("                db.Database.SetDbConnection(tx.Connection!, false);");
+                        sb.AppendLine("                db.Database.UseTransaction(tx);");
+                        sb.AppendLine("            }");
+                        sb.AppendLine("        }");
+                    }
+                    else {
+                        sb.AppendLine("        if (Poly.Runtime.WorkspaceTransactionScope.CurrentTransaction is { } tx");
+                        sb.AppendLine("            && db.Database.CurrentTransaction is null");
+                        sb.AppendLine("            && ReferenceEquals(db.Database.GetDbConnection(), tx.Connection))");
+                        sb.AppendLine("        {");
+                        sb.AppendLine("            db.Database.UseTransaction(tx);");
+                        sb.AppendLine("        }");
+                    }
+                    sb.AppendLine("        var actions = _actionsFactory(db);");
+                    sb.AppendLine($"        var result = actions.__Event{actionMethodName}Async({dtoVariable}, envelope.AggregateId, global::System.Threading.CancellationToken.None).GetAwaiter().GetResult();");
+                    sb.AppendLine("        return WorkspaceContractResults.FromDomainResult(result);");
+                }
             }
             else {
                 var message = $"Consumer domain '{item.Consumer.Domain.Name}' has no generated persistence action handler for '{item.TargetEntity!.Name}.{item.TargetAction!.Name}'.";
@@ -1065,92 +1250,14 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine();
     }
 
+    private static bool SupportsSharedTransactionJoin(DomainEntry entry) {
+        if (!Poly.DomainModeling.Lowering.DomainAccess.WorkspaceDomainApi(entry.Domain))
+            return false;
+        var vendor = entry.Analysis?.GetMetadata<StorageMappingMetadata>(entry.Domain)?.Storage.Dialect.Name;
+        return vendor is "sqlite" or "sqlserver";
+    }
+
     private static string EscapeString(string value) => value.Replace("\\", "\\\\").Replace("\"", "\\\"");
-
-    /// <summary>
-    /// The key the consumer's generated <c>*Actions</c> handler routes by: its declared single
-    /// key property, else the legacy unique property, else an <c>Id</c> property, else the shadow
-    /// integer key. Kept in lockstep with <c>MinimalApiGenerator.ActionHandlerRouteKey</c>.
-    /// </summary>
-    private static Property? EventHandlerKeyProperty(Entity entity) {
-        if (entity.KeyProperties.Count == 1) {
-            var declared = entity.Properties.FirstOrDefault(candidate =>
-                string.Equals(candidate.Name, entity.KeyProperties[0], StringComparison.Ordinal));
-            if (declared is not null)
-                return declared;
-        }
-        var unique = entity.Properties.FirstOrDefault(candidate =>
-            candidate.Constraints.Any(constraint => constraint is Poly.DomainModeling.Ontology.Constraints.UniqueConstraint));
-        if (unique is not null)
-            return unique;
-        return entity.Properties.FirstOrDefault(candidate =>
-            string.Equals(candidate.Name, "Id", StringComparison.Ordinal));
-    }
-
-    private sealed record AggregateKeyPlan(IReadOnlyList<string> Setup, string Expression);
-
-    /// <summary>
-    /// Converts the event's string aggregate id into the consumer key value without throwing: a
-    /// value the consumer key type cannot parse fails closed as <c>MissingTarget</c> before any
-    /// context opens, matching the simulator's key routing (#1647 review). Text keys route as-is.
-    /// </summary>
-    private static AggregateKeyPlan AggregateKeyRoute(Property? keyProperty) {
-        const string invariant = "global::System.Globalization.CultureInfo.InvariantCulture";
-        const string missingTarget = "return ContractCallResult.Failure(\"Consumer aggregate id '\" + envelope.AggregateId + \"' is not a valid ";
-        var clr = keyProperty is null
-            ? "int"
-            : ContractValueShape.ClrTypeName(keyProperty.Type.TypeName);
-        switch (clr) {
-            case "string":
-                return new AggregateKeyPlan([], "envelope.AggregateId");
-            case "int":
-            case "long":
-            case "short":
-            case "byte": {
-                var tryParse = clr switch {
-                    "int" => "int.TryParse",
-                    "long" => "long.TryParse",
-                    "short" => "short.TryParse",
-                    "byte" => "byte.TryParse",
-                    _ => throw new InvalidOperationException($"Unexpected key type '{clr}'."),
-                };
-                return new AggregateKeyPlan([
-                    $"        {clr} __aggregateKey;",
-                    $"        if (!{tryParse}(envelope.AggregateId, global::System.Globalization.NumberStyles.Integer, {invariant}, out __aggregateKey))",
-                    $"            {missingTarget}{clr} key.\", ContractErrorKind.MissingTarget);",
-                ], "__aggregateKey");
-            }
-            case "bool":
-                return new AggregateKeyPlan([
-                    "        bool __aggregateKey;",
-                    "        if (!bool.TryParse(envelope.AggregateId, out __aggregateKey))",
-                    $"            {missingTarget}bool key.\", ContractErrorKind.MissingTarget);",
-                ], "__aggregateKey");
-            case "decimal":
-                return new AggregateKeyPlan([
-                    "        decimal __aggregateKey;",
-                    $"        if (!decimal.TryParse(envelope.AggregateId, global::System.Globalization.NumberStyles.Number, {invariant}, out __aggregateKey))",
-                    $"            {missingTarget}decimal key.\", ContractErrorKind.MissingTarget);",
-                ], "__aggregateKey");
-            case "double":
-            case "float": {
-                var tryParse = clr == "double" ? "double.TryParse" : "float.TryParse";
-                return new AggregateKeyPlan([
-                    $"        {clr} __aggregateKey;",
-                    $"        if (!{tryParse}(envelope.AggregateId, global::System.Globalization.NumberStyles.Float | global::System.Globalization.NumberStyles.AllowThousands, {invariant}, out __aggregateKey))",
-                    $"            {missingTarget}{clr} key.\", ContractErrorKind.MissingTarget);",
-                ], "__aggregateKey");
-            }
-            case "Guid":
-                return new AggregateKeyPlan([
-                    "        global::System.Guid __aggregateKey;",
-                    "        if (!global::System.Guid.TryParse(envelope.AggregateId, out __aggregateKey))",
-                    $"            {missingTarget}Guid key.\", ContractErrorKind.MissingTarget);",
-                ], "__aggregateKey");
-            default:
-                return new AggregateKeyPlan([], "envelope.AggregateId");
-        }
-    }
 
     private static void EmitEventDispatcherDomainBridge(
         StringBuilder sb, string dispatcherName, string owner, string endpointName, string payloadType,
@@ -1182,6 +1289,20 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine("    }");
         sb.AppendLine("}");
         sb.AppendLine();
+    }
+
+    private static (Entity Entity, IReadOnlyList<Action> Actions)? FindActionVariants(Domain domain, string actionName) {
+        foreach (var entity in domain.Types.OfType<Entity>().OrderBy(candidate => candidate.Name, StringComparer.Ordinal)) {
+            var actions = new List<Action>();
+            actions.AddRange(entity.Actions.Where(candidate =>
+                string.Equals(candidate.Name, actionName, StringComparison.Ordinal)));
+            foreach (var stage in entity.Stages)
+                actions.AddRange(stage.Actions.Where(candidate =>
+                    string.Equals(candidate.Name, actionName, StringComparison.Ordinal)));
+            if (actions.Count > 0)
+                return (entity, actions);
+        }
+        return null;
     }
 
     private static (Entity Entity, Action Action)? FindAction(Domain domain, string actionName) {
@@ -1241,5 +1362,368 @@ public static class WorkspaceCSharpGenerator {
         return value;
     }
 
-    private sealed record DomainEntry(Domain Domain, string Id, bool HasHandlers = false);
+    private sealed record OutboxSnapshotField(
+        string Name,
+        string DomainTypeName,
+        bool IsEnum,
+        bool IsRequired,
+        string SnapshotTypeReference,
+        string? MirrorEnumTypeName);
+
+    private sealed record OutboxEventPlan(
+        ContractEventDeclaration Declaration,
+        string MethodName,
+        string PayloadTypeName,
+        string PayloadAlias);
+
+    private sealed record OutboxSnapshotPlan(
+        Entity Entity,
+        string SnapshotTypeName,
+        IReadOnlyList<OutboxSnapshotField> Fields,
+        IReadOnlyList<OutboxEventPlan> Events);
+
+    private sealed record OutboxDomainPlan(
+        DomainEntry Entry,
+        string Namespace,
+        string ClassName,
+        string PayloadOwnerNamespace,
+        IReadOnlyList<OutboxSnapshotPlan> Snapshots,
+        IReadOnlyList<(string Alias, string PayloadTypeName)> PayloadAliases,
+        IReadOnlyList<(string Name, IReadOnlyList<string> Members)> MirrorEnums);
+
+    private static List<OutboxDomainPlan> BuildOutboxPlans(
+        IReadOnlyList<DomainEntry> domains,
+        IReadOnlyDictionary<string, ImportedContract> surfaces,
+        IReadOnlyDictionary<string, ImportedContract> domainSurfaces) {
+        var producerDomains = new List<(DomainEntry Entry, ImportedContract Surface, List<ContractEventDeclaration> Events)>();
+        foreach (var entry in domains) {
+            if (!domainSurfaces.TryGetValue(entry.Domain.Name, out var ownSurface))
+                continue;
+            var exportedTypes = ownSurface.Types.Select(type => type.Name).ToHashSet(StringComparer.Ordinal);
+            var events = entry.Domain.ContractEvents
+                .Where(declaration => ContractEventDeclaration.Resolve(entry.Domain, declaration) is not null
+                    && exportedTypes.Contains(declaration.PayloadTypeName))
+                .OrderBy(declaration => declaration.Name, StringComparer.Ordinal)
+                .ToList();
+            if (events.Count > 0)
+                producerDomains.Add((entry, ownSurface, events));
+        }
+        var baseNameCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var (_, _, events) in producerDomains) {
+            foreach (var entityName in events.Select(declaration => declaration.EntityName).Distinct(StringComparer.Ordinal)) {
+                var baseName = $"{Escape(entityName)}OutboxSnapshot";
+                baseNameCounts[baseName] = baseNameCounts.GetValueOrDefault(baseName) + 1;
+            }
+        }
+        var usedSnapshotNames = new HashSet<string>(StringComparer.Ordinal);
+        var usedMirrorNames = new HashSet<string>(StringComparer.Ordinal);
+        var plans = new List<OutboxDomainPlan>();
+        foreach (var (entry, ownSurface, events) in producerDomains) {
+            var payloadOwnerNamespace = OwnerNamespace(ownSurface.Name);
+            var enumExports = new Dictionary<string, string>(StringComparer.Ordinal);
+            void AddEnumSurface(ImportedContract surface) {
+                var ns = $"global::Poly.Generated.{Escape(OwnerNamespace(surface.Name))}";
+                foreach (var enumType in surface.Enums) {
+                    if (!enumExports.ContainsKey(enumType.Name))
+                        enumExports[enumType.Name] = $"{ns}.{Escape(enumType.Name)}";
+                }
+            }
+            if (ownSurface is not null)
+                AddEnumSurface(ownSurface);
+            foreach (var contract in entry.Domain.ImportedContracts.OrderBy(c => c.Name, StringComparer.Ordinal)) {
+                if (surfaces.TryGetValue(contract.Name, out var importedSurface))
+                    AddEnumSurface(importedSurface);
+            }
+            var mirrorEnums = new List<(string Name, IReadOnlyList<string> Members)>();
+            var mirrorByEnum = new Dictionary<string, string>(StringComparer.Ordinal);
+            string ResolveMirrorEnum(string enumName) {
+                if (mirrorByEnum.TryGetValue(enumName, out var existing))
+                    return existing;
+                var enumType = entry.Domain.Types.OfType<EnumType>().FirstOrDefault(type =>
+                        string.Equals(type.Name, enumName, StringComparison.Ordinal))
+                    ?? entry.Domain.ImportedContracts.SelectMany(contract => contract.Enums)
+                        .FirstOrDefault(type => string.Equals(type.Name, enumName, StringComparison.Ordinal));
+                var baseName = $"{Escape(payloadOwnerNamespace)}{Escape(enumName)}OutboxEnum";
+                var mirrorName = baseName;
+                for (var suffix = 2; !usedMirrorNames.Add(mirrorName); suffix++)
+                    mirrorName = baseName + suffix.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                mirrorByEnum[enumName] = mirrorName;
+                mirrorEnums.Add((mirrorName, enumType?.MemberNames ?? []));
+                return mirrorName;
+            }
+
+            var payloadAliases = new List<(string Alias, string PayloadTypeName)>();
+            var payloadAliasByType = new Dictionary<string, string>(StringComparer.Ordinal);
+            var usedAliases = new HashSet<string>(StringComparer.Ordinal);
+            string PayloadAlias(string payloadTypeName) {
+                if (payloadAliasByType.TryGetValue(payloadTypeName, out var existing))
+                    return existing;
+                var baseAlias = $"{Escape(payloadTypeName)}OutboxContract";
+                var alias = baseAlias;
+                for (var suffix = 2; !usedAliases.Add(alias); suffix++)
+                    alias = baseAlias + suffix.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                payloadAliasByType[payloadTypeName] = alias;
+                payloadAliases.Add((alias, payloadTypeName));
+                return alias;
+            }
+
+            var snapshots = new List<OutboxSnapshotPlan>();
+            foreach (var entityGroup in events.GroupBy(declaration => declaration.EntityName)
+                .OrderBy(group => group.Key, StringComparer.Ordinal)) {
+                var entity = entry.Domain.Types.OfType<Entity>().FirstOrDefault(candidate =>
+                    string.Equals(candidate.Name, entityGroup.Key, StringComparison.Ordinal));
+                if (entity is null)
+                    continue;
+                var baseName = $"{Escape(entity.Name)}OutboxSnapshot";
+                var snapshotBase = baseNameCounts[baseName] > 1
+                    ? $"{Escape(payloadOwnerNamespace)}{baseName}"
+                    : baseName;
+                var snapshotTypeName = snapshotBase;
+                for (var suffix = 2; !usedSnapshotNames.Add(snapshotTypeName); suffix++)
+                    snapshotTypeName = snapshotBase + suffix.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                var fields = BuildSnapshotFields(entry, entity, enumExports, ResolveMirrorEnum);
+                var entityEvents = entityGroup
+                    .OrderBy(declaration => declaration.Name, StringComparer.Ordinal)
+                    .Select(declaration => new OutboxEventPlan(
+                        declaration,
+                        Escape($"Create{declaration.Name}Record"),
+                        declaration.PayloadTypeName,
+                        PayloadAlias(declaration.PayloadTypeName)))
+                    .ToList();
+                snapshots.Add(new OutboxSnapshotPlan(entity, snapshotTypeName, fields, entityEvents));
+            }
+            if (snapshots.Count == 0)
+                continue;
+            var ns = CSharpEmit.CSharpNamespace(entry.Domain);
+            var className = $"{Escape(entry.Domain.Name)}Outbox";
+            plans.Add(new OutboxDomainPlan(
+                entry, ns, className, payloadOwnerNamespace, snapshots, payloadAliases, mirrorEnums));
+        }
+        return plans;
+    }
+
+    private static IReadOnlyList<OutboxSnapshotField> BuildSnapshotFields(
+        DomainEntry entry,
+        Entity entity,
+        IReadOnlyDictionary<string, string> enumExports,
+        Func<string, string> resolveMirrorEnum) {
+        var fields = new List<OutboxSnapshotField>();
+        var storage = entry.Analysis?.GetMetadata<StorageMappingMetadata>(entry.Domain)?.Storage;
+        var store = storage?.Entities.FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, entity.Name, StringComparison.Ordinal));
+        if (store is not null) {
+            foreach (var column in store.Columns) {
+                var property = column.Source;
+                fields.Add(SnapshotField(
+                    property,
+                    column.IsEnum,
+                    column.IsRequired,
+                    enumExports,
+                    resolveMirrorEnum));
+            }
+            return fields;
+        }
+        var entityNames = entry.Domain.Types.OfType<Entity>()
+            .Select(candidate => candidate.Name).ToHashSet(StringComparer.Ordinal);
+        var valueTypeNames = entry.Domain.Types.OfType<Poly.DomainModeling.Ontology.ValueType>()
+            .Select(candidate => candidate.Name).ToHashSet(StringComparer.Ordinal);
+        var enumNames = entry.Domain.Types.OfType<EnumType>().Select(candidate => candidate.Name)
+            .Concat(entry.Domain.ImportedContracts.SelectMany(contract => contract.Enums).Select(candidate => candidate.Name))
+            .ToHashSet(StringComparer.Ordinal);
+        foreach (var property in entity.Properties) {
+            var domainType = property.Type.TypeName;
+            if (entityNames.Contains(domainType) || valueTypeNames.Contains(domainType))
+                continue;
+            fields.Add(SnapshotField(
+                property,
+                enumNames.Contains(domainType),
+                !property.Constraints.Any(constraint => constraint is OptionalConstraint),
+                enumExports,
+                resolveMirrorEnum));
+        }
+        return fields;
+    }
+
+    private static OutboxSnapshotField SnapshotField(
+        Property property,
+        bool isEnum,
+        bool isRequired,
+        IReadOnlyDictionary<string, string> enumExports,
+        Func<string, string> resolveMirrorEnum) {
+        var name = Escape(ContractValueShape.PropertyName(property.Name));
+        var domainType = property.Type.TypeName;
+        string? mirrorEnumName = null;
+        string typeReference;
+        if (isEnum) {
+            if (enumExports.TryGetValue(domainType, out var exported)) {
+                typeReference = exported;
+            }
+            else {
+                mirrorEnumName = resolveMirrorEnum(domainType);
+                typeReference = $"global::Poly.Generated.Internal.{Escape(mirrorEnumName)}";
+            }
+            if (!isRequired)
+                typeReference += "?";
+        }
+        else {
+            typeReference = ContractValueShape.ClrTypeName(domainType);
+            if (!isRequired)
+                typeReference += "?";
+        }
+        return new OutboxSnapshotField(name, domainType, isEnum, isRequired, typeReference, mirrorEnumName);
+    }
+
+    private static string? EmitOutboxSnapshots(IReadOnlyList<OutboxDomainPlan> plans) {
+        var snapshots = plans.SelectMany(plan => plan.Snapshots)
+            .OrderBy(snapshot => snapshot.SnapshotTypeName, StringComparer.Ordinal)
+            .ToList();
+        if (snapshots.Count == 0)
+            return null;
+        var mirrors = plans.SelectMany(plan => plan.MirrorEnums)
+            .OrderBy(mirror => mirror.Name, StringComparer.Ordinal)
+            .ToList();
+        var body = new StringBuilder();
+        foreach (var mirror in mirrors) {
+            body.AppendLine($"public enum {Escape(mirror.Name)}");
+            body.AppendLine("{");
+            for (var index = 0; index < mirror.Members.Count; index++)
+                body.AppendLine($"    {Escape(mirror.Members[index])} = {index}{(index < mirror.Members.Count - 1 ? "," : "")}");
+            body.AppendLine("}");
+            body.AppendLine();
+        }
+        foreach (var snapshot in snapshots) {
+            var parameters = string.Join(", ", snapshot.Fields.Select(field =>
+                $"{field.SnapshotTypeReference} {field.Name}"));
+            body.AppendLine($"public sealed record {snapshot.SnapshotTypeName}({parameters});");
+            body.AppendLine();
+        }
+        var bodyText = body.ToString();
+        var output = new StringBuilder();
+        output.AppendLine("// <auto-generated/>");
+        output.AppendLine();
+        output.AppendLine("#nullable enable");
+        output.AppendLine();
+        if (UsesSystemContractType(bodyText))
+            output.AppendLine("using System;");
+        output.AppendLine();
+        output.AppendLine("namespace Poly.Generated.Internal;");
+        output.AppendLine();
+        output.Append(bodyText);
+        return output.ToString();
+    }
+
+    private static string EmitDomainOutbox(OutboxDomainPlan plan) {
+        var sb = new StringBuilder();
+        sb.AppendLine("// <auto-generated/>");
+        sb.AppendLine();
+        sb.AppendLine("#nullable enable");
+        sb.AppendLine();
+        sb.AppendLine("using System;");
+        sb.AppendLine("using System.Text.Json;");
+        sb.AppendLine("using TransactionalOutboxRecord = Poly.@Generated.Contracts.TransactionalOutboxRecord;");
+        foreach (var snapshot in plan.Snapshots.OrderBy(item => item.SnapshotTypeName, StringComparer.Ordinal)) {
+            sb.AppendLine(
+                $"using {snapshot.SnapshotTypeName} = Poly.@Generated.Internal.{snapshot.SnapshotTypeName};");
+        }
+        foreach (var (mirrorName, _) in plan.MirrorEnums.OrderBy(item => item.Name, StringComparer.Ordinal)) {
+            sb.AppendLine(
+                $"using {Escape(mirrorName + "Contract")} = Poly.@Generated.Internal.{mirrorName};");
+        }
+        foreach (var (alias, payloadTypeName) in plan.PayloadAliases.OrderBy(item => item.Alias, StringComparer.Ordinal)) {
+            sb.AppendLine(
+                $"using {alias} = Poly.@Generated.{Escape(plan.PayloadOwnerNamespace)}.{Escape(payloadTypeName)};");
+        }
+        sb.AppendLine();
+        sb.AppendLine($"namespace {plan.Namespace};");
+        sb.AppendLine();
+        sb.AppendLine($"public static class {plan.ClassName}");
+        sb.AppendLine("{");
+        sb.AppendLine("    private static readonly JsonSerializerOptions _outboxJsonOptions = new JsonSerializerOptions");
+        sb.AppendLine("    {");
+        sb.AppendLine("        WriteIndented = false,");
+        sb.AppendLine("    };");
+        foreach (var snapshot in plan.Snapshots.OrderBy(item => item.SnapshotTypeName, StringComparer.Ordinal)) {
+            var entityType = Escape(snapshot.Entity.Name);
+            foreach (var eventPlan in snapshot.Events) {
+                sb.AppendLine();
+                sb.AppendLine($"    public static TransactionalOutboxRecord {eventPlan.MethodName}(");
+                sb.AppendLine("        string eventId,");
+                sb.AppendLine("        string idempotencyKey,");
+                sb.AppendLine("        string producerDomain,");
+                sb.AppendLine("        string eventName,");
+                sb.AppendLine($"        {entityType} entity,");
+                sb.AppendLine($"        {eventPlan.PayloadAlias} payload,");
+                sb.AppendLine("        string? aggregateId = null)");
+                sb.AppendLine("    {");
+                sb.AppendLine("        ArgumentNullException.ThrowIfNull(eventId);");
+                sb.AppendLine("        ArgumentNullException.ThrowIfNull(idempotencyKey);");
+                sb.AppendLine("        ArgumentNullException.ThrowIfNull(producerDomain);");
+                sb.AppendLine("        ArgumentNullException.ThrowIfNull(eventName);");
+                sb.AppendLine("        ArgumentNullException.ThrowIfNull(entity);");
+                sb.AppendLine($"        {snapshot.SnapshotTypeName} snapshot = new {snapshot.SnapshotTypeName}(");
+                for (var index = 0; index < snapshot.Fields.Count; index++) {
+                    var field = snapshot.Fields[index];
+                    sb.AppendLine(
+                        $"            {SnapshotArgument(field, snapshot.Entity)}{(index < snapshot.Fields.Count - 1 ? "," : "")}");
+                }
+                sb.AppendLine("        );");
+                sb.AppendLine("        string snapshotJson = JsonSerializer.Serialize(snapshot, _outboxJsonOptions);");
+                sb.AppendLine("        string payloadJson = JsonSerializer.Serialize(payload, _outboxJsonOptions);");
+                sb.AppendLine("        return new TransactionalOutboxRecord(");
+                sb.AppendLine("            eventId,");
+                sb.AppendLine("            producerDomain,");
+                sb.AppendLine("            eventName,");
+                sb.AppendLine("            idempotencyKey,");
+                sb.AppendLine($"            \"{EscapeString(eventPlan.PayloadTypeName)}\",");
+                sb.AppendLine("            payloadJson,");
+                sb.AppendLine($"            \"{EscapeString(snapshot.Entity.Name)}\",");
+                sb.AppendLine($"            aggregateId ?? ({AggregateIdExpression(snapshot.Entity)}),");
+                sb.AppendLine("            snapshotJson);");
+                sb.AppendLine("    }");
+            }
+        }
+        sb.AppendLine("}");
+        return sb.ToString();
+    }
+
+    private static string SnapshotArgument(OutboxSnapshotField field, Entity entity) {
+        var member = $"entity.{field.Name}";
+        if (field.IsEnum && field.MirrorEnumTypeName is { } mirrorEnumName) {
+            var mirror = Escape(mirrorEnumName + "Contract");
+            return field.IsRequired ? $"({mirror}){member}" : $"({mirror}?){member}";
+        }
+        return member;
+    }
+
+    private static string AggregateIdExpression(Entity entity) {
+        var keyNames = entity.KeyProperties.Count > 0
+            ? entity.KeyProperties
+            : entity.Properties.Any(property => string.Equals(property.Name, "Id", StringComparison.Ordinal))
+                ? ["Id"]
+                : [];
+        if (keyNames.Count == 0)
+            return "string.Empty";
+        var parts = new List<string>();
+        foreach (var keyName in keyNames) {
+            var property = entity.Properties.FirstOrDefault(candidate =>
+                string.Equals(candidate.Name, keyName, StringComparison.Ordinal));
+            if (property is null) {
+                parts.Add("string.Empty");
+                continue;
+            }
+            var member = $"entity.{Escape(ContractValueShape.PropertyName(property.Name))}";
+            if (property.Type.TypeName is "Text" or "String") {
+                var optional = property.Constraints.Any(constraint => constraint is OptionalConstraint);
+                parts.Add(optional ? $"({member} ?? string.Empty)" : member);
+            }
+            else {
+                parts.Add(
+                    $"(System.Convert.ToString((object?){member}, System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty)");
+            }
+        }
+        return string.Join(" + \",\" + ", parts);
+    }
+
+    private sealed record DomainEntry(
+        Domain Domain, string Id, bool HasHandlers = false, AnalysisResult? Analysis = null);
 }

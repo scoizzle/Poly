@@ -5312,3 +5312,93 @@ Poly.DomainModeling.Lowering.ValuePayloadGuardWriter
 static Poly.DomainModeling.Lowering.ValuePayloadGuardWriter.Guards(Poly.DomainModeling.Ontology.Entity! entity, Poly.DomainModeling.Ontology.Action! action, Poly.DomainModeling.Ontology.Domain! domain, Poly.AbstractSyntax.Analysis.INodeMetadataProvider! analysis, Poly.AbstractSyntax.Node! actionResultType) -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Node!>!
 
 static Poly.DomainModeling.Lowering.DomainModuleLowering.ActionDispatchesContractEventHook(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Ontology.Entity! entity, string! actionName) -> bool
+Poly.DomainModeling.Lowering.StatelessActionFacts
+static Poly.DomainModeling.Lowering.StatelessActionFacts.EntityMethodName(string! actionName) -> string!
+static Poly.DomainModeling.Lowering.StatelessActionFacts.IsStateless(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Ontology.Entity! entity, Poly.DomainModeling.Ontology.Action! action) -> bool
+Poly.DomainModeling.Runtime.ModuleInstanceExecutor.InvokeStateless(string! entityName, string! actionName, System.Collections.Generic.IReadOnlyDictionary<string!, object?>? args = null) -> Poly.DomainModeling.Runtime.ModuleOutcome!
+Poly.DomainModeling.Analysis.ContractEventPayloadField
+Poly.DomainModeling.Analysis.ContractEventPayloadField.<Clone>$() -> Poly.DomainModeling.Analysis.ContractEventPayloadField!
+Poly.DomainModeling.Analysis.ContractEventPayloadField.ContractEventPayloadField(string! MemberName, string! DomainName, string! TypeName, bool IsEnum, string! SourceMemberName) -> void
+Poly.DomainModeling.Analysis.ContractEventPayloadField.Deconstruct(out string! MemberName, out string! DomainName, out string! TypeName, out bool IsEnum, out string! SourceMemberName) -> void
+Poly.DomainModeling.Analysis.ContractEventPayloadField.DomainName.get -> string!
+Poly.DomainModeling.Analysis.ContractEventPayloadField.DomainName.init -> void
+Poly.DomainModeling.Analysis.ContractEventPayloadField.Equals(Poly.DomainModeling.Analysis.ContractEventPayloadField? other) -> bool
+Poly.DomainModeling.Analysis.ContractEventPayloadField.IsEnum.get -> bool
+Poly.DomainModeling.Analysis.ContractEventPayloadField.IsEnum.init -> void
+Poly.DomainModeling.Analysis.ContractEventPayloadField.MemberName.get -> string!
+Poly.DomainModeling.Analysis.ContractEventPayloadField.MemberName.init -> void
+Poly.DomainModeling.Analysis.ContractEventPayloadField.SourceMemberName.get -> string!
+Poly.DomainModeling.Analysis.ContractEventPayloadField.SourceMemberName.init -> void
+Poly.DomainModeling.Analysis.ContractEventPayloadField.TypeName.get -> string!
+Poly.DomainModeling.Analysis.ContractEventPayloadField.TypeName.init -> void
+override Poly.DomainModeling.Analysis.ContractEventPayloadField.Equals(object? obj) -> bool
+override Poly.DomainModeling.Analysis.ContractEventPayloadField.GetHashCode() -> int
+override Poly.DomainModeling.Analysis.ContractEventPayloadField.ToString() -> string!
+static Poly.DomainModeling.Analysis.ContractEventPayloadField.operator !=(Poly.DomainModeling.Analysis.ContractEventPayloadField? left, Poly.DomainModeling.Analysis.ContractEventPayloadField? right) -> bool
+static Poly.DomainModeling.Analysis.ContractEventPayloadField.operator ==(Poly.DomainModeling.Analysis.ContractEventPayloadField? left, Poly.DomainModeling.Analysis.ContractEventPayloadField? right) -> bool
+Poly.DomainModeling.Analysis.ContractEventRelationship
+Poly.DomainModeling.Analysis.ContractEventRelationship.<Clone>$() -> Poly.DomainModeling.Analysis.ContractEventRelationship!
+Poly.DomainModeling.Analysis.ContractEventRelationship.ContractEventRelationship(string! RelationshipName, string! ProducerEntityName, string! ProducerContractName, string! ProducerKeyName, string! ConsumerPropertyName, string! TypeName) -> void
+Poly.DomainModeling.Analysis.ContractEventRelationship.ConsumerPropertyName.get -> string!
+Poly.DomainModeling.Analysis.ContractEventRelationship.ConsumerPropertyName.init -> void
+Poly.DomainModeling.Analysis.ContractEventRelationship.Deconstruct(out string! RelationshipName, out string! ProducerEntityName, out string! ProducerContractName, out string! ProducerKeyName, out string! ConsumerPropertyName, out string! TypeName) -> void
+Poly.DomainModeling.Analysis.ContractEventRelationship.Equals(Poly.DomainModeling.Analysis.ContractEventRelationship? other) -> bool
+Poly.DomainModeling.Analysis.ContractEventRelationship.ProducerContractName.get -> string!
+Poly.DomainModeling.Analysis.ContractEventRelationship.ProducerContractName.init -> void
+Poly.DomainModeling.Analysis.ContractEventRelationship.ProducerEntityName.get -> string!
+Poly.DomainModeling.Analysis.ContractEventRelationship.ProducerEntityName.init -> void
+Poly.DomainModeling.Analysis.ContractEventRelationship.ProducerKeyName.get -> string!
+Poly.DomainModeling.Analysis.ContractEventRelationship.ProducerKeyName.init -> void
+Poly.DomainModeling.Analysis.ContractEventRelationship.RelationshipName.get -> string!
+Poly.DomainModeling.Analysis.ContractEventRelationship.RelationshipName.init -> void
+Poly.DomainModeling.Analysis.ContractEventRelationship.TypeName.get -> string!
+Poly.DomainModeling.Analysis.ContractEventRelationship.TypeName.init -> void
+override Poly.DomainModeling.Analysis.ContractEventRelationship.Equals(object? obj) -> bool
+override Poly.DomainModeling.Analysis.ContractEventRelationship.GetHashCode() -> int
+override Poly.DomainModeling.Analysis.ContractEventRelationship.ToString() -> string!
+static Poly.DomainModeling.Analysis.ContractEventRelationship.operator !=(Poly.DomainModeling.Analysis.ContractEventRelationship? left, Poly.DomainModeling.Analysis.ContractEventRelationship? right) -> bool
+static Poly.DomainModeling.Analysis.ContractEventRelationship.operator ==(Poly.DomainModeling.Analysis.ContractEventRelationship? left, Poly.DomainModeling.Analysis.ContractEventRelationship? right) -> bool
+Poly.DomainModeling.Analysis.ContractEventSubscriberPlan
+Poly.DomainModeling.Analysis.ContractEventSubscriberPlan.<Clone>$() -> Poly.DomainModeling.Analysis.ContractEventSubscriberPlan!
+Poly.DomainModeling.Analysis.ContractEventSubscriberPlan.ContractEventSubscriberPlan(string! ContractName, string! ProducerDomainName, string! EventName, string! PayloadTypeName, string! PayloadParameterName, bool IsStateless, Poly.DomainModeling.Analysis.ContractEventRelationship? Relationship, string? RelationshipError, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ContractEventPayloadField!>! Fields, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ContractEventPayloadField!>! UsedFields) -> void
+Poly.DomainModeling.Analysis.ContractEventSubscriberPlan.ContractName.get -> string!
+Poly.DomainModeling.Analysis.ContractEventSubscriberPlan.ContractName.init -> void
+Poly.DomainModeling.Analysis.ContractEventSubscriberPlan.Deconstruct(out string! ContractName, out string! ProducerDomainName, out string! EventName, out string! PayloadTypeName, out string! PayloadParameterName, out bool IsStateless, out Poly.DomainModeling.Analysis.ContractEventRelationship? Relationship, out string? RelationshipError, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ContractEventPayloadField!>! Fields, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ContractEventPayloadField!>! UsedFields) -> void
+Poly.DomainModeling.Analysis.ContractEventSubscriberPlan.Equals(Poly.DomainModeling.Analysis.ContractEventSubscriberPlan? other) -> bool
+Poly.DomainModeling.Analysis.ContractEventSubscriberPlan.EventName.get -> string!
+Poly.DomainModeling.Analysis.ContractEventSubscriberPlan.EventName.init -> void
+Poly.DomainModeling.Analysis.ContractEventSubscriberPlan.Fields.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ContractEventPayloadField!>!
+Poly.DomainModeling.Analysis.ContractEventSubscriberPlan.Fields.init -> void
+Poly.DomainModeling.Analysis.ContractEventSubscriberPlan.IsStateless.get -> bool
+Poly.DomainModeling.Analysis.ContractEventSubscriberPlan.IsStateless.init -> void
+Poly.DomainModeling.Analysis.ContractEventSubscriberPlan.PayloadParameterName.get -> string!
+Poly.DomainModeling.Analysis.ContractEventSubscriberPlan.PayloadParameterName.init -> void
+Poly.DomainModeling.Analysis.ContractEventSubscriberPlan.PayloadTypeName.get -> string!
+Poly.DomainModeling.Analysis.ContractEventSubscriberPlan.PayloadTypeName.init -> void
+Poly.DomainModeling.Analysis.ContractEventSubscriberPlan.ProducerDomainName.get -> string!
+Poly.DomainModeling.Analysis.ContractEventSubscriberPlan.ProducerDomainName.init -> void
+Poly.DomainModeling.Analysis.ContractEventSubscriberPlan.Relationship.get -> Poly.DomainModeling.Analysis.ContractEventRelationship?
+Poly.DomainModeling.Analysis.ContractEventSubscriberPlan.Relationship.init -> void
+Poly.DomainModeling.Analysis.ContractEventSubscriberPlan.RelationshipError.get -> string?
+Poly.DomainModeling.Analysis.ContractEventSubscriberPlan.RelationshipError.init -> void
+Poly.DomainModeling.Analysis.ContractEventSubscriberPlan.UsedFields.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ContractEventPayloadField!>!
+Poly.DomainModeling.Analysis.ContractEventSubscriberPlan.UsedFields.init -> void
+override Poly.DomainModeling.Analysis.ContractEventSubscriberPlan.Equals(object? obj) -> bool
+override Poly.DomainModeling.Analysis.ContractEventSubscriberPlan.GetHashCode() -> int
+override Poly.DomainModeling.Analysis.ContractEventSubscriberPlan.ToString() -> string!
+static Poly.DomainModeling.Analysis.ContractEventSubscriberPlan.operator !=(Poly.DomainModeling.Analysis.ContractEventSubscriberPlan? left, Poly.DomainModeling.Analysis.ContractEventSubscriberPlan? right) -> bool
+static Poly.DomainModeling.Analysis.ContractEventSubscriberPlan.operator ==(Poly.DomainModeling.Analysis.ContractEventSubscriberPlan? left, Poly.DomainModeling.Analysis.ContractEventSubscriberPlan? right) -> bool
+Poly.DomainModeling.Analysis.ContractEventSubscriberAnalysis
+static Poly.DomainModeling.Analysis.ContractEventSubscriberAnalysis.Analyze(Poly.DomainModeling.Ontology.Domain! consumerDomain, Poly.DomainModeling.Ontology.Contract.ContractBinding! binding, Poly.DomainModeling.Ontology.Entity! targetEntity, Poly.DomainModeling.Ontology.Action! targetAction) -> Poly.DomainModeling.Analysis.ContractEventSubscriberPlan!
+static Poly.DomainModeling.Analysis.ContractEventSubscriberAnalysis.Analyze(Poly.DomainModeling.Ontology.Domain! consumerDomain, Poly.DomainModeling.Ontology.Contract.ContractBinding! binding, Poly.DomainModeling.Ontology.Entity! targetEntity, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Action!>! actionVariants) -> Poly.DomainModeling.Analysis.ContractEventSubscriberPlan!
+Poly.DomainModeling.Analysis.DirectRelationshipFacts
+static Poly.DomainModeling.Analysis.DirectRelationshipFacts.IsCrossDomain(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Ontology.Relationship! relationship) -> bool
+static Poly.DomainModeling.Analysis.DirectRelationshipFacts.TryResolveCompanionProperty(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Ontology.Relationship! relationship, out Poly.DomainModeling.Ontology.Property! property, out Poly.DomainModeling.Ontology.Contract.ContractKeyField! keyField) -> bool
+static Poly.DomainModeling.Analysis.DirectRelationshipFacts.TryResolveTarget(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Ontology.Relationship! relationship, out Poly.DomainModeling.Ontology.Contract.ImportedContract! contract, out Poly.DomainModeling.Ontology.Contract.ContractEntityKey! key) -> bool
+Poly.DomainModeling.Lowering.InternalEventFacts
+static Poly.DomainModeling.Lowering.InternalEventFacts.CarriedPayloadFieldNames(Poly.DomainModeling.Analysis.ContractEventSubscriberPlan! plan) -> System.Collections.Generic.IReadOnlySet<string!>!
+static Poly.DomainModeling.Lowering.InternalEventFacts.EntityActionMethodName(string! actionName) -> string!
+static Poly.DomainModeling.Lowering.InternalEventFacts.InternalEventTypeName(Poly.DomainModeling.Ontology.Domain! consumerDomain, Poly.DomainModeling.Ontology.Contract.ContractBinding! binding) -> string!
+static Poly.DomainModeling.Lowering.InternalEventFacts.SubscriberPlanForAction(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Ontology.Entity! entity, string! actionName, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Action!>! variants) -> Poly.DomainModeling.Analysis.ContractEventSubscriberPlan?
+const Poly.DomainModeling.Lowering.InternalEventFacts.Namespace = "Poly.Generated.Internal" -> string!
+static Poly.DomainModeling.Lowering.ValuePayloadGuardWriter.Guards(Poly.DomainModeling.Ontology.Entity! entity, Poly.DomainModeling.Ontology.Action! action, Poly.DomainModeling.Ontology.Domain! domain, Poly.AbstractSyntax.Analysis.INodeMetadataProvider! analysis, Poly.AbstractSyntax.Node! actionResultType, System.Collections.Generic.IReadOnlySet<string!>? includedFields) -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Node!>!

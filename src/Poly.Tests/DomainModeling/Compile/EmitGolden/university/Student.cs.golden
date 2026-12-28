@@ -78,38 +78,6 @@ internal class Student
                 return DomainResult<Enrollment>.Failure(DomainFailure.Policy("'Enroll' blocked by policy 'AtLimit'.", "Student.Enroll", "AtLimit"));
             }
         }
-        var __savedThisState = this.CaptureActionState_4();
-        var __savedTarget0 = offering;
-        __SectionActionState_4 __savedTargetState0 = default(__SectionActionState_4)!;
-        if (__savedTarget0 != null)
-        {
-            __savedTargetState0 = __savedTarget0.CaptureActionState_4();
-        }
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfEnroll(offering);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                if (__savedTarget0 != null)
-                {
-                    __savedTarget0.RestoreActionState_4(__savedTargetState0);
-                }
-                this.RestoreActionState_4(__savedThisState);
-            }
-        }
-    }
-    private DomainResult<Enrollment> __BodyOfEnroll(Section offering)
-    {
         var __arithLeft0 = this.OpenCredits;
         var __arithRight1 = 3L;
         if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
@@ -127,53 +95,10 @@ internal class Student
     }
     internal DomainResult DropRegistered()
     {
-        int __restoreIndex0 = default(int);
         if (this.CurrentStage != StudentStage.Active)
         {
             return DomainResult.Failure(DomainFailure.Stage("'DropRegistered' requires stage 'Active' on entity 'Student'.", "Student.DropRegistered", "Active"));
         }
-        var __savedThisState = this.CaptureActionState_3();
-        var __savedCollection0 = this.Enrollments;
-        int __savedCount0 = 0;
-        Enrollment[] __savedTargets0 = new Enrollment[__savedCollection0.Count];
-        __EnrollmentActionState_3[] __savedTargetStates0 = new __EnrollmentActionState_3[__savedCollection0.Count];
-        foreach (var __savedTarget0 in __savedCollection0)
-        {
-            if (__savedTarget0.CurrentStage != EnrollmentStage.Registered)
-            {
-                continue;
-            }
-            __savedTargets0[__savedCount0] = __savedTarget0;
-            __savedTargetStates0[__savedCount0] = __savedTarget0.CaptureActionState_3();
-            __savedCount0++;
-        }
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfDropRegistered();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                __restoreIndex0 = 0;
-                while (__restoreIndex0 < __savedCount0)
-                {
-                    __savedTargets0[__restoreIndex0].RestoreActionState_3(__savedTargetStates0[__restoreIndex0]);
-                    __restoreIndex0++;
-                }
-                this.RestoreActionState_3(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfDropRegistered()
-    {
         foreach (var __target0 in new List<Enrollment>(this.Enrollments))
         {
             if (__target0.CurrentStage != EnrollmentStage.Registered)
@@ -190,53 +115,10 @@ internal class Student
     }
     internal DomainResult DropAllRegistered()
     {
-        int __restoreIndex0 = default(int);
         if (this.CurrentStage != StudentStage.Active)
         {
             return DomainResult.Failure(DomainFailure.Stage("'DropAllRegistered' requires stage 'Active' on entity 'Student'.", "Student.DropAllRegistered", "Active"));
         }
-        var __savedThisState = this.CaptureActionState_3();
-        var __savedCollection0 = this.Enrollments;
-        int __savedCount0 = 0;
-        Enrollment[] __savedTargets0 = new Enrollment[__savedCollection0.Count];
-        __EnrollmentActionState_3[] __savedTargetStates0 = new __EnrollmentActionState_3[__savedCollection0.Count];
-        foreach (var __savedTarget0 in __savedCollection0)
-        {
-            if (__savedTarget0.CurrentStage != EnrollmentStage.Registered)
-            {
-                continue;
-            }
-            __savedTargets0[__savedCount0] = __savedTarget0;
-            __savedTargetStates0[__savedCount0] = __savedTarget0.CaptureActionState_3();
-            __savedCount0++;
-        }
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfDropAllRegistered();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                __restoreIndex0 = 0;
-                while (__restoreIndex0 < __savedCount0)
-                {
-                    __savedTargets0[__restoreIndex0].RestoreActionState_3(__savedTargetStates0[__restoreIndex0]);
-                    __restoreIndex0++;
-                }
-                this.RestoreActionState_3(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfDropAllRegistered()
-    {
         var __invoke0 = this.DropRegistered();
         if (!__invoke0.IsSuccess)
         {
@@ -246,53 +128,10 @@ internal class Student
     }
     internal DomainResult CompleteRegistered()
     {
-        int __restoreIndex0 = default(int);
         if (this.CurrentStage != StudentStage.Active)
         {
             return DomainResult.Failure(DomainFailure.Stage("'CompleteRegistered' requires stage 'Active' on entity 'Student'.", "Student.CompleteRegistered", "Active"));
         }
-        var __savedThisState = this.CaptureActionState();
-        var __savedCollection0 = this.Enrollments;
-        int __savedCount0 = 0;
-        Enrollment[] __savedTargets0 = new Enrollment[__savedCollection0.Count];
-        __EnrollmentActionState_2[] __savedTargetStates0 = new __EnrollmentActionState_2[__savedCollection0.Count];
-        foreach (var __savedTarget0 in __savedCollection0)
-        {
-            if (__savedTarget0.CurrentStage != EnrollmentStage.Registered)
-            {
-                continue;
-            }
-            __savedTargets0[__savedCount0] = __savedTarget0;
-            __savedTargetStates0[__savedCount0] = __savedTarget0.CaptureActionState_2();
-            __savedCount0++;
-        }
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfCompleteRegistered();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                __restoreIndex0 = 0;
-                while (__restoreIndex0 < __savedCount0)
-                {
-                    __savedTargets0[__restoreIndex0].RestoreActionState_2(__savedTargetStates0[__restoreIndex0]);
-                    __restoreIndex0++;
-                }
-                this.RestoreActionState(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfCompleteRegistered()
-    {
         foreach (var __target0 in new List<Enrollment>(this.Enrollments))
         {
             if (__target0.CurrentStage != EnrollmentStage.Registered)
@@ -309,53 +148,10 @@ internal class Student
     }
     internal DomainResult CompletePassing()
     {
-        int __restoreIndex0 = default(int);
         if (this.CurrentStage != StudentStage.Active)
         {
             return DomainResult.Failure(DomainFailure.Stage("'CompletePassing' requires stage 'Active' on entity 'Student'.", "Student.CompletePassing", "Active"));
         }
-        var __savedThisState = this.CaptureActionState();
-        var __savedCollection0 = this.Enrollments;
-        int __savedCount0 = 0;
-        Enrollment[] __savedTargets0 = new Enrollment[__savedCollection0.Count];
-        __EnrollmentActionState_2[] __savedTargetStates0 = new __EnrollmentActionState_2[__savedCollection0.Count];
-        foreach (var __savedTarget0 in __savedCollection0)
-        {
-            if (!__savedTarget0.IsPassing())
-            {
-                continue;
-            }
-            __savedTargets0[__savedCount0] = __savedTarget0;
-            __savedTargetStates0[__savedCount0] = __savedTarget0.CaptureActionState_2();
-            __savedCount0++;
-        }
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfCompletePassing();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                __restoreIndex0 = 0;
-                while (__restoreIndex0 < __savedCount0)
-                {
-                    __savedTargets0[__restoreIndex0].RestoreActionState_2(__savedTargetStates0[__restoreIndex0]);
-                    __restoreIndex0++;
-                }
-                this.RestoreActionState(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfCompletePassing()
-    {
         foreach (var __target0 in new List<Enrollment>(this.Enrollments))
         {
             if (!__target0.IsPassing())
@@ -376,28 +172,6 @@ internal class Student
         {
             return DomainResult.Failure(DomainFailure.Stage("'Suspend' requires stage 'Active' on entity 'Student'.", "Student.Suspend", "Active"));
         }
-        var __savedThisState = this.CaptureActionState_2();
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfSuspend();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                this.RestoreActionState_2(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfSuspend()
-    {
         this.CurrentStage = StudentStage.Suspended;
         var __arithLeft0 = this.Holds;
         var __arithRight1 = 1L;
@@ -414,28 +188,6 @@ internal class Student
         {
             return DomainResult.Failure(DomainFailure.Stage("'Reinstate' requires stage 'Suspended' on entity 'Student'.", "Student.Reinstate", "Suspended"));
         }
-        var __savedThisState = this.CaptureActionState_1();
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfReinstate();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                this.RestoreActionState_1(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfReinstate()
-    {
         this.CurrentStage = StudentStage.Active;
         return DomainResult.Success();
     }
@@ -515,45 +267,6 @@ internal class Student
         }
         var __created = new Student(__name, __email, __maxCredits, __openCredits, __holds, __completions, __lastGrade);
         return DomainResult<Student>.Success(__created);
-    }
-    internal __StudentActionState CaptureActionState() => new __StudentActionState(this.OpenCredits, this.Completions, this.LastGrade);
-    internal void RestoreActionState(__StudentActionState state)
-    {
-        this.OpenCredits = state.F0;
-        this.Completions = state.F1;
-        this.LastGrade = state.F2;
-    }
-    internal __StudentActionState_1 CaptureActionState_1() => new __StudentActionState_1(this.CurrentStage);
-    internal void RestoreActionState_1(__StudentActionState_1 state)
-    {
-        this.CurrentStage = state.F0;
-    }
-    internal __StudentActionState_2 CaptureActionState_2() => new __StudentActionState_2(this.Holds, this.CurrentStage);
-    internal void RestoreActionState_2(__StudentActionState_2 state)
-    {
-        this.Holds = state.F0;
-        this.CurrentStage = state.F1;
-    }
-    internal __StudentActionState_3 CaptureActionState_3() => new __StudentActionState_3(this.OpenCredits);
-    internal void RestoreActionState_3(__StudentActionState_3 state)
-    {
-        this.OpenCredits = state.F0;
-    }
-    internal __StudentActionState_4 CaptureActionState_4() => new __StudentActionState_4(this.OpenCredits, this._enrollments.Count);
-    internal void RestoreActionState_4(__StudentActionState_4 state)
-    {
-        this.OpenCredits = state.F0;
-        if (state.F1 == 0)
-        {
-            this._enrollments.Clear();
-        }
-        else
-        {
-            while (this._enrollments.Count > state.F1)
-            {
-                this._enrollments.RemoveAt(this._enrollments.Count - 1);
-            }
-        }
     }
     public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("University.Student", "Email", email);
 }

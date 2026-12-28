@@ -74,8 +74,7 @@ public sealed partial class DomainModuleLowering {
         Dictionary<(string Entity, string Policy), Node>? policyBodies = null,
         Dictionary<SubscriptionDispatchPlanEntry, Dictionary<string, Node>>? subscriptionBodies = null,
         ContractSplicePlan? splice = null,
-        LoweringProvenance? provenance = null,
-        bool needsActionState = false) {
+        LoweringProvenance? provenance = null) {
 
         ArgumentNullException.ThrowIfNull(metadata);
         provenance?.AddType(entity.Name, LoweringSourceLocations.Path(domain, entity), LoweringSourceLocations.Own(entity));
@@ -130,10 +129,9 @@ public sealed partial class DomainModuleLowering {
         // CurrentStage. Emitting one method per stage produced illegal duplicate members
         // (FieldService WorkOrder.Cancel on Draft/Scheduled/Blocked).
         var quantifierHelpers = new QuantifierHelperSink();
-        var rollbackCatalog = BuildActionRollbackCatalog(domain, metadata);
         AddActionMethods(entity, methods, stageEnumTypeName, postTransitionNotifyStages,
             previousStageNotifyStages, domain, metadata, splice, provenance, contractEventHooks,
-            quantifierHelpers, targetSubs, rollbackCatalog);
+            quantifierHelpers, targetSubs);
         AddOperationBindMethods(entity, domain, metadata, methods);
 
         // ── Policies as bool methods ──────────────────────────────
@@ -168,10 +166,6 @@ public sealed partial class DomainModuleLowering {
         AddAutomaticTransitionLoopGuard(entity, fields, methods);
         if (targetSubs is { Count: > 0 })
             AddNotifyCascadeDepthGuard(entity, fields, methods);
-        var actionStateTypes = rollbackCatalog.PlansFor(entity.Name).Count > 0
-            ? AddActionStateMembers(entity, props, fields, methods, rollbackCatalog, domain, metadata)
-            : [];
-        _ = needsActionState;
 
         typeDefs.Add(new TypeDefinitionNode(
             entity.Name,
@@ -182,7 +176,6 @@ public sealed partial class DomainModuleLowering {
             AccessModifier: DomainAccess.ForEntity(domain, entity),
             Semantics: Syntactic.TypeDefinitionSemantics.MutableReference
         ));
-        typeDefs.AddRange(actionStateTypes);
 
         return typeDefs;
     }
@@ -317,7 +310,7 @@ public sealed partial class DomainModuleLowering {
     internal static string EventParameterName(string name) => DomainTypeMapping.ToCamelCase(name);
 
     /// <summary>True when an action has no effect that can mutate state. Read-only query actions
-    /// need no action scope, snapshot, or rollback frame.</summary>
+    /// need no handler save or persistence boundary.</summary>
     internal static bool IsReadOnlyAction(Action action) =>
         ReadOnlyEffectClassifier.IsReadOnly(action.Effects);
 }

@@ -1368,6 +1368,12 @@ public static partial class AbiEmitter {
             }
             return Assign(erasedSlot.Read, Constant(0L));
         }
+        if (DeclaredStructType(d, ctx) is { } structType) {
+            var structSlot = ctx.Reserve();
+            var bag = Convert(Call(null, StructDefaultInfo, Constant(structType, typeof(AstTypeDefinition))), typeof(object));
+            return Assign(structSlot.Read,
+                Convert(Call(ctx.HeapLocal, HeapAllocate, bag), typeof(long)));
+        }
         if (Nullable.GetUnderlyingType(target) is not null) {
             var nullableSlot = ctx.Reserve(target);
             return Assign(nullableSlot.Read, Default(target));
@@ -1381,6 +1387,18 @@ public static partial class AbiEmitter {
         return Assign(slot.Read,
             Convert(Call(ctx.HeapLocal, HeapAllocate,
                 Convert(Constant(instance, typeof(object)), typeof(object))), typeof(long)));
+    }
+
+    /// <summary>The declared struct a <c>default</c> targets, when its default is a zeroed struct bag.</summary>
+    private static AstTypeDefinition? DeclaredStructType(Default d, Context ctx) {
+        if (d.TargetType is OptionalTypeReference)
+            return null;
+        var declared = (d.TargetType as TypeDefinitionReference)?.TypeDefinition
+            ?? (d.TargetType is null ? null : ctx.Analysis?.GetResolvedType(d.TargetType))
+            ?? ctx.Analysis?.GetResolvedType(d);
+        return declared is AstTypeDefinition { Form: TypeDeclarationForm.Struct } structType
+            ? structType
+            : null;
     }
 
     private static Expression EmitTypeOf(TypeOf t, Context ctx) {

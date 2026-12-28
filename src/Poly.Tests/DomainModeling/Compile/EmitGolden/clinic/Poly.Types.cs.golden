@@ -12,23 +12,3 @@ public enum VisitState
     Completed = 3,
     NoShow = 4
 }
-
-internal sealed class __ScheduleActionState
-{
-    internal __ScheduleActionState(string p0)
-    {
-        this.F0 = p0;
-    }
-    public string F0 { get; private set; }
-}
-
-internal sealed class __VisitActionState
-{
-    internal __VisitActionState(VisitState p0, VisitStage p1)
-    {
-        this.F0 = p0;
-        this.F1 = p1;
-    }
-    public VisitState F0 { get; private set; }
-    public VisitStage F1 { get; private set; }
-}

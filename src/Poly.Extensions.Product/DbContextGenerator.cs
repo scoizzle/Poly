@@ -150,6 +150,7 @@ public sealed partial class DbContextGenerator {
         var optionsParam = new Parameter("options",
             new NamedTypeReference("DbContextOptions",
                 TypeArguments: [new NamedTypeReference(_contextName)]));
+        var implementsUnitOfWork = Poly.DomainModeling.Lowering.DomainAccess.WorkspaceDomainApi(_domain);
 
         // DbSet properties for all entities
         foreach (var entity in _entities) {
@@ -166,6 +167,16 @@ public sealed partial class DbContextGenerator {
 
             // Build OnModelCreating entity config block
             entityConfigMethods.Add(BuildEntityConfig(entity));
+        }
+
+        if (implementsUnitOfWork) {
+            props.Add(new PropertyDefinitionNode(
+                "IsActive",
+                TypeReference.To(typeof(bool)),
+                Getter: new PropertyGetterDefinitionNode(
+                    Body: new IsPattern(
+                        new Member(new Member(new ThisReference(), "Database"), "CurrentTransaction"),
+                        new LogicalPattern(LogicalPatternKind.Not, new ConstantPattern(new Constant(null!)))))));
         }
 
         // Relationships come after every entity block: each one needs both ends' keys, declared above.
@@ -199,6 +210,12 @@ public sealed partial class DbContextGenerator {
         var trackedMethod = TrackedSubscriptionsMethod();
         if (trackedMethod is not null)
             methods.Add(trackedMethod);
+        var sharedTransactionVendor = Poly.DomainModeling.Lowering.DomainAccess.WorkspaceDomainApi(_domain)
+            && _dialect.Name is "sqlite" or "sqlserver"
+            ? _dialect.Name
+            : null;
+        if (sharedTransactionVendor is not null)
+            methods.Add(BuildCanJoinSharedTransactionMethod(sharedTransactionVendor));
         var fields = new List<FieldDefinitionNode>();
         var versionCacheType = new NamedTypeReference("Dictionary",
             TypeArguments: [
@@ -221,7 +238,6 @@ public sealed partial class DbContextGenerator {
                 IsReadOnly: true,
                 AccessModifier: AccessModifier.Private));
         }
-        List<Node>? interfaces = null;
         var usings = new List<string> {
             "Microsoft.EntityFrameworkCore",
             "Microsoft.EntityFrameworkCore.Metadata",
@@ -229,18 +245,24 @@ public sealed partial class DbContextGenerator {
             "System.Threading",
             "System.Threading.Tasks",
         };
+        if (sharedTransactionVendor is not null)
+            usings.Add("Poly.Runtime");
         if (_entities.Any(e => _storageLookup.TryGetValue(e.Name, out var store)
                 && store.Columns.Any(c => string.Equals(c.ClrTypeName, "DateTime", StringComparison.Ordinal))))
             usings.Add("System");
         // A DateTime column's UTC converter names DateTimeKind, which no other emitted member needs (#937).
         if (trackedMethod is not null)
             usings.Add("Microsoft.EntityFrameworkCore.ChangeTracking");
+        var interfaceList = new List<Node>();
+        if (implementsUnitOfWork)
+            interfaceList.Add(new NamedTypeReference("Poly.@Generated.Contracts.IStorageUnitOfWork"));
         if (_implementsStoragePort) {
             usings.Add("System.Linq");
             methods.Add(ExistsMethod());
             methods.Add(ExistsKeyMethod());
-            interfaces = [new NamedTypeReference("IStoragePort", "Poly.Runtime")];
+            interfaceList.Add(new NamedTypeReference("IStoragePort", "Poly.Runtime"));
         }
+        List<Node>? interfaces = interfaceList.Count > 0 ? interfaceList : null;
         usings = usings.Distinct(StringComparer.Ordinal).ToList();
 
         var contextType = new TypeDefinitionNode(
@@ -275,6 +297,25 @@ public sealed partial class DbContextGenerator {
     }
 
     // ── Helpers ────────────────────────────────────────────────
+
+    private MethodDefinitionNode BuildCanJoinSharedTransactionMethod(string vendor) {
+        var transactionName = "transaction";
+        var transactionParam = new Parameter(transactionName,
+            new NamedTypeReference("DbTransaction", "System.Data.Common"));
+        var currentConnection = new Invoke(new Member(
+            new Member(new ThisReference(), "Database"), "GetDbConnection"));
+        var sameTarget = new Invoke(
+            new Member(new NamedTypeReference("WorkspaceTransactionDatabase", "Poly.Runtime"), "IsSameTarget"),
+            new Constant(vendor),
+            currentConnection,
+            new Variable(transactionName));
+        return new MethodDefinitionNode(
+            "CanJoinSharedTransaction",
+            TypeReference.To(typeof(bool)),
+            Parameters: [transactionParam],
+            Body: new Block([new Return(sameTarget)]),
+            AccessModifier: AccessModifier.Public);
+    }
 
     /// <summary>
     /// <c>BumpVersions</c>: the optimistic-concurrency step. It detects changes first, because a

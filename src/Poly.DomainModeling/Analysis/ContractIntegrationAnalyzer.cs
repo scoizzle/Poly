@@ -53,6 +53,7 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
             }
         }
 
+        ValidateDirectRelationships(context, domain);
         ValidateBindScope(context, domain);
 
         foreach (var binding in domain.ContractBindings) {
@@ -198,7 +199,7 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
         }
     }
 
-    private static bool IsPrimitiveSurfaceType(string typeName) => typeName is
+    internal static bool IsPrimitiveSurfaceType(string typeName) => typeName is
         "Text" or "String" or "Number" or "Int" or "Int32" or "Int64" or "Boolean" or "Bool"
         or "Decimal" or "Float" or "Float32" or "Float64" or "Double" or "Uuid" or "Guid"
         or "Date" or "Time" or "DateTime" or "Timestamp" or "Duration" or "TimeSpan" or "Binary";
@@ -576,8 +577,15 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
             return;
         }
 
-        var action = DomainAnalysis.FindAnyNamedActionOnAnyEntity(domain, binding.ActionName);
-        if (action is null) {
+        var actionOwners = new List<(Entity Entity, IReadOnlyList<Action> Actions)>();
+        foreach (var type in domain.Types) {
+            if (type is not Entity owner)
+                continue;
+            var namedActions = DomainAnalysis.FindNamedActions(owner, binding.ActionName);
+            if (namedActions.Count > 0)
+                actionOwners.Add((owner, namedActions));
+        }
+        if (actionOwners.Count == 0) {
             RecordBinding(context, binding, contract, ContractBindingStatus.Unresolved, endpoint: null);
             context.ReportError(
                 binding,
@@ -585,11 +593,21 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
                 DomainModelDiagnosticCodes.ContractIntegration);
             return;
         }
+        if (actionOwners.Count > 1) {
+            RecordBinding(context, binding, contract, ContractBindingStatus.Unresolved, endpoint: null);
+            context.ReportError(
+                binding,
+                $"Contract binding '{binding.Name}' references action '{binding.ActionName}', which is declared on multiple entities ({string.Join(", ", actionOwners.Select(entry => entry.Entity.Name))}). A bind must identify one receiver entity; rename the actions so the handler is unambiguous.",
+                DomainModelDiagnosticCodes.ContractIntegration);
+            return;
+        }
+        var (actionOwner, actionVariants) = actionOwners[0];
+        var action = actionVariants[0];
 
         // One bind covers every variant of the name (entity-level and each stage). If those
         // variants disagree on a parameter's name or type, there is no single signature to
         // bind; first-wins would splice a body whose payload the other stage never accepted.
-        if (DisagreeingSignatures(domain, binding.ActionName) is { } signatures) {
+        if (DisagreeingSignatures(actionVariants) is { } signatures) {
             RecordBinding(context, binding, contract, ContractBindingStatus.Unresolved, endpoint: null);
             context.ReportError(
                 binding,
@@ -665,6 +683,76 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
                     DomainModelDiagnosticCodes.ContractIntegration);
             }
         }
+
+        if (classified.Status == ContractBindingStatus.Bound
+            && boundaryEndpoint is { Kind: ContractEndpointKind.Event }) {
+            ValidateEventReceiverBinding(context, domain, binding, actionOwner, actionVariants, contract, boundaryEndpoint);
+        }
+    }
+
+    /// <summary>
+    /// Validates every cross-domain direct relationship: a singular, non-owned navigation to an
+    /// imported public keyed entity whose key is a single Text/String field, backed by an explicit
+    /// companion scalar property named <c>&lt;nav&gt;&lt;KeyField&gt;</c> of the matching type.
+    /// Owned or collection navigations to an imported entity remain DMCON020 read-only-reference
+    /// violations.
+    /// </summary>
+    private static void ValidateDirectRelationships(AnalysisContext context, Domain domain) {
+        foreach (var entity in domain.Types.OfType<Entity>()) {
+            foreach (var nav in entity.Navigations) {
+                if (!DirectRelationshipFacts.TryResolveTarget(domain, nav, out _, out _))
+                    continue;
+                if (nav.SourceOwnsTarget
+                    || nav.Cardinality is not (RelationshipCardinality.OneToOne or RelationshipCardinality.ManyToOne)) {
+                    context.ReportError(
+                        nav,
+                        $"Relationship '{entity.Name}.{nav.Name}' targets imported entity '{nav.Target.TypeName}'. Cross-domain entities are read-only references: declare a singular, non-owned direct relationship with a companion scalar key property.",
+                        DomainModelDiagnosticCodes.ImportedEntityReadOnlyReference);
+                    continue;
+                }
+                if (!DirectRelationshipFacts.TryValidate(
+                        domain, nav, out _, out _, out _, out _, out var error)) {
+                    context.ReportError(
+                        nav,
+                        error!,
+                        DomainModelDiagnosticCodes.ContractEventReceiverBinding);
+                }
+            }
+        }
+    }
+
+    private static void ValidateEventReceiverBinding(
+        AnalysisContext context,
+        Domain domain,
+        ContractBinding binding,
+        Entity actionOwner,
+        IReadOnlyList<Action> actionVariants,
+        ImportedContract contract,
+        ContractEndpoint endpoint) {
+        var subject = $"Contract event binding '{binding.Name}' for '{actionOwner.Name}.{binding.ActionName}'";
+        ContractEventSubscriberPlan plan;
+        try {
+            plan = ContractEventSubscriberAnalysis.Analyze(domain, binding, actionOwner, actionVariants);
+        }
+        catch (InvalidOperationException ex) {
+            context.ReportError(
+                binding,
+                $"{subject} could not be analyzed: {ex.Message}",
+                DomainModelDiagnosticCodes.ContractIntegration);
+            return;
+        }
+        if (plan.IsStateless)
+            return;
+        if (plan.RelationshipError is not null) {
+            var candidates = ContractEventSubscriberAnalysis.DirectRelationshipCandidateCount(
+                domain, contract, actionOwner, endpoint);
+            context.ReportError(
+                binding,
+                $"{subject}: {plan.RelationshipError}",
+                candidates == 0
+                    ? DomainModelDiagnosticCodes.ContractEventReceiverUnidentified
+                    : DomainModelDiagnosticCodes.ContractEventReceiverBinding);
+        }
     }
 
     /// <summary>
@@ -734,26 +822,17 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
             || string.Equals(endpoint.SourceName ?? endpoint.Name, authoredEndpoint, StringComparison.Ordinal));
 
     /// <summary>
-    /// The distinct parameter lists of the named action's variants on the entity that owns the
-    /// name (the same first-entity rule as <see cref="DomainAnalysis.FindAnyNamedActionOnAnyEntity"/>),
-    /// formatted for the diagnostic, or null when every variant agrees.
+    /// The distinct parameter lists of the bound action's variants, formatted for the diagnostic,
+    /// or null when every variant agrees.
     /// </summary>
-    private static string? DisagreeingSignatures(Domain domain, string actionName) {
-        foreach (var type in domain.Types) {
-            if (type is not Entity entity)
-                continue;
-            var actions = DomainAnalysis.FindNamedActions(entity, actionName);
-            if (actions.Count == 0)
-                continue;
-            var signatures = actions
-                .Select(DomainAnalysis.ParameterSignature)
-                .Distinct(StringComparer.Ordinal)
-                .ToList();
-            return signatures.Count > 1
-                ? string.Join(" vs ", signatures.Select(signature => $"'{signature}'"))
-                : null;
-        }
-        return null;
+    private static string? DisagreeingSignatures(IReadOnlyList<Action> actions) {
+        var signatures = actions
+            .Select(DomainAnalysis.ParameterSignature)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        return signatures.Count > 1
+            ? string.Join(" vs ", signatures.Select(signature => $"'{signature}'"))
+            : null;
     }
 
     /// <summary>

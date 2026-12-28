@@ -809,18 +809,19 @@ public abstract class PolyDbContext : Microsoft.EntityFrameworkCore.DbContext
         }
         if (relationshipChanges is null)
             return;
-        System.Collections.Generic.List<Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry>? roots = null;
+        System.Collections.Generic.Dictionary<(Microsoft.EntityFrameworkCore.Metadata.IEntityType, Microsoft.EntityFrameworkCore.Metadata.IKey), System.Collections.Generic.Dictionary<object?[], Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry>>? principals = null;
+        System.Collections.Generic.List<Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry>? parents = null;
         foreach (var entry in relationshipChanges) {
             if (entry.State == Microsoft.EntityFrameworkCore.EntityState.Modified) {
                 foreach (var foreignKey in entry.Metadata.GetForeignKeys()) {
                     if (!IsAggregateParent(foreignKey) || !ForeignKeyChanged(entry, foreignKey))
                         continue;
-                    var original = this.FindPrincipal(foreignKey, KeyValues(entry, foreignKey, original: true));
+                    var original = this.FindPrincipal(foreignKey, KeyValues(entry, foreignKey, original: true), ref principals);
                     if (original is not null)
-                        this.AddAggregateRoot(original, ref roots);
-                    var current = this.FindPrincipal(foreignKey, KeyValues(entry, foreignKey, original: false));
+                        AddParent(original, ref parents);
+                    var current = this.FindPrincipal(foreignKey, KeyValues(entry, foreignKey, original: false), ref principals);
                     if (current is not null)
-                        this.AddAggregateRoot(current, ref roots);
+                        AddParent(current, ref parents);
                 }
             }
             else {
@@ -828,15 +829,15 @@ public abstract class PolyDbContext : Microsoft.EntityFrameworkCore.DbContext
                     if (!IsAggregateParent(foreignKey))
                         continue;
                     var parent = this.FindPrincipal(foreignKey, KeyValues(entry, foreignKey,
-                        original: entry.State == Microsoft.EntityFrameworkCore.EntityState.Deleted));
+                        original: entry.State == Microsoft.EntityFrameworkCore.EntityState.Deleted), ref principals);
                     if (parent is not null)
-                        this.AddAggregateRoot(parent, ref roots);
+                        AddParent(parent, ref parents);
                 }
             }
         }
-        if (roots is null)
+        if (parents is null)
             return;
-        foreach (var root in roots) {
+        foreach (var root in parents) {
             if (root.State != Microsoft.EntityFrameworkCore.EntityState.Unchanged)
                 continue;
             var versionProperty = this.VersionProperty(root.Metadata);
@@ -898,7 +899,8 @@ public abstract class PolyDbContext : Microsoft.EntityFrameworkCore.DbContext
 
     private Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry? FindPrincipal(
         Microsoft.EntityFrameworkCore.Metadata.IForeignKey foreignKey,
-        object?[] values) {
+        object?[] values,
+        ref System.Collections.Generic.Dictionary<(Microsoft.EntityFrameworkCore.Metadata.IEntityType, Microsoft.EntityFrameworkCore.Metadata.IKey), System.Collections.Generic.Dictionary<object?[], Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry>>? index) {
         var any = false;
         foreach (var value in values) {
             if (value is not null) {
@@ -908,52 +910,58 @@ public abstract class PolyDbContext : Microsoft.EntityFrameworkCore.DbContext
         }
         if (!any)
             return null;
-        var keyProperties = foreignKey.PrincipalKey.Properties;
-        foreach (var candidate in this.ChangeTracker.Entries()) {
-            if (!object.ReferenceEquals(candidate.Metadata, foreignKey.PrincipalEntityType))
-                continue;
-            var matches = true;
-            for (var i = 0; i < keyProperties.Count; i++) {
-                if (!object.Equals(candidate.Property(keyProperties[i]).CurrentValue, values[i])) {
-                    matches = false;
-                    break;
-                }
+        index ??= new System.Collections.Generic.Dictionary<(Microsoft.EntityFrameworkCore.Metadata.IEntityType, Microsoft.EntityFrameworkCore.Metadata.IKey), System.Collections.Generic.Dictionary<object?[], Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry>>();
+        var slot = (foreignKey.PrincipalEntityType, foreignKey.PrincipalKey);
+        if (!index.TryGetValue(slot, out var entries)) {
+            entries = new System.Collections.Generic.Dictionary<object?[], Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry>(KeyValuesComparer.Instance);
+            var keyProperties = foreignKey.PrincipalKey.Properties;
+            foreach (var candidate in this.ChangeTracker.Entries()) {
+                if (!object.ReferenceEquals(candidate.Metadata, foreignKey.PrincipalEntityType))
+                    continue;
+                var key = new object?[keyProperties.Count];
+                for (var i = 0; i < key.Length; i++)
+                    key[i] = candidate.Property(keyProperties[i]).CurrentValue;
+                entries.TryAdd(key, candidate);
             }
-            if (matches)
-                return candidate;
+            index.Add(slot, entries);
         }
-        return null;
+        return entries.TryGetValue(values, out var principal) ? principal : null;
     }
 
-    private void AddAggregateRoot(
-        Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry,
-        ref System.Collections.Generic.List<Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry>? roots) {
-        var current = entry;
-        var depth = 0;
-        while (depth++ < 64) {
-            Microsoft.EntityFrameworkCore.Metadata.IForeignKey? parentKey = null;
-            foreach (var foreignKey in current.Metadata.GetForeignKeys()) {
-                if (IsAggregateParent(foreignKey)) {
-                    parentKey = foreignKey;
-                    break;
-                }
-            }
-            if (parentKey is null)
-                break;
-            var parent = this.FindPrincipal(parentKey, KeyValues(current, parentKey,
-                original: current.State == Microsoft.EntityFrameworkCore.EntityState.Deleted));
-            if (parent is null || object.ReferenceEquals(parent, current))
-                break;
-            current = parent;
-        }
-        if (current.State != Microsoft.EntityFrameworkCore.EntityState.Unchanged)
+    private static void AddParent(
+        Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry parent,
+        ref System.Collections.Generic.List<Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry>? parents) {
+        if (parent.State != Microsoft.EntityFrameworkCore.EntityState.Unchanged)
             return;
-        roots ??= new System.Collections.Generic.List<Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry>();
-        foreach (var existing in roots) {
-            if (object.ReferenceEquals(existing, current))
+        parents ??= new System.Collections.Generic.List<Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry>();
+        foreach (var existing in parents) {
+            if (object.ReferenceEquals(existing.Entity, parent.Entity))
                 return;
         }
-        roots.Add(current);
+        parents.Add(parent);
+    }
+
+    private sealed class KeyValuesComparer : System.Collections.Generic.IEqualityComparer<object?[]> {
+        public static readonly KeyValuesComparer Instance = new KeyValuesComparer();
+
+        public bool Equals(object?[]? x, object?[]? y) {
+            if (object.ReferenceEquals(x, y))
+                return true;
+            if (x is null || y is null || x.Length != y.Length)
+                return false;
+            for (var i = 0; i < x.Length; i++) {
+                if (!object.Equals(x[i], y[i]))
+                    return false;
+            }
+            return true;
+        }
+
+        public int GetHashCode(object?[] obj) {
+            var hash = new System.HashCode();
+            foreach (var value in obj)
+                hash.Add(value);
+            return hash.ToHashCode();
+        }
     }
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess) {

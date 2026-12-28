@@ -361,10 +361,12 @@ relationship: property name `<relationshipName><KeyFieldName>` in exact spelling
 bounded `length(...)` on the producer key field is mirrored onto the derived property and its
 stored column. The author
 declares no companion scalar property — declaring a property with that exact derived name alongside
-the relationship is a compile error (`DMCON027`). The derived property is required at creation (the
-create factory/transport requires the owning key value), stores the producer key in a real stored
-column, and may be referenced by expressions, policies, guards, actions and `key(...)` as a normal
-property; it is analysis metadata/derived property, not printed by the DSL printer. The navigation
+the relationship is a compile error (`DMCON027`). When the relationship is required the derived
+property is required at creation (the create factory/transport requires the owning key value); when
+the relationship is optional the derived property is a nullable optional property (omitted/null
+allowed, nullable stored column and optional create input). It stores the producer key in a real
+stored column, and may be referenced by expressions, policies, guards, actions and `key(...)` as a
+normal property; it is analysis metadata/derived property, not printed by the DSL printer. The navigation
 lowers to no foreign-typed CLR property or storage column; storage creates a non-unique index on the
 derived column for subscriber lookup unless an existing usable index already leads with it (e.g.
 `key(runId)` or a scoped unique index).
@@ -403,7 +405,8 @@ bind). Cross-domain direct relationships are validated globally with the same ru
 collection navigations to imported entities remain `DMCON020`. A bind whose action name exists on more
 than one entity is refused instead of guessing the receiver (`#1678`). Consumer hydration filters the
 derived stored key column against the producer event's aggregate key: only related rows of the
-subscriber entity are loaded and updated (multiple rows are supported); zero related rows is a
+subscriber entity are loaded and updated (multiple rows are supported), and subscribers with an
+optional direct relationship ignore unlinked rows whose derived key is null; zero related rows is a
 successful no-op. Delivery is
 host-mediated synchronous in-context dispatch by default: a producer completion immediately
 dispatches the event (identity = producer
@@ -2834,7 +2837,8 @@ relay events are pending is refused until they are drained or the simulator is r
 delivered by the subscriber plan: a stateless handler runs payload validation with no row; a
 stateful handler hydrates the consumer entity instances whose derived stored key column matches the
 event's producer key through the handler's single direct relationship (zero matching rows is a
-successful no-op, never falling back to another entity or row). Ordering,
+successful no-op, never falling back to another entity or row; unlinked rows whose optional derived
+key is null are never matched). Ordering,
 event ids and idempotency keys are deterministic (executor-created instance ids remain process-local
 GUIDs). A bind to a read-only operation endpoint dispatches to the
 producer domain's lowered action on the same simulator, translating producer failure kind, path and

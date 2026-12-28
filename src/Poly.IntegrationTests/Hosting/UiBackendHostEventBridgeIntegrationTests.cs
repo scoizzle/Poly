@@ -34,6 +34,19 @@ public class UiBackendHostEventBridgeIntegrationTests {
         await Assert.That(solutionBuild.ExitCode).IsEqualTo(0).Because(solutionLog);
         await Assert.That(solutionLog.Contains(": warning ", StringComparison.OrdinalIgnoreCase)).IsFalse().Because(solutionLog);
 
+        var cutoverEntity = await File.ReadAllTextAsync(Path.Combine(output, "Cutover", "CutoverPlan.cs"));
+        await Assert.That(cutoverEntity).Contains("public string? ReportId { get; private set; }");
+        await Assert.That(cutoverEntity).Contains("string? reportId = default");
+        var cutoverDb = await File.ReadAllTextAsync(Path.Combine(output, "Cutover", "CutoverDbContext.cs"));
+        await Assert.That(cutoverDb).Contains("b.Property(x => x.ReportId);");
+        await Assert.That(cutoverDb).DoesNotContain("b.Property(x => x.ReportId).IsRequired()");
+        var projectionEntity = await File.ReadAllTextAsync(Path.Combine(output, "Projection", "ProjectionResult.cs"));
+        await Assert.That(projectionEntity).Contains("public string? DraftId { get; private set; }");
+        await Assert.That(projectionEntity).Contains("string? draftId = default");
+        var projectionDb = await File.ReadAllTextAsync(Path.Combine(output, "Projection", "ProjectionDbContext.cs"));
+        await Assert.That(projectionDb).Contains("b.Property(x => x.DraftId);");
+        await Assert.That(projectionDb).DoesNotContain("b.Property(x => x.DraftId).IsRequired()");
+
         var harness = Path.Combine(directory, "Harness");
         Directory.CreateDirectory(harness);
         await File.WriteAllTextAsync(Path.Combine(harness, "Harness.csproj"), """
@@ -92,21 +105,21 @@ public class UiBackendHostEventBridgeIntegrationTests {
                         ?? throw new Exception($"Create {type.Name} returned no value.");
                 }
 
-                private static void RequireDerivedKeyCreateParameter(Type type, string keyName) {
+                private static void RequireOptionalDerivedKeyCreateParameter(Type type, string keyName) {
                     var method = type.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
                         .Single(candidate => candidate.Name == "Create");
                     var parameter = method.GetParameters().SingleOrDefault(candidate => candidate.Name == keyName)
-                        ?? throw new Exception($"Create {type.Name} did not require derived key {keyName}");
-                    if (parameter.IsOptional || parameter.HasDefaultValue || parameter.ParameterType != typeof(string))
-                        throw new Exception($"Create {type.Name} did not require the derived string key {keyName}");
+                        ?? throw new Exception($"Create {type.Name} did not expose derived key {keyName}");
+                    if (!parameter.IsOptional || !parameter.HasDefaultValue || parameter.ParameterType != typeof(string))
+                        throw new Exception($"Create {type.Name} did not make the derived string key {keyName} optional");
                 }
 
                 private static async Task<int> Main() {
                     var directory = Path.Combine(Path.GetTempPath(), "polyws_uibridge_" + Guid.NewGuid().ToString("N"));
                     Directory.CreateDirectory(directory);
                     try {
-                        RequireDerivedKeyCreateParameter(typeof(CutoverPlan), "reportId");
-                        RequireDerivedKeyCreateParameter(typeof(ProjectionResult), "draftId");
+                        RequireOptionalDerivedKeyCreateParameter(typeof(CutoverPlan), "reportId");
+                        RequireOptionalDerivedKeyCreateParameter(typeof(ProjectionResult), "draftId");
                         var authoringOptions = new DbContextOptionsBuilder<AuthoringDbContext>()
                             .UseSqlite("Data Source=" + Path.Combine(directory, "authoring.sqlite")).Options;
                         var decompositionOptions = new DbContextOptionsBuilder<DecompositionDbContext>()
@@ -265,23 +278,31 @@ public class UiBackendHostEventBridgeIntegrationTests {
                                 projectionIds.Add(result.Id);
                                 db.Set<ProjectionResult>().Add(result);
                             }
+                            var unlinkedProjection = Must(ProjectionResult.Create(1, domainName: "unlinked_domain"));
+                            if (!unlinkedProjection.Id.StartsWith("proj_", StringComparison.Ordinal)
+                                || projectionIds.Contains(unlinkedProjection.Id, StringComparer.Ordinal))
+                                return Fail("unlinked projection id did not use an independent consumer prefix: " + unlinkedProjection.Id);
+                            projectionIds.Add(unlinkedProjection.Id);
+                            db.Set<ProjectionResult>().Add(unlinkedProjection);
                             db.SaveChanges();
                         }
                         string matchingProjectionId;
                         using (var verify = new ProjectionDbContext(projectionOptions)) {
                             var results = verify.Set<ProjectionResult>().ToList();
-                            if (results.Count != projectionDomains.Length
+                            if (results.Count != projectionDomains.Length + 1
                                 || !results.Select(result => result.Id).OrderBy(id => id, StringComparer.Ordinal)
                                     .SequenceEqual(projectionIds.OrderBy(id => id, StringComparer.Ordinal), StringComparer.Ordinal)
-                                || results.Select(result => result.DomainName).Distinct(StringComparer.Ordinal).Count() != projectionDomains.Length
-                                || !results.Select(result => result.DomainName).OrderBy(name => name, StringComparer.Ordinal)
+                                || results.Where(result => result.DraftId is not null).Select(result => result.DomainName).Distinct(StringComparer.Ordinal).Count() != projectionDomains.Length
+                                || !results.Where(result => result.DraftId is not null).Select(result => result.DomainName).OrderBy(name => name, StringComparer.Ordinal)
                                     .SequenceEqual(projectionDomains.OrderBy(name => name, StringComparer.Ordinal), StringComparer.Ordinal)
-                                || !results.Select(result => result.DraftId).OrderBy(id => id, StringComparer.Ordinal)
+                                || !results.Where(result => result.DraftId is not null).Select(result => result.DraftId!).OrderBy(id => id, StringComparer.Ordinal)
                                     .SequenceEqual(projectionDraftIds.OrderBy(id => id, StringComparer.Ordinal), StringComparer.Ordinal))
                                 return Fail("seeded ProjectionResult rows did not persist with distinct ids, domains and draft ids");
                             matchingProjectionId = results.Single(result => result.DraftId == runId).Id;
                             if (results.Count(result => result.DraftId == runId) != 1)
                                 return Fail("seeded ProjectionResult rows did not have exactly one related row");
+                            if (results.Count(result => result.DraftId is null) != 1)
+                                return Fail("seeded ProjectionResult rows did not include one unlinked row");
                             if (results.Any(result => result.DraftRecorded))
                                 return Fail("seeded ProjectionResult rows were already draftRecorded");
                         }
@@ -301,12 +322,12 @@ public class UiBackendHostEventBridgeIntegrationTests {
                         }
                         using (var verify = new ProjectionDbContext(projectionOptions)) {
                             var results = verify.Set<ProjectionResult>().ToList();
-                            if (results.Count != projectionDomains.Length
+                            if (results.Count != projectionDomains.Length + 1
                                 || !results.Select(result => result.Id).OrderBy(id => id, StringComparer.Ordinal)
                                     .SequenceEqual(projectionIds.OrderBy(id => id, StringComparer.Ordinal), StringComparer.Ordinal)
-                                || !results.Select(result => result.DomainName).OrderBy(name => name, StringComparer.Ordinal)
+                                || !results.Where(result => result.DraftId is not null).Select(result => result.DomainName).OrderBy(name => name, StringComparer.Ordinal)
                                     .SequenceEqual(projectionDomains.OrderBy(name => name, StringComparer.Ordinal), StringComparer.Ordinal)
-                                || !results.Select(result => result.DraftId).OrderBy(id => id, StringComparer.Ordinal)
+                                || !results.Where(result => result.DraftId is not null).Select(result => result.DraftId!).OrderBy(id => id, StringComparer.Ordinal)
                                     .SequenceEqual(projectionDraftIds.OrderBy(id => id, StringComparer.Ordinal), StringComparer.Ordinal)
                                 || results.Any(result => result.Revision != 1 || result.Success || result.HasDdl))
                                 return Fail("Projection event changed the seeded row count, ids, domains, draft ids or unrelated fields");
@@ -315,6 +336,9 @@ public class UiBackendHostEventBridgeIntegrationTests {
                                 if (row.DraftRecorded != shouldMatch)
                                     return Fail($"Projection event set draftRecorded={row.DraftRecorded} on {row.DomainName} ({row.Id}); expected {shouldMatch}");
                             }
+                            var unlinked = results.Single(result => result.DraftId is null);
+                            if (unlinked.DraftRecorded)
+                                return Fail("Projection event updated the unlinked row with a null derived key");
                         }
                         using (var verify = new DecompositionDbContext(decompositionOptions)) {
                             if (!verify.Set<DecompositionRun>().Single(run => run.Id == runId).Published)
@@ -378,7 +402,7 @@ public class UiBackendHostEventBridgeIntegrationTests {
                         }
                         using (var verify = new ProjectionDbContext(projectionOptions)) {
                             var results = verify.Set<ProjectionResult>().ToList();
-                            if (results.Count != projectionDomains.Length
+                            if (results.Count != projectionDomains.Length + 1
                                 || results.Count(result => result.DraftRecorded) != 1
                                 || results.Single(result => result.DraftRecorded).Id != matchingProjectionId)
                                 return Fail("Cutover flow mutated an unrelated ProjectionResult row");

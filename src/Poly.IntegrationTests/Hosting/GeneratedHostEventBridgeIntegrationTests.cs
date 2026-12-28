@@ -68,14 +68,15 @@ public class GeneratedHostEventBridgeIntegrationTests {
         });
         await Assert.That(solutionBuild.ExitCode).IsEqualTo(0).Because(solutionBuild.Stdout + solutionBuild.Stderr);
 
-        // Relationship-only model: the derived stored key is a real required CLR property,
-        // required Create parameter, mapped required DB column and non-unique index.
+        // Relationship-only model with an optional relationship: the derived stored key is a
+        // nullable CLR property, optional Create parameter, mapped nullable DB column and non-unique index.
         var entitySource = await File.ReadAllTextAsync(Path.Combine(output, "Consumer", "ProjectionResult.cs"));
-        await Assert.That(entitySource).Contains("public string RunId { get; private set; } = default!;");
-        await Assert.That(entitySource).Contains("public static DomainResult<ProjectionResult> Create(string runId)");
-        await Assert.That(entitySource).Contains("DomainFailure.Required(\"'runId' is required.\", \"ProjectionResult.runId\")");
+        await Assert.That(entitySource).Contains("public string? RunId { get; private set; }");
+        await Assert.That(entitySource).Contains("public static DomainResult<ProjectionResult> Create(string? runId = default)");
+        await Assert.That(entitySource).DoesNotContain("'runId' is required.");
         var dbContextSource = await File.ReadAllTextAsync(Path.Combine(output, "Consumer", "ConsumerDbContext.cs"));
-        await Assert.That(dbContextSource).Contains("b.Property(x => x.RunId).HasColumnType(\"TEXT\").IsRequired();");
+        await Assert.That(dbContextSource).Contains("b.Property(x => x.RunId).HasColumnType(\"TEXT\");");
+        await Assert.That(dbContextSource).DoesNotContain("b.Property(x => x.RunId).HasColumnType(\"TEXT\").IsRequired()");
         await Assert.That(dbContextSource).Contains("b.HasIndex(x => x.RunId);");
 
         var harness = Path.Combine(directory, "Harness");
@@ -148,10 +149,10 @@ public class GeneratedHostEventBridgeIntegrationTests {
                         var runIdParameter = create?.GetParameters().SingleOrDefault(parameter => parameter.Name == "runId");
                         if (create is null
                             || runIdParameter is null
-                            || runIdParameter.IsOptional
-                            || runIdParameter.HasDefaultValue
+                            || !runIdParameter.IsOptional
+                            || !runIdParameter.HasDefaultValue
                             || runIdParameter.ParameterType != typeof(string))
-                            return Fail("generated ProjectionResult.Create did not require the derived string runId key");
+                            return Fail("generated ProjectionResult.Create did not allow omitting the optional derived string runId key");
 
                         var consumerRunIds = new[] { producerIds[0], producerIds[0], producerIds[1], "drun_unrelated" };
                         List<string> consumerIds;
@@ -159,17 +160,22 @@ public class GeneratedHostEventBridgeIntegrationTests {
                             seedConsumer.Database.EnsureCreated();
                             foreach (var runId in consumerRunIds)
                                 seedConsumer.Set<ProjectionResult>().Add(Must(ProjectionResult.Create(runId: runId)));
+                            seedConsumer.Set<ProjectionResult>().Add(Must(ProjectionResult.Create()));
                             seedConsumer.SaveChanges();
                             var rows = seedConsumer.Set<ProjectionResult>().ToList();
                             consumerIds = rows.OrderBy(row => row.Id, StringComparer.Ordinal).Select(row => row.Id).ToList();
-                            if (rows.Count != consumerRunIds.Length
+                            if (rows.Count != consumerRunIds.Length + 1
                                 || rows.Any(row => !row.Id.StartsWith("proj_", StringComparison.Ordinal)
                                     || producerIds.Contains(row.Id, StringComparer.Ordinal))
                                 || rows.Select(row => row.Id).Distinct(StringComparer.Ordinal).Count() != rows.Count)
                                 return Fail("consumer ids were not independently prefixed");
-                            if (!rows.Select(row => row.RunId).OrderBy(id => id, StringComparer.Ordinal)
+                            var linkedRows = rows.Where(row => row.RunId is not null).ToList();
+                            if (linkedRows.Count != consumerRunIds.Length
+                                || !linkedRows.Select(row => row.RunId!).OrderBy(id => id, StringComparer.Ordinal)
                                     .SequenceEqual(consumerRunIds.OrderBy(id => id, StringComparer.Ordinal), StringComparer.Ordinal))
                                 return Fail("seeded consumer rows did not store the derived runId column");
+                            if (rows.Count(row => row.RunId is null) != 1)
+                                return Fail("seeded consumer rows did not include one unlinked row with a null derived key");
                             if (rows.Count(row => row.RunId == producerIds[0]) != 2)
                                 return Fail("seeded consumer rows did not store multiple rows with the same owning key");
                         }
@@ -222,7 +228,7 @@ public class GeneratedHostEventBridgeIntegrationTests {
                         }
                         using (var consumerDb = new ConsumerDbContext(consumerOptions)) {
                             var rows = consumerDb.Set<ProjectionResult>().ToList();
-                            if (rows.Count != consumerRunIds.Length
+                            if (rows.Count != consumerRunIds.Length + 1
                                 || !rows.Select(row => row.Id).OrderBy(id => id, StringComparer.Ordinal).SequenceEqual(consumerIds, StringComparer.Ordinal))
                                 return Fail("zero-related no-op changed consumer row count or ids");
                             foreach (var row in rows) {
@@ -789,4 +795,196 @@ public class GeneratedHostEventBridgeIntegrationTests {
         await Assert.That(run.Stdout.Trim()).IsEqualTo("ok");
     }
 
+
+    private const string RequiredConsumer = """
+        domain Consumer
+        uses sqlite
+        uses producer
+
+        ProjectionResult: entity key(Id) {
+          Id: Text unique prefixed("proj_")
+          run: DecompositionRun
+          draftRecorded: Boolean default(false)
+          OnDraftRecorded: action (request: DraftRecordedPayload) {
+            assign draftRecorded to true
+          }
+        }
+
+        ObserveDraftRecorded: bind Producer DraftRecorded to OnDraftRecorded request
+        """;
+
+    [Test]
+    [Timeout(600_000)]
+    public async Task BuiltWorkspace_RequiredRelationshipRequiresRunIdAndRoutesOnlyRelatedRows(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var directory = await BuildWorkspaceAsync(new Dictionary<string, string> {
+            ["producer.poly"] = Producer,
+            ["consumer.poly"] = RequiredConsumer,
+        });
+        var output = Path.Combine(directory, "out");
+
+        // A required relationship derives a required stored key: non-nullable CLR property,
+        // required Create parameter, mapped required DB column and non-unique index.
+        var entitySource = await File.ReadAllTextAsync(Path.Combine(output, "Consumer", "ProjectionResult.cs"));
+        await Assert.That(entitySource).Contains("public string RunId { get; private set; } = default!;");
+        await Assert.That(entitySource).Contains("public static DomainResult<ProjectionResult> Create(string runId)");
+        await Assert.That(entitySource).Contains("DomainFailure.Required(\"'runId' is required.\", \"ProjectionResult.runId\")");
+        var dbContextSource = await File.ReadAllTextAsync(Path.Combine(output, "Consumer", "ConsumerDbContext.cs"));
+        await Assert.That(dbContextSource).Contains("b.Property(x => x.RunId).HasColumnType(\"TEXT\").IsRequired();");
+        await Assert.That(dbContextSource).Contains("b.HasIndex(x => x.RunId);");
+
+        var run = await RunHarnessAsync(directory, """
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+            using System.Linq;
+            using System.Reflection;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Consumer;
+            using Microsoft.EntityFrameworkCore;
+            using Poly.Generated.Contracts;
+            using Poly.Generated.Host;
+            using Poly.Runtime;
+            using Producer;
+
+            internal static class Program {
+                private sealed class Port : IStoragePort {
+                    public bool Exists(string entity, string property, string value) => false;
+                    public bool ExistsKey(string entity, System.Collections.Generic.IReadOnlyList<string> properties, System.Collections.Generic.IReadOnlyList<string> values) => false;
+                }
+
+                private static T Must<T>(DomainResult<T> result) =>
+                    result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
+
+                private static async Task<int> Main() {
+                    var directory = Path.Combine(Path.GetTempPath(), "polyws_reqbridge_" + Guid.NewGuid().ToString("N"));
+                    Directory.CreateDirectory(directory);
+                    var producerPath = Path.Combine(directory, "producer.sqlite");
+                    var consumerPath = Path.Combine(directory, "consumer.sqlite");
+                    try {
+                        var producerOptions = new DbContextOptionsBuilder<ProducerDbContext>()
+                            .UseSqlite("Data Source=" + producerPath).Options;
+                        var consumerOptions = new DbContextOptionsBuilder<ConsumerDbContext>()
+                            .UseSqlite("Data Source=" + consumerPath).Options;
+                        using (var seedProducer = new ProducerDbContext(producerOptions)) {
+                            seedProducer.Database.EnsureCreated();
+                            for (var index = 0; index < 3; index++)
+                                seedProducer.Set<DecompositionRun>().Add(Must(DecompositionRun.Create()));
+                            seedProducer.SaveChanges();
+                        }
+                        List<string> producerIds;
+                        using (var verifyProducer = new ProducerDbContext(producerOptions))
+                            producerIds = verifyProducer.Set<DecompositionRun>().OrderBy(run => run.Id).Select(run => run.Id).ToList();
+                        if (producerIds.Count != 3 || producerIds.Distinct(StringComparer.Ordinal).Count() != 3)
+                            return Fail("seeded producer ids were not distinct");
+
+                        var create = typeof(ProjectionResult).GetMethods(BindingFlags.Static | BindingFlags.Public)
+                            .SingleOrDefault(method => method.Name == "Create");
+                        var runIdParameter = create?.GetParameters().SingleOrDefault(parameter => parameter.Name == "runId");
+                        if (create is null
+                            || create.GetParameters().Length != 1
+                            || runIdParameter is null
+                            || runIdParameter.IsOptional
+                            || runIdParameter.HasDefaultValue
+                            || runIdParameter.ParameterType != typeof(string))
+                            return Fail("generated ProjectionResult.Create did not require the derived string runId key");
+
+                        var consumerRunIds = new[] { producerIds[0], producerIds[0], producerIds[1], "drun_unrelated" };
+                        List<string> consumerIds;
+                        using (var seedConsumer = new ConsumerDbContext(consumerOptions)) {
+                            seedConsumer.Database.EnsureCreated();
+                            foreach (var runId in consumerRunIds)
+                                seedConsumer.Set<ProjectionResult>().Add(Must(ProjectionResult.Create(runId: runId)));
+                            seedConsumer.SaveChanges();
+                            var rows = seedConsumer.Set<ProjectionResult>().ToList();
+                            consumerIds = rows.OrderBy(row => row.Id, StringComparer.Ordinal).Select(row => row.Id).ToList();
+                            if (rows.Count != consumerRunIds.Length
+                                || rows.Any(row => !row.Id.StartsWith("proj_", StringComparison.Ordinal)
+                                    || producerIds.Contains(row.Id, StringComparer.Ordinal))
+                                || rows.Select(row => row.Id).Distinct(StringComparer.Ordinal).Count() != rows.Count)
+                                return Fail("consumer ids were not independently prefixed");
+                            if (!rows.Select(row => row.RunId).OrderBy(id => id, StringComparer.Ordinal)
+                                    .SequenceEqual(consumerRunIds.OrderBy(id => id, StringComparer.Ordinal), StringComparer.Ordinal))
+                                return Fail("seeded consumer rows did not store the derived runId column");
+                            if (rows.Count(row => row.RunId == producerIds[0]) != 2)
+                                return Fail("seeded consumer rows did not store multiple rows with the same owning key");
+                        }
+
+                        var handler = new ConsumerObserveDraftRecordedEventHandler(consumerOptions);
+                        var dispatcher = new ProducerDraftRecordedEventDispatcher {
+                            ConsumerObserveDraftRecordedHandler = handler.Handle,
+                        };
+
+                        using (var producerDb = new ProducerDbContext(producerOptions)) {
+                            var actions = new DecompositionRunActions(producerDb, dispatcher);
+                            var published = await actions.PublishDraftAsync(producerIds[0], "draft", CancellationToken.None);
+                            if (!published.IsSuccess)
+                                return Fail("publish p1 failed: " + published.ErrorMessage);
+                        }
+                        using (var consumerDb = new ConsumerDbContext(consumerOptions)) {
+                            var rows = consumerDb.Set<ProjectionResult>().ToList();
+                            if (rows.Count != consumerRunIds.Length
+                                || !rows.Select(row => row.Id).OrderBy(id => id, StringComparer.Ordinal).SequenceEqual(consumerIds, StringComparer.Ordinal))
+                                return Fail("required relationship dispatch changed seeded row count or ids");
+                            foreach (var row in rows) {
+                                var related = row.RunId == producerIds[0];
+                                if (row.DraftRecorded != related)
+                                    return Fail($"required row {row.Id} DraftRecorded={row.DraftRecorded}; expected {related}");
+                            }
+                        }
+
+                        using (var producerDb = new ProducerDbContext(producerOptions)) {
+                            var actions = new DecompositionRunActions(producerDb, dispatcher);
+                            var published = await actions.PublishDraftAsync(producerIds[1], "draft", CancellationToken.None);
+                            if (!published.IsSuccess)
+                                return Fail("publish p2 failed: " + published.ErrorMessage);
+                        }
+                        using (var consumerDb = new ConsumerDbContext(consumerOptions)) {
+                            foreach (var row in consumerDb.Set<ProjectionResult>().ToList()) {
+                                var related = row.RunId == producerIds[0] || row.RunId == producerIds[1];
+                                if (row.DraftRecorded != related)
+                                    return Fail($"required row {row.Id} DraftRecorded={row.DraftRecorded} after second publish; expected {related}");
+                            }
+                        }
+
+                        using (var producerDb = new ProducerDbContext(producerOptions)) {
+                            var actions = new DecompositionRunActions(producerDb, dispatcher);
+                            var empty = await actions.PublishDraftAsync(producerIds[2], "draft", CancellationToken.None);
+                            if (!empty.IsSuccess)
+                                return Fail("zero-related required dispatch failed: " + empty.ErrorMessage);
+                        }
+                        using (var producerDb = new ProducerDbContext(producerOptions)) {
+                            if (!producerDb.Set<DecompositionRun>().Single(run => run.Id == producerIds[2]).Published)
+                                return Fail("zero-related required no-op did not persist producer state");
+                        }
+                        using (var consumerDb = new ConsumerDbContext(consumerOptions)) {
+                            var rows = consumerDb.Set<ProjectionResult>().ToList();
+                            if (rows.Count != consumerRunIds.Length
+                                || !rows.Select(row => row.Id).OrderBy(id => id, StringComparer.Ordinal).SequenceEqual(consumerIds, StringComparer.Ordinal))
+                                return Fail("zero-related required no-op changed consumer row count or ids");
+                            foreach (var row in rows) {
+                                var related = row.RunId == producerIds[0] || row.RunId == producerIds[1];
+                                if (row.DraftRecorded != related)
+                                    return Fail("zero-related required no-op mutated a consumer row");
+                            }
+                        }
+                        Console.WriteLine("ok");
+                        return 0;
+                    }
+                    finally {
+                        if (Directory.Exists(directory))
+                            Directory.Delete(directory, recursive: true);
+                    }
+                }
+
+                private static int Fail(string message) {
+                    Console.Error.WriteLine(message);
+                    return 1;
+                }
+            }
+            """);
+        await Assert.That(run.ExitCode).IsEqualTo(0).Because(run.Stdout + run.Stderr);
+        await Assert.That(run.Stdout.Trim()).IsEqualTo("ok");
+    }
 }

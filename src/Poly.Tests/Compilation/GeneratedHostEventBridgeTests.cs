@@ -211,7 +211,7 @@ public sealed class GeneratedHostEventBridgeTests {
                     {
                         seed.Database.EnsureCreated();
                         foreach (var id in new[] { "p1", "p2", "p4" })
-                            seed.Set<ProjectionResult>().Add(Must(ProjectionResult.Create(id, id, seed)));
+                            seed.Set<ProjectionResult>().Add(Must(ProjectionResult.Create(id, seed, runId: id)));
                         seed.SaveChanges();
                     }
 
@@ -498,14 +498,14 @@ public sealed class GeneratedHostEventBridgeTests {
                     {
                         seed.Database.EnsureCreated();
                         foreach (var id in new[] { "r1", "r2" })
-                            seed.Set<Mid>().Add(Must(Mid.Create(id, id, seed)));
+                            seed.Set<Mid>().Add(Must(Mid.Create(id, seed, runId: id)));
                         seed.SaveChanges();
                     }
                     using (var seed = new GammaDbContext(gammaOptions))
                     {
                         seed.Database.EnsureCreated();
                         foreach (var id in new[] { "r1", "r2" })
-                            seed.Set<Leaf>().Add(Must(Leaf.Create(id, id, seed)));
+                            seed.Set<Leaf>().Add(Must(Leaf.Create(id, seed, midId: id)));
                         seed.SaveChanges();
                     }
 
@@ -647,7 +647,7 @@ public sealed class GeneratedHostEventBridgeTests {
                     {
                         seed.Database.EnsureCreated();
                         foreach (var id in new[] { "a1", "a2" })
-                            seed.Set<Item>().Add(Must(Item.Create(id, id, seed)));
+                            seed.Set<Item>().Add(Must(Item.Create(id, seed, accountId: id)));
                         seed.SaveChanges();
                     }
 
@@ -867,8 +867,8 @@ public sealed class GeneratedHostEventBridgeTests {
                     using (var seed = new ConsumerDbContext(consumerOptions))
                     {
                         seed.Database.EnsureCreated();
-                        seed.Set<Item>().Add(Must(Item.Create(id, "run_abc", seed)));
-                        seed.Set<Item>().Add(Must(Item.Create(other, "other", seed)));
+                        seed.Set<Item>().Add(Must(Item.Create(id, seed, runId: "run_abc")));
+                        seed.Set<Item>().Add(Must(Item.Create(other, seed, runId: "other")));
                         seed.SaveChanges();
                     }
                     var handler = new ConsumerObserveEventHandler(consumerOptions);
@@ -930,8 +930,16 @@ public sealed class GeneratedHostEventBridgeTests {
     [Test]
     public async Task HostEventBridge_RelationshipZeroRelatedRows_IsSuccessfulNoOp_SimulatorParity() {
         var compiled = Compile(("producer.poly", Producer), ("consumer.poly", Consumer));
-        var handlers = compiled.Documents.Single(document => document.DomainName == "Consumer")
-            .Files.Single(file => file.FileName == "ConsumerHandlers.cs").Source;
+        var consumer = compiled.Documents.Single(document => document.DomainName == "Consumer");
+        var entity = consumer.Files.Single(file => file.FileName == "ProjectionResult.cs").Source;
+        var dbContext = consumer.Files.Single(file => file.FileName == "ConsumerDbContext.cs").Source;
+        var handlers = consumer.Files.Single(file => file.FileName == "ConsumerHandlers.cs").Source;
+        await Assert.That(entity).Contains("public string? RunId { get; private set; }");
+        await Assert.That(entity).Contains("string? runId = default");
+        await Assert.That(entity).DoesNotContain("'runId' is required.");
+        await Assert.That(dbContext).Contains("b.Property(x => x.RunId).HasColumnType(\"TEXT\");");
+        await Assert.That(dbContext).DoesNotContain("b.Property(x => x.RunId).HasColumnType(\"TEXT\").IsRequired()");
+        await Assert.That(dbContext).Contains("b.HasIndex(x => x.RunId);");
         await Assert.That(handlers).Contains("x.RunId == aggregateId");
         await Assert.That(handlers).Contains("string aggregateId");
 
@@ -966,8 +974,8 @@ public sealed class GeneratedHostEventBridgeTests {
                     using (var seed = new ConsumerDbContext(consumerOptions))
                     {
                         seed.Database.EnsureCreated();
-                        seed.Set<ProjectionResult>().Add(Must(ProjectionResult.Create("p1", "p1", seed)));
-                        seed.Set<ProjectionResult>().Add(Must(ProjectionResult.Create("p9", "other", seed)));
+                        seed.Set<ProjectionResult>().Add(Must(ProjectionResult.Create("p1", seed, runId: "p1")));
+                        seed.Set<ProjectionResult>().Add(Must(ProjectionResult.Create("p9", seed, runId: "other")));
                         seed.SaveChanges();
                     }
 
@@ -1038,4 +1046,37 @@ public sealed class GeneratedHostEventBridgeTests {
         await Assert.That(Convert.ToBoolean(simulator.FindInstance("consumer", unrelated.InstanceId!)!.Properties["draftRecorded"])).IsFalse();
     }
 
+
+    private const string RequiredConsumer = """
+        domain Consumer
+        uses sqlite
+        uses producer
+
+        ProjectionResult: entity key(Id) {
+          Id: Text unique prefixed("proj_")
+          run: DecompositionRun
+          draftRecorded: Boolean default(false)
+          OnDraftRecorded: action (request: DraftRecordedPayload) {
+            assign draftRecorded to true
+          }
+        }
+
+        ObserveDraftRecorded: bind Producer DraftRecorded to OnDraftRecorded request
+        """;
+
+    [Test]
+    public async Task HostEventBridge_RequiredRelationship_GeneratedCreateRequiresRunIdAndColumnIsRequired() {
+        var compiled = Compile(("producer.poly", Producer), ("consumer.poly", RequiredConsumer));
+        var consumer = compiled.Documents.Single(document => document.DomainName == "Consumer");
+        var entity = consumer.Files.Single(file => file.FileName == "ProjectionResult.cs").Source;
+        var dbContext = consumer.Files.Single(file => file.FileName == "ConsumerDbContext.cs").Source;
+        var handlers = consumer.Files.Single(file => file.FileName == "ConsumerHandlers.cs").Source;
+        await Assert.That(entity).Contains("public string RunId { get; private set; } = default!;");
+        await Assert.That(entity).Contains("Create(string runId)");
+        await Assert.That(entity).Contains("DomainFailure.Required(\"'runId' is required.\", \"ProjectionResult.runId\")");
+        await Assert.That(entity).DoesNotContain("string? RunId");
+        await Assert.That(dbContext).Contains("b.Property(x => x.RunId).HasColumnType(\"TEXT\").IsRequired();");
+        await Assert.That(dbContext).Contains("b.HasIndex(x => x.RunId);");
+        await Assert.That(handlers).Contains("x.RunId == aggregateId");
+    }
 }

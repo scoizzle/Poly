@@ -108,7 +108,7 @@ public sealed class Wave12DirectRelationshipGenerationTests {
             """
             Projection: entity key(runId) {
               Id: Text unique prefixed("proj_")
-              run: Run optional
+              run: Run
             }
             """);
 
@@ -123,7 +123,7 @@ public sealed class Wave12DirectRelationshipGenerationTests {
             Projection: entity key(runId, Code) {
               Id: Text unique prefixed("proj_")
               Code: Text
-              run: Run optional
+              run: Run
             }
             """);
 
@@ -150,7 +150,7 @@ public sealed class Wave12DirectRelationshipGenerationTests {
 
             Entry: entity key(Id) {
               Id: Text unique prefixed("ent_")
-              run: Run optional
+              run: Run
               parent: Parent
             }
             """;

@@ -87,7 +87,7 @@ public sealed partial class MinimalApiGenerator {
                 new Member(new NamedTypeReference(resolved.StageEnumTypeName!), stageName));
             yield return new GuardSpec(
                 null, null, stagePredicate, null, true,
-                ("Stage",
+                (nameof(Poly.Runtime.DomainFailureKind.Stage),
                     $"'{definition.Name}' requires stage '{stageName}' on entity '{entity.Name}'.",
                     $"{entity.Name}.{definition.Name}", stageName));
         }

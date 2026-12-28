@@ -18,6 +18,9 @@ public sealed partial class MinimalApiGenerator {
     /// <summary>One watched navigation: every <c>when</c> its entity declares on it, at entity level or in a stage.</summary>
     private sealed record WatchedNavigation(Entity Watcher, StorageNavigation Navigation, IReadOnlyList<StageSubscription> Subscriptions) {
         public string Token => $"{Watcher.Name}.{Navigation.PropertyName}";
+        /// <summary>A relationship with a resolved inverse navigation notifies through that inverse at notify time;
+        /// only a one-way navigation needs its watcher rows restored by the host.</summary>
+        public bool RequiresRestore => Navigation.InversePropertyName is null;
     }
 
     /// <summary>The stages a route's effects can move an entity into, and the entities they create. Types and stages, never
@@ -41,10 +44,11 @@ public sealed partial class MinimalApiGenerator {
 
     /// <summary>
     /// The call that restores the stored watchers of everything <paramref name="moves"/> can transition, or nothing when it
-    /// transitions nothing a <c>when</c> watches. The first argument names the watched navigations the route's own effects
-    /// reach; the second those only a handler reaches, which the host follows from the watchers it found.
+    /// transitions nothing a one-way <c>when</c> watches. Inverse-resolved subscriptions need no loader: notification
+    /// resolves through the target's inverse navigation. Cascades still propagate through every fired subscription so a
+    /// route that only triggers an inverse watcher can still reach a one-way watcher whose handler runs in the cascade.
     /// </summary>
-    private IEnumerable<Node> RestoreSubscribersCall(StageMoves moves) {
+    private IEnumerable<Node> RestoreSubscribersCall(StageMoves moves, Node cancellationToken) {
         if (_catalog is null)
             return [];
         var fired = FiredBy(moves);
@@ -54,7 +58,8 @@ public sealed partial class MinimalApiGenerator {
         var handled = new HashSet<StageSubscription>(System.Collections.Generic.ReferenceEqualityComparer.Instance);
         for (var pending = fired; pending.Count > 0; pending = FiredBy(cascade).Where(f => !handled.Contains(f.Subscription)).ToList()) {
             foreach (var (watched, subscription) in pending) {
-                handled.Add(subscription);
+                if (!handled.Add(subscription))
+                    continue;
                 CollectMoves(watched.Watcher, subscription.Effects, cascade);
             }
         }
@@ -63,10 +68,14 @@ public sealed partial class MinimalApiGenerator {
         // A handler that creates can hand the action a row only the handler reached, so the action's own moves stay in play.
         if (cascade.Created.Count > 0)
             cascaded.AddRange(fired);
+        var restoreFired = fired.Where(f => f.Watched.RequiresRestore).ToList();
+        var restoreCascaded = cascaded.Where(f => f.Watched.RequiresRestore).ToList();
+        if (restoreFired.Count == 0 && restoreCascaded.Count == 0)
+            return [];
         _restoresSubscribers = true;
         return [ConfiguredAwait(new Invoke(
             new Member(new NamedTypeReference($"{_domain.Name}SubscriberLoader"), SubscriberLoaderMethod),
-            Db, new Constant(Tokens(fired, created)), new Constant(Tokens(cascaded, created))))];
+            Db, new Constant(Tokens(restoreFired, created)), new Constant(Tokens(restoreCascaded, created)), cancellationToken))];
     }
 
     /// <summary>
@@ -169,25 +178,30 @@ public sealed partial class MinimalApiGenerator {
             $"'{entity.Name}.{relationshipName}' cannot be served over HTTP: no relationship has that name, so what it transitions is unknown.");
 
     /// <summary>
-    /// The local function every such route calls. Each round takes the loaded instances of the navigations in play, reads their
-    /// stored watchers with one query per navigation, and loads what each new watcher's handlers read. The first round is the
-    /// route's own; the rest follow the handlers until a round finds nothing new. Registration is the DbContext's tracked hook
-    /// (<see cref="DbContextGenerator"/>), which restores subscribers when EF tracks them; the host owns only what to load.
+    /// The local function every such route calls. It walks the comma-delimited tokens one at a time, restoring only the
+    /// one-way watchers each token names. Tracked watcher rows are restored from the change tracker directly (loading
+    /// only their own subscription reads); untracked matching watchers are queried with those same bounded reads. The
+    /// first round is the route's own; cascaded tokens are re-queued only when a round made progress, and each token
+    /// and target key is processed once.
     /// </summary>
     private TypeDefinitionNode? BuildSubscriberLoaderType(string dbContextName) {
         if (!_restoresSubscribers)
             return null;
-        var locals = new HashSet<string>(["db", "moved", "cascaded", "seen", "rounds", "watching", "before", "e", "t", "key"], StringComparer.Ordinal);
-        var watching = new Variable("watching");
-        var seen = new Variable("seen");
-        var rounds = new Variable("rounds");
-        Node Round(string method, params Node[] arguments) => new Invoke(new Member(new Variable("rounds"), method), arguments);
-        Node SeenCount() => new Member(new Variable("seen"), "Count");
-        Node Watching(string token) => new Invoke(new Member(watching, "Contains"), new Constant(token));
-        Node FirstSeen(string token, Variable key) =>
-            new Invoke(new Member(new Variable("seen"), "Add"), new InterpolatedString([token + " ", ""], [key]));
+        var restoreWatchers = WatchedNavigations.Where(w => w.RequiresRestore).ToList();
+        if (restoreWatchers.Count == 0)
+            return null;
+        var loaderTypeName = $"{_domain.Name}SubscriberLoader";
+        var locals = new HashSet<string>([
+            "db", "moved", "cascaded", "ct", "entry", "e", "t",
+        ], StringComparer.Ordinal);
+        NamedTypeReference CollectionType(string name) => new("System.Collections.Generic." + name, TypeArguments: [TypeReference.To(typeof(string))]);
+        var intList = new NamedTypeReference("List", TypeArguments: [TypeReference.To(typeof(int))]);
+        var intCollectionType = CollectionType("HashSet");
+        var queueType = CollectionType("Queue");
+
+        Node EntryOf(Node variable) => new Invoke(new Member(new Variable("db"), "Entry"), variable);
         Node Tracked(Entity entity) => new Invoke(new Member(new Member(new Variable("db"), "ChangeTracker"), "Entries")) {
-            TypeArguments = [new TypeReference(VisibleType(entity.Name))]
+            TypeArguments = [new TypeReference(VisibleType(entity.Name))],
         };
         Expression KeyOfEntry(Node entry, Entity entity) => new Member(
             new Invoke(new Member(entry, "Property"), new Constant(ShadowKeyOf(entity))) { TypeArguments = [TypeReference.To(typeof(int))] },
@@ -198,75 +212,149 @@ public sealed partial class MinimalApiGenerator {
             };
         Lambda On(string parameter, Func<Variable, Node> body) => new([new Parameter(parameter)], body(new Variable(parameter)));
 
-        var round = new List<Node> {
-            Init("watching", new Invoke(new Member(Round("Dequeue"), "Split"), new Constant(','))),
-            Init("before", SeenCount()),
-        };
-        var keys = new Dictionary<WatchedNavigation, string>();
-        foreach (var watched in WatchedNavigations) {
-            var target = FindEntity(watched.Navigation.TargetEntityName)!;
-            var name = FreshLocal(locals, DomainTypeMapping.ToCamelCase(watched.Watcher.Name) + watched.Navigation.PropertyName + "Keys");
-            keys[watched] = name;
-            var tracked = new Invoke(new Member(Tracked(target), "Select"), On("e", e => KeyOfEntry(e, target)));
-            round.Add(Init(name, new Invoke(new Member(new Invoke(new Member(tracked, "Where"),
-                On("key", key => new Poly.AbstractSyntax.Nodes.And(Watching(watched.Token), FirstSeen(watched.Token, key)))), "ToList"))));
-        }
-        foreach (var group in WatchedNavigations.GroupBy(w => w.Watcher)) {
-            var watcher = group.Key;
-            var type = new TypeReference(VisibleType(watcher.Name));
-            var rows = FreshLocal(locals, DomainTypeMapping.ToCamelCase(Pluralizer.Pluralize(watcher.Name)));
-            var row = FreshLocal(locals, DomainTypeMapping.ToCamelCase(watcher.Name));
-            var trackedWatcherKeys = FreshLocal(locals, DomainTypeMapping.ToCamelCase(watcher.Name) + "TrackedKeys");
-            var intList = new NamedTypeReference("List", TypeArguments: [TypeReference.To(typeof(int))]);
-            round.Add(Init(trackedWatcherKeys, new Conditional(
-                Watching(watcher.Name),
-                new Invoke(new Member(new Invoke(new Member(Tracked(watcher), "Select"), On("e", e => KeyOfEntry(e, watcher))), "ToList")),
-                new New(intList))));
+        var seenName = FreshLocal(locals, "seen");
+        var queuedName = FreshLocal(locals, "queued");
+        var roundsName = FreshLocal(locals, "rounds");
+        var tokenName = FreshLocal(locals, "token");
+        var progressBeforeName = FreshLocal(locals, "progressBefore");
+        var nextPartsName = FreshLocal(locals, "nextTokens");
+        var nextTokenName = FreshLocal(locals, "nextToken");
 
-            var rowParameter = new Variable("e");
-            var conditions = new List<Node> {
-                new Invoke(new Member(new Variable(trackedWatcherKeys), "Contains"),
-                    StoredKey(rowParameter, watcher)),
-            };
+        var nodes = new List<Node> {
+            Init(seenName, new New(intCollectionType)),
+            Init(queuedName, new New(intCollectionType)),
+            Init(roundsName, new New(queueType)),
+        };
+        var helperMethods = new List<MethodDefinitionNode>();
+        var whileBody = new List<Node> {
+            Init(tokenName, new Invoke(new Member(new Variable(roundsName), "Dequeue"))),
+            new Invoke(new Member(new Variable(queuedName), "Remove"), new Variable(tokenName)),
+        };
+        var restoredKeysLocals = new List<string>();
+
+        foreach (var group in restoreWatchers.GroupBy(w => w.Watcher)) {
+            var watcher = group.Key;
+            var restoredKeysName = FreshLocal(locals, DomainTypeMapping.ToCamelCase(watcher.Name) + "RestoredKeys");
+            nodes.Add(Init(restoredKeysName, new New(intList)));
+            restoredKeysLocals.Add(restoredKeysName);
+            var reads = ReadsOfSubscriptions(watcher, group.SelectMany(w => w.Subscriptions));
+            var readChildren = reads.Roots.FirstOrDefault()?.Children ?? [];
+            string? readHelperName = null;
+            if (readChildren.Count > 0) {
+                readHelperName = $"Load{DomainTypeMapping.ToPascalCase(watcher.Name)}ReadsAsync";
+                helperMethods.Add(BuildWatcherReadsMethod(readHelperName, dbContextName, watcher, readChildren));
+            }
+            var restoredKeys = new Variable(restoredKeysName);
+
             foreach (var watched in group) {
                 var target = FindEntity(watched.Navigation.TargetEntityName)!;
-                Node HasKey(Node key) => new Invoke(new Member(new Variable(keys[watched]), "Contains"), key);
-                conditions.Add(watched.Navigation.IsCollection
-                    ? new Invoke(new Member(new Member(rowParameter, watched.Navigation.PropertyName), "Any"),
-                        On("t", t => HasKey(StoredKey(t, target))))
-                    : HasKey(StoredKey(new NullForgiving(new Member(rowParameter, watched.Navigation.PropertyName)), target)));
-            }
-            Node condition = conditions[0];
-            for (var i = 1; i < conditions.Count; i++)
-                condition = new Poly.AbstractSyntax.Nodes.Or(condition, conditions[i]);
-            var lambda = new Lambda([new Parameter("e")], condition);
-            Node query = new Invoke(new Member(new Member(new Variable("db"), Pluralizer.Pluralize(watcher.Name)), "Where"), lambda);
-            query = BuildLoadedQuery(query, watcher.Name,
-                StructuralChildren(watcher.Name, MaxNavigationDepth(), referencedOnly: true));
-            round.Add(Init(rows, ConfiguredAwait(new Invoke(new Member(query, "ToListAsync")))));
-            var rowKey = FreshLocal(locals, row + "Key");
-            var rowStatements = new List<Node> {
-                Init(rowKey, KeyOfEntry(new Invoke(new Member(new Variable("db"), "Entry"), new Variable(row)), watcher)),
-                new IfStatement(
-                    new Poly.AbstractSyntax.Nodes.Not(FirstSeen(watcher.Name, new Variable(rowKey))),
-                    new Block([new ContinueStatement()])),
-            };
-            // Inverse subscriptions resolve through the inverse navigation and emit no InitializeSubscriptions.
-            if (group.Any(w => w.Navigation.InversePropertyName is null))
-                rowStatements.Add(new Invoke(new Member(new Variable(row), "InitializeSubscriptions")));
-            round.Add(new ForEachLoop(new Variable(row), new Variable(rows), Stmts(rowStatements)));
-        }
-        round.Add(new IfStatement(new GreaterThan(SeenCount(), new Variable("before")),
-            new Block(Round("Enqueue", new Variable("cascaded")))));
+                var targetKeysName = FreshLocal(locals,
+                    DomainTypeMapping.ToCamelCase(watcher.Name) + DomainTypeMapping.ToPascalCase(watched.Navigation.PropertyName) + "Keys");
+                var entry = new Variable("entry");
+                var keyName = FreshLocal(locals, DomainTypeMapping.ToCamelCase(watcher.Name) + "Key");
+                var key = new Variable(keyName);
+                var branch = new List<Node> {
+                    Init(targetKeysName, new New(intList)),
+                    new ForEachLoop(entry, Tracked(target), Stmts([
+                        Init(keyName, KeyOfEntry(entry, target)),
+                        new IfStatement(
+                            new Poly.AbstractSyntax.Nodes.Not(new Invoke(
+                                new Member(new Variable(seenName), "Add"),
+                                new InterpolatedString([watched.Token + " ", ""], [key]))),
+                            new Block([new ContinueStatement()])),
+                        new Invoke(new Member(new Variable(targetKeysName), "Add"), key),
+                    ])),
+                };
 
-        NamedTypeReference TextCollection(string name) => new("System.Collections.Generic." + name, TypeArguments: [TypeReference.To(typeof(string))]);
-        var nodes = new List<Node> {
-            Init("seen", new New(TextCollection("HashSet"))),
-            Init("rounds", new New(TextCollection("Queue"))),
-            Round("Enqueue", new Variable("moved")),
-            Round("Enqueue", new Variable("cascaded")),
-            new WhileLoop(new GreaterThan(new Member(new Variable("rounds"), "Count"), new Constant(0)), Stmts(round)),
-        };
+                var row = new Variable("e");
+                Node targetMatch = watched.Navigation.IsCollection
+                    ? new Invoke(new Member(new Member(row, watched.Navigation.PropertyName), "Any"),
+                        On("t", t => new Invoke(new Member(new Variable(targetKeysName), "Contains"), StoredKey(t, target))))
+                    : new Invoke(new Member(new Variable(targetKeysName), "Contains"),
+                        StoredKey(new NullForgiving(new Member(row, watched.Navigation.PropertyName)), target));
+                Node predicate = new Poly.AbstractSyntax.Nodes.And(
+                    new Poly.AbstractSyntax.Nodes.Not(new Invoke(
+                        new Member(restoredKeys, "Contains"), StoredKey(row, watcher))),
+                    targetMatch);
+                Node query = new Invoke(
+                    new Member(new Member(new Variable("db"), Pluralizer.Pluralize(watcher.Name)), "Where"),
+                    new Lambda([new Parameter("e")], predicate));
+                query = BuildLoadedQuery(query, watcher.Name, readChildren);
+                var rowsName = FreshLocal(locals, DomainTypeMapping.ToCamelCase(watcher.Name) + "Rows");
+                var rowName = FreshLocal(locals, DomainTypeMapping.ToCamelCase(watcher.Name) + "Row");
+                var rowVariable = new Variable(rowName);
+                var rowKeyName = FreshLocal(locals, rowName + "Key");
+                var rowKey = new Variable(rowKeyName);
+                branch.Add(new IfStatement(
+                    new GreaterThan(new Member(new Variable(targetKeysName), "Count"), new Constant(0)),
+                    Stmts([
+                        Init(rowsName, ConfiguredAwait(new Invoke(
+                            new Member(query, "ToListAsync"), new Variable("ct")))),
+                        new ForEachLoop(rowVariable, new Variable(rowsName), Stmts([
+                            Init(rowKeyName, KeyOfEntry(EntryOf(rowVariable), watcher)),
+                            new IfStatement(
+                                new Invoke(new Member(restoredKeys, "Contains"), rowKey),
+                                new Block([new ContinueStatement()])),
+                            new Invoke(new Member(restoredKeys, "Add"), rowKey),
+                            new Invoke(new Member(rowVariable, "InitializeSubscriptions")),
+                        ])),
+                    ])));
+                whileBody.Add(new IfStatement(
+                    new Equal(new Variable(tokenName), new Constant(watched.Token)),
+                    Stmts(branch)));
+            }
+
+            var trackedEntry = new Variable("entry");
+            var trackedRowName = FreshLocal(locals, DomainTypeMapping.ToCamelCase(watcher.Name) + "TrackedRow");
+            var trackedRow = new Variable(trackedRowName);
+            var trackedKeyName = FreshLocal(locals, trackedRowName + "Key");
+            var trackedKey = new Variable(trackedKeyName);
+            var trackedBranch = new List<Node> {
+                new ForEachLoop(trackedEntry, Tracked(watcher), Stmts([
+                    Init(trackedRowName, new Member(trackedEntry, "Entity")),
+                    Init(trackedKeyName, KeyOfEntry(trackedEntry, watcher)),
+                    new IfStatement(
+                        new Invoke(new Member(restoredKeys, "Contains"), trackedKey),
+                        new Block([new ContinueStatement()])),
+                    .. (readHelperName is null ? Array.Empty<Node>() : [ConfiguredAwait(new Invoke(
+                        new Member(new NamedTypeReference(loaderTypeName), readHelperName),
+                        new Variable("db"), trackedRow, new Variable("ct")))]),
+                    new Invoke(new Member(restoredKeys, "Add"), trackedKey),
+                    new Invoke(new Member(trackedRow, "InitializeSubscriptions")),
+                ])),
+            };
+            whileBody.Add(new IfStatement(
+                new Equal(new Variable(tokenName), new Constant(watcher.Name)),
+                Stmts(trackedBranch)));
+        }
+
+        Node Progress() {
+            Node total = new Member(new Variable(seenName), "Count");
+            foreach (var keys in restoredKeysLocals)
+                total = new Poly.AbstractSyntax.Nodes.Add(total, new Member(new Variable(keys), "Count"));
+            return total;
+        }
+        whileBody.Insert(2, Init(progressBeforeName, Progress()));
+        whileBody.Add(new IfStatement(
+            new GreaterThan(Progress(), new Variable(progressBeforeName)),
+            Stmts([
+                Init(nextPartsName, new Invoke(new Member(new Variable("cascaded"), "Split"), new Constant(','))),
+                new ForEachLoop(new Variable(nextTokenName), new Variable(nextPartsName), Stmts([
+                    new IfStatement(
+                        new Poly.AbstractSyntax.Nodes.And(
+                            new GreaterThan(new Member(new Variable(nextTokenName), "Length"), new Constant(0)),
+                            new Invoke(new Member(new Variable(queuedName), "Add"), new Variable(nextTokenName))),
+                        new Block([new Invoke(new Member(new Variable(roundsName), "Enqueue"), new Variable(nextTokenName))])),
+                ])),
+            ])));
+        nodes.Add(new Invoke(new Member(new NamedTypeReference(loaderTypeName), "Enqueue"),
+            new Variable(roundsName), new Variable(queuedName), new Variable("moved")));
+        nodes.Add(new Invoke(new Member(new NamedTypeReference(loaderTypeName), "Enqueue"),
+            new Variable(roundsName), new Variable(queuedName), new Variable("cascaded")));
+        nodes.Add(new WhileLoop(
+            new GreaterThan(new Member(new Variable(roundsName), "Count"), new Constant(0)),
+            Stmts(whileBody)));
+        helperMethods.Add(BuildEnqueueMethod(queueType, intCollectionType));
         var method = new MethodDefinitionNode(
             SubscriberLoaderMethod,
             new NamedTypeReference("Task"),
@@ -274,18 +362,94 @@ public sealed partial class MinimalApiGenerator {
                 new Parameter("db", new TypeReference(dbContextName)),
                 new Parameter("moved", TypeReference.To(typeof(string))),
                 new Parameter("cascaded", TypeReference.To(typeof(string))),
+                new Parameter("ct", new NamedTypeReference("CancellationToken")),
             ],
             Body: Stmts(nodes),
             IsStatic: true,
             IsAsync: true,
             AccessModifier: Poly.Introspection.AccessModifier.Internal);
         return new TypeDefinitionNode(
-            $"{_domain.Name}SubscriberLoader",
-            Methods: [method],
+            loaderTypeName,
+            Methods: [method, .. helperMethods],
             AccessModifier: Poly.Introspection.AccessModifier.Internal) {
             IsStatic = true,
             BlankLineBetweenMembers = true,
         };
+    }
+
+    private static MethodDefinitionNode BuildEnqueueMethod(Node queueType, Node setType) {
+        var rounds = new Parameter("rounds", queueType);
+        var queued = new Parameter("queued", setType);
+        var tokens = new Parameter("tokens", TypeReference.To(typeof(string)));
+        var parts = new Variable("parts");
+        var token = new Variable("token");
+        return new MethodDefinitionNode(
+            "Enqueue",
+            new TypeReference("void"),
+            Parameters: [rounds, queued, tokens],
+            Body: Stmts([
+                Init(parts.Name, new Invoke(new Member(tokens, "Split"), new Constant(','))),
+                new ForEachLoop(token, parts, Stmts([
+                    new IfStatement(
+                        new Poly.AbstractSyntax.Nodes.And(
+                            new GreaterThan(new Member(token, "Length"), new Constant(0)),
+                            new Invoke(new Member(queued, "Add"), token)),
+                        new Block([new Invoke(new Member(rounds, "Enqueue"), token)])),
+                ])),
+            ]),
+            IsStatic: true,
+            AccessModifier: Poly.Introspection.AccessModifier.Private);
+    }
+
+    private MethodDefinitionNode BuildWatcherReadsMethod(
+        string helperName, string dbContextName, Entity watcher, IReadOnlyList<ReadNode> reads) {
+        var locals = new HashSet<string>(["db", "row", "ct"], StringComparer.Ordinal);
+        var body = new List<Node>();
+        AppendTo(body, reads, "row", new HashSet<string>(), locals);
+        return new MethodDefinitionNode(
+            helperName,
+            new NamedTypeReference("Task"),
+            Parameters: [
+                new Parameter("db", new TypeReference(dbContextName)),
+                new Parameter("row", new TypeReference(VisibleType(watcher.Name))),
+                new Parameter("ct", new NamedTypeReference("CancellationToken")),
+            ],
+            Body: Stmts(body),
+            IsStatic: true,
+            IsAsync: true,
+            AccessModifier: Poly.Introspection.AccessModifier.Private);
+    }
+
+    private void AppendTo(List<Node> body, IReadOnlyList<ReadNode> children, string rowVariable, HashSet<string> loaded, HashSet<string> locals) {
+        var row = new Variable(rowVariable);
+        foreach (var child in children) {
+            if (loaded.Add(child.Navigation)) {
+                var entry = new Invoke(new Member(new Variable("db"), "Entry"), row);
+                var nav = new Lambda([new Parameter("e")], new Member(new Variable("e"), child.Navigation));
+                var access = new Invoke(new Member(entry, child.IsCollection ? "Collection" : "Reference"), nav);
+                body.Add(ConfiguredAwait(new Invoke(new Member(access, "LoadAsync"), new Variable("ct"))));
+            }
+            if (child.Children.Count == 0)
+                continue;
+            if (child.IsCollection) {
+                var itemName = FreshLocal(locals, rowVariable + child.Navigation + "Item");
+                var below = new List<Node>();
+                AppendTo(below, child.Children, itemName, new HashSet<string>(), locals);
+                body.Add(new ForEachLoop(
+                    new Variable(itemName),
+                    new Invoke(new Member(new Member(row, child.Navigation), "ToList")),
+                    Stmts(below)));
+            }
+            else {
+                var targetName = FreshLocal(locals, rowVariable + child.Navigation);
+                var below = new List<Node>();
+                AppendTo(below, child.Children, targetName, new HashSet<string>(), locals);
+                body.Add(Init(targetName, new Member(row, child.Navigation)));
+                body.Add(new IfStatement(
+                    new NotEqual(new Variable(targetName), new Constant(null!)),
+                    Stmts(below)));
+            }
+        }
     }
 
     private string ShadowKeyOf(Entity entity) => DbContextGenerator.ShadowKeyName(entity, GetStorageEntity(entity));

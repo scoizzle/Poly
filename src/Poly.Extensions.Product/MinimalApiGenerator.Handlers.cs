@@ -542,7 +542,7 @@ public sealed partial class MinimalApiGenerator {
                         new Constant($"{entityRef.Target.Name}.{entityRef.Key.Name}"))])));
             }
         }
-        nodes.AddRange(RestoreSubscribersCall(MovesOfCreate(entity)));
+        nodes.AddRange(RestoreSubscribersCall(MovesOfCreate(entity), new Variable("ct")));
         nodes.AddRange([
             new Assignment(resultVar, new Invoke(
                 new Member(new NamedTypeReference(entity.Name), "Create"), [.. callArgs])),
@@ -823,7 +823,11 @@ public sealed partial class MinimalApiGenerator {
             new Block([FailureReturn(returnType, "MissingTarget",
                 new Constant($"{entity.Name} not found."),
                 new Constant($"{entity.Name}.{key.Name}"))])));
-        nodes.AddRange(RestoreSubscribersCall(MovesOfAction(entity, action.Name)));
+        var restoreCall = RestoreSubscribersCall(MovesOfAction(entity, action.Name), new Variable("ct")).ToList();
+        if (sharesTransaction)
+            actionNodes.AddRange(restoreCall);
+        else
+            nodes.AddRange(restoreCall);
 
         if (TryBuildActionInvokeArguments(entity, action, actionParamNodes, dependencies) is not { } invokeArgs)
             return null;

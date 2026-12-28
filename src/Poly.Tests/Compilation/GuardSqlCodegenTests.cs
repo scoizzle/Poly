@@ -232,4 +232,109 @@ public sealed class GuardSqlCodegenTests {
         await Assert.That(ledgerSource).Contains(
             "DomainFailure.Policy(\"'Add' blocked by guard 'false'.\", \"Ledger.Add\", \"false\")");
     }
+
+    private const string DateTimeGuardFilter = """
+        domain DateTimeGuardFilter
+        uses sqlite
+
+        PlanChange: entity {
+          EffectiveFrom: DateTime
+        }
+
+        Tenant: entity key(Id) {
+          Id: Text unique prefixed("ten_")
+          planChanges: many PlanChange
+          ChangePlan: action (at: DateTime)
+            require none planChanges where EffectiveFrom >= at
+          {
+            create in planChanges { EffectiveFrom: at }
+          }
+        }
+        """;
+
+    private const string KeyedUsageGuardFilter = """
+        domain KeyedUsageGuardFilter
+        uses sqlite
+
+        UsageEntry: entity {
+          IdempotencyKey: Text
+          quantity: Number
+          at: DateTime
+        }
+
+        UsageLedger: entity key(Id) {
+          Id: Text unique prefixed("led_")
+          events: many UsageEntry
+          ReplayKeyedUsage: action (keyText: Text, eventQuantity: Number, eventAt: DateTime)
+            require none events where IdempotencyKey == keyText and quantity == eventQuantity and at == eventAt
+          {
+            create in events {
+              IdempotencyKey: keyText
+              quantity: eventQuantity
+              at: eventAt
+            }
+          }
+        }
+        """;
+
+    private const string PartialConjunctionGuardFilter = """
+        domain PartialConjunctionGuardFilter
+        uses sqlite
+
+        Entry: entity {
+          code: Text
+          note: Text
+        }
+
+        Ledger: entity key(Id) {
+          Id: Text unique prefixed("led_")
+          entries: many Entry
+          Add: action (label: Text)
+            require none entries where code == label and Length(note) > 0
+          {
+            create in entries { code: label note: "x" }
+          }
+        }
+        """;
+
+    [Test]
+    public async Task DateTimeGuard_IsFilteredIntoTheInclude_WithANormalizedUtcParameter() {
+        var source = FileSource(DateTimeGuardFilter, "DateTimeGuardFilterHandlers.cs");
+        var method = MethodSource(source, "ChangePlanAsync(string id", "\n    }\n");
+
+        await Assert.That(method).Contains("var atUtc = DateTimeInstant.ToUtc(at);");
+        await Assert.That(method).Contains(".Include(x => x.PlanChanges.Where(guardItem => guardItem.EffectiveFrom >= atUtc))");
+        await Assert.That(method).DoesNotContain(".Include(x => x.PlanChanges)");
+        await Assert.That(method).DoesNotContain("AnyAsync");
+        await Assert.That(CountOccurrences(method, ".SingleOrDefaultAsync")).IsEqualTo(1);
+        await Assert.That(method).Contains("var result = entity.ChangePlan(at);");
+    }
+
+    [Test]
+    public async Task KeyedUsageGuard_IsFilteredIntoTheInclude_WithKeyAndNormalizedDateTimeConjuncts() {
+        var source = FileSource(KeyedUsageGuardFilter, "KeyedUsageGuardFilterHandlers.cs");
+        var method = MethodSource(source, "ReplayKeyedUsageAsync(string id", "\n    }\n");
+
+        await Assert.That(method).Contains("var eventAtUtc = DateTimeInstant.ToUtc(eventAt);");
+        await Assert.That(method).Contains(".Include(x => x.Events.Where(guardItem =>");
+        await Assert.That(method).Contains("guardItem.IdempotencyKey");
+        await Assert.That(method).Contains("guardItem.Quantity == eventQuantity");
+        await Assert.That(method).Contains("guardItem.At == eventAtUtc");
+        await Assert.That(method).DoesNotContain(".Include(x => x.Events)");
+        await Assert.That(method).DoesNotContain("AnyAsync");
+        await Assert.That(CountOccurrences(method, ".SingleOrDefaultAsync")).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task PartialConjunction_WithAnUntranslatableConjunct_FiltersByTheTranslatableKeyEquality() {
+        var source = FileSource(PartialConjunctionGuardFilter, "PartialConjunctionGuardFilterHandlers.cs");
+        var method = MethodSource(source, "AddAsync(string id", "\n    }\n");
+
+        await Assert.That(method).Contains(".Include(x => x.Entries.Where(guardItem =>");
+        await Assert.That(method).Contains("guardItem.Code");
+        await Assert.That(method).Contains("label");
+        await Assert.That(method).DoesNotContain("Length(note)");
+        await Assert.That(method).DoesNotContain(".Include(x => x.Entries)");
+        await Assert.That(method).Contains("var result = entity.Add(label);");
+    }
 }

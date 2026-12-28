@@ -1079,4 +1079,149 @@ public sealed class GeneratedHostEventBridgeTests {
         await Assert.That(dbContext).Contains("b.HasIndex(x => x.RunId);");
         await Assert.That(handlers).Contains("x.RunId == aggregateId");
     }
+
+    private const string BulkEventConsumer = """
+        domain Consumer
+        uses sqlite
+        uses producer
+
+        ProjectionResult: entity key(Id) {
+          Id: Text
+          run: DecompositionRun optional
+          draftRecorded: Boolean default(false)
+          OnDraftRecorded: action (request: DraftRecordedPayload) {
+            assign draftRecorded to true
+          }
+        }
+
+        ObserveDraftRecorded: bind Producer DraftRecorded to OnDraftRecorded request
+        """;
+
+    [Test]
+    public async Task HostEventBridge_StatefulScalarAssign_UsesBulkUpdateWithVersionBump_AndSimulatorParity() {
+        var compiled = Compile(("producer.poly", Producer), ("consumer.poly", BulkEventConsumer));
+        var tests = CompileWorkspaceAssembly(compiled);
+        var handlers = tests.Files.Single(file => file.Key == "Consumer/ConsumerHandlers.cs").Value;
+        var eventStart = handlers.IndexOf("__EventOnDraftRecordedAsync", StringComparison.Ordinal);
+        await Assert.That(eventStart).IsGreaterThan(-1);
+        var eventTail = handlers[eventStart..];
+        var nextMethod = eventTail.IndexOf("\n    public ", 1, StringComparison.Ordinal);
+        var eventMethod = nextMethod > 0 ? eventTail[..nextMethod] : eventTail;
+        await Assert.That(eventMethod).Contains("if (_db.Database.IsRelational())");
+        await Assert.That(eventMethod).Contains(".ExecuteUpdateAsync(");
+        await Assert.That(eventMethod).Contains("SetProperty(x => x.DraftRecorded, true)");
+        await Assert.That(eventMethod).Contains("Microsoft.EntityFrameworkCore.EF.Property<long>(x, \"Version\")");
+        await Assert.That(eventMethod).Contains("+ 1L)");
+        await Assert.That(eventMethod).Contains("x.RunId == aggregateId && x.DraftRecorded != true");
+        var fallbackAt = eventMethod.IndexOf("var entities = await", StringComparison.Ordinal);
+        await Assert.That(fallbackAt).IsGreaterThan(0);
+        var relationalBranch = eventMethod[..fallbackAt];
+        await Assert.That(relationalBranch).DoesNotContain("ToListAsync");
+        await Assert.That(relationalBranch).DoesNotContain("foreach");
+
+        const string probe = """
+            using System;
+            using System.Linq;
+            using Consumer;
+            using Microsoft.Data.Sqlite;
+            using Microsoft.EntityFrameworkCore;
+            using Poly.Generated.Contracts;
+            using Poly.Generated.Host;
+            using Poly.Runtime;
+            using Producer;
+
+            namespace EventBridgeProbe;
+            public static class Probe
+            {
+                private sealed class Port : IStoragePort
+                {
+                    public bool Exists(string entity, string property, string value) => false;
+                    public bool ExistsKey(string entity, System.Collections.Generic.IReadOnlyList<string> properties, System.Collections.Generic.IReadOnlyList<string> values) => false;
+                }
+
+                private static T Must<T>(DomainResult<T> result) =>
+                    result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
+
+                public static string Run()
+                {
+                    using var consumerConnection = new SqliteConnection("Data Source=:memory:");
+                    consumerConnection.Open();
+                    var consumerOptions = new DbContextOptionsBuilder<ConsumerDbContext>().UseSqlite(consumerConnection).Options;
+                    using (var seed = new ConsumerDbContext(consumerOptions))
+                    {
+                        seed.Database.EnsureCreated();
+                        seed.Set<ProjectionResult>().Add(Must(ProjectionResult.Create("p1", seed, runId: "p1")));
+                        seed.Set<ProjectionResult>().Add(Must(ProjectionResult.Create("p2", seed, runId: "p2")));
+                        seed.Set<ProjectionResult>().Add(Must(ProjectionResult.Create("p4", seed, runId: "other")));
+                        seed.SaveChanges();
+                    }
+
+                    var handler = new ConsumerObserveDraftRecordedEventHandler(consumerOptions);
+                    var envelope = new EventEnvelope<DraftRecordedPayload>(
+                        "e1", "producer", "DraftRecorded", "k1", new DraftRecordedPayload { Id = "p1", Reason = "x" }, "p1");
+                    var first = handler.Handle(envelope);
+                    if (!first.Succeeded)
+                        return $"first dispatch failed: {first.ErrorMessage}";
+                    using (var verify = new ConsumerDbContext(consumerOptions))
+                    {
+                        var rows = verify.Set<ProjectionResult>().OrderBy(row => row.Id).ToList();
+                        var p1 = rows.Single(row => row.Id == "p1");
+                        var p2 = rows.Single(row => row.Id == "p2");
+                        var p4 = rows.Single(row => row.Id == "p4");
+                        if (!p1.DraftRecorded || p2.DraftRecorded || p4.DraftRecorded)
+                            return "bulk dispatch persisted wrong flag";
+                        if (verify.Entry(p1).Property<long>("Version").CurrentValue != 1
+                            || verify.Entry(p2).Property<long>("Version").CurrentValue != 0
+                            || verify.Entry(p4).Property<long>("Version").CurrentValue != 0)
+                            return "bulk dispatch did not bump only changed rows' Version";
+                    }
+
+                    var repeat = handler.Handle(envelope);
+                    if (!repeat.Succeeded)
+                        return $"repeat dispatch failed: {repeat.ErrorMessage}";
+                    using (var verify = new ConsumerDbContext(consumerOptions))
+                    {
+                        var p1 = verify.Set<ProjectionResult>().Single(row => row.Id == "p1");
+                        if (verify.Entry(p1).Property<long>("Version").CurrentValue != 1)
+                            return "idempotent repeat dispatch bumped Version";
+                    }
+
+                    var missing = handler.Handle(new EventEnvelope<DraftRecordedPayload>(
+                        "e0", "producer", "DraftRecorded", "k0",
+                        new DraftRecordedPayload { Id = "p3", Reason = "missing" }, "p3"));
+                    if (!missing.Succeeded)
+                        return $"zero-related dispatch failed: {missing.ErrorMessage}";
+                    using (var verify = new ConsumerDbContext(consumerOptions))
+                    {
+                        if (verify.Set<ProjectionResult>().Count() != 3
+                            || verify.Set<ProjectionResult>().Any(row => row.DraftRecorded && row.Id != "p1"))
+                            return "zero-related dispatch mutated a row";
+                    }
+                    return "ok";
+                }
+            }
+            """;
+        var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
+        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+
+        var simulator = new WorkspaceSimulator(compiled);
+        var run = simulator.Create("producer", "DecompositionRun", new Dictionary<string, object?> { ["Id"] = "p1" });
+        await Assert.That(run.Succeeded).IsTrue().Because(run.Message ?? "");
+        var related = simulator.Create("consumer", "ProjectionResult", new Dictionary<string, object?> {
+            ["Id"] = "p1",
+            ["runId"] = "p1",
+        });
+        var unrelated = simulator.Create("consumer", "ProjectionResult", new Dictionary<string, object?> {
+            ["Id"] = "p4",
+            ["runId"] = "other",
+        });
+        await Assert.That(related.Succeeded && unrelated.Succeeded).IsTrue()
+            .Because($"{related.Message} {unrelated.Message}");
+        var published = simulator.Invoke("producer", run.InstanceId!, "PublishDraft",
+            new Dictionary<string, object?> { ["reason"] = "x" });
+        await Assert.That(published.Succeeded).IsTrue().Because(published.Message ?? "");
+        await Assert.That(published.Deliveries.Count).IsEqualTo(1);
+        await Assert.That(Convert.ToBoolean(simulator.FindInstance("consumer", related.InstanceId!)!.Properties["draftRecorded"])).IsTrue();
+        await Assert.That(Convert.ToBoolean(simulator.FindInstance("consumer", unrelated.InstanceId!)!.Properties["draftRecorded"])).IsFalse();
+    }
 }

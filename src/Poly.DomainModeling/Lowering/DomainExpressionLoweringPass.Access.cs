@@ -39,13 +39,13 @@ public sealed partial class DomainExpressionLoweringPass {
     /// <summary>
     /// A named policy of the acting entity that reads an aggregate fact (<see cref="LoweringContext.AggregateFacts"/>)
     /// is lowered inline in its own scope (no action parameters), so the fact parameter replaces the policy method's
-    /// loaded-collection read. Only an infallible policy is inlined: a fallible one keeps its result method.
+    /// loaded-collection read. A fallible policy inlines its checked arithmetic with the failure its result method
+    /// would propagate (<see cref="DomainModuleLowering.LowerPolicyInline"/>).
     /// </summary>
     private LoweredExpression? InlineFactPolicy(PolicyReferenceMetadata reference) {
         if (_context.AggregateFacts is not { } facts || _currentSubject is not ThisReference
             || !string.Equals(reference.Owner.Name, _context.ActionEntityName ?? _context.SourceEntityName, StringComparison.Ordinal)
             || _context.InlinedPolicies?.Contains(reference.Policy.Name) == true
-            || !DomainModuleLowering.IsInfalliblePolicy(reference.Owner, reference.Policy, _domain, _analysis)
             || !DomainModuleLowering.ReadsAggregateFact(reference.Policy.Expression, facts, _analysis))
             return null;
         return DomainModuleLowering.LowerPolicyInline(_context, reference.Owner, reference.Policy);

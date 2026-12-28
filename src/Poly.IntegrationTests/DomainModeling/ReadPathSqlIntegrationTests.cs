@@ -452,7 +452,12 @@ public sealed class ReadPathSqlIntegrationTests {
         await Assert.That(source).Contains("EF.Functions.Collate");
         await Assert.That(source).Contains("BINARY");
         var hasOpen = MethodSource(source, "HasOpenAsync(string id", "\n    }\n");
-        await Assert.That(hasOpen).Contains("x.Notes.Count(item0 => item0.Status != null && Microsoft.EntityFrameworkCore.EF.Functions.Collate(item0.Status, \"BINARY\") == \"OPEN\") > 0L");
+        // `count notes where p > 0` and `== 0` only ask for emptiness: EXISTS, never a COUNT over every note.
+        await Assert.That(hasOpen).Contains("(bool?)x.Notes.Any(item0 => item0.Status != null && Microsoft.EntityFrameworkCore.EF.Functions.Collate(item0.Status, \"BINARY\") == \"OPEN\")");
+        await Assert.That(hasOpen).DoesNotContain(".Count(");
+        var noOpen = MethodSource(source, "NoOpenAsync(string id", "\n    }\n");
+        await Assert.That(noOpen).Contains("(bool?)!x.Notes.Any(item0 => ");
+        await Assert.That(noOpen).DoesNotContain(".Count(");
         await Assert.That(hasOpen).DoesNotContain(".Include(");
         await Assert.That(hasOpen).Contains("Select(x => (bool?)");
         var twiceNotes = MethodSource(source, "AnyScoreAbsoluteAsync(string id", "\n    }\n");
@@ -479,6 +484,8 @@ public sealed class ReadPathSqlIntegrationTests {
         await Assert.That(recorder.Readers[0]).Contains("FROM \"Buckets\" AS \"b\"");
         await Assert.That(recorder.Readers[0]).Contains("COLLATE \"BINARY\"");
         await Assert.That(recorder.Readers[0]).DoesNotContain("INNER JOIN");
+        await Assert.That(recorder.Readers[0]).Contains("EXISTS");
+        await Assert.That(recorder.Readers[0]).DoesNotContain("COUNT(");
     }
 
     [Test]

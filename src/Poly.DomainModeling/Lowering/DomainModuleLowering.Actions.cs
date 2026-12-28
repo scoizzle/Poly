@@ -122,9 +122,11 @@ public sealed partial class DomainModuleLowering {
             : [];
         var factParameters = factCandidates.Count == 0
             ? null
-            : factCandidates.ToDictionary<ActionAggregateFact, DomainExpression, Node>(
-                fact => fact.Expression, fact => new Parameter(fact.ParameterName),
-                Poly.Interpretation.ReferenceEqualityComparer.Instance);
+            : factCandidates
+                .SelectMany(fact => fact.Occurrences.Select(occurrence => (Occurrence: occurrence, fact.ParameterName)))
+                .ToDictionary<(DomainExpression Occurrence, string ParameterName), DomainExpression, Node>(
+                    pair => pair.Occurrence, pair => new Parameter(pair.ParameterName),
+                    Poly.Interpretation.ReferenceEqualityComparer.Instance);
         var body = BuildFullActionBody(entity, action, stageEnumTypeName,
             postTransitionNotifyStages, previousStageNotifyStages,
             loweringSourceStage: sourceStageName, guardSourceStage: sourceStageName,

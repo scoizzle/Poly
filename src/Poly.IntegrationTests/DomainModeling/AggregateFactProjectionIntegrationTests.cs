@@ -171,12 +171,14 @@ public sealed class AggregateFactProjectionIntegrationTests {
     [Test]
     public async Task Submit_DestinationStageInvariants_AreProjectedIntoTheOneLoad() {
         var submit = Method("SubmitAsync(string id");
-        await Assert.That(submit).Contains(".Select(x => new SubmitLoad(x, x.Items.Any(item0 => item0.Weight > 0L), x.Items.Count, x.Items.Sum(item0 => (long?)item0.Weight) ?? 0L, !x.Items.Any(item0 => item0.Weight < 0L)))");
-        await Assert.That(submit).Contains("var result = entity.__SubmitWithFacts(loaded.AnyItems, loaded.ItemsCount, loaded.ItemsWeightSum, loaded.NoItems);");
+        // HasItems (`count items > 0`) only asks for emptiness: an EXISTS, not a COUNT.
+        await Assert.That(submit).Contains(".Select(x => new SubmitLoad(x, x.Items.Any(item0 => item0.Weight > 0L), x.Items.Any(), x.Items.Sum(item0 => (long?)item0.Weight) ?? 0L, !x.Items.Any(item0 => item0.Weight < 0L)))");
+        await Assert.That(submit).Contains("var result = entity.__SubmitWithFacts(loaded.AnyItems, loaded.AnyItems2, loaded.ItemsWeightSum, loaded.NoItems);");
+        await Assert.That(submit).DoesNotContain(".Count");
         await Assert.That(submit).DoesNotContain(".Include(");
 
         var resize = Method("ResizeAsync(string id");
-        await Assert.That(resize).Contains(".Select(x => new ResizeLoad(x, x.Items.Count, x.Items.Sum(item0 => (long?)item0.Weight) ?? 0L, !x.Items.Any(item0 => item0.Weight < 0L)))");
+        await Assert.That(resize).Contains(".Select(x => new ResizeLoad(x, x.Items.Any(), x.Items.Sum(item0 => (long?)item0.Weight) ?? 0L, !x.Items.Any(item0 => item0.Weight < 0L)))");
         await Assert.That(resize).DoesNotContain(".Include(");
     }
 

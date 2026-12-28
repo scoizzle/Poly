@@ -174,6 +174,11 @@ public sealed partial class MinimalApiGenerator {
         "System.Diagnostics.CodeAnalysis.SuppressMessage(\"Style\", \"IDE0060:Remove unused parameter\", Justification = \"Generated internal event-handler signature carries the internal propagation payload.\")",
         []);
 
+    private static AttributeNode SuppressUnreadAuthoredParameters(IReadOnlyList<string> names) => new(
+        "System.Diagnostics.CodeAnalysis.SuppressMessage(\"Style\", \"IDE0060:Remove unused parameter\", Justification = "
+        + $"\"Public DSL action signature preserves authored parameter(s): {string.Join(", ", names)}.\")",
+        []);
+
     private MethodDefinitionNode? BuildStatelessEventHandlerMethod(
         Entity entity, BehaviorAction action, EventActionSubscription subscription) {
         var definition = subscription.Definition;
@@ -1071,12 +1076,25 @@ public sealed partial class MinimalApiGenerator {
                 TypeArguments: [HandlerParameterType(action.ResultTypeName)]);
         var taskType = new NamedTypeReference(TaskTypeName, TypeArguments: [returnType]);
         var handlerMethodName = $"{DomainTypeMapping.ToPascalCase(action.Name)}Async";
-        MethodDefinitionNode DefineHandler(Block body) => new(
-            handlerMethodName,
-            taskType,
-            parameters,
-            body,
-            IsAsync: true);
+        MethodDefinitionNode DefineHandler(Block body) {
+            var method = new MethodDefinitionNode(
+                handlerMethodName,
+                taskType,
+                parameters,
+                body,
+                IsAsync: true);
+            // A facts method takes only the authored parameters its body reads; the route keeps the authored
+            // signature, as the entity's action method does.
+            var referenced = new HashSet<string>(StringComparer.Ordinal);
+            CollectReferencedVariables(body, referenced);
+            var unread = actionParamNodes
+                .Where(parameter => parameters.Contains(parameter) && !referenced.Contains(parameter.Name))
+                .Select(parameter => parameter.Name)
+                .ToList();
+            return unread.Count == 0
+                ? method
+                : method with { Attributes = [SuppressUnreadAuthoredParameters(unread)] };
+        }
 
         var locals = new List<Node>();
         var nodes = new List<Node>();

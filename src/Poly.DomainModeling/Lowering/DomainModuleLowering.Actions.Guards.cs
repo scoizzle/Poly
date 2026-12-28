@@ -137,7 +137,8 @@ public sealed partial class DomainModuleLowering {
         var body = new List<Node>();
         if (inlined is not null) {
             // The policy reads an aggregate fact: its predicate inline, with the fact parameter in place of the
-            // loaded-collection read (an inlined policy is infallible, so there is no result to propagate).
+            // loaded-collection read. A fallible policy's statements return the failure its result method would
+            // propagate here (FailureKind.Arithmetic, the policy as Guard, this guard's element path).
             body.AddRange(inlined.Statements);
             Node predicate = inlined.Value;
             Node violation = negated ? predicate : new Syntactic.Not(predicate);
@@ -237,7 +238,6 @@ public sealed partial class DomainModuleLowering {
         // A named policy that reads an aggregate fact is checked inline (ActionAggregateFacts).
         LoweredExpression? InlinePolicy(Policy definition) =>
             aggregateFacts is not null
-            && IsInfalliblePolicy(entity, definition, domain, analysis)
             && ReadsAggregateFact(definition.Expression, aggregateFacts, analysis)
                 ? LowerPolicyInline(
                     InlineGuardContext(action, entity, domain, analysis, methodNames, actionResultType,
@@ -715,12 +715,18 @@ public sealed partial class DomainModuleLowering {
     /// <summary>
     /// <paramref name="policy"/>'s predicate lowered inline in its own scope: the entity's members, never the
     /// action's parameters (a named policy never reads them), with <paramref name="context"/>'s aggregate facts and
-    /// local names.
+    /// local names. A fallible policy fails as its result method propagated through <paramref name="context"/> would
+    /// (#1549): <c>FailureKind.Arithmetic</c> with the policy as Guard, at the enclosing guard's element path (the
+    /// path <c>WithPath</c> gives the propagated error) or, outside a guard, at the policy's own path.
     /// </summary>
     internal static LoweredExpression LowerPolicyInline(LoweringContext context, Entity owner, Policy policy) {
         var inlined = new HashSet<string>(context.InlinedPolicies ?? new HashSet<string>(), StringComparer.Ordinal) {
             policy.Name,
         };
+        var policyPath = $"{owner.Name}.{policy.Name}";
+        if (context.ActionResultType is null && !IsInfalliblePolicy(owner, policy, context.Domain, context.Analysis))
+            throw new InvalidOperationException(
+                $"Policy '{policyPath}' can fail and is inlined where no result can carry its failure.");
         var scoped = context with {
             Parameters = null,
             ActionParameterNames = null,
@@ -731,6 +737,8 @@ public sealed partial class DomainModuleLowering {
             ParameterEntityTypes = null,
             ParameterGuards = null,
             InlinedPolicies = inlined,
+            ActiveGuard = policy.Name,
+            ActionPath = context.ActiveGuard is not null ? context.ActionPath ?? policyPath : policyPath,
         };
         return new DomainExpressionLoweringPass(scoped).LowerCondition(policy.Expression, new ThisReference());
     }

@@ -57,7 +57,7 @@ public sealed partial class MinimalApiGenerator {
                 return null;
             facts.Add(new HandlerFact(parameter.Name, DomainTypeMapping.ToPascalCase(parameter.Name),
                 parameter.TypeReference, value.Node, DomainTypeMapping.ToPascalCase(fact.RelationshipName)));
-            decided.Add(fact.Expression);
+            decided.UnionWith(fact.Occurrences);
         }
         if (facts.Count == 0)
             return null;

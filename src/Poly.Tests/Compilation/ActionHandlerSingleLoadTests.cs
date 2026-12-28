@@ -122,11 +122,13 @@ public sealed class ActionHandlerSingleLoadTests {
         await Assert.That(add).DoesNotContain(".Include(");
 
         var bodyRead = FileSource(GuardAndBodyRead, "GuardBodyReadHandlers.cs");
-        // A body condition over a collection no effect changes is a projected count like the guard.
+        // A body condition over a collection no effect changes is projected like the guard; `count entries > 0` only
+        // asks for emptiness, so it is an EXISTS, not a COUNT.
         var inspect = bodyRead[bodyRead.IndexOf("InspectAsync(string id", StringComparison.Ordinal)..];
         inspect = inspect[..inspect.IndexOf("\n    }\n", StringComparison.Ordinal)];
-        await Assert.That(inspect).Contains(", x.Entries.Count)");
-        await Assert.That(inspect).Contains("var result = entity.__InspectWithFacts(label, loaded.NoEntries, loaded.EntriesCount);");
+        await Assert.That(inspect).Contains(", x.Entries.Any())");
+        await Assert.That(inspect).DoesNotContain(".Count");
+        await Assert.That(inspect).Contains("var result = entity.__InspectWithFacts(label, loaded.NoEntries, loaded.AnyEntries);");
         await Assert.That(inspect).DoesNotContain(".Include(");
         // A body that changes the collection it reads loads it, and the entity method computes every aggregate
         // over those rows: no redundant subquery.

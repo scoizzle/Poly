@@ -538,7 +538,7 @@ public static class PolyRuntimeStorage
             return;
         if (ambient.Connection is not { } sharedConnection)
             return;
-        var connection = db.Database.GetDbConnection();
+        var connection = Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.GetDbConnection(db.Database);
         var canJoin = db is PolyDbContext shared
             ? shared.CanJoinSharedTransaction(ambient)
             : System.Object.ReferenceEquals(connection, sharedConnection);
@@ -767,7 +767,7 @@ public abstract class PolyDbContext : Microsoft.EntityFrameworkCore.DbContext
 
     /// <summary>True when <paramref name="transaction"/> is active on this context's database target; a provider-aware generated context overrides this for same-target enlistment across connections.</summary>
     public virtual bool CanJoinSharedTransaction(System.Data.Common.DbTransaction transaction) =>
-        System.Object.ReferenceEquals(this.Database.GetDbConnection(), transaction?.Connection);
+        System.Object.ReferenceEquals(Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.GetDbConnection(this.Database), transaction?.Connection);
 
     private bool BeforeSave() {
         var autoDetect = this.ChangeTracker.AutoDetectChangesEnabled;

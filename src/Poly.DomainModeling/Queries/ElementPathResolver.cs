@@ -176,8 +176,12 @@ public static class ElementPathResolver {
 
     private static ElementResolution ChildOfEntity(Domain domain, Entity entity, ElementRef parent, string name, bool exact) {
         var members = new List<ElementRef>();
-        foreach (var property in entity.Properties.Where(p => Is(p.Name, name)))
-            members.Add(Make(domain, ElementKind.Property, entity.Name, null, name, $"{entity.Name}.{name}", property));
+        foreach (var property in DirectRelationshipFacts.GetProperties(domain, entity).Where(p => Is(p.Name, name))) {
+            members.Add(entity.Properties.Contains(property)
+                ? Make(domain, ElementKind.Property, entity.Name, null, name, $"{entity.Name}.{name}", property)
+                : new ElementRef(ElementKind.Property, entity.Name, null, name, $"{entity.Name}.{name}",
+                    $"{domain.Name}/{entity.Name}/{name}", property));
+        }
         foreach (var navigation in entity.Navigations.Where(n => Is(n.Name, name)))
             members.Add(Make(domain, ElementKind.Navigation, entity.Name, null, name, $"{entity.Name}.{name}", navigation));
         foreach (var action in entity.Actions.Where(a => Is(a.Name, name)))
@@ -214,7 +218,7 @@ public static class ElementPathResolver {
         if (stageActions.Count > 1)
             return new ElementAmbiguous(stageActions);
 
-        var owned = EntityMemberNames(entity).Select(n => (Label: n, Path: $"{entity.Name}.{n}")).ToList();
+        var owned = EntityMemberNames(domain, entity).Select(n => (Label: n, Path: $"{entity.Name}.{n}")).ToList();
         var elsewhere = entity.Stages
             .SelectMany(stage => stage.Actions.Select(a => (Label: a.Name, Path: $"{entity.Name}.{stage.Name}.{a.Name}")))
             .ToList();
@@ -275,8 +279,8 @@ public static class ElementPathResolver {
 
     private static bool Is(string left, string right) => string.Equals(left, right, StringComparison.Ordinal);
 
-    private static IEnumerable<string> EntityMemberNames(Entity entity) =>
-        entity.Properties.Select(static p => p.Name)
+    private static IEnumerable<string> EntityMemberNames(Domain domain, Entity entity) =>
+        DirectRelationshipFacts.GetProperties(domain, entity).Select(static p => p.Name)
             .Concat(entity.Navigations.Select(static n => n.Name))
             .Concat(entity.Actions.Select(static a => a.Name))
             .Concat(entity.Stages.Select(static s => s.Name))

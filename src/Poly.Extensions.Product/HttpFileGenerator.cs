@@ -124,7 +124,10 @@ public sealed class HttpFileGenerator {
                 sb.AppendLine($"### Create a new {DomainTypeMapping.ToCamelCase(entity.Name)}");
                 sb.AppendLine($"POST {_baseUrl}{Materialize(createRoute)}");
                 var scalarProps = GetCreateScalarParams(entity)
-                    .Select(p => entity.Properties.First(x => string.Equals(x.Name, p.Name, StringComparison.Ordinal)))
+                    .Select(p => DirectRelationshipFacts.TryGetProperty(_domain, entity, p.Name, _analysis, out var property)
+                        ? property
+                        : throw new InvalidOperationException(
+                            $"Create slot '{p.Name}' on entity '{entity.Name}' does not match a property."))
                     .ToList();
                 // A Required link is sent as the target's key, the value the target's own create sample posts for it, so
                 // the target's sample and this one succeed in file order. CreatesDirectly guarantees a natural key.

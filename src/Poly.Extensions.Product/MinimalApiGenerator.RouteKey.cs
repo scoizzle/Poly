@@ -22,18 +22,14 @@ public sealed partial class MinimalApiGenerator {
     internal static RouteKey RouteKeyFor(Domain domain, StorageEntity store) {
         if (DomainAccess.WorkspaceDomainApi(domain)) {
             var entity = store.Source;
-            if (entity.KeyProperties.Count == 1) {
-                var declared = entity.Properties.FirstOrDefault(property =>
-                    string.Equals(property.Name, entity.KeyProperties[0], StringComparison.Ordinal));
-                if (declared is not null)
-                    return new RouteKey(DomainTypeMapping.ToCamelCase(declared.Name),
-                        ClrTypeName(domain, declared.Type.TypeName), declared);
+            if (entity.KeyProperties.Count == 1
+                && DirectRelationshipFacts.TryGetProperty(domain, entity, entity.KeyProperties[0], null, out var declared)) {
+                return new RouteKey(DomainTypeMapping.ToCamelCase(declared.Name),
+                    ClrTypeName(domain, declared.Type.TypeName), declared);
             }
-            if (store.KeyProperty is null) {
-                var id = entity.Properties.FirstOrDefault(property =>
-                    string.Equals(property.Name, "Id", StringComparison.Ordinal));
-                if (id is not null)
-                    return new RouteKey("id", ClrTypeName(domain, id.Type.TypeName), id);
+            if (store.KeyProperty is null
+                && DirectRelationshipFacts.TryGetProperty(domain, entity, "Id", null, out var id)) {
+                return new RouteKey("id", ClrTypeName(domain, id.Type.TypeName), id);
             }
         }
         return new(store.KeyName, store.KeyClrType, store.KeyProperty);

@@ -493,7 +493,7 @@ public sealed class CrossDomainV12Tests {
     }
 
     [Test]
-    public async Task Consumer_SingularImportedEntityNavigationWithCompanionKey_IsDirectRelationship() {
+    public async Task Consumer_SingularImportedEntityNavigation_DerivesStoredKey() {
         const string authoring = """
             domain Authoring
             public entity Document key(Id) {
@@ -508,7 +508,6 @@ public sealed class CrossDomainV12Tests {
             ProjectionResult: entity {
               Id: Text
               draft: Document optional
-              draftId: Text default("")
             }
             """;
 
@@ -521,8 +520,11 @@ public sealed class CrossDomainV12Tests {
         await Assert.That(nav.Target.TypeName).IsEqualTo("Document");
         await Assert.That(nav.Cardinality).IsEqualTo(RelationshipCardinality.OneToOne);
         await Assert.That(nav.IsOptional).IsTrue();
-        await Assert.That(entity.Properties.Any(p => p.Name == "draftId")).IsTrue();
-        // Generated C# entity keeps only the companion scalar, never a navigation of the foreign type.
+        await Assert.That(entity.Properties.Any(p => p.Name == "draftId")).IsFalse();
+        await Assert.That(DirectRelationshipFacts.TryGetDerivedProperty(doc.Domain!, nav, doc.Analysis, out var derived)).IsTrue();
+        await Assert.That(derived.Name).IsEqualTo("draftId");
+        await Assert.That(derived.Type.TypeName).IsEqualTo("Text");
+        // Generated C# entity carries the derived scalar property, never a navigation of the foreign type.
         var sources = string.Join("\n", doc.Files.Select(f => f.Source));
         await Assert.That(sources).Contains("DraftId");
         await Assert.That(sources).DoesNotContain("Document Draft");
@@ -530,9 +532,10 @@ public sealed class CrossDomainV12Tests {
         var types = doc.Files.Single(f => f.FileName == "Poly.Types.cs").Source;
         await Assert.That(types).Contains("public record DocumentRef");
 
-        // Bare navigation prints canonically as `one Document optional` and parses back as a navigation.
+        // The printed DSL stays authored-only: the relationship, never the derived scalar.
         var printed = new Poly.Extensions.Dsl.DomainDslPrinter().Print(doc.Domain!);
         await Assert.That(printed).Contains("draft: one Document optional");
+        await Assert.That(printed).DoesNotContain("draftId");
         var reparsed = new Poly.Extensions.Dsl.PolyDslParser(printed, doc.Session!).Parse();
         await Assert.That(reparsed.OfType<AddRelationshipChange>().Any(change =>
             change.Name == "draft" && change.IsOptional && change.Target.TypeName == "Document")).IsTrue();

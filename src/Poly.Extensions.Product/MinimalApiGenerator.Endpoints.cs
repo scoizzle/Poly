@@ -22,8 +22,8 @@ public sealed partial class MinimalApiGenerator {
         // the created row's Location is the key's Convert.ToString (for byte[] that is "System.Byte[]"). Refuse the
         // shape when the app is generated instead of serving a key no route can find (#905).
         if (keyType == "byte[]") {
-            var keyProperty = key.Property ?? entity.Properties.FirstOrDefault(p =>
-                string.Equals(p.Name, keyName, StringComparison.Ordinal));
+            var keyProperty = key.Property
+                ?? (TryGetEffectiveProperty(entity, keyName, out var declaredKey) ? declaredKey : null);
             var elementPath = keyProperty is not null
                 ? DomainElementPath.Resolve(_domain, keyProperty)
                 : $"{_domainName}/{entity.Name}/{keyName}";
@@ -81,7 +81,8 @@ public sealed partial class MinimalApiGenerator {
     /// </summary>
     internal static bool CreatesDirectly(IEnumerable<Entity> entities, Entity entity, IReadOnlyList<CreateSlot> slots,
         IReadOnlyDictionary<string, StorageEntity> storage, Domain domain, AnalysisResult analysis) {
-        if (entity.Properties.Any(p => entities.Any(e => string.Equals(e.Name, p.Type.TypeName, StringComparison.Ordinal))))
+        if (DirectRelationshipFacts.GetProperties(domain, entity, analysis)
+                .Any(p => entities.Any(e => string.Equals(e.Name, p.Type.TypeName, StringComparison.Ordinal))))
             return false;
         // #1596: a child whose factory attaches into an owning parent collection is internal and created only
         // through the owning aggregate's declared action; it gets no direct POST route.

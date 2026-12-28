@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 
 using Entity = Poly.DomainModeling.Ontology.Entity;
@@ -51,10 +52,10 @@ public static class JsonLdExporter {
 
             switch (type) {
                 case Entity entity:
-                    var propertyNames = entity.Properties
+                    var propertyNames = DirectRelationshipFacts.GetProperties(domain, entity)
                         .Select(p => p.Name)
                         .ToHashSet(StringComparer.Ordinal);
-                    foreach (var member in EntityDeclarationOrder.Members(entity)) {
+                    foreach (var member in DomainExportOrder.EffectiveMembers(domain, entity)) {
                         switch (member.Node) {
                             case Property property:
                                 var propertyIri = DomainIris.Property(domain, entity.Name, property);

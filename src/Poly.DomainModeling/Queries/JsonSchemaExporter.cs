@@ -48,7 +48,7 @@ public static class JsonSchemaExporter {
                 Entity entity => ObjectDefinition(
                     entity.Name,
                     entity.Facets,
-                    EntityDeclarationOrder.Members(entity),
+                    DomainExportOrder.EffectiveMembers(domain, entity),
                     byName,
                     EntityStructureAnalyzer.ComputeEntryAssignedPropertyNames(entity)),
                 ValueType valueType => ObjectDefinition(

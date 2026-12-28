@@ -131,8 +131,11 @@ internal sealed partial class EffectAnalyzer {
             foreach (var entity in entities.Values) {
                 foreach (var stage in entity.Stages)
                     _stagesByKey[(entity.Name, stage.Name)] = stage;
-                foreach (var navigation in entity.Navigations)
+                foreach (var navigation in entity.Navigations) {
+                    if (!entities.ContainsKey(navigation.Target.TypeName))
+                        continue;
                     _navigationTargets.TryAdd((entity.Name, navigation.Name), navigation.Target.TypeName);
+                }
                 foreach (var action in entity.Actions)
                     AddCopy(entity, null, action);
                 foreach (var stage in entity.Stages)

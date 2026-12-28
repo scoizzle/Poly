@@ -32,7 +32,9 @@ internal sealed class EffectTopologyPass : INodeAnalyzer {
         ArgumentNullException.ThrowIfNull(domain);
 
         var entities = domain.Types.OfType<Entity>().ToList();
-        var relationships = entities.SelectMany(e => e.Navigations).ToList();
+        var relationships = entities.SelectMany(e => e.Navigations)
+            .Where(relationship => !DirectRelationshipFacts.IsCrossDomain(domain, relationship))
+            .ToList();
         var createInRels = new List<CreateInRelation>();
         var crossInvokes = new List<CrossEntityInvoke>();
         var subscriptions = new List<SubscriptionRelation>();

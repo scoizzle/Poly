@@ -285,6 +285,13 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
             return (null, null);
         }
 
+        if (DirectRelationshipFacts.IsCrossDomain(domain, relationship)) {
+            context.ReportError(expr,
+                $"Quantifier '{resolvedRelName}' reads cross-domain direct relationship '{entity.Name}.{resolvedRelName}' to imported entity '{relationship.Target.TypeName}'. Cross-domain entities are read-only references: query through a bound operation instead.",
+                DomainModelDiagnosticCodes.ImportedEntityReadOnlyReference);
+            return (null, null);
+        }
+
         // Source-side only
         if (!string.Equals(relationship.Source.TypeName, entity.Name, StringComparison.Ordinal)) {
             context.ReportError(expr,
@@ -385,6 +392,13 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
                         DomainModelDiagnosticCodes.SemanticReferenceResolution);
                 }
             }
+            return;
+        }
+
+        if (DirectRelationshipFacts.IsCrossDomain(domain, relationship)) {
+            context.ReportError(rn,
+                $"Path-prefix '{entity.Name}.{rn.RelationshipName}' reads cross-domain direct relationship to imported entity '{relationship.Target.TypeName}'. Cross-domain entities are read-only references: read the companion key scalar or query through a bound operation instead.",
+                DomainModelDiagnosticCodes.ImportedEntityReadOnlyReference);
             return;
         }
 

@@ -239,10 +239,8 @@ public sealed class EvolutionBuilder {
         Apply(new AddContractValueTypeChange(contractName, valueType));
 
     public EvolutionBuilder AddContractBinding(
-        string name, string contractName, string endpointName, string actionName, string localParameterName,
-        string? receiverProperty = null, string? receiverPayloadField = null, bool broadcast = false) =>
-        Apply(new AddContractBindingChange(name, contractName, endpointName, actionName, localParameterName,
-            receiverProperty, receiverPayloadField, broadcast));
+        string name, string contractName, string endpointName, string actionName, string localParameterName) =>
+        Apply(new AddContractBindingChange(name, contractName, endpointName, actionName, localParameterName));
 
     public EvolutionBuilder AddPrimitiveType(string name, PrimitiveSemantics semantics) =>
         Apply(new AddPrimitiveTypeChange(name, semantics, []));

@@ -8,8 +8,9 @@ using Action = Poly.DomainModeling.Ontology.Action;
 namespace Poly.Tests.DomainModeling;
 
 /// <summary>
-/// Shared contract-event subscriber analysis: used payload fields, declared equality receiver
-/// filters, receiver scope, enum/type shapes, field maps, and fail-closed contract resolution.
+/// Shared contract-event subscriber analysis under the direct-relationship model: used payload
+/// fields, stateless handlers, the single direct relationship and companion key scalar, enum/type
+/// shapes, field maps, forwarding, and fail-closed DMCON026/DMCON027 diagnostics.
 /// </summary>
 public sealed class ContractEventSubscriberAnalysisTests {
     private const string Producer = """
@@ -30,6 +31,11 @@ public sealed class ContractEventSubscriberAnalysisTests {
         }
 
         ProposalAccepted: event ProposalAcceptedPayload on Proposal.Accept
+        """;
+
+    private const string DirectRelationship = """
+            draft: Proposal optional
+            draftId: Text default("")
         """;
 
     private static WorkspaceCompileResult CompileRaw(params (string File, string Source)[] documents) =>
@@ -80,6 +86,8 @@ public sealed class ContractEventSubscriberAnalysisTests {
 
             Feed: entity {
               Id: Text
+              draft: Proposal optional
+              draftId: Text default("")
               label: Text default("")
               revision: Number default(0)
               priority: Priority
@@ -89,7 +97,7 @@ public sealed class ContractEventSubscriberAnalysisTests {
               }
             }
 
-            Observe: bind Authoring ProposalAccepted to Handle request broadcast
+            Observe: bind Authoring ProposalAccepted to Handle request
             """;
         var (domain, binding, entity, action) = Subscriber(consumer, "Handle");
         var plan = ContractEventSubscriberAnalysis.Analyze(domain, binding, entity, action);
@@ -100,30 +108,41 @@ public sealed class ContractEventSubscriberAnalysisTests {
         await Assert.That(plan.PayloadTypeName).IsEqualTo("ProposalAcceptedPayload");
         await Assert.That(plan.PayloadParameterName).IsEqualTo("request");
         await Assert.That(plan.IsStateless).IsFalse();
-        await Assert.That(plan.ReceiverScope).IsEqualTo(ContractEventReceiverScope.Broadcast);
-        await Assert.That(binding.Broadcast).IsTrue();
-        await Assert.That(plan.ReceiverFilters).IsEmpty();
+        await Assert.That(plan.RelationshipError).IsNull();
+        await Assert.That(plan.Relationship).IsNotNull();
+        await Assert.That(plan.Relationship!.RelationshipName).IsEqualTo("draft");
+        await Assert.That(plan.Relationship.ProducerEntityName).IsEqualTo("Proposal");
+        await Assert.That(plan.Relationship.ProducerContractName).IsEqualTo("Authoring");
+        await Assert.That(plan.Relationship.ProducerKeyName).IsEqualTo("Id");
+        await Assert.That(plan.Relationship.ConsumerPropertyName).IsEqualTo("draftId");
+        await Assert.That(plan.Relationship.TypeName).IsEqualTo("Text");
         await Assert.That(plan.UsedFields.Select(field => field.SourceMemberName).ToList())
             .IsEquivalentTo(["documentId", "revision"]);
         await Assert.That(plan.Fields.Select(field => field.SourceMemberName).ToList())
             .IsEquivalentTo(["documentId", "revision"]);
-        // Declaration order (documentId before revision), never discovery or alphabetical order.
         await Assert.That(plan.UsedFields[0].DomainName).IsEqualTo("documentId");
         await Assert.That(plan.UsedFields[1].DomainName).IsEqualTo("revision");
     }
 
     [Test]
-    public async Task Analyze_SimpleDeclaredEquality_IsReceiverFilter() {
+    public async Task Analyze_MultipleRowsRead_CarriesEveryUsedFieldInDeclarationOrder() {
         const string consumer = """
             domain Consumer
             uses authoring
 
             Feed: entity {
               Id: Text
-              slot: Text
+              draft: Proposal optional
+              draftId: Text default("")
+              label: Text default("")
               revision: Number default(0)
-              Handle: action (request: ProposalAcceptedPayload) require request.documentId == slot {
-                assign revision to 7
+              priority: Priority
+              note: Text default("")
+              Handle: action (request: ProposalAcceptedPayload) {
+                assign label to request.documentId
+                assign revision to request.revision
+                assign priority to request.priority
+                assign note to request.note
               }
             }
 
@@ -132,112 +151,14 @@ public sealed class ContractEventSubscriberAnalysisTests {
         var (domain, binding, entity, action) = Subscriber(consumer, "Handle");
         var plan = ContractEventSubscriberAnalysis.Analyze(domain, binding, entity, action);
 
-        await Assert.That(plan.IsStateless).IsFalse();
-        await Assert.That(plan.ReceiverScope).IsEqualTo(ContractEventReceiverScope.Filtered);
-        await Assert.That(plan.ReceiverFilters.Count).IsEqualTo(1);
-        await Assert.That(plan.ReceiverFilters[0].EntityPropertyName).IsEqualTo("slot");
-        await Assert.That(plan.ReceiverFilters[0].PayloadMemberName).IsEqualTo("documentId");
-        await Assert.That(plan.Fields.Select(field => field.SourceMemberName).ToList())
-            .IsEquivalentTo(["documentId"]);
         await Assert.That(plan.UsedFields.Select(field => field.SourceMemberName).ToList())
-            .IsEquivalentTo(["documentId"]);
-    }
-
-    [Test]
-    public async Task Analyze_NoExplicitComparison_IsUnidentifiedInsteadOfInferringAReceiver() {
-        const string consumer = """
-            domain Consumer
-            uses authoring
-
-            Feed: entity {
-              Id: Text
-              revision: Number default(0)
-              Mark: action (request: ProposalAcceptedPayload) {
-                assign revision to request.revision
-              }
-            }
-
-            Observe: bind Authoring ProposalAccepted to Mark request broadcast
-            """;
-        var (domain, binding, entity, action) = Subscriber(consumer, "Mark");
-        var undeclared = binding with { Broadcast = false };
-        var plan = ContractEventSubscriberAnalysis.Analyze(domain, undeclared, entity, action);
-
-        await Assert.That(plan.IsStateless).IsFalse();
-        await Assert.That(plan.ReceiverScope).IsEqualTo(ContractEventReceiverScope.Unidentified);
-        await Assert.That(plan.ReceiverFilters).IsEmpty();
-        await Assert.That(plan.UsedFields.Select(field => field.SourceMemberName).ToList())
-            .IsEquivalentTo(["revision"]);
-    }
-
-    [Test]
-    public async Task Analyze_ExplicitWhereBinding_AddsFilterAndCarriesFilterFieldInDto() {
-        const string consumer = """
-            domain Consumer
-            uses authoring
-
-            Feed: entity {
-              Id: Text
-              slot: Text
-              revision: Number default(0)
-              Handle: action (request: ProposalAcceptedPayload) {
-                assign revision to request.revision
-              }
-            }
-
-            Observe: bind Authoring ProposalAccepted to Handle request where slot == request.documentId
-            """;
-        var (domain, binding, entity, action) = Subscriber(consumer, "Handle");
-        var plan = ContractEventSubscriberAnalysis.Analyze(domain, binding, entity, action);
-
-        await Assert.That(binding.ReceiverProperty).IsEqualTo("slot");
-        await Assert.That(binding.ReceiverPayloadField).IsEqualTo("documentId");
-        await Assert.That(plan.ReceiverScope).IsEqualTo(ContractEventReceiverScope.Filtered);
-        await Assert.That(plan.ReceiverFilters.Count).IsEqualTo(1);
-        await Assert.That(plan.ReceiverFilters[0].EntityPropertyName).IsEqualTo("slot");
-        await Assert.That(plan.ReceiverFilters[0].PayloadMemberName).IsEqualTo("documentId");
-        // The action never reads documentId, but the explicit receiver filter still carries it in the DTO.
-        await Assert.That(plan.UsedFields.Select(field => field.SourceMemberName).ToList())
-            .IsEquivalentTo(["revision"]);
+            .IsEquivalentTo(["documentId", "revision", "priority", "note"]);
         await Assert.That(plan.Fields.Select(field => field.SourceMemberName).ToList())
-            .IsEquivalentTo(["documentId", "revision"]);
+            .IsEquivalentTo(["documentId", "revision", "priority", "note"]);
     }
 
     [Test]
-    public async Task Analyze_ExplicitWhereBinding_CombinesWithInlineRequireFilters() {
-        const string consumer = """
-            domain Consumer
-            uses authoring
-
-            Feed: entity {
-              Id: Text
-              slot: Text
-              revision: Number default(0)
-              priority: Priority
-              Handle: action (request: ProposalAcceptedPayload)
-                require request.priority == priority
-              {
-                assign revision to request.revision
-              }
-            }
-
-            Observe: bind Authoring ProposalAccepted to Handle request where slot == request.documentId
-            """;
-        var (domain, binding, entity, action) = Subscriber(consumer, "Handle");
-        var plan = ContractEventSubscriberAnalysis.Analyze(domain, binding, entity, action);
-
-        await Assert.That(plan.ReceiverScope).IsEqualTo(ContractEventReceiverScope.Filtered);
-        await Assert.That(plan.ReceiverFilters.Count).IsEqualTo(2);
-        await Assert.That(plan.ReceiverFilters[0].EntityPropertyName).IsEqualTo("slot");
-        await Assert.That(plan.ReceiverFilters[0].PayloadMemberName).IsEqualTo("documentId");
-        await Assert.That(plan.ReceiverFilters[1].EntityPropertyName).IsEqualTo("priority");
-        await Assert.That(plan.ReceiverFilters[1].PayloadMemberName).IsEqualTo("priority");
-        await Assert.That(plan.Fields.Select(field => field.SourceMemberName).ToList())
-            .IsEquivalentTo(["documentId", "revision", "priority"]);
-    }
-
-    [Test]
-    public async Task Analyze_EmptyStatelessHandler_HasStatelessScopeAndNoFields() {
+    public async Task Analyze_EmptyStatelessHandler_HasNoRelationshipAndNoFields() {
         const string consumer = """
             domain Consumer
             uses authoring
@@ -254,10 +175,36 @@ public sealed class ContractEventSubscriberAnalysisTests {
         var plan = ContractEventSubscriberAnalysis.Analyze(domain, binding, entity, action);
 
         await Assert.That(plan.IsStateless).IsTrue();
-        await Assert.That(plan.ReceiverScope).IsEqualTo(ContractEventReceiverScope.Stateless);
+        await Assert.That(plan.Relationship).IsNull();
+        await Assert.That(plan.RelationshipError).IsNull();
         await Assert.That(plan.UsedFields).IsEmpty();
         await Assert.That(plan.Fields).IsEmpty();
-        await Assert.That(plan.ReceiverFilters).IsEmpty();
+    }
+
+    [Test]
+    public async Task Analyze_StatelessHandlerWithDirectRelationship_LeavesRelationshipNull() {
+        const string consumer = """
+            domain Consumer
+            uses authoring
+
+            Feed: entity {
+              Id: Text
+              draft: Proposal optional
+              draftId: Text default("")
+              Handle: action (request: ProposalAcceptedPayload) require request.revision > 0 {
+              }
+            }
+
+            Observe: bind Authoring ProposalAccepted to Handle request
+            """;
+        var (domain, binding, entity, action) = Subscriber(consumer, "Handle");
+        var plan = ContractEventSubscriberAnalysis.Analyze(domain, binding, entity, action);
+
+        await Assert.That(plan.IsStateless).IsTrue();
+        await Assert.That(plan.Relationship).IsNull();
+        await Assert.That(plan.RelationshipError).IsNull();
+        await Assert.That(plan.UsedFields.Select(field => field.SourceMemberName).ToList())
+            .IsEquivalentTo(["revision"]);
     }
 
     [Test]
@@ -268,31 +215,8 @@ public sealed class ContractEventSubscriberAnalysisTests {
 
             Feed: entity {
               Id: Text
-              label: Text default("")
-              Handle: action (request: ProposalAcceptedPayload) {
-                assign label to request.documentId
-              }
-            }
-
-            Observe: bind Authoring ProposalAccepted to Handle request broadcast
-            """;
-        var (domain, binding, entity, action) = Subscriber(consumer, "Handle");
-        var plan = ContractEventSubscriberAnalysis.Analyze(domain, binding, entity, action);
-        // Used fields only: documentId. Read the full declaration through a handler that reads all.
-        await Assert.That(plan.Fields.Count).IsEqualTo(1);
-        var field = plan.Fields[0];
-        await Assert.That(field.MemberName).IsEqualTo("DocumentId");
-        await Assert.That(field.DomainName).IsEqualTo("documentId");
-        await Assert.That(field.TypeName).IsEqualTo("Text");
-        await Assert.That(field.IsEnum).IsFalse();
-        await Assert.That(field.SourceMemberName).IsEqualTo("documentId");
-
-        const string allFields = """
-            domain Consumer
-            uses authoring
-
-            Feed: entity {
-              Id: Text
+              draft: Proposal optional
+              draftId: Text default("")
               label: Text default("")
               revision: Number default(0)
               priority: Priority
@@ -305,22 +229,27 @@ public sealed class ContractEventSubscriberAnalysisTests {
               }
             }
 
-            Observe: bind Authoring ProposalAccepted to Handle request broadcast
+            Observe: bind Authoring ProposalAccepted to Handle request
             """;
-        var (allDomain, allBinding, allEntity, allAction) = Subscriber(allFields, "Handle");
-        var allPlan = ContractEventSubscriberAnalysis.Analyze(allDomain, allBinding, allEntity, allAction);
-        await Assert.That(allPlan.Fields.Count).IsEqualTo(4);
-        var enumField = allPlan.Fields.Single(candidate => candidate.SourceMemberName == "priority");
+        var (domain, binding, entity, action) = Subscriber(consumer, "Handle");
+        var plan = ContractEventSubscriberAnalysis.Analyze(domain, binding, entity, action);
+
+        var documentField = plan.Fields.Single(field => field.SourceMemberName == "documentId");
+        await Assert.That(documentField.MemberName).IsEqualTo("DocumentId");
+        await Assert.That(documentField.DomainName).IsEqualTo("documentId");
+        await Assert.That(documentField.TypeName).IsEqualTo("Text");
+        await Assert.That(documentField.IsEnum).IsFalse();
+
+        var enumField = plan.Fields.Single(field => field.SourceMemberName == "priority");
         await Assert.That(enumField.MemberName).IsEqualTo("Priority");
         await Assert.That(enumField.DomainName).IsEqualTo("priority");
         await Assert.That(enumField.TypeName).IsEqualTo("Priority");
         await Assert.That(enumField.IsEnum).IsTrue();
-        var numberField = allPlan.Fields.Single(candidate => candidate.SourceMemberName == "revision");
+
+        var numberField = plan.Fields.Single(field => field.SourceMemberName == "revision");
         await Assert.That(numberField.MemberName).IsEqualTo("Revision");
         await Assert.That(numberField.TypeName).IsEqualTo("Number");
         await Assert.That(numberField.IsEnum).IsFalse();
-        await Assert.That(allPlan.Fields.Select(candidate => candidate.SourceMemberName).ToList())
-            .IsEquivalentTo(["documentId", "revision", "priority", "note"]);
     }
 
     [Test]
@@ -331,8 +260,10 @@ public sealed class ContractEventSubscriberAnalysisTests {
 
             Feed: entity {
               Id: Text
+              draft: Proposal optional
+              draftId: Text default("")
               label: Text default("")
-              Handle: action (request: ProposalAcceptedPayload) require request.documentId == Id {
+              Handle: action (request: ProposalAcceptedPayload) require request.documentId == draftId {
                 assign label to request.documentId
               }
             }
@@ -352,25 +283,25 @@ public sealed class ContractEventSubscriberAnalysisTests {
         await Assert.That(field.DomainName).IsEqualTo("localDocumentId");
         await Assert.That(field.MemberName).IsEqualTo("LocalDocumentId");
         await Assert.That(field.TypeName).IsEqualTo("Text");
-        await Assert.That(plan.ReceiverScope).IsEqualTo(ContractEventReceiverScope.Filtered);
-        await Assert.That(plan.ReceiverFilters.Single().EntityPropertyName).IsEqualTo("Id");
-        await Assert.That(plan.ReceiverFilters.Single().PayloadMemberName).IsEqualTo("localDocumentId");
+        await Assert.That(plan.Relationship).IsNotNull();
     }
 
     [Test]
-    public async Task Analyze_TopLevelRequireConjunction_EqualityIsReceiverFilter() {
+    public async Task Analyze_InvokedSameDomainAction_ForwardsPayloadFieldUse() {
         const string consumer = """
             domain Consumer
             uses authoring
 
             Feed: entity {
               Id: Text
-              slot: Text
-              revision: Number default(0)
-              Handle: action (request: ProposalAcceptedPayload)
-                require (request.documentId == slot and request.revision > 0)
-              {
-                assign revision to request.revision
+              draft: Proposal optional
+              draftId: Text default("")
+              label: Text default("")
+              Handle: action (request: ProposalAcceptedPayload) {
+                invoke Apply(value: request.documentId)
+              }
+              Apply: action (value: Text) {
+                assign label to value
               }
             }
 
@@ -379,171 +310,33 @@ public sealed class ContractEventSubscriberAnalysisTests {
         var (domain, binding, entity, action) = Subscriber(consumer, "Handle");
         var plan = ContractEventSubscriberAnalysis.Analyze(domain, binding, entity, action);
 
-        await Assert.That(plan.ReceiverScope).IsEqualTo(ContractEventReceiverScope.Filtered);
-        await Assert.That(plan.ReceiverFilters.Count).IsEqualTo(1);
-        await Assert.That(plan.ReceiverFilters[0].EntityPropertyName).IsEqualTo("slot");
-        await Assert.That(plan.ReceiverFilters[0].PayloadMemberName).IsEqualTo("documentId");
-    }
-
-    [Test]
-    public async Task Analyze_IfEffectEquality_DoesNotFilterReceivers() {
-        const string consumer = """
-            domain Consumer
-            uses authoring
-
-            Feed: entity {
-              Id: Text
-              slot: Text
-              revision: Number default(0)
-              Handle: action (request: ProposalAcceptedPayload) {
-                if (request.documentId == slot) {
-                  assign revision to request.revision
-                }
-              }
-            }
-
-            Observe: bind Authoring ProposalAccepted to Handle request broadcast
-            """;
-        var (domain, binding, entity, action) = Subscriber(consumer, "Handle");
-        var plan = ContractEventSubscriberAnalysis.Analyze(domain, binding, entity, action);
-
-        await Assert.That(plan.ReceiverScope).IsEqualTo(ContractEventReceiverScope.Broadcast);
-        await Assert.That(plan.ReceiverFilters).IsEmpty();
         await Assert.That(plan.UsedFields.Select(field => field.SourceMemberName).ToList())
-            .IsEquivalentTo(["documentId", "revision"]);
+            .IsEquivalentTo(["documentId"]);
+        await Assert.That(plan.Relationship).IsNotNull();
     }
 
     [Test]
-    public async Task Analyze_OrGuardEquality_DoesNotFilterReceivers() {
-        const string consumer = """
-            domain Consumer
-            uses authoring
-
-            Feed: entity {
-              Id: Text
-              slot: Text
-              revision: Number default(0)
-              Handle: action (request: ProposalAcceptedPayload)
-                require request.documentId == slot or request.revision > 0
-              {
-                assign revision to request.revision
-              }
-            }
-
-            Observe: bind Authoring ProposalAccepted to Handle request broadcast
-            """;
-        var (domain, binding, entity, action) = Subscriber(consumer, "Handle");
-        var plan = ContractEventSubscriberAnalysis.Analyze(domain, binding, entity, action);
-
-        await Assert.That(plan.ReceiverScope).IsEqualTo(ContractEventReceiverScope.Broadcast);
-        await Assert.That(plan.ReceiverFilters).IsEmpty();
-    }
-
-    [Test]
-    public async Task Analyze_NotGuardEquality_DoesNotFilterReceivers() {
-        const string consumer = """
-            domain Consumer
-            uses authoring
-
-            Feed: entity {
-              Id: Text
-              slot: Text
-              revision: Number default(0)
-              Handle: action (request: ProposalAcceptedPayload)
-                require not (request.documentId == slot)
-              {
-                assign revision to request.revision
-              }
-            }
-
-            Observe: bind Authoring ProposalAccepted to Handle request broadcast
-            """;
-        var (domain, binding, entity, action) = Subscriber(consumer, "Handle");
-        var plan = ContractEventSubscriberAnalysis.Analyze(domain, binding, entity, action);
-
-        await Assert.That(plan.ReceiverScope).IsEqualTo(ContractEventReceiverScope.Broadcast);
-        await Assert.That(plan.ReceiverFilters).IsEmpty();
-    }
-
-    [Test]
-    public async Task Analyze_QuantifierBodyEquality_DoesNotFilterReceivers() {
+    public async Task Analyze_StageVariants_UnionUsedPayloadFields() {
         const string consumer = """
             domain Consumer
             uses authoring
 
             Feed: entity key(Id) {
               Id: Text
-              slot: Text
-              items: many Item
-              Handle: action (request: ProposalAcceptedPayload)
-                require any items where slot == request.documentId
-              {
-                assign slot to request.documentId
-              }
-            }
-
-            Item: entity key(Id) {
-              Id: Text
-              slot: Text
-            }
-
-            Observe: bind Authoring ProposalAccepted to Handle request broadcast
-            """;
-        var (domain, binding, entity, action) = Subscriber(consumer, "Handle");
-        var plan = ContractEventSubscriberAnalysis.Analyze(domain, binding, entity, action);
-
-        await Assert.That(plan.ReceiverScope).IsEqualTo(ContractEventReceiverScope.Broadcast);
-        await Assert.That(plan.ReceiverFilters).IsEmpty();
-    }
-
-    [Test]
-    public async Task Analyze_MatchArmEqualityInAssignment_DoesNotFilterReceivers() {
-        const string consumer = """
-            domain Consumer
-            uses authoring
-
-            Feed: entity {
-              Id: Text
-              slot: Text
-              revision: Number default(0)
-              Handle: action (request: ProposalAcceptedPayload) {
-                assign revision to match { request.documentId == slot -> request.revision, else -> 0 }
-              }
-            }
-
-            Observe: bind Authoring ProposalAccepted to Handle request broadcast
-            """;
-        var (domain, binding, entity, action) = Subscriber(consumer, "Handle");
-        var plan = ContractEventSubscriberAnalysis.Analyze(domain, binding, entity, action);
-
-        await Assert.That(plan.ReceiverScope).IsEqualTo(ContractEventReceiverScope.Broadcast);
-        await Assert.That(plan.ReceiverFilters).IsEmpty();
-    }
-
-    [Test]
-    public async Task Analyze_StageVariants_KeepOnlyFiltersPresentInEveryVariant() {
-        const string consumer = """
-            domain Consumer
-            uses authoring
-
-            Feed: entity key(Id) {
-              Id: Text
-              slot: Text
+              draft: Proposal optional
+              draftId: Text default("")
+              label: Text default("")
               revision: Number default(0)
               priority: Priority
               Open: stage {
-                Handle: action (request: ProposalAcceptedPayload)
-                  require request.documentId == slot
-                {
-                  assign revision to request.revision
+                Handle: action (request: ProposalAcceptedPayload) {
+                  assign label to request.documentId
                 }
               }
               Closed: stage {
-                Handle: action (request: ProposalAcceptedPayload)
-                  require request.documentId == slot
-                  require request.priority == priority
-                {
+                Handle: action (request: ProposalAcceptedPayload) {
                   assign revision to request.revision
+                  assign priority to request.priority
                 }
               }
             }
@@ -554,48 +347,11 @@ public sealed class ContractEventSubscriberAnalysisTests {
         var plan = ContractEventSubscriberAnalysis.Analyze(domain, binding, entity, actions);
 
         await Assert.That(actions.Count).IsEqualTo(2);
-        await Assert.That(plan.ReceiverScope).IsEqualTo(ContractEventReceiverScope.Filtered);
-        await Assert.That(plan.ReceiverFilters.Count).IsEqualTo(1);
-        await Assert.That(plan.ReceiverFilters[0].EntityPropertyName).IsEqualTo("slot");
-        await Assert.That(plan.ReceiverFilters[0].PayloadMemberName).IsEqualTo("documentId");
-    }
-
-    [Test]
-    public async Task Analyze_StageVariants_WithNoSharedFilter_IsUnidentified() {
-        const string consumer = """
-            domain Consumer
-            uses authoring
-
-            Feed: entity key(Id) {
-              Id: Text
-              slot: Text
-              revision: Number default(0)
-              priority: Priority
-              Open: stage {
-                Handle: action (request: ProposalAcceptedPayload)
-                  require request.documentId == slot
-                {
-                  assign revision to request.revision
-                }
-              }
-              Closed: stage {
-                Handle: action (request: ProposalAcceptedPayload)
-                  require request.priority == priority
-                {
-                  assign revision to request.revision
-                }
-              }
-            }
-
-            Observe: bind Authoring ProposalAccepted to Handle request broadcast
-            """;
-        var (domain, binding, entity, actions) = SubscriberVariants(consumer, "Handle");
-        var undeclared = binding with { Broadcast = false };
-        var plan = ContractEventSubscriberAnalysis.Analyze(domain, undeclared, entity, actions);
-
-        await Assert.That(actions.Count).IsEqualTo(2);
-        await Assert.That(plan.ReceiverScope).IsEqualTo(ContractEventReceiverScope.Unidentified);
-        await Assert.That(plan.ReceiverFilters).IsEmpty();
+        await Assert.That(plan.IsStateless).IsFalse();
+        await Assert.That(plan.Relationship).IsNotNull();
+        await Assert.That(plan.Relationship!.ConsumerPropertyName).IsEqualTo("draftId");
+        await Assert.That(plan.UsedFields.Select(field => field.SourceMemberName).ToList())
+            .IsEquivalentTo(["documentId", "revision", "priority"]);
     }
 
     [Test]
@@ -621,7 +377,7 @@ public sealed class ContractEventSubscriberAnalysisTests {
     }
 
     [Test]
-    public async Task Compile_UnidentifiedStatefulHandler_FailsWithDmcon026AtBind() {
+    public async Task Compile_StatefulHandlerWithoutDirectRelationship_IsDmcon026AtBind() {
         const string consumer = """
             domain Consumer
             uses authoring
@@ -652,70 +408,7 @@ public sealed class ContractEventSubscriberAnalysisTests {
     }
 
     [Test]
-    public async Task Compile_ExplicitWhereInvalidReceiverProperty_FailsWithDmcon027AtBind() {
-        const string consumer = """
-            domain Consumer
-            uses authoring
-
-            Feed: entity {
-              Id: Text
-              revision: Number default(0)
-              Mark: action (request: ProposalAcceptedPayload) {
-                assign revision to request.revision
-              }
-            }
-
-            Observe: bind Authoring ProposalAccepted to Mark request where missingSlot == request.documentId
-            """;
-        var result = CompileRaw(("authoring.poly", Producer), ("consumer.poly", consumer));
-        var document = Document(result, "consumer.poly");
-        await Assert.That(document.Succeeded).IsFalse();
-        var diagnostic = document.Diagnostics.Single(candidate =>
-            candidate.Code == DomainModelDiagnosticCodes.ContractEventReceiverBinding
-            && candidate.IsError);
-        var bindLine = Array.FindIndex(consumer.Split('\n'),
-            line => line.StartsWith("Observe: bind", StringComparison.Ordinal)) + 1;
-        await Assert.That(diagnostic.Placed).IsTrue();
-        await Assert.That(diagnostic.Line).IsEqualTo(bindLine);
-        await Assert.That(diagnostic.Column).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task Compile_ExplicitWhereNonScalarReceiverProperty_FailsWithDmcon027() {
-        const string consumer = """
-            domain Consumer
-            uses authoring
-
-            Other: entity {
-              Id: Text
-            }
-
-            Feed: entity {
-              Id: Text
-              slot: Other
-              revision: Number default(0)
-              Mark: action (request: ProposalAcceptedPayload) {
-                assign revision to request.revision
-              }
-            }
-
-            Observe: bind Authoring ProposalAccepted to Mark request where slot == request.documentId
-            """;
-        var result = CompileRaw(("authoring.poly", Producer), ("consumer.poly", consumer));
-        var document = Document(result, "consumer.poly");
-        await Assert.That(document.Succeeded).IsFalse();
-        var diagnostic = document.Diagnostics.Single(candidate =>
-            candidate.Code == DomainModelDiagnosticCodes.ContractEventReceiverBinding
-            && candidate.IsError);
-        var bindLine = Array.FindIndex(consumer.Split('\n'),
-            line => line.StartsWith("Observe: bind", StringComparison.Ordinal)) + 1;
-        await Assert.That(diagnostic.Placed).IsTrue();
-        await Assert.That(diagnostic.Line).IsEqualTo(bindLine);
-        await Assert.That(diagnostic.Column).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task Compile_ExplicitWhereMissingPayloadField_FailsWithDmcon027() {
+    public async Task Compile_StatefulHandlerWithInlineEquality_StillNeedsDirectRelationship_Dmcon026() {
         const string consumer = """
             domain Consumer
             uses authoring
@@ -724,84 +417,236 @@ public sealed class ContractEventSubscriberAnalysisTests {
               Id: Text
               slot: Text
               revision: Number default(0)
-              Mark: action (request: ProposalAcceptedPayload) {
+              Mark: action (request: ProposalAcceptedPayload) require request.documentId == slot {
                 assign revision to request.revision
               }
             }
 
-            Observe: bind Authoring ProposalAccepted to Mark request where slot == request.missingField
+            Observe: bind Authoring ProposalAccepted to Mark request
             """;
         var result = CompileRaw(("authoring.poly", Producer), ("consumer.poly", consumer));
         var document = Document(result, "consumer.poly");
         await Assert.That(document.Succeeded).IsFalse();
-        var diagnostic = document.Diagnostics.Single(candidate =>
-            candidate.Code == DomainModelDiagnosticCodes.ContractEventReceiverBinding
-            && candidate.IsError);
-        var bindLine = Array.FindIndex(consumer.Split('\n'),
-            line => line.StartsWith("Observe: bind", StringComparison.Ordinal)) + 1;
-        await Assert.That(diagnostic.Placed).IsTrue();
-        await Assert.That(diagnostic.Line).IsEqualTo(bindLine);
-        await Assert.That(diagnostic.Column).IsEqualTo(1);
+        await Assert.That(document.Diagnostics.Any(candidate =>
+            candidate.Code == DomainModelDiagnosticCodes.ContractEventReceiverUnidentified
+            && candidate.IsError)).IsTrue();
     }
 
     [Test]
-    public async Task Compile_ExplicitWhereTypeMismatch_FailsWithDmcon027() {
+    public async Task Compile_AmbiguousDirectRelationships_IsDmcon027AtBind() {
         const string consumer = """
             domain Consumer
             uses authoring
 
             Feed: entity {
               Id: Text
-              slot: Number
+              draft: Proposal optional
+              draftId: Text default("")
+              backup: Proposal optional
+              backupId: Text default("")
               revision: Number default(0)
               Mark: action (request: ProposalAcceptedPayload) {
                 assign revision to request.revision
               }
             }
 
-            Observe: bind Authoring ProposalAccepted to Mark request where slot == request.documentId
+            Observe: bind Authoring ProposalAccepted to Mark request
             """;
         var result = CompileRaw(("authoring.poly", Producer), ("consumer.poly", consumer));
         var document = Document(result, "consumer.poly");
         await Assert.That(document.Succeeded).IsFalse();
         var diagnostic = document.Diagnostics.Single(candidate =>
             candidate.Code == DomainModelDiagnosticCodes.ContractEventReceiverBinding
-            && candidate.IsError);
-        var bindLine = Array.FindIndex(consumer.Split('\n'),
-            line => line.StartsWith("Observe: bind", StringComparison.Ordinal)) + 1;
+            && candidate.IsError
+            && candidate.Line == Array.FindIndex(consumer.Split('\n'),
+                line => line.StartsWith("Observe: bind", StringComparison.Ordinal)) + 1);
         await Assert.That(diagnostic.Placed).IsTrue();
-        await Assert.That(diagnostic.Line).IsEqualTo(bindLine);
         await Assert.That(diagnostic.Column).IsEqualTo(1);
     }
 
     [Test]
-    public async Task Analyze_ExplicitWhereAndBroadcast_IsDmcon027() {
+    public async Task Compile_MissingCompanionProperty_IsDmcon027OnNavAndBind() {
         const string consumer = """
             domain Consumer
             uses authoring
 
             Feed: entity {
               Id: Text
-              slot: Text
+              draft: Proposal optional
               revision: Number default(0)
               Mark: action (request: ProposalAcceptedPayload) {
                 assign revision to request.revision
               }
             }
 
-            Observe: bind Authoring ProposalAccepted to Mark request where slot == request.documentId
+            Observe: bind Authoring ProposalAccepted to Mark request
             """;
-        var compiled = Compile(("authoring.poly", Producer), ("consumer.poly", consumer));
-        var document = Document(compiled, "consumer.poly");
-        var domain = document.Domain!;
-        var both = domain with {
-            ContractBindings = [domain.ContractBindings.Single() with { Broadcast = true }],
-        };
-        var analysis = document.Session!.Analyze(both);
-        var error = analysis.Diagnostics.Single(candidate =>
-            candidate.Severity == DiagnosticSeverity.Error
-            && candidate.Code == DomainModelDiagnosticCodes.ContractEventReceiverBinding);
-        await Assert.That(ReferenceEquals(error.Node, both.ContractBindings.Single())).IsTrue();
+        var result = CompileRaw(("authoring.poly", Producer), ("consumer.poly", consumer));
+        var document = Document(result, "consumer.poly");
+        await Assert.That(document.Succeeded).IsFalse();
+        var diagnostics = document.Diagnostics.Where(candidate =>
+            candidate.Code == DomainModelDiagnosticCodes.ContractEventReceiverBinding
+            && candidate.IsError).ToList();
+        await Assert.That(diagnostics.Count).IsGreaterThanOrEqualTo(2);
+        await Assert.That(diagnostics.Any(diagnostic =>
+            diagnostic.Line == Array.FindIndex(consumer.Split('\n'),
+                line => line.StartsWith("Observe: bind", StringComparison.Ordinal)) + 1)).IsTrue();
+        await Assert.That(diagnostics.Any(diagnostic => diagnostic.Message.Contains("draftId"))).IsTrue();
+    }
+
+    [Test]
+    public async Task Compile_CompanionPropertyTypeMismatch_IsDmcon027() {
+        const string consumer = """
+            domain Consumer
+            uses authoring
+
+            Feed: entity {
+              Id: Text
+              draft: Proposal optional
+              draftId: Number default(0)
+              revision: Number default(0)
+              Mark: action (request: ProposalAcceptedPayload) {
+                assign revision to request.revision
+              }
+            }
+
+            Observe: bind Authoring ProposalAccepted to Mark request
+            """;
+        var result = CompileRaw(("authoring.poly", Producer), ("consumer.poly", consumer));
+        var document = Document(result, "consumer.poly");
+        await Assert.That(document.Succeeded).IsFalse();
+        await Assert.That(document.Diagnostics.Any(candidate =>
+            candidate.Code == DomainModelDiagnosticCodes.ContractEventReceiverBinding
+            && candidate.IsError
+            && candidate.Message.Contains("draftId"))).IsTrue();
+    }
+
+    [Test]
+    public async Task Compile_CompanionPropertyNonScalar_IsDmcon027() {
+        const string consumer = """
+            domain Consumer
+            uses authoring
+
+            Bad: value { X: Text }
+
+            Feed: entity {
+              Id: Text
+              draft: Proposal optional
+              draftId: Bad
+              revision: Number default(0)
+              Mark: action (request: ProposalAcceptedPayload) {
+                assign revision to request.revision
+              }
+            }
+
+            Observe: bind Authoring ProposalAccepted to Mark request
+            """;
+        var result = CompileRaw(("authoring.poly", Producer), ("consumer.poly", consumer));
+        var document = Document(result, "consumer.poly");
+        await Assert.That(document.Succeeded).IsFalse();
+        await Assert.That(document.Diagnostics.Any(candidate =>
+            candidate.Code == DomainModelDiagnosticCodes.ContractEventReceiverBinding
+            && candidate.IsError
+            && candidate.Message.Contains("draftId"))).IsTrue();
+    }
+
+    [Test]
+    public async Task Compile_ProducerKeyWithMultipleFields_IsDmcon027() {
+        const string producer = """
+            domain Authoring
+            public value ProposalAcceptedPayload { documentId: Text }
+            public entity Proposal key(Id, Code) {
+              Id: Text
+              Code: Text
+              public action Accept (request: ProposalAcceptedPayload) { }
+            }
+            ProposalAccepted: event ProposalAcceptedPayload on Proposal.Accept
+            """;
+        const string consumer = """
+            domain Consumer
+            uses authoring
+
+            Feed: entity {
+              Id: Text
+              draft: Proposal optional
+              draftId: Text default("")
+              label: Text default("")
+              Mark: action (request: ProposalAcceptedPayload) {
+                assign label to request.documentId
+              }
+            }
+
+            Observe: bind Authoring ProposalAccepted to Mark request
+            """;
+        var result = CompileRaw(("authoring.poly", producer), ("consumer.poly", consumer));
+        var document = Document(result, "consumer.poly");
+        await Assert.That(document.Succeeded).IsFalse();
+        await Assert.That(document.Diagnostics.Any(candidate =>
+            candidate.Code == DomainModelDiagnosticCodes.ContractEventReceiverBinding
+            && candidate.IsError
+            && candidate.Message.Contains("exactly one key field"))).IsTrue();
+    }
+
+    [Test]
+    public async Task Compile_ProducerNumericKey_IsDmcon027() {
+        const string producer = """
+            domain Authoring
+            public value ProposalAcceptedPayload { documentId: Text }
+            public entity Proposal key(Code) {
+              Code: Number
+              public action Accept (request: ProposalAcceptedPayload) { }
+            }
+            ProposalAccepted: event ProposalAcceptedPayload on Proposal.Accept
+            """;
+        const string consumer = """
+            domain Consumer
+            uses authoring
+
+            Feed: entity {
+              Id: Text
+              draft: Proposal optional
+              draftCode: Number default(0)
+              label: Text default("")
+              Mark: action (request: ProposalAcceptedPayload) {
+                assign label to request.documentId
+              }
+            }
+
+            Observe: bind Authoring ProposalAccepted to Mark request
+            """;
+        var result = CompileRaw(("authoring.poly", producer), ("consumer.poly", consumer));
+        var document = Document(result, "consumer.poly");
+        await Assert.That(document.Succeeded).IsFalse();
+        await Assert.That(document.Diagnostics.Any(candidate =>
+            candidate.Code == DomainModelDiagnosticCodes.ContractEventReceiverBinding
+            && candidate.IsError
+            && candidate.Message.Contains("Text/String"))).IsTrue();
+    }
+
+    [Test]
+    public async Task Compile_OwnedCrossDomainNavigation_RemainsDmcon020() {
+        const string consumer = """
+            domain Consumer
+            uses authoring
+
+            Feed: entity {
+              Id: Text
+              draft: owned Proposal optional
+              draftId: Text default("")
+              label: Text default("")
+              Mark: action (request: ProposalAcceptedPayload) {
+                assign label to request.documentId
+              }
+            }
+
+            Observe: bind Authoring ProposalAccepted to Mark request
+            """;
+        var result = CompileRaw(("authoring.poly", Producer), ("consumer.poly", consumer));
+        var document = Document(result, "consumer.poly");
+        await Assert.That(document.Succeeded).IsFalse();
+        await Assert.That(document.Diagnostics.Any(candidate =>
+            candidate.Code == DomainModelDiagnosticCodes.ImportedEntityReadOnlyReference
+            && candidate.IsError)).IsTrue();
     }
 
     [Test]
@@ -822,7 +667,7 @@ public sealed class ContractEventSubscriberAnalysisTests {
               }
             }
 
-            Observe: bind Authoring ProposalAccepted to OnEvent request broadcast
+            Observe: bind Authoring ProposalAccepted to OnEvent request
             """;
         var result = CompileRaw(("authoring.poly", Producer), ("consumer.poly", consumer));
         var document = Document(result, "consumer.poly");
@@ -862,33 +707,7 @@ public sealed class ContractEventSubscriberAnalysisTests {
     }
 
     [Test]
-    public async Task Compile_PrimitivePayloadEventBind_ExplicitBroadcast_HasNoErrors() {
-        const string consumer = """
-            domain Consumer
-
-            C: contract internal src v1 {
-              E: outbound event Text
-            }
-
-            Feed: entity key(Id) {
-              Id: Text
-              label: Text default("")
-              Handle: action (request: Text) {
-                assign label to "handled"
-              }
-            }
-
-            Observe: bind C E to Handle request broadcast
-            """;
-        var result = CompileRaw(("consumer.poly", consumer));
-        var document = Document(result, "consumer.poly");
-        await Assert.That(document.Diagnostics.Where(candidate => candidate.IsError)).IsEmpty().Because(
-            string.Join("; ", document.Diagnostics.Select(diagnostic => $"{diagnostic.Code}: {diagnostic.Message}")));
-        await Assert.That(document.Succeeded).IsTrue();
-    }
-
-    [Test]
-    public async Task Compile_PrimitivePayloadEventBind_StatefulWithoutReceiver_IsDmcon026NotDmcon001() {
+    public async Task Compile_PrimitivePayloadEventBind_StatefulWithoutRelationship_IsDmcon026NotDmcon001() {
         const string consumer = """
             domain Consumer
 
@@ -913,130 +732,6 @@ public sealed class ContractEventSubscriberAnalysisTests {
             candidate.Code == DomainModelDiagnosticCodes.ContractIntegration)).IsFalse();
         var diagnostic = document.Diagnostics.Single(candidate =>
             candidate.Code == DomainModelDiagnosticCodes.ContractEventReceiverUnidentified
-            && candidate.IsError);
-        var bindLine = Array.FindIndex(consumer.Split('\n'),
-            line => line.StartsWith("Observe: bind", StringComparison.Ordinal)) + 1;
-        await Assert.That(diagnostic.Placed).IsTrue();
-        await Assert.That(diagnostic.Line).IsEqualTo(bindLine);
-        await Assert.That(diagnostic.Column).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task Compile_PrimitivePayloadEventBind_ExplicitWhere_IsDmcon027NotDmcon001() {
-        const string consumer = """
-            domain Consumer
-
-            C: contract internal src v1 {
-              E: outbound event Text
-            }
-
-            Feed: entity key(Id) {
-              Id: Text
-              label: Text default("")
-              Handle: action (request: Text) {
-                assign label to "handled"
-              }
-            }
-
-            Observe: bind C E to Handle request where label == request.missingField
-            """;
-        var result = CompileRaw(("consumer.poly", consumer));
-        var document = Document(result, "consumer.poly");
-        await Assert.That(document.Succeeded).IsFalse();
-        await Assert.That(document.Diagnostics.Any(candidate =>
-            candidate.Code == DomainModelDiagnosticCodes.ContractIntegration)).IsFalse();
-        var diagnostic = document.Diagnostics.Single(candidate =>
-            candidate.Code == DomainModelDiagnosticCodes.ContractEventReceiverBinding
-            && candidate.IsError);
-        var bindLine = Array.FindIndex(consumer.Split('\n'),
-            line => line.StartsWith("Observe: bind", StringComparison.Ordinal)) + 1;
-        await Assert.That(diagnostic.Placed).IsTrue();
-        await Assert.That(diagnostic.Line).IsEqualTo(bindLine);
-        await Assert.That(diagnostic.Column).IsEqualTo(1);
-    }
-
-    [Test]
-    [Arguments("where slot == request.documentId")]
-    [Arguments("broadcast")]
-    public async Task Compile_ReceiverClauseOnOperationBind_IsDmcon027AtBind(string clause) {
-        var consumer = $$"""
-            domain Consumer
-            uses authoring
-
-            Feed: entity {
-              Id: Text
-              slot: Text
-              Handle: action (request: ProposalAcceptedPayload) {
-              }
-            }
-
-            Observe: bind Authoring Accept to Handle request {{clause}}
-            """;
-        var result = CompileRaw(("authoring.poly", Producer), ("consumer.poly", consumer));
-        var document = Document(result, "consumer.poly");
-        await Assert.That(document.Succeeded).IsFalse();
-        var diagnostic = document.Diagnostics.Single(candidate =>
-            candidate.Code == DomainModelDiagnosticCodes.ContractEventReceiverBinding
-            && candidate.IsError);
-        var bindLine = Array.FindIndex(consumer.Split('\n'),
-            line => line.StartsWith("Observe: bind", StringComparison.Ordinal)) + 1;
-        await Assert.That(diagnostic.Placed).IsTrue();
-        await Assert.That(diagnostic.Line).IsEqualTo(bindLine);
-        await Assert.That(diagnostic.Column).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task Compile_StatelessHandlerWithExplicitWhere_IsDmcon027AtBind() {
-        const string consumer = """
-            domain Consumer
-            uses authoring
-
-            Feed: entity {
-              Id: Text
-              slot: Text
-              Handle: action (request: ProposalAcceptedPayload) {
-              }
-            }
-
-            Observe: bind Authoring ProposalAccepted to Handle request where slot == request.documentId
-            """;
-        var result = CompileRaw(("authoring.poly", Producer), ("consumer.poly", consumer));
-        var document = Document(result, "consumer.poly");
-        await Assert.That(document.Succeeded).IsFalse();
-        var diagnostic = document.Diagnostics.Single(candidate =>
-            candidate.Code == DomainModelDiagnosticCodes.ContractEventReceiverBinding
-            && candidate.IsError);
-        var bindLine = Array.FindIndex(consumer.Split('\n'),
-            line => line.StartsWith("Observe: bind", StringComparison.Ordinal)) + 1;
-        await Assert.That(diagnostic.Placed).IsTrue();
-        await Assert.That(diagnostic.Line).IsEqualTo(bindLine);
-        await Assert.That(diagnostic.Column).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task Compile_BroadcastWithInlineReceiverFilter_IsDmcon027AtBind() {
-        const string consumer = """
-            domain Consumer
-            uses authoring
-
-            Feed: entity {
-              Id: Text
-              slot: Text
-              revision: Number default(0)
-              Handle: action (request: ProposalAcceptedPayload)
-                require request.documentId == slot
-              {
-                assign revision to request.revision
-              }
-            }
-
-            Observe: bind Authoring ProposalAccepted to Handle request broadcast
-            """;
-        var result = CompileRaw(("authoring.poly", Producer), ("consumer.poly", consumer));
-        var document = Document(result, "consumer.poly");
-        await Assert.That(document.Succeeded).IsFalse();
-        var diagnostic = document.Diagnostics.Single(candidate =>
-            candidate.Code == DomainModelDiagnosticCodes.ContractEventReceiverBinding
             && candidate.IsError);
         var bindLine = Array.FindIndex(consumer.Split('\n'),
             line => line.StartsWith("Observe: bind", StringComparison.Ordinal)) + 1;

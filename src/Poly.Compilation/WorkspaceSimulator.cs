@@ -822,15 +822,16 @@ public sealed class WorkspaceSimulator {
                             $"{owner.Name}.{binding.ActionName}", null)));
                     continue;
                 }
-                if (subscriberPlan.ReceiverScope == ContractEventReceiverScope.Unidentified) {
+                if (!subscriberPlan.IsStateless && subscriberPlan.Relationship is null) {
                     failures.Add(DeliveryFailure(workspaceEvent, consumer, binding, owner.Name, instanceId: null,
                         new ModuleFailure(FailureKind.Argument,
-                            $"Consumer handler '{owner.Name}.{binding.ActionName}' is Unidentified: it declares no receiver where clause, no inline require equality, and no explicit broadcast.",
+                            subscriberPlan.RelationshipError
+                                ?? $"Consumer handler '{owner.Name}.{binding.ActionName}' has no direct relationship to the event producer.",
                             $"{owner.Name}.{binding.ActionName}", null)));
                     continue;
                 }
                 var deliveredPayload = BuildSubscriberPayload(subscriberPlan, binding, workspaceEvent.Payload);
-                if (subscriberPlan.ReceiverScope == ContractEventReceiverScope.Stateless) {
+                if (subscriberPlan.IsStateless) {
                     plans.Add(new EventDeliveryPlan(
                         consumer, binding, subscriberPlan, [], deliveredPayload, owner.Name));
                     continue;
@@ -840,30 +841,23 @@ public sealed class WorkspaceSimulator {
                         .Where(instance => string.Equals(instance.EntityName, owner.Name, StringComparison.Ordinal))
                         .ToList()
                     : [];
-                if (subscriberPlan.ReceiverScope == ContractEventReceiverScope.Filtered) {
-                    var targets = instances
-                        .Where(instance => MatchesReceiverFilters(
-                            instance, subscriberPlan.ReceiverFilters, deliveredPayload))
-                        .ToList();
-                    if (targets.Count == 0) {
-                        var filters = string.Join(", ", subscriberPlan.ReceiverFilters
-                            .Select(filter => $"{filter.EntityPropertyName} == payload.{filter.PayloadMemberName}"));
-                        var message =
-                            $"Consumer domain '{consumer.Domain.Name}' has no '{owner.Name}' instance matching event '{workspaceEvent.EventName}'"
-                            + (filters.Length > 0 ? $" ({filters})." : ".");
-                        failures.Add(DeliveryFailure(workspaceEvent, consumer, binding, owner.Name, instanceId: null,
-                            new ModuleFailure(FailureKind.MissingTarget, message,
-                                $"{owner.Name}.{binding.ActionName}", null)));
-                        continue;
-                    }
-                    plans.Add(new EventDeliveryPlan(
-                        consumer, binding, subscriberPlan, targets, deliveredPayload, owner.Name));
+                var relationship = subscriberPlan.Relationship!;
+                var targets = instances
+                    .Where(instance => instance.Bag.TryGetValue(relationship.ConsumerPropertyName, out var key)
+                        && string.Equals(
+                            Convert.ToString(key, CultureInfo.InvariantCulture),
+                            workspaceEvent.AggregateId,
+                            StringComparison.Ordinal))
+                    .ToList();
+                if (targets.Count == 0) {
+                    failures.Add(DeliveryFailure(workspaceEvent, consumer, binding, owner.Name, instanceId: null,
+                        new ModuleFailure(FailureKind.MissingTarget,
+                            $"Consumer domain '{consumer.Domain.Name}' has no '{owner.Name}' instance matching {relationship.ConsumerPropertyName} == {workspaceEvent.AggregateId} for event '{workspaceEvent.EventName}'.",
+                            $"{owner.Name}.{binding.ActionName}", null)));
                     continue;
                 }
-                // Broadcast (explicit only): every existing instance receives the event; zero
-                // instances is a successful no-op delivery (never MissingTarget).
                 plans.Add(new EventDeliveryPlan(
-                    consumer, binding, subscriberPlan, instances, deliveredPayload, owner.Name));
+                    consumer, binding, subscriberPlan, targets, deliveredPayload, owner.Name));
             }
         }
         if (failures.Count > 0) {
@@ -872,7 +866,7 @@ public sealed class WorkspaceSimulator {
             yield break;
         }
         foreach (var plan in plans) {
-            if (plan.SubscriberPlan.ReceiverScope == ContractEventReceiverScope.Stateless) {
+            if (plan.SubscriberPlan.IsStateless) {
                 var handlerArgs = HandlerArguments(plan);
                 var outcome = InvokeStatelessAction(plan.Consumer, plan.OwnerEntity, plan.Binding.ActionName, handlerArgs);
                 if (outcome.Succeeded) {
@@ -959,31 +953,6 @@ public sealed class WorkspaceSimulator {
                 payload[field.DomainName] = null;
         }
         return payload;
-    }
-
-    private static bool MatchesReceiverFilters(
-        ModuleInstance instance,
-        IReadOnlyList<ContractEventReceiverFilter> filters,
-        IReadOnlyDictionary<string, object?> payload) {
-        foreach (var filter in filters) {
-            payload.TryGetValue(filter.PayloadMemberName, out var expected);
-            if (!TryGetIgnoreCase(instance.Bag, filter.EntityPropertyName, out var actual))
-                actual = null;
-            if (!EventValuesEqual(actual, expected))
-                return false;
-        }
-        return true;
-    }
-
-    private static bool EventValuesEqual(object? actual, object? expected) {
-        if (actual is null || expected is null)
-            return actual is null && expected is null;
-        if (Equals(actual, expected))
-            return true;
-        return string.Equals(
-            Convert.ToString(actual, CultureInfo.InvariantCulture),
-            Convert.ToString(expected, CultureInfo.InvariantCulture),
-            StringComparison.Ordinal);
     }
 
     private static WorkspaceDeliveryTrace DeliveryFailure(

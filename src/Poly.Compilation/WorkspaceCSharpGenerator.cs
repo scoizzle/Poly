@@ -628,9 +628,9 @@ public static class WorkspaceCSharpGenerator {
                 ContractEventSubscriberPlan? subscriberPlan = target is { } resolvedTarget && targetActions.Count > 0
                     ? ContractEventSubscriberAnalysis.Analyze(entry.Domain, binding, resolvedTarget.Entity, targetActions)
                     : null;
-                if (subscriberPlan is { ReceiverScope: ContractEventReceiverScope.Unidentified } && target is { } ownerTarget) {
+                if (subscriberPlan is { IsStateless: false, Relationship: null } && target is { } ownerTarget) {
                     throw new InvalidOperationException(
-                        $"Event binding '{binding.Name}' on domain '{entry.Domain.Name}' does not identify its receiver for action '{ownerTarget.Entity.Name}.{binding.ActionName}'; analysis must reject it before generation.");
+                        $"Event binding '{binding.Name}' on domain '{entry.Domain.Name}' does not resolve a direct relationship for stateful action '{ownerTarget.Entity.Name}.{binding.ActionName}'; analysis must reject it before generation.");
                 }
                 eventBindings.Add(new EventBindingEntry(
                     entry, binding, OwnerNamespace(contract.Name), ownerSurface, endpoint, payload,

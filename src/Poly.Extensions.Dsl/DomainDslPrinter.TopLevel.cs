@@ -83,17 +83,6 @@ public sealed partial class DomainDslPrinter {
         _sb.Append(binding.ActionName);
         _sb.Append(' ');
         _sb.Append(binding.LocalParameterName);
-        if (!string.IsNullOrWhiteSpace(binding.ReceiverProperty)
-            || !string.IsNullOrWhiteSpace(binding.ReceiverPayloadField)) {
-            _sb.Append(" where ");
-            _sb.Append(binding.ReceiverProperty);
-            _sb.Append(" == ");
-            _sb.Append(binding.LocalParameterName);
-            _sb.Append('.');
-            _sb.Append(binding.ReceiverPayloadField);
-        }
-        if (binding.Broadcast)
-            _sb.Append(" broadcast");
         _sb.AppendLine();
     }
 

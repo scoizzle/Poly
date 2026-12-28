@@ -9,21 +9,6 @@ using ValueType = Poly.DomainModeling.Ontology.ValueType;
 
 namespace Poly.DomainModeling.Analysis;
 
-/// <summary>How a contract-event subscriber resolves the receiver entities it applies to.</summary>
-public enum ContractEventReceiverScope {
-    /// <summary>The handler touches no receiver; it runs payload validation without loading a row.</summary>
-    Stateless,
-    /// <summary>The handler applies to every existing instance of its entity because the bind declares <c>broadcast</c>.</summary>
-    Broadcast,
-    /// <summary>The handler applies only to instances whose entity property matches a payload field.</summary>
-    Filtered,
-    /// <summary>
-    /// A stateful handler with no explicit receiver binding, no inline receiver filter, and no explicit
-    /// <c>broadcast</c>. Analysis fails closed instead of guessing a receiver.
-    /// </summary>
-    Unidentified,
-}
-
 /// <summary>
 /// One payload field carried by an internal event-propagation DTO.
 /// <see cref="MemberName"/> is the consumer payload member shape (<see cref="ContractValueShape.PropertyName"/>),
@@ -37,14 +22,23 @@ public sealed record ContractEventPayloadField(
     bool IsEnum,
     string SourceMemberName);
 
-/// <summary>One declared equality correlation from an entity scalar property to a payload field.</summary>
-public sealed record ContractEventReceiverFilter(
-    string EntityPropertyName,
-    string PayloadMemberName);
+/// <summary>
+/// The direct relationship a stateful contract-event subscriber uses to hydrate its receivers:
+/// the singular imported-public-keyed navigation, the producer key it stores, and the explicit
+/// companion scalar property that holds the key. <see cref="TypeName"/> is the key field type.
+/// </summary>
+public sealed record ContractEventRelationship(
+    string RelationshipName,
+    string ProducerEntityName,
+    string ProducerContractName,
+    string ProducerKeyName,
+    string ConsumerPropertyName,
+    string TypeName);
 
 /// <summary>
-/// The shared event-subscriber analysis: which payload fields the subscriber uses, which declared
-/// entity properties correlate to payload fields, and how the receiver is resolved.
+/// The shared event-subscriber analysis: which payload fields the subscriber uses, whether the
+/// handler is stateless, and for a stateful handler the single direct relationship that identifies
+/// the receiver rows (or the fail-closed <see cref="RelationshipError"/>).
 /// </summary>
 public sealed record ContractEventSubscriberPlan(
     string ContractName,
@@ -53,21 +47,18 @@ public sealed record ContractEventSubscriberPlan(
     string PayloadTypeName,
     string PayloadParameterName,
     bool IsStateless,
-    ContractEventReceiverScope ReceiverScope,
+    ContractEventRelationship? Relationship,
+    string? RelationshipError,
     IReadOnlyList<ContractEventPayloadField> Fields,
-    IReadOnlyList<ContractEventPayloadField> UsedFields,
-    IReadOnlyList<ContractEventReceiverFilter> ReceiverFilters);
+    IReadOnlyList<ContractEventPayloadField> UsedFields);
 
 /// <summary>
-/// Derives the subscriber's minimal payload-field set and receiver scope from the declared contract
-/// surface and the subscriber action body. Receiver filters come only from an explicit binding
-/// <c>where ReceiverProperty == param.PayloadField</c> clause and top-level AND-parts of the handler
-/// action's own inline require guards, where one side is a payload member access rooted at the
-/// binding payload parameter and the other is a simple scalar entity property; nothing is inferred
-/// from if/else effects, or/not subexpressions, quantifier bodies, match arms, assignment values,
-/// invoked actions, a name match, or the producer aggregate id. Stage variants keep only the inline
-/// filters present in every variant. A stateful handler with explicit <c>broadcast</c> is Broadcast,
-/// otherwise with filters it is Filtered, otherwise it is Unidentified (never an inferred broadcast).
+/// Derives the subscriber's minimal payload-field set and receiver relationship from the
+/// declared contract surface and the subscriber action body. A stateless handler (an entity-level
+/// action with no effects and only inline payload guards) needs no relationship and loads no row.
+/// A stateful handler must have exactly one direct relationship on its entity to the event's
+/// producer entity from the bound contract; its companion scalar property stores the producer key.
+/// Nothing is inferred from names, aggregate ids, inline guards, or a default all-instances rule.
 /// Invoked same-domain actions are followed best-effort when the payload (or a top-level payload
 /// member) is forwarded to them for payload use only.
 /// </summary>
@@ -79,7 +70,7 @@ public static class ContractEventSubscriberAnalysis {
         return Analyze(consumerDomain, binding, targetEntity, [targetAction]);
     }
 
-    /// <summary>Analyzes every action variant bound to the event, unioning their payload use and filters.</summary>
+    /// <summary>Analyzes every action variant bound to the event, unioning their payload use.</summary>
     public static ContractEventSubscriberPlan Analyze(
         Domain consumerDomain,
         ContractBinding binding,
@@ -111,29 +102,14 @@ public static class ContractEventSubscriberAnalysis {
         }
 
         var fields = BuildPayloadFields(consumerDomain, contract, endpoint, binding);
-
         var usedSourceMembers = new HashSet<string>(StringComparer.Ordinal);
-        var variantFilters = new List<IReadOnlyList<ContractEventReceiverFilter>>();
         foreach (var variant in actionVariants) {
             var payloadParameters = new Dictionary<string, string?>(StringComparer.Ordinal) {
                 [parameterName] = null,
             };
-            var collector = new PayloadUseCollector(consumerDomain, targetEntity, fields);
+            var collector = new PayloadUseCollector(consumerDomain, fields);
             collector.WalkAction(variant, payloadParameters);
             usedSourceMembers.UnionWith(collector.UsedSourceMembers);
-            variantFilters.Add(collector.CollectReceiverFilters(variant, payloadParameters, parameterName));
-        }
-        var inlineFilters = IntersectReceiverFilters(variantFilters);
-        var receiverFilters = new List<ContractEventReceiverFilter>();
-        if (!string.IsNullOrWhiteSpace(binding.ReceiverProperty)
-            && !string.IsNullOrWhiteSpace(binding.ReceiverPayloadField)
-            && TryFindPayloadField(fields, binding.ReceiverPayloadField, out var explicitField))
-            receiverFilters.Add(new ContractEventReceiverFilter(binding.ReceiverProperty, explicitField.DomainName));
-        foreach (var filter in inlineFilters) {
-            if (!receiverFilters.Any(existing =>
-                    string.Equals(existing.EntityPropertyName, filter.EntityPropertyName, StringComparison.Ordinal)
-                    && string.Equals(existing.PayloadMemberName, filter.PayloadMemberName, StringComparison.Ordinal)))
-                receiverFilters.Add(filter);
         }
 
         var usedFields = new List<ContractEventPayloadField>();
@@ -141,27 +117,11 @@ public static class ContractEventSubscriberAnalysis {
             if (usedSourceMembers.Contains(field.SourceMemberName))
                 usedFields.Add(field);
         }
-        // The field lookup already normalized each filter payload member to the local domain name;
-        // collect the matching fields so a filter-only field is still carried by the DTO.
-        var filterMembers = receiverFilters
-            .Select(filter => filter.PayloadMemberName)
-            .ToHashSet(StringComparer.Ordinal);
-        var dtoFields = new List<ContractEventPayloadField>();
-        foreach (var field in fields) {
-            if (usedSourceMembers.Contains(field.SourceMemberName)
-                || filterMembers.Contains(field.DomainName))
-                dtoFields.Add(field);
-        }
 
         var isStateless = actionVariants.All(action =>
             StatelessActionFacts.IsStateless(consumerDomain, targetEntity, action));
-        var scope = isStateless
-            ? ContractEventReceiverScope.Stateless
-            : binding.Broadcast
-                ? ContractEventReceiverScope.Broadcast
-                : receiverFilters.Count > 0
-                    ? ContractEventReceiverScope.Filtered
-                    : ContractEventReceiverScope.Unidentified;
+        var (relationship, relationshipError) = ResolveDirectRelationship(
+            consumerDomain, contract, targetEntity, endpoint, isStateless);
         var producerDomainName = string.IsNullOrWhiteSpace(contract.SourceIdentifier)
             ? contract.UsesId ?? contract.Name
             : contract.SourceIdentifier;
@@ -173,28 +133,70 @@ public static class ContractEventSubscriberAnalysis {
             endpoint.PayloadType.TypeName,
             parameterName,
             isStateless,
-            scope,
-            dtoFields,
+            relationship,
+            relationshipError,
             usedFields,
-            receiverFilters);
+            usedFields);
     }
 
-    private static IReadOnlyList<ContractEventReceiverFilter> IntersectReceiverFilters(
-        IReadOnlyList<IReadOnlyList<ContractEventReceiverFilter>> variantFilters) {
-        if (variantFilters.Count == 0)
-            return [];
-        var intersection = variantFilters[0].ToList();
-        for (var index = 1; index < variantFilters.Count && intersection.Count > 0; index++) {
-            var keys = variantFilters[index]
-                .Select(FilterKey)
-                .ToHashSet(StringComparer.Ordinal);
-            intersection.RemoveAll(filter => !keys.Contains(FilterKey(filter)));
+    internal static int DirectRelationshipCandidateCount(
+        Domain domain, ImportedContract contract, Entity targetEntity, ContractEndpoint endpoint) {
+        var producerEntity = endpoint.ObservableEntity ?? endpoint.TargetEntity;
+        if (producerEntity is null)
+            return 0;
+        return targetEntity.Navigations.Count(navigation =>
+            DirectRelationshipFacts.TryResolveTarget(domain, navigation, out var targetContract, out _)
+            && string.Equals(targetContract.Name, contract.Name, StringComparison.Ordinal)
+            && string.Equals(navigation.Target.TypeName, producerEntity, StringComparison.Ordinal));
+    }
+
+    private static (ContractEventRelationship? Relationship, string? Error) ResolveDirectRelationship(
+        Domain domain,
+        ImportedContract contract,
+        Entity targetEntity,
+        ContractEndpoint endpoint,
+        bool isStateless) {
+        if (isStateless)
+            return (null, null);
+        var producerEntity = endpoint.ObservableEntity ?? endpoint.TargetEntity;
+        if (producerEntity is null) {
+            return (null,
+                $"missing direct relationship from entity '{targetEntity.Name}' to the event producer; contract '{contract.Name}' event '{endpoint.Name}' publishes no producer entity, so a stateful handler needs an observable keyed producer entity.");
         }
-        return intersection;
+        var key = contract.EntityKeys.FirstOrDefault(candidate =>
+            string.Equals(candidate.Entity, producerEntity, StringComparison.Ordinal));
+        if (key is null) {
+            return (null,
+                $"missing direct relationship from entity '{targetEntity.Name}' to producer entity '{producerEntity}' of contract '{contract.Name}': the imported entity has no key schema. Declare a public keyed producer entity and a singular relationship with a companion scalar key property.");
+        }
+        var candidates = targetEntity.Navigations
+            .Where(navigation =>
+                DirectRelationshipFacts.TryResolveTarget(domain, navigation, out var targetContract, out _)
+                && string.Equals(targetContract.Name, contract.Name, StringComparison.Ordinal)
+                && string.Equals(navigation.Target.TypeName, producerEntity, StringComparison.Ordinal))
+            .ToList();
+        if (candidates.Count == 0) {
+            return (null,
+                $"missing direct relationship from entity '{targetEntity.Name}' to producer entity '{producerEntity}' of contract '{contract.Name}'. Declare one singular, non-owned navigation (e.g. '{char.ToLowerInvariant(producerEntity[0])}{producerEntity[1..]}: {producerEntity} optional') and its explicit companion scalar property (e.g. '{char.ToLowerInvariant(producerEntity[0])}{producerEntity[1..]}{key.KeyFields.FirstOrDefault()?.Name ?? "Id"}').");
+        }
+        if (candidates.Count > 1) {
+            var names = string.Join(", ", candidates.Select(candidate => $"'{candidate.Name}'"));
+            return (null,
+                $"entity '{targetEntity.Name}' declares {candidates.Count} direct relationships ({names}) to producer entity '{producerEntity}' of contract '{contract.Name}'; a stateful event handler requires exactly one direct relationship to its producer entity.");
+        }
+        var relationship = candidates[0];
+        if (!DirectRelationshipFacts.TryValidate(
+                domain, relationship, out _, out var resolvedKey, out var keyField, out var companion, out var error)) {
+            return (null, error);
+        }
+        return (new ContractEventRelationship(
+            relationship.Name,
+            producerEntity,
+            contract.Name,
+            keyField.Name,
+            companion.Name,
+            keyField.TypeName), null);
     }
-
-    private static string FilterKey(ContractEventReceiverFilter filter) =>
-        $"{filter.EntityPropertyName}\u001f{filter.PayloadMemberName}";
 
     private static ContractEndpoint? ResolveEndpoint(ImportedContract contract, string endpointName) =>
         contract.Endpoints.FirstOrDefault(endpoint =>
@@ -264,28 +266,8 @@ public static class ContractEventSubscriberAnalysis {
         return false;
     }
 
-    /// <summary>
-    /// True when <paramref name="name"/> is a simple scalar property of <paramref name="targetEntity"/>:
-    /// declared as a property, not a navigation, and typed as neither a value type nor an entity.
-    /// </summary>
-    internal static bool IsScalarReceiverProperty(Domain domain, Entity targetEntity, string name) {
-        var property = targetEntity.Properties.FirstOrDefault(candidate =>
-            string.Equals(candidate.Name, name, StringComparison.Ordinal));
-        if (property is null)
-            return false;
-        if (targetEntity.Navigations.Any(navigation =>
-                string.Equals(navigation.Name, name, StringComparison.Ordinal)))
-            return false;
-        if (domain.Types.OfType<ValueType>().Any(valueType =>
-                string.Equals(valueType.Name, property.Type.TypeName, StringComparison.Ordinal)))
-            return false;
-        return !domain.Types.OfType<Entity>().Any(entity =>
-            string.Equals(entity.Name, property.Type.TypeName, StringComparison.Ordinal));
-    }
-
     private sealed class PayloadUseCollector {
         private readonly Domain _domain;
-        private readonly Entity _targetEntity;
         private readonly Dictionary<string, ContractEventPayloadField> _byDomainName = new(StringComparer.Ordinal);
         private readonly Dictionary<string, ContractEventPayloadField> _byMemberName = new(StringComparer.Ordinal);
         private readonly Dictionary<string, ContractEventPayloadField> _bySourceName = new(StringComparer.Ordinal);
@@ -293,9 +275,8 @@ public static class ContractEventSubscriberAnalysis {
 
         public HashSet<string> UsedSourceMembers { get; } = new(StringComparer.Ordinal);
 
-        public PayloadUseCollector(Domain domain, Entity targetEntity, IReadOnlyList<ContractEventPayloadField> fields) {
+        public PayloadUseCollector(Domain domain, IReadOnlyList<ContractEventPayloadField> fields) {
             _domain = domain;
-            _targetEntity = targetEntity;
             foreach (var field in fields) {
                 _byDomainName.TryAdd(field.DomainName, field);
                 _byMemberName.TryAdd(field.MemberName, field);
@@ -409,35 +390,6 @@ public static class ContractEventSubscriberAnalysis {
             return true;
         }
 
-        public IReadOnlyList<ContractEventReceiverFilter> CollectReceiverFilters(
-            Action action,
-            IReadOnlyDictionary<string, string?> payloadParameters,
-            string payloadParameterName) {
-            var filters = new List<ContractEventReceiverFilter>();
-            var keys = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var policy in action.Policies) {
-                if (!policy.IsInlineGuard)
-                    continue;
-                CollectFilterParts(policy.Expression, payloadParameters, payloadParameterName, filters, keys);
-            }
-            return filters;
-        }
-
-        private void CollectFilterParts(
-            DomainExpression expression,
-            IReadOnlyDictionary<string, string?> payloadParameters,
-            string payloadParameterName,
-            List<ContractEventReceiverFilter> filters,
-            HashSet<string> keys) {
-            if (expression is And and) {
-                CollectFilterParts(and.Left, payloadParameters, payloadParameterName, filters, keys);
-                CollectFilterParts(and.Right, payloadParameters, payloadParameterName, filters, keys);
-                return;
-            }
-            if (expression is Comparison { Kind: ComparisonKind.Equal } comparison)
-                TryAddReceiverFilter(comparison, payloadParameters, payloadParameterName, filters, keys);
-        }
-
         private void WalkExpression(DomainExpression expression, IReadOnlyDictionary<string, string?> payloadParameters) {
             if (expression is MemberAccess
                 && TryResolvePayloadField(expression, payloadParameters, out var usedField))
@@ -458,55 +410,6 @@ public static class ContractEventSubscriberAnalysis {
             var member = forwarded ?? topMember;
             return TryFindField(member, out field);
         }
-
-        private void TryAddReceiverFilter(
-            Comparison comparison,
-            IReadOnlyDictionary<string, string?> payloadParameters,
-            string payloadParameterName,
-            List<ContractEventReceiverFilter> filters,
-            HashSet<string> keys) {
-            if (TryDirectPayloadField(comparison.Left, payloadParameters, payloadParameterName, out var leftField)
-                && comparison.Right is PropertyAccess leftProperty
-                && IsScalarEntityProperty(leftProperty.Name)) {
-                AddFilter(leftProperty.Name, leftField, filters, keys);
-                return;
-            }
-            if (TryDirectPayloadField(comparison.Right, payloadParameters, payloadParameterName, out var rightField)
-                && comparison.Left is PropertyAccess rightProperty
-                && IsScalarEntityProperty(rightProperty.Name)) {
-                AddFilter(rightProperty.Name, rightField, filters, keys);
-            }
-        }
-
-        private bool TryDirectPayloadField(
-            DomainExpression expression,
-            IReadOnlyDictionary<string, string?> payloadParameters,
-            string payloadParameterName,
-            out ContractEventPayloadField field) {
-            field = null!;
-            if (expression is not MemberAccess)
-                return false;
-            if (!TryPayloadChain(expression, out var parameterName, out var topMember)
-                || !string.Equals(parameterName, payloadParameterName, StringComparison.Ordinal))
-                return false;
-            if (!payloadParameters.TryGetValue(parameterName, out var forwarded) || forwarded is not null)
-                return false;
-            return TryFindField(topMember, out field);
-        }
-
-        private static void AddFilter(
-            string entityPropertyName,
-            ContractEventPayloadField field,
-            List<ContractEventReceiverFilter> filters,
-            HashSet<string> keys) {
-            var key = $"{entityPropertyName}\u001f{field.DomainName}";
-            if (!keys.Add(key))
-                return;
-            filters.Add(new ContractEventReceiverFilter(entityPropertyName, field.DomainName));
-        }
-
-        private bool IsScalarEntityProperty(string name) =>
-            IsScalarReceiverProperty(_domain, _targetEntity, name);
 
         private bool TryFindField(string name, out ContractEventPayloadField field) {
             if (_byDomainName.TryGetValue(name, out field!)

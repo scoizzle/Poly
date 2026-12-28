@@ -351,8 +351,15 @@ and endpoints from another loaded domain; it contributes no implementation body.
 in-solution bind therefore compiles away. A sibling contract carries **public enums** and each public
 entity's `key(...)` schema (names and types) as key-based `<Entity>Ref` payload types; consumers may
 use an `<Entity>Ref` in a value-type payload or action parameter, and store the underlying key scalar
-when persistence needs it. Naming the sibling entity itself as a type, stored property, navigation,
-ownership or quantifier is `DMCON020`; a stored contract value type or reference type stays `DMCON001`.
+when persistence needs it. Naming the sibling entity itself as a stored property, value-type field,
+owned navigation, collection navigation or quantifier is `DMCON020`; a stored contract value type or
+reference type stays `DMCON001`. A consumer entity may declare a singular, non-owned navigation to an
+imported public keyed entity as a **direct relationship** (`draft: DecompositionRun optional`) together
+with an explicit companion scalar property holding the producer key named
+`<relationshipName><KeyFieldName>` in exact spelling (`draftId: Text default("")` for key `Id`). The
+producer key must be a single `Text`/`String` key field, and the companion must be a scalar of the
+matching type; the navigation lowers to no foreign-typed CLR property or storage column — the
+companion scalar is the stored column.
 A public action with no mutating effects exports as a read-only query operation; a bind to a mutating
 producer operation is refused (`DMCON021`). Sibling entities are never merged
 into the consumer's `Domain.Types` or generated `DbContext`.
@@ -368,33 +375,25 @@ type whose fields are primitives, enums or public value types — never another 
 `ContractEndpoint(Event, Outbound)` with its observable metadata covered by
 `ContractSurfaceFingerprint`; no `publish` effect is added to any action or stage and there is no
 domain event bus. A consumer binds a local handler action with the existing `bind`
-(`ObserveProposalAccepted: bind Authoring ProposalAccepted to Accepted request where documentId == request.documentId`
-or `... broadcast`); the handler's parameter type must accept the event payload, and the binding
-fact records endpoint kind `Event`. After the parameter a bind may declare exactly one receiver
-rule, or neither when the handler is stateless: an explicit receiver correlation
-`where <ReceiverProperty> == <param>.<PayloadField>` compares a simple scalar property of the
-handler's entity with a payload field of the local payload shape (the field is carried in the
-minimal internal propagation DTO even if the action never reads it), or the trailing keyword
-`broadcast` declares that every existing instance of the handler's entity receives the event.
-The two are mutually exclusive and each takes one clause; malformed `where`, duplicate clauses
-and `where ... broadcast` are positioned grammar errors. Receiver clauses apply only to contract
-event binds and apply uniformly to every event bind, including binds to hand-authored in-document
-(`internal`) contracts; a `where` or `broadcast` clause on an operation bind is refused as
-`DMCON027` positioned on the bind. For a stateful handler (any action that touches its receiver),
-`where` and inline top-level `require` payload equality guards are the only receiver filters; a
-stateful handler with neither and no `broadcast` is a compile error `DMCON026` positioned on the
-bind, naming the binding and `Entity.Action` and saying how to fix it. A stateful handler with
-explicit `broadcast` receives the event on every instance (zero instances is a successful no-op)
-and cannot also declare an inline receiver `require` equality filter (`DMCON027`); a filtered
-handler fails closed `MissingTarget` when no instance matches and never falls back to another
-entity or row; an inline filter is not inferred from `if`/`match`/quantifier bodies, names, or
-aggregate ids. The shared analyzer also rejects a `where` clause naming a missing/non-scalar
-receiver property, a missing payload field, a type mismatch, both `where` and `broadcast`, an
-explicit `where` clause on a stateless handler that would load no receiver row, and `broadcast`
-combined with an inline receiver equality filter as `DMCON027`, and refuses any bind whose action
-name exists on more than one entity instead of guessing the receiver (`#1678`). A receiver-free
-stateless handler (empty body, only inline payload guards) needs no receiver declaration and runs
-its payload validation without loading a row. Delivery is host-mediated synchronous in-context
+(`ObserveProposalAccepted: bind Authoring ProposalAccepted to Accepted request`); the handler's
+parameter type must accept the event payload, and the binding fact records endpoint kind `Event`.
+A `bind` has no trailing receiver clause: the superseded `where <Property> == <param>.<Field>` and
+`broadcast` trailing words are no longer parsed; a bind is always
+`Name: bind Contract Endpoint to Action param`. Receiver selection is subscription-driven and
+explicit in the model. A **stateless** handler (empty body, only inline payload guards) needs no
+receiver declaration and runs its payload validation without loading a row. A **stateful** handler
+(any action with effects) must have exactly one direct relationship on its entity to the event's
+producer entity from the bound contract: the singular navigation to that imported public keyed
+entity plus its companion scalar property. The shared `ContractEventSubscriberAnalysis` resolves
+the plan's `Relationship` from that navigation and key (never by name, aggregate id, inline
+`require`, or default all-instances); a stateful handler with no such relationship is refused as
+`DMCON026` positioned on the bind, while an ambiguous relationship (more than one targeting the
+producer) or a malformed one (owned/collection nav, a producer key with more than one field or a
+non-`Text`/`String` key, a missing/non-scalar/mismatched companion property) is refused as `DMCON027`
+(positioned on the relationship and/or bind). Cross-domain direct relationships are validated
+globally with the same key/companion rules; owned or collection navigations to imported entities
+remain `DMCON020`. A bind whose action name exists on more than one entity is refused instead of
+guessing the receiver (`#1678`).Delivery is host-mediated synchronous in-context
 dispatch by default: a producer completion immediately dispatches the event (identity = producer
 domain + event + producer key + revision) to each bound handler in the consumer domain, inside the
 caller's execution context, with its own guards/atomicity; a generated Host uses a reentrant
@@ -2820,11 +2819,10 @@ unsuccessful and rolls back the producer and every consumer state atomically. `p
 explicitly simulates an external/cross-service outbox relay: it holds events until a `drain` step,
 calling `drain` without that explicit mode is refused, and switching back to synchronous mode while
 relay events are pending is refused until they are drained or the simulator is reset. Each event is
-delivered by receiver scope: a stateless handler runs payload validation with no row; a filtered
-handler applies to the consumer entity instances matching its explicit `where` clause and/or inline
-top-level `require` equality filters (failing closed `MissingTarget` when none matches, never
-falling back to another entity or row); an explicit `broadcast` handler runs once per existing
-instance of the consumer entity in creation order (zero instances is a successful no-op). Ordering,
+delivered by the subscriber plan: a stateless handler runs payload validation with no row; a
+stateful handler hydrates the consumer entity instances whose companion key scalar matches the
+event's producer key through the handler's single direct relationship (failing closed `MissingTarget`
+when none matches, never falling back to another entity or row). Ordering,
 event ids and idempotency keys are deterministic (executor-created instance ids remain process-local
 GUIDs). A bind to a read-only operation endpoint dispatches to the
 producer domain's lowered action on the same simulator, translating producer failure kind, path and

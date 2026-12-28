@@ -46,6 +46,7 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
         Entity? EntityNamed(string name) =>
             lookup is not null && lookup.Types.TryGetValue(name, out var type) ? type as Entity : null;
         var contracts = context.GetAllRelationships(domain)
+            .Where(r => !DirectRelationshipFacts.IsCrossDomain(domain, r))
             .Select(r => new RelationshipContract(
                 Name: r.Name,
                 SourceEntityName: r.Source.TypeName,

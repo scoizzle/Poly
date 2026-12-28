@@ -437,7 +437,7 @@ public sealed class CrossDomainV12Tests {
     }
 
     [Test]
-    public async Task Consumer_ImportedEntityTypedStoredPropertyAndNavigation_AreRejected() {
+    public async Task Consumer_ImportedEntityStoredRefValueFieldCollectionAndOwned_AreRejected() {
         const string authoring = """
             domain Authoring
             public entity Document key(Id) {
@@ -490,6 +490,52 @@ public sealed class CrossDomainV12Tests {
         var ownedDoc = File(ownedResult, "owned.poly");
         await Assert.That(ownedDoc.Succeeded).IsFalse();
         await Assert.That(ownedDoc.Diagnostics.Any(d => d.Code == "DMCON020" && d.IsError)).IsTrue();
+    }
+
+    [Test]
+    public async Task Consumer_SingularImportedEntityNavigationWithCompanionKey_IsDirectRelationship() {
+        const string authoring = """
+            domain Authoring
+            public entity Document key(Id) {
+              Id: Text
+              Title: Text
+            }
+            """;
+        const string direct = """
+            domain Decomposition
+            uses authoring
+
+            ProjectionResult: entity {
+              Id: Text
+              draft: Document optional
+              draftId: Text default("")
+            }
+            """;
+
+        var result = Compile(("authoring.poly", authoring), ("direct.poly", direct));
+        var doc = File(result, "direct.poly");
+        await Assert.That(doc.Succeeded).IsTrue().Because(
+            string.Join("; ", doc.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
+        var entity = doc.Domain!.Types.OfType<Entity>().Single(e => e.Name == "ProjectionResult");
+        var nav = entity.Navigations.Single(n => n.Name == "draft");
+        await Assert.That(nav.Target.TypeName).IsEqualTo("Document");
+        await Assert.That(nav.Cardinality).IsEqualTo(RelationshipCardinality.OneToOne);
+        await Assert.That(nav.IsOptional).IsTrue();
+        await Assert.That(entity.Properties.Any(p => p.Name == "draftId")).IsTrue();
+        // Generated C# entity keeps only the companion scalar, never a navigation of the foreign type.
+        var sources = string.Join("\n", doc.Files.Select(f => f.Source));
+        await Assert.That(sources).Contains("DraftId");
+        await Assert.That(sources).DoesNotContain("Document Draft");
+        await Assert.That(sources).DoesNotContain("Document? Draft");
+        var types = doc.Files.Single(f => f.FileName == "Poly.Types.cs").Source;
+        await Assert.That(types).Contains("public record DocumentRef");
+
+        // Bare navigation prints canonically as `one Document optional` and parses back as a navigation.
+        var printed = new Poly.Extensions.Dsl.DomainDslPrinter().Print(doc.Domain!);
+        await Assert.That(printed).Contains("draft: one Document optional");
+        var reparsed = new Poly.Extensions.Dsl.PolyDslParser(printed, doc.Session!).Parse();
+        await Assert.That(reparsed.OfType<AddRelationshipChange>().Any(change =>
+            change.Name == "draft" && change.IsOptional && change.Target.TypeName == "Document")).IsTrue();
     }
 
     [Test]

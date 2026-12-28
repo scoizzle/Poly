@@ -209,6 +209,8 @@ public sealed partial class DomainModuleLowering {
         List<MethodDefinitionNode> methods) {
         // ── Navigation properties (PascalCase; IReadOnlyList for collections) ──
         foreach (var rel in domainRelationships) {
+            if (DirectRelationshipFacts.IsCrossDomain(domain, rel))
+                continue;
             if (!string.Equals(rel.Source.TypeName, entity.Name, StringComparison.Ordinal))
                 continue;
 

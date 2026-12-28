@@ -53,6 +53,7 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
             }
         }
 
+        ValidateDirectRelationships(context, domain);
         ValidateBindScope(context, domain);
 
         foreach (var binding in domain.ContractBindings) {
@@ -685,17 +686,38 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
 
         if (classified.Status == ContractBindingStatus.Bound
             && boundaryEndpoint is { Kind: ContractEndpointKind.Event }) {
-            ValidateEventReceiverBinding(
-                context, domain, binding, actionOwner, actionVariants, localParam, contract, boundaryEndpoint);
+            ValidateEventReceiverBinding(context, domain, binding, actionOwner, actionVariants, contract, boundaryEndpoint);
         }
-        else if (boundaryEndpoint is { Kind: ContractEndpointKind.Operation }
-                 && (binding.Broadcast
-                     || !string.IsNullOrWhiteSpace(binding.ReceiverProperty)
-                     || !string.IsNullOrWhiteSpace(binding.ReceiverPayloadField))) {
-            context.ReportError(
-                binding,
-                $"Contract binding '{binding.Name}' targets operation '{boundaryEndpoint.Name}' on contract '{contract.Name}' and declares a receiver 'where' or 'broadcast' clause; receiver clauses apply only to contract event binds.",
-                DomainModelDiagnosticCodes.ContractEventReceiverBinding);
+    }
+
+    /// <summary>
+    /// Validates every cross-domain direct relationship: a singular, non-owned navigation to an
+    /// imported public keyed entity whose key is a single Text/String field, backed by an explicit
+    /// companion scalar property named <c>&lt;nav&gt;&lt;KeyField&gt;</c> of the matching type.
+    /// Owned or collection navigations to an imported entity remain DMCON020 read-only-reference
+    /// violations.
+    /// </summary>
+    private static void ValidateDirectRelationships(AnalysisContext context, Domain domain) {
+        foreach (var entity in domain.Types.OfType<Entity>()) {
+            foreach (var nav in entity.Navigations) {
+                if (!DirectRelationshipFacts.TryResolveTarget(domain, nav, out _, out _))
+                    continue;
+                if (nav.SourceOwnsTarget
+                    || nav.Cardinality is not (RelationshipCardinality.OneToOne or RelationshipCardinality.ManyToOne)) {
+                    context.ReportError(
+                        nav,
+                        $"Relationship '{entity.Name}.{nav.Name}' targets imported entity '{nav.Target.TypeName}'. Cross-domain entities are read-only references: declare a singular, non-owned direct relationship with a companion scalar key property.",
+                        DomainModelDiagnosticCodes.ImportedEntityReadOnlyReference);
+                    continue;
+                }
+                if (!DirectRelationshipFacts.TryValidate(
+                        domain, nav, out _, out _, out _, out _, out var error)) {
+                    context.ReportError(
+                        nav,
+                        error!,
+                        DomainModelDiagnosticCodes.ContractEventReceiverBinding);
+                }
+            }
         }
     }
 
@@ -705,69 +727,9 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
         ContractBinding binding,
         Entity actionOwner,
         IReadOnlyList<Action> actionVariants,
-        Property localParam,
         ImportedContract contract,
         ContractEndpoint endpoint) {
-        var hasReceiverProperty = !string.IsNullOrWhiteSpace(binding.ReceiverProperty);
-        var hasReceiverPayloadField = !string.IsNullOrWhiteSpace(binding.ReceiverPayloadField);
         var subject = $"Contract event binding '{binding.Name}' for '{actionOwner.Name}.{binding.ActionName}'";
-        if (binding.Broadcast && (hasReceiverProperty || hasReceiverPayloadField)) {
-            context.ReportError(
-                binding,
-                $"{subject} declares both a receiver 'where' clause and 'broadcast'; they are mutually exclusive. Declare the where clause, or broadcast when every '{actionOwner.Name}' instance should receive the event.",
-                DomainModelDiagnosticCodes.ContractEventReceiverBinding);
-            return;
-        }
-        if (hasReceiverProperty != hasReceiverPayloadField) {
-            context.ReportError(
-                binding,
-                $"{subject} has an incomplete receiver where clause; name both the receiver property and the payload field as 'where <Property> == {localParam.Name}.<field>'.",
-                DomainModelDiagnosticCodes.ContractEventReceiverBinding);
-            return;
-        }
-        if (hasReceiverProperty) {
-            var receiverName = binding.ReceiverProperty!;
-            var receiverProperty = actionOwner.Properties.FirstOrDefault(property =>
-                string.Equals(property.Name, receiverName, StringComparison.Ordinal));
-            if (receiverProperty is null
-                || !ContractEventSubscriberAnalysis.IsScalarReceiverProperty(domain, actionOwner, receiverName)) {
-                var isNavigation = actionOwner.Navigations.Any(navigation =>
-                    string.Equals(navigation.Name, receiverName, StringComparison.Ordinal));
-                context.ReportError(
-                    binding,
-                    receiverProperty is null && !isNavigation
-                        ? $"{subject} names receiver property '{receiverName}' that entity '{actionOwner.Name}' does not declare."
-                        : $"{subject} names receiver property '{receiverName}' on entity '{actionOwner.Name}', which is not a simple scalar property; a receiver filter must compare a scalar entity property.",
-                    DomainModelDiagnosticCodes.ContractEventReceiverBinding);
-                return;
-            }
-            IReadOnlyList<ContractEventPayloadField> fields;
-            try {
-                fields = ContractEventSubscriberAnalysis.BuildPayloadFields(domain, contract, endpoint, binding);
-            }
-            catch (InvalidOperationException ex) {
-                context.ReportError(
-                    binding,
-                    $"{subject} could not resolve its local payload shape: {ex.Message}",
-                    DomainModelDiagnosticCodes.ContractIntegration);
-                return;
-            }
-            if (!ContractEventSubscriberAnalysis.TryFindPayloadField(fields, binding.ReceiverPayloadField!, out var payloadField)) {
-                context.ReportError(
-                    binding,
-                    $"{subject} names payload field '{binding.ReceiverPayloadField}' that the local payload shape of action parameter '{localParam.Name}' does not declare.",
-                    DomainModelDiagnosticCodes.ContractEventReceiverBinding);
-                return;
-            }
-            if (!string.Equals(receiverProperty.Type.TypeName, payloadField.TypeName, StringComparison.Ordinal)) {
-                context.ReportError(
-                    binding,
-                    $"{subject} receiver property '{receiverName}' has type '{receiverProperty.Type.TypeName}', but payload field '{binding.ReceiverPayloadField}' has type '{payloadField.TypeName}'. Both sides of a receiver where clause must have the same type.",
-                    DomainModelDiagnosticCodes.ContractEventReceiverBinding);
-                return;
-            }
-        }
-
         ContractEventSubscriberPlan plan;
         try {
             plan = ContractEventSubscriberAnalysis.Analyze(domain, binding, actionOwner, actionVariants);
@@ -779,25 +741,17 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
                 DomainModelDiagnosticCodes.ContractIntegration);
             return;
         }
-        if (plan.IsStateless && hasReceiverProperty) {
-            context.ReportError(
-                binding,
-                $"{subject} is a stateless handler and cannot declare a receiver 'where' clause; a stateless handler validates payload without loading a receiver row. Remove the where clause or make the handler touch its receiver.",
-                DomainModelDiagnosticCodes.ContractEventReceiverBinding);
+        if (plan.IsStateless)
             return;
-        }
-        if (binding.Broadcast && plan.ReceiverFilters.Count > 0) {
+        if (plan.RelationshipError is not null) {
+            var candidates = ContractEventSubscriberAnalysis.DirectRelationshipCandidateCount(
+                domain, contract, actionOwner, endpoint);
             context.ReportError(
                 binding,
-                $"{subject} combines 'broadcast' with an inline receiver require equality filter; broadcast sends the event to every '{actionOwner.Name}' instance and cannot filter receivers. Remove the inline receiver equality filter or replace 'broadcast' with a receiver 'where' clause.",
-                DomainModelDiagnosticCodes.ContractEventReceiverBinding);
-            return;
-        }
-        if (plan.ReceiverScope == ContractEventReceiverScope.Unidentified) {
-            context.ReportError(
-                binding,
-                $"{subject} does not identify its receiver. Add 'where <Property> == {localParam.Name}.<field>' to the bind, add an inline 'require {localParam.Name}.<field> == <Property>' payload equality guard to the action, or declare 'broadcast' explicitly if every '{actionOwner.Name}' instance should receive the event.",
-                DomainModelDiagnosticCodes.ContractEventReceiverUnidentified);
+                $"{subject}: {plan.RelationshipError}",
+                candidates == 0
+                    ? DomainModelDiagnosticCodes.ContractEventReceiverUnidentified
+                    : DomainModelDiagnosticCodes.ContractEventReceiverBinding);
         }
     }
 

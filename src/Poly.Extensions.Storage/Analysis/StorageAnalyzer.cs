@@ -84,7 +84,9 @@ public sealed class StorageAnalyzer {
 
         _relationships = (context?.GetAllRelationships(domain)
             ?? analysis?.GetAllRelationships(domain)
-            ?? domain.Types.OfType<Entity>().SelectMany(e => e.Navigations)).ToList();
+            ?? domain.Types.OfType<Entity>().SelectMany(e => e.Navigations))
+            .Where(relationship => !DirectRelationshipFacts.IsCrossDomain(domain, relationship))
+            .ToList();
     }
 
     public StorageModel Analyze(AggregateModel? aggregate = null, EffectTopology? topology = null) {

@@ -5,9 +5,10 @@ using Poly.Tests.TestHelpers;
 namespace Poly.Tests.Compilation;
 
 /// <summary>
-/// #1633/#1623: parameter-only guards stay in C# before any EF predicate (a null string returns
-/// Required), state guards reconstruct the exact first failure from one projection read, and the
-/// generated handler has no per-guard AnyAsync fallback chain.
+/// #1633/#1623/#1696: parameter-only guards stay in C# before the single route-key entity load
+/// (a null string returns Required), the entity action is the single state/collection guard
+/// evaluator with the exact typed Policy failure, and the generated handler has no guardState
+/// projection, no per-guard AnyAsync chain, and no guard-miss retry query.
 /// </summary>
 public sealed class GuardSqlCodegenTests {
     private const string GuardClient = """
@@ -91,7 +92,7 @@ public sealed class GuardSqlCodegenTests {
         }
         """;
 
-    private static string HandlerSource(string dsl, string fileName) {
+    private static string FileSource(string dsl, string fileName) {
         var result = new HostCompilation(ProductCatalog.Create, ProductCatalog.ImplicitIds)
             .AddHostId("http")
             .Compile(dsl, CompileMode.All, DbmsPack.Sqlite);
@@ -99,6 +100,8 @@ public sealed class GuardSqlCodegenTests {
             throw new InvalidOperationException(result.Errors is null ? "compile failed" : string.Join("; ", result.Errors));
         return result.Files!.Single(file => file.FileName == fileName).Source;
     }
+
+    private static string HandlerSource(string dsl, string fileName) => FileSource(dsl, fileName);
 
     private static string MethodSource(string source, string signature, string nextSignature) {
         var start = source.IndexOf(signature, StringComparison.Ordinal);
@@ -108,9 +111,20 @@ public sealed class GuardSqlCodegenTests {
         return source[start..(end < 0 ? source.Length : end)];
     }
 
+    private static int CountOccurrences(string source, string value) {
+        var count = 0;
+        var index = source.IndexOf(value, StringComparison.Ordinal);
+        while (index >= 0) {
+            count++;
+            index = source.IndexOf(value, index + value.Length, StringComparison.Ordinal);
+        }
+        return count;
+    }
+
     [Test]
-    public async Task ClientGuard_EvaluatedBeforeQuery_AndStateFailureUsesOneProjectionWithoutAnyAsyncChain() {
-        var source = HandlerSource(GuardClient, "GuardClientHandlers.cs");
+    public async Task ClientGuard_EvaluatedBeforeQuery_AndEntityActionEvaluatesStateAndCollectionGuards() {
+        var source = FileSource(GuardClient, "GuardClientHandlers.cs");
+        var ledgerSource = FileSource(GuardClient, "Ledger.cs");
         var addBefore = MethodSource(source, "AddBeforeAsync(string id", "\n    }\n");
         var addAfter = MethodSource(source, "AddAfterAsync(string id", "\n    }\n");
 
@@ -122,30 +136,57 @@ public sealed class GuardSqlCodegenTests {
             await Assert.That(query).IsGreaterThan(required);
             var firstQueryLine = method[query..method.IndexOf('\n', query)];
             await Assert.That(firstQueryLine).DoesNotContain("label.Length");
+            await Assert.That(method).DoesNotContain("guardState");
+            await Assert.That(method).DoesNotContain("GuardState");
+            await Assert.That(method).DoesNotContain("Select(x =>");
+            await Assert.That(CountOccurrences(method, ".SingleOrDefaultAsync")).IsEqualTo(1);
+            await Assert.That(CountOccurrences(method, "DomainFailure.MissingTarget")).IsEqualTo(1);
+            await Assert.That(method).Contains("if (!result.IsSuccess)");
+            await Assert.That(method).Contains("return result;");
+            // The state and collection guards are evaluated by the entity action, not the handler.
+            await Assert.That(method).DoesNotContain("blocked by guard 'status");
+            await Assert.That(method).DoesNotContain("blocked by guard 'none entries");
         }
 
         await Assert.That(addBefore).Contains("if (!(label.Length > 0))");
         var addBeforeLength = addBefore.IndexOf("if (!(label.Length > 0))", StringComparison.Ordinal);
         await Assert.That(addBeforeLength).IsLessThan(addBefore.IndexOf(".SingleOrDefaultAsync", StringComparison.Ordinal));
-        await Assert.That(addBefore).Contains("Select(x => new LedgerAddBeforeGuardState(");
-        await Assert.That(addBefore).Contains("if (!guardState.G0)");
-        await Assert.That(source).Contains("private sealed record LedgerAddBeforeGuardState(bool G0, bool G1);");
+        await Assert.That(addBefore).Contains("var result = entity.AddBefore(label);");
+        await Assert.That(addBefore).Contains(".Include(x => x.Entries)");
+        await Assert.That(addAfter).Contains("var result = entity.AddAfter(label);");
+        await Assert.That(addAfter).DoesNotContain("DomainFailure.Policy");
+        await Assert.That(addAfter).DoesNotContain("label.Length");
+        await Assert.That(source).DoesNotContain("GuardState");
+        await Assert.That(source).DoesNotContain("guardState");
 
-        // The state guard precedes the parameter guard: the projected state is checked first, then
-        // the client guard, then the next projected state guard.
-        var afterQuery = addAfter.IndexOf("Select(x => new LedgerAddAfterGuardState(", StringComparison.Ordinal);
-        var afterStatus = addAfter.IndexOf("if (!guardState.G0)", afterQuery, StringComparison.Ordinal);
-        var afterLength = addAfter.IndexOf("if (!(label.Length > 0))", afterQuery, StringComparison.Ordinal);
-        var afterCollection = addAfter.IndexOf("if (!guardState.G1)", afterQuery, StringComparison.Ordinal);
-        await Assert.That(afterQuery).IsGreaterThanOrEqualTo(0);
-        await Assert.That(afterStatus).IsGreaterThan(afterQuery);
-        await Assert.That(afterLength).IsGreaterThan(afterStatus);
-        await Assert.That(afterCollection).IsGreaterThan(afterLength);
+        // State and collection guards keep their exact typed Policy failure with elementPath/guard
+        // from the entity action; the handler returns that result unchanged.
+        await Assert.That(ledgerSource).Contains(
+            "DomainFailure.Policy(\"'AddBefore' blocked by guard 'status is \\\"open\\\"'.\", \"Ledger.AddBefore\", \"status is \\\"open\\\"\")");
+        await Assert.That(ledgerSource).Contains(
+            "DomainFailure.Policy(\"'AddBefore' blocked by guard 'none entries where code is label'.\", \"Ledger.AddBefore\", \"none entries where code is label\")");
+        await Assert.That(ledgerSource).Contains(
+            "DomainFailure.Policy(\"'AddAfter' blocked by guard 'status is \\\"open\\\"'.\", \"Ledger.AddAfter\", \"status is \\\"open\\\"\")");
+        await Assert.That(ledgerSource).Contains(
+            "DomainFailure.Policy(\"'AddAfter' blocked by guard 'none entries where code is label'.\", \"Ledger.AddAfter\", \"none entries where code is label\")");
+
+        // The entity action order is the model guard order: a state guard before a parameter guard
+        // stays before it, and the collection guard comes last.
+        var addBeforeStatus = ledgerSource.IndexOf("'AddBefore' blocked by guard 'status", StringComparison.Ordinal);
+        var addBeforeCollection = ledgerSource.IndexOf("'AddBefore' blocked by guard 'none entries", StringComparison.Ordinal);
+        await Assert.That(addBeforeStatus).IsGreaterThanOrEqualTo(0);
+        await Assert.That(addBeforeCollection).IsGreaterThan(addBeforeStatus);
+        var addAfterStatus = ledgerSource.IndexOf("'AddAfter' blocked by guard 'status", StringComparison.Ordinal);
+        var addAfterLength = ledgerSource.IndexOf("'AddAfter' blocked by guard 'Length(label) > 0'", StringComparison.Ordinal);
+        var addAfterCollection = ledgerSource.IndexOf("'AddAfter' blocked by guard 'none entries", StringComparison.Ordinal);
+        await Assert.That(addAfterStatus).IsGreaterThanOrEqualTo(0);
+        await Assert.That(addAfterLength).IsGreaterThan(addAfterStatus);
+        await Assert.That(addAfterCollection).IsGreaterThan(addAfterLength);
     }
 
     [Test]
     public async Task ClientGuard_EnumAndEqualityPredicates_AreCSharpBeforeTheCollectionSqlGuard() {
-        var source = HandlerSource(GuardEnum, "GuardEnumHandlers.cs");
+        var source = FileSource(GuardEnum, "GuardEnumHandlers.cs");
         var method = MethodSource(source, "AddEnumAsync(string id", "\n    }\n");
         await Assert.That(method).DoesNotContain("AnyAsync");
         await Assert.That(method).Contains("if (mode != Mode.Open)");
@@ -159,8 +200,16 @@ public sealed class GuardSqlCodegenTests {
         await Assert.That(modeAt).IsGreaterThanOrEqualTo(0);
         await Assert.That(tagAt).IsGreaterThan(modeAt);
         await Assert.That(query).IsGreaterThan(tagAt);
-        await Assert.That(method).Contains("bool? guardState = await");
-        await Assert.That(method).Contains("if (!guardState.Value)");
+        await Assert.That(method).Contains(
+            "DomainFailure.Policy(\"'AddEnum' blocked by guard 'mode is Open'.\", \"Ledger.AddEnum\", \"mode is Open\")");
+        await Assert.That(method).Contains(
+            "DomainFailure.Policy(\"'AddEnum' blocked by guard 'tag is \\\"admin\\\"'.\", \"Ledger.AddEnum\", \"tag is \\\"admin\\\"\")");
+        await Assert.That(method).DoesNotContain("guardState");
+        await Assert.That(method).DoesNotContain("GuardState");
+        await Assert.That(method).DoesNotContain("Select(x =>");
+        await Assert.That(CountOccurrences(method, ".SingleOrDefaultAsync")).IsEqualTo(1);
+        await Assert.That(method).Contains(".Include(x => x.Entries)");
+        await Assert.That(method).Contains("var result = entity.AddEnum(mode, tag);");
     }
 
     [Test]
@@ -168,13 +217,19 @@ public sealed class GuardSqlCodegenTests {
         var diagnostics = EfModel.WarningsAsErrors(ConstGuard, "ConstGuard");
         await Assert.That(diagnostics).IsEmpty();
 
-        var source = HandlerSource(ConstGuard, "ConstGuardHandlers.cs");
+        var source = FileSource(ConstGuard, "ConstGuardHandlers.cs");
+        var ledgerSource = FileSource(ConstGuard, "Ledger.cs");
         var method = MethodSource(source, "AddAsync(string id", "\n    }\n");
-        var falseReturn = method.IndexOf("DomainFailure.Policy(\"'Add' blocked by guard 'false'.\"", StringComparison.Ordinal);
-        await Assert.That(falseReturn).IsGreaterThanOrEqualTo(0);
-        // The unconditional guard return closes the fallback block: no retry load or MissingTarget
-        // check follows it as dead code.
-        await Assert.That(method.IndexOf("DomainFailure.MissingTarget", falseReturn, StringComparison.Ordinal))
-            .IsEqualTo(-1);
+        // The single load's MissingTarget branch is reachable and precedes the entity action; the
+        // constant-false guard return lives in the entity action, not after a handler retry load.
+        var missingTarget = method.IndexOf("DomainFailure.MissingTarget", StringComparison.Ordinal);
+        var entityCall = method.IndexOf("var result = entity.Add(label);", StringComparison.Ordinal);
+        await Assert.That(missingTarget).IsGreaterThanOrEqualTo(0);
+        await Assert.That(entityCall).IsGreaterThan(missingTarget);
+        await Assert.That(CountOccurrences(method, "DomainFailure.MissingTarget")).IsEqualTo(1);
+        await Assert.That(CountOccurrences(method, ".SingleOrDefaultAsync")).IsEqualTo(1);
+        await Assert.That(method).DoesNotContain("guardState");
+        await Assert.That(ledgerSource).Contains(
+            "DomainFailure.Policy(\"'Add' blocked by guard 'false'.\", \"Ledger.Add\", \"false\")");
     }
 }

@@ -262,7 +262,7 @@ public sealed partial class MinimalApiGenerator {
         var reads = ReadsOf(entity, action);
         var thisReads = reads.Roots.FirstOrDefault(root => root.Name == "this")?.Children ?? [];
         query = BuildLoadedQuery(query, entity.Name, thisReads,
-            guardIncludes: null, noTracking: IsReadOnlyBehaviorAction(entity, action));
+            noTracking: IsReadOnlyBehaviorAction(entity, action));
         Node keyExpression = key.Property is { } keyProperty
             ? new Member(new Variable("x"), keyProperty.Name)
             : new Invoke(new Member(new NamedTypeReference("Microsoft.EntityFrameworkCore.EF"), "Property"),
@@ -355,9 +355,8 @@ public sealed partial class MinimalApiGenerator {
         if (createsDirectly && BuildCreateHandlerMethod(entity, dbContextName) is { } createMethod)
             methods.Add(createMethod);
         var dependencies = ContractDependenciesOf(entity, actions);
-        var guardStateTypes = new List<TypeDefinitionNode>();
         foreach (var action in actions) {
-            if (BuildActionHandlerMethod(entity, action, dbContextName, dependencies, guardStateTypes) is { } method)
+            if (BuildActionHandlerMethod(entity, action, dbContextName, dependencies) is { } method)
                 methods.Add(method);
             if (Refusal is not null)
                 return null;
@@ -375,7 +374,7 @@ public sealed partial class MinimalApiGenerator {
         }
         if (methods.Count == 0)
             return null;
-        return HandlerType($"{entity.Name}Actions", dbContextName, methods, dependencies.Values.ToList(), guardStateTypes);
+        return HandlerType($"{entity.Name}Actions", dbContextName, methods, dependencies.Values.ToList());
     }
 
     private TypeDefinitionNode BuildQueriesType(Entity entity, IReadOnlyList<string> policies, string dbContextName) {
@@ -386,8 +385,7 @@ public sealed partial class MinimalApiGenerator {
     }
 
     private TypeDefinitionNode HandlerType(string name, string dbContextName, List<MethodDefinitionNode> methods,
-        IReadOnlyList<ContractDependency>? dependencies = null,
-        IReadOnlyList<TypeDefinitionNode>? nestedTypes = null) {
+        IReadOnlyList<ContractDependency>? dependencies = null) {
         var dbType = new NamedTypeReference(dbContextName);
         var dbParam = new Parameter("db", dbType);
         var dbField = new Variable("_db");
@@ -418,20 +416,6 @@ public sealed partial class MinimalApiGenerator {
                 : Poly.Introspection.AccessModifier.Internal) {
             IsSealed = true,
             BlankLineBetweenMembers = true,
-            NestedTypes = nestedTypes is { Count: > 0 } ? nestedTypes : null,
-        };
-    }
-
-    private static TypeDefinitionNode BuildGuardStateType(string name, int count) {
-        var boolType = TypeReference.To(typeof(bool));
-        return new TypeDefinitionNode(
-            name,
-            PrimaryConstructorParameters: [.. Enumerable.Range(0, count).Select(index => new Parameter($"G{index}", boolType))],
-            Semantics: new TypeDefinitionSemantics(
-                TypeDefinitionMutability.Immutable,
-                TypeDefinitionEqualitySemantics.Value),
-            AccessModifier: Poly.Introspection.AccessModifier.Private) {
-            IsSealed = true,
         };
     }
 
@@ -689,7 +673,7 @@ public sealed partial class MinimalApiGenerator {
     }
 
     private MethodDefinitionNode? BuildActionHandlerMethod(Entity entity, BehaviorAction action, string dbContextName,
-        IReadOnlyDictionary<string, ContractDependency> dependencies, ICollection<TypeDefinitionNode> guardStateTypes) {
+        IReadOnlyDictionary<string, ContractDependency> dependencies) {
         var detachedReturn = PlanDetachedCreateReturn(entity, action);
         if (Refusal is not null)
             return null;
@@ -771,38 +755,23 @@ public sealed partial class MinimalApiGenerator {
             return DefineHandler(new Block(nodes, locals));
         }
 
-        var safeGuards = FindSafeActionGuards(entity, action);
-        if (safeGuards is not null)
-            _handlersNeedLinq = true;
-        var guardPlan = safeGuards is null ? FindActionGuardPlan(entity, action) : null;
-        var actionDefinition = safeGuards?.Definition ?? guardPlan?.Definition;
-        var leadingClientTerms = safeGuards is not null
-            ? safeGuards.Terms.TakeWhile(term => term.ClientOnly).ToList()
-            : guardPlan?.ClientTerms ?? [];
-        var reads = safeGuards is null ? ReadsOf(entity, action) : ReadsOf(entity, action, safeGuards.IgnoredNodes);
+        var guardPlan = FindActionGuardPlan(entity, action);
+        var actionDefinition = guardPlan?.Definition;
+        var leadingClientTerms = guardPlan?.ClientTerms ?? [];
+        var reads = ReadsOf(entity, action);
         var thisReads = reads.Roots.FirstOrDefault(root => root.Name == "this")?.Children ?? [];
-        var guardIncludes = safeGuards?.CollectionIncludes
-            .Where(include => !thisReads.Any(node => string.Equals(node.Navigation, include.Navigation, StringComparison.Ordinal)))
-            .ToList();
-        var query = BuildLoadedQuery(DbMember(Pluralizer.Pluralize(entity.Name)), entity.Name, thisReads, guardIncludes,
+        var query = BuildLoadedQuery(DbMember(Pluralizer.Pluralize(entity.Name)), entity.Name, thisReads,
             noTracking: IsReadOnlyBehaviorAction(entity, action));
         var keyParam = new Variable(keyParamName);
         var routePredicate = RouteKeyPredicate(entity, store, key, new Variable("x"), keyParam);
-        var predicate = routePredicate;
-        if (safeGuards is not null) {
-            foreach (var guardTerm in safeGuards.Terms)
-                if (!guardTerm.ClientOnly)
-                    predicate = new Poly.AbstractSyntax.Nodes.And(predicate, guardTerm.Predicate!);
-        }
         Node BuildEntityLoad() =>
             ConfiguredAwait(new Invoke(
                 new Member(query, "SingleOrDefaultAsync"),
-                new Lambda([new Parameter("x")], predicate),
+                new Lambda([new Parameter("x")], routePredicate),
                 new Variable("ct")));
-        var firstStateIndex = leadingClientTerms.Count;
         // The entity method checks value-type payloads first, then required references, then its
         // other guards; the handler runs the same preamble before any query so a bad payload never
-        // loses to a client guard or a SQL/guard-state failure.
+        // loses to a client guard or a missing row.
         if (actionDefinition is not null)
             nodes.AddRange(ValuePayloadGuardWriter.Guards(entity, actionDefinition, _domain, _analysis, returnType));
         if (actionDefinition is not null) {
@@ -817,9 +786,7 @@ public sealed partial class MinimalApiGenerator {
         // Entity-reference action parameters arrive as their target's route key. Resolve each one inside
         // this DbContext, loading the navigations the action reads through it, so the domain action always
         // receives a tracked graph (a missing key is a typed MissingTarget, never a fabricated instance).
-        var entityRefReads = entityRefParameters.Count == 0
-            ? null
-            : safeGuards is null ? reads : ReadsOf(entity, action);
+        var entityRefReads = entityRefParameters.Count == 0 ? null : reads;
         foreach (var entityRef in entityRefParameters) {
             var keyValue = new Variable(entityRef.KeyParameterName);
             var localVar = new Variable(entityRef.Parameter.Name);
@@ -852,82 +819,11 @@ public sealed partial class MinimalApiGenerator {
         }
         locals.Add(entityVar);
         nodes.Add(new Assignment(entityVar, BuildEntityLoad()));
-        if (safeGuards is null) {
-            nodes.Add(new IfStatement(
-                new Equal(entityVar, new Constant(null!)),
-                new Block([FailureReturn(returnType, "MissingTarget",
-                    new Constant($"{entity.Name} not found."),
-                    new Constant($"{entity.Name}.{key.Name}"))])));
-        }
-        else {
-            var terms = safeGuards.Terms;
-            var stateTerms = terms.Where(term => !term.ClientOnly).ToList();
-            var guardTypeName = $"{DomainTypeMapping.ToPascalCase(entity.Name)}{DomainTypeMapping.ToPascalCase(action.Name)}GuardState";
-            var guardStateVar = new Variable("guardState") {
-                DeclaredType = stateTerms.Count == 1
-                    ? new OptionalTypeReference(TypeReference.To(typeof(bool)))
-                    : new OptionalTypeReference(new NamedTypeReference(guardTypeName)),
-            };
-            var guardedLocals = new List<Node> { guardStateVar };
-            Node guardQuery = new Invoke(new Member(DbMember(Pluralizer.Pluralize(entity.Name)), "AsNoTracking"));
-            guardQuery = new Invoke(new Member(guardQuery, "Where"),
-                new Lambda([new Parameter("x")], routePredicate));
-            Node guardProjection;
-            if (stateTerms.Count == 1) {
-                guardProjection = new TypeCast(
-                    stateTerms[0].Predicate!,
-                    new OptionalTypeReference(TypeReference.To(typeof(bool))));
-            }
-            else {
-                guardStateTypes.Add(BuildGuardStateType(guardTypeName, stateTerms.Count));
-                guardProjection = new New(new NamedTypeReference(guardTypeName),
-                    [.. stateTerms.Select(term => term.Predicate!)]);
-            }
-            guardQuery = new Invoke(new Member(guardQuery, "Select"),
-                new Lambda([new Parameter("x")], guardProjection));
-            var guardedBody = new List<Node> {
-                new Assignment(guardStateVar, ConfiguredAwait(new Invoke(
-                    new Member(guardQuery, "SingleOrDefaultAsync"),
-                    new Variable("ct")))),
-                new IfStatement(
-                    new Equal(guardStateVar, new Constant(null!)),
-                    new Block([FailureReturn(returnType, "MissingTarget",
-                        new Constant($"{entity.Name} not found."),
-                        new Constant($"{entity.Name}.{key.Name}"))])),
-            };
-            var stateIndex = 0;
-            var returnsImmediately = false;
-            for (var i = firstStateIndex; i < terms.Count; i++) {
-                var term = terms[i];
-                if (term.ClientOnly) {
-                    if (EmitClientGuardCheck(guardedBody, locals, returnType, term)) {
-                        returnsImmediately = true;
-                        break;
-                    }
-                    continue;
-                }
-                Node failed = stateTerms.Count == 1
-                    ? new Poly.AbstractSyntax.Nodes.Not(new Member(guardStateVar, "Value"))
-                    : new Poly.AbstractSyntax.Nodes.Not(new Member(guardStateVar, $"G{stateIndex}"));
-                stateIndex++;
-                guardedBody.Add(new IfStatement(failed, new Block([GuardFailureReturn(returnType, term)])));
-            }
-            // Every projected guard passed while the filtered load saw no row: the row changed between
-            // the two reads. Retry once and report MissingTarget only if it is still absent, never a
-            // guard failure when no guard failed. A constant-false client guard already returns, so
-            // nothing after it is emitted (CS0162).
-            if (!returnsImmediately) {
-                guardedBody.Add(new Assignment(entityVar, BuildEntityLoad()));
-                guardedBody.Add(new IfStatement(
-                    new Equal(entityVar, new Constant(null!)),
-                    new Block([FailureReturn(returnType, "MissingTarget",
-                        new Constant($"{entity.Name} not found."),
-                        new Constant($"{entity.Name}.{key.Name}"))])));
-            }
-            nodes.Add(new IfStatement(
-                new Equal(entityVar, new Constant(null!)),
-                new Block(guardedBody, guardedLocals)));
-        }
+        nodes.Add(new IfStatement(
+            new Equal(entityVar, new Constant(null!)),
+            new Block([FailureReturn(returnType, "MissingTarget",
+                new Constant($"{entity.Name} not found."),
+                new Constant($"{entity.Name}.{key.Name}"))])));
         nodes.AddRange(RestoreSubscribersCall(MovesOfAction(entity, action.Name)));
 
         if (TryBuildActionInvokeArguments(entity, action, actionParamNodes, dependencies) is not { } invokeArgs)
@@ -1655,7 +1551,6 @@ public sealed partial class MinimalApiGenerator {
         Node source,
         string rootEntity,
         IReadOnlyList<ReadNode> reads,
-        IReadOnlyList<GuardCollectionInclude>? guardIncludes = null,
         bool noTracking = false) {
         var plan = BuildLoadedIncludePlan(rootEntity, reads, out var hasInversePair);
         var paths = new List<List<LoadedIncludeNode>>();
@@ -1670,7 +1565,7 @@ public sealed partial class MinimalApiGenerator {
             }
         }
         Collect(plan, []);
-        if (paths.Count == 0 && (guardIncludes is null || guardIncludes.Count == 0)) {
+        if (paths.Count == 0) {
             return noTracking && !hasInversePair
                 ? new Invoke(new Member(source, "AsNoTracking"))
                 : source;
@@ -1697,20 +1592,6 @@ public sealed partial class MinimalApiGenerator {
                     lambda);
             }
             query = current;
-        }
-        foreach (var include in guardIncludes ?? []) {
-            collectionBranches.Add("0:" + include.Navigation);
-            var lambdaParam = new Parameter("x");
-            Node body = new Member(new Variable("x"), include.Navigation);
-            if (include.Predicate is not null) {
-                var predicate = new Lambda([include.Item], include.Predicate);
-                body = new Invoke(new Member(body, "Where"), predicate);
-            }
-            if (include.TakeBound is not null)
-                body = new Invoke(new Member(body, "Take"), include.TakeBound);
-            query = new Invoke(
-                new Member(query, "Include"),
-                new Lambda([lambdaParam], body));
         }
         if (collectionBranches.Count >= 2)
             query = new Invoke(new Member(query, "AsSplitQuery"));

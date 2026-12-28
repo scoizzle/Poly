@@ -121,6 +121,29 @@ public sealed class WorkspaceEventBridgeRoutingTests {
         ObserveRunChanged: bind Producer RunChanged to OnChanged request
         """;
 
+    private const string OrderedKeyConsumer = """
+        domain Consumer
+        uses sqlite
+        uses producer
+
+        Row: entity key(Id) {
+          Id: Text unique
+          run: Run optional
+          runId: Text default("")
+          aMark: Text length(1) default("a")
+          bMark: Text pattern("^[xz]$") default("z")
+          OnChanged: action (request: Changed) {
+            if (Id == "a") {
+              assign aMark to request.reason
+            } else {
+              assign bMark to request.reason
+            }
+          }
+        }
+
+        ObserveRunChanged: bind Producer RunChanged to OnChanged request
+        """;
+
     private static WorkspaceCompileResult Compile(params (string File, string Source)[] documents) {
         var compiled = HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)
             .Compile([.. documents.Select(document => new WorkspaceDocument(document.File, document.Source))]);
@@ -1261,5 +1284,150 @@ public sealed class WorkspaceEventBridgeRoutingTests {
         await Assert.That(invalidCarried.HasDeliveryFailure).IsTrue();
         await Assert.That(invalidCarried.Deliveries.Single().Failure!.Kind).IsEqualTo(FailureKind.Policy);
         await Assert.That(Convert.ToBoolean(simulator.FindInstance("producer", carriedRun.InstanceId!)!.Properties["fired"])).IsFalse();
+    }
+
+    [Test]
+    public async Task HostEventBridge_RelatedRows_DeliverInRouteKeyOrderNotCreationOrder_SimulatorParity() {
+        var compiled = Compile(("producer.poly", StatefulProducer), ("consumer.poly", OrderedKeyConsumer));
+        var handlers = compiled.Documents.Single(document => document.DomainName == "Consumer")
+            .Files.Single(file => file.FileName == "ConsumerHandlers.cs").Source;
+        var eventStart = handlers.IndexOf("__EventOnChangedAsync", StringComparison.Ordinal);
+        await Assert.That(eventStart).IsGreaterThan(-1);
+        var eventTail = handlers[eventStart..];
+        var nextMethod = eventTail.IndexOf("\n    public ", 1, StringComparison.Ordinal);
+        var eventMethod = nextMethod > 0 ? eventTail[..nextMethod] : eventTail;
+        await Assert.That(eventMethod).Contains(".OrderBy(x => x.Id)");
+
+        const string probe = """
+            using System;
+            using System.Linq;
+            using Consumer;
+            using Microsoft.Data.Sqlite;
+            using Microsoft.EntityFrameworkCore;
+            using Poly.Generated.Host;
+            using Poly.Runtime;
+            using Producer;
+
+            namespace EventBridgeProbe;
+            public static class Probe
+            {
+                private sealed class Port : IStoragePort
+                {
+                    public bool Exists(string entity, string property, string value) => false;
+                    public bool ExistsKey(string entity, System.Collections.Generic.IReadOnlyList<string> properties, System.Collections.Generic.IReadOnlyList<string> values) => false;
+                }
+
+                private static T Must<T>(DomainResult<T> result) =>
+                    result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
+
+                public static string Run()
+                {
+                    using var producerConnection = new SqliteConnection("Data Source=:memory:");
+                    producerConnection.Open();
+                    var producerOptions = new DbContextOptionsBuilder<ProducerDbContext>().UseSqlite(producerConnection).Options;
+                    using var consumerConnection = new SqliteConnection("Data Source=:memory:");
+                    consumerConnection.Open();
+                    var consumerOptions = new DbContextOptionsBuilder<ConsumerDbContext>().UseSqlite(consumerConnection).Options;
+
+                    string runId;
+                    using (var seed = new ProducerDbContext(producerOptions))
+                    {
+                        seed.Database.EnsureCreated();
+                        var run = Must(global::Producer.Run.Create());
+                        runId = run.Id;
+                        seed.Set<global::Producer.Run>().Add(run);
+                        seed.SaveChanges();
+                    }
+                    using (var seed = new ConsumerDbContext(consumerOptions))
+                    {
+                        seed.Database.EnsureCreated();
+                        // Created out of key order: "b" before "a".
+                        seed.Set<Row>().Add(Must(Row.Create(id: "b", db: seed, runId: runId)));
+                        seed.Set<Row>().Add(Must(Row.Create(id: "a", db: seed, runId: runId)));
+                        seed.SaveChanges();
+                    }
+
+                    var bridge = new ConsumerObserveRunChangedEventHandler(consumerOptions);
+                    var dispatcher = new ProducerRunChangedEventDispatcher
+                    {
+                        ConsumerObserveRunChangedHandler = bridge.Handle,
+                    };
+                    using (var db = new ProducerDbContext(producerOptions))
+                    {
+                        var actions = new RunActions(db, dispatcher);
+                        var failed = actions.FireAsync(runId, "bad", System.Threading.CancellationToken.None).GetAwaiter().GetResult();
+                        // Row "a" fails Length on aMark and row "b" fails Pattern on bMark; the key-ordered
+                        // query visits "a" first, so the handler reports Length.
+                        if (failed.IsSuccess || failed.Error?.Kind != DomainFailureKind.Length)
+                            return $"first key-ordered row was not 'a': {failed.Error?.Kind}";
+                    }
+                    using (var verify = new ConsumerDbContext(consumerOptions))
+                    {
+                        var rows = verify.Set<Row>().OrderBy(row => row.Id).ToList();
+                        if (rows.Count != 2 || rows[0].AMark != "a" || rows[0].BMark != "z"
+                            || rows[1].AMark != "a" || rows[1].BMark != "z")
+                            return "failed key-ordered delivery changed row state";
+                    }
+                    using (var verify = new ProducerDbContext(producerOptions))
+                    {
+                        if (verify.Set<global::Producer.Run>().Single(run => run.Id == runId).Fired)
+                            return "failed key-ordered delivery persisted producer state";
+                    }
+
+                    using (var db = new ProducerDbContext(producerOptions))
+                    {
+                        var actions = new RunActions(db, dispatcher);
+                        var updated = actions.FireAsync(runId, "x", System.Threading.CancellationToken.None).GetAwaiter().GetResult();
+                        if (!updated.IsSuccess)
+                            return $"successful multi-row delivery failed: {updated.ErrorMessage}";
+                    }
+                    using (var verify = new ConsumerDbContext(consumerOptions))
+                    {
+                        var rows = verify.Set<Row>().OrderBy(row => row.Id).ToList();
+                        if (rows.Count != 2 || rows[0].AMark != "x" || rows[1].BMark != "x")
+                            return "successful key-ordered delivery did not update both rows";
+                    }
+                    using (var verify = new ProducerDbContext(producerOptions))
+                    {
+                        if (!verify.Set<global::Producer.Run>().Single(run => run.Id == runId).Fired)
+                            return "successful key-ordered delivery did not persist producer state";
+                    }
+                    return "ok";
+                }
+            }
+            """;
+        var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
+        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+
+        var simulator = new WorkspaceSimulator(compiled);
+        var run = simulator.Create("producer", "Run");
+        await Assert.That(run.Succeeded).IsTrue().Because(run.Message ?? "");
+        var runId = Convert.ToString(simulator.FindInstance("producer", run.InstanceId!)!.Properties["Id"]) ?? "";
+        // Created out of key order: "b" before "a".
+        var rowB = simulator.Create("consumer", "Row", new Dictionary<string, object?> { ["Id"] = "b", ["runId"] = runId });
+        var rowA = simulator.Create("consumer", "Row", new Dictionary<string, object?> { ["Id"] = "a", ["runId"] = runId });
+        await Assert.That(rowB.Succeeded && rowA.Succeeded).IsTrue().Because($"{rowB.Message} {rowA.Message}");
+
+        var failed = simulator.Invoke("producer", run.InstanceId!, "Fire",
+            new Dictionary<string, object?> { ["reason"] = "bad" });
+        await Assert.That(failed.Succeeded).IsFalse();
+        await Assert.That(failed.HasDeliveryFailure).IsTrue();
+        await Assert.That(failed.Deliveries.Count).IsEqualTo(1);
+        await Assert.That(failed.Deliveries[0].Succeeded).IsFalse();
+        await Assert.That(failed.Deliveries[0].InstanceId).IsEqualTo(rowA.InstanceId);
+        await Assert.That(failed.Deliveries[0].Failure!.Kind).IsEqualTo(FailureKind.Length);
+        await Assert.That(Convert.ToString(simulator.FindInstance("consumer", rowA.InstanceId!)!.Properties["aMark"])).IsEqualTo("a");
+        await Assert.That(Convert.ToString(simulator.FindInstance("consumer", rowB.InstanceId!)!.Properties["bMark"])).IsEqualTo("z");
+        await Assert.That(Convert.ToBoolean(simulator.FindInstance("producer", run.InstanceId!)!.Properties["fired"])).IsFalse();
+
+        var updated = simulator.Invoke("producer", run.InstanceId!, "Fire",
+            new Dictionary<string, object?> { ["reason"] = "x" });
+        await Assert.That(updated.Succeeded).IsTrue().Because(updated.Message ?? "");
+        await Assert.That(updated.Deliveries.Count).IsEqualTo(2);
+        await Assert.That(updated.Deliveries[0].InstanceId).IsEqualTo(rowA.InstanceId);
+        await Assert.That(updated.Deliveries[1].InstanceId).IsEqualTo(rowB.InstanceId);
+        await Assert.That(Convert.ToString(simulator.FindInstance("consumer", rowA.InstanceId!)!.Properties["aMark"])).IsEqualTo("x");
+        await Assert.That(Convert.ToString(simulator.FindInstance("consumer", rowB.InstanceId!)!.Properties["bMark"])).IsEqualTo("x");
+        await Assert.That(Convert.ToBoolean(simulator.FindInstance("producer", run.InstanceId!)!.Properties["fired"])).IsTrue();
     }
 }

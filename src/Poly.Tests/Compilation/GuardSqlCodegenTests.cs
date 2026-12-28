@@ -312,7 +312,8 @@ public sealed class GuardSqlCodegenTests {
         var method = MethodSource(source, "ChangePlanAsync(string id", "\n    }\n");
 
         await Assert.That(method).Contains("var atUtc = DateTimeInstant.ToUtc(at);");
-        await Assert.That(method).Contains(".Include(x => x.PlanChanges.Where(guardItem => guardItem.EffectiveFrom >= atUtc))");
+        // `none` needs one matching row to fail, so the filtered load is bounded to one row.
+        await Assert.That(method).Contains(".Include(x => x.PlanChanges.Where(guardItem => guardItem.EffectiveFrom >= atUtc).Take(1))");
         await Assert.That(method).DoesNotContain(".Include(x => x.PlanChanges)");
         await Assert.That(method).DoesNotContain("AnyAsync");
         await Assert.That(CountOccurrences(method, ".SingleOrDefaultAsync")).IsEqualTo(1);
@@ -344,6 +345,140 @@ public sealed class GuardSqlCodegenTests {
         await Assert.That(method).Contains("label");
         await Assert.That(method).DoesNotContain("Length(note)");
         await Assert.That(method).DoesNotContain(".Include(x => x.Entries)");
+        // A superset filter keeps every row the whole body can match; a row limit could keep only
+        // rows that fail the untranslated conjunct.
+        await Assert.That(method).DoesNotContain(".Take(");
         await Assert.That(method).Contains("var result = entity.Add(label);");
+    }
+
+    private const string GuardLoadShapes = """
+        domain GuardLoadShapes
+        uses sqlite
+
+        Problem: entity key(Id) {
+          Id: Text unique prefixed("prob_")
+          detail: Text default("")
+          report: Report
+        }
+
+        Row: entity key(Id) {
+          Id: Text unique prefixed("row_")
+          sliceName: Text default("")
+          ready: Boolean default(false)
+          report: Report
+        }
+
+        Slice: entity key(Id) {
+          Id: Text unique prefixed("slc_")
+          name: Text default("")
+          report: Report
+        }
+
+        Report: entity key(Id) {
+          Id: Text unique prefixed("rep_")
+          isComplete: Boolean default(false)
+          readyRows: Number default(0)
+          problems: many Problem
+          rows: many Row
+          slices: many Slice
+
+          CompleteHasNoProblems: policy { not isComplete or count problems == 0 }
+          RowAccounting: policy { not isComplete or count rows where ready == true == readyRows }
+
+          AddRow: action (sliceText: Text) -> Row
+            require not isComplete
+            require RowAccounting
+            require CompleteHasNoProblems
+          {
+            create in rows { sliceName: sliceText }
+          }
+
+          AddRowGuardLast: action (sliceText: Text) -> Row
+            require RowAccounting
+            require not isComplete
+          {
+            create in rows { sliceName: sliceText }
+          }
+
+          MarkComplete: action ()
+            require not isComplete
+            require count problems == 0
+            require CompleteHasNoProblems
+          {
+            assign isComplete to true
+          }
+
+          EvaluateSlice: action (sliceText: Text) -> Slice
+            require none slices where name == sliceText
+            require count rows where sliceName == sliceText > 0
+          {
+            if (count problems > 0) {
+              create in slices { name: sliceText }
+            } else if (count rows where sliceName == sliceText and ready == false > 0) {
+              create in slices { name: sliceText }
+            } else {
+              create in slices { name: sliceText }
+            }
+          }
+
+          LogProblems: action (detailText: Text)
+          {
+            if (count problems > 0) {
+              create in problems { detail: detailText }
+            }
+          }
+        }
+        """;
+
+    [Test]
+    public async Task VacuousCollectionPolicy_AfterARequireFixingItsLeftOperand_LoadsOnlyTheRoot() {
+        var source = FileSource(GuardLoadShapes, "GuardLoadShapesHandlers.cs");
+        var method = MethodSource(source, "AddRowAsync(string id", "\n    }\n");
+
+        await Assert.That(method).Contains("var entity = await _db.Reports.SingleOrDefaultAsync(x => x.Id == id, ct)");
+        await Assert.That(method).DoesNotContain(".Include(");
+        await Assert.That(method).Contains("var result = entity.AddRow(sliceText);");
+    }
+
+    [Test]
+    public async Task CollectionPolicy_BeforeTheRequireThatFixesItsLeftOperand_KeepsItsLoad() {
+        var source = FileSource(GuardLoadShapes, "GuardLoadShapesHandlers.cs");
+        var method = MethodSource(source, "AddRowGuardLastAsync(string id", "\n    }\n");
+
+        await Assert.That(method).Contains(".Include(x => x.Rows.Where(guardItem => guardItem.Ready == true))");
+        await Assert.That(method).Contains(".Include(x => x.Rows");
+    }
+
+    [Test]
+    public async Task CountIsZeroGuard_LoadsAtMostOneRow_InOneStatement() {
+        var source = FileSource(GuardLoadShapes, "GuardLoadShapesHandlers.cs");
+        var method = MethodSource(source, "MarkCompleteAsync(string id", "\n    }\n");
+
+        await Assert.That(method).Contains("var entity = await _db.Reports.Include(x => x.Problems.Take(1)).SingleOrDefaultAsync(x => x.Id == id, ct)");
+        await Assert.That(method).DoesNotContain("AsSplitQuery");
+    }
+
+    [Test]
+    public async Task EffectConditionsOverUnchangedCollections_AreBoundedLikeGuards_InOneStatement() {
+        var source = FileSource(GuardLoadShapes, "GuardLoadShapesHandlers.cs");
+        var method = MethodSource(source, "EvaluateSliceAsync(string id", "\n    }\n");
+
+        await Assert.That(method).Contains(".Include(x => x.Problems.Take(1))");
+        await Assert.That(method).Contains(".Take(1))");
+        await Assert.That(method).Contains(".Include(x => x.Rows.Where(");
+        await Assert.That(method).DoesNotContain(".Include(x => x.Rows)");
+        await Assert.That(method).DoesNotContain(".Include(x => x.Problems)");
+        await Assert.That(method).Contains(".AsSingleQuery()");
+        await Assert.That(method).DoesNotContain("AsSplitQuery");
+        await Assert.That(CountOccurrences(method, ".SingleOrDefaultAsync")).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task EffectConditionOverACollectionTheActionChanges_LoadsTheWholeCollection() {
+        var source = FileSource(GuardLoadShapes, "GuardLoadShapesHandlers.cs");
+        var method = MethodSource(source, "LogProblemsAsync(string id", "\n    }\n");
+
+        await Assert.That(method).Contains(".Include(x => x.Problems)");
+        await Assert.That(method).DoesNotContain(".Take(");
     }
 }

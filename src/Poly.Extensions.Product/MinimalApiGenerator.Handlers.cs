@@ -1103,7 +1103,7 @@ public sealed partial class MinimalApiGenerator {
         var guardCollections = FindGuardCollectionPlan(entity, action, [keyParamName]);
         if (guardCollections is not null)
             _handlersNeedLinq = true;
-        var reads = guardCollections is null ? ReadsOf(entity, action) : ReadsOf(entity, action, guardCollections.IgnoredNodes);
+        var reads = guardCollections is null ? ReadsOf(entity, action) : ReadsOf(entity, action, guardCollections.IgnoredNodes, guardCollections.IgnoredEffectConditionNodes);
         var thisReads = reads.Roots.FirstOrDefault(root => root.Name == "this")?.Children ?? [];
         var guardIncludes = guardCollections?.CollectionIncludes
             .Where(include => !thisReads.Any(node => string.Equals(node.Navigation, include.Navigation, StringComparison.Ordinal)))
@@ -1973,8 +1973,11 @@ public sealed partial class MinimalApiGenerator {
             }
             query = current;
         }
+        var singleRowBranches = 0;
         foreach (var include in guardIncludes ?? []) {
             collectionBranches.Add("0:" + include.Navigation);
+            if (include.TakeBound is Constant { Value: int and <= 1 })
+                singleRowBranches++;
             var lambdaParam = new Parameter("x");
             Node body = new Member(new Variable("x"), include.Navigation);
             if (include.Predicate is not null) {
@@ -1987,8 +1990,12 @@ public sealed partial class MinimalApiGenerator {
                 new Member(query, "Include"),
                 new Lambda([lambdaParam], body));
         }
-        if (collectionBranches.Count >= 2)
+        // A collection read of at most one row joins without multiplying the other branches' rows, so
+        // the route load stays one SQL statement unless two branches can each return many rows.
+        if (collectionBranches.Count - singleRowBranches >= 2)
             query = new Invoke(new Member(query, "AsSplitQuery"));
+        else if (collectionBranches.Count >= 2)
+            query = new Invoke(new Member(query, "AsSingleQuery"));
         if (noTracking && !hasInversePair)
             query = new Invoke(new Member(query, "AsNoTracking"));
         return query;

@@ -715,7 +715,7 @@ public sealed class ReadPathSqlIntegrationTests {
         var mark = MethodSource(source, "MarkAsync(string id", "\n    }\n");
         await Assert.That(mark).DoesNotContain("x.Rows.Any(item0");
         await Assert.That(mark).Contains("var startAtUtc = DateTimeInstant.ToUtc(startAt);");
-        await Assert.That(mark).Contains(".Include(x => x.Rows.Where(guardItem => guardItem.At == startAtUtc))");
+        await Assert.That(mark).Contains(".Include(x => x.Rows.Where(guardItem => guardItem.At == startAtUtc).Take(1))");
         await Assert.That(mark).DoesNotContain(".Include(x => x.Rows)");
         await Assert.That(mark).Contains("entity.Mark(startAt, endAt");
 
@@ -777,16 +777,16 @@ public sealed class ReadPathSqlIntegrationTests {
         var source = HandlerSource(DateTimeFilterFixture, "DateTimeFilterHandlers.cs");
         var changePlan = MethodSource(source, "ChangePlanAsync(string id", "\n    }\n");
         await Assert.That(changePlan).Contains("var atUtc = DateTimeInstant.ToUtc(at);");
-        await Assert.That(changePlan).Contains(".Include(x => x.PlanChanges.Where(guardItem => guardItem.EffectiveFrom >= atUtc))");
+        await Assert.That(changePlan).Contains(".Include(x => x.PlanChanges.Where(guardItem => guardItem.EffectiveFrom >= atUtc).Take(1))");
         await Assert.That(changePlan).DoesNotContain(".Include(x => x.PlanChanges)");
         await Assert.That(changePlan).DoesNotContain("AnyAsync");
         await Assert.That(CountOccurrences(changePlan, ".SingleOrDefaultAsync")).IsEqualTo(1);
 
         var deadlineOrdering = MethodSource(source, "ChangePlanDeadlineOrderingAsync(string id", "\n    }\n");
         await Assert.That(deadlineOrdering).Contains("var atUtc = DateTimeInstant.ToUtc(at);");
-        await Assert.That(deadlineOrdering).Contains(".Include(x => x.PlanChanges.Where(guardItem => guardItem.Deadline != null && guardItem.Deadline >= atUtc))");
+        await Assert.That(deadlineOrdering).Contains(".Include(x => x.PlanChanges.Where(guardItem => guardItem.Deadline != null && guardItem.Deadline >= atUtc).Take(1))");
         var deadlineEquality = MethodSource(source, "ChangePlanDeadlineEqualityAsync(string id", "\n    }\n");
-        await Assert.That(deadlineEquality).Contains(".Include(x => x.PlanChanges.Where(guardItem => guardItem.Deadline != null && guardItem.Deadline == atUtc))");
+        await Assert.That(deadlineEquality).Contains(".Include(x => x.PlanChanges.Where(guardItem => guardItem.Deadline != null && guardItem.Deadline == atUtc).Take(1))");
 
         var replay = MethodSource(source, "ReplayKeyedUsageAsync(string id", "\n    }\n");
         await Assert.That(replay).Contains("var eventAtUtc = DateTimeInstant.ToUtc(eventAt);");

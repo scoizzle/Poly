@@ -784,16 +784,176 @@ public abstract class PolyDbContext : Microsoft.EntityFrameworkCore.DbContext
         entityType.FindProperty(this.VersionPropertyName);
 
     private void BumpVersions() {
-        foreach (var entry in this.ChangeTracker.Entries()) {
-            if (entry.State != Microsoft.EntityFrameworkCore.EntityState.Modified) {
-                continue;
-            }
+        void Bump(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry) {
             var versionProperty = this.VersionProperty(entry.Metadata);
             if (versionProperty != null) {
                 entry.Property(versionProperty).CurrentValue =
                     (long)entry.Property(versionProperty).OriginalValue! + 1L;
             }
         }
+        System.Collections.Generic.List<Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry>? relationshipChanges = null;
+        foreach (var entry in this.ChangeTracker.Entries()) {
+            if (entry.State == Microsoft.EntityFrameworkCore.EntityState.Modified) {
+                Bump(entry);
+                if (RelationshipChanged(entry)) {
+                    relationshipChanges ??= new System.Collections.Generic.List<Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry>();
+                    relationshipChanges.Add(entry);
+                }
+            }
+            else if ((entry.State == Microsoft.EntityFrameworkCore.EntityState.Added
+                    || entry.State == Microsoft.EntityFrameworkCore.EntityState.Deleted)
+                && HasAggregateParent(entry.Metadata)) {
+                relationshipChanges ??= new System.Collections.Generic.List<Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry>();
+                relationshipChanges.Add(entry);
+            }
+        }
+        if (relationshipChanges is null)
+            return;
+        System.Collections.Generic.List<Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry>? roots = null;
+        foreach (var entry in relationshipChanges) {
+            if (entry.State == Microsoft.EntityFrameworkCore.EntityState.Modified) {
+                foreach (var foreignKey in entry.Metadata.GetForeignKeys()) {
+                    if (!IsAggregateParent(foreignKey) || !ForeignKeyChanged(entry, foreignKey))
+                        continue;
+                    var original = this.FindPrincipal(foreignKey, KeyValues(entry, foreignKey, original: true));
+                    if (original is not null)
+                        this.AddAggregateRoot(original, ref roots);
+                    var current = this.FindPrincipal(foreignKey, KeyValues(entry, foreignKey, original: false));
+                    if (current is not null)
+                        this.AddAggregateRoot(current, ref roots);
+                }
+            }
+            else {
+                foreach (var foreignKey in entry.Metadata.GetForeignKeys()) {
+                    if (!IsAggregateParent(foreignKey))
+                        continue;
+                    var parent = this.FindPrincipal(foreignKey, KeyValues(entry, foreignKey,
+                        original: entry.State == Microsoft.EntityFrameworkCore.EntityState.Deleted));
+                    if (parent is not null)
+                        this.AddAggregateRoot(parent, ref roots);
+                }
+            }
+        }
+        if (roots is null)
+            return;
+        foreach (var root in roots) {
+            if (root.State != Microsoft.EntityFrameworkCore.EntityState.Unchanged)
+                continue;
+            var versionProperty = this.VersionProperty(root.Metadata);
+            if (versionProperty is null)
+                continue;
+            root.State = Microsoft.EntityFrameworkCore.EntityState.Modified;
+            foreach (var property in root.Properties) {
+                if (!object.ReferenceEquals(property.Metadata, versionProperty))
+                    property.IsModified = false;
+            }
+            Bump(root);
+        }
+    }
+
+    private static bool IsAggregateParent(Microsoft.EntityFrameworkCore.Metadata.IForeignKey foreignKey) =>
+        foreignKey.PrincipalToDependent is { IsCollection: true };
+
+    private static bool HasAggregateParent(Microsoft.EntityFrameworkCore.Metadata.IEntityType entityType) {
+        foreach (var foreignKey in entityType.GetForeignKeys()) {
+            if (IsAggregateParent(foreignKey))
+                return true;
+        }
+        return false;
+    }
+
+    private static bool RelationshipChanged(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry) {
+        foreach (var foreignKey in entry.Metadata.GetForeignKeys()) {
+            if (IsAggregateParent(foreignKey) && ForeignKeyChanged(entry, foreignKey))
+                return true;
+        }
+        return false;
+    }
+
+    private static bool ForeignKeyChanged(
+        Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry,
+        Microsoft.EntityFrameworkCore.Metadata.IForeignKey foreignKey) {
+        foreach (var property in foreignKey.Properties) {
+            var value = entry.Property(property);
+            if (!object.Equals(value.OriginalValue, value.CurrentValue))
+                return true;
+        }
+        return false;
+    }
+
+    private static object?[] KeyValues(
+        Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry,
+        Microsoft.EntityFrameworkCore.Metadata.IForeignKey foreignKey,
+        bool original) {
+        var values = new object?[foreignKey.Properties.Count];
+        for (var i = 0; i < values.Length; i++) {
+            var property = entry.Property(foreignKey.Properties[i]);
+            var value = original ? property.OriginalValue : property.CurrentValue;
+            if (value is null)
+                value = original ? property.CurrentValue : property.OriginalValue;
+            values[i] = value;
+        }
+        return values;
+    }
+
+    private Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry? FindPrincipal(
+        Microsoft.EntityFrameworkCore.Metadata.IForeignKey foreignKey,
+        object?[] values) {
+        var any = false;
+        foreach (var value in values) {
+            if (value is not null) {
+                any = true;
+                break;
+            }
+        }
+        if (!any)
+            return null;
+        var keyProperties = foreignKey.PrincipalKey.Properties;
+        foreach (var candidate in this.ChangeTracker.Entries()) {
+            if (!object.ReferenceEquals(candidate.Metadata, foreignKey.PrincipalEntityType))
+                continue;
+            var matches = true;
+            for (var i = 0; i < keyProperties.Count; i++) {
+                if (!object.Equals(candidate.Property(keyProperties[i]).CurrentValue, values[i])) {
+                    matches = false;
+                    break;
+                }
+            }
+            if (matches)
+                return candidate;
+        }
+        return null;
+    }
+
+    private void AddAggregateRoot(
+        Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry,
+        ref System.Collections.Generic.List<Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry>? roots) {
+        var current = entry;
+        var depth = 0;
+        while (depth++ < 64) {
+            Microsoft.EntityFrameworkCore.Metadata.IForeignKey? parentKey = null;
+            foreach (var foreignKey in current.Metadata.GetForeignKeys()) {
+                if (IsAggregateParent(foreignKey)) {
+                    parentKey = foreignKey;
+                    break;
+                }
+            }
+            if (parentKey is null)
+                break;
+            var parent = this.FindPrincipal(parentKey, KeyValues(current, parentKey,
+                original: current.State == Microsoft.EntityFrameworkCore.EntityState.Deleted));
+            if (parent is null || object.ReferenceEquals(parent, current))
+                break;
+            current = parent;
+        }
+        if (current.State != Microsoft.EntityFrameworkCore.EntityState.Unchanged)
+            return;
+        roots ??= new System.Collections.Generic.List<Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry>();
+        foreach (var existing in roots) {
+            if (object.ReferenceEquals(existing, current))
+                return;
+        }
+        roots.Add(current);
     }
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess) {

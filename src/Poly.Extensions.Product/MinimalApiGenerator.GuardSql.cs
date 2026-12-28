@@ -34,7 +34,8 @@ public sealed partial class MinimalApiGenerator {
 
     private sealed record GuardCollectionPlan(
         IReadOnlySet<DomainExpression> IgnoredNodes,
-        IReadOnlyList<GuardCollectionInclude> CollectionIncludes);
+        IReadOnlyList<GuardCollectionInclude> CollectionIncludes,
+        IReadOnlyList<NormalizedDateTimeParameter> NormalizedDateTimes);
 
     private sealed record ActionGuardPlan(Action Definition, IReadOnlyList<SqlGuardTerm> ClientTerms);
 
@@ -220,7 +221,8 @@ public sealed partial class MinimalApiGenerator {
     /// route-key load does not fetch an entire guarded collection when only the guard's matching rows or
     /// count bound matter. Nodes a term cannot translate stay unignored so the read plan keeps a full load.
     /// </summary>
-    private GuardCollectionPlan? FindGuardCollectionPlan(Entity entity, BehaviorAction action) {
+    private GuardCollectionPlan? FindGuardCollectionPlan(Entity entity, BehaviorAction action,
+        IEnumerable<string>? reservedNames = null) {
         if (ResolveActionDefinition(entity, action) is not { } resolved)
             return null;
         var definition = resolved.Definition;
@@ -236,12 +238,19 @@ public sealed partial class MinimalApiGenerator {
                     string.Equals(e.Name, parameter.Type.TypeName, StringComparison.Ordinal)) is { } parameterEntity)
                 parameterEntities[parameter.Name] = parameterEntity;
         }
-        var parameterValues = BuildPolicyParameterValues(definition, parameterEntities);
-        var ignored = new HashSet<DomainExpression>(Poly.Interpretation.ReferenceEqualityComparer.Instance);
-        var collectionLoads = new Dictionary<string, CollectionLoadAccumulator>(StringComparer.Ordinal);
         var usedParameterNames = definition.Parameters.Select(parameter => parameter.Name)
             .Append("x")
+            .Append("ct")
+            .Append("entity")
+            .Append("result")
+            .Append("failure")
+            .Concat(reservedNames ?? [])
             .ToHashSet(StringComparer.Ordinal);
+        var normalizedDateTimes = new List<NormalizedDateTimeParameter>();
+        var parameterValues = BuildPolicyParameterValues(
+            definition, parameterEntities, usedParameterNames, normalizedDateTimes);
+        var ignored = new HashSet<DomainExpression>(Poly.Interpretation.ReferenceEqualityComparer.Instance);
+        var collectionLoads = new Dictionary<string, CollectionLoadAccumulator>(StringComparer.Ordinal);
         var subject = new Variable("x");
         foreach (var spec in GuardSpecs(entity, resolved)) {
             if (spec.Expression is null)
@@ -278,7 +287,7 @@ public sealed partial class MinimalApiGenerator {
                         : load.TakeBounds[0]);
             })
             .ToList();
-        return new GuardCollectionPlan(ignored, collectionIncludes);
+        return new GuardCollectionPlan(ignored, collectionIncludes, normalizedDateTimes);
     }
 
     private static void MergeCollectionLoads(
@@ -343,7 +352,7 @@ public sealed partial class MinimalApiGenerator {
             return accumulator;
         }
 
-        bool AddPredicate(string relationshipName, Entity target, DomainExpression body) {
+        bool AddPredicate(string relationshipName, Entity target, DomainExpression body, bool allowPartialConjunction) {
             if (ContainsNestedCollection(target, body, new HashSet<string>(StringComparer.Ordinal)))
                 return false;
             var navigation = DomainTypeMapping.ToPascalCase(relationshipName);
@@ -358,6 +367,13 @@ public sealed partial class MinimalApiGenerator {
             }
             var predicate = TryTranslateGuardCollectionBody(
                 rootEntity, rootSubject, target, accumulator.Item, body, parameterValues, parameterEntities);
+            if (predicate is null && allowPartialConjunction) {
+                // any/none over a conjunction only needs every row that can satisfy the whole body.
+                // Filtering by the conjunction's translatable terms keeps a superset of matching rows,
+                // so the entity action still evaluates the exact guard over loaded rows.
+                predicate = TryTranslateGuardCollectionConjunction(
+                    rootEntity, rootSubject, target, accumulator.Item, body, parameterValues, parameterEntities);
+            }
             if (predicate is null)
                 return false;
             accumulator.Predicates.Add(predicate);
@@ -450,7 +466,7 @@ public sealed partial class MinimalApiGenerator {
                 case AnyExpr any when IsCollectionOf(scope, any.RelationshipName): {
                         if (!ReferenceEquals(scope, rootEntity)
                             || EntityTarget(scope, any.RelationshipName) is not { } target
-                            || !AddPredicate(any.RelationshipName, target, any.Body))
+                            || !AddPredicate(any.RelationshipName, target, any.Body, allowPartialConjunction: true))
                             return false;
                         ignored.Add(any);
                         return true;
@@ -458,7 +474,7 @@ public sealed partial class MinimalApiGenerator {
                 case NoneExpr none when IsCollectionOf(scope, none.RelationshipName): {
                         if (!ReferenceEquals(scope, rootEntity)
                             || EntityTarget(scope, none.RelationshipName) is not { } target
-                            || !AddPredicate(none.RelationshipName, target, none.Body))
+                            || !AddPredicate(none.RelationshipName, target, none.Body, allowPartialConjunction: true))
                             return false;
                         ignored.Add(none);
                         return true;
@@ -480,7 +496,7 @@ public sealed partial class MinimalApiGenerator {
                         }
                         else {
                             if (EntityTarget(scope, count.RelationshipName) is not { } target
-                                || !AddPredicate(count.RelationshipName, target, count.Body))
+                                || !AddPredicate(count.RelationshipName, target, count.Body, allowPartialConjunction: false))
                                 return false;
                         }
                         ignored.Add(count);
@@ -557,6 +573,38 @@ public sealed partial class MinimalApiGenerator {
             .ToList();
         ignoredNodes = ignored;
         return true;
+    }
+
+    private Node? TryTranslateGuardCollectionConjunction(
+        Entity rootEntity,
+        Node rootSubject,
+        Entity targetEntity,
+        Node targetSubject,
+        DomainExpression expression,
+        IReadOnlyDictionary<string, SqlValue> parameterValues,
+        IReadOnlyDictionary<string, Entity> parameterEntities) {
+        var conjuncts = new List<DomainExpression>();
+        CollectConjuncts(expression, conjuncts);
+        if (conjuncts.Count < 2)
+            return null;
+        Node? combined = null;
+        foreach (var conjunct in conjuncts) {
+            var translated = TryTranslateGuardCollectionBody(
+                rootEntity, rootSubject, targetEntity, targetSubject, conjunct, parameterValues, parameterEntities);
+            if (translated is null)
+                continue;
+            combined = combined is null ? translated : new SN.And(combined, translated);
+        }
+        return combined;
+    }
+
+    private static void CollectConjuncts(DomainExpression expression, List<DomainExpression> into) {
+        if (expression is Poly.DomainModeling.Ontology.And and) {
+            CollectConjuncts(and.Left, into);
+            CollectConjuncts(and.Right, into);
+            return;
+        }
+        into.Add(expression);
     }
 
     private static Node? BuildCountTakeBound(Node value, bool plusOne) {

@@ -39,6 +39,8 @@ public sealed partial class MinimalApiGenerator {
         string ElementPath,
         string Guard);
 
+    private sealed record NormalizedDateTimeParameter(string ParameterName, string LocalName);
+
     /// <summary>
     /// Translates <paramref name="expression"/> against one row of <paramref name="entity"/>.
     /// Returns null when any node cannot be promised to agree with the in-memory evaluation.
@@ -95,7 +97,9 @@ public sealed partial class MinimalApiGenerator {
     }
 
     private IReadOnlyDictionary<string, SqlValue> BuildPolicyParameterValues(Action action,
-        IReadOnlyDictionary<string, Entity> parameterEntities) {
+        IReadOnlyDictionary<string, Entity> parameterEntities,
+        ISet<string>? usedLocalNames = null,
+        List<NormalizedDateTimeParameter>? normalizedDateTimes = null) {
         var values = new Dictionary<string, SqlValue>(StringComparer.Ordinal);
         foreach (var parameter in action.Parameters) {
             var nullable = parameter.Constraints.Any(static c => c is OptionalConstraint);
@@ -105,7 +109,21 @@ public sealed partial class MinimalApiGenerator {
             }
             var kind = SqlKindOf(parameter.Type.TypeName, out var enumName);
             var clr = SqlClrOf(parameter.Type.TypeName);
-            values[parameter.Name] = new SqlValue(new Variable(parameter.Name), kind, nullable, null, enumName, clr);
+            Node parameterNode = new Variable(parameter.Name);
+            if (normalizedDateTimes is not null && kind == SqlValueKind.DateTime
+                && string.Equals(clr, "DateTime", StringComparison.Ordinal)) {
+                // The entity guard normalizes every DateTime operand through DateTimeInstant.ToUtc; a
+                // query parameter keeps its caller's Kind unless the handler normalizes it before the
+                // query. Bind the SQL predicate to that normalized local so the column converter and
+                // the stored UTC instant compare the same instant.
+                var localName = parameter.Name + "Utc";
+                var suffix = 2;
+                while (usedLocalNames is not null && !usedLocalNames.Add(localName))
+                    localName = parameter.Name + "Utc" + suffix++;
+                normalizedDateTimes.Add(new NormalizedDateTimeParameter(parameter.Name, localName));
+                parameterNode = new Variable(localName);
+            }
+            values[parameter.Name] = new SqlValue(parameterNode, kind, nullable, null, enumName, clr);
         }
         return values;
     }

@@ -9,6 +9,8 @@ using Poly.Extensions.Storage;
 using Poly.Extensions.CSharp;
 using Poly.Interpretation;
 
+using SN = Poly.AbstractSyntax.Nodes;
+
 namespace Poly.Extensions.Product;
 
 // MinimalApiGenerator (Handlers) — per-aggregate *Actions and *Queries services with direct
@@ -247,6 +249,21 @@ public sealed partial class MinimalApiGenerator {
 
         var store = GetStorageEntity(entity);
         var key = RouteKeyFor(store);
+        var sharesTransaction = DomainModuleLowering.ActionDispatchesContractEventHook(_domain, entity, action.Name);
+        // A pure scalar-assign stateful event action has no row-dependent guards, no stage transition,
+        // no created/linked graph and no event hook, so the relational host can apply it as one set-based
+        // UPDATE instead of loading every related row to change a flag. The statement only writes the
+        // assigned columns and increments the concurrency token from the current row, so it cannot
+        // overwrite a concurrent writer's columns and a stale tracked writer still loses on its token.
+        if (!sharesTransaction
+            && TryBuildBulkInternalEventStatefulUpdate(entity, action, subscription, store, aggregateId, out var bulkStatement)) {
+            nodes.Add(new IfStatement(
+                new Invoke(new Member(new Member(Db, "Database"), "IsRelational")),
+                new Block([
+                    bulkStatement!,
+                    new Return(SuccessExpression(returnType, isVoid)),
+                ])));
+        }
         Node query = DbMember(Pluralizer.Pluralize(entity.Name));
         var relationship = plan.Relationship
             ?? throw new InvalidOperationException(
@@ -277,7 +294,6 @@ public sealed partial class MinimalApiGenerator {
             new Equal(new Member(entities, "Count"), new Constant(0)),
             new Block([new Return(SuccessExpression(returnType, isVoid))])));
 
-        var sharesTransaction = DomainModuleLowering.ActionDispatchesContractEventHook(_domain, entity, action.Name);
         var actionNodes = new List<Node>();
         var actionLocals = new List<Node>();
         var authored = new Dictionary<string, Node>(StringComparer.Ordinal);
@@ -344,6 +360,211 @@ public sealed partial class MinimalApiGenerator {
             .Select(policy => policy.Name)
             .Distinct(StringComparer.Ordinal)
             .OrderBy(name => name, StringComparer.Ordinal)];
+
+    private sealed record BulkAssignment(string PropertyName, Node ValueNode);
+
+    private bool TryBuildBulkInternalEventStatefulUpdate(
+        Entity entity,
+        BehaviorAction action,
+        EventActionSubscription subscription,
+        StorageEntity store,
+        Node aggregateId,
+        out Node? statement) {
+        statement = null;
+        if (subscription.Variants.Count != 1 || action.StageName is not null)
+            return false;
+        var definition = subscription.Definition;
+        if (definition.Policies.Count != 0
+            || entity.Stages.Any(stage => stage.Policies.Count != 0)
+            || !(action.IsVoid || action.ResultTypeName is null))
+            return false;
+        if (!TryCollectBulkAssignments(entity, store, definition.Effects, out var assignments) || assignments.Count == 0)
+            return false;
+        var relationship = subscription.Plan.Relationship;
+        if (relationship is null)
+            return false;
+        var row = new Variable("x");
+        Node condition = new Equal(new Member(row, relationship.ConsumerPropertyName), aggregateId);
+        Node? changed = null;
+        foreach (var assignment in assignments) {
+            if (BulkPropertyDiffers(assignment) is not { } differs)
+                return false;
+            changed = changed is null ? differs : new SN.Or(changed, differs);
+        }
+        // SaveChanges leaves an entity untouched (and its concurrency token unchanged) when an
+        // assignment writes the value it already holds. Restrict the set-based update to rows where
+        // at least one assigned column actually changes, so the Version bump matches modified rows.
+        if (changed is not null)
+            condition = new SN.And(condition, changed);
+        Node query = DbMember(Pluralizer.Pluralize(entity.Name));
+        query = new Invoke(new Member(query, "Where"),
+            new Lambda([new Parameter("x")], condition));
+        var setCalls = new Parameter("s");
+        Node chain = new Variable("s");
+        foreach (var assignment in assignments) {
+            var propertyRow = new Variable("x");
+            Node property = new Member(propertyRow, assignment.PropertyName);
+            chain = new Invoke(new Member(chain, "SetProperty"),
+                new Lambda([new Parameter("x")], property),
+                assignment.ValueNode);
+        }
+        // SaveChanges bumps every modified tracked row's shadow concurrency token from OriginalValue + 1;
+        // the set-based path bumps the same column from its current value in the same statement.
+        var versionExpression = new Invoke(
+            new Member(new NamedTypeReference("Microsoft.EntityFrameworkCore.EF"), "Property"),
+            new Variable("x"),
+            new Constant(VersionPropertyNameForHandlers())) {
+            TypeArguments = [TypeReference.To(typeof(long))],
+        };
+        chain = new Invoke(new Member(chain, "SetProperty"),
+            new Lambda([new Parameter("x")], versionExpression),
+            new Lambda([new Parameter("x")],
+                new Poly.AbstractSyntax.Nodes.Add(versionExpression, new Constant(1L))));
+        statement = ConfiguredAwait(new Invoke(
+            new Member(query, "ExecuteUpdateAsync"),
+            new Lambda([setCalls], chain),
+            new Variable("ct")));
+        return true;
+    }
+
+    private Node? BulkPropertyDiffers(BulkAssignment assignment) {
+        var row = new Variable("x");
+        Node property = new Member(row, assignment.PropertyName);
+        if (assignment.ValueNode is not Constant { Value: var value })
+            return null;
+        if (value is string) {
+            if (!IsProviderVendor(_vendor))
+                return null;
+            Node comparison = new NotEqual(SqlCollate(property), assignment.ValueNode);
+            if (_vendor == "sqlserver") {
+                // SQL Server '=' pads trailing spaces under the binary collation; ordinal C# does not.
+                comparison = new SN.Or(
+                    comparison,
+                    new NotEqual(SqlDataLength(property), SqlDataLength(assignment.ValueNode)));
+            }
+            return comparison;
+        }
+        return new NotEqual(property, assignment.ValueNode);
+    }
+
+    private bool TryCollectBulkAssignments(
+        Entity entity,
+        StorageEntity store,
+        IReadOnlyList<Effect> effects,
+        out List<BulkAssignment> assignments) {
+        var collected = new List<BulkAssignment>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        if (effects.Count == 0 || !Collect(effects)) {
+            assignments = [];
+            return false;
+        }
+        assignments = collected;
+        return true;
+
+        bool Collect(IReadOnlyList<Effect> current) {
+            foreach (var effect in current) {
+                switch (effect) {
+                    case CompositeEffect composite:
+                        if (!Collect(composite.Effects))
+                            return false;
+                        break;
+                    case AssignEffect assign:
+                        if (assign.Target is not PropertyAccess target)
+                            return false;
+                        if (!TryGetEffectiveProperty(entity, target.Name, out var property)) {
+                            var match = GetEffectiveProperties(entity).FirstOrDefault(candidate =>
+                                string.Equals(candidate.Name, target.Name, StringComparison.OrdinalIgnoreCase));
+                            if (match is null)
+                                return false;
+                            property = match;
+                        }
+                        if (!seen.Add(property.Name))
+                            return false;
+                        if (property.Constraints.OfType<Poly.DomainModeling.Ontology.Constraints.UniqueConstraint>().Any()
+                            || property.Constraints.Any(constraint => constraint is
+                                Poly.DomainModeling.Ontology.Constraints.RangeConstraint
+                                or Poly.DomainModeling.Ontology.Constraints.LengthConstraint
+                                or Poly.DomainModeling.Ontology.Constraints.PatternConstraint
+                                or Poly.DomainModeling.Ontology.Constraints.EqualityConstraint))
+                            return false;
+                        var column = store.Columns.FirstOrDefault(candidate =>
+                            ReferenceEquals(candidate.Source, property)
+                            || string.Equals(candidate.Source.Name, property.Name, StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(candidate.Name, property.Name, StringComparison.OrdinalIgnoreCase));
+                        if (column is null || column.IsEnum || column.IsUnique)
+                            return false;
+                        if (store.KeyIndex is { Columns: var keyColumns }
+                            && keyColumns.Any(key => ReferenceEquals(key, column)
+                                || ReferenceEquals(key.Source, property)
+                                || string.Equals(key.Name, property.Name, StringComparison.OrdinalIgnoreCase)))
+                            return false;
+                        if (store.StagePropertyName is { } stageProperty
+                            && string.Equals(stageProperty, property.Name, StringComparison.OrdinalIgnoreCase))
+                            return false;
+                        if (BulkAssignedValueNode(column, assign.Value) is not { } valueNode)
+                            return false;
+                        collected.Add(new BulkAssignment(DomainTypeMapping.ToPascalCase(property.Name), valueNode));
+                        break;
+                    default:
+                        return false;
+                }
+            }
+            return true;
+        }
+    }
+
+    private static Node? BulkAssignedValueNode(StorageColumn column, DomainExpression expression) {
+        if (expression is not Literal { Value: { } literal })
+            return null;
+        object? converted;
+        try {
+            converted = literal switch {
+                bool value when string.Equals(column.ClrTypeName, "bool", StringComparison.Ordinal) => value,
+                string value when string.Equals(column.ClrTypeName, "string", StringComparison.Ordinal) => value,
+                long or int or short or byte or sbyte or uint or ulong or ushort => column.ClrTypeName switch {
+                    "long" => Convert.ToInt64(literal, System.Globalization.CultureInfo.InvariantCulture),
+                    "int" => Convert.ToInt32(literal, System.Globalization.CultureInfo.InvariantCulture),
+                    "short" => Convert.ToInt16(literal, System.Globalization.CultureInfo.InvariantCulture),
+                    "byte" => Convert.ToByte(literal, System.Globalization.CultureInfo.InvariantCulture),
+                    "sbyte" => Convert.ToSByte(literal, System.Globalization.CultureInfo.InvariantCulture),
+                    "uint" => Convert.ToUInt32(literal, System.Globalization.CultureInfo.InvariantCulture),
+                    "ulong" => Convert.ToUInt64(literal, System.Globalization.CultureInfo.InvariantCulture),
+                    "ushort" => Convert.ToUInt16(literal, System.Globalization.CultureInfo.InvariantCulture),
+                    "decimal" => Convert.ToDecimal(literal, System.Globalization.CultureInfo.InvariantCulture),
+                    "double" => Convert.ToDouble(literal, System.Globalization.CultureInfo.InvariantCulture),
+                    "float" => Convert.ToSingle(literal, System.Globalization.CultureInfo.InvariantCulture),
+                    _ => null,
+                },
+                decimal value when string.Equals(column.ClrTypeName, "decimal", StringComparison.Ordinal) => value,
+                double value when string.Equals(column.ClrTypeName, "double", StringComparison.Ordinal) => value,
+                float value when string.Equals(column.ClrTypeName, "float", StringComparison.Ordinal) => value,
+                _ => null,
+            };
+        }
+        catch (OverflowException) {
+            return null;
+        }
+        catch (FormatException) {
+            return null;
+        }
+        return converted is null ? null : new Constant(converted);
+    }
+
+    private string VersionPropertyNameForHandlers() {
+        var taken = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entity in _entities) {
+            foreach (var property in DirectRelationshipFacts.GetProperties(_domain, entity))
+                taken.Add(property.Name);
+            foreach (var column in GetStorageEntity(entity).Columns)
+                taken.Add(column.Name);
+        }
+        if (!taken.Contains(DbContextGenerator.VersionProperty))
+            return DbContextGenerator.VersionProperty;
+        var name = "Poly" + DbContextGenerator.VersionProperty;
+        for (var n = 2; taken.Contains(name); n++)
+            name = "Poly" + DbContextGenerator.VersionProperty + n;
+        return name;
+    }
 
     private TypeDefinitionNode? BuildActionsType(Entity entity, IReadOnlyList<BehaviorAction> actions, string dbContextName, bool createsDirectly) {
         var methods = new List<MethodDefinitionNode>();
@@ -751,7 +972,7 @@ public sealed partial class MinimalApiGenerator {
         var guardPlan = FindActionGuardPlan(entity, action);
         var actionDefinition = guardPlan?.Definition;
         var leadingClientTerms = guardPlan?.ClientTerms ?? [];
-        var guardCollections = FindGuardCollectionPlan(entity, action);
+        var guardCollections = FindGuardCollectionPlan(entity, action, [keyParamName]);
         if (guardCollections is not null)
             _handlersNeedLinq = true;
         var reads = guardCollections is null ? ReadsOf(entity, action) : ReadsOf(entity, action, guardCollections.IgnoredNodes);
@@ -759,6 +980,17 @@ public sealed partial class MinimalApiGenerator {
         var guardIncludes = guardCollections?.CollectionIncludes
             .Where(include => !thisReads.Any(node => string.Equals(node.Navigation, include.Navigation, StringComparison.Ordinal)))
             .ToList();
+        var normalizedGuardDateTimes = new List<NormalizedDateTimeParameter>();
+        if (guardCollections is { NormalizedDateTimes.Count: > 0 }) {
+            var referenced = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var include in guardIncludes ?? []) {
+                CollectReferencedVariables(include.Predicate, referenced);
+                CollectReferencedVariables(include.TakeBound, referenced);
+            }
+            foreach (var normalized in guardCollections.NormalizedDateTimes)
+                if (referenced.Contains(normalized.LocalName))
+                    normalizedGuardDateTimes.Add(normalized);
+        }
         var query = BuildLoadedQuery(DbMember(Pluralizer.Pluralize(entity.Name)), entity.Name, thisReads, guardIncludes,
             noTracking: IsReadOnlyBehaviorAction(entity, action));
         var keyParam = new Variable(keyParamName);
@@ -815,6 +1047,13 @@ public sealed partial class MinimalApiGenerator {
         foreach (var term in leadingClientTerms) {
             if (EmitClientGuardCheck(nodes, locals, returnType, term))
                 return DefineHandler(new Block(nodes, locals));
+        }
+        foreach (var normalized in normalizedGuardDateTimes) {
+            var local = new Variable(normalized.LocalName);
+            locals.Add(local);
+            nodes.Add(new Assignment(local, new Invoke(
+                new Member(new TypeReference("Poly.Runtime.DateTimeInstant"), "ToUtc"),
+                new Variable(normalized.ParameterName))));
         }
         locals.Add(entityVar);
         nodes.Add(new Assignment(entityVar, BuildEntityLoad()));
@@ -1280,6 +1519,16 @@ public sealed partial class MinimalApiGenerator {
             }
         }
         return false;
+    }
+
+    private static void CollectReferencedVariables(Node? node, HashSet<string> names) {
+        if (node is null)
+            return;
+        if (node is Variable variable)
+            names.Add(variable.Name);
+        foreach (var child in node.Children)
+            if (child is not null)
+                CollectReferencedVariables(child, names);
     }
 
     private MethodDefinitionNode BuildPolicyQueryMethod(Entity entity, string policyName) {

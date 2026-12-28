@@ -331,6 +331,10 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
         var eventMethod = nextMethod > 0 ? eventTail[..nextMethod] : eventTail;
         await Assert.That(eventMethod).Contains(".Where(");
         await Assert.That(eventMethod).Contains("x.RunId == aggregateId");
+        await Assert.That(eventMethod).Contains("if (_db.Database.IsRelational())");
+        await Assert.That(eventMethod).Contains(".ExecuteUpdateAsync(");
+        await Assert.That(eventMethod).Contains("SetProperty(x => x.DraftRecorded, true)");
+        await Assert.That(eventMethod).Contains("+ 1L)");
         await Assert.That(eventMethod).DoesNotContain("MissingTarget");
         await Assert.That(eventMethod).Contains("string aggregateId");
         var simulator = new WorkspaceSimulator(compiled);

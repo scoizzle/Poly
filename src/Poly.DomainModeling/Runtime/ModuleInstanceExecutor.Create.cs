@@ -32,6 +32,7 @@ public sealed partial class ModuleInstanceExecutor {
                     ?? throw HostArgument($"Entity '{entityName}' has no Create factory.", entityName);
                 var parameters = create.Parameters ?? [];
                 var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var effectiveProperties = DirectRelationshipFacts.GetProperties(_domain, entity, _analysis);
                 var args = new object?[parameters.Count];
                 var omittedRequired = new List<(string Property, string Parameter)>();
                 for (var i = 0; i < parameters.Count; i++) {
@@ -41,7 +42,7 @@ public sealed partial class ModuleInstanceExecutor {
                         continue;
                     }
                     known.Add(parameter.Name);
-                    var property = entity.Properties.FirstOrDefault(p =>
+                    var property = effectiveProperties.FirstOrDefault(p =>
                         string.Equals(p.Name, parameter.Name, StringComparison.OrdinalIgnoreCase));
                     var supplied = TryValue(values, parameter.Name, out var raw);
                     // An omitted scalar is null, never a value invented here: the lowered Create
@@ -68,7 +69,7 @@ public sealed partial class ModuleInstanceExecutor {
                         continue;
                     // A property the initial stage's entry assigns has no Create slot (the constructor's
                     // entry effects own it), so naming it "unknown" is false: it is declared (#636).
-                    var declared = entity.Properties.FirstOrDefault(p =>
+                    var declared = effectiveProperties.FirstOrDefault(p =>
                         string.Equals(p.Name, key, StringComparison.OrdinalIgnoreCase));
                     var initialStage = entity.InitialStage;
                     if (declared is not null && initialStage is not null

@@ -345,9 +345,7 @@ public sealed partial class ModuleInstanceExecutor {
         lock (_gate) {
             RequireRegisteredArgument(instance);
             var entity = RequireEntity(instance.EntityName);
-            var property = entity.Properties.FirstOrDefault(p =>
-                string.Equals(p.Name, name, StringComparison.Ordinal));
-            if (property is null)
+            if (!DirectRelationshipFacts.TryGetProperty(_domain, entity, name, _analysis, out var property))
                 throw new ArgumentException(
                     $"Property '{name}' does not exist on entity '{instance.EntityName}'.");
             var entityKey = $"{_domain.Name}.{instance.EntityName}";
@@ -362,8 +360,9 @@ public sealed partial class ModuleInstanceExecutor {
                     throw new InvalidOperationException(
                         $"Unique constraint violated: '{name}' value is already used on another '{instance.EntityName}'.");
             }
+            var effectiveProperties = DirectRelationshipFacts.GetProperties(_domain, entity, _analysis);
             if (entity.KeyProperties.Count > 0
-                && entity.KeyProperties.All(key => entity.Properties.Any(p => string.Equals(p.Name, key, StringComparison.Ordinal)))) {
+                && entity.KeyProperties.All(key => effectiveProperties.Any(p => string.Equals(p.Name, key, StringComparison.Ordinal)))) {
                 var keyProps = entity.KeyProperties;
                 var oldTexts = new string?[keyProps.Count];
                 var newTexts = new string?[keyProps.Count];

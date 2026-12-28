@@ -82,9 +82,12 @@ public sealed partial class DomainExpressionLoweringPass {
     /// </summary>
     private object SumSeed(SumExpr sum) {
         var target = ResolveRelationshipTarget(sum.RelationshipName);
-        var property = _domain.Types.OfType<Entity>()
-            .FirstOrDefault(e => string.Equals(e.Name, target, StringComparison.Ordinal))?
-            .Properties.FirstOrDefault(p => string.Equals(p.Name, sum.PropertyName, StringComparison.Ordinal));
+        var targetEntity = _domain.Types.OfType<Entity>()
+            .FirstOrDefault(e => string.Equals(e.Name, target, StringComparison.Ordinal));
+        Property? property = null;
+        if (targetEntity is not null
+            && DirectRelationshipFacts.TryGetProperty(_domain, targetEntity, sum.PropertyName, _analysis, out var found))
+            property = found;
         if (property is null) return 0L;
         var model = new DomainTypeModel(_domain, RuntimeAnalysisCache.Session(_domain).TypeMaps, RuntimeAnalysisCache.Session(_domain).TargetTypeSystem);
         return model.KindOf(model.SumResult(model.OfProperty(property))) switch {

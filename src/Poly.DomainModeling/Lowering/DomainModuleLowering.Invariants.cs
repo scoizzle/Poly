@@ -25,7 +25,8 @@ public sealed partial class DomainModuleLowering {
     /// library that compiles <c>unique</c> is DMLIB001. It stays as the fail-closed body the
     /// lowering shape names, never as API a caller could reach (#524).
     /// </summary>
-    private static MethodDefinitionNode EnsureUniqueAssignMethod(Entity entity) {
+    private static MethodDefinitionNode EnsureUniqueAssignMethod(
+        Entity entity, Domain domain, INodeMetadataProvider metadata) {
         var propertyName = new Parameter("propertyName", TypeReference.To(typeof(string)));
         var value = new Parameter("value", StoreJobObjectType());
         var nodes = new List<Node> {
@@ -33,7 +34,7 @@ public sealed partial class DomainModuleLowering {
                 new Equal(value, new Constant(null)),
                 new Block([DomainResultSuccess()]))
         };
-        foreach (var prop in entity.Properties) {
+        foreach (var prop in DirectRelationshipFacts.GetProperties(domain, entity, metadata)) {
             if (!prop.Constraints.OfType<UniqueConstraint>().Any())
                 continue;
             nodes.Add(new IfStatement(
@@ -171,14 +172,13 @@ public sealed partial class DomainModuleLowering {
     /// Null when the entity has no declared key or when a key member is a navigation or value
     /// type (the storage mapping does not make a column key for it).
     /// </summary>
-    internal static IReadOnlyList<Property>? DeclaredKeyProperties(Entity entity, Domain domain) {
+    internal static IReadOnlyList<Property>? DeclaredKeyProperties(
+        Entity entity, Domain domain, INodeMetadataProvider? analysis = null) {
         if (entity.KeyProperties.Count == 0)
             return null;
         var properties = new List<Property>(entity.KeyProperties.Count);
         foreach (var name in entity.KeyProperties) {
-            var property = entity.Properties.FirstOrDefault(candidate =>
-                string.Equals(candidate.Name, name, StringComparison.Ordinal));
-            if (property is null)
+            if (!DirectRelationshipFacts.TryGetProperty(domain, entity, name, analysis, out var property))
                 return null;
             if (domain.Types.OfType<Entity>().Any(candidate =>
                     string.Equals(candidate.Name, property.Type.TypeName, StringComparison.Ordinal))

@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Contract;
 
@@ -35,7 +36,8 @@ public static class WorkspaceOperationPorts {
             var key = (entity.Name, contract.Name);
             if (!names.TryGetValue(key, out var portName)) {
                 portName = $"{contract.Name}Operations";
-                var entityNames = entity.Properties.Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+                var entityNames = DirectRelationshipFacts.GetProperties(domain, entity)
+                    .Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
                 while (entityNames.Contains(portName))
                     portName += "Port";
                 names[key] = portName;

@@ -4,6 +4,7 @@ using Poly.Interpretation.Vm.Abi;
 using Poly.Introspection.CommonLanguageRuntime;
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Meaning;
 
 namespace Poly.DomainModeling.Runtime;
@@ -121,7 +122,8 @@ public sealed partial class ModuleInstanceExecutor {
             .FirstOrDefault(e => string.Equals(e.Name, entityName, StringComparison.Ordinal));
         if (entity is null)
             return null;
-        foreach (var property in entity.Properties) {
+        var effectiveProperties = DirectRelationshipFacts.GetProperties(_domain, entity, _analysis);
+        foreach (var property in effectiveProperties) {
             if (!property.Constraints.OfType<Poly.DomainModeling.Ontology.Constraints.UniqueConstraint>().Any())
                 continue;
             if (!bag.TryGetValue(property.Name, out var value) || value is null)
@@ -131,7 +133,7 @@ public sealed partial class ModuleInstanceExecutor {
                 return $"Unique constraint violated: '{property.Name}' value is already used on another '{entityName}'.";
         }
         if (entity.KeyProperties.Count > 0
-            && entity.KeyProperties.All(key => entity.Properties.Any(p => string.Equals(p.Name, key, StringComparison.Ordinal)))) {
+            && entity.KeyProperties.All(key => effectiveProperties.Any(p => string.Equals(p.Name, key, StringComparison.Ordinal)))) {
             var keyProps = entity.KeyProperties;
             var texts = new List<string>(keyProps.Count);
             foreach (var keyProp in keyProps) {

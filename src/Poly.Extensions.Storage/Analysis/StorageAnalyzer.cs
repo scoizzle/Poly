@@ -40,6 +40,14 @@ public sealed class StorageAnalyzer {
     private readonly IReadOnlyList<IStorageConvention> _conventions;
     private readonly StorageDialect _dialect;
 
+    private INodeMetadataProvider? EffectiveAnalysis => (INodeMetadataProvider?)_context ?? _analysis;
+
+    private IReadOnlyList<Property> EffectiveProperties(Entity entity) =>
+        DirectRelationshipFacts.GetProperties(_domain, entity, EffectiveAnalysis);
+
+    private bool TryGetEffectiveProperty(Entity entity, string name, out Property property) =>
+        DirectRelationshipFacts.TryGetProperty(_domain, entity, name, EffectiveAnalysis, out property);
+
     public StorageAnalyzer(
         Domain domain,
         AnalysisResult? analysis = null,
@@ -164,7 +172,7 @@ public sealed class StorageAnalyzer {
                     continue;
                 if (PrincipalKeyProperty(target) is not { } principalKey)
                     continue;
-                var candidates = entity.Properties
+                var candidates = EffectiveProperties(entity)
                     .Where(property => string.Equals(property.Type.TypeName, principalKey.Type.TypeName, StringComparison.Ordinal))
                     .Select(property => property.Name)
                     .ToHashSet(StringComparer.Ordinal);
@@ -198,11 +206,11 @@ public sealed class StorageAnalyzer {
         return result;
     }
 
-    private static Property? PrincipalKeyProperty(Entity entity) {
+    private Property? PrincipalKeyProperty(Entity entity) {
         if (entity.KeyProperties.Count > 1)
             return null;
         var keyName = entity.KeyProperties.Count == 1 ? entity.KeyProperties[0] : "Id";
-        return entity.Properties.FirstOrDefault(property => string.Equals(property.Name, keyName, StringComparison.Ordinal));
+        return TryGetEffectiveProperty(entity, keyName, out var property) ? property : null;
     }
 
     private static PropertyBinding? FindBinding(IReadOnlyList<PropertyBinding> initializers, string propertyName) =>
@@ -389,9 +397,9 @@ public sealed class StorageAnalyzer {
 
         if (meta is not null) {
             keyProperty = meta.KeyPropertyName is not null
-                ? entity.Properties.FirstOrDefault(p =>
-                    string.Equals(p.Name, meta.KeyPropertyName, StringComparison.Ordinal))
-                : null;
+                && TryGetEffectiveProperty(entity, meta.KeyPropertyName, out var foundKey)
+                    ? foundKey
+                    : null;
             keyName = meta.KeyPropertyName is not null
                 ? DomainTypeMapping.ToCamelCase(meta.KeyPropertyName) : "id";
             // The storage key's CLR type is this registry's answer: it owns the target spelling and
@@ -409,7 +417,7 @@ public sealed class StorageAnalyzer {
             }
         }
         else {
-            var uniqueProp = entity.Properties.FirstOrDefault(p =>
+            var uniqueProp = EffectiveProperties(entity).FirstOrDefault(p =>
                 p.Constraints.Any(c => c is UniqueConstraint));
             keyProperty = uniqueProp;
             keyName = uniqueProp is not null
@@ -684,7 +692,7 @@ public sealed class StorageAnalyzer {
                 yield return effect;
     }
 
-    private static IEnumerable<NoneExpr> NoneExpressionsOf(
+    private IEnumerable<NoneExpr> NoneExpressionsOf(
         Entity scope, DomainExpression expression, HashSet<string> activePolicies) {
         switch (expression) {
             case NoneExpr none:
@@ -697,7 +705,7 @@ public sealed class StorageAnalyzer {
                     yield return found;
                 yield break;
             case PropertyAccess property: {
-                    if (scope.Properties.Any(candidate => string.Equals(candidate.Name, property.Name, StringComparison.Ordinal)))
+                    if (EffectiveProperties(scope).Any(candidate => string.Equals(candidate.Name, property.Name, StringComparison.Ordinal)))
                         yield break;
                     var policy = scope.Policies
                         .Concat(scope.Stages.SelectMany(stage => stage.Policies))
@@ -720,7 +728,7 @@ public sealed class StorageAnalyzer {
         }
     }
 
-    private static IReadOnlyList<(string Property, DomainExpression Value)>? ChildKeyBindings(
+    private IReadOnlyList<(string Property, DomainExpression Value)>? ChildKeyBindings(
         Entity child, DomainExpression body) {
         var comparisons = new List<Comparison>();
         if (!FlattenEqualityConjunction(body, comparisons))
@@ -839,7 +847,7 @@ public sealed class StorageAnalyzer {
             _ => false,
         };
 
-    private static bool ActionGuardCovers(
+    private bool ActionGuardCovers(
         Entity owner,
         Poly.DomainModeling.Ontology.Action action,
         string? stageName,
@@ -889,7 +897,7 @@ public sealed class StorageAnalyzer {
         return true;
     }
 
-    private static bool TryOwningForeignKeyProperties(
+    private bool TryOwningForeignKeyProperties(
         Entity parent,
         StorageEntity parentStore,
         StorageEntity childStore,
@@ -928,8 +936,8 @@ public sealed class StorageAnalyzer {
         return true;
     }
 
-    private static string ShadowKeyName(Entity entity, StorageEntity store) {
-        var taken = entity.Properties.Any(property => string.Equals(property.Name, "Id", StringComparison.Ordinal))
+    private string ShadowKeyName(Entity entity, StorageEntity store) {
+        var taken = EffectiveProperties(entity).Any(property => string.Equals(property.Name, "Id", StringComparison.Ordinal))
             || store.Columns.Any(column => string.Equals(column.Name, "Id", StringComparison.Ordinal));
         return taken ? "PolyId" : "Id";
     }
@@ -947,9 +955,9 @@ public sealed class StorageAnalyzer {
         }
     }
 
-    private static bool IsChildProperty(Entity child, DomainExpression expression, out string propertyName) {
+    private bool IsChildProperty(Entity child, DomainExpression expression, out string propertyName) {
         if (expression is PropertyAccess property
-            && child.Properties.Any(candidate => string.Equals(candidate.Name, property.Name, StringComparison.Ordinal))) {
+            && EffectiveProperties(child).Any(candidate => string.Equals(candidate.Name, property.Name, StringComparison.Ordinal))) {
             propertyName = property.Name;
             return true;
         }
@@ -957,9 +965,9 @@ public sealed class StorageAnalyzer {
         return false;
     }
 
-    private static bool ReferencesChildProperty(Entity child, DomainExpression expression) {
+    private bool ReferencesChildProperty(Entity child, DomainExpression expression) {
         if (expression is PropertyAccess property
-            && child.Properties.Any(candidate => string.Equals(candidate.Name, property.Name, StringComparison.Ordinal)))
+            && EffectiveProperties(child).Any(candidate => string.Equals(candidate.Name, property.Name, StringComparison.Ordinal)))
             return true;
         return expression.Children.OfType<DomainExpression>()
             .Any(nested => ReferencesChildProperty(child, nested));
@@ -1003,7 +1011,7 @@ public sealed class StorageAnalyzer {
             ?? _analysis?.GetStructure(entity)?.RequiredPropertyNames
             ?? EntityStructureFacts.ComputeRequiredPropertyNames(entity);
 
-        foreach (var prop in entity.Properties) {
+        foreach (var prop in EffectiveProperties(entity)) {
             var isEntityRef = _entityLookup.ContainsKey(prop.Type.TypeName);
             if (isEntityRef) continue;
 
@@ -1059,7 +1067,8 @@ public sealed class StorageAnalyzer {
                 columnType,
                 baseClrType,
                 isEnum,
-                requiredPropertyNames.Contains(prop.Name),
+                requiredPropertyNames.Contains(prop.Name)
+                    || !prop.Constraints.OfType<OptionalConstraint>().Any(),
                 prop.Constraints.Any(c => c is DefaultValueConstraint),
                 prop.Constraints.Any(c => c is UniqueConstraint),
                 maxLength,
@@ -1234,7 +1243,7 @@ public sealed class StorageAnalyzer {
             if (parentMeta?.KeyPropertyName is not null)
                 parentKeyProperty = parentMeta.KeyPropertyName;
             else {
-                var unique = parentEntity.Properties.FirstOrDefault(p =>
+                var unique = EffectiveProperties(parentEntity).FirstOrDefault(p =>
                     p.Constraints.Any(c => c is UniqueConstraint));
                 parentKeyProperty = unique?.Name ?? "Id";
             }
@@ -1283,7 +1292,7 @@ public sealed class StorageAnalyzer {
         var required = _context?.GetStructure(entity)?.RequiredPropertyNames
             ?? _analysis?.GetStructure(entity)?.RequiredPropertyNames
             ?? EntityStructureFacts.ComputeRequiredPropertyNames(entity);
-        if (entity.Properties.Any(p => required.Contains(p.Name)
+        if (EffectiveProperties(entity).Any(p => required.Contains(p.Name)
             && !p.Constraints.Any(c => c is DefaultValueConstraint)
             && _entityLookup.ContainsKey(p.Type.TypeName)))
             return true;

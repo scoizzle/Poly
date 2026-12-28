@@ -148,6 +148,24 @@ public sealed partial class DomainModuleLowering {
         return new Block(body, [result]);
     }
 
+    private static void AddArgumentValidationCall(
+        List<Node> nodes, List<Node> locals, LocalNames names, Entity entity, Action action,
+        Node actionResultType, ActionArgumentValidationPlan plan) {
+        var failure = names.Next("validationFailure");
+        locals.Add(failure);
+        var arguments = action.Parameters.Select(parameter => (Node)new Parameter(parameter.Name)).ToList();
+        if (plan.SeparateClientGuards) {
+            arguments.Add(new Constant(true));
+            arguments.Add(new Constant(true));
+        }
+        nodes.Add(new Assignment(failure, new Invoke(
+            new Member(new NamedTypeReference(entity.Name), ActionArgumentValidation.MethodName(action.Name)),
+            [.. arguments])));
+        nodes.Add(new IfStatement(
+            new NotEqual(failure, new Constant(null)),
+            new Block([new Return(new Invoke(new Member(actionResultType, "Failure"), failure))])));
+    }
+
     /// <summary>
     /// Builds a method body with require gate guard clauses prepended before the effects.
     /// Always references entity-level policy methods (<c>bool PolicyName()</c>), not synthetic
@@ -173,7 +191,8 @@ public sealed partial class DomainModuleLowering {
         bool isVoid, INodeMetadataProvider analysis, string? policyStageName = null,
         Node? methodResultType = null, LocalNames? names = null,
         QuantifierHelperSink? quantifierHelpers = null,
-        IReadOnlySet<string>? valuePayloadGuardFields = null) {
+        IReadOnlySet<string>? valuePayloadGuardFields = null,
+        ActionArgumentValidationPlan? argumentValidation = null) {
         var methodNames = names ?? new LocalNames();
 
         // Build the DomainResult type reference for failure/success returns. A stage
@@ -205,20 +224,25 @@ public sealed partial class DomainModuleLowering {
 
         // A value-type payload is checked where it enters the action (#612/#571): the same
         // ConstraintCheckWriter checks a create runs, so both hosts refuse the same members.
-        nodes.AddRange(ValuePayloadGuardWriter.Guards(entity, action, domain, analysis, actionResultType, valuePayloadGuardFields));
+        if (argumentValidation is null) {
+            nodes.AddRange(ValuePayloadGuardWriter.Guards(entity, action, domain, analysis, actionResultType, valuePayloadGuardFields));
 
-        // A required reference parameter is guarded where it enters the action too, so passing null
-        // returns a Required DomainFailure instead of dereferencing null in a guard or effect.
-        var actionPath = $"{entity.Name}.{action.Name}";
-        foreach (var parameter in action.Parameters) {
-            if (!NeedsRequiredReferenceEntryGuard(parameter, domain, analysis))
-                continue;
-            nodes.Add(new IfStatement(
-                new Equal(new Parameter(parameter.Name), new Constant(null)),
-                new Block([FailureReturn(new FailureLowering.Spec(
-                    FailureKind.Required,
-                    new Constant($"'{parameter.Name}' is required."),
-                    actionPath))])));
+            // A required reference parameter is guarded where it enters the action too, so passing null
+            // returns a Required DomainFailure instead of dereferencing null in a guard or effect.
+            var actionPath = $"{entity.Name}.{action.Name}";
+            foreach (var parameter in action.Parameters) {
+                if (!NeedsRequiredReferenceEntryGuard(parameter, domain, analysis))
+                    continue;
+                nodes.Add(new IfStatement(
+                    new Equal(new Parameter(parameter.Name), new Constant(null)),
+                    new Block([FailureReturn(new FailureLowering.Spec(
+                        FailureKind.Required,
+                        new Constant($"'{parameter.Name}' is required."),
+                        actionPath))])));
+            }
+        }
+        else {
+            AddArgumentValidationCall(nodes, locals, methodNames, entity, action, actionResultType, argumentValidation);
         }
 
         // Loop-guard backstop shares NoteAutomaticStage with the simulator.
@@ -249,7 +273,8 @@ public sealed partial class DomainModuleLowering {
         // is Policy: the policy body is absence-safe, and no pre-guard answers Required
         // for a read that has a documented absent value.
         var establishedNullGuards = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var policy in action.Policies) {
+        var firstInlinePolicy = argumentValidation?.LeadingClientPolicyCount ?? 0;
+        foreach (var policy in action.Policies.Skip(firstInlinePolicy)) {
             EmitRequiredNavigationGuardsForPolicy(
                 policy, action, entity, analysis, nodes, guardedRequiredNavigations, FailureReturn);
             if (policy.IsInlineGuard) {

@@ -32,13 +32,6 @@ public sealed partial class MinimalApiGenerator {
         public long Max { get; init; } = long.MaxValue;
     }
 
-    private sealed record SqlGuardTerm(
-        Poly.DomainModeling.Lowering.LoweredExpression? ClientCondition,
-        string FailureKind,
-        string Message,
-        string ElementPath,
-        string Guard);
-
     private sealed record NormalizedDateTimeParameter(string ParameterName, string LocalName);
 
     /// <summary>

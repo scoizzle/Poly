@@ -45,11 +45,20 @@ internal class Quote
         this._lines.Add(child);
         child.AttachQuote(this);
     }
-    internal DomainResult<QuoteLine> AddLine(Product sku, long qty)
+    internal static DomainFailure? __ValidateAddLine(object? sku, long qty)
     {
         if (sku == null)
         {
-            return DomainResult<QuoteLine>.Failure(DomainFailure.Required("'sku' is required.", "Quote.AddLine"));
+            return DomainFailure.Required("'sku' is required.", "Quote.AddLine");
+        }
+        return null;
+    }
+    internal DomainResult<QuoteLine> AddLine(Product sku, long qty)
+    {
+        var __validationFailure0 = Quote.__ValidateAddLine(sku, qty);
+        if (__validationFailure0 != null)
+        {
+            return DomainResult<QuoteLine>.Failure(__validationFailure0);
         }
         if (this.CurrentStage != QuoteStage.Draft)
         {

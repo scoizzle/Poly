@@ -48,11 +48,20 @@ internal class Student
         this._enrollments.Add(child);
         child.AttachStudent(this);
     }
-    internal DomainResult<Enrollment> Enroll(Section offering)
+    internal static DomainFailure? __ValidateEnroll(object? offering)
     {
         if (offering == null)
         {
-            return DomainResult<Enrollment>.Failure(DomainFailure.Required("'offering' is required.", "Student.Enroll"));
+            return DomainFailure.Required("'offering' is required.", "Student.Enroll");
+        }
+        return null;
+    }
+    internal DomainResult<Enrollment> Enroll(Section offering)
+    {
+        var __validationFailure0 = Student.__ValidateEnroll(offering);
+        if (__validationFailure0 != null)
+        {
+            return DomainResult<Enrollment>.Failure(__validationFailure0);
         }
         if (this.CurrentStage != StudentStage.Active)
         {

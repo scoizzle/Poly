@@ -92,12 +92,13 @@ public sealed class EntityReferenceHandlerGenerationTests {
         var open = MethodSource(handlers, "OpenAsync(string id", "\n    }\n");
         await Assert.That(open).Contains("OpenAsync(string id, string? entitlementRefId, CancellationToken ct = default)");
         await Assert.That(open).DoesNotContain("Entitlement entitlementRef");
-        await Assert.That(open).Contains("if (entitlementRefId == null)");
-        await Assert.That(open).Contains("DomainResult<Ledger>.Failure(DomainFailure.Required(\"'entitlementRef' is required.\"");
+        await Assert.That(open).Contains("Tenant.__ValidateOpen(entitlementRefId)");
         await Assert.That(open).Contains(
             "var entitlementRef = await _db.Entitlements.Include(x => x.Tenant).SingleOrDefaultAsync(x => x.Id == entitlementRefId, ct).ConfigureAwait(false);");
         await Assert.That(open).Contains("DomainResult<Ledger>.Failure(DomainFailure.MissingTarget(\"Entitlement not found.\", \"Entitlement.id\"))");
         await Assert.That(open).Contains("var result = entity.Open(entitlementRef);");
+        var tenant = HandlerSource(Fixture, "Tenant.cs");
+        await Assert.That(tenant).Contains("DomainFailure.Required(\"'entitlementRef' is required.\", \"Tenant.Open\")");
     }
 
     [Test]

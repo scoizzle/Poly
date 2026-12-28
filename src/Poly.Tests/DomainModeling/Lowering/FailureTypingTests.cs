@@ -660,7 +660,8 @@ public class FailureTypingTests {
                     if (text.Contains(".Failure(", StringComparison.Ordinal) && !text.StartsWith("public static ", StringComparison.Ordinal))
                         await Assert.That((text.Contains("Poly.Runtime.DomainFailure.", StringComparison.Ordinal)
                             || text.Contains("DomainFailure.", StringComparison.Ordinal))
-                            || text.Contains(".Error!", StringComparison.Ordinal))
+                            || text.Contains(".Error!", StringComparison.Ordinal)
+                            || text.Contains(".Failure(__validationFailure", StringComparison.Ordinal))
                             .IsTrue().Because($"{domain.Name}/{fileName}: {text}");
                     // L-04a: nothing is thrown or flattened to text any more.
                     await Assert.That(text.Contains("ErrorMessage ?? \"\"", StringComparison.Ordinal)).IsFalse()

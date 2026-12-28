@@ -48,7 +48,8 @@ public sealed partial class DomainModuleLowering {
                     source, domain, analysis, splice, provenance: provenance,
                     contractEventHooks: contractEventHooks, quantifierHelpers: quantifierHelpers,
                     targetSubs: targetSubs,
-                    statelessHelperGuardFields: carriedFields);
+                    statelessHelperGuardFields: carriedFields,
+                    validateArguments: true);
                 if (internalVariantName is not null) {
                     AddActionMethod(entity, action, methods, stageEnumTypeName,
                         postTransitionNotifyStages, previousStageNotifyStages,
@@ -95,16 +96,30 @@ public sealed partial class DomainModuleLowering {
         IReadOnlySet<string>? payloadGuardFields = null,
         IReadOnlySet<string>? statelessHelperGuardFields = null,
         string? methodNameOverride = null,
-        bool internalEventVariant = false) {
+        bool internalEventVariant = false,
+        bool validateArguments = false) {
         var isVoid = action.Result is not { Members.Count: > 0 };
         var hooks = contractEventHooks is null
             ? []
             : HooksForAction(contractEventHooks, action);
+        var validationPlan = validateArguments
+            ? ArgumentValidationPlan(entity, action, domain, analysis,
+                hasStageGate: sourceStageName is not null && stageEnumTypeName is not null)
+            : null;
+        if (validationPlan is { HasPrimaryMethod: false })
+            validationPlan = null;
+        var actionResultType = isVoid
+            ? (Node)new NamedTypeReference("DomainResult")
+            : new NamedTypeReference("DomainResult",
+                TypeArguments: [MapDomainTypeRef(action.Result.Members[0].Type, domain, analysis)]);
+        if (validationPlan is not null)
+            methods.AddRange(BuildArgumentValidationMethods(
+                entity, action, validationPlan, actionResultType, domain, analysis));
         var body = BuildFullActionBody(entity, action, stageEnumTypeName,
             postTransitionNotifyStages, previousStageNotifyStages,
             loweringSourceStage: sourceStageName, guardSourceStage: sourceStageName,
             domain, analysis, isVoid, splice: splice, quantifierHelpers: quantifierHelpers,
-            valuePayloadGuardFields: payloadGuardFields);
+            valuePayloadGuardFields: payloadGuardFields, argumentValidation: validationPlan);
         var actionPath = LoweringSourceLocations.Path(domain, action);
         var actionLocation = LoweringSourceLocations.ForAction(action);
         var methodName = methodNameOverride ?? action.Name;
@@ -272,7 +287,8 @@ public sealed partial class DomainModuleLowering {
         INodeMetadataProvider analysis, bool isVoid, LocalNames? names = null,
         ContractSplicePlan? splice = null, Node? methodResultType = null,
         QuantifierHelperSink? quantifierHelpers = null,
-        IReadOnlySet<string>? valuePayloadGuardFields = null) {
+        IReadOnlySet<string>? valuePayloadGuardFields = null,
+        ActionArgumentValidationPlan? argumentValidation = null) {
         var paramNames = new HashSet<string>(
             action.Parameters.Select(p => p.Name), StringComparer.Ordinal);
         // One local-name source for the guards and the effects body when a guard is present: both lower into
@@ -287,7 +303,7 @@ public sealed partial class DomainModuleLowering {
         effectsBody = SpliceContractBody(domain, entity, action, effectsBody, isVoid, analysis, splice, names);
         return BuildActionBodyWithGuards(action, entity, effectsBody, domain,
             guardSourceStage, stageEnumTypeName, isVoid, analysis, loweringSourceStage, methodResultType,
-            methodNames, quantifierHelpers, valuePayloadGuardFields);
+            methodNames, quantifierHelpers, valuePayloadGuardFields, argumentValidation);
     }
 
     private static void AddStageDispatchedActionMethod(Entity entity,

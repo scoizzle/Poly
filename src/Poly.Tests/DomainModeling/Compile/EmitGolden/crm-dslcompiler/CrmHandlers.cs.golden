@@ -146,13 +146,10 @@ internal sealed class AccountActions
 
     public async Task<DomainResult<Site>> PlaceHqAsync(int id, string city, string region, CancellationToken ct = default)
     {
-        if (city == null)
+        var validationFailure = Account.__ValidatePlaceHq(city, region);
+        if (validationFailure != null)
         {
-            return DomainResult<Site>.Failure(DomainFailure.Required("'city' is required.", "Account.PlaceHq"));
-        }
-        if (region == null)
-        {
-            return DomainResult<Site>.Failure(DomainFailure.Required("'region' is required.", "Account.PlaceHq"));
+            return DomainResult<Site>.Failure(validationFailure);
         }
         var entity = await _db.Accounts.Include(x => x.Hq).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
@@ -171,13 +168,10 @@ internal sealed class AccountActions
 
     public async Task<DomainResult<Contact>> AddContactAsync(int id, string name, string email, CancellationToken ct = default)
     {
-        if (name == null)
+        var validationFailure = Account.__ValidateAddContact(name, email);
+        if (validationFailure != null)
         {
-            return DomainResult<Contact>.Failure(DomainFailure.Required("'name' is required.", "Account.AddContact"));
-        }
-        if (email == null)
-        {
-            return DomainResult<Contact>.Failure(DomainFailure.Required("'email' is required.", "Account.AddContact"));
+            return DomainResult<Contact>.Failure(validationFailure);
         }
         var entity = await _db.Accounts.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
@@ -196,9 +190,10 @@ internal sealed class AccountActions
 
     public async Task<DomainResult<Contact>> ConvertLeadAsync(int id, string? leadId, CancellationToken ct = default)
     {
-        if (leadId == null)
+        var validationFailure = Account.__ValidateConvertLead(leadId);
+        if (validationFailure != null)
         {
-            return DomainResult<Contact>.Failure(DomainFailure.Required("'lead' is required.", "Account.ConvertLead"));
+            return DomainResult<Contact>.Failure(validationFailure);
         }
         var lead = await _db.Leads.SingleOrDefaultAsync(x => x.Email == leadId, ct).ConfigureAwait(false);
         if (lead == null)
@@ -222,9 +217,10 @@ internal sealed class AccountActions
 
     public async Task<DomainResult<Opportunity>> OpenDealAsync(int id, string title, long amount, CancellationToken ct = default)
     {
-        if (title == null)
+        var validationFailure = Account.__ValidateOpenDeal(title, amount);
+        if (validationFailure != null)
         {
-            return DomainResult<Opportunity>.Failure(DomainFailure.Required("'title' is required.", "Account.OpenDeal"));
+            return DomainResult<Opportunity>.Failure(validationFailure);
         }
         var entity = await _db.Accounts.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
@@ -260,9 +256,10 @@ internal sealed class AccountActions
 
     public async Task<DomainResult<Ticket>> OpenTicketAsync(int id, string subject, CancellationToken ct = default)
     {
-        if (subject == null)
+        var validationFailure = Account.__ValidateOpenTicket(subject);
+        if (validationFailure != null)
         {
-            return DomainResult<Ticket>.Failure(DomainFailure.Required("'subject' is required.", "Account.OpenTicket"));
+            return DomainResult<Ticket>.Failure(validationFailure);
         }
         var entity = await _db.Accounts.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
@@ -523,13 +520,10 @@ internal sealed class OpportunityActions
 
     public async Task<DomainResult> CaptureAsync(int id, ChargeRequest request, CancellationToken ct = default)
     {
-        if (request == null)
+        var validationFailure = Opportunity.__ValidateCapture(request);
+        if (validationFailure != null)
         {
-            return DomainResult.Failure(DomainFailure.Required("'request' is required.", "Opportunity.Capture"));
-        }
-        if (request.Currency == null)
-        {
-            return DomainResult.Failure(DomainFailure.Required("'Currency' is required.", "request.Currency"));
+            return DomainResult.Failure(validationFailure);
         }
         var entity = await _db.Opportunities.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
@@ -622,9 +616,10 @@ internal sealed class QuoteActions
 
     public async Task<DomainResult<QuoteLine>> AddLineAsync(int id, string? skuId, long qty, CancellationToken ct = default)
     {
-        if (skuId == null)
+        var validationFailure = Quote.__ValidateAddLine(skuId, qty);
+        if (validationFailure != null)
         {
-            return DomainResult<QuoteLine>.Failure(DomainFailure.Required("'sku' is required.", "Quote.AddLine"));
+            return DomainResult<QuoteLine>.Failure(validationFailure);
         }
         var sku = await _db.Products.SingleOrDefaultAsync(x => x.Sku == skuId, ct).ConfigureAwait(false);
         if (sku == null)
@@ -721,9 +716,10 @@ internal sealed class CampaignActions
 
     public async Task<DomainResult<CampaignMember>> EnrollAsync(int id, string? whoId, CancellationToken ct = default)
     {
-        if (whoId == null)
+        var validationFailure = Campaign.__ValidateEnroll(whoId);
+        if (validationFailure != null)
         {
-            return DomainResult<CampaignMember>.Failure(DomainFailure.Required("'who' is required.", "Campaign.Enroll"));
+            return DomainResult<CampaignMember>.Failure(validationFailure);
         }
         var who = await _db.Contacts.SingleOrDefaultAsync(x => x.Email == whoId, ct).ConfigureAwait(false);
         if (who == null)

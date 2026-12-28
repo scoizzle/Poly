@@ -84,11 +84,20 @@ internal class Patron
         this._fines.Add(child);
         child.AttachPatron(this);
     }
-    internal DomainResult<Loan> CheckOut(Book book)
+    internal static DomainFailure? __ValidateCheckOut(object? book)
     {
         if (book == null)
         {
-            return DomainResult<Loan>.Failure(DomainFailure.Required("'book' is required.", "Patron.CheckOut"));
+            return DomainFailure.Required("'book' is required.", "Patron.CheckOut");
+        }
+        return null;
+    }
+    internal DomainResult<Loan> CheckOut(Book book)
+    {
+        var __validationFailure0 = Patron.__ValidateCheckOut(book);
+        if (__validationFailure0 != null)
+        {
+            return DomainResult<Loan>.Failure(__validationFailure0);
         }
         if (this.CurrentStage != PatronStage.Active)
         {

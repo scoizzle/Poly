@@ -47,6 +47,30 @@ public sealed class Wave11EntityReferenceHandlerIntegrationTests {
         }
         """;
 
+    private const string SplitGuardFixture = """
+        domain SplitGuard
+        uses sqlite
+
+        Entitlement: entity key(Id) {
+          Id: Text unique prefixed("ent_")
+        }
+
+        Ledger: entity key(Id) {
+          Id: Text unique prefixed("led_")
+          note: Text default("")
+        }
+
+        Tenant: entity key(Id) {
+          Id: Text unique prefixed("ten_")
+          ledgers: many Ledger
+          Open: action (entitlementRef: Entitlement, label: Text) -> Ledger
+            require Length(label) > 0
+          {
+            create in ledgers { note: label }
+          }
+        }
+        """;
+
     private static object NewHandler(EfModel model, object db, string name) {
         var type = model.Assembly.GetTypes().Single(t => t.Name == name);
         return Activator.CreateInstance(type, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
@@ -304,4 +328,72 @@ public sealed class Wave11EntityReferenceHandlerIntegrationTests {
         await Assert.That(simulate[^1].FailureKind).IsEqualTo("Policy");
         await Assert.That(simulate[^1].FailureGuard).IsEqualTo("entitlementRef where tenant Id is Id");
     }
+    [Test]
+    public async Task EntityRefAndClientGuard_KeepReferenceOrder_WithSharedValidationPhases() {
+        var handlers = Source(SplitGuardFixture, "SplitGuardHandlers.cs");
+        var tenant = Source(SplitGuardFixture, "Tenant.cs");
+        var open = MethodSource(handlers, "OpenAsync(string id", "\n    }\n");
+        var entryCall = open.IndexOf("Tenant.__ValidateOpen(entitlementRefId, label, true, false)", StringComparison.Ordinal);
+        var refLoad = open.IndexOf("_db.Entitlements.SingleOrDefaultAsync(x => x.Id == entitlementRefId", StringComparison.Ordinal);
+        var clientCall = open.IndexOf("Tenant.__ValidateOpen(entitlementRefId, label, false, true)", StringComparison.Ordinal);
+        var entityLoad = open.IndexOf("_db.Tenants.SingleOrDefaultAsync(x => x.Id == id", StringComparison.Ordinal);
+        await Assert.That(entryCall).IsGreaterThanOrEqualTo(0);
+        await Assert.That(refLoad).IsGreaterThan(entryCall);
+        await Assert.That(clientCall).IsGreaterThan(refLoad);
+        await Assert.That(entityLoad).IsGreaterThan(clientCall);
+        await Assert.That(tenant).Contains("DomainFailure? __ValidateOpen(object? entitlementRef, string label, bool __validateEntry, bool __validateClient)");
+        await Assert.That(tenant).Contains("if (!(label.Length > 0))");
+
+        using var model = EfModel.Create(SplitGuardFixture, "SplitGuard").EnsureSchema();
+        var tenantEntity = GeneratedEntity.Create(model, "Tenant");
+        var entitlement = GeneratedEntity.Create(model, "Entitlement");
+        var tenantId = Text(tenantEntity, "Id")!;
+        var entitlementId = Text(entitlement, "Id")!;
+        model.Db.AddRange(tenantEntity, entitlement);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+
+        using (var context = model.NewContext()) {
+            var actions = NewHandler(model, context, "TenantActions");
+            var missing = await InvokeHandler(actions, "OpenAsync", tenantId, "ent_missing", "");
+            await Assert.That(Succeeded(missing)).IsFalse();
+            await Assert.That(FailureKindOf(missing)).IsEqualTo("MissingTarget");
+        }
+        using (var context = model.NewContext()) {
+            var actions = NewHandler(model, context, "TenantActions");
+            var required = await InvokeHandler(actions, "OpenAsync", tenantId, "ent_missing", null);
+            await Assert.That(Succeeded(required)).IsFalse();
+            await Assert.That(FailureKindOf(required)).IsEqualTo("Required");
+            await Assert.That(FailureProperty(required, "ElementPath")).IsEqualTo("Tenant.Open");
+        }
+        using (var context = model.NewContext()) {
+            var actions = NewHandler(model, context, "TenantActions");
+            var guarded = await InvokeHandler(actions, "OpenAsync", tenantId, entitlementId, "");
+            await Assert.That(Succeeded(guarded)).IsFalse();
+            await Assert.That(FailureKindOf(guarded)).IsEqualTo("Policy");
+            await Assert.That(FailureProperty(guarded, "Guard")).IsEqualTo("Length(label) > 0");
+        }
+        using (var context = model.NewContext()) {
+            var actions = NewHandler(model, context, "TenantActions");
+            var opened = await InvokeHandler(actions, "OpenAsync", tenantId, entitlementId, "ok");
+            await Assert.That(Succeeded(opened)).IsTrue();
+        }
+
+        var scenario = ParityScenario.FromDsl(
+            SplitGuardFixture.Replace("uses sqlite", "uses persistence", StringComparison.Ordinal), "SplitGuardParity");
+        var (simulate, printed) = scenario.Run(side => {
+            var owner = side.Create("Tenant")!;
+            var target = side.Create("Entitlement")!;
+            side.Use(owner);
+            side.Invoke("Open", ("entitlementRef", target), ("label", ""));
+            side.Invoke("Open", ("entitlementRef", target), ("label", "ok"));
+        });
+        foreach (var outcomes in new[] { simulate, printed }) {
+            await Assert.That(outcomes[^2].Success).IsFalse();
+            await Assert.That(outcomes[^2].FailureKind).IsEqualTo("Policy");
+            await Assert.That(outcomes[^2].FailureGuard).IsEqualTo("Length(label) > 0");
+            await Assert.That(outcomes[^1].Success).IsTrue();
+        }
+    }
+
 }

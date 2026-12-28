@@ -769,24 +769,6 @@ public sealed partial class MinimalApiGenerator {
         };
     }
 
-    private static bool EmitClientGuardCheck(List<Node> nodes, List<Node> locals, Node returnType, SqlGuardTerm term) {
-        if (term.ClientCondition is not { } condition)
-            throw new InvalidOperationException("Client-only guard has no lowered condition.");
-        nodes.AddRange(condition.Statements);
-        foreach (var variable in condition.Variables)
-            locals.Add(variable);
-        if (condition.Value is Constant { Value: true })
-            return false;
-        if (condition.Value is Constant { Value: false }) {
-            nodes.Add(GuardFailureReturn(returnType, term));
-            return true;
-        }
-        nodes.Add(new IfStatement(
-            new Poly.AbstractSyntax.Nodes.Not(condition.Value),
-            new Block([GuardFailureReturn(returnType, term)])));
-        return false;
-    }
-
     private static Variable Db => new("_db");
     private static Member DbMember(string name) => new(Db, name);
 
@@ -800,30 +782,6 @@ public sealed partial class MinimalApiGenerator {
 
     private Parameter CancellationTokenParameter() =>
         new("ct", new NamedTypeReference(CancellationTokenTypeName), new Default());
-
-    /// <summary>Every non-optional reference/Text action parameter is guarded before any query, in model
-    /// declaration order; contract value/reference structs, enums and value types cannot be null. An entity
-    /// reference parameter's guard tests the handler's key parameter instead of an entity instance.</summary>
-    private IReadOnlyList<(Property Parameter, string VariableName)> RequiredEntryGuardParametersForHandler(
-        Poly.DomainModeling.Ontology.Action action, IReadOnlyDictionary<string, string> entityRefKeyParameters) {
-        var result = new List<(Property Parameter, string VariableName)>();
-        foreach (var parameter in action.Parameters) {
-            if (parameter.Constraints.Any(static constraint =>
-                    constraint is Poly.DomainModeling.Ontology.Constraints.OptionalConstraint))
-                continue;
-            if (IsValuePayloadType(parameter.Type.TypeName)
-                || _domain.ImportedContracts.SelectMany(contract => contract.EntityKeys)
-                    .Any(key => string.Equals(key.ReferenceTypeName, parameter.Type.TypeName, StringComparison.Ordinal))
-                || _enumLookup.ContainsKey(parameter.Type.TypeName)
-                || TypeMappingRegistry.IsNonNullableClrValueType(StorageTypeName(parameter.Type.TypeName)))
-                continue;
-            var variableName = entityRefKeyParameters.TryGetValue(parameter.Name, out var keyParameterName)
-                ? keyParameterName
-                : parameter.Name;
-            result.Add((parameter, variableName));
-        }
-        return result;
-    }
 
     private MethodDefinitionNode? BuildCreateHandlerMethod(Entity entity, string dbContextName) {
         var store = GetStorageEntity(entity);
@@ -1022,6 +980,31 @@ public sealed partial class MinimalApiGenerator {
             new Variable("ct")));
     }
 
+    private static void AddArgumentValidationCall(
+        List<Node> nodes, List<Node> locals, ISet<string> takenNames, Node returnType, Entity entity,
+        Poly.DomainModeling.Ontology.Action action, IReadOnlyDictionary<string, string> entityRefKeyParameters,
+        ActionArgumentValidationPlan plan, bool entry, bool client) {
+        var arguments = new List<Node>();
+        foreach (var parameter in action.Parameters) {
+            arguments.Add(entityRefKeyParameters.TryGetValue(parameter.Name, out var keyName)
+                ? new Variable(keyName)
+                : new Variable(parameter.Name));
+        }
+        if (plan.SeparateClientGuards) {
+            arguments.Add(new Constant(entry));
+            arguments.Add(new Constant(client));
+        }
+        var localName = FreshLocal(takenNames, "validationFailure");
+        var failure = new Variable(localName);
+        locals.Add(failure);
+        nodes.Add(new Assignment(failure, new Invoke(
+            new Member(new NamedTypeReference(entity.Name), ActionArgumentValidation.MethodName(action.Name)),
+            [.. arguments])));
+        nodes.Add(new IfStatement(
+            new NotEqual(failure, new Constant(null!)),
+            new Block([new Return(new Invoke(new Member(returnType, "Failure"), failure))])));
+    }
+
     private MethodDefinitionNode? BuildActionHandlerMethod(Entity entity, BehaviorAction action, string dbContextName,
         IReadOnlyDictionary<string, ContractDependency> dependencies) {
         var detachedReturn = PlanDetachedCreateReturn(entity, action);
@@ -1105,7 +1088,11 @@ public sealed partial class MinimalApiGenerator {
 
         var guardPlan = FindActionGuardPlan(entity, action);
         var actionDefinition = guardPlan?.Definition;
-        var leadingClientTerms = guardPlan?.ClientTerms ?? [];
+        var validationPlan = actionDefinition is null
+            ? null
+            : ActionArgumentValidation.Plan(entity, actionDefinition, _domain, _analysis, guardPlan!.HasStageGate);
+        if (validationPlan is { HasPrimaryMethod: false })
+            validationPlan = null;
         var guardCollections = FindGuardCollectionPlan(entity, action, [keyParamName]);
         if (guardCollections is not null)
             _handlersNeedLinq = true;
@@ -1135,19 +1122,11 @@ public sealed partial class MinimalApiGenerator {
                 new Lambda([new Parameter("x")], routePredicate),
                 new Variable("ct")));
         // The entity method checks value-type payloads first, then required references, then its
-        // other guards; the handler runs the same preamble before any query so a bad payload never
-        // loses to a client guard or a missing row.
-        if (actionDefinition is not null)
-            nodes.AddRange(ValuePayloadGuardWriter.Guards(entity, actionDefinition, _domain, _analysis, returnType));
-        if (actionDefinition is not null) {
-            foreach (var (parameter, variableName) in RequiredEntryGuardParametersForHandler(actionDefinition, entityRefKeyParameters)) {
-                nodes.Add(new IfStatement(
-                    new Equal(new Variable(variableName), new Constant(null!)),
-                    new Block([FailureReturn(returnType, "Required",
-                        new Constant($"'{parameter.Name}' is required."),
-                        new Constant($"{entity.Name}.{actionDefinition.Name}"))])));
-            }
-        }
+        // other guards; the handler runs the same shared validation before any query so a bad payload
+        // never loses to a client guard or a missing row.
+        if (validationPlan is not null && actionDefinition is not null && validationPlan.PrimaryBeforeReferences)
+            AddArgumentValidationCall(nodes, locals, takenNames, returnType, entity, actionDefinition,
+                entityRefKeyParameters, validationPlan, entry: true, client: !validationPlan.SeparateClientGuards);
         // Entity-reference action parameters arrive as their target's route key. Resolve each one inside
         // this DbContext, loading the navigations the action reads through it, so the domain action always
         // receives a tracked graph (a missing key is a typed MissingTarget, never a fabricated instance).
@@ -1178,9 +1157,13 @@ public sealed partial class MinimalApiGenerator {
                         new Constant($"{entityRef.Target.Name}.{entityRef.Key.Name}"))])));
             }
         }
-        foreach (var term in leadingClientTerms) {
-            if (EmitClientGuardCheck(nodes, locals, returnType, term))
-                return DefineHandler(new Block(nodes, locals));
+        if (validationPlan is not null && actionDefinition is not null) {
+            if (validationPlan.SeparateClientGuards)
+                AddArgumentValidationCall(nodes, locals, takenNames, returnType, entity, actionDefinition,
+                    entityRefKeyParameters, validationPlan, entry: false, client: true);
+            else if (!validationPlan.PrimaryBeforeReferences)
+                AddArgumentValidationCall(nodes, locals, takenNames, returnType, entity, actionDefinition,
+                    entityRefKeyParameters, validationPlan, entry: true, client: true);
         }
         foreach (var normalized in normalizedGuardDateTimes) {
             var local = new Variable(normalized.LocalName);

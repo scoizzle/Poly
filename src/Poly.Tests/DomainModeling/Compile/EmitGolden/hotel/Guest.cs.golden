@@ -58,11 +58,20 @@ internal class Guest
         this._reservations.Add(child);
         child.AttachGuest(this);
     }
-    internal DomainResult<Reservation> BookStay(Room room, long party, long nights, DateOnly arrive, DateOnly depart)
+    internal static DomainFailure? __ValidateBookStay(object? room, long party, long nights, DateOnly arrive, DateOnly depart)
     {
         if (room == null)
         {
-            return DomainResult<Reservation>.Failure(DomainFailure.Required("'room' is required.", "Guest.BookStay"));
+            return DomainFailure.Required("'room' is required.", "Guest.BookStay");
+        }
+        return null;
+    }
+    internal DomainResult<Reservation> BookStay(Room room, long party, long nights, DateOnly arrive, DateOnly depart)
+    {
+        var __validationFailure0 = Guest.__ValidateBookStay(room, party, nights, arrive, depart);
+        if (__validationFailure0 != null)
+        {
+            return DomainResult<Reservation>.Failure(__validationFailure0);
         }
         if (this.CurrentStage != GuestStage.Active)
         {
@@ -75,11 +84,20 @@ internal class Guest
         }
         return DomainResult<Reservation>.Success(__create0.Value);
     }
-    internal DomainResult<EventHold> BookHall(Hall hall, long party, DateOnly arrive, DateOnly depart)
+    internal static DomainFailure? __ValidateBookHall(object? hall, long party, DateOnly arrive, DateOnly depart)
     {
         if (hall == null)
         {
-            return DomainResult<EventHold>.Failure(DomainFailure.Required("'hall' is required.", "Guest.BookHall"));
+            return DomainFailure.Required("'hall' is required.", "Guest.BookHall");
+        }
+        return null;
+    }
+    internal DomainResult<EventHold> BookHall(Hall hall, long party, DateOnly arrive, DateOnly depart)
+    {
+        var __validationFailure0 = Guest.__ValidateBookHall(hall, party, arrive, depart);
+        if (__validationFailure0 != null)
+        {
+            return DomainResult<EventHold>.Failure(__validationFailure0);
         }
         if (this.CurrentStage != GuestStage.Active)
         {
@@ -92,15 +110,24 @@ internal class Guest
         }
         return DomainResult<EventHold>.Success(__create0.Value);
     }
-    internal DomainResult<EventHold> BookSection(Section section, Hall hall, long party, DateOnly arrive, DateOnly depart)
+    internal static DomainFailure? __ValidateBookSection(object? section, object? hall, long party, DateOnly arrive, DateOnly depart)
     {
         if (section == null)
         {
-            return DomainResult<EventHold>.Failure(DomainFailure.Required("'section' is required.", "Guest.BookSection"));
+            return DomainFailure.Required("'section' is required.", "Guest.BookSection");
         }
         if (hall == null)
         {
-            return DomainResult<EventHold>.Failure(DomainFailure.Required("'hall' is required.", "Guest.BookSection"));
+            return DomainFailure.Required("'hall' is required.", "Guest.BookSection");
+        }
+        return null;
+    }
+    internal DomainResult<EventHold> BookSection(Section section, Hall hall, long party, DateOnly arrive, DateOnly depart)
+    {
+        var __validationFailure0 = Guest.__ValidateBookSection(section, hall, party, arrive, depart);
+        if (__validationFailure0 != null)
+        {
+            return DomainResult<EventHold>.Failure(__validationFailure0);
         }
         if (this.CurrentStage != GuestStage.Active)
         {

@@ -395,16 +395,19 @@ public sealed class WorkspaceCodegenWave10Tests {
         // Handlers mirror the entry guard before any query.
         var deploymentHandlers = files.Single(pair => pair.Value.Contains("AskCutoverAsync")).Value;
         var handlerStart = deploymentHandlers.IndexOf("AskCutoverAsync", StringComparison.Ordinal);
-        var handlerGuard = deploymentHandlers.IndexOf("'request' is required.", handlerStart, StringComparison.Ordinal);
+        var handlerGuard = deploymentHandlers.IndexOf("DeploymentProfile.__ValidateAskCutover(request)", handlerStart, StringComparison.Ordinal);
         var handlerQuery = deploymentHandlers.IndexOf(".SingleOrDefaultAsync", handlerStart, StringComparison.Ordinal);
         await Assert.That(handlerGuard).IsGreaterThanOrEqualTo(0);
         await Assert.That(handlerGuard).IsLessThan(handlerQuery);
+        var deploymentSource = files.Single(pair => pair.Key.EndsWith("/DeploymentProfile.cs", StringComparison.Ordinal)).Value;
+        await Assert.That(deploymentSource).Contains(
+            "DomainFailure.Required(\"'request' is required.\", \"DeploymentProfile.AskCutover\")");
 
         var parentHandlers = files.Single(pair => pair.Key.EndsWith("Handlers.cs", StringComparison.Ordinal)
-            && pair.Value.Contains("Parent.Flow")).Value;
+            && pair.Value.Contains("Parent.__ValidateFlow")).Value;
         foreach (var expected in new[] {
-            "DomainFailure.Required(\"'detail' is required.\", \"Parent.Flow\")",
-            "DomainFailure.Required(\"'label' is required.\", \"Parent.AddChild\")",
+            "Parent.__ValidateFlow(detail)",
+            "Parent.__ValidateAddChild(label)",
         })
             await Assert.That(parentHandlers).Contains(expected);
 

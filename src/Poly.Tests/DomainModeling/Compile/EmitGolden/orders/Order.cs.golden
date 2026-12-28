@@ -66,11 +66,20 @@ internal class Order
         this._items.Add(child);
         child.AttachOrder(this);
     }
-    internal DomainResult Cancel(string reason)
+    internal static DomainFailure? __ValidateCancel(string reason)
     {
         if (reason == null)
         {
-            return DomainResult.Failure(DomainFailure.Required("'reason' is required.", "Order.Cancel"));
+            return DomainFailure.Required("'reason' is required.", "Order.Cancel");
+        }
+        return null;
+    }
+    internal DomainResult Cancel(string reason)
+    {
+        var __validationFailure0 = Order.__ValidateCancel(reason);
+        if (__validationFailure0 != null)
+        {
+            return DomainResult.Failure(__validationFailure0);
         }
         var __assignValue0 = reason;
         if (__assignValue0.Length > 200)

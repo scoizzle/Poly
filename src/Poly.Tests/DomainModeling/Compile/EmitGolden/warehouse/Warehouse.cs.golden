@@ -68,11 +68,20 @@ internal class Warehouse
         this.Status = __assignValue0;
         return DomainResult.Success();
     }
-    internal DomainResult<Truck> RegisterTruck(string vin, long maxLoad, IStoragePort db)
+    internal static DomainFailure? __ValidateRegisterTruck(string vin, long maxLoad)
     {
         if (vin == null)
         {
-            return DomainResult<Truck>.Failure(DomainFailure.Required("'vin' is required.", "Warehouse.RegisterTruck"));
+            return DomainFailure.Required("'vin' is required.", "Warehouse.RegisterTruck");
+        }
+        return null;
+    }
+    internal DomainResult<Truck> RegisterTruck(string vin, long maxLoad, IStoragePort db)
+    {
+        var __validationFailure0 = Warehouse.__ValidateRegisterTruck(vin, maxLoad);
+        if (__validationFailure0 != null)
+        {
+            return DomainResult<Truck>.Failure(__validationFailure0);
         }
         var __create0 = this.CreateTrucks(vin, maxLoad, db);
         if (!__create0.IsSuccess)

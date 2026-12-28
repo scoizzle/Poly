@@ -393,8 +393,11 @@ non-`Text`/`String` key, a missing/non-scalar/mismatched companion property) is 
 (positioned on the relationship and/or bind). Cross-domain direct relationships are validated
 globally with the same key/companion rules; owned or collection navigations to imported entities
 remain `DMCON020`. A bind whose action name exists on more than one entity is refused instead of
-guessing the receiver (`#1678`).Delivery is host-mediated synchronous in-context
-dispatch by default: a producer completion immediately dispatches the event (identity = producer
+guessing the receiver (`#1678`). Consumer hydration matches the companion scalar property against
+the producer event's aggregate key: only related rows of the subscriber entity are loaded and
+updated (multiple rows are supported); zero related rows is a successful no-op. Delivery is
+host-mediated synchronous in-context dispatch by default: a producer completion immediately
+dispatches the event (identity = producer
 domain + event + producer key + revision) to each bound handler in the consumer domain, inside the
 caller's execution context, with its own guards/atomicity; a generated Host uses a reentrant
 `WorkspaceExecutionContext` so domains that share storage can put the producer save and `Dispatch`

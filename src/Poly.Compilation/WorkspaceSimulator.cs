@@ -822,6 +822,13 @@ public sealed class WorkspaceSimulator {
                             $"{owner.Name}.{binding.ActionName}", null)));
                     continue;
                 }
+                if (subscriberPlan.ReceiverScope == ContractEventReceiverScope.Unidentified) {
+                    failures.Add(DeliveryFailure(workspaceEvent, consumer, binding, owner.Name, instanceId: null,
+                        new ModuleFailure(FailureKind.Argument,
+                            $"Consumer handler '{owner.Name}.{binding.ActionName}' is Unidentified: it declares no receiver where clause, no inline require equality, and no explicit broadcast.",
+                            $"{owner.Name}.{binding.ActionName}", null)));
+                    continue;
+                }
                 var deliveredPayload = BuildSubscriberPayload(subscriberPlan, binding, workspaceEvent.Payload);
                 if (subscriberPlan.ReceiverScope == ContractEventReceiverScope.Stateless) {
                     plans.Add(new EventDeliveryPlan(
@@ -853,8 +860,8 @@ public sealed class WorkspaceSimulator {
                         consumer, binding, subscriberPlan, targets, deliveredPayload, owner.Name));
                     continue;
                 }
-                // AllInstances: every existing instance receives the event; zero instances is a
-                // successful no-op delivery (never MissingTarget).
+                // Broadcast (explicit only): every existing instance receives the event; zero
+                // instances is a successful no-op delivery (never MissingTarget).
                 plans.Add(new EventDeliveryPlan(
                     consumer, binding, subscriberPlan, instances, deliveredPayload, owner.Name));
             }

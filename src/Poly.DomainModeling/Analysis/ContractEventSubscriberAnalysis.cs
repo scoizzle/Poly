@@ -12,10 +12,15 @@ namespace Poly.DomainModeling.Analysis;
 public enum ContractEventReceiverScope {
     /// <summary>The handler touches no receiver; it runs payload validation without loading a row.</summary>
     Stateless,
-    /// <summary>The handler applies to every existing instance of its entity.</summary>
-    AllInstances,
+    /// <summary>The handler applies to every existing instance of its entity because the bind declares <c>broadcast</c>.</summary>
+    Broadcast,
     /// <summary>The handler applies only to instances whose entity property matches a payload field.</summary>
     Filtered,
+    /// <summary>
+    /// A stateful handler with no explicit receiver binding, no inline receiver filter, and no explicit
+    /// <c>broadcast</c>. Analysis fails closed instead of guessing a receiver.
+    /// </summary>
+    Unidentified,
 }
 
 /// <summary>
@@ -54,13 +59,16 @@ public sealed record ContractEventSubscriberPlan(
 
 /// <summary>
 /// Derives the subscriber's minimal payload-field set and receiver scope from the declared contract
-/// surface and the subscriber action body. Receiver filters come only from top-level AND-parts of
-/// the handler action's own inline require guards, where one side is a payload member access rooted
-/// at the binding payload parameter and the other is a simple scalar entity property; nothing is
-/// inferred from if/else effects, or/not subexpressions, quantifier bodies, match arms, assignment
-/// values, invoked actions, a name match, or the producer aggregate id. Stage variants keep only
-/// the filters present in every variant. Invoked same-domain actions are followed best-effort when
-/// the payload (or a top-level payload member) is forwarded to them for payload use only.
+/// surface and the subscriber action body. Receiver filters come only from an explicit binding
+/// <c>where ReceiverProperty == param.PayloadField</c> clause and top-level AND-parts of the handler
+/// action's own inline require guards, where one side is a payload member access rooted at the
+/// binding payload parameter and the other is a simple scalar entity property; nothing is inferred
+/// from if/else effects, or/not subexpressions, quantifier bodies, match arms, assignment values,
+/// invoked actions, a name match, or the producer aggregate id. Stage variants keep only the inline
+/// filters present in every variant. A stateful handler with explicit <c>broadcast</c> is Broadcast,
+/// otherwise with filters it is Filtered, otherwise it is Unidentified (never an inferred broadcast).
+/// Invoked same-domain actions are followed best-effort when the payload (or a top-level payload
+/// member) is forwarded to them for payload use only.
 /// </summary>
 public static class ContractEventSubscriberAnalysis {
     /// <summary>Analyzes one subscriber action variant.</summary>
@@ -93,9 +101,6 @@ public static class ContractEventSubscriberAnalysis {
         if (endpoint.Kind != ContractEndpointKind.Event)
             throw new InvalidOperationException(
                 $"Contract '{contract.Name}' endpoint '{endpoint.Name}' is not an event endpoint.");
-        var payload = FindValueType(consumerDomain, contract, endpoint.PayloadType.TypeName)
-            ?? throw new InvalidOperationException(
-                $"Contract '{contract.Name}' event '{endpoint.Name}' payload type '{endpoint.PayloadType.TypeName}' was not found.");
         var parameterName = binding.LocalParameterName;
         foreach (var variant in actionVariants) {
             if (!variant.Parameters.Any(parameter =>
@@ -104,29 +109,7 @@ public static class ContractEventSubscriberAnalysis {
                     $"Action '{variant.Name}' has no payload parameter '{parameterName}' for binding '{binding.Name}'.");
         }
 
-        var fieldMap = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var map in binding.FieldMaps)
-            fieldMap.TryAdd(map.RemoteFieldName, map.LocalFieldName);
-
-        var enumNames = new HashSet<string>(
-            contract.Enums.Select(enumType => enumType.Name)
-                .Concat(consumerDomain.Types.OfType<EnumType>().Select(enumType => enumType.Name))
-                .Concat(consumerDomain.ImportedContracts.SelectMany(imported => imported.Enums)
-                    .Select(enumType => enumType.Name)),
-            StringComparer.Ordinal);
-        var fields = new List<ContractEventPayloadField>();
-        var seenSources = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var property in payload.Properties) {
-            if (!seenSources.Add(property.Name))
-                continue;
-            var localName = fieldMap.TryGetValue(property.Name, out var mapped) ? mapped : property.Name;
-            fields.Add(new ContractEventPayloadField(
-                ContractValueShape.PropertyName(localName),
-                localName,
-                property.Type.TypeName,
-                enumNames.Contains(property.Type.TypeName),
-                property.Name));
-        }
+        var fields = BuildPayloadFields(consumerDomain, contract, endpoint, binding);
 
         var usedSourceMembers = new HashSet<string>(StringComparer.Ordinal);
         var variantFilters = new List<IReadOnlyList<ContractEventReceiverFilter>>();
@@ -139,7 +122,18 @@ public static class ContractEventSubscriberAnalysis {
             usedSourceMembers.UnionWith(collector.UsedSourceMembers);
             variantFilters.Add(collector.CollectReceiverFilters(variant, payloadParameters, parameterName));
         }
-        var receiverFilters = IntersectReceiverFilters(variantFilters);
+        var inlineFilters = IntersectReceiverFilters(variantFilters);
+        var receiverFilters = new List<ContractEventReceiverFilter>();
+        if (!string.IsNullOrWhiteSpace(binding.ReceiverProperty)
+            && !string.IsNullOrWhiteSpace(binding.ReceiverPayloadField)
+            && TryFindPayloadField(fields, binding.ReceiverPayloadField, out var explicitField))
+            receiverFilters.Add(new ContractEventReceiverFilter(binding.ReceiverProperty, explicitField.DomainName));
+        foreach (var filter in inlineFilters) {
+            if (!receiverFilters.Any(existing =>
+                    string.Equals(existing.EntityPropertyName, filter.EntityPropertyName, StringComparison.Ordinal)
+                    && string.Equals(existing.PayloadMemberName, filter.PayloadMemberName, StringComparison.Ordinal)))
+                receiverFilters.Add(filter);
+        }
 
         var usedFields = new List<ContractEventPayloadField>();
         foreach (var field in fields) {
@@ -162,9 +156,11 @@ public static class ContractEventSubscriberAnalysis {
             StatelessActionFacts.IsStateless(consumerDomain, targetEntity, action));
         var scope = isStateless
             ? ContractEventReceiverScope.Stateless
-            : receiverFilters.Count > 0
-                ? ContractEventReceiverScope.Filtered
-                : ContractEventReceiverScope.AllInstances;
+            : binding.Broadcast
+                ? ContractEventReceiverScope.Broadcast
+                : receiverFilters.Count > 0
+                    ? ContractEventReceiverScope.Filtered
+                    : ContractEventReceiverScope.Unidentified;
         var producerDomainName = string.IsNullOrWhiteSpace(contract.SourceIdentifier)
             ? contract.UsesId ?? contract.Name
             : contract.SourceIdentifier;
@@ -209,6 +205,73 @@ public static class ContractEventSubscriberAnalysis {
         contract.Types.FirstOrDefault(type => string.Equals(type.Name, typeName, StringComparison.Ordinal))
         ?? domain.Types.OfType<ValueType>().FirstOrDefault(type =>
             string.Equals(type.Name, typeName, StringComparison.Ordinal));
+
+    /// <summary>Builds the consumer payload fields, applying declared field maps to their local names.</summary>
+    internal static IReadOnlyList<ContractEventPayloadField> BuildPayloadFields(
+        Domain consumerDomain, ImportedContract contract, ContractEndpoint endpoint, ContractBinding binding) {
+        var payload = FindValueType(consumerDomain, contract, endpoint.PayloadType.TypeName)
+            ?? throw new InvalidOperationException(
+                $"Contract '{contract.Name}' event '{endpoint.Name}' payload type '{endpoint.PayloadType.TypeName}' was not found.");
+        var fieldMap = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var map in binding.FieldMaps)
+            fieldMap.TryAdd(map.RemoteFieldName, map.LocalFieldName);
+        var enumNames = new HashSet<string>(
+            contract.Enums.Select(enumType => enumType.Name)
+                .Concat(consumerDomain.Types.OfType<EnumType>().Select(enumType => enumType.Name))
+                .Concat(consumerDomain.ImportedContracts.SelectMany(imported => imported.Enums)
+                    .Select(enumType => enumType.Name)),
+            StringComparer.Ordinal);
+        var fields = new List<ContractEventPayloadField>();
+        var seenSources = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var property in payload.Properties) {
+            if (!seenSources.Add(property.Name))
+                continue;
+            var localName = fieldMap.TryGetValue(property.Name, out var mapped) ? mapped : property.Name;
+            fields.Add(new ContractEventPayloadField(
+                ContractValueShape.PropertyName(localName),
+                localName,
+                property.Type.TypeName,
+                enumNames.Contains(property.Type.TypeName),
+                property.Name));
+        }
+        return fields;
+    }
+
+    /// <summary>Resolves a declared payload field name against the local payload shape.</summary>
+    internal static bool TryFindPayloadField(
+        IReadOnlyList<ContractEventPayloadField> fields,
+        string name,
+        out ContractEventPayloadField field) {
+        foreach (var candidate in fields) {
+            if (string.Equals(candidate.DomainName, name, StringComparison.Ordinal)
+                || string.Equals(candidate.MemberName, name, StringComparison.Ordinal)
+                || string.Equals(candidate.SourceMemberName, name, StringComparison.Ordinal)) {
+                field = candidate;
+                return true;
+            }
+        }
+        field = null!;
+        return false;
+    }
+
+    /// <summary>
+    /// True when <paramref name="name"/> is a simple scalar property of <paramref name="targetEntity"/>:
+    /// declared as a property, not a navigation, and typed as neither a value type nor an entity.
+    /// </summary>
+    internal static bool IsScalarReceiverProperty(Domain domain, Entity targetEntity, string name) {
+        var property = targetEntity.Properties.FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, name, StringComparison.Ordinal));
+        if (property is null)
+            return false;
+        if (targetEntity.Navigations.Any(navigation =>
+                string.Equals(navigation.Name, name, StringComparison.Ordinal)))
+            return false;
+        if (domain.Types.OfType<ValueType>().Any(valueType =>
+                string.Equals(valueType.Name, property.Type.TypeName, StringComparison.Ordinal)))
+            return false;
+        return !domain.Types.OfType<Entity>().Any(entity =>
+            string.Equals(entity.Name, property.Type.TypeName, StringComparison.Ordinal));
+    }
 
     private sealed class PayloadUseCollector {
         private readonly Domain _domain;
@@ -432,20 +495,8 @@ public static class ContractEventSubscriberAnalysis {
             filters.Add(new ContractEventReceiverFilter(entityPropertyName, field.DomainName));
         }
 
-        private bool IsScalarEntityProperty(string name) {
-            var property = _targetEntity.Properties.FirstOrDefault(candidate =>
-                string.Equals(candidate.Name, name, StringComparison.Ordinal));
-            if (property is null)
-                return false;
-            if (_targetEntity.Navigations.Any(navigation =>
-                    string.Equals(navigation.Name, name, StringComparison.Ordinal)))
-                return false;
-            if (_domain.Types.OfType<ValueType>().Any(valueType =>
-                    string.Equals(valueType.Name, property.Type.TypeName, StringComparison.Ordinal)))
-                return false;
-            return !_domain.Types.OfType<Entity>().Any(entity =>
-                string.Equals(entity.Name, property.Type.TypeName, StringComparison.Ordinal));
-        }
+        private bool IsScalarEntityProperty(string name) =>
+            IsScalarReceiverProperty(_domain, _targetEntity, name);
 
         private bool TryFindField(string name, out ContractEventPayloadField field) {
             if (_byDomainName.TryGetValue(name, out field!)

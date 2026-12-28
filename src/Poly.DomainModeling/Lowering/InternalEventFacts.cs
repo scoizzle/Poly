@@ -67,7 +67,12 @@ public static class InternalEventFacts {
                     || string.Equals(candidate.SourceName ?? candidate.Name, binding.EndpointName, StringComparison.Ordinal)));
             if (endpoint is null)
                 continue;
-            return ContractEventSubscriberAnalysis.Analyze(domain, binding, entity, variants);
+            var plan = ContractEventSubscriberAnalysis.Analyze(domain, binding, entity, variants);
+            if (plan.ReceiverScope == ContractEventReceiverScope.Unidentified) {
+                throw new InvalidOperationException(
+                    $"Event binding '{binding.Name}' on domain '{domain.Name}' does not identify its receiver for action '{entity.Name}.{actionName}'; analysis must reject it before lowering.");
+            }
+            return plan;
         }
         return null;
     }

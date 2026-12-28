@@ -6,8 +6,8 @@ namespace Poly.Tests.Compilation;
 
 /// <summary>
 /// WorkspaceSimulator event propagation through the shared subscriber plan: stateless handlers
-/// need no rows, entity-level handlers apply to every instance or only to declared equality
-/// filters, filtered misses fail closed MissingTarget with atomic rollback, and unrelated entity
+/// need no rows, stateful handlers apply only to declared equality filters or explicit broadcast
+/// receivers, filtered misses fail closed MissingTarget with atomic rollback, and unrelated entity
 /// types stay untouched. All ids are independently prefixed like the ui-backend workspace.
 /// </summary>
 public sealed class WorkspaceSimulatorEventPropagationTests {
@@ -106,7 +106,7 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
           marked: Boolean default(false)
         }
 
-        ObserveDraftRecorded: bind Decomposition DraftRecorded to OnDraftRecorded request
+        ObserveDraftRecorded: bind Decomposition DraftRecorded to OnDraftRecorded request broadcast
         """;
 
     private const string ParityProducer = """
@@ -148,7 +148,7 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
           moved: Boolean default(false)
         }
 
-        ObserveParityCompleted: bind Parity ParityCompleted to OnParityCompleted request
+        ObserveParityCompleted: bind Parity ParityCompleted to OnParityCompleted request broadcast
         """;
 
     private const string FilterProducer = """
@@ -194,6 +194,28 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
         Observe: bind Producer Fired to OnFire request
         """;
 
+    private const string ExplicitWhereConsumer = """
+        domain Consumer
+        uses sqlite
+        uses producer
+
+        Row: entity key(Id) {
+          Id: Text unique prefixed("row_")
+          slot: Text
+          note: Text default("")
+          OnFire: action (request: FilterPayload) {
+            assign note to request.note
+          }
+        }
+
+        Unrelated: entity key(Id) {
+          Id: Text unique prefixed("other_")
+          note: Text default("")
+        }
+
+        Observe: bind Producer Fired to OnFire request where slot == request.targetSlot
+        """;
+
     private const string ConditionalFilterConsumer = """
         domain Consumer
         uses sqlite
@@ -212,7 +234,7 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
           }
         }
 
-        Observe: bind Producer Fired to OnFire request
+        Observe: bind Producer Fired to OnFire request broadcast
         """;
 
     private static WorkspaceCompileResult Compile(params (string File, string Source)[] documents) {
@@ -261,10 +283,19 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
     }
 
     [Test]
-    public async Task Simulator_DraftRecorded_AllInstancesUpdatesEveryProjectionResultAndLeavesOtherEntitiesUntouched() {
+    public async Task Simulator_DraftRecorded_ExplicitBroadcastUpdatesEveryProjectionResultAndLeavesOtherEntitiesUntouched() {
         var compiled = Compile(
             ("decomposition.poly", DecompositionProducer),
             ("projection.poly", Projection));
+        var handlers = compiled.Documents.Single(document => document.DomainName == "Projection")
+            .Files.Single(file => file.FileName == "ProjectionHandlers.cs").Source;
+        var eventStart = handlers.IndexOf("__EventOnDraftRecordedAsync", StringComparison.Ordinal);
+        await Assert.That(eventStart).IsGreaterThan(-1);
+        var eventTail = handlers[eventStart..];
+        var nextMethod = eventTail.IndexOf("\n    public ", 1, StringComparison.Ordinal);
+        var eventMethod = nextMethod > 0 ? eventTail[..nextMethod] : eventTail;
+        await Assert.That(eventMethod).DoesNotContain(".Where(");
+        await Assert.That(eventMethod).DoesNotContain("MissingTarget");
         var simulator = new WorkspaceSimulator(compiled);
         var run = simulator.Create("decomposition", "DecompositionRun");
         var first = simulator.Create("projection", "ProjectionResult");
@@ -300,7 +331,7 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
         await Assert.That(Convert.ToBoolean(simulator.FindInstance("projection", unrelated.InstanceId!)!.Properties["marked"]))
             .IsFalse();
 
-        // AllInstances with zero existing target instances is a successful no-op, never MissingTarget.
+        // Explicit broadcast with zero existing target instances is a successful no-op, never MissingTarget.
         simulator.Reset();
         var emptyRun = simulator.Create("decomposition", "DecompositionRun");
         await Assert.That(emptyRun.Succeeded).IsTrue();
@@ -322,7 +353,7 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
     }
 
     [Test]
-    public async Task Simulator_ParityCompleted_AllInstancesUpdatesEveryCutoverPlanAndLeavesOtherEntitiesUntouched() {
+    public async Task Simulator_ParityCompleted_ExplicitBroadcastUpdatesEveryCutoverPlanAndLeavesOtherEntitiesUntouched() {
         var compiled = Compile(
             ("parity.poly", ParityProducer),
             ("cutover.poly", Cutover));
@@ -467,5 +498,79 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
         await Assert.That(Convert.ToInt64(simulator.FindInstance("consumer", rowA1.InstanceId!)!.Properties["hits"])).IsEqualTo(1L);
         await Assert.That(Convert.ToInt64(simulator.FindInstance("consumer", rowB.InstanceId!)!.Properties["hits"])).IsEqualTo(1L);
         await Assert.That(Convert.ToInt64(simulator.FindInstance("consumer", rowA2.InstanceId!)!.Properties["hits"])).IsEqualTo(1L);
+    }
+
+    [Test]
+    public async Task Simulator_ExplicitWhereTargetsOnlyMatchingRow_FailsClosedMissingTarget_GeneratorParity() {
+        var compiled = Compile(
+            ("producer.poly", FilterProducer),
+            ("consumer.poly", ExplicitWhereConsumer));
+        var plan = WorkspaceCSharpGenerator.Plan(compiled.Documents);
+        var internalEvents = plan.Files.Single(file => file.RelativePath == "Contracts/InternalEvents.cs").Text;
+        await Assert.That(internalEvents).Contains("public sealed record ConsumerObserveInternalEvent");
+        await Assert.That(internalEvents).Contains("public required string TargetSlot { get; init; }");
+        await Assert.That(internalEvents).Contains("public required string Note { get; init; }");
+        var handlers = compiled.Documents.Single(document => document.DomainName == "Consumer")
+            .Files.Single(file => file.FileName == "ConsumerHandlers.cs").Source;
+        await Assert.That(handlers).Contains("payload.TargetSlot");
+        await Assert.That(handlers).Contains(".Where(");
+        await Assert.That(handlers).Contains("MissingTarget");
+
+        var simulator = new WorkspaceSimulator(compiled);
+        var run = simulator.Create("producer", "Run");
+        var rowA1 = simulator.Create("consumer", "Row", new Dictionary<string, object?> { ["slot"] = "a" });
+        var rowB1 = simulator.Create("consumer", "Row", new Dictionary<string, object?> { ["slot"] = "b" });
+        var rowA2 = simulator.Create("consumer", "Row", new Dictionary<string, object?> { ["slot"] = "a" });
+        var rowB2 = simulator.Create("consumer", "Row", new Dictionary<string, object?> { ["slot"] = "b" });
+        var unrelated = simulator.Create("consumer", "Unrelated");
+        await Assert.That(run.Succeeded && rowA1.Succeeded && rowB1.Succeeded && rowA2.Succeeded
+            && rowB2.Succeeded && unrelated.Succeeded).IsTrue();
+
+        var matched = simulator.Invoke("producer", run.InstanceId!, "Fire", new Dictionary<string, object?> {
+            ["request"] = new Dictionary<string, object?> {
+                ["targetSlot"] = "b",
+                ["note"] = "changed",
+                ["extra"] = "ignored",
+            },
+        });
+
+        await Assert.That(matched.Succeeded).IsTrue().Because(matched.Message ?? "");
+        await Assert.That(matched.Deliveries.Count).IsEqualTo(2);
+        await Assert.That(matched.Deliveries.All(delivery => delivery.Succeeded)).IsTrue();
+        await Assert.That(Convert.ToString(simulator.FindInstance("consumer", rowB1.InstanceId!)!.Properties["note"]))
+            .IsEqualTo("changed");
+        await Assert.That(Convert.ToString(simulator.FindInstance("consumer", rowB2.InstanceId!)!.Properties["note"]))
+            .IsEqualTo("changed");
+        await Assert.That(Convert.ToString(simulator.FindInstance("consumer", rowA1.InstanceId!)!.Properties["note"]))
+            .IsEqualTo("");
+        await Assert.That(Convert.ToString(simulator.FindInstance("consumer", rowA2.InstanceId!)!.Properties["note"]))
+            .IsEqualTo("");
+        await Assert.That(Convert.ToString(simulator.FindInstance("consumer", unrelated.InstanceId!)!.Properties["note"]))
+            .IsEqualTo("");
+
+        var secondRun = simulator.Create("producer", "Run");
+        await Assert.That(secondRun.Succeeded).IsTrue();
+        var missing = simulator.Invoke("producer", secondRun.InstanceId!, "Fire", new Dictionary<string, object?> {
+            ["request"] = new Dictionary<string, object?> {
+                ["targetSlot"] = "missing",
+                ["note"] = "nope",
+                ["extra"] = "ignored",
+            },
+        });
+
+        await Assert.That(missing.Succeeded).IsFalse();
+        await Assert.That(missing.HasDeliveryFailure).IsTrue();
+        await Assert.That(missing.Deliveries.Count).IsEqualTo(1);
+        await Assert.That(missing.Deliveries[0].Succeeded).IsFalse();
+        await Assert.That(missing.Deliveries[0].Failure!.Kind).IsEqualTo(FailureKind.MissingTarget);
+        await Assert.That(Convert.ToBoolean(simulator.FindInstance("producer", secondRun.InstanceId!)!.Properties["fired"]))
+            .IsFalse();
+        // A filtered miss never falls back to another row or another entity.
+        await Assert.That(Convert.ToString(simulator.FindInstance("consumer", rowA1.InstanceId!)!.Properties["note"]))
+            .IsEqualTo("");
+        await Assert.That(Convert.ToString(simulator.FindInstance("consumer", rowA2.InstanceId!)!.Properties["note"]))
+            .IsEqualTo("");
+        await Assert.That(Convert.ToString(simulator.FindInstance("consumer", unrelated.InstanceId!)!.Properties["note"]))
+            .IsEqualTo("");
     }
 }

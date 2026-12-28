@@ -368,15 +368,38 @@ type whose fields are primitives, enums or public value types — never another 
 `ContractEndpoint(Event, Outbound)` with its observable metadata covered by
 `ContractSurfaceFingerprint`; no `publish` effect is added to any action or stage and there is no
 domain event bus. A consumer binds a local handler action with the existing `bind`
-(`ObserveProposalAccepted: bind Authoring ProposalAccepted to Accepted request`); the handler's
-parameter type must accept the event payload, and the binding fact records endpoint kind `Event`.
-Delivery is host-mediated synchronous in-context dispatch by default: a producer completion
-immediately dispatches the event (identity = producer domain + event + producer key + revision) to
-each bound handler in the consumer domain, inside the caller's execution context, with its own
-guards/atomicity; a generated Host uses a reentrant `WorkspaceExecutionContext` so domains that
-share storage can put the producer save and `Dispatch` inside one `Run` transaction boundary (nested
-`Run` calls execute inside the outer boundary instead of opening a second transaction). Every bound
-handler runs in order; a failed handler is surfaced cleanly and never rolls back the producer.
+(`ObserveProposalAccepted: bind Authoring ProposalAccepted to Accepted request where documentId == request.documentId`
+or `... broadcast`); the handler's parameter type must accept the event payload, and the binding
+fact records endpoint kind `Event`. After the parameter a bind may declare exactly one receiver
+rule, or neither when the handler is stateless: an explicit receiver correlation
+`where <ReceiverProperty> == <param>.<PayloadField>` compares a simple scalar property of the
+handler's entity with a payload field of the local payload shape (the field is carried in the
+minimal internal propagation DTO even if the action never reads it), or the trailing keyword
+`broadcast` declares that every existing instance of the handler's entity receives the event.
+The two are mutually exclusive and each takes one clause; malformed `where`, duplicate clauses
+and `where ... broadcast` are positioned grammar errors. For a stateful handler (any action that
+touches its receiver), `where` and inline top-level `require` payload equality guards are the only
+receiver filters; a stateful handler with neither and no `broadcast` is a compile error
+`DMCON026` positioned on the bind, naming the binding and `Entity.Action` and saying how to fix
+it. A stateful handler with explicit `broadcast` receives the event on every instance (zero
+instances is a successful no-op); a filtered handler fails closed `MissingTarget` when no instance
+matches and never falls back to another entity or row; an inline filter is not inferred from
+`if`/`match`/quantifier bodies, names, or aggregate ids. The shared analyzer also rejects a
+`where` clause naming a missing/non-scalar receiver property, a missing payload field, a type
+mismatch, or both `where` and `broadcast` as `DMCON027`, and refuses an event bind whose action
+name exists on more than one entity instead of guessing the receiver (`#1678`). A receiver-free
+stateless handler (empty body, only inline payload guards) needs no receiver declaration and runs
+its payload validation without loading a row. Delivery is host-mediated synchronous in-context
+dispatch by default: a producer completion immediately dispatches the event (identity = producer
+domain + event + producer key + revision) to each bound handler in the consumer domain, inside the
+caller's execution context, with its own guards/atomicity; a generated Host uses a reentrant
+`WorkspaceExecutionContext` so domains that share storage can put the producer save and `Dispatch`
+inside one `Run` transaction boundary (nested `Run` calls execute inside the outer boundary instead
+of opening a second transaction). Every bound handler runs in order; the fan-out fails fast and
+atomically — the first failed handler stops later deliveries and rolls back the producer (a
+generated consumer handler runs inside the producer action and a failing handler makes the caller
+discard its scoped DbContext; the simulator restores every domain state). Consumer domains on a
+different database/target keep independent saves, so cross-database fan-out is not atomic.
 Owned in-process domains do not use an in-memory outbox queue. An explicit `TransactionalOutbox`
 abstract contract + `TransactionalOutboxBoundary` exists only for external/async boundaries
 (third-party APIs or cross-service relays): its base constructor admits only those boundary kinds,
@@ -2787,14 +2810,18 @@ shows the producing step, each `event` entry (name, payload, idempotency key) an
 handler step or failure, in deterministic depth-first consumer/binding order (a handler that raises a
 nested contract event delivers it before the next sibling handler). Every bound handler runs; a
 failed handler surfaces as a failed delivery trace that marks the step (and CLI/MCP scenario)
-unsuccessful while never rolling back the producer. `poly_simulate`'s `autoDeliver` (default true)
-selects this synchronous mode. `autoDeliver: false` (CLI `--defer`) explicitly simulates an
-external/cross-service outbox relay: it holds events until a `drain` step, calling `drain` without
-that explicit mode is refused, and switching back to synchronous mode while relay events are pending
-is refused until they are drained or the simulator is reset. Each event is delivered to every existing instance
-of the consumer entity that owns the bound handler action, in creation order; the handler action
-runs once per instance. Ordering, event ids and idempotency keys are deterministic (executor-created
-instance ids remain process-local GUIDs). A bind to a read-only operation endpoint dispatches to the
+unsuccessful and rolls back the producer and every consumer state atomically. `poly_simulate`'s
+`autoDeliver` (default true) selects this synchronous mode. `autoDeliver: false` (CLI `--defer`)
+explicitly simulates an external/cross-service outbox relay: it holds events until a `drain` step,
+calling `drain` without that explicit mode is refused, and switching back to synchronous mode while
+relay events are pending is refused until they are drained or the simulator is reset. Each event is
+delivered by receiver scope: a stateless handler runs payload validation with no row; a filtered
+handler applies to the consumer entity instances matching its explicit `where` clause and/or inline
+top-level `require` equality filters (failing closed `MissingTarget` when none matches, never
+falling back to another entity or row); an explicit `broadcast` handler runs once per existing
+instance of the consumer entity in creation order (zero instances is a successful no-op). Ordering,
+event ids and idempotency keys are deterministic (executor-created instance ids remain process-local
+GUIDs). A bind to a read-only operation endpoint dispatches to the
 producer domain's lowered action on the same simulator, translating producer failure kind, path and
 guard without running the consumer local body; a successful producer call then runs the consumer
 body.

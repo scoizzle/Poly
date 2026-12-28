@@ -330,6 +330,23 @@ internal static class DomainModelDiagnosticCodes {
     public const string ContractEventProducerKey = "DMCON025";
 
     /// <summary>
+    /// A stateful contract-event handler does not identify its receiver: it has no explicit receiver
+    /// <c>where</c> clause on the bind, no inline <c>require</c> payload equality filter on the action,
+    /// and no explicit <c>broadcast</c> declaration. Fail closed: name the receiver property and payload
+    /// field in a <c>where</c> clause, filter with an inline <c>require</c> equality, or declare
+    /// <c>broadcast</c> when every instance should receive the event.
+    /// </summary>
+    public const string ContractEventReceiverUnidentified = "DMCON026";
+
+    /// <summary>
+    /// A contract-event bind's receiver declaration is malformed or invalid: a <c>where</c> clause
+    /// names a receiver property that is missing or not a scalar property of the handler's entity,
+    /// names a payload field missing from the local payload shape or with a mismatched type, or the
+    /// bind declares both <c>where</c> and <c>broadcast</c>. Fail closed.
+    /// </summary>
+    public const string ContractEventReceiverBinding = "DMCON027";
+
+    /// <summary>
     /// #684 C-05: a constraint no loaded library compiles. <c>unique</c> is the one
     /// shipped record: its guard is the storage port, so a document that lists
     /// <c>uses</c> without <c>persistence</c> or a vendor library would have it

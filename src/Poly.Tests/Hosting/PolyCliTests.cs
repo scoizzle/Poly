@@ -955,6 +955,8 @@ public class PolyCliTests {
 
         DocumentFeed: entity {
           Id: Text
+          proposal: Proposal optional
+          proposalId: Text default("")
           Revision: Number default(0)
           DocumentId: Text default("")
           Accepted: action (request: ProposalAcceptedPayload) {
@@ -962,7 +964,7 @@ public class PolyCliTests {
           }
         }
 
-        ObserveProposalAccepted: bind Authoring ProposalAccepted to Accepted request where DocumentId == request.documentId
+        ObserveProposalAccepted: bind Authoring ProposalAccepted to Accepted request
         """;
 
     private const string V13Billing = """
@@ -1068,7 +1070,7 @@ public class PolyCliTests {
         var steps = """
             [
               {"op":"create","domain":"authoring","entity":"Proposal","properties":{"Id":"p1"},"as":"p"},
-              {"op":"create","domain":"realtime","entity":"DocumentFeed","properties":{"Id":"p1","DocumentId":"doc_1"},"as":"f"},
+              {"op":"create","domain":"realtime","entity":"DocumentFeed","properties":{"Id":"p1","proposalId":"p1","DocumentId":"doc_1"},"as":"f"},
               {"op":"create","domain":"billing","entity":"Entitlement","properties":{"Id":"e1","Limit":10},"as":"e"},
               {"op":"create","domain":"mcp","entity":"Quota","properties":{"Id":"q1"},"as":"q"},
               {"op":"invoke","domain":"authoring","instanceId":"p","action":"Accept","args":{"request":{"documentId":"doc_1","revision":42}}},
@@ -1102,7 +1104,7 @@ public class PolyCliTests {
         var steps = """
             [
               {"op":"create","domain":"authoring","entity":"Proposal","properties":{"Id":"p1"},"as":"p"},
-              {"op":"create","domain":"realtime","entity":"DocumentFeed","properties":{"Id":"p1","DocumentId":"doc_1"},"as":"f"},
+              {"op":"create","domain":"realtime","entity":"DocumentFeed","properties":{"Id":"p1","proposalId":"p1","DocumentId":"doc_1"},"as":"f"},
               {"op":"invoke","domain":"authoring","instanceId":"p","action":"Accept","args":{"request":{"documentId":"doc_1","revision":42}}},
               {"op":"get","domain":"realtime","instanceId":"f"},
               {"op":"drain"}
@@ -1131,6 +1133,8 @@ public class PolyCliTests {
 
             AuditLog: entity {
               Id: Text
+              proposal: Proposal optional
+              proposalId: Text default("")
               Revision: Number default(0)
               DocumentId: Text default("")
               Accepted: action (request: ProposalAcceptedPayload) require Never {
@@ -1139,7 +1143,7 @@ public class PolyCliTests {
               Never: policy { Revision < 0 }
             }
 
-            ObserveProposalAccepted: bind Authoring ProposalAccepted to Accepted request where DocumentId == request.documentId
+            ObserveProposalAccepted: bind Authoring ProposalAccepted to Accepted request
             """;
         var dir = HostingTestSupport.TempDir();
         Write(dir, "authoring.poly", V13Authoring);
@@ -1147,7 +1151,7 @@ public class PolyCliTests {
         var steps = """
             [
               {"op":"create","domain":"authoring","entity":"Proposal","properties":{"Id":"p1"},"as":"p"},
-              {"op":"create","domain":"zeta","entity":"AuditLog","properties":{"Id":"p1","DocumentId":"doc_1"},"as":"f"},
+              {"op":"create","domain":"zeta","entity":"AuditLog","properties":{"Id":"p1","proposalId":"p1","DocumentId":"doc_1"},"as":"f"},
               {"op":"invoke","domain":"authoring","instanceId":"p","action":"Accept","args":{"request":{"documentId":"doc_1","revision":42}}}
             ]
             """;
@@ -1170,7 +1174,7 @@ public class PolyCliTests {
         var steps = """
             [
               {"op":"create","domain":"authoring","entity":"Proposal","properties":{"Id":"p1"},"as":"p"},
-              {"op":"create","domain":"realtime","entity":"DocumentFeed","properties":{"Id":"p1","DocumentId":"doc_1"},"as":"f"},
+              {"op":"create","domain":"realtime","entity":"DocumentFeed","properties":{"Id":"p1","proposalId":"p1","DocumentId":"doc_1"},"as":"f"},
               {"op":"invoke","domain":"authoring","instanceId":"p","action":"Accept","args":{"request":{"documentId":"doc_1","revision":42}}},
               {"op":"get","domain":"realtime","instanceId":"f"},
               {"op":"drain"},

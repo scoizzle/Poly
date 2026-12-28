@@ -7,8 +7,9 @@ namespace Poly.Tests.Compilation;
 
 /// <summary>
 /// WorkspaceSimulator event propagation through the shared subscriber plan: stateless handlers
-/// need no rows, stateful handlers apply only to declared equality filters or explicit broadcast
-/// receivers, filtered misses fail closed MissingTarget with atomic rollback, and unrelated entity
+/// need no rows, stateful handlers hydrate only the consumer rows whose companion key matches the
+/// event's producer key through the handler's direct relationship, zero related rows is a
+/// successful no-op, and a failing handler rolls the whole step back atomically. Unrelated entity
 /// types stay untouched. All ids are independently prefixed like the ui-backend workspace.
 /// </summary>
 public sealed class WorkspaceSimulatorEventPropagationTests {
@@ -96,6 +97,8 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
 
         ProjectionResult: entity key(Id) {
           Id: Text unique prefixed("proj_")
+          run: DecompositionRun optional
+          runId: Text default("")
           draftRecorded: Boolean default(false)
           OnDraftRecorded: action (request: DraftRecordedPayload) {
             assign draftRecorded to true
@@ -107,7 +110,7 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
           marked: Boolean default(false)
         }
 
-        ObserveDraftRecorded: bind Decomposition DraftRecorded to OnDraftRecorded request broadcast
+        ObserveDraftRecorded: bind Decomposition DraftRecorded to OnDraftRecorded request
         """;
 
     private const string ParityProducer = """
@@ -138,6 +141,8 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
 
         CutoverPlan: entity key(Id) {
           Id: Text unique prefixed("cutover_")
+          report: ParityReport optional
+          reportId: Text default("")
           parityLinked: Boolean default(false)
           OnParityCompleted: action (request: ParityCompletedPayload) {
             assign parityLinked to true
@@ -149,7 +154,7 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
           moved: Boolean default(false)
         }
 
-        ObserveParityCompleted: bind Parity ParityCompleted to OnParityCompleted request broadcast
+        ObserveParityCompleted: bind Parity ParityCompleted to OnParityCompleted request
         """;
 
     private const string FilterProducer = """
@@ -180,9 +185,11 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
 
         Row: entity key(Id) {
           Id: Text unique prefixed("row_")
-          slot: Text
+          run: Run optional
+          runId: Text default("")
+          slot: Text default("")
           note: Text default("")
-          OnFire: action (request: FilterPayload) require request.targetSlot == slot {
+          OnFire: action (request: FilterPayload) require Length(request.targetSlot) > 0 {
             assign note to request.note
           }
         }
@@ -195,28 +202,6 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
         Observe: bind Producer Fired to OnFire request
         """;
 
-    private const string ExplicitWhereConsumer = """
-        domain Consumer
-        uses sqlite
-        uses producer
-
-        Row: entity key(Id) {
-          Id: Text unique prefixed("row_")
-          slot: Text
-          note: Text default("")
-          OnFire: action (request: FilterPayload) {
-            assign note to request.note
-          }
-        }
-
-        Unrelated: entity key(Id) {
-          Id: Text unique prefixed("other_")
-          note: Text default("")
-        }
-
-        Observe: bind Producer Fired to OnFire request where slot == request.targetSlot
-        """;
-
     private const string ConditionalFilterConsumer = """
         domain Consumer
         uses sqlite
@@ -224,6 +209,8 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
 
         Row: entity key(Id) {
           Id: Text unique prefixed("row_")
+          run: Run optional
+          runId: Text default("")
           slot: Text
           seen: Number default(0)
           hits: Number default(0)
@@ -235,7 +222,46 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
           }
         }
 
-        Observe: bind Producer Fired to OnFire request broadcast
+        Observe: bind Producer Fired to OnFire request
+        """;
+
+    private const string FailingProducer = """
+        domain Producer
+        uses sqlite
+
+        public value FailurePayload {
+          note: Text
+        }
+
+        public entity Run key(Id) {
+          Id: Text unique prefixed("run_")
+          fired: Boolean default(false)
+          public action Fire (request: FailurePayload) {
+            assign fired to true
+          }
+        }
+
+        Fired: event FailurePayload on Run.Fire
+        """;
+
+    private const string FailingConsumer = """
+        domain Consumer
+        uses sqlite
+        uses producer
+
+        Row: entity key(Id) {
+          Id: Text
+          run: Run optional
+          runId: Text default("")
+          flag: Boolean default(false)
+          status: Text default("")
+          Allowed: policy { not flag }
+          OnFire: action (request: FailurePayload) require Allowed {
+            assign status to "done"
+          }
+        }
+
+        Observe: bind Producer Fired to OnFire request
         """;
 
     private static WorkspaceCompileResult CompileRaw(params (string File, string Source)[] documents) =>
@@ -257,6 +283,16 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
             ["baseRevision"] = 7L,
             ["reviewerDisplayName"] = "Ada",
             ["at"] = new DateTime(2026, 12, 27, 12, 0, 0, DateTimeKind.Utc),
+        },
+    };
+
+    private static Dictionary<string, object?> DraftPayload() => new() {
+        ["request"] = new Dictionary<string, object?> {
+            ["domainName"] = "orders",
+            ["tableCount"] = 3L,
+            ["draftSuccess"] = true,
+            ["errorCount"] = 0L,
+            ["published"] = true,
         },
     };
 
@@ -287,7 +323,7 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
     }
 
     [Test]
-    public async Task Simulator_DraftRecorded_ExplicitBroadcastUpdatesEveryProjectionResultAndLeavesOtherEntitiesUntouched() {
+    public async Task Simulator_DraftRecorded_RelationshipUpdatesOnlyRelatedRowsAndLeavesOtherEntitiesUntouched() {
         var compiled = Compile(
             ("decomposition.poly", DecompositionProducer),
             ("projection.poly", Projection));
@@ -298,33 +334,28 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
         var eventTail = handlers[eventStart..];
         var nextMethod = eventTail.IndexOf("\n    public ", 1, StringComparison.Ordinal);
         var eventMethod = nextMethod > 0 ? eventTail[..nextMethod] : eventTail;
-        await Assert.That(eventMethod).DoesNotContain(".Where(");
+        await Assert.That(eventMethod).Contains(".Where(");
+        await Assert.That(eventMethod).Contains("x.RunId == aggregateId");
         await Assert.That(eventMethod).DoesNotContain("MissingTarget");
+        await Assert.That(eventMethod).Contains("string aggregateId");
         var simulator = new WorkspaceSimulator(compiled);
         var run = simulator.Create("decomposition", "DecompositionRun");
-        var first = simulator.Create("projection", "ProjectionResult");
-        var second = simulator.Create("projection", "ProjectionResult");
-        var third = simulator.Create("projection", "ProjectionResult");
-        var unrelated = simulator.Create("projection", "AuditNote");
-        await Assert.That(run.Succeeded && first.Succeeded && second.Succeeded && third.Succeeded && unrelated.Succeeded)
-            .IsTrue();
+        await Assert.That(run.Succeeded).IsTrue().Because(run.Message ?? "");
         var runId = Convert.ToString(simulator.FindInstance("decomposition", run.InstanceId!)!.Properties["Id"])!;
         await Assert.That(runId).StartsWith("drun_");
-        foreach (var result in new[] { first, second, third }) {
+        var first = simulator.Create("projection", "ProjectionResult", new Dictionary<string, object?> { ["runId"] = runId });
+        var second = simulator.Create("projection", "ProjectionResult", new Dictionary<string, object?> { ["runId"] = runId });
+        var third = simulator.Create("projection", "ProjectionResult", new Dictionary<string, object?> { ["runId"] = runId });
+        var unrelatedRun = simulator.Create("projection", "ProjectionResult", new Dictionary<string, object?> { ["runId"] = "drun_other" });
+        var unrelated = simulator.Create("projection", "AuditNote");
+        await Assert.That(first.Succeeded && second.Succeeded && third.Succeeded && unrelatedRun.Succeeded && unrelated.Succeeded)
+            .IsTrue().Because($"{first.Message} {second.Message} {third.Message} {unrelatedRun.Message} {unrelated.Message}");
+        foreach (var result in new[] { first, second, third, unrelatedRun }) {
             var id = Convert.ToString(simulator.FindInstance("projection", result.InstanceId!)!.Properties["Id"])!;
             await Assert.That(id).StartsWith("proj_");
-            await Assert.That(id).IsNotEqualTo(runId);
         }
 
-        var published = simulator.Invoke("decomposition", run.InstanceId!, "PublishDraft", new Dictionary<string, object?> {
-            ["request"] = new Dictionary<string, object?> {
-                ["domainName"] = "orders",
-                ["tableCount"] = 3L,
-                ["draftSuccess"] = true,
-                ["errorCount"] = 0L,
-                ["published"] = true,
-            },
-        });
+        var published = simulator.Invoke("decomposition", run.InstanceId!, "PublishDraft", DraftPayload());
 
         await Assert.That(published.Succeeded).IsTrue().Because(published.Message ?? "");
         await Assert.That(published.Deliveries.Count).IsEqualTo(3);
@@ -332,22 +363,16 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
         foreach (var result in new[] { first, second, third })
             await Assert.That(Convert.ToBoolean(simulator.FindInstance("projection", result.InstanceId!)!.Properties["draftRecorded"]))
                 .IsTrue();
+        await Assert.That(Convert.ToBoolean(simulator.FindInstance("projection", unrelatedRun.InstanceId!)!.Properties["draftRecorded"]))
+            .IsFalse();
         await Assert.That(Convert.ToBoolean(simulator.FindInstance("projection", unrelated.InstanceId!)!.Properties["marked"]))
             .IsFalse();
 
-        // Explicit broadcast with zero existing target instances is a successful no-op, never MissingTarget.
+        // Zero related rows is a successful no-op, never MissingTarget.
         simulator.Reset();
         var emptyRun = simulator.Create("decomposition", "DecompositionRun");
         await Assert.That(emptyRun.Succeeded).IsTrue();
-        var noop = simulator.Invoke("decomposition", emptyRun.InstanceId!, "PublishDraft", new Dictionary<string, object?> {
-            ["request"] = new Dictionary<string, object?> {
-                ["domainName"] = "orders",
-                ["tableCount"] = 0L,
-                ["draftSuccess"] = false,
-                ["errorCount"] = 1L,
-                ["published"] = false,
-            },
-        });
+        var noop = simulator.Invoke("decomposition", emptyRun.InstanceId!, "PublishDraft", DraftPayload());
         await Assert.That(noop.Succeeded).IsTrue().Because(noop.Message ?? "");
         await Assert.That(noop.Deliveries.Count).IsEqualTo(1);
         await Assert.That(noop.Deliveries[0].Succeeded).IsTrue();
@@ -357,19 +382,21 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
     }
 
     [Test]
-    public async Task Simulator_ParityCompleted_ExplicitBroadcastUpdatesEveryCutoverPlanAndLeavesOtherEntitiesUntouched() {
+    public async Task Simulator_ParityCompleted_RelationshipUpdatesOnlyRelatedCutoverPlansAndLeavesOtherEntitiesUntouched() {
         var compiled = Compile(
             ("parity.poly", ParityProducer),
             ("cutover.poly", Cutover));
         var simulator = new WorkspaceSimulator(compiled);
         var report = simulator.Create("parity", "ParityReport");
-        var firstPlan = simulator.Create("cutover", "CutoverPlan");
-        var secondPlan = simulator.Create("cutover", "CutoverPlan");
-        var slice = simulator.Create("cutover", "CutoverSlice");
-        await Assert.That(report.Succeeded && firstPlan.Succeeded && secondPlan.Succeeded && slice.Succeeded).IsTrue();
+        await Assert.That(report.Succeeded).IsTrue().Because(report.Message ?? "");
         var reportId = Convert.ToString(simulator.FindInstance("parity", report.InstanceId!)!.Properties["Id"])!;
         await Assert.That(reportId).StartsWith("parity_");
-        foreach (var plan in new[] { firstPlan, secondPlan }) {
+        var firstPlan = simulator.Create("cutover", "CutoverPlan", new Dictionary<string, object?> { ["reportId"] = reportId });
+        var secondPlan = simulator.Create("cutover", "CutoverPlan", new Dictionary<string, object?> { ["reportId"] = reportId });
+        var unrelatedPlan = simulator.Create("cutover", "CutoverPlan", new Dictionary<string, object?> { ["reportId"] = "parity_other" });
+        var slice = simulator.Create("cutover", "CutoverSlice");
+        await Assert.That(firstPlan.Succeeded && secondPlan.Succeeded && unrelatedPlan.Succeeded && slice.Succeeded).IsTrue();
+        foreach (var plan in new[] { firstPlan, secondPlan, unrelatedPlan }) {
             var id = Convert.ToString(simulator.FindInstance("cutover", plan.InstanceId!)!.Properties["Id"])!;
             await Assert.That(id).StartsWith("cutover_");
             await Assert.That(id).IsNotEqualTo(reportId);
@@ -389,23 +416,27 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
         foreach (var plan in new[] { firstPlan, secondPlan })
             await Assert.That(Convert.ToBoolean(simulator.FindInstance("cutover", plan.InstanceId!)!.Properties["parityLinked"]))
                 .IsTrue();
+        await Assert.That(Convert.ToBoolean(simulator.FindInstance("cutover", unrelatedPlan.InstanceId!)!.Properties["parityLinked"]))
+            .IsFalse();
         await Assert.That(Convert.ToBoolean(simulator.FindInstance("cutover", slice.InstanceId!)!.Properties["moved"]))
             .IsFalse();
     }
 
     [Test]
-    public async Task Simulator_FilteredHandler_UpdatesOnlyMatchingRows_AndMissingTargetRollsBack() {
+    public async Task Simulator_RelationshipHandler_UpdatesOnlyRelatedRows_AndZeroRelatedIsNoOp() {
         var compiled = Compile(
             ("producer.poly", FilterProducer),
             ("consumer.poly", FilterConsumer));
         var simulator = new WorkspaceSimulator(compiled);
         var run = simulator.Create("producer", "Run");
-        var rowA1 = simulator.Create("consumer", "Row", new Dictionary<string, object?> { ["slot"] = "a" });
-        var rowB1 = simulator.Create("consumer", "Row", new Dictionary<string, object?> { ["slot"] = "b" });
-        var rowA2 = simulator.Create("consumer", "Row", new Dictionary<string, object?> { ["slot"] = "a" });
-        var rowB2 = simulator.Create("consumer", "Row", new Dictionary<string, object?> { ["slot"] = "b" });
+        await Assert.That(run.Succeeded).IsTrue().Because(run.Message ?? "");
+        var runId = Convert.ToString(simulator.FindInstance("producer", run.InstanceId!)!.Properties["Id"])!;
+        var rowA1 = simulator.Create("consumer", "Row", new Dictionary<string, object?> { ["runId"] = runId, ["slot"] = "a" });
+        var rowB1 = simulator.Create("consumer", "Row", new Dictionary<string, object?> { ["runId"] = runId, ["slot"] = "b" });
+        var rowA2 = simulator.Create("consumer", "Row", new Dictionary<string, object?> { ["runId"] = "run_other", ["slot"] = "a" });
+        var rowB2 = simulator.Create("consumer", "Row", new Dictionary<string, object?> { ["runId"] = "run_other", ["slot"] = "b" });
         var unrelated = simulator.Create("consumer", "Unrelated");
-        await Assert.That(run.Succeeded && rowA1.Succeeded && rowB1.Succeeded && rowA2.Succeeded
+        await Assert.That(rowA1.Succeeded && rowB1.Succeeded && rowA2.Succeeded
             && rowB2.Succeeded && unrelated.Succeeded).IsTrue();
 
         var matched = simulator.Invoke("producer", run.InstanceId!, "Fire", new Dictionary<string, object?> {
@@ -421,11 +452,11 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
         await Assert.That(matched.Deliveries.All(delivery => delivery.Succeeded)).IsTrue();
         await Assert.That(Convert.ToString(simulator.FindInstance("consumer", rowB1.InstanceId!)!.Properties["note"]))
             .IsEqualTo("changed");
-        await Assert.That(Convert.ToString(simulator.FindInstance("consumer", rowB2.InstanceId!)!.Properties["note"]))
-            .IsEqualTo("changed");
         await Assert.That(Convert.ToString(simulator.FindInstance("consumer", rowA1.InstanceId!)!.Properties["note"]))
-            .IsEqualTo("");
+            .IsEqualTo("changed");
         await Assert.That(Convert.ToString(simulator.FindInstance("consumer", rowA2.InstanceId!)!.Properties["note"]))
+            .IsEqualTo("");
+        await Assert.That(Convert.ToString(simulator.FindInstance("consumer", rowB2.InstanceId!)!.Properties["note"]))
             .IsEqualTo("");
         await Assert.That(Convert.ToString(simulator.FindInstance("consumer", unrelated.InstanceId!)!.Properties["note"]))
             .IsEqualTo("");
@@ -442,30 +473,32 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
             },
         });
 
-        await Assert.That(missing.Succeeded).IsFalse();
-        await Assert.That(missing.HasDeliveryFailure).IsTrue();
+        await Assert.That(missing.Succeeded).IsTrue().Because(missing.Message ?? "");
         await Assert.That(missing.Deliveries.Count).IsEqualTo(1);
-        await Assert.That(missing.Deliveries[0].Succeeded).IsFalse();
-        await Assert.That(missing.Deliveries[0].Failure!.Kind).IsEqualTo(FailureKind.MissingTarget);
+        await Assert.That(missing.Deliveries[0].Succeeded).IsTrue();
+        await Assert.That(missing.Deliveries[0].InstanceId).IsNull();
         await Assert.That(Convert.ToBoolean(simulator.FindInstance("producer", secondRun.InstanceId!)!.Properties["fired"]))
-            .IsFalse();
+            .IsTrue();
         await Assert.That(Convert.ToString(simulator.FindInstance("consumer", rowB1.InstanceId!)!.Properties["note"]))
             .IsEqualTo("changed");
-        await Assert.That(Convert.ToString(simulator.FindInstance("consumer", rowA1.InstanceId!)!.Properties["note"]))
+        await Assert.That(Convert.ToString(simulator.FindInstance("consumer", rowA2.InstanceId!)!.Properties["note"]))
             .IsEqualTo("");
     }
 
     [Test]
-    public async Task Simulator_BroadcastIfComparison_SeenEveryRowHitsMatchingRows() {
+    public async Task Simulator_RelatedRows_ConditionalActionSeesOnlyRelatedRows() {
         var compiled = Compile(
             ("producer.poly", FilterProducer),
             ("consumer.poly", ConditionalFilterConsumer));
         var simulator = new WorkspaceSimulator(compiled);
         var run = simulator.Create("producer", "Run");
-        var rowA1 = simulator.Create("consumer", "Row", new Dictionary<string, object?> { ["slot"] = "a" });
-        var rowB = simulator.Create("consumer", "Row", new Dictionary<string, object?> { ["slot"] = "b" });
-        var rowA2 = simulator.Create("consumer", "Row", new Dictionary<string, object?> { ["slot"] = "a" });
-        await Assert.That(run.Succeeded && rowA1.Succeeded && rowB.Succeeded && rowA2.Succeeded).IsTrue();
+        await Assert.That(run.Succeeded).IsTrue().Because(run.Message ?? "");
+        var runId = Convert.ToString(simulator.FindInstance("producer", run.InstanceId!)!.Properties["Id"])!;
+        var rowA1 = simulator.Create("consumer", "Row", new Dictionary<string, object?> { ["runId"] = runId, ["slot"] = "a" });
+        var rowB = simulator.Create("consumer", "Row", new Dictionary<string, object?> { ["runId"] = runId, ["slot"] = "b" });
+        var rowA2 = simulator.Create("consumer", "Row", new Dictionary<string, object?> { ["runId"] = runId, ["slot"] = "a" });
+        var unrelated = simulator.Create("consumer", "Row", new Dictionary<string, object?> { ["runId"] = "run_other", ["slot"] = "a" });
+        await Assert.That(rowA1.Succeeded && rowB.Succeeded && rowA2.Succeeded && unrelated.Succeeded).IsTrue();
 
         var first = simulator.Invoke("producer", run.InstanceId!, "Fire", new Dictionary<string, object?> {
             ["request"] = new Dictionary<string, object?> {
@@ -485,6 +518,7 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
         await Assert.That(Convert.ToInt64(simulator.FindInstance("consumer", rowA1.InstanceId!)!.Properties["hits"])).IsEqualTo(1L);
         await Assert.That(Convert.ToInt64(simulator.FindInstance("consumer", rowB.InstanceId!)!.Properties["hits"])).IsEqualTo(0L);
         await Assert.That(Convert.ToInt64(simulator.FindInstance("consumer", rowA2.InstanceId!)!.Properties["hits"])).IsEqualTo(1L);
+        await Assert.That(Convert.ToInt64(simulator.FindInstance("consumer", unrelated.InstanceId!)!.Properties["seen"])).IsEqualTo(0L);
 
         var second = simulator.Invoke("producer", run.InstanceId!, "Fire", new Dictionary<string, object?> {
             ["request"] = new Dictionary<string, object?> {
@@ -502,14 +536,69 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
         await Assert.That(Convert.ToInt64(simulator.FindInstance("consumer", rowA1.InstanceId!)!.Properties["hits"])).IsEqualTo(1L);
         await Assert.That(Convert.ToInt64(simulator.FindInstance("consumer", rowB.InstanceId!)!.Properties["hits"])).IsEqualTo(1L);
         await Assert.That(Convert.ToInt64(simulator.FindInstance("consumer", rowA2.InstanceId!)!.Properties["hits"])).IsEqualTo(1L);
+        await Assert.That(Convert.ToInt64(simulator.FindInstance("consumer", unrelated.InstanceId!)!.Properties["seen"])).IsEqualTo(0L);
     }
 
     [Test]
-    public async Task Compile_IfComparisonWithoutReceiverDeclaration_FailsClosedDmcon026() {
-        var consumer = ConditionalFilterConsumer.Replace(
-            "Observe: bind Producer Fired to OnFire request broadcast",
-            "Observe: bind Producer Fired to OnFire request",
-            StringComparison.Ordinal);
+    public async Task Simulator_HandlerFailure_FailsFastAndRollsBackProducerAndRelatedRows() {
+        var compiled = Compile(
+            ("producer.poly", FailingProducer),
+            ("consumer.poly", FailingConsumer));
+        var simulator = new WorkspaceSimulator(compiled);
+        var run = simulator.Create("producer", "Run");
+        await Assert.That(run.Succeeded).IsTrue().Because(run.Message ?? "");
+        var runId = Convert.ToString(simulator.FindInstance("producer", run.InstanceId!)!.Properties["Id"])!;
+        var first = simulator.Create("consumer", "Row", new Dictionary<string, object?> {
+            ["Id"] = "a",
+            ["runId"] = runId,
+        });
+        var blocked = simulator.Create("consumer", "Row", new Dictionary<string, object?> {
+            ["Id"] = "b",
+            ["runId"] = runId,
+            ["flag"] = true,
+        });
+        var later = simulator.Create("consumer", "Row", new Dictionary<string, object?> {
+            ["Id"] = "c",
+            ["runId"] = runId,
+        });
+        await Assert.That(first.Succeeded && blocked.Succeeded && later.Succeeded).IsTrue()
+            .Because($"{first.Message} {blocked.Message} {later.Message}");
+
+        var fired = simulator.Invoke("producer", run.InstanceId!, "Fire", new Dictionary<string, object?> {
+            ["request"] = new Dictionary<string, object?> { ["note"] = "nope" },
+        });
+
+        await Assert.That(fired.Succeeded).IsFalse();
+        await Assert.That(fired.HasDeliveryFailure).IsTrue();
+        await Assert.That(fired.Deliveries.Count).IsEqualTo(2);
+        await Assert.That(fired.Deliveries[0].Succeeded).IsTrue();
+        await Assert.That(fired.Deliveries[1].Failure!.Kind).IsEqualTo(FailureKind.Policy);
+        await Assert.That(Convert.ToBoolean(simulator.FindInstance("producer", run.InstanceId!)!.Properties["fired"]))
+            .IsFalse();
+        await Assert.That(Convert.ToString(simulator.FindInstance("consumer", first.InstanceId!)!.Properties["status"]))
+            .IsEqualTo("");
+        await Assert.That(Convert.ToString(simulator.FindInstance("consumer", blocked.InstanceId!)!.Properties["status"]))
+            .IsEqualTo("");
+        await Assert.That(Convert.ToString(simulator.FindInstance("consumer", later.InstanceId!)!.Properties["status"]))
+            .IsEqualTo("");
+    }
+
+    [Test]
+    public async Task Compile_StatefulHandlerWithoutRelationship_FailsClosedDmcon026() {
+        const string consumer = """
+            domain Consumer
+            uses producer
+
+            Row: entity key(Id) {
+              Id: Text unique prefixed("row_")
+              seen: Number default(0)
+              OnFire: action (request: FilterPayload) {
+                assign seen to seen + 1
+              }
+            }
+
+            Observe: bind Producer Fired to OnFire request
+            """;
         var result = CompileRaw(("producer.poly", FilterProducer), ("consumer.poly", consumer));
         var document = result.Documents.Single(candidate => candidate.DomainName == "Consumer");
         await Assert.That(document.Succeeded).IsFalse();
@@ -524,30 +613,46 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
     }
 
     [Test]
-    public async Task Simulator_ExplicitWhereTargetsOnlyMatchingRow_FailsClosedMissingTarget_GeneratorParity() {
+    public async Task Simulator_RelationshipTargetsOnlyRelatedRows_ZeroRelatedNoOp_GeneratorParity() {
         var compiled = Compile(
             ("producer.poly", FilterProducer),
-            ("consumer.poly", ExplicitWhereConsumer));
+            ("consumer.poly", FilterConsumer));
         var plan = WorkspaceCSharpGenerator.Plan(compiled.Documents);
         var internalEvents = plan.Files.Single(file => file.RelativePath == "Contracts/InternalEvents.cs").Text;
         await Assert.That(internalEvents).Contains("public sealed record ConsumerObserveInternalEvent");
         await Assert.That(internalEvents).Contains("public required string TargetSlot { get; init; }");
         await Assert.That(internalEvents).Contains("public required string Note { get; init; }");
+        await Assert.That(internalEvents).DoesNotContain("Extra");
+        var integration = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceIntegration.cs").Text;
+        await Assert.That(integration).Contains(
+            "actions.__EventOnFireAsync(__internalEvent, envelope.AggregateId, global::System.Threading.CancellationToken.None)");
+        await Assert.That(integration).DoesNotContain("__EventOnFireAsync(envelope.AggregateId,");
         var handlers = compiled.Documents.Single(document => document.DomainName == "Consumer")
             .Files.Single(file => file.FileName == "ConsumerHandlers.cs").Source;
-        await Assert.That(handlers).Contains("payload.TargetSlot");
-        await Assert.That(handlers).Contains(".Where(");
-        await Assert.That(handlers).Contains("MissingTarget");
+        var eventStart = handlers.IndexOf("__EventOnFireAsync", StringComparison.Ordinal);
+        await Assert.That(eventStart).IsGreaterThan(-1);
+        var eventTail = handlers[eventStart..];
+        var nextMethod = eventTail.IndexOf("\n    public ", 1, StringComparison.Ordinal);
+        var eventMethod = nextMethod > 0 ? eventTail[..nextMethod] : eventTail;
+        await Assert.That(eventMethod).Contains(".Where(");
+        await Assert.That(eventMethod).Contains("x.RunId == aggregateId");
+        await Assert.That(eventMethod).DoesNotContain("MissingTarget");
 
         var simulator = new WorkspaceSimulator(compiled);
         var run = simulator.Create("producer", "Run");
-        var rowA1 = simulator.Create("consumer", "Row", new Dictionary<string, object?> { ["slot"] = "a" });
-        var rowB1 = simulator.Create("consumer", "Row", new Dictionary<string, object?> { ["slot"] = "b" });
-        var rowA2 = simulator.Create("consumer", "Row", new Dictionary<string, object?> { ["slot"] = "a" });
-        var rowB2 = simulator.Create("consumer", "Row", new Dictionary<string, object?> { ["slot"] = "b" });
-        var unrelated = simulator.Create("consumer", "Unrelated");
-        await Assert.That(run.Succeeded && rowA1.Succeeded && rowB1.Succeeded && rowA2.Succeeded
-            && rowB2.Succeeded && unrelated.Succeeded).IsTrue();
+        await Assert.That(run.Succeeded).IsTrue().Because(run.Message ?? "");
+        var runId = Convert.ToString(simulator.FindInstance("producer", run.InstanceId!)!.Properties["Id"])!;
+        var related = simulator.Create("consumer", "Row", new Dictionary<string, object?> {
+            ["runId"] = runId,
+            ["slot"] = "a",
+        });
+        var unrelated = simulator.Create("consumer", "Row", new Dictionary<string, object?> {
+            ["runId"] = "run_other",
+            ["slot"] = "a",
+        });
+        var unrelatedEntity = simulator.Create("consumer", "Unrelated");
+        await Assert.That(related.Succeeded && unrelated.Succeeded && unrelatedEntity.Succeeded).IsTrue()
+            .Because($"{related.Message} {unrelated.Message} {unrelatedEntity.Message}");
 
         var matched = simulator.Invoke("producer", run.InstanceId!, "Fire", new Dictionary<string, object?> {
             ["request"] = new Dictionary<string, object?> {
@@ -558,17 +663,13 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
         });
 
         await Assert.That(matched.Succeeded).IsTrue().Because(matched.Message ?? "");
-        await Assert.That(matched.Deliveries.Count).IsEqualTo(2);
+        await Assert.That(matched.Deliveries.Count).IsEqualTo(1);
         await Assert.That(matched.Deliveries.All(delivery => delivery.Succeeded)).IsTrue();
-        await Assert.That(Convert.ToString(simulator.FindInstance("consumer", rowB1.InstanceId!)!.Properties["note"]))
+        await Assert.That(Convert.ToString(simulator.FindInstance("consumer", related.InstanceId!)!.Properties["note"]))
             .IsEqualTo("changed");
-        await Assert.That(Convert.ToString(simulator.FindInstance("consumer", rowB2.InstanceId!)!.Properties["note"]))
-            .IsEqualTo("changed");
-        await Assert.That(Convert.ToString(simulator.FindInstance("consumer", rowA1.InstanceId!)!.Properties["note"]))
-            .IsEqualTo("");
-        await Assert.That(Convert.ToString(simulator.FindInstance("consumer", rowA2.InstanceId!)!.Properties["note"]))
-            .IsEqualTo("");
         await Assert.That(Convert.ToString(simulator.FindInstance("consumer", unrelated.InstanceId!)!.Properties["note"]))
+            .IsEqualTo("");
+        await Assert.That(Convert.ToString(simulator.FindInstance("consumer", unrelatedEntity.InstanceId!)!.Properties["note"]))
             .IsEqualTo("");
 
         var secondRun = simulator.Create("producer", "Run");
@@ -581,18 +682,12 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
             },
         });
 
-        await Assert.That(missing.Succeeded).IsFalse();
-        await Assert.That(missing.HasDeliveryFailure).IsTrue();
+        await Assert.That(missing.Succeeded).IsTrue().Because(missing.Message ?? "");
         await Assert.That(missing.Deliveries.Count).IsEqualTo(1);
-        await Assert.That(missing.Deliveries[0].Succeeded).IsFalse();
-        await Assert.That(missing.Deliveries[0].Failure!.Kind).IsEqualTo(FailureKind.MissingTarget);
+        await Assert.That(missing.Deliveries[0].Succeeded).IsTrue();
+        await Assert.That(missing.Deliveries[0].InstanceId).IsNull();
         await Assert.That(Convert.ToBoolean(simulator.FindInstance("producer", secondRun.InstanceId!)!.Properties["fired"]))
-            .IsFalse();
-        // A filtered miss never falls back to another row or another entity.
-        await Assert.That(Convert.ToString(simulator.FindInstance("consumer", rowA1.InstanceId!)!.Properties["note"]))
-            .IsEqualTo("");
-        await Assert.That(Convert.ToString(simulator.FindInstance("consumer", rowA2.InstanceId!)!.Properties["note"]))
-            .IsEqualTo("");
+            .IsTrue();
         await Assert.That(Convert.ToString(simulator.FindInstance("consumer", unrelated.InstanceId!)!.Properties["note"]))
             .IsEqualTo("");
     }

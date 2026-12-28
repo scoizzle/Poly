@@ -71,6 +71,8 @@ public sealed class WorkspaceCodegenIntegrationTests {
 
         DocumentFeed: entity {
           Id: Text
+          proposal: Proposal optional
+          proposalId: Text default("")
           Revision: Number default(0)
           DocumentId: Text default("")
           Accepted: action (request: ProposalAcceptedPayload) {
@@ -78,7 +80,7 @@ public sealed class WorkspaceCodegenIntegrationTests {
           }
         }
 
-        ObserveProposalAccepted: bind Authoring ProposalAccepted to Accepted request where DocumentId == request.documentId
+        ObserveProposalAccepted: bind Authoring ProposalAccepted to Accepted request
         """;
 
     private static WorkspaceCompiler Workspace() =>

@@ -10,9 +10,9 @@ namespace Poly.Tests.Compilation;
 
 /// <summary>
 /// Event subscriber generation over internal propagation DTOs: stateless handlers validate only
-/// carried payload fields without a context or row; stateful handlers hydrate declared receivers
-/// (explicit broadcast updates every row; a declared equality filter updates only matching rows
-/// and fails closed MissingTarget when none matches); zero rows is an explicit-broadcast no-op.
+/// carried payload fields without a context or row; stateful handlers hydrate the subscriber rows
+/// whose companion scalar matches the event's producer aggregate key through the handler's direct
+/// relationship, so only related rows change and zero related rows is a successful no-op.
 /// </summary>
 public sealed class WorkspaceEventBridgeRoutingTests {
     private const string StatelessProducer = """
@@ -74,13 +74,15 @@ public sealed class WorkspaceEventBridgeRoutingTests {
 
         Receipt: entity key(Id) {
           Id: Text unique prefixed("rcpt_")
+          run: Run optional
+          runId: Text default("")
           changed: Boolean default(false)
           OnChanged: action (request: Changed) {
             assign changed to true
           }
         }
 
-        ObserveRunChanged: bind Producer RunChanged to OnChanged request broadcast
+        ObserveRunChanged: bind Producer RunChanged to OnChanged request
         """;
 
     private const string ShadowProducer = """
@@ -108,13 +110,15 @@ public sealed class WorkspaceEventBridgeRoutingTests {
         uses producer
 
         Item: entity {
+          run: Run optional
+          runId: Text default("")
           changed: Boolean default(false)
           OnChanged: action (request: Changed) {
             assign changed to true
           }
         }
 
-        ObserveRunChanged: bind Producer RunChanged to OnChanged request broadcast
+        ObserveRunChanged: bind Producer RunChanged to OnChanged request
         """;
 
     private static WorkspaceCompileResult Compile(params (string File, string Source)[] documents) {
@@ -310,15 +314,22 @@ public sealed class WorkspaceEventBridgeRoutingTests {
     }
 
     [Test]
-    public async Task HostEventBridge_ExplicitBroadcastStatefulHandler_UpdatesEveryRow_ZeroRowsNoOp_SimulatorParity() {
+    public async Task HostEventBridge_RelationshipStatefulHandler_UpdatesOnlyRelatedRows_ZeroRelatedNoOp_SimulatorParity() {
         var compiled = Compile(("producer.poly", StatefulProducer), ("consumer.poly", StatefulConsumer));
         var plan = WorkspaceCSharpGenerator.Plan(compiled.Documents);
         var integration = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceIntegration.cs").Text;
         await Assert.That(integration).Contains(
             "var __internalEvent = new global::Poly.Generated.Internal.ConsumerObserveRunChangedInternalEvent();");
         await Assert.That(integration).Contains(
-            "actions.__EventOnChangedAsync(__internalEvent, global::System.Threading.CancellationToken.None)");
-        await Assert.That(integration).DoesNotContain("__EventOnChangedAsync(envelope.AggregateId");
+            "actions.__EventOnChangedAsync(__internalEvent, envelope.AggregateId, global::System.Threading.CancellationToken.None)");
+        await Assert.That(integration).DoesNotContain(
+            "__EventOnChangedAsync(__internalEvent, global::System.Threading.CancellationToken.None)");
+        await Assert.That(integration).DoesNotContain("__EventOnChangedAsync(envelope.AggregateId,");
+        var handlers = compiled.Documents.Single(document => document.DomainName == "Consumer")
+            .Files.Single(file => file.FileName == "ConsumerHandlers.cs").Source;
+        await Assert.That(handlers).Contains("x.RunId == aggregateId");
+        await Assert.That(handlers).Contains("Where");
+        await Assert.That(handlers).Contains("string aggregateId");
 
         const string probe = """
             using System;
@@ -352,104 +363,71 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                     consumerConnection.Open();
                     var consumerOptions = new DbContextOptionsBuilder<ConsumerDbContext>().UseSqlite(consumerConnection).Options;
 
+                    string firstRunId;
                     using (var seed = new ProducerDbContext(producerOptions))
+                    {
                         seed.Database.EnsureCreated();
+                        var run = Must(global::Producer.Run.Create());
+                        firstRunId = run.Id;
+                        seed.Set<global::Producer.Run>().Add(run);
+                        seed.SaveChanges();
+                        if (!firstRunId.StartsWith("prun_", StringComparison.Ordinal))
+                            return "producer id did not use its own prefix";
+                    }
                     using (var seed = new ConsumerDbContext(consumerOptions))
+                    {
                         seed.Database.EnsureCreated();
+                        seed.Set<Receipt>().Add(Must(Receipt.Create(runId: firstRunId)));
+                        seed.Set<Receipt>().Add(Must(Receipt.Create(runId: firstRunId)));
+                        seed.Set<Receipt>().Add(Must(Receipt.Create(runId: "prun_unrelated")));
+                        seed.SaveChanges();
+                        if (seed.Set<Receipt>().ToList().Any(receipt => !receipt.Id.StartsWith("rcpt_", StringComparison.Ordinal)
+                            || receipt.Id == firstRunId))
+                            return "consumer ids were not independently prefixed";
+                    }
 
                     var bridge = new ConsumerObserveRunChangedEventHandler(consumerOptions);
                     var dispatcher = new ProducerRunChangedEventDispatcher
                     {
                         ConsumerObserveRunChangedHandler = bridge.Handle,
                     };
-
-                    string soleReceiptId;
-                    using (var db = new ConsumerDbContext(consumerOptions))
-                    {
-                        var receipt = Must(Receipt.Create());
-                        soleReceiptId = receipt.Id;
-                        db.Set<Receipt>().Add(receipt);
-                        db.SaveChanges();
-                    }
-                    if (!soleReceiptId.StartsWith("rcpt_", StringComparison.Ordinal))
-                        return "consumer id did not use its own prefix";
-
-                    string firstRunId;
                     using (var db = new ProducerDbContext(producerOptions))
                     {
-                        var run = Must(global::Producer.Run.Create());
-                        firstRunId = run.Id;
-                        db.Set<global::Producer.Run>().Add(run);
-                        db.SaveChanges();
-                        if (!firstRunId.StartsWith("prun_", StringComparison.Ordinal) || firstRunId == soleReceiptId)
-                            return "producer and consumer ids were not independently prefixed";
                         var actions = new RunActions(db, dispatcher);
                         var fired = actions.FireAsync(firstRunId, "why", System.Threading.CancellationToken.None).GetAwaiter().GetResult();
                         if (!fired.IsSuccess)
-                            return $"explicit-broadcast dispatch failed: {fired.ErrorMessage}";
+                            return $"relationship dispatch failed: {fired.ErrorMessage}";
                     }
                     using (var verifyProducer = new ProducerDbContext(producerOptions))
                     {
                         if (!verifyProducer.Set<global::Producer.Run>().Single(run => run.Id == firstRunId).Fired)
-                            return "explicit-broadcast dispatch did not persist producer state";
+                            return "relationship dispatch did not persist producer state";
                     }
                     using (var verifyConsumer = new ConsumerDbContext(consumerOptions))
                     {
-                        var receipts = verifyConsumer.Set<Receipt>().ToList();
-                        if (receipts.Count != 1 || receipts[0].Id != soleReceiptId || !receipts[0].Changed)
-                            return "explicit-broadcast dispatch did not update the sole consumer row";
+                        if (verifyConsumer.Set<Receipt>().Count(receipt => receipt.RunId == firstRunId && receipt.Changed) != 2)
+                            return "relationship dispatch did not update every related consumer row";
+                        if (verifyConsumer.Set<Receipt>().Single(receipt => receipt.RunId == "prun_unrelated").Changed)
+                            return "relationship dispatch updated an unrelated consumer row";
                     }
 
-                    // Multiple consumer rows: the unfiltered handler updates every one of them.
-                    using (var db = new ConsumerDbContext(consumerOptions))
-                    {
-                        db.Set<Receipt>().Add(Must(Receipt.Create()));
-                        db.SaveChanges();
-                    }
-                    string secondReceiptId;
-                    using (var db = new ConsumerDbContext(consumerOptions))
-                        secondReceiptId = db.Set<Receipt>().Single(receipt => receipt.Id != soleReceiptId).Id;
+                    // Zero related rows is a successful no-op, never MissingTarget.
+                    string emptyRunId;
                     using (var db = new ProducerDbContext(producerOptions))
                     {
                         var run = Must(global::Producer.Run.Create());
+                        emptyRunId = run.Id;
                         db.Set<global::Producer.Run>().Add(run);
                         db.SaveChanges();
                         var actions = new RunActions(db, dispatcher);
-                        var updated = actions.FireAsync(run.Id, "why", System.Threading.CancellationToken.None).GetAwaiter().GetResult();
-                        if (!updated.IsSuccess)
-                            return $"multiple-row explicit-broadcast dispatch failed: {updated.ErrorMessage}";
-                    }
-                    using (var verifyProducer = new ProducerDbContext(producerOptions))
-                    {
-                        if (verifyProducer.Set<global::Producer.Run>().Count(run => run.Fired) != 2)
-                            return "failed multiple-row explicit-broadcast dispatch persisted producer state";
-                    }
-                    using (var verifyConsumer = new ConsumerDbContext(consumerOptions))
-                    {
-                        if (!verifyConsumer.Set<Receipt>().Single(receipt => receipt.Id == secondReceiptId).Changed)
-                            return "multiple-row dispatch did not update the second consumer row";
-                    }
-
-                    // Zero consumer rows is a successful no-op, never MissingTarget.
-                    using (var db = new ConsumerDbContext(consumerOptions))
-                    {
-                        db.Set<Receipt>().RemoveRange(db.Set<Receipt>().ToList());
-                        db.SaveChanges();
-                    }
-                    using (var db = new ProducerDbContext(producerOptions))
-                    {
-                        var run = Must(global::Producer.Run.Create());
-                        db.Set<global::Producer.Run>().Add(run);
-                        db.SaveChanges();
-                        var actions = new RunActions(db, dispatcher);
-                        var empty = actions.FireAsync(run.Id, "why", System.Threading.CancellationToken.None).GetAwaiter().GetResult();
+                        var empty = actions.FireAsync(emptyRunId, "why", System.Threading.CancellationToken.None).GetAwaiter().GetResult();
                         if (!empty.IsSuccess)
-                            return $"empty consumer did not succeed as a no-op: {empty.ErrorMessage}";
+                            return $"zero-related dispatch did not succeed as a no-op: {empty.ErrorMessage}";
                     }
                     using (var verifyProducer = new ProducerDbContext(producerOptions))
                     {
-                        if (verifyProducer.Set<global::Producer.Run>().Count(run => run.Fired) != 3)
-                            return "zero-row no-op did not persist producer state";
+                        if (!verifyProducer.Set<global::Producer.Run>().Single(run => run.Id == emptyRunId).Fired)
+                            return "zero-related no-op did not persist producer state";
                     }
                     return "ok";
                 }
@@ -460,30 +438,27 @@ public sealed class WorkspaceEventBridgeRoutingTests {
 
         var simulator = new WorkspaceSimulator(compiled);
         var run = simulator.Create("producer", "Run");
-        var receipt = simulator.Create("consumer", "Receipt");
-        await Assert.That(run.Succeeded && receipt.Succeeded).IsTrue().Because($"{run.Message} {receipt.Message}");
-        await Assert.That(receipt.InstanceId).IsNotEqualTo(run.InstanceId);
+        await Assert.That(run.Succeeded).IsTrue().Because(run.Message ?? "");
         var runId = Convert.ToString(simulator.FindInstance("producer", run.InstanceId!)!.Properties["Id"]) ?? "";
-        var receiptId = Convert.ToString(simulator.FindInstance("consumer", receipt.InstanceId!)!.Properties["Id"]) ?? "";
         await Assert.That(runId).StartsWith("prun_");
+        var receipt = simulator.Create("consumer", "Receipt", new Dictionary<string, object?> { ["runId"] = runId });
+        var secondReceipt = simulator.Create("consumer", "Receipt", new Dictionary<string, object?> { ["runId"] = runId });
+        var unrelatedReceipt = simulator.Create("consumer", "Receipt", new Dictionary<string, object?> { ["runId"] = "prun_other" });
+        await Assert.That(receipt.Succeeded && secondReceipt.Succeeded && unrelatedReceipt.Succeeded).IsTrue()
+            .Because($"{receipt.Message} {secondReceipt.Message} {unrelatedReceipt.Message}");
+        var receiptId = Convert.ToString(simulator.FindInstance("consumer", receipt.InstanceId!)!.Properties["Id"]) ?? "";
         await Assert.That(receiptId).StartsWith("rcpt_");
-        await Assert.That(runId).IsNotEqualTo(receiptId);
-        // The handler declares explicit broadcast, so the event applies to every Receipt.
+        await Assert.That(receiptId).IsNotEqualTo(runId);
+
+        // Only the Receipt rows related through runId receive the event.
         var sole = simulator.Invoke("producer", run.InstanceId!, "Fire",
             new Dictionary<string, object?> { ["reason"] = "why" });
         await Assert.That(sole.Succeeded).IsTrue().Because(sole.Message ?? "");
+        await Assert.That(sole.Deliveries.Count).IsEqualTo(2);
         await Assert.That(Convert.ToBoolean(simulator.FindInstance("consumer", receipt.InstanceId!)!.Properties["changed"])).IsTrue();
-        await Assert.That(Convert.ToBoolean(simulator.FindInstance("producer", run.InstanceId!)!.Properties["fired"])).IsTrue();
-
-        var secondReceipt = simulator.Create("consumer", "Receipt");
-        var secondRun = simulator.Create("producer", "Run");
-        await Assert.That(secondReceipt.Succeeded && secondRun.Succeeded).IsTrue();
-        var multiple = simulator.Invoke("producer", secondRun.InstanceId!, "Fire",
-            new Dictionary<string, object?> { ["reason"] = "why" });
-        await Assert.That(multiple.Succeeded).IsTrue().Because(multiple.Message ?? "");
-        await Assert.That(multiple.Deliveries.Count).IsEqualTo(2);
         await Assert.That(Convert.ToBoolean(simulator.FindInstance("consumer", secondReceipt.InstanceId!)!.Properties["changed"])).IsTrue();
-        await Assert.That(Convert.ToBoolean(simulator.FindInstance("producer", secondRun.InstanceId!)!.Properties["fired"])).IsTrue();
+        await Assert.That(Convert.ToBoolean(simulator.FindInstance("consumer", unrelatedReceipt.InstanceId!)!.Properties["changed"])).IsFalse();
+        await Assert.That(Convert.ToBoolean(simulator.FindInstance("producer", run.InstanceId!)!.Properties["fired"])).IsTrue();
 
         simulator.Reset();
         var emptyRun = simulator.Create("producer", "Run");
@@ -498,14 +473,17 @@ public sealed class WorkspaceEventBridgeRoutingTests {
     }
 
     [Test]
-    public async Task HostEventBridge_ShadowKeyEntity_ExplicitBroadcastIgnoresAggregateId_WithoutParsing_SimulatorParity() {
+    public async Task HostEventBridge_ShadowKeyEntity_RelationshipMatchesCompanionKey_WithoutParsing_SimulatorParity() {
         var compiled = Compile(("producer.poly", ShadowProducer), ("consumer.poly", ShadowKeyConsumer));
         var plan = WorkspaceCSharpGenerator.Plan(compiled.Documents);
         var integration = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceIntegration.cs").Text;
         await Assert.That(integration).DoesNotContain("int.TryParse(envelope.AggregateId");
         await Assert.That(integration).DoesNotContain("Guid.TryParse(envelope.AggregateId");
         await Assert.That(integration).Contains(
-            "actions.__EventOnChangedAsync(__internalEvent, global::System.Threading.CancellationToken.None)");
+            "actions.__EventOnChangedAsync(__internalEvent, envelope.AggregateId, global::System.Threading.CancellationToken.None)");
+        var handlers = compiled.Documents.Single(document => document.DomainName == "Consumer")
+            .Files.Single(file => file.FileName == "ConsumerHandlers.cs").Source;
+        await Assert.That(handlers).Contains("x.RunId == aggregateId");
 
         const string probe = """
             using System;
@@ -543,7 +521,8 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                     using (var seed = new ConsumerDbContext(consumerOptions))
                     {
                         seed.Database.EnsureCreated();
-                        seed.Set<Item>().Add(Must(Item.Create()));
+                        seed.Set<Item>().Add(Must(Item.Create(runId: "run_abc")));
+                        seed.Set<Item>().Add(Must(Item.Create(runId: "other")));
                         seed.SaveChanges();
                     }
                     using (var seed = new ProducerDbContext(producerOptions))
@@ -563,7 +542,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                         var actions = new RunActions(db, dispatcher);
                         var fired = actions.FireAsync("run_abc", "ok", System.Threading.CancellationToken.None).GetAwaiter().GetResult();
                         if (!fired.IsSuccess)
-                            return $"explicit-broadcast shadow-key dispatch failed: {fired.ErrorMessage}";
+                            return $"shadow-key relationship dispatch failed: {fired.ErrorMessage}";
                     }
                     using (var verify = new ProducerDbContext(producerOptions))
                     {
@@ -572,19 +551,21 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                     }
                     using (var verify = new ConsumerDbContext(consumerOptions))
                     {
-                        if (!verify.Set<Item>().Single().Changed)
-                            return "shadow-key dispatch did not update the existing row";
+                        if (!verify.Set<Item>().Single(item => item.RunId == "run_abc").Changed)
+                            return "shadow-key dispatch did not update the related row";
+                        if (verify.Set<Item>().Single(item => item.RunId == "other").Changed)
+                            return "shadow-key dispatch updated an unrelated row";
                     }
 
-                    // An arbitrary/unparseable envelope aggregate id is irrelevant to declared scope.
+                    // An aggregate id with no related row is a successful no-op.
                     var direct = bridge.Handle(new EventEnvelope<Changed>(
                         "e1", "producer", "RunChanged", "k1", new Changed { Reason = "bad" }, "not-an-int"));
                     if (!direct.Succeeded)
-                        return $"unparseable aggregate id failed despite explicit broadcast scope: {direct.ErrorKind}";
+                        return $"unrelated aggregate id failed: {direct.ErrorKind}";
 
                     using (var db = new ConsumerDbContext(consumerOptions))
                     {
-                        db.Set<Item>().Add(Must(Item.Create()));
+                        db.Set<Item>().Add(Must(Item.Create(runId: "anything")));
                         db.SaveChanges();
                     }
                     using (var db = new ProducerDbContext(producerOptions))
@@ -599,8 +580,10 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                     }
                     using (var verify = new ConsumerDbContext(consumerOptions))
                     {
-                        if (verify.Set<Item>().ToList().Any(item => !item.Changed))
-                            return "explicit-broadcast dispatch did not update every row";
+                        if (!verify.Set<Item>().Single(item => item.RunId == "anything").Changed)
+                            return "second shadow-key dispatch did not update its related row";
+                        if (verify.Set<Item>().Single(item => item.RunId == "other").Changed)
+                            return "second shadow-key dispatch updated an unrelated row";
                     }
 
                     using (var db = new ConsumerDbContext(consumerOptions))
@@ -611,7 +594,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                     var empty = bridge.Handle(new EventEnvelope<Changed>(
                         "e2", "producer", "RunChanged", "k2", new Changed { Reason = "empty" }, "whatever"));
                     if (!empty.Succeeded)
-                        return $"zero-row explicit-broadcast dispatch did not succeed: {empty.ErrorKind}";
+                        return $"zero-related dispatch did not succeed: {empty.ErrorKind}";
                     return "ok";
                 }
             }
@@ -621,14 +604,50 @@ public sealed class WorkspaceEventBridgeRoutingTests {
 
         var simulator = new WorkspaceSimulator(compiled);
         var run = simulator.Create("producer", "Run", new Dictionary<string, object?> { ["Id"] = "42" });
-        var item = simulator.Create("consumer", "Item");
-        await Assert.That(run.Succeeded && item.Succeeded).IsTrue().Because($"{run.Message} {item.Message}");
-        // Explicit broadcast applies the event to the existing Item.
+        await Assert.That(run.Succeeded).IsTrue().Because(run.Message ?? "");
+        var item = simulator.Create("consumer", "Item", new Dictionary<string, object?> { ["runId"] = "42" });
+        var other = simulator.Create("consumer", "Item", new Dictionary<string, object?> { ["runId"] = "other" });
+        await Assert.That(item.Succeeded && other.Succeeded).IsTrue().Because($"{item.Message} {other.Message}");
         var fire = simulator.Invoke("producer", run.InstanceId!, "Fire",
-            new Dictionary<string, object?> { ["reason"] = "unmatched" });
+            new Dictionary<string, object?> { ["reason"] = "matched" });
         await Assert.That(fire.Succeeded).IsTrue().Because(fire.Message ?? "");
         await Assert.That(Convert.ToBoolean(simulator.FindInstance("consumer", item.InstanceId!)!.Properties["changed"])).IsTrue();
+        await Assert.That(Convert.ToBoolean(simulator.FindInstance("consumer", other.InstanceId!)!.Properties["changed"])).IsFalse();
         await Assert.That(Convert.ToBoolean(simulator.FindInstance("producer", run.InstanceId!)!.Properties["fired"])).IsTrue();
+    }
+
+    [Test]
+    public async Task HostEventBridge_StatefulHandler_AvoidsAggregateIdParameterCollision() {
+        const string consumer = """
+            domain Consumer
+            uses sqlite
+            uses producer
+
+            Row: entity key(Id) {
+              Id: Text unique prefixed("row_")
+              run: Run optional
+              runId: Text default("")
+              changed: Boolean default(false)
+              OnChanged: action (aggregateId: Changed) {
+                assign changed to true
+              }
+            }
+
+            ObserveRunChanged: bind Producer RunChanged to OnChanged aggregateId
+            """;
+        var compiled = Compile(("producer.poly", StatefulProducer), ("consumer.poly", consumer));
+        var handlers = compiled.Documents.Single(document => document.DomainName == "Consumer")
+            .Files.Single(file => file.FileName == "ConsumerHandlers.cs").Source;
+        await Assert.That(handlers).Contains("string aggregateId2");
+        await Assert.That(handlers).Contains("x.RunId == aggregateId2");
+        await Assert.That(handlers).DoesNotContain("string aggregateId,");
+        var integration = WorkspaceCSharpGenerator.Plan(compiled.Documents)
+            .Files.Single(file => file.RelativePath == "Host/WorkspaceIntegration.cs").Text;
+        await Assert.That(integration).Contains(
+            "actions.__EventOnChangedAsync(__internalEvent, envelope.AggregateId, global::System.Threading.CancellationToken.None)");
+        var (assembly, _) = CompileWorkspaceAssembly(compiled,
+            "namespace CollisionProbe { public static class Marker { } }");
+        await Assert.That(assembly).IsNotNull();
     }
 
     private const string FilterProducer = """
@@ -664,6 +683,8 @@ public sealed class WorkspaceEventBridgeRoutingTests {
 
         Row: entity key(Id) {
           Id: Text unique prefixed("row_")
+          run: Run optional
+          runId: Text default("")
           slot: Text
           priority: Priority
           note: Text default("")
@@ -710,6 +731,8 @@ public sealed class WorkspaceEventBridgeRoutingTests {
 
         Row: entity key(Id) {
           Id: Text unique prefixed("row_")
+          run: Run optional
+          runId: Text default("")
           slot: Text
           seen: Number default(0)
           hits: Number default(0)
@@ -721,11 +744,11 @@ public sealed class WorkspaceEventBridgeRoutingTests {
           }
         }
 
-        Observe: bind Producer Fired to OnFire request broadcast
+        Observe: bind Producer Fired to OnFire request
         """;
 
     [Test]
-    public async Task HostEventBridge_ExplicitBroadcastIgnoresIfComparison_SimulatorParity() {
+    public async Task HostEventBridge_RelatedRows_ConditionalActionSeesOnlyRelatedRows_SimulatorParity() {
         var compiled = Compile(("producer.poly", ConditionalProducer), ("consumer.poly", ConditionalConsumer));
 
         const string probe = """
@@ -773,9 +796,10 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                     using (var seed = new ConsumerDbContext(consumerOptions))
                     {
                         seed.Database.EnsureCreated();
-                        seed.Set<Row>().Add(Must(Row.Create("a")));
-                        seed.Set<Row>().Add(Must(Row.Create("b")));
-                        seed.Set<Row>().Add(Must(Row.Create("a")));
+                        seed.Set<Row>().Add(Must(Row.Create(slot: "a", runId: runId)));
+                        seed.Set<Row>().Add(Must(Row.Create(slot: "b", runId: runId)));
+                        seed.Set<Row>().Add(Must(Row.Create(slot: "a", runId: runId)));
+                        seed.Set<Row>().Add(Must(Row.Create(slot: "a", runId: "prun_other")));
                         seed.SaveChanges();
                     }
 
@@ -794,14 +818,18 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                     using (var verify = new ConsumerDbContext(consumerOptions))
                     {
                         var rows = verify.Set<Row>().ToList();
-                        if (rows.Count != 3)
+                        if (rows.Count != 4)
                             return "unexpected row count";
-                        if (rows.Any(row => row.Seen != 1))
-                            return "if comparison filtered receivers: seen did not increment on every row";
-                        if (rows.Count(row => row.Hits == 1) != 2)
-                            return "if comparison hit the wrong rows";
-                        if (rows.Single(row => row.Slot == "b").Hits != 0)
-                            return "if comparison hit a non-matching row";
+                        var related = rows.Where(row => row.RunId == runId).ToList();
+                        if (related.Any(row => row.Seen != 1))
+                            return "related rows did not all receive the event";
+                        if (related.Count(row => row.Hits == 1) != 2)
+                            return "if comparison hit the wrong related rows";
+                        if (related.Single(row => row.Slot == "b").Hits != 0)
+                            return "if comparison hit a non-matching related row";
+                        var unrelated = rows.Single(row => row.RunId == "prun_other");
+                        if (unrelated.Seen != 0 || unrelated.Hits != 0)
+                            return "unrelated row received the event";
                     }
                     using (var db = new ProducerDbContext(producerOptions))
                     {
@@ -813,12 +841,16 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                     using (var verify = new ConsumerDbContext(consumerOptions))
                     {
                         var rows = verify.Set<Row>().ToList();
-                        if (rows.Any(row => row.Seen != 2))
-                            return "second if dispatch did not increment seen on every row";
-                        if (rows.Any(row => row.Hits != 1))
-                            return "second if dispatch changed non-matching hit counts";
-                        if (rows.Single(row => row.Slot == "b").Hits != 1)
-                            return "second if dispatch did not hit the matching row";
+                        var related = rows.Where(row => row.RunId == runId).ToList();
+                        if (related.Any(row => row.Seen != 2))
+                            return "second if dispatch did not increment seen on related rows";
+                        if (related.Any(row => row.Hits != 1))
+                            return "second if dispatch produced wrong hit counts";
+                        if (related.Single(row => row.Slot == "b").Hits != 1)
+                            return "second if dispatch did not hit the matching related row";
+                        var unrelated = rows.Single(row => row.RunId == "prun_other");
+                        if (unrelated.Seen != 0 || unrelated.Hits != 0)
+                            return "second if dispatch reached an unrelated row";
                     }
                     return "ok";
                 }
@@ -829,10 +861,13 @@ public sealed class WorkspaceEventBridgeRoutingTests {
 
         var simulator = new WorkspaceSimulator(compiled);
         var run = simulator.Create("producer", "Run");
-        var rowA1 = simulator.Create("consumer", "Row", new Dictionary<string, object?> { ["slot"] = "a" });
-        var rowB = simulator.Create("consumer", "Row", new Dictionary<string, object?> { ["slot"] = "b" });
-        var rowA2 = simulator.Create("consumer", "Row", new Dictionary<string, object?> { ["slot"] = "a" });
-        await Assert.That(run.Succeeded && rowA1.Succeeded && rowB.Succeeded && rowA2.Succeeded).IsTrue();
+        await Assert.That(run.Succeeded).IsTrue().Because(run.Message ?? "");
+        var runId = Convert.ToString(simulator.FindInstance("producer", run.InstanceId!)!.Properties["Id"])!;
+        var rowA1 = simulator.Create("consumer", "Row", new Dictionary<string, object?> { ["slot"] = "a", ["runId"] = runId });
+        var rowB = simulator.Create("consumer", "Row", new Dictionary<string, object?> { ["slot"] = "b", ["runId"] = runId });
+        var rowA2 = simulator.Create("consumer", "Row", new Dictionary<string, object?> { ["slot"] = "a", ["runId"] = runId });
+        var unrelated = simulator.Create("consumer", "Row", new Dictionary<string, object?> { ["slot"] = "a", ["runId"] = "prun_other" });
+        await Assert.That(rowA1.Succeeded && rowB.Succeeded && rowA2.Succeeded && unrelated.Succeeded).IsTrue();
 
         var first = simulator.Invoke("producer", run.InstanceId!, "Fire", new Dictionary<string, object?> {
             ["request"] = new Dictionary<string, object?> { ["slot"] = "a", ["note"] = "changed" },
@@ -859,10 +894,11 @@ public sealed class WorkspaceEventBridgeRoutingTests {
         await Assert.That(Convert.ToInt64(simulator.FindInstance("consumer", rowA1.InstanceId!)!.Properties["hits"])).IsEqualTo(1L);
         await Assert.That(Convert.ToInt64(simulator.FindInstance("consumer", rowB.InstanceId!)!.Properties["hits"])).IsEqualTo(1L);
         await Assert.That(Convert.ToInt64(simulator.FindInstance("consumer", rowA2.InstanceId!)!.Properties["hits"])).IsEqualTo(1L);
+        await Assert.That(Convert.ToInt64(simulator.FindInstance("consumer", unrelated.InstanceId!)!.Properties["seen"])).IsEqualTo(0L);
     }
 
     [Test]
-    public async Task HostEventBridge_MinimalDtoCarriesOnlyUsedAndFilterFields_ProducerRejectsInvalidUnusedConstrainedField_SimulatorParity() {
+    public async Task HostEventBridge_MinimalDtoCarriesOnlyUsedFields_ProducerRejectsInvalidUnusedConstrainedField_SimulatorParity() {
         var compiled = Compile(("producer.poly", FilterProducer), ("consumer.poly", FilterConsumer));
         var plan = WorkspaceCSharpGenerator.Plan(compiled.Documents);
         var internalEvents = plan.Files.Single(file => file.RelativePath == "Contracts/InternalEvents.cs").Text;
@@ -923,8 +959,8 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                     using (var seed = new ConsumerDbContext(consumerOptions))
                     {
                         seed.Database.EnsureCreated();
-                        seed.Set<Row>().Add(Must(Row.Create("a", Priority.High)));
-                        seed.Set<Row>().Add(Must(Row.Create("b", Priority.High)));
+                        seed.Set<Row>().Add(Must(Row.Create(slot: "a", priority: Priority.High, runId: runId)));
+                        seed.Set<Row>().Add(Must(Row.Create(slot: "a", priority: Priority.High, runId: "prun_unrelated")));
                         seed.Set<Unrelated>().Add(Must(Unrelated.Create()));
                         seed.SaveChanges();
                     }
@@ -967,12 +1003,12 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                     }
                     using (var verify = new ConsumerDbContext(consumerOptions))
                     {
-                        var a = verify.Set<Row>().Single(row => row.Slot == "a");
-                        var b = verify.Set<Row>().Single(row => row.Slot == "b");
-                        if (a.Note != "changed")
-                            return $"matched row was not updated: note={a.Note}";
-                        if (b.Note != "")
-                            return $"unrelated row was mutated: note={b.Note}";
+                        var related = verify.Set<Row>().Single(row => row.RunId == runId);
+                        var unrelatedRow = verify.Set<Row>().Single(row => row.RunId == "prun_unrelated");
+                        if (related.Note != "changed")
+                            return $"related row was not updated: note={related.Note}";
+                        if (unrelatedRow.Note != "")
+                            return $"unrelated row was mutated: note={unrelatedRow.Note}";
                         if (verify.Set<Unrelated>().Single().Note != "")
                             return "unrelated entity type was mutated";
                     }
@@ -982,23 +1018,18 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                             return "valid producer dispatch did not persist producer state";
                     }
 
-                    var lowPriority = bridge.Handle(new EventEnvelope<FilterPayload>(
-                        "e2", "producer", "Fired", "k2",
-                        new FilterPayload { RequiredLabel = "ok", Slot = "a", Priority = Priority.Low, Note = "nope" },
-                        "prun_unrelated"));
-                    if (lowPriority.Succeeded || lowPriority.ErrorKind != ContractErrorKind.MissingTarget)
-                        return $"enum receiver filter did not fail MissingTarget: {lowPriority.ErrorKind}";
-
                     var missing = bridge.Handle(new EventEnvelope<FilterPayload>(
-                        "e3", "producer", "Fired", "k3",
-                        new FilterPayload { RequiredLabel = "ok", Slot = "missing", Priority = Priority.High, Note = "nope" },
-                        "prun_unrelated"));
-                    if (missing.Succeeded || missing.ErrorKind != ContractErrorKind.MissingTarget)
-                        return $"filtered miss did not fail MissingTarget: {missing.ErrorKind}";
+                        "e2", "producer", "Fired", "k2",
+                        new FilterPayload { RequiredLabel = "ok", Slot = "a", Priority = Priority.High, Note = "nope" },
+                        "prun_missing"));
+                    if (!missing.Succeeded)
+                        return $"zero-related dispatch did not succeed: {missing.ErrorKind}";
                     using (var verify = new ConsumerDbContext(consumerOptions))
                     {
-                        if (verify.Set<Row>().Single(row => row.Slot == "a").Note != "changed")
-                            return "filtered miss mutated a row";
+                        if (verify.Set<Row>().Single(row => row.RunId == runId).Note != "changed")
+                            return "zero-related dispatch mutated the related row";
+                        if (verify.Set<Row>().Single(row => row.RunId == "prun_unrelated").Note != "")
+                            return "zero-related dispatch mutated an unrelated row";
                     }
                     return "ok";
                 }
@@ -1009,17 +1040,21 @@ public sealed class WorkspaceEventBridgeRoutingTests {
 
         var simulator = new WorkspaceSimulator(compiled);
         var run = simulator.Create("producer", "Run");
+        await Assert.That(run.Succeeded).IsTrue().Because(run.Message ?? "");
+        var runId = Convert.ToString(simulator.FindInstance("producer", run.InstanceId!)!.Properties["Id"])!;
         var rowA = simulator.Create("consumer", "Row", new Dictionary<string, object?> {
+            ["runId"] = runId,
             ["slot"] = "a",
             ["priority"] = "High",
         });
         var rowB = simulator.Create("consumer", "Row", new Dictionary<string, object?> {
-            ["slot"] = "b",
+            ["runId"] = "prun_unrelated",
+            ["slot"] = "a",
             ["priority"] = "High",
         });
         var unrelated = simulator.Create("consumer", "Unrelated");
-        await Assert.That(run.Succeeded && rowA.Succeeded && rowB.Succeeded && unrelated.Succeeded).IsTrue()
-            .Because($"{run.Message} {rowA.Message} {rowB.Message} {unrelated.Message}");
+        await Assert.That(rowA.Succeeded && rowB.Succeeded && unrelated.Succeeded).IsTrue()
+            .Because($"{rowA.Message} {rowB.Message} {unrelated.Message}");
 
         var invalid = simulator.Invoke("producer", run.InstanceId!, "Fire", new Dictionary<string, object?> {
             ["request"] = new Dictionary<string, object?> {

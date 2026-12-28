@@ -218,8 +218,18 @@ public sealed partial class MinimalApiGenerator {
             : new NamedTypeReference("DomainResult", "Poly.Runtime",
                 TypeArguments: [HandlerParameterType(action.ResultTypeName!)]);
         var taskType = new NamedTypeReference(TaskTypeName, TypeArguments: [returnType]);
+        var takenNames = new HashSet<string>(StringComparer.Ordinal) {
+            "payload", "ct", "db", "result", "entity", "entities", "failure", "x",
+        };
+        foreach (var parameter in action.Parameters)
+            takenNames.Add(parameter.Name);
+        var aggregateIdName = "aggregateId";
+        for (var suffix = 2; !takenNames.Add(aggregateIdName); suffix++)
+            aggregateIdName = $"aggregateId{suffix}";
+        var aggregateId = new Variable(aggregateIdName);
         var parameters = new List<Parameter> {
             new("payload", InternalEventDtoType(binding)),
+            new(aggregateIdName, ClrTypeNode("string")),
             CancellationTokenParameter(),
         };
         var locals = new List<Node>();
@@ -241,19 +251,14 @@ public sealed partial class MinimalApiGenerator {
         var store = GetStorageEntity(entity);
         var key = RouteKeyFor(store);
         Node query = DbMember(Pluralizer.Pluralize(entity.Name));
-        if (plan.Relationship is { } relationship) {
-            var keyField = plan.Fields.FirstOrDefault(candidate =>
-                    string.Equals(candidate.SourceMemberName, relationship.ProducerKeyName, StringComparison.Ordinal))
-                ?? plan.Fields.FirstOrDefault(candidate =>
-                    string.Equals(candidate.DomainName, relationship.ProducerKeyName, StringComparison.Ordinal));
-            if (keyField is not null) {
-                Node condition = new Equal(
-                    new Member(new Variable("x"), relationship.ConsumerPropertyName),
-                    new Member(new Variable("payload"), keyField.MemberName));
-                query = new Invoke(new Member(query, "Where"),
-                    new Lambda([new Parameter("x")], condition));
-            }
-        }
+        var relationship = plan.Relationship
+            ?? throw new InvalidOperationException(
+                $"Event binding '{binding.Name}' on domain '{_domain.Name}' has no direct relationship for stateful action '{entity.Name}.{action.Name}'.");
+        Node condition = new Equal(
+            new Member(new Variable("x"), relationship.ConsumerPropertyName),
+            aggregateId);
+        query = new Invoke(new Member(query, "Where"),
+            new Lambda([new Parameter("x")], condition));
         var reads = ReadsOf(entity, action);
         var thisReads = reads.Roots.FirstOrDefault(root => root.Name == "this")?.Children ?? [];
         query = BuildLoadedQuery(query, entity.Name, thisReads,
@@ -271,12 +276,9 @@ public sealed partial class MinimalApiGenerator {
         locals.Add(entities);
         nodes.Add(new Assignment(entities, ConfiguredAwait(new Invoke(
             new Member(query, "ToListAsync"), new Variable("ct")))));
-        var zeroRows = FailureReturn(returnType, "MissingTarget",
-                new Constant($"{entity.Name} not found."),
-                new Constant($"{entity.Name}.{action.Name}"));
         nodes.Add(new IfStatement(
             new Equal(new Member(entities, "Count"), new Constant(0)),
-            new Block([zeroRows])));
+            new Block([new Return(SuccessExpression(returnType, isVoid))])));
 
         var sharesTransaction = DomainModuleLowering.ActionDispatchesContractEventHook(_domain, entity, action.Name);
         if (sharesTransaction)

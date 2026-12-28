@@ -9,7 +9,7 @@ namespace Poly.Tests.Compilation;
 
 /// <summary>
 /// Generated Host event bridges build minimal internal propagation DTOs and invoke the generated
-/// consumer handlers: a stateful handler hydrates only subscriber rows whose companion scalar
+/// consumer handlers: a stateful handler hydrates only subscriber rows whose derived stored key
 /// matches the event's producer aggregate key through its direct relationship, and zero related
 /// rows is a successful no-op.
 /// </summary>
@@ -46,7 +46,6 @@ public sealed class GeneratedHostEventBridgeTests {
         ProjectionResult: entity key(Id) {
           Id: Text
           run: DecompositionRun optional
-          runId: Text default("")
           draftRecorded: Boolean default(false)
           Rejectable: policy { draftRecorded }
           OnDraftRecorded: action (request: DraftRecordedPayload)
@@ -212,7 +211,7 @@ public sealed class GeneratedHostEventBridgeTests {
                     {
                         seed.Database.EnsureCreated();
                         foreach (var id in new[] { "p1", "p2", "p4" })
-                            seed.Set<ProjectionResult>().Add(Must(ProjectionResult.Create(id, seed, id)));
+                            seed.Set<ProjectionResult>().Add(Must(ProjectionResult.Create(id, id, seed)));
                         seed.SaveChanges();
                     }
 
@@ -345,7 +344,6 @@ public sealed class GeneratedHostEventBridgeTests {
         public entity Mid key(Id) {
           Id: Text
           run: Run optional
-          runId: Text default("")
           Waiting: stage {
             OnA: action (request: APayload) require request.Id == Id { transition to Observed }
           }
@@ -362,7 +360,6 @@ public sealed class GeneratedHostEventBridgeTests {
         Leaf: entity key(Id) {
           Id: Text
           mid: Mid optional
-          midId: Text default("")
           Hit: Boolean default(false)
           OnB: action (request: BPayload) require request.Id == Id { assign Hit to true }
         }
@@ -393,7 +390,6 @@ public sealed class GeneratedHostEventBridgeTests {
         Item: entity key(Id) {
           Id: Text
           account: Account optional
-          accountId: Text default("")
           Done: Boolean default(false)
           OnP: action (request: Signal) require request.Id == Id {
             assign Done to true
@@ -423,7 +419,6 @@ public sealed class GeneratedHostEventBridgeTests {
         uses producer
         Item: entity {
           run: Run optional
-          runId: Text default("")
           done: Boolean default(false)
           OnP: action (request: P) { assign done to true }
         }
@@ -438,7 +433,6 @@ public sealed class GeneratedHostEventBridgeTests {
         Item: entity key(Id) {
           Id: Uuid
           run: Run optional
-          runId: Text default("")
           done: Boolean default(false)
           OnP: action (request: P) { assign done to true }
         }
@@ -504,14 +498,14 @@ public sealed class GeneratedHostEventBridgeTests {
                     {
                         seed.Database.EnsureCreated();
                         foreach (var id in new[] { "r1", "r2" })
-                            seed.Set<Mid>().Add(Must(Mid.Create(id, seed, id)));
+                            seed.Set<Mid>().Add(Must(Mid.Create(id, id, seed)));
                         seed.SaveChanges();
                     }
                     using (var seed = new GammaDbContext(gammaOptions))
                     {
                         seed.Database.EnsureCreated();
                         foreach (var id in new[] { "r1", "r2" })
-                            seed.Set<Leaf>().Add(Must(Leaf.Create(id, seed, id)));
+                            seed.Set<Leaf>().Add(Must(Leaf.Create(id, id, seed)));
                         seed.SaveChanges();
                     }
 
@@ -653,7 +647,7 @@ public sealed class GeneratedHostEventBridgeTests {
                     {
                         seed.Database.EnsureCreated();
                         foreach (var id in new[] { "a1", "a2" })
-                            seed.Set<Item>().Add(Must(Item.Create(id, seed, id)));
+                            seed.Set<Item>().Add(Must(Item.Create(id, id, seed)));
                         seed.SaveChanges();
                     }
 
@@ -873,8 +867,8 @@ public sealed class GeneratedHostEventBridgeTests {
                     using (var seed = new ConsumerDbContext(consumerOptions))
                     {
                         seed.Database.EnsureCreated();
-                        seed.Set<Item>().Add(Must(Item.Create(id, seed, "run_abc")));
-                        seed.Set<Item>().Add(Must(Item.Create(other, seed, "other")));
+                        seed.Set<Item>().Add(Must(Item.Create(id, "run_abc", seed)));
+                        seed.Set<Item>().Add(Must(Item.Create(other, "other", seed)));
                         seed.SaveChanges();
                     }
                     var handler = new ConsumerObserveEventHandler(consumerOptions);
@@ -972,8 +966,8 @@ public sealed class GeneratedHostEventBridgeTests {
                     using (var seed = new ConsumerDbContext(consumerOptions))
                     {
                         seed.Database.EnsureCreated();
-                        seed.Set<ProjectionResult>().Add(Must(ProjectionResult.Create("p1", seed, "p1")));
-                        seed.Set<ProjectionResult>().Add(Must(ProjectionResult.Create("p9", seed, "other")));
+                        seed.Set<ProjectionResult>().Add(Must(ProjectionResult.Create("p1", "p1", seed)));
+                        seed.Set<ProjectionResult>().Add(Must(ProjectionResult.Create("p9", "other", seed)));
                         seed.SaveChanges();
                     }
 

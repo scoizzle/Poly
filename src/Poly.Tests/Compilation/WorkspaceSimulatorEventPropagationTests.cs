@@ -7,7 +7,7 @@ namespace Poly.Tests.Compilation;
 
 /// <summary>
 /// WorkspaceSimulator event propagation through the shared subscriber plan: stateless handlers
-/// need no rows, stateful handlers hydrate only the consumer rows whose companion key matches the
+/// need no rows, stateful handlers hydrate only the consumer rows whose derived stored key matches the
 /// event's producer key through the handler's direct relationship, zero related rows is a
 /// successful no-op, and a failing handler rolls the whole step back atomically. Unrelated entity
 /// types stay untouched. All ids are independently prefixed like the ui-backend workspace.
@@ -98,7 +98,6 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
         ProjectionResult: entity key(Id) {
           Id: Text unique prefixed("proj_")
           run: DecompositionRun optional
-          runId: Text default("")
           draftRecorded: Boolean default(false)
           OnDraftRecorded: action (request: DraftRecordedPayload) {
             assign draftRecorded to true
@@ -142,7 +141,6 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
         CutoverPlan: entity key(Id) {
           Id: Text unique prefixed("cutover_")
           report: ParityReport optional
-          reportId: Text default("")
           parityLinked: Boolean default(false)
           OnParityCompleted: action (request: ParityCompletedPayload) {
             assign parityLinked to true
@@ -186,7 +184,6 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
         Row: entity key(Id) {
           Id: Text unique prefixed("row_")
           run: Run optional
-          runId: Text default("")
           slot: Text default("")
           note: Text default("")
           OnFire: action (request: FilterPayload) require Length(request.targetSlot) > 0 {
@@ -210,7 +207,6 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
         Row: entity key(Id) {
           Id: Text unique prefixed("row_")
           run: Run optional
-          runId: Text default("")
           slot: Text
           seen: Number default(0)
           hits: Number default(0)
@@ -252,7 +248,6 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
         Row: entity key(Id) {
           Id: Text
           run: Run optional
-          runId: Text default("")
           flag: Boolean default(false)
           status: Text default("")
           Allowed: policy { not flag }

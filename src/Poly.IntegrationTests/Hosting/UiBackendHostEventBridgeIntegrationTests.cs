@@ -7,7 +7,7 @@ namespace Poly.IntegrationTests.Hosting;
 /// The generated Host bridges for the reference ui-backend workspace deliver all four wired
 /// cross-domain flows with independently generated prefixed ids. Stateless handlers run payload
 /// validation with no consumer row; stateful handlers hydrate only the rows related through the
-/// generated direct relationship companion key and persist the change, leaving unrelated rows
+/// generated direct relationship derived stored key and persist the change, leaving unrelated rows
 /// untouched.
 /// </summary>
 [NotInParallel("ChildProcessSlots")]
@@ -92,10 +92,21 @@ public class UiBackendHostEventBridgeIntegrationTests {
                         ?? throw new Exception($"Create {type.Name} returned no value.");
                 }
 
+                private static void RequireDerivedKeyCreateParameter(Type type, string keyName) {
+                    var method = type.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
+                        .Single(candidate => candidate.Name == "Create");
+                    var parameter = method.GetParameters().SingleOrDefault(candidate => candidate.Name == keyName)
+                        ?? throw new Exception($"Create {type.Name} did not require derived key {keyName}");
+                    if (parameter.IsOptional || parameter.HasDefaultValue || parameter.ParameterType != typeof(string))
+                        throw new Exception($"Create {type.Name} did not require the derived string key {keyName}");
+                }
+
                 private static async Task<int> Main() {
                     var directory = Path.Combine(Path.GetTempPath(), "polyws_uibridge_" + Guid.NewGuid().ToString("N"));
                     Directory.CreateDirectory(directory);
                     try {
+                        RequireDerivedKeyCreateParameter(typeof(CutoverPlan), "reportId");
+                        RequireDerivedKeyCreateParameter(typeof(ProjectionResult), "draftId");
                         var authoringOptions = new DbContextOptionsBuilder<AuthoringDbContext>()
                             .UseSqlite("Data Source=" + Path.Combine(directory, "authoring.sqlite")).Options;
                         var decompositionOptions = new DbContextOptionsBuilder<DecompositionDbContext>()
@@ -166,8 +177,8 @@ public class UiBackendHostEventBridgeIntegrationTests {
                         }
 
                         // Flow 3 setup: create the ParityReport first so its generated parityId
-                        // seeds multiple CutoverPlan rows through the direct relationship companion
-                        // reportId. Exactly one row is related to the report; the others are unrelated.
+                        // seeds multiple CutoverPlan rows through the direct relationship's derived
+                        // stored reportId key. Exactly one row is related to the report; the others are unrelated.
                         const string matchingRevision = "doc_rev";
                         var cutoverBridge = new CutoverObserveParityCompletedEventHandler(cutoverOptions);
                         var parityDispatcher = new ParityCompletedEventDispatcher {
@@ -184,7 +195,7 @@ public class UiBackendHostEventBridgeIntegrationTests {
                                 return Fail("parity id did not use producer prefix: " + parityId);
                         }
                         var cutoverRevisions = new[] { matchingRevision, "other_rev", "third_rev" };
-                        var cutoverReportIds = new[] { parityId, "parity_other_a", "" };
+                        var cutoverReportIds = new[] { parityId, "parity_other_a", "parity_other_b" };
                         var cutoverIds = new List<string>();
                         using (var db = new CutoverDbContext(cutoverOptions)) {
                             for (var index = 0; index < cutoverRevisions.Length; index++) {
@@ -238,7 +249,7 @@ public class UiBackendHostEventBridgeIntegrationTests {
                                 return Fail("producer/consumer ids were not independently prefixed");
                         }
                         var projectionDomains = new[] { draftDomain, "other_domain", "third_domain" };
-                        var projectionDraftIds = new[] { runId, "drun_other_a", "" };
+                        var projectionDraftIds = new[] { runId, "drun_other_a", "drun_other_b" };
                         var projectionIds = new List<string>();
                         using (var db = new ProjectionDbContext(projectionOptions)) {
                             for (var index = 0; index < projectionDomains.Length; index++) {

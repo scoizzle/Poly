@@ -169,7 +169,7 @@ public sealed class HandlerRuntimeIntegrationTests {
         var reloaded = GeneratedEntity.Find(model, verify, "Profile", 1);
         await Assert.That(Text(reloaded, "status")).IsEqualTo("blocked");
         await Assert.That(Sources.Value["SimplerHandlers.cs"]).Contains(
-            ".Include(x => x.Preconditions).SingleOrDefaultAsync(x => x.Id == id");
+            ".Include(x => x.Preconditions.Where(guardItem => guardItem.Blocked == true).Take(1)).SingleOrDefaultAsync(x => x.Id == id");
     }
 
     [Test]
@@ -667,11 +667,13 @@ public sealed class HandlerRuntimeIntegrationTests {
         // The handler loads the entity graph once and lets the entity action evaluate its guards.
         await Assert.That(evaluate).DoesNotContain("!x.Preconditions.Any(");
         await Assert.That(evaluate).DoesNotContain("GuardState(");
-        await Assert.That(evaluate).Contains(".Include(x => x.Preconditions.Where(guardItem => guardItem.Blocked == true))");
+        await Assert.That(evaluate).Contains(".Include(x => x.Preconditions.Where(guardItem => guardItem.Blocked == true).Take(1))");
         await Assert.That(evaluate).DoesNotContain(".Include(x => x.Preconditions)");
         await Assert.That(evaluate).Contains(".Include(x => x.Notes)");
         await Assert.That(evaluate).Contains(".Include(x => x.Entitlement)");
-        await Assert.That(evaluate).Contains(".AsSplitQuery()");
+        // The one-row Preconditions load joins without multiplying Notes, so one statement suffices.
+        await Assert.That(evaluate).Contains(".AsSingleQuery()");
+        await Assert.That(evaluate).DoesNotContain(".AsSplitQuery()");
         await Assert.That(evaluate).Contains("entity.Evaluate()");
         await Assert.That(evaluate).DoesNotContain(".Include(x => x.Profiles)");
     }

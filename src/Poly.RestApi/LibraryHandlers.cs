@@ -117,7 +117,7 @@ internal sealed class PatronActions
 
     public async Task<DomainResult> ReinstateAsync(string email, CancellationToken ct = default)
     {
-        var entity = await _db.Patrons.Include(x => x.Loans.Where(guardItem => guardItem.Status != null && Microsoft.EntityFrameworkCore.EF.Functions.Collate(guardItem.Status, "BINARY") == "Overdue")).SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
+        var entity = await _db.Patrons.Include(x => x.Loans.Where(guardItem => guardItem.Status != null && Microsoft.EntityFrameworkCore.EF.Functions.Collate(guardItem.Status, "BINARY") == "Overdue").Take(1)).SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
         if (entity == null)
         {
             return DomainResult.Failure(DomainFailure.MissingTarget("Patron not found.", "Patron.email"));

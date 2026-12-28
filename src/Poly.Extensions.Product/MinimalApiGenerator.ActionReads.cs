@@ -24,10 +24,11 @@ public sealed partial class MinimalApiGenerator {
 
     /// <summary><see cref="ReadsOf(Entity, BehaviorAction)"/> with guard terms the handler decides in SQL,
     /// so the collection a term alone reads is not included.</summary>
-    internal ActionReads ReadsOf(Entity entity, BehaviorAction action, IReadOnlySet<DomainExpression>? ignoredGuardNodes) {
+    internal ActionReads ReadsOf(Entity entity, BehaviorAction action, IReadOnlySet<DomainExpression>? ignoredGuardNodes,
+        IReadOnlySet<DomainExpression>? ignoredEffectConditionNodes = null) {
         ArgumentNullException.ThrowIfNull(entity);
         ArgumentNullException.ThrowIfNull(action);
-        var builder = new ActionReadPlanBuilder(this, entity, ignoredGuardNodes);
+        var builder = new ActionReadPlanBuilder(this, entity, ignoredGuardNodes, ignoredEffectConditionNodes);
         builder.AddAction(entity, action.Name);
         return builder.Build(action.Name);
     }
@@ -104,14 +105,18 @@ public sealed partial class MinimalApiGenerator {
         private readonly HashSet<(string Entity, string Policy, string Path)> _policies = [];
         private readonly HashSet<(string Target, string Stage, string Subscriber, string Relationship)> _subscriptions = [];
         private readonly IReadOnlySet<DomainExpression>? _ignoredGuardNodes;
+        private readonly IReadOnlySet<DomainExpression>? _ignoredEffectConditionNodes;
         private bool _ignoringGuardTerms;
+        private bool _ignoringEffectConditionTerms;
 
-        public ActionReadPlanBuilder(MinimalApiGenerator gen, Entity entity, IReadOnlySet<DomainExpression>? ignoredGuardNodes = null) {
+        public ActionReadPlanBuilder(MinimalApiGenerator gen, Entity entity, IReadOnlySet<DomainExpression>? ignoredGuardNodes = null,
+            IReadOnlySet<DomainExpression>? ignoredEffectConditionNodes = null) {
             _gen = gen;
             _domain = gen._domain;
             _entity = entity;
             _entities = _domain.Types.OfType<Entity>().ToDictionary(e => e.Name, StringComparer.Ordinal);
             _ignoredGuardNodes = ignoredGuardNodes;
+            _ignoredEffectConditionNodes = ignoredEffectConditionNodes;
         }
 
         public void AddAction(Entity entity, string actionName) {
@@ -235,7 +240,7 @@ public sealed partial class MinimalApiGenerator {
 
         private void ScanPolicy(Entity owner, Policy policy, ScanContext ctx) {
             var key = (owner.Name, policy.Name, ctx.Path);
-            if (!_ignoringGuardTerms && !_policies.Add(key))
+            if (!_ignoringGuardTerms && !_ignoringEffectConditionTerms && !_policies.Add(key))
                 return;
             var policyCtx = ctx with { Entity = owner.Name };
             ScanExpression(owner, policy.Expression, policyCtx);
@@ -243,6 +248,8 @@ public sealed partial class MinimalApiGenerator {
 
         private void ScanExpression(Entity scope, DomainExpression expression, ScanContext ctx) {
             if (_ignoringGuardTerms && _ignoredGuardNodes is not null && _ignoredGuardNodes.Contains(expression))
+                return;
+            if (_ignoringEffectConditionTerms && _ignoredEffectConditionNodes!.Contains(expression))
                 return;
             switch (expression) {
                 case PropertyAccess property: {
@@ -325,7 +332,14 @@ public sealed partial class MinimalApiGenerator {
                         ScanEffects(entity, composite.Effects, ctx);
                         break;
                     case ConditionalEffect conditional:
-                        ScanExpression(entity, conditional.Condition, ctx);
+                        _ignoringEffectConditionTerms = _ignoredEffectConditionNodes is { Count: > 0 }
+                            && ReferenceEquals(entity, _entity);
+                        try {
+                            ScanExpression(entity, conditional.Condition, ctx);
+                        }
+                        finally {
+                            _ignoringEffectConditionTerms = false;
+                        }
                         ScanEffects(entity, conditional.ThenEffects, ctx);
                         if (conditional.ElseEffects is { Count: > 0 } otherwise)
                             ScanEffects(entity, otherwise, ctx);

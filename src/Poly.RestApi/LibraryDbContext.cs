@@ -5,17 +5,13 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Metadata;
 using Poly.Runtime;
 
 namespace Library;
 
-internal class LibraryDbContext : DbContext, IStoragePort
+internal class LibraryDbContext : PolyDbContext, IStoragePort
 {
-    private readonly Dictionary<IEntityType, IProperty?> _versionProperties = new Dictionary<IEntityType, IProperty?>();
     public LibraryDbContext(DbContextOptions<LibraryDbContext> options) : base(options) { }
     public DbSet<Book> Books
     {
@@ -108,66 +104,6 @@ internal class LibraryDbContext : DbContext, IStoragePort
         modelBuilder.Entity<Loan>().HasOne(e => e.Book).WithMany().IsRequired().OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<Loan>().HasOne(e => e.Borrower).WithMany(i => i.Loans).IsRequired().OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<Fine>().HasOne(e => e.Patron).WithMany(i => i.Fines).IsRequired().OnDelete(DeleteBehavior.Restrict);
-    }
-    private bool BeforeSave()
-    {
-        var autoDetect = this.ChangeTracker.AutoDetectChangesEnabled;
-        this.ChangeTracker.AutoDetectChangesEnabled = false;
-        if (autoDetect)
-        {
-            this.ChangeTracker.DetectChanges();
-        }
-        this.BumpVersions();
-        return autoDetect;
-    }
-    private IProperty? VersionProperty(IEntityType entityType)
-    {
-        if (this._versionProperties.ContainsKey(entityType))
-        {
-            return this._versionProperties[entityType];
-        }
-        var versionProperty = entityType.FindProperty("Version");
-        this._versionProperties[entityType] = versionProperty;
-        return versionProperty;
-    }
-    private void BumpVersions()
-    {
-        foreach (var entry in this.ChangeTracker.Entries())
-        {
-            if (entry.State != EntityState.Modified)
-            {
-                continue;
-            }
-            var versionProperty = this.VersionProperty(entry.Metadata);
-            if (versionProperty != null)
-            {
-                entry.Property(versionProperty).CurrentValue = (long)entry.Property(versionProperty).OriginalValue! + 1L;
-            }
-        }
-    }
-    public override int SaveChanges(bool acceptAllChangesOnSuccess)
-    {
-        var autoDetect = this.BeforeSave();
-        try
-        {
-            return base.SaveChanges(acceptAllChangesOnSuccess);
-        }
-        finally
-        {
-            this.ChangeTracker.AutoDetectChangesEnabled = autoDetect;
-        }
-    }
-    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
-    {
-        var autoDetect = this.BeforeSave();
-        try
-        {
-            return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            this.ChangeTracker.AutoDetectChangesEnabled = autoDetect;
-        }
     }
     public bool Exists(string entity, string property, string value)
     {

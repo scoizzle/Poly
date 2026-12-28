@@ -28,6 +28,17 @@ public class DbContextConcurrencyTests {
         }
         """;
 
+    private const string VersionCollisionFixture = """
+        domain VersionCollision
+        uses sqlite
+
+        Document: entity {
+          Version: Text
+          Title: Text
+          Rename: action (nextTitle: Text) { assign Title to nextTitle }
+        }
+        """;
+
     private const string ChildAddFixture = """
         domain Billing
         uses sqlite
@@ -385,6 +396,49 @@ public class DbContextConcurrencyTests {
     public async Task GeneratedCode_CompilesWithWarningsAsErrors() {
         var diagnostics = EfModel.WarningsAsErrors(Fixture, "Ledger");
         await Assert.That(diagnostics.Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task GeneratedContext_InheritsOneSharedPolyDbContextBase_WithoutPerContextSaveMachinery() {
+        using var model = EfModel.Create(Fixture, "LedgerSharedBase");
+        var contextType = model.Db.GetType();
+        var baseType = contextType.BaseType!;
+
+        await Assert.That(baseType.FullName).IsEqualTo("Poly.Runtime.PolyDbContext");
+        await Assert.That(model.Assembly.GetTypes().Count(type => type.Name == "PolyDbContext")).IsEqualTo(1);
+        var declaredMethods = contextType.GetMethods(
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
+            .Select(method => method.Name)
+            .ToList();
+        await Assert.That(declaredMethods).DoesNotContain("SaveChanges");
+        await Assert.That(declaredMethods).DoesNotContain("SaveChangesAsync");
+        await Assert.That(declaredMethods).DoesNotContain("BeforeSave");
+        await Assert.That(declaredMethods).DoesNotContain("VersionProperty");
+        await Assert.That(declaredMethods).DoesNotContain("BumpVersions");
+        await Assert.That(contextType.GetFields(BindingFlags.Instance | BindingFlags.NonPublic)
+            .Any(field => field.Name == "_versionProperties")).IsFalse();
+        await Assert.That(baseType.GetMethod("BeforeSave", BindingFlags.Instance | BindingFlags.NonPublic)).IsNotNull();
+        await Assert.That(baseType.GetMethod("VersionProperty", BindingFlags.Instance | BindingFlags.NonPublic)).IsNotNull();
+        await Assert.That(baseType.GetMethod("BumpVersions", BindingFlags.Instance | BindingFlags.NonPublic)).IsNotNull();
+        await Assert.That(baseType.GetMethod("SaveChanges", [typeof(bool)])).IsNotNull();
+        await Assert.That(baseType.GetMethod("SaveChangesAsync", [typeof(bool), typeof(System.Threading.CancellationToken)])).IsNotNull();
+    }
+
+    [Test]
+    public async Task VersionNameCollision_SharedBaseBumpsRenamedToken_AndLeavesDomainVersionAlone() {
+        using var model = EfModel.Create(VersionCollisionFixture, "VersionCollision").EnsureSchema();
+        var document = GeneratedEntity.Create(model, "Document", ("Version", "domain-v1"), ("Title", "first"));
+        model.Db.Add(document);
+        await model.Db.SaveChangesAsync();
+        await Assert.That(Scalar(model, "SELECT PolyVersion FROM Documents WHERE Id = 1")).IsEqualTo("0");
+        await Assert.That(Scalar(model, "SELECT Version FROM Documents WHERE Id = 1")).IsEqualTo("domain-v1");
+
+        GeneratedEntity.Invoke(model, document, "Rename", ("nextTitle", "second"));
+        await model.Db.SaveChangesAsync();
+
+        await Assert.That(Scalar(model, "SELECT PolyVersion FROM Documents WHERE Id = 1")).IsEqualTo("1");
+        await Assert.That(Scalar(model, "SELECT Version FROM Documents WHERE Id = 1")).IsEqualTo("domain-v1");
+        await Assert.That(Scalar(model, "SELECT Title FROM Documents WHERE Id = 1")).IsEqualTo("second");
     }
 
     [Test]

@@ -194,6 +194,61 @@ public sealed class ReadPathSqlIntegrationTests {
         """;
 
 
+    private const string DateTimeFilterFixture = """
+        domain DateTimeFilter
+        uses sqlite
+        uses temporal
+
+        PlanChange: entity {
+          EffectiveFrom: DateTime
+          Deadline: DateTime optional
+          Note: Text default("")
+        }
+
+        UsageEntry: entity {
+          IdempotencyKey: Text
+          quantity: Number
+          at: DateTime
+        }
+
+        Tenant: entity key(Id) {
+          Id: Text unique prefixed("ten_")
+          planChanges: many PlanChange
+          events: many UsageEntry
+
+          AddPlan: action (startAt: DateTime) {
+            create in planChanges { EffectiveFrom: startAt }
+          }
+          AddPlanWithDeadline: action (startAt: DateTime, deadline: DateTime) {
+            create in planChanges { EffectiveFrom: startAt Deadline: deadline }
+          }
+          ChangePlan: action (at: DateTime)
+            require none planChanges where EffectiveFrom >= at
+          {
+            create in planChanges { EffectiveFrom: at }
+          }
+          ChangePlanDeadlineOrdering: action (at: DateTime)
+            require none planChanges where Deadline >= at
+          {
+            create in planChanges { EffectiveFrom: at }
+          }
+          ChangePlanDeadlineEquality: action (at: DateTime)
+            require none planChanges where Deadline == at
+          {
+            create in planChanges { EffectiveFrom: at }
+          }
+          ReplayKeyedUsage: action (keyText: Text, eventQuantity: Number, eventAt: DateTime)
+            require none events where IdempotencyKey == keyText and quantity == eventQuantity and at == eventAt
+          {
+            create in events {
+              IdempotencyKey: keyText
+              quantity: eventQuantity
+              at: eventAt
+            }
+          }
+        }
+        """;
+
     private const string GuardClientFixture = """
         domain GuardClient
         uses sqlite
@@ -659,6 +714,9 @@ public sealed class ReadPathSqlIntegrationTests {
         var source = HandlerSource(DateTimeGuardFixture, "DateTimeGuardHandlers.cs");
         var mark = MethodSource(source, "MarkAsync(string id", "\n    }\n");
         await Assert.That(mark).DoesNotContain("x.Rows.Any(item0");
+        await Assert.That(mark).Contains("var startAtUtc = DateTimeInstant.ToUtc(startAt);");
+        await Assert.That(mark).Contains(".Include(x => x.Rows.Where(guardItem => guardItem.At == startAtUtc))");
+        await Assert.That(mark).DoesNotContain(".Include(x => x.Rows)");
         await Assert.That(mark).Contains("entity.Mark(startAt, endAt");
 
         var utc = new DateTime(2026, 12, 1, 12, 0, 0, DateTimeKind.Utc);
@@ -706,6 +764,116 @@ public sealed class ReadPathSqlIntegrationTests {
         }
     }
 
+
+    [Test]
+    public async Task DateTimeAndKeyedGuardIncludes_FilterInSql_AndMatchSimulatorAcrossMixedKindsAndOptionalNulls() {
+        using var model = EfModel.Create(DateTimeFilterFixture, "DateTimeFilterSql").EnsureSchema();
+        var tenant = GeneratedEntity.Create(model, "Tenant");
+        model.Db.Add(tenant);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+        var tenantId = Text(tenant, "Id")!;
+
+        var source = HandlerSource(DateTimeFilterFixture, "DateTimeFilterHandlers.cs");
+        var changePlan = MethodSource(source, "ChangePlanAsync(string id", "\n    }\n");
+        await Assert.That(changePlan).Contains("var atUtc = DateTimeInstant.ToUtc(at);");
+        await Assert.That(changePlan).Contains(".Include(x => x.PlanChanges.Where(guardItem => guardItem.EffectiveFrom >= atUtc))");
+        await Assert.That(changePlan).DoesNotContain(".Include(x => x.PlanChanges)");
+        await Assert.That(changePlan).DoesNotContain("AnyAsync");
+        await Assert.That(CountOccurrences(changePlan, ".SingleOrDefaultAsync")).IsEqualTo(1);
+
+        var deadlineOrdering = MethodSource(source, "ChangePlanDeadlineOrderingAsync(string id", "\n    }\n");
+        await Assert.That(deadlineOrdering).Contains("var atUtc = DateTimeInstant.ToUtc(at);");
+        await Assert.That(deadlineOrdering).Contains(".Include(x => x.PlanChanges.Where(guardItem => guardItem.Deadline != null && guardItem.Deadline >= atUtc))");
+        var deadlineEquality = MethodSource(source, "ChangePlanDeadlineEqualityAsync(string id", "\n    }\n");
+        await Assert.That(deadlineEquality).Contains(".Include(x => x.PlanChanges.Where(guardItem => guardItem.Deadline != null && guardItem.Deadline == atUtc))");
+
+        var replay = MethodSource(source, "ReplayKeyedUsageAsync(string id", "\n    }\n");
+        await Assert.That(replay).Contains("var eventAtUtc = DateTimeInstant.ToUtc(eventAt);");
+        await Assert.That(replay).Contains(".Include(x => x.Events.Where(guardItem =>");
+        await Assert.That(replay).Contains("guardItem.IdempotencyKey");
+        await Assert.That(replay).Contains("guardItem.Quantity == eventQuantity");
+        await Assert.That(replay).Contains("guardItem.At == eventAtUtc");
+        await Assert.That(replay).DoesNotContain(".Include(x => x.Events)");
+        await Assert.That(replay).DoesNotContain("AnyAsync");
+
+        var t = new DateTime(2026, 12, 1, 12, 0, 0, DateTimeKind.Utc);
+        var changeBase = t.AddHours(10);
+        var sameLocal = changeBase.ToLocalTime();
+        var sameUnspecified = DateTime.SpecifyKind(changeBase, DateTimeKind.Unspecified);
+        var laterLocal = changeBase.AddHours(1).ToLocalTime();
+        var earlierLocal = changeBase.AddMinutes(-30).ToLocalTime();
+        var deadlineFuture = t.AddHours(2);
+        var steps = new (string Action, (string Name, object? Value)[] Args)[] {
+            ("AddPlan", [("startAt", t)]),
+            ("ChangePlanDeadlineOrdering", [("at", t)]),
+            ("ChangePlanDeadlineOrdering", [("at", t)]),
+            ("AddPlanWithDeadline", [("startAt", t), ("deadline", deadlineFuture)]),
+            ("ChangePlanDeadlineOrdering", [("at", t)]),
+            ("ChangePlanDeadlineOrdering", [("at", t.AddHours(3))]),
+            ("ChangePlanDeadlineEquality", [("at", deadlineFuture.ToLocalTime())]),
+            ("ChangePlanDeadlineEquality", [("at", t.AddHours(4))]),
+            ("ChangePlan", [("at", changeBase)]),
+            ("ChangePlan", [("at", sameLocal)]),
+            ("ChangePlan", [("at", sameUnspecified)]),
+            ("ChangePlan", [("at", laterLocal)]),
+            ("ChangePlan", [("at", earlierLocal)]),
+            ("ReplayKeyedUsage", [("keyText", "k"), ("eventQuantity", 2L), ("eventAt", t)]),
+            ("ReplayKeyedUsage", [("keyText", "k"), ("eventQuantity", 2L), ("eventAt", t.ToLocalTime())]),
+            ("ReplayKeyedUsage", [("keyText", "k"), ("eventQuantity", 3L), ("eventAt", t)]),
+            ("ReplayKeyedUsage", [("keyText", "k"), ("eventQuantity", 2L), ("eventAt", t.AddHours(1).ToLocalTime())]),
+            ("ReplayKeyedUsage", [("keyText", "other"), ("eventQuantity", 2L), ("eventAt", t)]),
+        };
+        var expectedSuccess = new[] {
+            true, true, true, true, false, true, false, true,
+            true, false, false, true, false,
+            true, false, true, true, true,
+        };
+
+        var scenario = ParityScenario.FromDsl(
+            DateTimeFilterFixture.Replace("uses sqlite", "uses persistence", StringComparison.Ordinal),
+            "DateTimeFilterParity");
+        var (simulate, _) = scenario.Run(side => {
+            var created = side.Create("Tenant")!;
+            side.Use(created);
+            foreach (var step in steps)
+                side.Invoke(step.Action, step.Args);
+        });
+        var simulated = simulate.Where(outcome => outcome.Step.StartsWith("invoke ", StringComparison.Ordinal)).ToList();
+        await Assert.That(simulated.Count).IsEqualTo(steps.Length);
+
+        for (var i = 0; i < steps.Length; i++) {
+            using var context = model.NewContext();
+            var actions = NewHandler(model, context, "TenantActions");
+            var callArgs = new object?[steps[i].Args.Length + 1];
+            callArgs[0] = tenantId;
+            for (var arg = 0; arg < steps[i].Args.Length; arg++)
+                callArgs[arg + 1] = steps[i].Args[arg].Value;
+            var result = await InvokeHandler(actions, steps[i].Action + "Async", callArgs);
+            await Assert.That(Succeeded(result)).IsEqualTo(expectedSuccess[i])
+                .Because($"SQLite step {i} {steps[i].Action}: {result}");
+            await Assert.That(Succeeded(result)).IsEqualTo(simulated[i].Success)
+                .Because($"step {i} {steps[i].Action} must agree with simulator: {simulated[i].Message}");
+            if (!Succeeded(result)) {
+                await Assert.That(FailureKindOf(result)).IsEqualTo(simulated[i].FailureKind)
+                    .Because($"step {i} {steps[i].Action} failure kind");
+                await Assert.That(FailureProperty(result, "ElementPath")).IsEqualTo(simulated[i].FailurePath)
+                    .Because($"step {i} {steps[i].Action} failure path");
+            }
+        }
+
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM UsageEntries")).IsEqualTo("4");
+    }
+
+    private static int CountOccurrences(string source, string value) {
+        var count = 0;
+        var index = source.IndexOf(value, StringComparison.Ordinal);
+        while (index >= 0) {
+            count++;
+            index = source.IndexOf(value, index + value.Length, StringComparison.Ordinal);
+        }
+        return count;
+    }
 
     [Test]
     public async Task ClientOnlyStringGuard_NullArgument_ReturnsRequired_AndMatchesSimulator() {

@@ -215,6 +215,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
             "return WorkspaceContractResults.FromDomainResult(global::Consumer.FeedActions.__EventOnPing(__internalEvent));");
         await Assert.That(integration).DoesNotContain(
             "private readonly Func<global::Consumer.ConsumerDbContext> _dbContextFactory;");
+        await Assert.That(integration).DoesNotContain("public ConsumerObserveEventHandler(");
 
         const string probe = """
             using System;
@@ -263,8 +264,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                     }
 
                     // A stateless handler must not call the DbContext factory or look up a consumer row.
-                    var bridge = new ConsumerObserveEventHandler(
-                        () => throw new InvalidOperationException("stateless handler opened a DbContext"));
+                    var bridge = new ConsumerObserveEventHandler();
                     var dispatcher = new ProducerPingedEventDispatcher
                     {
                         ConsumerObserveHandler = bridge.Handle,
@@ -338,10 +338,15 @@ public sealed class WorkspaceEventBridgeRoutingTests {
         var compiled = Compile(("producer.poly", StatefulProducer), ("consumer.poly", StatefulConsumer));
         var plan = WorkspaceCSharpGenerator.Plan(compiled.Documents);
         var integration = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceIntegration.cs").Text;
+        await Assert.That(integration).DoesNotContain(
+            "new global::Poly.Generated.Internal.ConsumerObserveRunChangedInternalEvent()");
+        await Assert.That(integration).Contains("HandleCore(envelope.AggregateId, default!)");
+        await Assert.That(integration).Contains("actions.__EventOnChanged(payload, aggregateId)");
         await Assert.That(integration).Contains(
-            "var __internalEvent = new global::Poly.Generated.Internal.ConsumerObserveRunChangedInternalEvent();");
+            "var result = await actions.__EventOnChangedAsync(default!, envelope.AggregateId, ct).ConfigureAwait(false);");
         await Assert.That(integration).Contains(
-            "actions.__EventOnChangedAsync(__internalEvent, envelope.AggregateId, global::System.Threading.CancellationToken.None)");
+            "public async global::System.Threading.Tasks.Task<ContractCallResult> HandleAsync(EventEnvelope<Changed> envelope, global::System.Threading.CancellationToken ct = default)");
+        await Assert.That(integration).DoesNotContain("GetAwaiter().GetResult()");
         await Assert.That(integration).DoesNotContain(
             "__EventOnChangedAsync(__internalEvent, global::System.Threading.CancellationToken.None)");
         await Assert.That(integration).DoesNotContain("__EventOnChangedAsync(envelope.AggregateId,");
@@ -500,7 +505,8 @@ public sealed class WorkspaceEventBridgeRoutingTests {
         await Assert.That(integration).DoesNotContain("int.TryParse(envelope.AggregateId");
         await Assert.That(integration).DoesNotContain("Guid.TryParse(envelope.AggregateId");
         await Assert.That(integration).Contains(
-            "actions.__EventOnChangedAsync(__internalEvent, envelope.AggregateId, global::System.Threading.CancellationToken.None)");
+            "var result = await actions.__EventOnChangedAsync(default!, envelope.AggregateId, ct).ConfigureAwait(false);");
+        await Assert.That(integration).DoesNotContain("GetAwaiter().GetResult()");
         var handlers = compiled.Documents.Single(document => document.DomainName == "Consumer")
             .Files.Single(file => file.FileName == "ConsumerHandlers.cs").Source;
         await Assert.That(handlers).Contains("x.RunId == aggregateId");
@@ -663,7 +669,8 @@ public sealed class WorkspaceEventBridgeRoutingTests {
         var integration = WorkspaceCSharpGenerator.Plan(compiled.Documents)
             .Files.Single(file => file.RelativePath == "Host/WorkspaceIntegration.cs").Text;
         await Assert.That(integration).Contains(
-            "actions.__EventOnChangedAsync(__internalEvent, envelope.AggregateId, global::System.Threading.CancellationToken.None)");
+            "var result = await actions.__EventOnChangedAsync(default!, envelope.AggregateId, ct).ConfigureAwait(false);");
+        await Assert.That(integration).Contains("HandleCore(envelope.AggregateId, default!)");
         var (assembly, _) = CompileWorkspaceAssembly(compiled,
             "namespace CollisionProbe { public static class Marker { } }");
         await Assert.That(assembly).IsNotNull();
@@ -1197,8 +1204,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                         seed.SaveChanges();
                     }
 
-                    var bridge = new ConsumerObserveEventHandler(
-                        () => throw new InvalidOperationException("stateless handler opened a DbContext"));
+                    var bridge = new ConsumerObserveEventHandler();
                     var dispatcher = new ProducerPingedEventDispatcher
                     {
                         ConsumerObserveHandler = bridge.Handle,

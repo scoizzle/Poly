@@ -818,6 +818,62 @@ public sealed class HandlerRuntimeIntegrationTests {
             .IsEqualTo("Tag.codeName");
     }
 
+    private const string MintedUniqueFixture = """
+        domain Billing
+        uses sqlite
+
+        Account: entity key(Id) {
+          Id: Text unique prefixed("acct_")
+          Email: Text unique
+        }
+
+        Token: entity key(Id) {
+          Id: Uuid unique default(Guid)
+          Code: Text unique
+        }
+
+        Natural: entity key(Code) {
+          Code: Text
+        }
+        """;
+
+    [Test]
+    public async Task UniqueMetadata_OmitsMintedIdentitiesAndKeepsUserUniqueColumns() {
+        using var model = EfModel.Create(MintedUniqueFixture, "MintedUnique").EnsureSchema();
+        var support = model.Assembly.GetTypes().Single(type => type.Name == "BillingHandlerSupport");
+        var columns = (string[])support.GetField("UniqueColumns",
+            BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+        await Assert.That(columns.Length % 5).IsEqualTo(0);
+        var entries = new List<(string Table, string DbColumn, string Column)>();
+        for (var i = 0; i < columns.Length; i += 5)
+            entries.Add((columns[i], columns[i + 1], columns[i + 2]));
+        await Assert.That(entries).IsEquivalentTo([
+            ("Accounts", "email", "Email"),
+            ("Tokens", "code", "Code"),
+            ("Naturals", "code", "Code"),
+        ]);
+    }
+
+    private sealed class ChainlessException(string message) : Exception(message);
+
+    [Test]
+    public async Task SharedRuntime_ReadIntProperty_CachesMissingPropertyAsNull() {
+        using var model = EfModel.Create(UniqueBoundaryFixture, "UniqueBoundary").EnsureSchema();
+        var runtimeStorage = model.Assembly.GetTypes().Single(type => type.Name == "PolyRuntimeStorage");
+        var readInt = runtimeStorage.GetMethod("ReadIntProperty",
+            BindingFlags.Static | BindingFlags.NonPublic)!;
+        var exceptionType = typeof(ChainlessException);
+        await Assert.That(readInt.Invoke(null, [new ChainlessException("x"), exceptionType, "SqliteExtendedErrorCode"]))
+            .IsNull();
+        await Assert.That(readInt.Invoke(null, [new ChainlessException("x"), exceptionType, "SqliteExtendedErrorCode"]))
+            .IsNull();
+        var cache = runtimeStorage.GetField("IntProperties",
+            BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+        var containsKey = cache.GetType().GetMethod("ContainsKey", [typeof(string)])!;
+        var key = exceptionType.FullName + "|SqliteExtendedErrorCode";
+        await Assert.That((bool)containsKey.Invoke(cache, [key])!).IsTrue();
+    }
+
     private interface IOptionalContractProbe;
 
     private sealed class OptionalContractConsumer(IOptionalContractProbe? dependency = null) {

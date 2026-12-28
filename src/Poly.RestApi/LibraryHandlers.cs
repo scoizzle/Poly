@@ -3,7 +3,6 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -226,7 +225,6 @@ internal sealed class LoanActions
         {
             return DomainResult.Failure(DomainFailure.MissingTarget("Loan not found.", "Loan.id"));
         }
-        await LibrarySubscriberLoader.LoadAsync(_db, "Patron.Loans", "Patron.Loans").ConfigureAwait(false);
         var result = entity.MarkOverdue();
         if (!result.IsSuccess)
         {
@@ -244,7 +242,6 @@ internal sealed class LoanActions
         {
             return DomainResult.Failure(DomainFailure.MissingTarget("Loan not found.", "Loan.id"));
         }
-        await LibrarySubscriberLoader.LoadAsync(_db, "Patron.Loans", "").ConfigureAwait(false);
         var result = entity.Return();
         if (!result.IsSuccess)
         {
@@ -272,7 +269,6 @@ internal sealed class FineActions
         {
             return DomainResult.Failure(DomainFailure.MissingTarget("Fine not found.", "Fine.id"));
         }
-        await LibrarySubscriberLoader.LoadAsync(_db, "Patron.Fines", "").ConfigureAwait(false);
         var result = entity.Pay();
         if (!result.IsSuccess)
         {
@@ -290,7 +286,6 @@ internal sealed class FineActions
         {
             return DomainResult.Failure(DomainFailure.MissingTarget("Fine not found.", "Fine.id"));
         }
-        await LibrarySubscriberLoader.LoadAsync(_db, "Patron.Fines", "").ConfigureAwait(false);
         var result = entity.Waive();
         if (!result.IsSuccess)
         {
@@ -371,36 +366,6 @@ internal static class LibraryHandlerSupport
     private static readonly string[] UniqueIndexes = [];
 
     internal static Task<DomainFailure?> SaveAsync(DbContext db, string entity, object? key, CancellationToken ct) => PolyRuntimeStorage.SaveAsync(db, entity, key, ct, UniqueColumns, UniqueIndexes);
-}
 
-internal static class LibrarySubscriberLoader
-{
-    internal static async Task LoadAsync(LibraryDbContext db, string moved, string cascaded)
-    {
-        var seen = new HashSet<string>();
-        var rounds = new Queue<string>();
-        rounds.Enqueue(moved);
-        rounds.Enqueue(cascaded);
-        while (rounds.Count > 0)
-        {
-            var watching = rounds.Dequeue().Split(',');
-            var before = seen.Count;
-            var patronLoansKeys = db.ChangeTracker.Entries<Library.Loan>().Select(e => e.Property<int>("Id").CurrentValue).Where(key => watching.Contains("Patron.Loans") && seen.Add($"Patron.Loans {key}")).ToList();
-            var patronFinesKeys = db.ChangeTracker.Entries<Library.Fine>().Select(e => e.Property<int>("Id").CurrentValue).Where(key => watching.Contains("Patron.Fines") && seen.Add($"Patron.Fines {key}")).ToList();
-            var patronTrackedKeys = (watching.Contains("Patron") ? db.ChangeTracker.Entries<Library.Patron>().Select(e => e.Property<int>("Id").CurrentValue).ToList() : new List<int>());
-            var patrons = await db.Patrons.Where(e => patronTrackedKeys.Contains(Microsoft.EntityFrameworkCore.EF.Property<int>(e, "Id")) || e.Loans.Any(t => patronLoansKeys.Contains(Microsoft.EntityFrameworkCore.EF.Property<int>(t, "Id"))) || e.Fines.Any(t => patronFinesKeys.Contains(Microsoft.EntityFrameworkCore.EF.Property<int>(t, "Id")))).Include(x => x.Loans).Include(x => x.Fines).AsSplitQuery().ToListAsync().ConfigureAwait(false);
-            foreach (var patron in patrons)
-            {
-                var patronKey = db.Entry(patron).Property<int>("Id").CurrentValue;
-                if (!seen.Add($"Patron {patronKey}"))
-                {
-                    continue;
-                }
-            }
-            if (seen.Count > before)
-            {
-                rounds.Enqueue(cascaded);
-            }
-        }
-    }
+    internal static DomainFailure? Save(DbContext db, string entity, object? key) => PolyRuntimeStorage.Save(db, entity, key, UniqueColumns, UniqueIndexes);
 }

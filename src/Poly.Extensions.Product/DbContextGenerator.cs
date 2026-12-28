@@ -198,15 +198,10 @@ public sealed partial class DbContextGenerator {
             AccessModifier: AccessModifier.Protected
         );
 
-        var methods = new List<MethodDefinitionNode>();
-        methods.AddRange([
+        var methods = new List<MethodDefinitionNode>
+        {
             onModelCreatingMethod,
-            BeforeSaveMethod(),
-            VersionPropertyMethod(),
-            BumpVersionsMethod(),
-            SaveChangesMethod(),
-            SaveChangesAsyncMethod(),
-        ]);
+        };
         var trackedMethod = TrackedSubscriptionsMethod();
         if (trackedMethod is not null)
             methods.Add(trackedMethod);
@@ -217,17 +212,6 @@ public sealed partial class DbContextGenerator {
         if (sharedTransactionVendor is not null)
             methods.Add(BuildCanJoinSharedTransactionMethod(sharedTransactionVendor));
         var fields = new List<FieldDefinitionNode>();
-        var versionCacheType = new NamedTypeReference("Dictionary",
-            TypeArguments: [
-                new NamedTypeReference("IEntityType"),
-                new OptionalTypeReference(new NamedTypeReference("IProperty")),
-            ]);
-        fields.Add(new FieldDefinitionNode(
-            "_versionProperties",
-            versionCacheType,
-            DefaultValue: new New(versionCacheType),
-            IsReadOnly: true,
-            AccessModifier: AccessModifier.Private));
         foreach (var watcher in _watchers.Where(w => w.TrackedFieldName is not null)) {
             var setType = new NamedTypeReference("HashSet",
                 TypeArguments: [new TypeReference(watcher.Subscriber.Name)]);
@@ -240,13 +224,10 @@ public sealed partial class DbContextGenerator {
         }
         var usings = new List<string> {
             "Microsoft.EntityFrameworkCore",
-            "Microsoft.EntityFrameworkCore.Metadata",
-            "System.Collections.Generic",
-            "System.Threading",
-            "System.Threading.Tasks",
+            "Poly.Runtime",
         };
-        if (sharedTransactionVendor is not null)
-            usings.Add("Poly.Runtime");
+        if (fields.Count > 0)
+            usings.Add("System.Collections.Generic");
         if (_entities.Any(e => _storageLookup.TryGetValue(e.Name, out var store)
                 && store.Columns.Any(c => string.Equals(c.ClrTypeName, "DateTime", StringComparison.Ordinal))))
             usings.Add("System");
@@ -265,17 +246,18 @@ public sealed partial class DbContextGenerator {
         List<Node>? interfaces = interfaceList.Count > 0 ? interfaceList : null;
         usings = usings.Distinct(StringComparer.Ordinal).ToList();
 
+        var baseOptions = new List<Expression> { new Parameter("options") };
+        if (!string.Equals(_versionProperty, VersionProperty, StringComparison.Ordinal))
+            baseOptions.Add(new Constant(_versionProperty));
         var contextType = new TypeDefinitionNode(
             _contextName,
-            BaseType: new TypeReference("DbContext"),
+            BaseType: new NamedTypeReference("PolyDbContext", "Poly.Runtime"),
             Constructors: [
                 new ConstructorDefinitionNode(
                     Parameters: [optionsParam],
                     Body: trackedMethod is null ? null : SubscribeTrackedHandler()
                 ) {
-                    BaseConstructorInvocation = new BaseConstructorInvocationNode(
-                        [new Parameter("options")]
-                    )
+                    BaseConstructorInvocation = new BaseConstructorInvocationNode(baseOptions)
                 }
             ],
             Properties: props,
@@ -315,160 +297,6 @@ public sealed partial class DbContextGenerator {
             Parameters: [transactionParam],
             Body: new Block([new Return(sameTarget)]),
             AccessModifier: AccessModifier.Public);
-    }
-
-    /// <summary>
-    /// <c>BumpVersions</c>: the optimistic-concurrency step. It detects changes first, because a
-    /// mutation the action wrote is still reported <c>Unchanged</c> until then. Every modified row's
-    /// token is set to <c>(long)OriginalValue + 1</c>; a non-null <paramref name="entity"/> also
-    /// bumps that route entity while it is <c>Unchanged</c>, so two actions on one aggregate
-    /// serialize on that row even when the action changed none of its columns. Added rows keep
-    /// their initial 0 and deleted rows are never bumped.
-    /// </summary>
-    private MethodDefinitionNode BeforeSaveMethod() {
-        var autoDetect = new Variable("autoDetect");
-        var changeTracker = new Member(new ThisReference(), "ChangeTracker");
-        return new MethodDefinitionNode(
-            "BeforeSave",
-            TypeReference.To(typeof(bool)),
-            Parameters: null,
-            Body: new Block([
-                new Assignment(autoDetect, new Member(changeTracker, "AutoDetectChangesEnabled")),
-                new Assignment(new Member(changeTracker, "AutoDetectChangesEnabled"), new Constant(false)),
-                new IfStatement(autoDetect, new Block([
-                    new Invoke(new Member(changeTracker, "DetectChanges")),
-                ])),
-                new Invoke(new Member(new ThisReference(), "BumpVersions")),
-                new Return(autoDetect),
-            ], [autoDetect]),
-            AccessModifier: AccessModifier.Private);
-    }
-
-    private MethodDefinitionNode VersionPropertyMethod() {
-        var entityType = new Variable("entityType");
-        var versionProperty = new Variable("versionProperty");
-        return new MethodDefinitionNode(
-            "VersionProperty",
-            new OptionalTypeReference(new NamedTypeReference("IProperty")),
-            [new Parameter("entityType", new NamedTypeReference("IEntityType"))],
-            new Block([
-                new IfStatement(
-                    new Invoke(new Member(new Member(new ThisReference(), "_versionProperties"), "ContainsKey"), entityType),
-                    new Block([
-                        new Return(new IndexAccess(
-                            new Member(new ThisReference(), "_versionProperties"), entityType)),
-                    ])),
-                new Assignment(versionProperty, new Invoke(new Member(entityType, "FindProperty"), new Constant(_versionProperty))),
-                new Assignment(new IndexAccess(
-                    new Member(new ThisReference(), "_versionProperties"), entityType), versionProperty),
-                new Return(versionProperty),
-            ], [versionProperty]),
-            AccessModifier: AccessModifier.Private);
-    }
-
-    /// <summary>
-    /// <c>BumpVersions</c>: every modified row's concurrency token becomes <c>(long)OriginalValue + 1</c>.
-    /// The <c>Version</c> property is cached per <c>IEntityType</c>. Added rows keep their initial 0 and
-    /// deleted rows are never bumped.
-    /// </summary>
-    private MethodDefinitionNode BumpVersionsMethod() {
-        var entry = new Variable("entry");
-        var versionProperty = new Variable("versionProperty");
-        var propertyEntry = new Invoke(new Member(entry, "Property"), versionProperty);
-        var bump = new Assignment(
-            new Member(propertyEntry, "CurrentValue"),
-            new Poly.AbstractSyntax.Nodes.Add(
-                new TypeCast(
-                    new NullForgiving(new Member(propertyEntry, "OriginalValue")),
-                    TypeReference.To(typeof(long))),
-                new Constant(1L)));
-        var loopBody = new Block([
-            new IfStatement(
-                new NotEqual(new Member(entry, "State"), new Member(new TypeReference("EntityState"), "Modified")),
-                new Block([new ContinueStatement()])),
-            new Assignment(versionProperty, new Invoke(
-                new Member(new ThisReference(), "VersionProperty"),
-                new Member(entry, "Metadata"))),
-            new IfStatement(
-                new NotEqual(versionProperty, new Constant(null!)),
-                new Block([bump])),
-        ], [versionProperty]);
-        return new MethodDefinitionNode(
-            "BumpVersions",
-            new TypeReference("void"),
-            Parameters: null,
-            Body: new Block([
-                new ForEachLoop(
-                    entry,
-                    new Invoke(new Member(new Member(new ThisReference(), "ChangeTracker"), "Entries")),
-                    loopBody),
-            ]),
-            AccessModifier: AccessModifier.Private);
-    }
-
-    /// <summary>
-    /// <c>SaveChanges(bool acceptAllChangesOnSuccess)</c>: bumps every modified row's concurrency token before the
-    /// save, so its <c>UPDATE</c> carries the token read with it in <c>WHERE</c> and a concurrent writer that already
-    /// advanced the row raises <c>DbUpdateConcurrencyException</c>.
-    /// </summary>
-    private MethodDefinitionNode SaveChangesMethod() {
-        var acceptParam = new Parameter("acceptAllChangesOnSuccess", TypeReference.To(typeof(bool)));
-        var autoDetect = new Variable("autoDetect");
-        return new MethodDefinitionNode(
-            "SaveChanges",
-            TypeReference.To(typeof(int)),
-            Parameters: [acceptParam],
-            Body: new Block([
-                new Assignment(autoDetect, new Invoke(new Member(new ThisReference(), "BeforeSave"))),
-                new TryCatchFinally(
-                    new Block([
-                        new Return(new Invoke(
-                            new Member(new BaseConstructorInvocationNode([]), "SaveChanges"),
-                            new Parameter("acceptAllChangesOnSuccess"))),
-                    ]),
-                    FinallyBlock: new Block([
-                        new Assignment(
-                            new Member(new Member(new ThisReference(), "ChangeTracker"), "AutoDetectChangesEnabled"),
-                            autoDetect),
-                    ])),
-            ], [autoDetect]),
-            IsOverride: true);
-    }
-
-    /// <summary>
-    /// <c>SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)</c>: the
-    /// asynchronous half of <see cref="SaveChangesMethod"/>.
-    /// </summary>
-    private MethodDefinitionNode SaveChangesAsyncMethod() {
-        var acceptParam = new Parameter("acceptAllChangesOnSuccess", TypeReference.To(typeof(bool)));
-        var cancellationParam = new Parameter(
-            "cancellationToken",
-            new NamedTypeReference("CancellationToken"),
-            new Default());
-        var autoDetect = new Variable("autoDetect");
-        return new MethodDefinitionNode(
-            "SaveChangesAsync",
-            new NamedTypeReference("Task", TypeArguments: [TypeReference.To(typeof(int))]),
-            Parameters: [acceptParam, cancellationParam],
-            Body: new Block([
-                new Assignment(autoDetect, new Invoke(new Member(new ThisReference(), "BeforeSave"))),
-                new TryCatchFinally(
-                    new Block([
-                        new Return(new Await(new Invoke(
-                            new Member(new Invoke(
-                                new Member(new BaseConstructorInvocationNode([]), "SaveChangesAsync"),
-                                new Parameter("acceptAllChangesOnSuccess"),
-                                new Parameter("cancellationToken")), "ConfigureAwait"),
-                            new Constant(false)))),
-                    ]),
-                    FinallyBlock: new Block([
-                        new Assignment(
-                            new Member(new Member(new ThisReference(), "ChangeTracker"), "AutoDetectChangesEnabled"),
-                            autoDetect),
-                    ])),
-            ], [autoDetect]),
-            IsOverride: true,
-            IsAsync: true);
     }
 
     /// <summary>

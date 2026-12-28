@@ -2,7 +2,6 @@
 
 #nullable enable
 
-using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -405,7 +404,6 @@ internal sealed class OpportunityActions
         {
             return DomainResult.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id"));
         }
-        await CrmSubscriberLoader.LoadAsync(_db, "Account.Opportunities", "").ConfigureAwait(false);
         var result = entity.Propose();
         if (!result.IsSuccess)
         {
@@ -423,7 +421,6 @@ internal sealed class OpportunityActions
         {
             return DomainResult.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id"));
         }
-        await CrmSubscriberLoader.LoadAsync(_db, "Account.Opportunities", "").ConfigureAwait(false);
         var result = entity.Lose();
         if (!result.IsSuccess)
         {
@@ -514,7 +511,6 @@ internal sealed class OpportunityActions
         {
             return DomainResult.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id"));
         }
-        await CrmSubscriberLoader.LoadAsync(_db, "Account.Opportunities", "").ConfigureAwait(false);
         var result = entity.Win();
         if (!result.IsSuccess)
         {
@@ -800,7 +796,6 @@ internal sealed class TicketActions
         {
             return DomainResult.Failure(DomainFailure.MissingTarget("Ticket not found.", "Ticket.id"));
         }
-        await CrmSubscriberLoader.LoadAsync(_db, "Account.Tickets", "").ConfigureAwait(false);
         var result = entity.Close();
         if (!result.IsSuccess)
         {
@@ -819,36 +814,6 @@ internal static class CrmHandlerSupport
     private static readonly string[] UniqueIndexes = [];
 
     internal static Task<DomainFailure?> SaveAsync(DbContext db, string entity, object? key, CancellationToken ct) => PolyRuntimeStorage.SaveAsync(db, entity, key, ct, UniqueColumns, UniqueIndexes);
-}
 
-internal static class CrmSubscriberLoader
-{
-    internal static async Task LoadAsync(CrmDbContext db, string moved, string cascaded)
-    {
-        var seen = new HashSet<string>();
-        var rounds = new Queue<string>();
-        rounds.Enqueue(moved);
-        rounds.Enqueue(cascaded);
-        while (rounds.Count > 0)
-        {
-            var watching = rounds.Dequeue().Split(',');
-            var before = seen.Count;
-            var accountOpportunitiesKeys = db.ChangeTracker.Entries<Crm.Opportunity>().Select(e => e.Property<int>("Id").CurrentValue).Where(key => watching.Contains("Account.Opportunities") && seen.Add($"Account.Opportunities {key}")).ToList();
-            var accountTicketsKeys = db.ChangeTracker.Entries<Crm.Ticket>().Select(e => e.Property<int>("Id").CurrentValue).Where(key => watching.Contains("Account.Tickets") && seen.Add($"Account.Tickets {key}")).ToList();
-            var accountTrackedKeys = (watching.Contains("Account") ? db.ChangeTracker.Entries<Crm.Account>().Select(e => e.Property<int>("Id").CurrentValue).ToList() : new List<int>());
-            var accounts = await db.Accounts.Where(e => accountTrackedKeys.Contains(Microsoft.EntityFrameworkCore.EF.Property<int>(e, "Id")) || e.Opportunities.Any(t => accountOpportunitiesKeys.Contains(Microsoft.EntityFrameworkCore.EF.Property<int>(t, "Id"))) || e.Tickets.Any(t => accountTicketsKeys.Contains(Microsoft.EntityFrameworkCore.EF.Property<int>(t, "Id")))).Include(x => x.Contacts).Include(x => x.Opportunities).ThenInclude(x => x.Activities).Include(x => x.Opportunities).ThenInclude(x => x.Lines).Include(x => x.Opportunities).ThenInclude(x => x.Quotes).Include(x => x.Tickets).Include(x => x.Hq).AsSplitQuery().ToListAsync().ConfigureAwait(false);
-            foreach (var account in accounts)
-            {
-                var accountKey = db.Entry(account).Property<int>("Id").CurrentValue;
-                if (!seen.Add($"Account {accountKey}"))
-                {
-                    continue;
-                }
-            }
-            if (seen.Count > before)
-            {
-                rounds.Enqueue(cascaded);
-            }
-        }
-    }
+    internal static DomainFailure? Save(DbContext db, string entity, object? key) => PolyRuntimeStorage.Save(db, entity, key, UniqueColumns, UniqueIndexes);
 }

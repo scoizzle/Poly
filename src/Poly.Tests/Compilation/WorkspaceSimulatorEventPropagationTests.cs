@@ -331,6 +331,10 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
         var eventMethod = nextMethod > 0 ? eventTail[..nextMethod] : eventTail;
         await Assert.That(eventMethod).Contains(".Where(");
         await Assert.That(eventMethod).Contains("x.RunId == aggregateId");
+        await Assert.That(eventMethod).Contains("if (_db.Database.IsRelational())");
+        await Assert.That(eventMethod).Contains(".ExecuteUpdateAsync(");
+        await Assert.That(eventMethod).Contains("SetProperty(x => x.DraftRecorded, true)");
+        await Assert.That(eventMethod).Contains("+ 1L)");
         await Assert.That(eventMethod).DoesNotContain("MissingTarget");
         await Assert.That(eventMethod).Contains("string aggregateId");
         var simulator = new WorkspaceSimulator(compiled);
@@ -629,8 +633,10 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
         await Assert.That(internalEvents).DoesNotContain("Extra");
         var integration = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceIntegration.cs").Text;
         await Assert.That(integration).Contains(
-            "actions.__EventOnFireAsync(__internalEvent, envelope.AggregateId, global::System.Threading.CancellationToken.None)");
+            "var result = await actions.__EventOnFireAsync(__internalEvent, envelope.AggregateId, ct).ConfigureAwait(false);");
+        await Assert.That(integration).Contains("var result = actions.__EventOnFire(payload, aggregateId);");
         await Assert.That(integration).DoesNotContain("__EventOnFireAsync(envelope.AggregateId,");
+        await Assert.That(integration).DoesNotContain("GetAwaiter().GetResult()");
         var handlers = compiled.Documents.Single(document => document.DomainName == "Consumer")
             .Files.Single(file => file.FileName == "ConsumerHandlers.cs").Source;
         var eventStart = handlers.IndexOf("__EventOnFireAsync", StringComparison.Ordinal);

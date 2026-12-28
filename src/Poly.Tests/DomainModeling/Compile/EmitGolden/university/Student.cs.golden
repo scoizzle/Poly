@@ -46,21 +46,11 @@ internal class Student
         get => this._enrollmentsView ?? (this._enrollmentsView = this._enrollments.AsReadOnly());
     }
     public StudentStage CurrentStage { get; private set; }
-    internal DomainResult<Enrollment> CreateEnrollments(Section section, DateOnly? enrolledOn = default, DateOnly? dueDate = default, long? grade = default)
-    {
-        var __enrollmentResult = Enrollment.Create(section, this, enrolledOn, dueDate, grade);
-        if (!__enrollmentResult.IsSuccess)
-        {
-            return DomainResult<Enrollment>.Failure(__enrollmentResult.Error!);
-        }
-        var __enrollment = __enrollmentResult.Value;
-        return DomainResult<Enrollment>.Success(__enrollment);
-    }
-    internal DomainResult AttachEnrollments(Enrollment child)
+    internal DomainResult<Enrollment> CreateEnrollments(Section section, DateOnly? enrolledOn = default, DateOnly? dueDate = default, long? grade = default) => Enrollment.Create(section, this, enrolledOn, dueDate, grade);
+    internal void AttachEnrollments(Enrollment child)
     {
         this._enrollments.Add(child);
         child.AttachStudent(this);
-        return DomainResult.Success();
     }
     internal DomainResult<Enrollment> Enroll(Section offering)
     {

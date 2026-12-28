@@ -43,27 +43,16 @@ internal class Property
         get => this._roomsView ?? (this._roomsView = this._rooms.AsReadOnly());
     }
     public PropertyStage CurrentStage { get; private set; }
-    internal DomainResult<Hall> CreateHalls(string name, long capacity, decimal dayRate, bool? occupied = default, bool? offline = default, long? busySections = default)
-    {
-        var __hallResult = Hall.Create(name, capacity, dayRate, this, occupied, offline, busySections);
-        if (!__hallResult.IsSuccess)
-        {
-            return DomainResult<Hall>.Failure(__hallResult.Error!);
-        }
-        var __hall = __hallResult.Value;
-        return DomainResult<Hall>.Success(__hall);
-    }
-    internal DomainResult AttachHalls(Hall child)
+    internal DomainResult<Hall> CreateHalls(string name, long capacity, decimal dayRate, bool? occupied = default, bool? offline = default, long? busySections = default) => Hall.Create(name, capacity, dayRate, this, occupied, offline, busySections);
+    internal void AttachHalls(Hall child)
     {
         this._halls.Add(child);
         child.AttachProperty(this);
-        return DomainResult.Success();
     }
-    internal DomainResult AttachRooms(Room child)
+    internal void AttachRooms(Room child)
     {
         this._rooms.Add(child);
         child.AttachProperty(this);
-        return DomainResult.Success();
     }
     internal DomainResult<Hall> AddHall(string name, long seats, long rate)
     {

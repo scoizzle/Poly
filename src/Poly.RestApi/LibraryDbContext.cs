@@ -182,14 +182,6 @@ internal class LibraryDbContext : DbContext, IStoragePort
             }
             throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Book'.", "property");
         }
-        if (entity == "Library.Fine")
-        {
-            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Fine'.", "property");
-        }
-        if (entity == "Library.Loan")
-        {
-            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Loan'.", "property");
-        }
         if (entity == "Library.Patron")
         {
             if (property == "Email")
@@ -213,26 +205,6 @@ internal class LibraryDbContext : DbContext, IStoragePort
         ArgumentNullException.ThrowIfNull(entity, nameof(entity));
         ArgumentNullException.ThrowIfNull(properties, nameof(properties));
         ArgumentNullException.ThrowIfNull(values, nameof(values));
-        if (entity == "Library.Book")
-        {
-            throw new ArgumentException("Entity 'Book' has no declared key.", "entity");
-        }
-        if (entity == "Library.Fine")
-        {
-            throw new ArgumentException("Entity 'Fine' has no declared key.", "entity");
-        }
-        if (entity == "Library.Loan")
-        {
-            throw new ArgumentException("Entity 'Loan' has no declared key.", "entity");
-        }
-        if (entity == "Library.Patron")
-        {
-            throw new ArgumentException("Entity 'Patron' has no declared key.", "entity");
-        }
-        if (entity == "Library.PremiumPatron")
-        {
-            throw new ArgumentException("Entity 'PremiumPatron' has no declared key.", "entity");
-        }
         throw new ArgumentException("Unknown entity '" + entity + "'.", "entity");
     }
 }

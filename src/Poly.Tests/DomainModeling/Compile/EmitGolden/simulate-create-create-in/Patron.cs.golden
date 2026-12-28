@@ -21,21 +21,11 @@ internal class Patron
     {
         get => this._finesView ?? (this._finesView = this._fines.AsReadOnly());
     }
-    internal DomainResult<Fine> CreateFines(long amount, string reason)
-    {
-        var __fineResult = Fine.Create(amount, reason, this);
-        if (!__fineResult.IsSuccess)
-        {
-            return DomainResult<Fine>.Failure(__fineResult.Error!);
-        }
-        var __fine = __fineResult.Value;
-        return DomainResult<Fine>.Success(__fine);
-    }
-    internal DomainResult AttachFines(Fine child)
+    internal DomainResult<Fine> CreateFines(long amount, string reason) => Fine.Create(amount, reason, this);
+    internal void AttachFines(Fine child)
     {
         this._fines.Add(child);
         child.AttachPatron(this);
-        return DomainResult.Success();
     }
     internal DomainResult<Fine> AssessByType()
     {

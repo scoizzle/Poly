@@ -281,22 +281,6 @@ internal class CrmDbContext : DbContext, IStoragePort
         ArgumentNullException.ThrowIfNull(entity, nameof(entity));
         ArgumentNullException.ThrowIfNull(property, nameof(property));
         ArgumentNullException.ThrowIfNull(value, nameof(value));
-        if (entity == "Crm.Account")
-        {
-            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Account'.", "property");
-        }
-        if (entity == "Crm.Activity")
-        {
-            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Activity'.", "property");
-        }
-        if (entity == "Crm.Campaign")
-        {
-            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Campaign'.", "property");
-        }
-        if (entity == "Crm.CampaignMember")
-        {
-            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'CampaignMember'.", "property");
-        }
         if (entity == "Crm.Contact")
         {
             if (property == "Email")
@@ -313,14 +297,6 @@ internal class CrmDbContext : DbContext, IStoragePort
             }
             throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Lead'.", "property");
         }
-        if (entity == "Crm.Line")
-        {
-            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Line'.", "property");
-        }
-        if (entity == "Crm.Opportunity")
-        {
-            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Opportunity'.", "property");
-        }
         if (entity == "Crm.Product")
         {
             if (property == "Sku")
@@ -329,22 +305,6 @@ internal class CrmDbContext : DbContext, IStoragePort
             }
             throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Product'.", "property");
         }
-        if (entity == "Crm.Quote")
-        {
-            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Quote'.", "property");
-        }
-        if (entity == "Crm.QuoteLine")
-        {
-            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'QuoteLine'.", "property");
-        }
-        if (entity == "Crm.Site")
-        {
-            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Site'.", "property");
-        }
-        if (entity == "Crm.Ticket")
-        {
-            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Ticket'.", "property");
-        }
         throw new ArgumentException("Unknown entity '" + entity + "'.", "entity");
     }
     public bool ExistsKey(string entity, IReadOnlyList<string> properties, IReadOnlyList<string> values)
@@ -352,58 +312,6 @@ internal class CrmDbContext : DbContext, IStoragePort
         ArgumentNullException.ThrowIfNull(entity, nameof(entity));
         ArgumentNullException.ThrowIfNull(properties, nameof(properties));
         ArgumentNullException.ThrowIfNull(values, nameof(values));
-        if (entity == "Crm.Account")
-        {
-            throw new ArgumentException("Entity 'Account' has no declared key.", "entity");
-        }
-        if (entity == "Crm.Activity")
-        {
-            throw new ArgumentException("Entity 'Activity' has no declared key.", "entity");
-        }
-        if (entity == "Crm.Campaign")
-        {
-            throw new ArgumentException("Entity 'Campaign' has no declared key.", "entity");
-        }
-        if (entity == "Crm.CampaignMember")
-        {
-            throw new ArgumentException("Entity 'CampaignMember' has no declared key.", "entity");
-        }
-        if (entity == "Crm.Contact")
-        {
-            throw new ArgumentException("Entity 'Contact' has no declared key.", "entity");
-        }
-        if (entity == "Crm.Lead")
-        {
-            throw new ArgumentException("Entity 'Lead' has no declared key.", "entity");
-        }
-        if (entity == "Crm.Line")
-        {
-            throw new ArgumentException("Entity 'Line' has no declared key.", "entity");
-        }
-        if (entity == "Crm.Opportunity")
-        {
-            throw new ArgumentException("Entity 'Opportunity' has no declared key.", "entity");
-        }
-        if (entity == "Crm.Product")
-        {
-            throw new ArgumentException("Entity 'Product' has no declared key.", "entity");
-        }
-        if (entity == "Crm.Quote")
-        {
-            throw new ArgumentException("Entity 'Quote' has no declared key.", "entity");
-        }
-        if (entity == "Crm.QuoteLine")
-        {
-            throw new ArgumentException("Entity 'QuoteLine' has no declared key.", "entity");
-        }
-        if (entity == "Crm.Site")
-        {
-            throw new ArgumentException("Entity 'Site' has no declared key.", "entity");
-        }
-        if (entity == "Crm.Ticket")
-        {
-            throw new ArgumentException("Entity 'Ticket' has no declared key.", "entity");
-        }
         throw new ArgumentException("Unknown entity '" + entity + "'.", "entity");
     }
 }

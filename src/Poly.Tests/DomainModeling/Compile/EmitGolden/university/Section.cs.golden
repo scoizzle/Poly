@@ -62,27 +62,16 @@ internal class Section
     {
         this.Instructor = child;
     }
-    internal DomainResult AttachEnrollments(Enrollment child)
+    internal void AttachEnrollments(Enrollment child)
     {
         this._enrollments.Add(child);
         child.AttachSection(this);
-        return DomainResult.Success();
     }
-    internal DomainResult<WaitOffer> CreateWaitlist(Student student)
-    {
-        var __waitOfferResult = WaitOffer.Create(student, this);
-        if (!__waitOfferResult.IsSuccess)
-        {
-            return DomainResult<WaitOffer>.Failure(__waitOfferResult.Error!);
-        }
-        var __waitOffer = __waitOfferResult.Value;
-        return DomainResult<WaitOffer>.Success(__waitOffer);
-    }
-    internal DomainResult AttachWaitlist(WaitOffer child)
+    internal DomainResult<WaitOffer> CreateWaitlist(Student student) => WaitOffer.Create(student, this);
+    internal void AttachWaitlist(WaitOffer child)
     {
         this._waitlist.Add(child);
         child.AttachSection(this);
-        return DomainResult.Success();
     }
     internal DomainResult Close()
     {

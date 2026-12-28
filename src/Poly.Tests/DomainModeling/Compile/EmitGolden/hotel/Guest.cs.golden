@@ -52,37 +52,17 @@ internal class Guest
         get => this._reservationsView ?? (this._reservationsView = this._reservations.AsReadOnly());
     }
     public GuestStage CurrentStage { get; private set; }
-    internal DomainResult<EventHold> CreateEvents(long headcount, long capacity, decimal dayRate, DateOnly startDate, DateOnly endDate, Hall hall, Section? section = default)
-    {
-        var __eventHoldResult = EventHold.Create(headcount, capacity, dayRate, startDate, endDate, this, hall, section);
-        if (!__eventHoldResult.IsSuccess)
-        {
-            return DomainResult<EventHold>.Failure(__eventHoldResult.Error!);
-        }
-        var __eventHold = __eventHoldResult.Value;
-        return DomainResult<EventHold>.Success(__eventHold);
-    }
-    internal DomainResult AttachEvents(EventHold child)
+    internal DomainResult<EventHold> CreateEvents(long headcount, long capacity, decimal dayRate, DateOnly startDate, DateOnly endDate, Hall hall, Section? section = default) => EventHold.Create(headcount, capacity, dayRate, startDate, endDate, this, hall, section);
+    internal void AttachEvents(EventHold child)
     {
         this._events.Add(child);
         child.AttachGuest(this);
-        return DomainResult.Success();
     }
-    internal DomainResult<Reservation> CreateReservations(long partySize, long nights, decimal nightlyRate, long maxOccupancy, DateOnly checkInDate, DateOnly checkOutDate, Room room, Folio? folio = default)
-    {
-        var __reservationResult = Reservation.Create(partySize, nights, nightlyRate, maxOccupancy, checkInDate, checkOutDate, this, room, folio);
-        if (!__reservationResult.IsSuccess)
-        {
-            return DomainResult<Reservation>.Failure(__reservationResult.Error!);
-        }
-        var __reservation = __reservationResult.Value;
-        return DomainResult<Reservation>.Success(__reservation);
-    }
-    internal DomainResult AttachReservations(Reservation child)
+    internal DomainResult<Reservation> CreateReservations(long partySize, long nights, decimal nightlyRate, long maxOccupancy, DateOnly checkInDate, DateOnly checkOutDate, Room room, Folio? folio = default) => Reservation.Create(partySize, nights, nightlyRate, maxOccupancy, checkInDate, checkOutDate, this, room, folio);
+    internal void AttachReservations(Reservation child)
     {
         this._reservations.Add(child);
         child.AttachGuest(this);
-        return DomainResult.Success();
     }
     internal DomainResult<Reservation> BookStay(Room room, long party, long nights, DateOnly arrive, DateOnly depart)
     {

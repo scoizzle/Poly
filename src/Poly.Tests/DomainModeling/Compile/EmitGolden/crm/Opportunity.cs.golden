@@ -73,53 +73,23 @@ internal class Opportunity
     {
         this.Contact = child;
     }
-    internal DomainResult<Activity> CreateActivities(string subject, DateOnly? dueOn = default)
-    {
-        var __activityResult = Activity.Create(subject, this, dueOn);
-        if (!__activityResult.IsSuccess)
-        {
-            return DomainResult<Activity>.Failure(__activityResult.Error!);
-        }
-        var __activity = __activityResult.Value;
-        return DomainResult<Activity>.Success(__activity);
-    }
-    internal DomainResult AttachActivities(Activity child)
+    internal DomainResult<Activity> CreateActivities(string subject, DateOnly? dueOn = default) => Activity.Create(subject, this, dueOn);
+    internal void AttachActivities(Activity child)
     {
         this._activities.Add(child);
         child.AttachOpportunity(this);
-        return DomainResult.Success();
     }
-    internal DomainResult<Line> CreateLines(long qty, decimal unitPrice, Product product)
-    {
-        var __lineResult = Line.Create(qty, unitPrice, product, this);
-        if (!__lineResult.IsSuccess)
-        {
-            return DomainResult<Line>.Failure(__lineResult.Error!);
-        }
-        var __line = __lineResult.Value;
-        return DomainResult<Line>.Success(__line);
-    }
-    internal DomainResult AttachLines(Line child)
+    internal DomainResult<Line> CreateLines(long qty, decimal unitPrice, Product product) => Line.Create(qty, unitPrice, product, this);
+    internal void AttachLines(Line child)
     {
         this._lines.Add(child);
         child.AttachOpportunity(this);
-        return DomainResult.Success();
     }
-    internal DomainResult<Quote> CreateQuotes(string title, decimal amount)
-    {
-        var __quoteResult = Quote.Create(title, amount, this);
-        if (!__quoteResult.IsSuccess)
-        {
-            return DomainResult<Quote>.Failure(__quoteResult.Error!);
-        }
-        var __quote = __quoteResult.Value;
-        return DomainResult<Quote>.Success(__quote);
-    }
-    internal DomainResult AttachQuotes(Quote child)
+    internal DomainResult<Quote> CreateQuotes(string title, decimal amount) => Quote.Create(title, amount, this);
+    internal void AttachQuotes(Quote child)
     {
         this._quotes.Add(child);
         child.AttachOpportunity(this);
-        return DomainResult.Success();
     }
     internal DomainResult CompleteOpenWork()
     {

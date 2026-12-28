@@ -47,11 +47,10 @@ internal class Truck
     {
         this.Warehouse = child;
     }
-    internal DomainResult AttachDeliveries(Delivery child)
+    internal void AttachDeliveries(Delivery child)
     {
         this._deliveries.Add(child);
         child.AttachTruck(this);
-        return DomainResult.Success();
     }
     internal DomainResult Load(long weight)
     {

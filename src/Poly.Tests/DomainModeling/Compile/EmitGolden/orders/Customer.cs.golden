@@ -29,11 +29,10 @@ internal class Customer
     {
         get => this._ordersView ?? (this._ordersView = this._orders.AsReadOnly());
     }
-    internal DomainResult AttachOrders(Order child)
+    internal void AttachOrders(Order child)
     {
         this._orders.Add(child);
         child.AttachCustomer(this);
-        return DomainResult.Success();
     }
     internal DomainResult ShipAll()
     {

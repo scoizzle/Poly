@@ -43,21 +43,11 @@ internal class Quote
     {
         this.Opportunity = child;
     }
-    internal DomainResult<QuoteLine> CreateLines(long qty, decimal unitPrice, Product product)
-    {
-        var __quoteLineResult = QuoteLine.Create(qty, unitPrice, product, this);
-        if (!__quoteLineResult.IsSuccess)
-        {
-            return DomainResult<QuoteLine>.Failure(__quoteLineResult.Error!);
-        }
-        var __quoteLine = __quoteLineResult.Value;
-        return DomainResult<QuoteLine>.Success(__quoteLine);
-    }
-    internal DomainResult AttachLines(QuoteLine child)
+    internal DomainResult<QuoteLine> CreateLines(long qty, decimal unitPrice, Product product) => QuoteLine.Create(qty, unitPrice, product, this);
+    internal void AttachLines(QuoteLine child)
     {
         this._lines.Add(child);
         child.AttachQuote(this);
-        return DomainResult.Success();
     }
     internal DomainResult<QuoteLine> AddLine(Product sku, long qty)
     {

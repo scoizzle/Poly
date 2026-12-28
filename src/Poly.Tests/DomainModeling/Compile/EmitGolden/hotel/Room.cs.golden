@@ -57,11 +57,10 @@ internal class Room
     {
         this.RoomType = child;
     }
-    internal DomainResult AttachStays(Reservation child)
+    internal void AttachStays(Reservation child)
     {
         this._stays.Add(child);
         child.AttachRoom(this);
-        return DomainResult.Success();
     }
     internal DomainResult TakeOutOfService()
     {

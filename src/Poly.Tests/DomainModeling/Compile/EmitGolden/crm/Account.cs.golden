@@ -75,27 +75,17 @@ internal class Account
         }
         var __site = __siteResult.Value;
         this.Hq = __site;
-        return DomainResult<Site>.Success(__site);
+        return __siteResult;
     }
     internal void AttachHq(Site child)
     {
         this.Hq = child;
     }
-    internal DomainResult<Contact> CreateContacts(string name, string email, IStoragePort db)
-    {
-        var __contactResult = Contact.Create(name, email, this, db);
-        if (!__contactResult.IsSuccess)
-        {
-            return DomainResult<Contact>.Failure(__contactResult.Error!);
-        }
-        var __contact = __contactResult.Value;
-        return DomainResult<Contact>.Success(__contact);
-    }
-    internal DomainResult AttachContacts(Contact child)
+    internal DomainResult<Contact> CreateContacts(string name, string email, IStoragePort db) => Contact.Create(name, email, this, db);
+    internal void AttachContacts(Contact child)
     {
         this._contacts.Add(child);
         child.AttachAccount(this);
-        return DomainResult.Success();
     }
     internal DomainResult<Opportunity> CreateOpportunities(string title, decimal amount, DateOnly? closeBy = default, Contact? contact = default)
     {
@@ -110,29 +100,18 @@ internal class Account
         {
             return DomainResult<Opportunity>.Failure(__notify.Error!);
         }
-        return DomainResult<Opportunity>.Success(__opportunity);
+        return __opportunityResult;
     }
-    internal DomainResult AttachOpportunities(Opportunity child)
+    internal void AttachOpportunities(Opportunity child)
     {
         this._opportunities.Add(child);
         child.AttachAccount(this);
-        return DomainResult.Success();
     }
-    internal DomainResult<Ticket> CreateTickets(string subject)
-    {
-        var __ticketResult = Ticket.Create(subject, this);
-        if (!__ticketResult.IsSuccess)
-        {
-            return DomainResult<Ticket>.Failure(__ticketResult.Error!);
-        }
-        var __ticket = __ticketResult.Value;
-        return DomainResult<Ticket>.Success(__ticket);
-    }
-    internal DomainResult AttachTickets(Ticket child)
+    internal DomainResult<Ticket> CreateTickets(string subject) => Ticket.Create(subject, this);
+    internal void AttachTickets(Ticket child)
     {
         this._tickets.Add(child);
         child.AttachAccount(this);
-        return DomainResult.Success();
     }
     internal DomainResult<Site> PlaceHq(string city, string region)
     {

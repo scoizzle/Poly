@@ -65,11 +65,10 @@ internal class Order
     {
         this.Customer = child;
     }
-    internal DomainResult AttachItems(OrderItem child)
+    internal void AttachItems(OrderItem child)
     {
         this._items.Add(child);
         child.AttachOrder(this);
-        return DomainResult.Success();
     }
     internal DomainResult Cancel(string reason)
     {

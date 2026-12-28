@@ -49,11 +49,10 @@ internal class Hall
     {
         this.Property = child;
     }
-    internal DomainResult AttachSections(Section child)
+    internal void AttachSections(Section child)
     {
         this._sections.Add(child);
         child.AttachHall(this);
-        return DomainResult.Success();
     }
     internal DomainResult Occupy()
     {

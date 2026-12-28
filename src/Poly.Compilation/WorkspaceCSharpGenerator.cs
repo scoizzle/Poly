@@ -839,6 +839,7 @@ public static class WorkspaceCSharpGenerator {
             var item = handlers[index];
             var handlerProperty = HandlerPropertyName(item);
             sb.AppendLine($"    public required Func<EventEnvelope<{payloadType}>, ContractCallResult> {handlerProperty} {{ get; init; }}");
+            sb.AppendLine($"    public Func<EventEnvelope<{payloadType}>, global::System.Threading.CancellationToken, global::System.Threading.Tasks.Task<ContractCallResult>>? {handlerProperty}Async {{ get; init; }}");
         }
         sb.AppendLine();
         sb.AppendLine($"    public ContractCallResult Dispatch(EventEnvelope<{payloadType}> envelope)");
@@ -853,6 +854,29 @@ public static class WorkspaceCSharpGenerator {
         }
         for (var index = 0; index < handlers.Count; index++) {
             sb.AppendLine($"        var result{index} = handler{index}(envelope);");
+            sb.AppendLine($"        if (!result{index}.Succeeded)");
+            sb.AppendLine($"            return result{index};");
+        }
+        sb.AppendLine("        return ContractCallResult.Success();");
+        sb.AppendLine("    }");
+        sb.AppendLine();
+        sb.AppendLine($"    public async global::System.Threading.Tasks.Task<ContractCallResult> DispatchAsync(EventEnvelope<{payloadType}> envelope, global::System.Threading.CancellationToken ct = default)");
+        sb.AppendLine("    {");
+        sb.AppendLine("        ArgumentNullException.ThrowIfNull(envelope);");
+        for (var index = 0; index < handlers.Count; index++) {
+            var handlerProperty = HandlerPropertyName(handlers[index]);
+            sb.AppendLine($"        var handler{index} = {handlerProperty};");
+            sb.AppendLine($"        var handler{index}Async = {handlerProperty}Async;");
+        }
+        for (var index = 0; index < handlers.Count; index++) {
+            var item = handlers[index];
+            sb.AppendLine($"        if (handler{index} is null && handler{index}Async is null)");
+            sb.AppendLine($"            return ContractCallResult.Failure(\"No handler registered for {owner}.{endpointName} -> {item.Consumer.Domain.Name}.{item.Binding.Name}.\", DomainFailureKind.MissingHandler);");
+        }
+        for (var index = 0; index < handlers.Count; index++) {
+            sb.AppendLine($"        var result{index} = handler{index}Async is not null");
+            sb.AppendLine($"            ? await handler{index}Async(envelope, ct).ConfigureAwait(false)");
+            sb.AppendLine($"            : handler{index}!(envelope);");
             sb.AppendLine($"        if (!result{index}.Succeeded)");
             sb.AppendLine($"            return result{index};");
         }
@@ -1084,138 +1108,157 @@ public static class WorkspaceCSharpGenerator {
             && item.TargetAction.Parameters.Count == 1
             && string.Equals(item.TargetAction.Parameters[0].Type.TypeName, item.Endpoint.PayloadType.TypeName, StringComparison.Ordinal);
         if (hasTargetAction) {
+            var plan = item.SubscriberPlan!;
             var dbContextType = $"global::{Escape(item.Consumer.Domain.Name)}.{Escape(item.Consumer.Domain.Name)}DbContext";
             var actionsType = $"global::{Escape(item.Consumer.Domain.Name)}.{Escape(item.TargetEntity!.Name)}Actions";
-            var isStateless = item.SubscriberPlan!.IsStateless;
-            if (item.Consumer.HasHandlers) {
-                if (isStateless) {
-                    // A stateless payload-validation action needs no DbContext or row; the
-                    // constructors keep the generated Host wiring signature for callers.
-                    sb.AppendLine($"    public {className}(Func<{dbContextType}> dbContextFactory)");
-                    sb.AppendLine("    {");
-                    sb.AppendLine("        ArgumentNullException.ThrowIfNull(dbContextFactory);");
-                    sb.AppendLine("    }");
-                    sb.AppendLine();
-                    sb.AppendLine($"    public {className}(global::Microsoft.EntityFrameworkCore.DbContextOptions<{dbContextType}> options)");
-                    sb.AppendLine("    {");
-                    sb.AppendLine("        ArgumentNullException.ThrowIfNull(options);");
-                    sb.AppendLine("    }");
-                    sb.AppendLine();
+            var isStateless = plan.IsStateless;
+            var internalType = $"global::Poly.Generated.Internal.{InternalEventFacts.InternalEventTypeName(item.Consumer.Domain, item.Binding)}";
+            var actionMethodName = DomainTypeMapping.ToPascalCase(item.TargetAction!.Name);
+            var missingMessage = $"Consumer domain '{item.Consumer.Domain.Name}' has no generated persistence action handler for '{item.TargetEntity!.Name}.{item.TargetAction!.Name}'.";
+            if (item.Consumer.HasHandlers && !isStateless) {
+                sb.AppendLine($"    private readonly Func<{dbContextType}> _dbContextFactory;");
+                sb.AppendLine($"    private readonly Func<{dbContextType}, {actionsType}> _actionsFactory;");
+                sb.AppendLine();
+                sb.AppendLine($"    public {className}(Func<{dbContextType}> dbContextFactory)");
+                sb.AppendLine($"        : this(dbContextFactory, db => new {actionsType}(db))");
+                sb.AppendLine("    {");
+                sb.AppendLine("        ArgumentNullException.ThrowIfNull(dbContextFactory);");
+                sb.AppendLine("    }");
+                sb.AppendLine();
+                sb.AppendLine($"    public {className}(global::Microsoft.EntityFrameworkCore.DbContextOptions<{dbContextType}> options)");
+                sb.AppendLine($"        : this(options, db => new {actionsType}(db))");
+                sb.AppendLine("    {");
+                sb.AppendLine("        ArgumentNullException.ThrowIfNull(options);");
+                sb.AppendLine("    }");
+                sb.AppendLine();
+                sb.AppendLine($"    public {className}(Func<{dbContextType}> dbContextFactory, Func<{dbContextType}, {actionsType}> actionsFactory)");
+                sb.AppendLine("    {");
+                sb.AppendLine("        ArgumentNullException.ThrowIfNull(dbContextFactory);");
+                sb.AppendLine("        ArgumentNullException.ThrowIfNull(actionsFactory);");
+                sb.AppendLine("        _dbContextFactory = dbContextFactory;");
+                sb.AppendLine("        _actionsFactory = actionsFactory;");
+                sb.AppendLine("    }");
+                sb.AppendLine();
+                sb.AppendLine($"    public {className}(global::Microsoft.EntityFrameworkCore.DbContextOptions<{dbContextType}> options, Func<{dbContextType}, {actionsType}> actionsFactory)");
+                sb.AppendLine($"        : this(() => new {dbContextType}(options), actionsFactory)");
+                sb.AppendLine("    {");
+                sb.AppendLine("        ArgumentNullException.ThrowIfNull(options);");
+                sb.AppendLine("    }");
+                sb.AppendLine();
+            }
+
+            string EnvelopeFieldValue(ContractEventPayloadField field) {
+                var sourceMember = Escape(ContractValueShape.PropertyName(field.SourceMemberName));
+                var value = $"envelope.Payload.{sourceMember}";
+                return field.TypeName is "DateTime" or "Timestamp"
+                    ? $"DateTimeInstant.ToUtc({value})"
+                    : value;
+            }
+
+            string ParameterFieldValue(ContractEventPayloadField field) {
+                var property = item.PayloadProperties.FirstOrDefault(candidate =>
+                        string.Equals(candidate.Name, ContractValueShape.PropertyName(field.SourceMemberName), StringComparison.Ordinal))
+                    ?? item.PayloadProperties.FirstOrDefault(candidate =>
+                        string.Equals(candidate.Name, ContractValueShape.PropertyName(field.DomainName), StringComparison.Ordinal));
+                return property is null ? "default!" : PayloadAssignmentValue(property);
+            }
+
+            string EmitInternalEventArgument(StringBuilder body, string indent, Func<ContractEventPayloadField, string> valueFor) {
+                if (plan.Fields.Count == 0)
+                    return "default!";
+                body.AppendLine($"{indent}var __internalEvent = new {internalType}");
+                body.AppendLine($"{indent}{{");
+                foreach (var field in plan.Fields)
+                    body.AppendLine($"{indent}    {Escape(field.MemberName)} = {valueFor(field)},");
+                body.AppendLine($"{indent}}};");
+                return "__internalEvent";
+            }
+
+            void EmitTransactionJoin(StringBuilder body) {
+                if (SupportsSharedTransactionJoin(item.Consumer)) {
+                    body.AppendLine("        if (Poly.Runtime.WorkspaceTransactionScope.CurrentTransaction is { } tx");
+                    body.AppendLine("            && db.Database.CurrentTransaction is null)");
+                    body.AppendLine("        {");
+                    body.AppendLine("            if (ReferenceEquals(db.Database.GetDbConnection(), tx.Connection))");
+                    body.AppendLine("            {");
+                    body.AppendLine("                db.Database.UseTransaction(tx);");
+                    body.AppendLine("            }");
+                    body.AppendLine("            else if (db.CanJoinSharedTransaction(tx))");
+                    body.AppendLine("            {");
+                    body.AppendLine("                db.Database.SetDbConnection(tx.Connection!, false);");
+                    body.AppendLine("                db.Database.UseTransaction(tx);");
+                    body.AppendLine("            }");
+                    body.AppendLine("        }");
                 }
                 else {
-                    sb.AppendLine($"    private readonly Func<{dbContextType}> _dbContextFactory;");
-                    sb.AppendLine($"    private readonly Func<{dbContextType}, {actionsType}> _actionsFactory;");
-                    sb.AppendLine();
-                    sb.AppendLine($"    public {className}(Func<{dbContextType}> dbContextFactory)");
-                    sb.AppendLine($"        : this(dbContextFactory, db => new {actionsType}(db))");
-                    sb.AppendLine("    {");
-                    sb.AppendLine("        ArgumentNullException.ThrowIfNull(dbContextFactory);");
-                    sb.AppendLine("    }");
-                    sb.AppendLine();
-                    sb.AppendLine($"    public {className}(global::Microsoft.EntityFrameworkCore.DbContextOptions<{dbContextType}> options)");
-                    sb.AppendLine($"        : this(options, db => new {actionsType}(db))");
-                    sb.AppendLine("    {");
-                    sb.AppendLine("        ArgumentNullException.ThrowIfNull(options);");
-                    sb.AppendLine("    }");
-                    sb.AppendLine();
-                    sb.AppendLine($"    public {className}(Func<{dbContextType}> dbContextFactory, Func<{dbContextType}, {actionsType}> actionsFactory)");
-                    sb.AppendLine("    {");
-                    sb.AppendLine("        ArgumentNullException.ThrowIfNull(dbContextFactory);");
-                    sb.AppendLine("        ArgumentNullException.ThrowIfNull(actionsFactory);");
-                    sb.AppendLine("        _dbContextFactory = dbContextFactory;");
-                    sb.AppendLine("        _actionsFactory = actionsFactory;");
-                    sb.AppendLine("    }");
-                    sb.AppendLine();
-                    sb.AppendLine($"    public {className}(global::Microsoft.EntityFrameworkCore.DbContextOptions<{dbContextType}> options, Func<{dbContextType}, {actionsType}> actionsFactory)");
-                    sb.AppendLine($"        : this(() => new {dbContextType}(options), actionsFactory)");
-                    sb.AppendLine("    {");
-                    sb.AppendLine("        ArgumentNullException.ThrowIfNull(options);");
-                    sb.AppendLine("    }");
-                    sb.AppendLine();
+                    body.AppendLine("        if (Poly.Runtime.WorkspaceTransactionScope.CurrentTransaction is { } tx");
+                    body.AppendLine("            && db.Database.CurrentTransaction is null");
+                    body.AppendLine("            && ReferenceEquals(db.Database.GetDbConnection(), tx.Connection))");
+                    body.AppendLine("        {");
+                    body.AppendLine("            db.Database.UseTransaction(tx);");
+                    body.AppendLine("        }");
                 }
             }
+
             sb.Append($"    public DomainResult Handle(string aggregateId, long version");
             foreach (var property in item.PayloadProperties)
                 sb.Append($", {PayloadMemberType(property, item.OwnerName)} {Escape(DomainTypeMapping.ToCamelCase(property.Name))}");
             sb.AppendLine(")");
             sb.AppendLine("    {");
-            sb.AppendLine($"        var payload = new {payload}");
-            sb.AppendLine("        {");
-            foreach (var property in item.PayloadProperties)
-                sb.AppendLine($"            {Escape(property.Name)} = {PayloadAssignmentValue(property)},");
-            sb.AppendLine("        };");
-            var entityName = item.Endpoint.ObservableEntity ?? item.Endpoint.TargetEntity ?? "";
-            sb.AppendLine($"        var __idempotencyKey = KeyCodec.Canonical(\"{item.ProducerDomainId}\", \"{item.Endpoint.Name}\", \"{entityName}\", aggregateId, version);");
-            sb.AppendLine($"        var envelope = new EventEnvelope<{payload}>(");
-            sb.AppendLine("            __idempotencyKey,");
-            sb.AppendLine($"            \"{item.ProducerDomainId}\",");
-            sb.AppendLine($"            \"{item.Endpoint.Name}\",");
-            sb.AppendLine("            __idempotencyKey,");
-            sb.AppendLine("            payload,");
-            sb.AppendLine("            aggregateId);");
-            sb.AppendLine("        return WorkspaceContractResults.ToDomainResult(Handle(envelope));");
-            sb.AppendLine("    }");
-            sb.AppendLine();
-            sb.AppendLine($"    public ContractCallResult Handle(EventEnvelope<{payload}> envelope)");
-            sb.AppendLine("    {");
-            sb.AppendLine("        ArgumentNullException.ThrowIfNull(envelope);");
-            if (item.Consumer.HasHandlers) {
-                var internalType = $"global::Poly.Generated.Internal.{InternalEventFacts.InternalEventTypeName(item.Consumer.Domain, item.Binding)}";
-                const string dtoVariable = "__internalEvent";
-                if (item.SubscriberPlan.Fields.Count == 0) {
-                    sb.AppendLine($"        var {dtoVariable} = new {internalType}();");
-                }
-                else {
-                    sb.AppendLine($"        var {dtoVariable} = new {internalType}");
-                    sb.AppendLine("        {");
-                    foreach (var field in item.SubscriberPlan.Fields) {
-                        var sourceMember = Escape(ContractValueShape.PropertyName(field.SourceMemberName));
-                        var value = $"envelope.Payload.{sourceMember}";
-                        if (field.TypeName is "DateTime" or "Timestamp")
-                            value = $"DateTimeInstant.ToUtc({value})";
-                        sb.AppendLine($"            {Escape(field.MemberName)} = {value},");
-                    }
-                    sb.AppendLine("        };");
-                }
-                var actionMethodName = DomainTypeMapping.ToPascalCase(item.TargetAction!.Name);
-                if (isStateless) {
-                    sb.AppendLine($"        return WorkspaceContractResults.FromDomainResult({actionsType}.__Event{actionMethodName}({dtoVariable}));");
-                }
-                else {
-                    sb.AppendLine("        using var db = _dbContextFactory();");
-                    if (SupportsSharedTransactionJoin(item.Consumer)) {
-                        sb.AppendLine("        if (Poly.Runtime.WorkspaceTransactionScope.CurrentTransaction is { } tx");
-                        sb.AppendLine("            && db.Database.CurrentTransaction is null)");
-                        sb.AppendLine("        {");
-                        sb.AppendLine("            if (ReferenceEquals(db.Database.GetDbConnection(), tx.Connection))");
-                        sb.AppendLine("            {");
-                        sb.AppendLine("                db.Database.UseTransaction(tx);");
-                        sb.AppendLine("            }");
-                        sb.AppendLine("            else if (db.CanJoinSharedTransaction(tx))");
-                        sb.AppendLine("            {");
-                        sb.AppendLine("                db.Database.SetDbConnection(tx.Connection!, false);");
-                        sb.AppendLine("                db.Database.UseTransaction(tx);");
-                        sb.AppendLine("            }");
-                        sb.AppendLine("        }");
-                    }
-                    else {
-                        sb.AppendLine("        if (Poly.Runtime.WorkspaceTransactionScope.CurrentTransaction is { } tx");
-                        sb.AppendLine("            && db.Database.CurrentTransaction is null");
-                        sb.AppendLine("            && ReferenceEquals(db.Database.GetDbConnection(), tx.Connection))");
-                        sb.AppendLine("        {");
-                        sb.AppendLine("            db.Database.UseTransaction(tx);");
-                        sb.AppendLine("        }");
-                    }
-                    sb.AppendLine("        var actions = _actionsFactory(db);");
-                    sb.AppendLine($"        var result = actions.__Event{actionMethodName}Async({dtoVariable}, envelope.AggregateId, global::System.Threading.CancellationToken.None).GetAwaiter().GetResult();");
-                    sb.AppendLine("        return WorkspaceContractResults.FromDomainResult(result);");
-                }
+            if (!item.Consumer.HasHandlers) {
+                sb.AppendLine($"        return WorkspaceContractResults.ToDomainResult(ContractCallResult.Failure(\"{EscapeString(missingMessage)}\", DomainFailureKind.MissingHandler));");
+                sb.AppendLine("    }");
+                sb.AppendLine();
+                sb.AppendLine($"    public ContractCallResult Handle(EventEnvelope<{payload}> envelope)");
+                sb.AppendLine("    {");
+                sb.AppendLine("        ArgumentNullException.ThrowIfNull(envelope);");
+                sb.AppendLine($"        return ContractCallResult.Failure(\"{EscapeString(missingMessage)}\", DomainFailureKind.MissingHandler);");
+                sb.AppendLine("    }");
+            }
+            else if (isStateless) {
+                var argument = EmitInternalEventArgument(sb, "        ", ParameterFieldValue);
+                sb.AppendLine($"        return {actionsType}.__Event{actionMethodName}({argument});");
+                sb.AppendLine("    }");
+                sb.AppendLine();
+                sb.AppendLine($"    public ContractCallResult Handle(EventEnvelope<{payload}> envelope)");
+                sb.AppendLine("    {");
+                sb.AppendLine("        ArgumentNullException.ThrowIfNull(envelope);");
+                var envelopeArgument = EmitInternalEventArgument(sb, "        ", EnvelopeFieldValue);
+                sb.AppendLine($"        return WorkspaceContractResults.FromDomainResult({actionsType}.__Event{actionMethodName}({envelopeArgument}));");
+                sb.AppendLine("    }");
             }
             else {
-                var message = $"Consumer domain '{item.Consumer.Domain.Name}' has no generated persistence action handler for '{item.TargetEntity!.Name}.{item.TargetAction!.Name}'.";
-                sb.AppendLine($"        return ContractCallResult.Failure(\"{EscapeString(message)}\", DomainFailureKind.MissingHandler);");
+                var parameterArgument = EmitInternalEventArgument(sb, "        ", ParameterFieldValue);
+                sb.AppendLine($"        return WorkspaceContractResults.ToDomainResult(HandleCore(aggregateId, {parameterArgument}));");
+                sb.AppendLine("    }");
+                sb.AppendLine();
+                sb.AppendLine($"    public ContractCallResult Handle(EventEnvelope<{payload}> envelope)");
+                sb.AppendLine("    {");
+                sb.AppendLine("        ArgumentNullException.ThrowIfNull(envelope);");
+                var envelopeArgument = EmitInternalEventArgument(sb, "        ", EnvelopeFieldValue);
+                sb.AppendLine($"        return HandleCore(envelope.AggregateId, {envelopeArgument});");
+                sb.AppendLine("    }");
+                sb.AppendLine();
+                sb.AppendLine($"    public async global::System.Threading.Tasks.Task<ContractCallResult> HandleAsync(EventEnvelope<{payload}> envelope, global::System.Threading.CancellationToken ct = default)");
+                sb.AppendLine("    {");
+                sb.AppendLine("        ArgumentNullException.ThrowIfNull(envelope);");
+                var asyncArgument = EmitInternalEventArgument(sb, "        ", EnvelopeFieldValue);
+                sb.AppendLine("        using var db = _dbContextFactory();");
+                EmitTransactionJoin(sb);
+                sb.AppendLine("        var actions = _actionsFactory(db);");
+                sb.AppendLine($"        var result = await actions.__Event{actionMethodName}Async({asyncArgument}, envelope.AggregateId, ct).ConfigureAwait(false);");
+                sb.AppendLine("        return WorkspaceContractResults.FromDomainResult(result);");
+                sb.AppendLine("    }");
+                sb.AppendLine();
+                sb.AppendLine($"    private ContractCallResult HandleCore(string aggregateId, {internalType} payload)");
+                sb.AppendLine("    {");
+                sb.AppendLine("        using var db = _dbContextFactory();");
+                EmitTransactionJoin(sb);
+                sb.AppendLine("        var actions = _actionsFactory(db);");
+                sb.AppendLine($"        var result = actions.__Event{actionMethodName}(payload, aggregateId);");
+                sb.AppendLine("        return WorkspaceContractResults.FromDomainResult(result);");
+                sb.AppendLine("    }");
             }
-            sb.AppendLine("    }");
         }
         sb.AppendLine("}");
         sb.AppendLine();
@@ -1257,6 +1300,27 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine("            payload,");
         sb.AppendLine("            aggregateId);");
         sb.AppendLine("        return WorkspaceContractResults.ToDomainResult(Dispatch(envelope));");
+        sb.AppendLine("    }");
+        sb.AppendLine();
+        sb.Append("    public async global::System.Threading.Tasks.Task<DomainResult> HandleAsync(string aggregateId, long version");
+        foreach (var property in first.PayloadProperties)
+            sb.Append($", {PayloadMemberType(property, first.OwnerName)} {Escape(DomainTypeMapping.ToCamelCase(property.Name))}");
+        sb.AppendLine(", global::System.Threading.CancellationToken ct = default)");
+        sb.AppendLine("    {");
+        sb.AppendLine($"        var payload = new {payloadType}");
+        sb.AppendLine("        {");
+        foreach (var property in first.PayloadProperties)
+            sb.AppendLine($"            {Escape(property.Name)} = {PayloadAssignmentValue(property)},");
+        sb.AppendLine("        };");
+        sb.AppendLine($"        var __idempotencyKey = KeyCodec.Canonical(\"{first.ProducerDomainId}\", \"{first.Endpoint.Name}\", \"{entityName}\", aggregateId, version);");
+        sb.AppendLine($"        var envelope = new EventEnvelope<{payloadType}>(");
+        sb.AppendLine("            __idempotencyKey,");
+        sb.AppendLine($"            \"{first.ProducerDomainId}\",");
+        sb.AppendLine($"            \"{first.Endpoint.Name}\",");
+        sb.AppendLine("            __idempotencyKey,");
+        sb.AppendLine("            payload,");
+        sb.AppendLine("            aggregateId);");
+        sb.AppendLine("        return WorkspaceContractResults.ToDomainResult(await DispatchAsync(envelope, ct).ConfigureAwait(false));");
         sb.AppendLine("    }");
         sb.AppendLine("}");
         sb.AppendLine();

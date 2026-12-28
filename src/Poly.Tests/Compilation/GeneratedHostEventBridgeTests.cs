@@ -154,10 +154,15 @@ public sealed class GeneratedHostEventBridgeTests {
             "var __internalEvent = new global::Poly.Generated.Internal.ConsumerObserveDraftRecordedInternalEvent");
         await Assert.That(integration).Contains("Id = envelope.Payload.Id,");
         await Assert.That(integration).Contains(
-            "actions.__EventOnDraftRecordedAsync(__internalEvent, envelope.AggregateId, global::System.Threading.CancellationToken.None)");
+            "var result = await actions.__EventOnDraftRecordedAsync(__internalEvent, envelope.AggregateId, ct).ConfigureAwait(false);");
+        await Assert.That(integration).Contains(
+            "var result = actions.__EventOnDraftRecorded(payload, aggregateId);");
+        await Assert.That(integration).Contains(
+            "public async global::System.Threading.Tasks.Task<ContractCallResult> HandleAsync(EventEnvelope<DraftRecordedPayload> envelope, global::System.Threading.CancellationToken ct = default)");
         await Assert.That(integration).DoesNotContain(
             "__EventOnDraftRecordedAsync(__internalEvent, global::System.Threading.CancellationToken.None)");
         await Assert.That(integration).DoesNotContain("__EventOnDraftRecordedAsync(envelope.AggregateId,");
+        await Assert.That(integration).DoesNotContain("GetAwaiter().GetResult()");
         await Assert.That(contracts).Contains("string AggregateId = \"\"");
         await Assert.That(handlers).Contains("public sealed class ProjectionResultActions");
         await Assert.That(handlers).Contains("x.RunId == aggregateId");
@@ -698,7 +703,8 @@ public sealed class GeneratedHostEventBridgeTests {
         var plan = WorkspaceCSharpGenerator.Plan(compiled.Documents);
         var integration = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceIntegration.cs").Text;
         await Assert.That(integration).Contains(
-            "actions.__EventOnPAsync(__internalEvent, envelope.AggregateId, global::System.Threading.CancellationToken.None)");
+            "var result = await actions.__EventOnPAsync(default!, envelope.AggregateId, ct).ConfigureAwait(false);");
+        await Assert.That(integration).Contains("var result = actions.__EventOnP(payload, aggregateId);");
         await Assert.That(integration).DoesNotContain("int.TryParse(envelope.AggregateId");
         await Assert.That(integration).DoesNotContain(
             "__EventOnPAsync(__internalEvent, global::System.Threading.CancellationToken.None)");
@@ -822,7 +828,8 @@ public sealed class GeneratedHostEventBridgeTests {
         await Assert.That(integration).DoesNotContain("global::System.Guid.TryParse(envelope.AggregateId");
         await Assert.That(integration).DoesNotContain("global::System.Guid.Parse(envelope.AggregateId)");
         await Assert.That(integration).Contains(
-            "actions.__EventOnPAsync(__internalEvent, envelope.AggregateId, global::System.Threading.CancellationToken.None)");
+            "var result = await actions.__EventOnPAsync(default!, envelope.AggregateId, ct).ConfigureAwait(false);");
+        await Assert.That(integration).Contains("var result = actions.__EventOnP(payload, aggregateId);");
 
         const string probe = """
             using System;
@@ -1046,6 +1053,75 @@ public sealed class GeneratedHostEventBridgeTests {
         await Assert.That(Convert.ToBoolean(simulator.FindInstance("consumer", unrelated.InstanceId!)!.Properties["draftRecorded"])).IsFalse();
     }
 
+
+    [Test]
+    public async Task HostEventBridge_StatefulAsyncPath_AwaitsDomainHandler_AndDispatchesEndToEnd() {
+        var compiled = Compile();
+        var plan = WorkspaceCSharpGenerator.Plan(compiled.Documents);
+        var integration = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceIntegration.cs").Text;
+        await Assert.That(integration).DoesNotContain("GetAwaiter().GetResult()");
+        await Assert.That(integration).Contains(
+            "public async global::System.Threading.Tasks.Task<ContractCallResult> HandleAsync(EventEnvelope<DraftRecordedPayload> envelope, global::System.Threading.CancellationToken ct = default)");
+        await Assert.That(integration).Contains(
+            "var result = await actions.__EventOnDraftRecordedAsync(__internalEvent, envelope.AggregateId, ct).ConfigureAwait(false);");
+
+        const string probe = """
+            using System;
+            using System.Linq;
+            using Consumer;
+            using Microsoft.Data.Sqlite;
+            using Microsoft.EntityFrameworkCore;
+            using Poly.Generated.Contracts;
+            using Poly.Generated.Host;
+            using Poly.Generated.Producer;
+            using Poly.Runtime;
+            using Producer;
+
+            namespace EventBridgeProbe;
+            public static class Probe
+            {
+                private static T Must<T>(DomainResult<T> result) =>
+                    result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
+
+                public static string Run()
+                {
+                    using var consumerConnection = new SqliteConnection("Data Source=:memory:");
+                    consumerConnection.Open();
+                    var consumerOptions = new DbContextOptionsBuilder<ConsumerDbContext>().UseSqlite(consumerConnection).Options;
+                    using (var seed = new ConsumerDbContext(consumerOptions))
+                    {
+                        seed.Database.EnsureCreated();
+                        seed.Set<ProjectionResult>().Add(Must(ProjectionResult.Create("p1", seed, runId: "p1")));
+                        seed.Set<ProjectionResult>().Add(Must(ProjectionResult.Create("p9", seed, runId: "p9")));
+                        seed.SaveChanges();
+                    }
+
+                    var bridge = new ConsumerObserveDraftRecordedEventHandler(consumerOptions);
+                    var dispatcher = new ProducerDraftRecordedEventDispatcher
+                    {
+                        ConsumerObserveDraftRecordedHandler = _ =>
+                            throw new InvalidOperationException("synchronous bridge should not be used on the async path"),
+                        ConsumerObserveDraftRecordedHandlerAsync = bridge.HandleAsync,
+                    };
+                    var dispatched = dispatcher.HandleAsync(
+                        "p1", 1, "p1", "reason", System.Threading.CancellationToken.None)
+                        .GetAwaiter().GetResult();
+                    if (!dispatched.IsSuccess)
+                        return $"async dispatch failed: {dispatched.ErrorMessage}";
+                    using (var verify = new ConsumerDbContext(consumerOptions))
+                    {
+                        if (!verify.Set<ProjectionResult>().Single(row => row.Id == "p1").DraftRecorded)
+                            return "async dispatch did not update the related row";
+                        if (verify.Set<ProjectionResult>().Single(row => row.Id == "p9").DraftRecorded)
+                            return "async dispatch updated an unrelated row";
+                    }
+                    return "ok";
+                }
+            }
+            """;
+        var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
+        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+    }
 
     private const string RequiredConsumer = """
         domain Consumer

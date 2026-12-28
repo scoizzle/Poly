@@ -257,23 +257,55 @@ public static class CSharpEmit {
                     return DomainFailure.Conflict($"Concurrency conflict on '{entity}' '{key}': the row changed after this request read it, so the request was not applied; retry it.");
                 }
                 catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) {
-                    db.ChangeTracker.Clear();
-                    if (uniqueColumns.Length == 0 && uniqueIndexes.Length == 0)
-                        throw;
-                    var failure = UniqueFailure(ex, uniqueColumns, uniqueIndexes);
-                    if (failure != null)
-                        return failure;
-                    // A composite unique violation that no metadata entry attributes (for example a
-                    // provider whose message names no known index) must still fail closed as Unique,
-                    // never crash as an unhandled update exception.
-                    if (uniqueIndexes.Length > 0 && IsUniqueViolation(ex))
-                        return DomainFailure.Unique($"Unique constraint violated: a unique constraint on '{entity}' rejected the write.", entity);
-                    throw;
+                    return MapUpdateFailure(db, entity, ex, uniqueColumns, uniqueIndexes);
                 }
                 catch (System.Exception) {
                     db.ChangeTracker.Clear();
                     throw;
                 }
+            }
+
+            public static DomainFailure? Save(
+                Microsoft.EntityFrameworkCore.DbContext db,
+                string entity,
+                object? key,
+                string[] uniqueColumns,
+                string[] uniqueIndexes) {
+                try {
+                    db.SaveChanges();
+                    return null;
+                }
+                catch (Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException) {
+                    db.ChangeTracker.Clear();
+                    return DomainFailure.Conflict($"Concurrency conflict on '{entity}' '{key}': the row changed after this request read it, so the request was not applied; retry it.");
+                }
+                catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) {
+                    return MapUpdateFailure(db, entity, ex, uniqueColumns, uniqueIndexes);
+                }
+                catch (System.Exception) {
+                    db.ChangeTracker.Clear();
+                    throw;
+                }
+            }
+
+            private static DomainFailure? MapUpdateFailure(
+                Microsoft.EntityFrameworkCore.DbContext db,
+                string entity,
+                Microsoft.EntityFrameworkCore.DbUpdateException ex,
+                string[] uniqueColumns,
+                string[] uniqueIndexes) {
+                db.ChangeTracker.Clear();
+                if (uniqueColumns.Length == 0 && uniqueIndexes.Length == 0)
+                    throw ex;
+                var failure = UniqueFailure(ex, uniqueColumns, uniqueIndexes);
+                if (failure != null)
+                    return failure;
+                // A composite unique violation that no metadata entry attributes (for example a
+                // provider whose message names no known index) must still fail closed as Unique,
+                // never crash as an unhandled update exception.
+                if (uniqueIndexes.Length > 0 && IsUniqueViolation(ex))
+                    return DomainFailure.Unique($"Unique constraint violated: a unique constraint on '{entity}' rejected the write.", entity);
+                throw ex;
             }
 
             public static async System.Threading.Tasks.Task<DomainResult> RunEventTransactionAsync(
@@ -287,6 +319,62 @@ public static class CSharpEmit {
                 System.Func<System.Threading.Tasks.Task<DomainResult<T>>> body,
                 System.Threading.CancellationToken ct) =>
                 await RunEventTransactionCoreAsync(db, body, ct).ConfigureAwait(false);
+
+            public static DomainResult RunEventTransaction(
+                Microsoft.EntityFrameworkCore.DbContext db,
+                System.Func<DomainResult> body) =>
+                RunEventTransactionCore(db, body);
+
+            public static DomainResult<T> RunEventTransaction<T>(
+                Microsoft.EntityFrameworkCore.DbContext db,
+                System.Func<DomainResult<T>> body) =>
+                RunEventTransactionCore(db, body);
+
+            private static TResult RunEventTransactionCore<TResult>(
+                Microsoft.EntityFrameworkCore.DbContext db,
+                System.Func<TResult> body) where TResult : IDomainResult {
+                var ambient = WorkspaceTransactionScope.CurrentTransaction;
+                if (ambient != null) {
+                    if (db.Database.CurrentTransaction == null
+                        && System.Object.ReferenceEquals(db.Database.GetDbConnection(), ambient.Connection))
+                        db.Database.UseTransaction(ambient);
+                    return body();
+                }
+                var callerTransaction = db.Database.CurrentTransaction;
+                if (callerTransaction != null) {
+                    using (var callerScope = WorkspaceTransactionScope.Enter(callerTransaction.GetDbTransaction())) {
+                        return body();
+                    }
+                }
+                var transaction = db.Database.BeginTransaction();
+                var scope = WorkspaceTransactionScope.Enter(transaction.GetDbTransaction());
+                try {
+                    var result = body();
+                    if (!result.IsSuccess) {
+                        RollbackSharedTransaction(transaction);
+                        return result;
+                    }
+                    transaction.Commit();
+                    return result;
+                }
+                catch {
+                    RollbackSharedTransaction(transaction);
+                    throw;
+                }
+                finally {
+                    scope.Dispose();
+                    transaction.Dispose();
+                }
+            }
+
+            private static void RollbackSharedTransaction(
+                Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction) {
+                try {
+                    transaction.Rollback();
+                }
+                catch (System.Exception) {
+                }
+            }
 
             private static async System.Threading.Tasks.Task<TResult> RunEventTransactionCoreAsync<TResult>(
                 Microsoft.EntityFrameworkCore.DbContext db,

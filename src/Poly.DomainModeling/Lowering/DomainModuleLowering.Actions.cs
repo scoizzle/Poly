@@ -293,7 +293,8 @@ public sealed partial class DomainModuleLowering {
             action.Parameters.Select(p => p.Name), StringComparer.Ordinal);
         // One local-name source for the guards and the effects body when a guard is present: both lower into
         // the same method block. Actions without inline guards keep their existing lowering and splice names.
-        var methodNames = names ?? (action.Policies.Any(p => p.IsInlineGuard) ? new LocalNames() : null);
+        var methodNames = names ?? (action.Policies.Any(p => p.IsInlineGuard)
+            || analysis.GetMetadata<ActionPostconditionMetadata>(action) is not null ? new LocalNames() : null);
         var hoistedRequiredNavigations = CollectHoistedRequiredNavigationNames(
             action, entity, loweringSourceStage, analysis);
         var effectsBody = LowerActionToMethodBody(entity, action, paramNames, stageEnumTypeName,

@@ -24,7 +24,7 @@ public sealed class StageRequireAtCreateTests {
           Points: Number range(0, 100) default(0)
           Small: policy { Points <= 5 }
           Review: stage require Small {
-            Bump: action { assign Points to 50 }
+            Bump: action (points: Number) { assign Points to points }
             Ok: action { assign Points to 1 }
           }
         }

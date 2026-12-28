@@ -320,6 +320,30 @@ public sealed partial class DomainModuleLowering {
 
         EmitStagePolicyGuards(action, entity, policyStageName, stageEnumTypeName, nodes, actionResultType, FailureReturn, domain, analysis);
 
+        // Wave 4: a require the earlier requires made vacuous, which the effects can falsify, is enforced on the
+        // post-state. A straight-line body checks it here, with the effects substituted (a pre-state expression),
+        // so the refusal comes before any write; any other body re-checks it after its effects (below).
+        var postconditions = analysis.GetMetadata<ActionPostconditionMetadata>(action)?.Postconditions ?? [];
+        foreach (var postcondition in postconditions) {
+            if (postcondition.Hoisted is not { } hoisted)
+                continue;
+            EmitRequiredNavigationGuardsForPolicy(
+                postcondition.Require, action, entity, analysis, nodes, guardedRequiredNavigations, FailureReturn);
+            var guardName = PostconditionGuardName(postcondition.Require);
+            var lowered = LowerInlineGuard(
+                hoisted, action, entity, domain, analysis, methodNames, actionResultType, guardName, quantifierHelpers);
+            if (lowered.Value is Constant { Value: true })
+                continue;
+            nodes.AddRange(lowered.Statements);
+            locals.AddRange(lowered.Variables);
+            var failure = FailureReturn(PostconditionFailure(action, entity, guardName));
+            if (lowered.Value is Constant { Value: false }) {
+                nodes.Add(failure);
+                return new Block(nodes, locals);
+            }
+            nodes.Add(new IfStatement(new Syntactic.Not(lowered.Value), new Block([failure])));
+        }
+
         // Append the effects body
         if (effectsBody is Block block) {
             nodes.AddRange(block.Nodes);
@@ -376,6 +400,35 @@ public sealed partial class DomainModuleLowering {
         // stage-guarded, so an action that transitioned away is judged by the stage it landed in.
         // A body that ends in its own return or a throw cannot reach them, so nothing is inserted.
         if (nodes.Count > 0 && nodes[^1] is Return) {
+            var postChecks = new List<Node>();
+            foreach (var postcondition in postconditions) {
+                if (postcondition.Hoisted is not null)
+                    continue;
+                var require = postcondition.Require;
+                var guardName = PostconditionGuardName(require);
+                var failure = FailureReturn(PostconditionFailure(action, entity, guardName));
+                if (require.IsInlineGuard) {
+                    var lowered = LowerInlineGuard(
+                        require.Expression, action, entity, domain, analysis, methodNames, actionResultType, guardName,
+                        quantifierHelpers);
+                    if (lowered.Value is Constant { Value: true })
+                        continue;
+                    postChecks.AddRange(lowered.Statements);
+                    locals.AddRange(lowered.Variables);
+                    postChecks.Add(new IfStatement(new Syntactic.Not(lowered.Value), new Block([failure])));
+                    continue;
+                }
+                var negated = PolicyNegation.TryGetNegated(require.Name, out var realName);
+                if (!negated)
+                    realName = require.Name;
+                var policyDefinition = entity.Policies.FirstOrDefault(p =>
+                    string.Equals(p.Name, realName, StringComparison.Ordinal)) ?? require;
+                postChecks.Add(PolicyGuardBlock(
+                    new ThisReference(), realName, negated, $"{entity.Name}.{action.Name}",
+                    PostconditionMessage(action, realName), actionResultType, FailureReturn,
+                    IsInfalliblePolicy(entity, policyDefinition, domain, analysis)));
+            }
+            nodes.InsertRange(nodes.Count - 1, postChecks);
             var postStageName = stageEnumTypeName is null
                 ? policyStageName ?? sourceStageName ?? entity.InitialStage?.Name
                 : null;
@@ -388,6 +441,21 @@ public sealed partial class DomainModuleLowering {
         // Block is a sequence; an empty action body is an empty block.
         return new Block(nodes, locals);
     }
+
+    /// <summary>The guard name a post-condition refusal reports: the real policy name (never the <c>not_P</c>
+    /// marker), or an inline guard's source text.</summary>
+    private static string PostconditionGuardName(Policy require) {
+        if (require.IsInlineGuard)
+            return StructuralExpressionPrinter.PrintExpression(require.Expression);
+        return PolicyNegation.TryGetNegated(require.Name, out var realName) ? realName : require.Name;
+    }
+
+    private static string PostconditionMessage(Action action, string guardName) =>
+        $"'{action.Name}' blocked by policy '{guardName}'. Its effects would leave it false.";
+
+    private static FailureLowering.Spec PostconditionFailure(Action action, Entity entity, string guardName) =>
+        new(FailureKind.Policy, new Constant(PostconditionMessage(action, guardName)),
+            $"{entity.Name}.{action.Name}", guardName);
 
     /// <summary>The last node that can produce the action's return value; trailing <c>collection.Add</c> calls are void
     /// bookkeeping emitted after a create and are skipped so Success wraps the entity, not the Add call.</summary>

@@ -520,6 +520,30 @@ internal static class DomainModelDiagnosticCodes {
     public const string InvokeCycle = "DMEFF021";
 
     /// <summary>
+    /// An action <c>require</c> that the earlier requires (or the source stage's <c>require</c>s) already make
+    /// always true, so it checks nothing at entry (Wave 4). A warning. When the action's effects can make it false,
+    /// the action enforces it on the state its effects leave instead (hoisted to entry with the effects substituted
+    /// where the body is straight-line, else re-checked after the effects), so both hosts refuse that post-state.
+    /// </summary>
+    public const string VacuousRequire = "DMEFF022";
+
+    /// <summary>
+    /// An action provably leaves its entity in a stage whose <c>require</c> its effects make false — the
+    /// destination of an unconditional transition, or the stage it stays in (Wave 4). The action can never succeed.
+    /// An error.
+    /// </summary>
+    public const string StageInvariantViolated = "DMEFF023";
+
+    /// <summary>
+    /// An action transitions into a stage whose <c>require</c> its effects write in a way analysis cannot follow (a
+    /// branch, an invoke, a create), so nothing establishes it (Wave 4). A destination require that the action's
+    /// straight-line assigns express over the pre-state is its implicit post-condition and draws no finding. A
+    /// warning: the lowered body re-checks the destination stage's requires after the effects and fails with a
+    /// Policy failure, so the transition is guarded at runtime.
+    /// </summary>
+    public const string UnguardedStageTransition = "DMEFF024";
+
+    /// <summary>
     /// A <c>match</c> arm condition (#409) is not Boolean. An error.
     /// </summary>
     public const string MatchConditionNotBoolean = "DMMAT001";

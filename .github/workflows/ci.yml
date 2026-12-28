@@ -252,7 +252,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [lowering-a, lowering-d, lowering-n, runtime, interpretation, domainmodeling, mcp-hosting, rest]
+        shard: [lowering-a, lowering-d, lowering-n, runtime, interpretation, domainmodeling, compilation, mcp-hosting, rest]
     steps:
       - name: Checkout
         uses: actions/checkout@v4

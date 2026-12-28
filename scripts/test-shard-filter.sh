@@ -12,7 +12,7 @@
 # A-C+E-M about 390 s, D about 505 s, N-Z about 370 s, runtime about 535 s; the other shards
 # 350-520 s). Hosting and Mcp, about half of the old rest shard, run as mcp-hosting.
 set -euo pipefail
-shards=(lowering-a lowering-d lowering-n runtime interpretation domainmodeling mcp-hosting rest)
+shards=(lowering-a lowering-d lowering-n runtime interpretation domainmodeling compilation mcp-hosting rest)
 shard=${1:-}
 case "$shard" in
   --list)
@@ -35,6 +35,9 @@ case "$shard" in
     ;;
   domainmodeling)
     echo '/*/(Poly.Tests.DomainModeling)|(Poly.Tests.DomainModeling.Analysis*)|(Poly.Tests.DomainModeling.Bootstrap*)|(Poly.Tests.DomainModeling.Evolution*)|(Poly.Tests.DomainModeling.Language*)|(Poly.Tests.DomainModeling.Ontology*)|(Poly.Tests.DomainModeling.Parsing*)|(Poly.Tests.DomainModeling.Queries*)|(Poly.Tests.DomainModeling.Seams*)/*/*'
+    ;;
+  compilation)
+    echo '/*/Poly.Tests.Compilation*/*/*'
     ;;
   mcp-hosting)
     echo '/*/(Poly.Tests.Hosting*)|(Poly.Tests.Mcp*)/*/*'

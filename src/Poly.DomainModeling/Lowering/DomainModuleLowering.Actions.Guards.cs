@@ -319,7 +319,7 @@ public sealed partial class DomainModuleLowering {
             // If the last effect is already a Return, leave it.
             // If there are no effects (body was empty), emit a structural error.
             if (nodes.Count > 0) {
-                if (!TryWrapReturningNodes(nodes, actionResultType, action.Name)) {
+                if (!TryWrapReturningNodes(nodes, locals, actionResultType, action.Name)) {
                     // Non-returnable last node — structural error (still throw)
                     nodes.Add(new ThrowStatement(
                         new New(
@@ -379,7 +379,8 @@ public sealed partial class DomainModuleLowering {
     /// does not produce the declared type (DMEFF010). Returns false when the last node does not produce
     /// a value, so the caller keeps the existing structural throw.
     /// </summary>
-    private static bool TryWrapReturningNodes(List<Node> nodes, Node actionResultType, string actionName) {
+    private static bool TryWrapReturningNodes(
+        List<Node> nodes, List<Node> variables, Node actionResultType, string actionName) {
         var lastIdx = LastValueIndex(nodes);
         if (lastIdx < 0)
             return false;
@@ -395,6 +396,16 @@ public sealed partial class DomainModuleLowering {
         if (last is Syntactic.Assignment assignment) {
             // `var created = Fine.Create(...).Value` is already T.
             // A cast would print `(Fine)created` over a typed Value.
+            if (assignment.Destination is Variable destination
+                && variables.Any(variable => variable is Variable declared
+                    && string.Equals(declared.Name, destination.Name, StringComparison.Ordinal))
+                && !nodes.Take(lastIdx).Any(node => ReferencesVariable(node, destination.Name))) {
+                variables.RemoveAll(variable => variable is Variable declared
+                    && string.Equals(declared.Name, destination.Name, StringComparison.Ordinal));
+                nodes[lastIdx] = new Return(new Invoke(
+                    new Member(actionResultType, "Success"), [assignment.Value]));
+                return true;
+            }
             nodes.Add(new Return(new Invoke(new Member(actionResultType, "Success"), [assignment.Destination])));
             return true;
         }
@@ -413,11 +424,12 @@ public sealed partial class DomainModuleLowering {
         switch (node) {
             case Block block: {
                 var inner = block.Nodes.ToList();
-                if (!TryWrapReturningNodes(inner, actionResultType, actionName)) {
+                var innerVariables = block.Variables.ToList();
+                if (!TryWrapReturningNodes(inner, innerVariables, actionResultType, actionName)) {
                     wrapped = node;
                     return false;
                 }
-                wrapped = new Block(inner, block.Variables);
+                wrapped = new Block(inner, innerVariables);
                 return true;
             }
             case IfStatement ifs: {

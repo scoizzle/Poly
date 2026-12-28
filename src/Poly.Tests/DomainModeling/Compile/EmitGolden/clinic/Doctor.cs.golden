@@ -41,12 +41,11 @@ internal class Doctor
         {
             return DomainResult<Doctor>.Failure(DomainFailure.Required("'Name' is required.", "Doctor.Name"));
         }
-        var __name = name;
-        if (__name.Length < 3)
+        if (name.Length < 3)
         {
             return DomainResult<Doctor>.Failure(DomainFailure.Length("'Name' must be at least 3 characters.", "Doctor.Name"));
         }
-        if (__name.Length > 60)
+        if (name.Length > 60)
         {
             return DomainResult<Doctor>.Failure(DomainFailure.Length("'Name' must be at most 60 characters.", "Doctor.Name"));
         }
@@ -54,8 +53,7 @@ internal class Doctor
         {
             return DomainResult<Doctor>.Failure(DomainFailure.Required("'LicenseNo' is required.", "Doctor.LicenseNo"));
         }
-        var __licenseNo = licenseNo;
-        if (!System.Text.RegularExpressions.Regex.IsMatch(__licenseNo, "^MD-[0-9]{6}\\z"))
+        if (!System.Text.RegularExpressions.Regex.IsMatch(licenseNo, "^MD-[0-9]{6}\\z"))
         {
             return DomainResult<Doctor>.Failure(DomainFailure.Pattern("'LicenseNo' does not match the required pattern.", "Doctor.LicenseNo"));
         }
@@ -63,13 +61,11 @@ internal class Doctor
         {
             return DomainResult<Doctor>.Failure(DomainFailure.Required("'schedule' is required.", "Doctor.schedule"));
         }
-        var __schedule = schedule;
-        if (Doctor.ExistsWithLicenseNo(db, __licenseNo))
+        if (Doctor.ExistsWithLicenseNo(db, licenseNo))
         {
             return DomainResult<Doctor>.Failure(DomainFailure.Unique("Unique constraint violated: 'LicenseNo' value is already used on another 'Doctor'.", "Doctor.LicenseNo"));
         }
-        var __created = new Doctor(__name, __licenseNo, __schedule);
-        return DomainResult<Doctor>.Success(__created);
+        return DomainResult<Doctor>.Success(new Doctor(name, licenseNo, schedule));
     }
     public static bool ExistsWithLicenseNo(IStoragePort db, string licenseNo) => db.Exists("Clinic.Doctor", "LicenseNo", licenseNo);
 }

@@ -32,29 +32,24 @@ internal class PremiumPatron
         {
             return DomainResult<PremiumPatron>.Failure(DomainFailure.Required("'Name' is required.", "PremiumPatron.Name"));
         }
-        var __name = name;
         if (email == null)
         {
             return DomainResult<PremiumPatron>.Failure(DomainFailure.Required("'Email' is required.", "PremiumPatron.Email"));
         }
-        var __email = email;
-        if (!System.Text.RegularExpressions.Regex.IsMatch(__email, "^[^@]+@[^@]+\\z"))
+        if (!System.Text.RegularExpressions.Regex.IsMatch(email, "^[^@]+@[^@]+\\z"))
         {
             return DomainResult<PremiumPatron>.Failure(DomainFailure.Pattern("'Email' does not match the required pattern.", "PremiumPatron.Email"));
         }
-        var __rewardPoints = rewardPoints;
         var __tier = tier ?? PremiumTier.Silver;
         if (!Enum.IsDefined<PremiumTier>(__tier))
         {
             return DomainResult<PremiumPatron>.Failure(DomainFailure.Enum(string.Concat("'", __tier, "' is not a valid member of PremiumTier for property 'Tier'."), "PremiumPatron.Tier"));
         }
-        var __priorityAccess = priorityAccess;
-        if (PremiumPatron.ExistsWithEmail(db, __email))
+        if (PremiumPatron.ExistsWithEmail(db, email))
         {
             return DomainResult<PremiumPatron>.Failure(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'PremiumPatron'.", "PremiumPatron.Email"));
         }
-        var __created = new PremiumPatron(__name, __email, __rewardPoints, __tier, __priorityAccess);
-        return DomainResult<PremiumPatron>.Success(__created);
+        return DomainResult<PremiumPatron>.Success(new PremiumPatron(name, email, rewardPoints, __tier, priorityAccess));
     }
     public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("Library.PremiumPatron", "Email", email);
 }

@@ -16,23 +16,15 @@ internal enum AccountStage
 
 internal class Account
 {
-    private readonly List<Contact> _contacts;
-    private readonly List<Opportunity> _opportunities;
-    private readonly List<Ticket> _tickets;
+    private readonly List<Contact> _contacts = new List<Contact>();
+    private readonly List<Opportunity> _opportunities = new List<Opportunity>();
+    private readonly List<Ticket> _tickets = new List<Ticket>();
     private IReadOnlyList<Contact>? _contactsView;
     private IReadOnlyList<Opportunity>? _opportunitiesView;
     private IReadOnlyList<Ticket>? _ticketsView;
-    private Account()
-    {
-        this._contacts = new List<Contact>();
-        this._opportunities = new List<Opportunity>();
-        this._tickets = new List<Ticket>();
-    }
+    private Account() { }
     private Account(string name, Crm.Industry industry, Account? parent, long wonCount, decimal openPipeline, Site? hq, long closedTickets)
     {
-        this._contacts = new List<Contact>();
-        this._opportunities = new List<Opportunity>();
-        this._tickets = new List<Ticket>();
         this.Name = name;
         this.Industry = industry;
         this.Parent = parent;
@@ -136,8 +128,7 @@ internal class Account
         {
             return DomainResult<Site>.Failure(__create0.Error!.At("Account.PlaceHq"));
         }
-        var __created1 = __create0.Value;
-        return DomainResult<Site>.Success(__created1);
+        return DomainResult<Site>.Success(__create0.Value);
     }
     internal DomainResult<Contact> AddContact(string name, string email, IStoragePort db)
     {
@@ -158,8 +149,7 @@ internal class Account
         {
             return DomainResult<Contact>.Failure(__create0.Error!.At("Account.AddContact"));
         }
-        var __created1 = __create0.Value;
-        return DomainResult<Contact>.Success(__created1);
+        return DomainResult<Contact>.Success(__create0.Value);
     }
     internal DomainResult<Contact> ConvertLead(Lead lead, IStoragePort db)
     {
@@ -176,8 +166,7 @@ internal class Account
         {
             return DomainResult<Contact>.Failure(__create0.Error!.At("Account.ConvertLead"));
         }
-        var __created1 = __create0.Value;
-        return DomainResult<Contact>.Success(__created1);
+        return DomainResult<Contact>.Success(__create0.Value);
     }
     internal DomainResult<Opportunity> OpenDeal(string title, long amount)
     {
@@ -194,8 +183,7 @@ internal class Account
         {
             return DomainResult<Opportunity>.Failure(__create0.Error!.At("Account.OpenDeal"));
         }
-        var __created1 = __create0.Value;
-        return DomainResult<Opportunity>.Success(__created1);
+        return DomainResult<Opportunity>.Success(__create0.Value);
     }
     internal DomainResult Archive()
     {
@@ -221,8 +209,7 @@ internal class Account
         {
             return DomainResult<Ticket>.Failure(__create0.Error!.At("Account.OpenTicket"));
         }
-        var __created1 = __create0.Value;
-        return DomainResult<Ticket>.Success(__created1);
+        return DomainResult<Ticket>.Success(__create0.Value);
     }
     internal DomainResult Restore()
     {
@@ -296,16 +283,13 @@ internal class Account
         {
             return DomainResult<Account>.Failure(DomainFailure.Required("'Name' is required.", "Account.Name"));
         }
-        var __name = name;
-        var __industry = industry;
-        if (!Enum.IsDefined<Crm.Industry>(__industry))
+        if (!Enum.IsDefined<Crm.Industry>(industry))
         {
-            return DomainResult<Account>.Failure(DomainFailure.Enum(string.Concat("'", __industry, "' is not a valid member of Industry for property 'Industry'."), "Account.Industry"));
+            return DomainResult<Account>.Failure(DomainFailure.Enum(string.Concat("'", industry, "' is not a valid member of Industry for property 'Industry'."), "Account.Industry"));
         }
         var __wonCount = wonCount ?? 0L;
         var __openPipeline = openPipeline ?? 0m;
         var __closedTickets = closedTickets ?? 0L;
-        var __created = new Account(__name, __industry, parent, __wonCount, __openPipeline, hq, __closedTickets);
-        return DomainResult<Account>.Success(__created);
+        return DomainResult<Account>.Success(new Account(name, industry, parent, __wonCount, __openPipeline, hq, __closedTickets));
     }
 }

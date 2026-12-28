@@ -9,11 +9,10 @@ namespace SimulateCreateType;
 
 internal class Patron
 {
-    private readonly List<Fine> _fines;
+    private readonly List<Fine> _fines = new List<Fine>();
     private IReadOnlyList<Fine>? _finesView;
     private Patron(string name)
     {
-        this._fines = new List<Fine>();
         this.Name = name;
     }
     public string Name { get; private set; } = default!;
@@ -33,29 +32,17 @@ internal class Patron
         {
             return DomainResult<Fine>.Failure(__create0.Error!.At("Patron.AssessByType"));
         }
-        var __created1 = __create0.Value;
-        return DomainResult<Fine>.Success(__created1);
+        return DomainResult<Fine>.Success(__create0.Value);
     }
     public bool HasFines() => this.Fines.Count != 0;
-    public bool HasFineCount()
-    {
-        var __count0 = this.__CountFines0();
-        return __count0 > 0L;
-    }
-    public bool NoFines()
-    {
-        var __count0 = this.__CountFines0();
-        return __count0 == 0L;
-    }
-    private int __CountFines0() => this.Fines.Count;
+    public bool HasFineCount() => this.Fines.Count > 0;
+    public bool NoFines() => this.Fines.Count == 0;
     internal static DomainResult<Patron> Create(string name)
     {
         if (name == null)
         {
             return DomainResult<Patron>.Failure(DomainFailure.Required("'Name' is required.", "Patron.Name"));
         }
-        var __name = name;
-        var __created = new Patron(__name);
-        return DomainResult<Patron>.Success(__created);
+        return DomainResult<Patron>.Success(new Patron(name));
     }
 }

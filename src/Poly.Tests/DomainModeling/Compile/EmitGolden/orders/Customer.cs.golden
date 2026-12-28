@@ -9,15 +9,11 @@ namespace Logistics;
 
 internal class Customer
 {
-    private readonly List<Order> _orders;
+    private readonly List<Order> _orders = new List<Order>();
     private IReadOnlyList<Order>? _ordersView;
-    private Customer()
-    {
-        this._orders = new List<Order>();
-    }
+    private Customer() { }
     private Customer(string email, string name, string tier)
     {
-        this._orders = new List<Order>();
         this.Email = email;
         this.Name = name;
         this.Tier = tier;
@@ -72,27 +68,24 @@ internal class Customer
         {
             return DomainResult<Customer>.Failure(DomainFailure.Required("'Email' is required.", "Customer.Email"));
         }
-        var __email = email;
         if (name == null)
         {
             return DomainResult<Customer>.Failure(DomainFailure.Required("'Name' is required.", "Customer.Name"));
         }
-        var __name = name;
-        if (__name.Length < 2)
+        if (name.Length < 2)
         {
             return DomainResult<Customer>.Failure(DomainFailure.Length("'Name' must be at least 2 characters.", "Customer.Name"));
         }
-        if (__name.Length > 100)
+        if (name.Length > 100)
         {
             return DomainResult<Customer>.Failure(DomainFailure.Length("'Name' must be at most 100 characters.", "Customer.Name"));
         }
         var __tier = tier ?? "standard";
-        if (Customer.ExistsWithEmail(db, __email))
+        if (Customer.ExistsWithEmail(db, email))
         {
             return DomainResult<Customer>.Failure(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Customer'.", "Customer.Email"));
         }
-        var __created = new Customer(__email, __name, __tier);
-        return DomainResult<Customer>.Success(__created);
+        return DomainResult<Customer>.Success(new Customer(email, name, __tier));
     }
     public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("Logistics.Customer", "Email", email);
 }

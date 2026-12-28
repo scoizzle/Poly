@@ -55,14 +55,12 @@ internal class Activity
         {
             return DomainResult<Activity>.Failure(DomainFailure.Required("'Subject' is required.", "Activity.Subject"));
         }
-        var __subject = subject;
         var __dueOn = dueOn ?? DateOnly.FromDateTime(DateTime.UtcNow);
         if (opportunity == null)
         {
             return DomainResult<Activity>.Failure(DomainFailure.Required("'opportunity' is required.", "Activity.opportunity"));
         }
-        var __opportunity = opportunity;
-        var __created = new Activity(__subject, __dueOn, __opportunity);
+        var __created = new Activity(subject, __dueOn, opportunity);
         opportunity.AttachActivities(__created);
         return DomainResult<Activity>.Success(__created);
     }

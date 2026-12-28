@@ -201,13 +201,11 @@ internal class Loan
         {
             return DomainResult<Loan>.Failure(DomainFailure.Required("'book' is required.", "Loan.book"));
         }
-        var __book = book;
         if (borrower == null)
         {
             return DomainResult<Loan>.Failure(DomainFailure.Required("'borrower' is required.", "Loan.borrower"));
         }
-        var __borrower = borrower;
-        var __created = new Loan(__dueDate, __timesRenewed, __book, __borrower);
+        var __created = new Loan(__dueDate, __timesRenewed, book, borrower);
         var __entry = __created.__EnterInitialStage();
         if (!__entry.IsSuccess)
         {

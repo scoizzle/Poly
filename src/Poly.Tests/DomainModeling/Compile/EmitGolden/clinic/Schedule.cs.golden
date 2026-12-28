@@ -27,13 +27,10 @@ internal class Schedule
         {
             return DomainResult<Schedule>.Failure(DomainFailure.Required("'Day' is required.", "Schedule.Day"));
         }
-        var __day = day;
         if (state == null)
         {
             return DomainResult<Schedule>.Failure(DomainFailure.Required("'State' is required.", "Schedule.State"));
         }
-        var __state = state;
-        var __created = new Schedule(__day, __state);
-        return DomainResult<Schedule>.Success(__created);
+        return DomainResult<Schedule>.Success(new Schedule(day, state));
     }
 }

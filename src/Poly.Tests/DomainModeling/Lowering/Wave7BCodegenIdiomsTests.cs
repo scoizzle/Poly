@@ -195,7 +195,7 @@ public sealed class Wave7BCodegenIdiomsTests {
     // ── L12: one count helper call per expression and deduped version gates ─────
 
     [Test]
-    public async Task RepeatedCountInOneExpression_InvokesTheHelperOnce() {
+    public async Task RepeatedCountInOneExpression_UsesTheCollectionCountDirectly() {
         const string dsl = """
             domain Counts
             Line: entity { Qty: Number }
@@ -207,9 +207,9 @@ public sealed class Wave7BCodegenIdiomsTests {
         var source = Source(dsl);
         var body = ExportedCSharp.ExtractMethod(source, "internal DomainResult Check(");
 
-        await Assert.That(source).Contains("private int __CountLines0()");
-        await Assert.That(Occurrences(body, "__CountLines0()")).IsEqualTo(1);
-        await Assert.That(body).Contains("__count0");
+        await Assert.That(source).DoesNotContain("__CountLines");
+        await Assert.That(body).DoesNotContain("__count0");
+        await Assert.That(Occurrences(body, "this.Lines.Count")).IsEqualTo(2);
     }
 
     [Test]

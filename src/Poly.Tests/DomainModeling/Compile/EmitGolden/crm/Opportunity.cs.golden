@@ -19,26 +19,18 @@ internal enum OpportunityStage
 
 internal class Opportunity
 {
-    private readonly List<Activity> _activities;
-    private readonly List<Line> _lines;
-    private readonly List<Quote> _quotes;
+    private readonly List<Activity> _activities = new List<Activity>();
+    private readonly List<Line> _lines = new List<Line>();
+    private readonly List<Quote> _quotes = new List<Quote>();
     private List<string>? __pendingStageNotifications;
     private bool __deferringStageNotifications;
     private int _notifyDepth;
     private IReadOnlyList<Activity>? _activitiesView;
     private IReadOnlyList<Line>? _linesView;
     private IReadOnlyList<Quote>? _quotesView;
-    private Opportunity()
-    {
-        this._activities = new List<Activity>();
-        this._lines = new List<Line>();
-        this._quotes = new List<Quote>();
-    }
+    private Opportunity() { }
     private Opportunity(string title, decimal amount, DateOnly closeBy, Crm.Account account, Crm.Contact? contact)
     {
-        this._activities = new List<Activity>();
-        this._lines = new List<Line>();
-        this._quotes = new List<Quote>();
         this.Title = title;
         this.Amount = amount;
         this.CloseBy = closeBy;
@@ -150,8 +142,7 @@ internal class Opportunity
             {
                 return DomainResult<Activity>.Failure(__create0.Error!.At("Opportunity.Log"));
             }
-            var __created1 = __create0.Value;
-            return DomainResult<Activity>.Success(__created1);
+            return DomainResult<Activity>.Success(__create0.Value);
         }
         return DomainResult<Activity>.Failure(DomainFailure.Stage("'Log' is not valid for the current stage on entity 'Opportunity'.", "Opportunity.Log"));
     }
@@ -190,8 +181,7 @@ internal class Opportunity
             {
                 return DomainResult<Line>.Failure(__create5.Error!.At("Opportunity.AddLine"));
             }
-            var __created6 = __create5.Value;
-            return DomainResult<Line>.Success(__created6);
+            return DomainResult<Line>.Success(__create5.Value);
         }
         return DomainResult<Line>.Failure(DomainFailure.Stage("'AddLine' is not valid for the current stage on entity 'Opportunity'.", "Opportunity.AddLine"));
     }
@@ -206,8 +196,7 @@ internal class Opportunity
         {
             return DomainResult<Quote>.Failure(__create0.Error!.At("Opportunity.QuoteDeal"));
         }
-        var __created1 = __create0.Value;
-        return DomainResult<Quote>.Success(__created1);
+        return DomainResult<Quote>.Success(__create0.Value);
     }
     internal DomainResult Commit()
     {
@@ -266,12 +255,7 @@ internal class Opportunity
         this.Amount = __assignValue0;
         return DomainResult.Success();
     }
-    public bool HasLines()
-    {
-        var __count0 = this.__CountLines0();
-        return __count0 > 0L;
-    }
-    private int __CountLines0() => this.Lines.Count;
+    public bool HasLines() => this.Lines.Count > 0;
     internal DomainResult NotifyWonSubscribers()
     {
         var __depth = this.EnterNotifyCascade("Won");
@@ -416,13 +400,11 @@ internal class Opportunity
         {
             return DomainResult<Opportunity>.Failure(DomainFailure.Required("'Title' is required.", "Opportunity.Title"));
         }
-        var __title = title;
-        var __amount = amount;
-        if (__amount < 0m)
+        if (amount < 0m)
         {
             return DomainResult<Opportunity>.Failure(DomainFailure.Range("'Amount' must be >= 0.", "Opportunity.Amount"));
         }
-        if (__amount > 100000000m)
+        if (amount > 100000000m)
         {
             return DomainResult<Opportunity>.Failure(DomainFailure.Range("'Amount' must be <= 100000000.", "Opportunity.Amount"));
         }
@@ -431,8 +413,7 @@ internal class Opportunity
         {
             return DomainResult<Opportunity>.Failure(DomainFailure.Required("'account' is required.", "Opportunity.account"));
         }
-        var __account = account;
-        var __created = new Opportunity(__title, __amount, __closeBy, __account, contact);
+        var __created = new Opportunity(title, amount, __closeBy, account, contact);
         var __entry = __created.__EnterInitialStage();
         if (!__entry.IsSuccess)
         {

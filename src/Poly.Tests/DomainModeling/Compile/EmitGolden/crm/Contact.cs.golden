@@ -54,13 +54,11 @@ internal class Contact
         {
             return DomainResult<Contact>.Failure(DomainFailure.Required("'Name' is required.", "Contact.Name"));
         }
-        var __name = name;
         if (email == null)
         {
             return DomainResult<Contact>.Failure(DomainFailure.Required("'Email' is required.", "Contact.Email"));
         }
-        var __email = email;
-        if (!System.Text.RegularExpressions.Regex.IsMatch(__email, "^[^@]+@[^@]+\\z"))
+        if (!System.Text.RegularExpressions.Regex.IsMatch(email, "^[^@]+@[^@]+\\z"))
         {
             return DomainResult<Contact>.Failure(DomainFailure.Pattern("'Email' does not match the required pattern.", "Contact.Email"));
         }
@@ -68,12 +66,11 @@ internal class Contact
         {
             return DomainResult<Contact>.Failure(DomainFailure.Required("'account' is required.", "Contact.account"));
         }
-        var __account = account;
-        if (Contact.ExistsWithEmail(db, __email))
+        if (Contact.ExistsWithEmail(db, email))
         {
             return DomainResult<Contact>.Failure(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Contact'.", "Contact.Email"));
         }
-        var __created = new Contact(__name, __email, __account);
+        var __created = new Contact(name, email, account);
         account.AttachContacts(__created);
         return DomainResult<Contact>.Success(__created);
     }

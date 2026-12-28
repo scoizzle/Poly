@@ -304,13 +304,14 @@ public sealed partial class DomainModuleLowering {
             var camel = DomainTypeMapping.ToCamelCase(property.Name);
             var slotKind = EntityStructureAnalyzer.SlotKindFor(property);
             Node value;
-            if (slotKind == CreateSlotKind.Optional) {
+            if (slotKind is CreateSlotKind.Optional or CreateSlotKind.Required) {
                 var parameter = method.Parameters?.FirstOrDefault(candidate =>
                     string.Equals(candidate.Name, camel, StringComparison.Ordinal))
                     ?? throw new InvalidOperationException(
                         $"Declared key property '{entity.Name}.{property.Name}' has no Create parameter on '{method.Name}'.");
                 value = parameter;
-                presence.Add(new NotEqual(parameter, new Constant(null)));
+                if (slotKind == CreateSlotKind.Optional)
+                    presence.Add(new NotEqual(parameter, new Constant(null)));
             }
             else {
                 value = new Variable(EffectiveLocalName(property.Name));

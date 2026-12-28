@@ -298,55 +298,47 @@ internal class Reservation
     }
     internal static DomainResult<Reservation> Create(long partySize, long nights, decimal nightlyRate, long maxOccupancy, DateOnly checkInDate, DateOnly checkOutDate, Hotel.Guest guest, Hotel.Room room, Hotel.Folio? folio = default)
     {
-        var __partySize = partySize;
-        if (__partySize < 1L)
+        if (partySize < 1L)
         {
             return DomainResult<Reservation>.Failure(DomainFailure.Range("'PartySize' must be >= 1.", "Reservation.PartySize"));
         }
-        if (__partySize > 8L)
+        if (partySize > 8L)
         {
             return DomainResult<Reservation>.Failure(DomainFailure.Range("'PartySize' must be <= 8.", "Reservation.PartySize"));
         }
-        var __nights = nights;
-        if (__nights < 1L)
+        if (nights < 1L)
         {
             return DomainResult<Reservation>.Failure(DomainFailure.Range("'Nights' must be >= 1.", "Reservation.Nights"));
         }
-        if (__nights > 60L)
+        if (nights > 60L)
         {
             return DomainResult<Reservation>.Failure(DomainFailure.Range("'Nights' must be <= 60.", "Reservation.Nights"));
         }
-        var __nightlyRate = nightlyRate;
-        if (__nightlyRate < 0m)
+        if (nightlyRate < 0m)
         {
             return DomainResult<Reservation>.Failure(DomainFailure.Range("'NightlyRate' must be >= 0.", "Reservation.NightlyRate"));
         }
-        if (__nightlyRate > 10000m)
+        if (nightlyRate > 10000m)
         {
             return DomainResult<Reservation>.Failure(DomainFailure.Range("'NightlyRate' must be <= 10000.", "Reservation.NightlyRate"));
         }
-        var __maxOccupancy = maxOccupancy;
-        if (__maxOccupancy < 1L)
+        if (maxOccupancy < 1L)
         {
             return DomainResult<Reservation>.Failure(DomainFailure.Range("'MaxOccupancy' must be >= 1.", "Reservation.MaxOccupancy"));
         }
-        if (__maxOccupancy > 8L)
+        if (maxOccupancy > 8L)
         {
             return DomainResult<Reservation>.Failure(DomainFailure.Range("'MaxOccupancy' must be <= 8.", "Reservation.MaxOccupancy"));
         }
-        var __checkInDate = checkInDate;
-        var __checkOutDate = checkOutDate;
         if (guest == null)
         {
             return DomainResult<Reservation>.Failure(DomainFailure.Required("'guest' is required.", "Reservation.guest"));
         }
-        var __guest = guest;
         if (room == null)
         {
             return DomainResult<Reservation>.Failure(DomainFailure.Required("'room' is required.", "Reservation.room"));
         }
-        var __room = room;
-        var __created = new Reservation(__partySize, __nights, __nightlyRate, __maxOccupancy, __checkInDate, __checkOutDate, folio, __guest, __room);
+        var __created = new Reservation(partySize, nights, nightlyRate, maxOccupancy, checkInDate, checkOutDate, folio, guest, room);
         if (folio != null)
         {
             folio.AttachReservation(__created);

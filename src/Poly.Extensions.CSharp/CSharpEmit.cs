@@ -811,7 +811,8 @@ public static class DomainSessionEmitExtensions {
         types.Select(PrintType).ToList();
 
     internal static TypeDefinitionNode PrintType(TypeDefinitionNode type) =>
-        PruneDeadPrivateMethods(RewriteUnwiredContractEventHandlers(PrintTypeCore(type)));
+        PruneDeadPrivateMethods(RewriteUnwiredContractEventHandlers(
+            RewriteQuantifierHelpers(PrintTypeCore(type))));
 
     /// <summary>#1599: the lowered placeholder for an unwired workspace contract event handler returns success
     /// so the simulator host can dispatch the event itself; the printed C# replaces it with the fail-closed
@@ -866,6 +867,7 @@ public static class DomainSessionEmitExtensions {
     }
 
     private static TypeDefinitionNode PrintTypeCore(TypeDefinitionNode type) {
+        type = HoistCollectionFieldInitializers(type);
         var properties = type.Properties?.ToList();
         var fields = type.Fields?.ToList();
         var viewFields = new List<(string Field, string Backing, Node ReadOnlyType)>();
@@ -915,6 +917,195 @@ public static class DomainSessionEmitExtensions {
             Constructors = type.Constructors,
         };
     }
+
+    /// <summary>
+    /// Moves the repeated <c>this._items = new List&lt;T&gt;();</c> constructor prologue into the
+    /// field declaration (<c>private readonly List&lt;T&gt; _items = new List&lt;T&gt;();</c>), so the
+    /// EF materialization constructor and the full constructor stay free of duplicated setup.
+    /// </summary>
+    private static TypeDefinitionNode HoistCollectionFieldInitializers(TypeDefinitionNode type) {
+        if (type.Fields is not { Count: > 0 } fields
+            || type.Constructors is not { Count: > 0 } constructors)
+            return type;
+        var listFields = fields
+            .Where(field => field.IsReadOnly
+                && field.DefaultValue is null
+                && field.FieldType is NamedTypeReference { TypeName: "List" or "System.Collections.Generic.List" })
+            .Select(field => field.Name)
+            .ToHashSet(StringComparer.Ordinal);
+        if (listFields.Count == 0)
+            return type;
+        var initialized = new HashSet<string>(StringComparer.Ordinal);
+        var rewrittenConstructors = new List<ConstructorDefinitionNode>(constructors.Count);
+        foreach (var constructor in constructors) {
+            if (constructor.Body is not Block block) {
+                rewrittenConstructors.Add(constructor);
+                continue;
+            }
+            var kept = new List<Node>(block.Nodes.Count);
+            foreach (var node in block.Nodes) {
+                if (node is Assignment {
+                        Destination: Member { Value: ThisReference, MemberName: var fieldName },
+                        Value: New {
+                            Type: NamedTypeReference { TypeName: "List" or "System.Collections.Generic.List" },
+                            Arguments.Length: 0
+                        }
+                    }
+                    && listFields.Contains(fieldName)) {
+                    initialized.Add(fieldName);
+                    continue;
+                }
+                kept.Add(node);
+            }
+            if (kept.Count == block.Nodes.Count) {
+                rewrittenConstructors.Add(constructor);
+                continue;
+            }
+            rewrittenConstructors.Add(constructor with {
+                Body = kept.Count == 0 ? null : new Block(kept, block.Variables),
+            });
+        }
+        if (initialized.Count == 0 || rewrittenConstructors.Count == 0)
+            return type;
+        var updatedFields = fields
+            .Select(field => initialized.Contains(field.Name)
+                ? field with { DefaultValue = new New(field.FieldType) }
+                : field)
+            .ToList();
+        return type with { Fields = updatedFields, Constructors = rewrittenConstructors };
+    }
+
+    /// <summary>
+    /// Prints a lowered quantifier helper whose loop only computes a bool/count as the equivalent
+    /// LINQ call (<c>.Any</c>, <c>.All</c>, <c>.Count</c>). The VM runs the lowered loop; the printed
+    /// entity uses the idiomatic collection query. Only the simple single-statement shapes rewrite;
+    /// a nested or statement-carrying body keeps its loop.
+    /// </summary>
+    private static TypeDefinitionNode RewriteQuantifierHelpers(TypeDefinitionNode type) {
+        if (type.Methods is not { Count: > 0 } methods)
+            return type;
+        List<MethodDefinitionNode>? rewritten = null;
+        for (var index = 0; index < methods.Count; index++) {
+            if (!TryRewriteQuantifierHelper(methods[index], out var replacement))
+                continue;
+            rewritten ??= [.. methods];
+            rewritten[index] = replacement;
+        }
+        return rewritten is null ? type : type with { Methods = rewritten };
+    }
+
+    private static bool TryRewriteQuantifierHelper(MethodDefinitionNode method, out MethodDefinitionNode replacement) {
+        replacement = method;
+        if (method.AccessModifier != AccessModifier.Private
+            || method.IsStatic
+            || method.Parameters is { Count: > 0 }
+            || method.Body is not Block block
+            || block.Variables.Count == 0)
+            return false;
+        var nodes = block.Nodes;
+        if (nodes.Count is not (3 or 4))
+            return false;
+        if (nodes[0] is not Assignment { Destination: Variable resultVar, Value: Constant { Value: bool or long } })
+            return false;
+        var returnNode = nodes[^1];
+        if (returnNode is not Return { Value: var returnValue })
+            return false;
+        ForEachLoop? loop;
+        string? sawName = null;
+        if (nodes.Count == 3) {
+            if (nodes[1] is not ForEachLoop threeLoop
+                || block.Variables.Count != 1
+                || !IsVariable(returnValue, resultVar.Name))
+                return false;
+            loop = threeLoop;
+        }
+        else {
+            if (nodes[1] is not Assignment { Destination: Variable sawVar, Value: Constant { Value: false } }
+                || nodes[2] is not ForEachLoop fourLoop
+                || block.Variables.Count != 2
+                || returnValue is not Poly.AbstractSyntax.Nodes.And {
+                    LeftHandValue: var left,
+                    RightHandValue: var right
+                }
+                || !IsVariable(left, sawVar.Name)
+                || !IsVariable(right, resultVar.Name))
+                return false;
+            loop = fourLoop;
+            sawName = sawVar.Name;
+        }
+        if (loop.Body is not Block loopBody
+            || loopBody.Variables.Count != 0
+            || loop.Collection is null)
+            return false;
+        var name = resultVar.Name;
+        var lambda = (Node predicate) => new Lambda([new Parameter(loop.LoopVariable.Name)], predicate);
+        Node collection = loop.Collection;
+        if (nodes.Count == 4) {
+            if (nodes[0] is not Assignment { Value: Constant { Value: true } }
+                || loopBody.Nodes.Count != 2
+                || loopBody.Nodes[0] is not Assignment { Destination: Variable sawSet, Value: Constant { Value: true } }
+                || !string.Equals(sawSet.Name, sawName, StringComparison.Ordinal)
+                || loopBody.Nodes[1] is not IfStatement {
+                    Condition: Poly.AbstractSyntax.Nodes.Not { Value: var allPredicate },
+                    ThenBranch: Block { Variables.Count: 0, Nodes: [Assignment { Value: Constant { Value: false } }, BreakStatement] }
+                } allIf
+                || allIf.ElseBranch is not null)
+                return false;
+            var all = new Invoke(new Member(collection, "All"), lambda(allPredicate));
+            var nonEmpty = new GreaterThan(new Member(collection, "Count"), new Constant(0));
+            replacement = method with {
+                Body = new Block([new Return(new Poly.AbstractSyntax.Nodes.And(nonEmpty, all))], [])
+            };
+            return true;
+        }
+        if (loopBody.Nodes.Count != 1 || loopBody.Nodes[0] is not IfStatement { ElseBranch: null } ifs)
+            return false;
+        if (TryBooleanLoopBody(ifs, name, expectedOnMatch: true, breakAfter: true, out var anyPredicate)
+            && nodes[0] is Assignment { Value: Constant { Value: false } }) {
+            replacement = method with {
+                Body = new Block([new Return(new Invoke(new Member(collection, "Any"), lambda(anyPredicate)))], [])
+            };
+            return true;
+        }
+        if (TryBooleanLoopBody(ifs, name, expectedOnMatch: false, breakAfter: true, out var nonePredicate)
+            && nodes[0] is Assignment { Value: Constant { Value: true } }) {
+            replacement = method with {
+                Body = new Block([new Return(new Poly.AbstractSyntax.Nodes.Not(new Invoke(new Member(collection, "Any"), lambda(nonePredicate))))], [])
+            };
+            return true;
+        }
+        if (ifs.ThenBranch is Block { Variables.Count: 0, Nodes: [Assignment {
+                Destination: Variable countDest,
+                Value: Poly.AbstractSyntax.Nodes.Add { LeftHandValue: var countLeft, RightHandValue: Constant { Value: 1L } }
+            }] }
+            && string.Equals(countDest.Name, name, StringComparison.Ordinal)
+            && IsVariable(countLeft, name)
+            && nodes[0] is Assignment { Value: Constant { Value: 0L } }) {
+            replacement = method with {
+                Body = new Block([new Return(new Invoke(new Member(collection, "Count"), lambda(ifs.Condition)))], [])
+            };
+            return true;
+        }
+        return false;
+    }
+
+    private static bool TryBooleanLoopBody(
+        IfStatement ifs, string resultName, bool expectedOnMatch, bool breakAfter, out Node predicate) {
+        predicate = ifs.Condition;
+        if (ifs.ElseBranch is not null
+            || ifs.ThenBranch is not Block { Variables.Count: 0 } body
+            || body.Nodes.Count != (breakAfter ? 2 : 1))
+            return false;
+        if (body.Nodes[0] is not Assignment { Destination: Variable assigned } assignedNode
+            || !string.Equals(assigned.Name, resultName, StringComparison.Ordinal)
+            || assignedNode.Value is not Constant { Value: bool value }
+            || value != expectedOnMatch)
+            return false;
+        return !breakAfter || body.Nodes[1] is BreakStatement { Label: null };
+    }
+
+    private static bool IsVariable(Node? node, string name) =>
+        node is Variable variable && string.Equals(variable.Name, name, StringComparison.Ordinal);
 
     /// <summary>
     /// <c>this._xView ?? (this._xView = this._x.AsReadOnly())</c>: the cached read-only wrapper is built

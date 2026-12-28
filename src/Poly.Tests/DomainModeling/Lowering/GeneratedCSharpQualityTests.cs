@@ -53,7 +53,7 @@ public sealed class GeneratedCSharpQualityTests {
         // The reported "dead" pair: a null-or-empty required guard would make `Length < 1L` impossible.
         await Assert.That(issue).DoesNotContain("IsNullOrEmpty");
         await Assert.That(issue).Contains("if (title == null)");
-        await Assert.That(issue).Contains("if (__title.Length < 1)");
+        await Assert.That(issue).Contains("if (title.Length < 1)");
     }
 
     [Test]
@@ -130,6 +130,34 @@ public sealed class GeneratedCSharpQualityTests {
         var user = files.Single(f => f.FileName == "User.cs").Source;
 
         await Assert.That(user).DoesNotContain("private User() { }");
+        AssertCompiles(files);
+    }
+
+    // ── quantifier helpers print as LINQ collection queries ─────────────────────────────────────────
+
+    [Test]
+    public async Task Export_Quantifiers_PrintIdiomaticLinqAndCompile() {
+        var files = Export("""
+            domain Basket
+            Line: entity { Open: Boolean }
+            Order: entity {
+              lines: many Line
+              AnyOpen: policy { any lines where Open }
+              AllOpen: policy { all lines where Open }
+              NoneOpen: policy { none lines where Open }
+              OpenCount: policy { count lines where Open is true == 2 }
+              AlwaysTrue: policy { count lines >= 0 }
+            }
+            """, persistence: false);
+        var order = files.Single(f => f.FileName == "Order.cs").Source;
+
+        await Assert.That(order).Contains("using System.Linq;");
+        await Assert.That(order).Contains("this.Lines.Any(");
+        await Assert.That(order).Contains("this.Lines.All(");
+        await Assert.That(order).Contains("!this.Lines.Any(");
+        await Assert.That(order).Contains("this.Lines.Count(");
+        await Assert.That(order).Contains("AlwaysTrue() => true");
+        await Assert.That(order).DoesNotContain("foreach");
         AssertCompiles(files);
     }
 

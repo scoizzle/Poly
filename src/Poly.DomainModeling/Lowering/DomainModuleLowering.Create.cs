@@ -388,7 +388,7 @@ public sealed partial class DomainModuleLowering {
     /// nullable parameter itself for an Optional one.
     /// </summary>
     public static Node CreateValueOf(Property property, Parameter parameter) =>
-        EntityStructureAnalyzer.SlotKindFor(property) is CreateSlotKind.Optional
+        EntityStructureAnalyzer.SlotKindFor(property) is CreateSlotKind.Optional or CreateSlotKind.Required
             ? parameter
             : new Variable(EffectiveLocalName(property.Name));
 
@@ -477,13 +477,11 @@ public sealed partial class DomainModuleLowering {
         if (slot.Kind == CreateSlotKind.Required
             && (parameter.TypeReference is OptionalTypeReference || SlotCanBeNull(slot, domain, analysis)))
             checks.Add(Guard(ConstraintCheckWriter.RequiredSlotCheck(slot, parameter)));
-        if (slot.Kind is CreateSlotKind.Required or CreateSlotKind.Defaulted) {
+        if (slot.Kind == CreateSlotKind.Defaulted) {
             var local = new Variable(EffectiveLocalName(slot.Name));
             locals.Add(local);
-            var handOff = HandOff(slot, parameter, SlotValueType(slot, domain, analysis), domain);
-            checks.Add(new Assignment(local, slot.Kind == CreateSlotKind.Required
-                ? handOff
-                : new Syntactic.Coalesce(parameter, LoweredDefault(slot, prop!, domain, analysis))));
+            checks.Add(new Assignment(local,
+                new Syntactic.Coalesce(parameter, LoweredDefault(slot, prop!, domain, analysis))));
             value = local;
         }
         if (prop is null)
@@ -803,7 +801,7 @@ public sealed partial class DomainModuleLowering {
 
         // Private parameterless constructor only when a library published the neutral
         // materialization fact (EF materialization). Collection fields carry their list
-        // initializer; the cached navigation views are created in every constructor (D9).
+        // initializer here for the VM; CSharpEmit prints it as a field initializer.
         var needsParameterlessConstructor = metadata.GetMetadata<ParameterlessConstructorMetadata>(domain) is not null;
         if (ctorParams.Count > 0 && needsParameterlessConstructor) {
             ctors = [new ConstructorDefinitionNode(
@@ -835,11 +833,11 @@ public sealed partial class DomainModuleLowering {
         createSuccessNodes.AddRange(constraintChecks);
         var createdLocal = FreshLocal("__created", slotLocals);
         var createLocals = new List<Node>(slotLocals) { createdLocal };
-        createSuccessNodes.Add(new Assignment(
-            createdLocal,
-            new New(
-                new NamedTypeReference(entity.Name),
-                ctorArgs.ToArray())));
+        var createdValue = new New(
+            new NamedTypeReference(entity.Name),
+            ctorArgs.ToArray());
+        var createdAssignment = new Assignment(createdLocal, createdValue);
+        createSuccessNodes.Add(createdAssignment);
 
         // The initial entry runs before the instance is attached or registered anywhere, and its failure is returned
         // as-is: a failed create leaves the instance in no collection and no registry. `__entry` is reserved, and
@@ -1012,10 +1010,17 @@ public sealed partial class DomainModuleLowering {
                 ])));
         }
 
+        var createdReferenced = createSuccessNodes.Any(node =>
+            !ReferenceEquals(node, createdAssignment) && ReferencesVariable(node, createdLocal.Name));
+        if (!createdReferenced) {
+            createSuccessNodes.Remove(createdAssignment);
+            createLocals.RemoveAll(local => local is Variable variable
+                && string.Equals(variable.Name, createdLocal.Name, StringComparison.Ordinal));
+        }
         createSuccessNodes.Add(new Return(
             new Invoke(
                 new Member(createResultType, "Success"),
-                [createdLocal])));
+                [createdReferenced ? createdLocal : createdValue])));
 
         // #1596: a child whose factory attaches the new row into an owning parent's collection is reachable
         // only through the parent's internal Create{Nav} (called from declared actions), never from a public
@@ -1090,6 +1095,17 @@ public sealed partial class DomainModuleLowering {
         }
         return false;
     }
+    private static bool ReferencesVariable(Node? node, string name) {
+        if (node is null)
+            return false;
+        if (node is Variable variable)
+            return string.Equals(variable.Name, name, StringComparison.Ordinal);
+        foreach (var child in node.Children)
+            if (child is Node nested && ReferencesVariable(nested, name))
+                return true;
+        return false;
+    }
+
     /// <summary>A lowered expression already fixed to a declared member of the property's enum.</summary>
     private static bool IsKnownEnumMember(
         Domain domain, INodeMetadataProvider analysis, Property prop, Node value) =>

@@ -23,12 +23,11 @@ internal class Fine
     }
     internal static DomainResult<Fine> Create(long amount, string reason, SimulateCreateType.Patron? patron = default)
     {
-        var __amount = amount;
-        if (__amount < 0L)
+        if (amount < 0L)
         {
             return DomainResult<Fine>.Failure(DomainFailure.Range("'Amount' must be >= 0.", "Fine.Amount"));
         }
-        if (__amount > 500L)
+        if (amount > 500L)
         {
             return DomainResult<Fine>.Failure(DomainFailure.Range("'Amount' must be <= 500.", "Fine.Amount"));
         }
@@ -36,8 +35,7 @@ internal class Fine
         {
             return DomainResult<Fine>.Failure(DomainFailure.Required("'Reason' is required.", "Fine.Reason"));
         }
-        var __reason = reason;
-        var __created = new Fine(__amount, __reason, patron);
+        var __created = new Fine(amount, reason, patron);
         if (patron != null)
         {
             patron.AttachFines(__created);

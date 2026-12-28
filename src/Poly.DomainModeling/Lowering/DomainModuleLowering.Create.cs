@@ -25,16 +25,12 @@ public sealed partial class DomainModuleLowering {
     /// parameters (regular properties + singular nav properties), minus
     /// the back-reference to the source entity which is auto-wired as <c>this</c>.
     ///
-    /// For DSL <c>create in loans { book: book }</c>, this produces:
+    /// For DSL <c>create in loans { book: book }</c> with no extra wiring, this produces:
     /// <code>
-    /// internal DomainResult&lt;Loan&gt; CreateLoans(Book book, string status, ...)
-    /// {
-    ///     var loanResult = Loan.Create(book: book, borrower: this, status: status, ...);
-    ///     // Loan.Create Attaches via borrower:this (Add + Register*) — no duplicate here.
-    ///     if (!loanResult.IsSuccess) return Failure(...);
-    ///     return Success(loanResult.Value);
-    /// }
+    /// internal DomainResult&lt;Loan&gt; CreateLoans(Book book, string status, ...);
     /// </code>
+    /// returning the target factory result directly. When post-create linking or
+    /// notifications are needed, the child result is checked, wired, then returned as-is.
     /// </summary>
     private static void AddCreateSingularNavMethod(
         Entity entity,
@@ -126,13 +122,13 @@ public sealed partial class DomainModuleLowering {
         var localResult = new Variable($"__{DomainTypeMapping.ToCamelCase(targetTypeName)}Result");
         var local = new Variable($"__{DomainTypeMapping.ToCamelCase(targetTypeName)}");
         var locals = new List<Node> { localResult, local };
+        var createResultType = new NamedTypeReference("DomainResult", TypeArguments: [targetType]);
 
         bodyNodes.Add(new Assignment(localResult,
             new Invoke(
                 new Member(targetType, targetBody),
                 [.. createArgs])));
 
-        var createResultType = new NamedTypeReference("DomainResult", TypeArguments: [targetType]);
         bodyNodes.Add(new IfStatement(
             new Syntactic.Not(
                 new Member(localResult, "IsSuccess")),
@@ -158,7 +154,9 @@ public sealed partial class DomainModuleLowering {
             && wiredInverse is not null
             && string.Equals(wiredInverse.Name, rel.Name, StringComparison.Ordinal);
 
+        var hasPostCreateWiring = false;
         if (!createWiredThisCollection) {
+            hasPostCreateWiring = true;
             if (fieldName is not null) {
                 bodyNodes.Add(new Invoke(
                     new Member(
@@ -243,6 +241,7 @@ public sealed partial class DomainModuleLowering {
                 // `__notify` is reserved; FreshLocal moves it off the instance local if the target is named Notify.
                 notifyResult = FreshLocal("__notify", [localResult, local]);
                 locals.Add(notifyResult);
+                hasPostCreateWiring = true;
                 bodyNodes.Add(new Assignment(notifyResult, new Invoke(
                     new Member(local, $"Notify{initialStage}Subscribers"),
                     needsPrevious ? [new Constant(null)] : [])));
@@ -264,6 +263,7 @@ public sealed partial class DomainModuleLowering {
                     notifyResult = new Variable("__notify");
                     locals.Add(notifyResult);
                 }
+                hasPostCreateWiring = true;
                 bodyNodes.Add(new Assignment(notifyResult, new Invoke(
                     new Member(local, ReplayStageNotificationsMethodName))));
                 bodyNodes.Add(new IfStatement(
@@ -272,17 +272,24 @@ public sealed partial class DomainModuleLowering {
             }
         }
 
-        bodyNodes.Add(new Return(
-            new Invoke(
-                new Member(
-                    new NamedTypeReference("DomainResult", TypeArguments: [targetType]),
-                    "Success"),
-                local)));
+        // With no wiring beyond the child factory call, return its result directly:
+        // internal DomainResult<T> Create{Nav}(...) => Target.Create(...);
+        if (!hasPostCreateWiring) {
+            AddScopedActionMethods(methods, methodName,
+                createResultType,
+                methodParams,
+                new Block([new Return(new Invoke(new Member(targetType, targetBody), [.. createArgs]))]),
+                AccessModifier.Internal);
+            return;
+        }
+
+        // After linking/notifying succeeded, the child factory's result is still the success carrying the child.
+        bodyNodes.Add(new Return(localResult));
 
         // Scoped like an action (L-04b): a bare call whose child handler fails after the child joined this collection
         // rolls the child back out.
         AddScopedActionMethods(methods, methodName,
-            new NamedTypeReference("DomainResult", TypeArguments: [targetType]),
+            createResultType,
             methodParams,
             new Block(bodyNodes, locals),
             AccessModifier.Internal);

@@ -32,9 +32,10 @@ public sealed partial class DomainModuleLowering {
         List<MethodDefinitionNode> methods) {
         var targetType = new NamedTypeReference(rel.Target.TypeName);
         var child = new Parameter("child", targetType);
+        var returnsResult = AttachReturnsResult(rel, rel.Target.TypeName, domain);
         var resultType = new NamedTypeReference("DomainResult");
         var body = new List<Node>();
-        if (rel.SourceOwnsTarget && ownerNav is not null) {
+        if (returnsResult && ownerNav is not null) {
             var owner = new Member(child, ToPascalCase(ownerNav.Name));
             Node ownerConflict = ownerNav.IsRequiredToOne()
                 ? new NotEqual(owner, new ThisReference())
@@ -73,10 +74,11 @@ public sealed partial class DomainModuleLowering {
                     [new ThisReference()]));
             }
         }
-        body.Add(DomainResultSuccess());
+        if (returnsResult)
+            body.Add(DomainResultSuccess());
         methods.Add(new MethodDefinitionNode(
             $"Attach{ToPascalCase(rel.Name)}",
-            resultType,
+            returnsResult ? resultType : new TypeReference("void"),
             Parameters: [child],
             Body: new Block(body),
             AccessModifier: AccessModifier.Internal
@@ -148,7 +150,7 @@ public sealed partial class DomainModuleLowering {
     /// <summary>
     /// True when the collection <c>Attach{Nav}</c> emitted for <paramref name="rel"/> can refuse with a
     /// <c>Link</c> failure (an owned part whose peer to-one already names another owner, #585). An
-    /// infallible attach returns <c>DomainResult.Success()</c> and its call site emits no dead check.
+    /// infallible attach is emitted as <c>void</c> and its call site emits no dead check.
     /// </summary>
     internal static bool AttachReturnsResult(Relationship rel, string childEntityName, Domain domain) {
         if (!rel.SourceOwnsTarget)

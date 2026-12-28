@@ -297,7 +297,7 @@ public class SharedTransactionEventPropagationIntegrationTests {
                             return handled;
                         var transaction = WorkspaceTransactionScope.CurrentTransaction;
                         if (transaction is null)
-                            return ContractCallResult.Failure("no ambient transaction", ContractErrorKind.Constraint);
+                            return ContractCallResult.Failure("no ambient transaction", DomainFailureKind.Constraint);
                         using var command = connection.CreateCommand();
                         command.Transaction = (SqliteTransaction)transaction;
                         command.CommandText = "UPDATE Runs SET Version = Version + 1 WHERE id = $id";
@@ -401,7 +401,7 @@ public class SharedTransactionEventPropagationIntegrationTests {
                             return handled;
                         var transaction = WorkspaceTransactionScope.CurrentTransaction;
                         if (transaction?.Connection is null)
-                            return ContractCallResult.Failure("no ambient transaction connection", ContractErrorKind.Constraint);
+                            return ContractCallResult.Failure("no ambient transaction connection", DomainFailureKind.Constraint);
                         using var command = transaction.Connection.CreateCommand();
                         command.Transaction = (SqliteTransaction)transaction;
                         command.CommandText = "UPDATE Runs SET Version = Version + 1 WHERE id = $id";

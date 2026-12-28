@@ -169,7 +169,7 @@ internal sealed class OperationBindPrinting {
         sb.AppendLine("        {");
         foreach (var kind in Enum.GetValues<FailureKind>().OrderBy(value => (int)value)) {
             var name = kind.ToString();
-            sb.AppendLine($"            ContractErrorKind.{name} => DomainFailure.{name}(message, path, result.Guard),");
+            sb.AppendLine($"            DomainFailureKind.{name} => DomainFailure.{name}(message, path, result.Guard),");
         }
         sb.AppendLine("            _ => DomainFailure.Constraint(message, path, result.Guard),");
         sb.AppendLine("        };");

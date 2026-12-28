@@ -1092,6 +1092,7 @@ public sealed class CrossDomainV13Tests {
             using Poly.Generated.Billing;
             using Poly.Generated.Contracts;
             using Poly.Generated.Host;
+            using Poly.Runtime;
 
             namespace Probe;
             public static class Probe {
@@ -1110,15 +1111,15 @@ public sealed class CrossDomainV13Tests {
                     if (!ok.Succeeded || calls != 1 || seen?.IdempotencyKey != "key1")
                         return $"sync failed: {ok.ErrorMessage} calls={calls}";
                     var failed = new AuthoringProposalAcceptedEventDispatcher {
-                        RealtimeObserveProposalAcceptedHandler = _ => ContractCallResult.Failure("boom", ContractErrorKind.Constraint),
+                        RealtimeObserveProposalAcceptedHandler = _ => ContractCallResult.Failure("boom", DomainFailureKind.Constraint),
                     };
                     var failure = failed.Dispatch(new EventEnvelope<ProposalAcceptedPayload>("e2", "authoring", "ProposalAccepted", "key2", payload));
-                    if (failure.Succeeded || failure.ErrorMessage != "boom" || failure.ErrorKind != ContractErrorKind.Constraint)
+                    if (failure.Succeeded || failure.ErrorMessage != "boom" || failure.ErrorKind != DomainFailureKind.Constraint)
                         return "failure propagation failed";
                     var missing = new AuthoringProposalAcceptedEventDispatcher {
                         RealtimeObserveProposalAcceptedHandler = null!,
                     }.Dispatch(new EventEnvelope<ProposalAcceptedPayload>("e3", "authoring", "ProposalAccepted", "key3", payload));
-                    if (missing.Succeeded || missing.ErrorKind != ContractErrorKind.MissingHandler)
+                    if (missing.Succeeded || missing.ErrorKind != DomainFailureKind.MissingHandler)
                         return "missing handler did not fail closed";
                     var opCalls = 0;
                     var adapter = new BillingOperationsAdapter(
@@ -1126,7 +1127,7 @@ public sealed class CrossDomainV13Tests {
                             opCalls++;
                             return request.Quantity > 0
                                 ? ContractCallResult.Success()
-                                : ContractCallResult.Failure("bad", ContractErrorKind.Constraint);
+                                : ContractCallResult.Failure("bad", DomainFailureKind.Constraint);
                         });
                     var opOk = adapter.View(new UsageCharge { Meter = Meter.Documents, Quantity = 3 });
                     if (!opOk.Succeeded || opCalls != 1)
@@ -1201,6 +1202,7 @@ public sealed class CrossDomainV13Tests {
             using Poly.Generated.Authoring;
             using Poly.Generated.Contracts;
             using Poly.Generated.Host;
+            using Poly.Runtime;
 
             namespace ProbeCascade;
             public static class Probe {
@@ -1232,7 +1234,7 @@ public sealed class CrossDomainV13Tests {
                     var failing = new AuthoringProposalAcceptedEventDispatcher() {
                         AlphaObserveProposalAcceptedHandler = _ => {
                             failureOrder.Add("alpha");
-                            return ContractCallResult.Failure("boom", ContractErrorKind.Constraint);
+                            return ContractCallResult.Failure("boom", DomainFailureKind.Constraint);
                         },
                         ZetaObserveProposalAcceptedHandler = _ => {
                             failureOrder.Add("zeta");
@@ -1241,7 +1243,7 @@ public sealed class CrossDomainV13Tests {
                     };
                     var failure = failing.Dispatch(new EventEnvelope<ProposalAcceptedPayload>(
                         "e2", "authoring", "ProposalAccepted", "key2", payload));
-                    if (failure.Succeeded || failure.ErrorKind != ContractErrorKind.Constraint
+                    if (failure.Succeeded || failure.ErrorKind != DomainFailureKind.Constraint
                         || string.Join(",", failureOrder) != "alpha")
                         return "failure did not stop at first handler: " + string.Join(",", failureOrder);
                     var preflightOrder = new List<string>();
@@ -1254,7 +1256,7 @@ public sealed class CrossDomainV13Tests {
                     };
                     var missingResult = missing.Dispatch(new EventEnvelope<ProposalAcceptedPayload>(
                         "e3", "authoring", "ProposalAccepted", "key3", payload));
-                    if (missingResult.Succeeded || missingResult.ErrorKind != ContractErrorKind.MissingHandler
+                    if (missingResult.Succeeded || missingResult.ErrorKind != DomainFailureKind.MissingHandler
                         || preflightOrder.Count != 0)
                         return "missing handler was not refused before any handler ran";
                     return "ok";

@@ -745,7 +745,8 @@ public sealed class WorkspaceCodegenWave5Tests {
         await Assert.That(child).DoesNotContain("ActionScope");
         await Assert.That(child).Contains("this.Bad = true;");
         var parent = FileOf(compiled, "Watch", "Parent.cs");
-        await Assert.That(parent).Contains("internal DomainResult AttachChildren(Child child)");
+        await Assert.That(parent).Contains("internal void AttachChildren(Child child)");
+        await Assert.That(parent).DoesNotContain("DomainResult.Success()");
         await Assert.That(parent).DoesNotContain("ActionScope");
     }
 

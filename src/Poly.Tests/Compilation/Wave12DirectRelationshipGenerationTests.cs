@@ -200,6 +200,7 @@ public sealed class Wave12DirectRelationshipGenerationTests {
         await Assert.That(runtime).Contains("public virtual bool CanJoinSharedTransaction");
         await Assert.That(runtime).Contains("EnlistAmbientTransaction(db, ambient);");
         await Assert.That(runtime).Contains("db.Database.SetDbConnection(sharedConnection, false);");
+        await Assert.That(runtime).Contains("public static void JoinAmbientTransaction(Microsoft.EntityFrameworkCore.DbContext db)");
     }
 
     [Test]

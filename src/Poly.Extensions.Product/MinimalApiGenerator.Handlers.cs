@@ -265,6 +265,8 @@ public sealed partial class MinimalApiGenerator {
                     new Return(SuccessExpression(returnType, isVoid)),
                 ])));
         }
+        if (sharesTransaction)
+            nodes.Add(JoinAmbientTransactionCall());
         Node query = DbMember(Pluralizer.Pluralize(entity.Name));
         var relationship = plan.Relationship
             ?? throw new InvalidOperationException(
@@ -396,6 +398,9 @@ public sealed partial class MinimalApiGenerator {
 
         var store = GetStorageEntity(entity);
         var key = RouteKeyFor(store);
+        var sharesTransaction = DomainModuleLowering.ActionDispatchesContractEventHook(_domain, entity, action.Name);
+        if (sharesTransaction)
+            nodes.Add(JoinAmbientTransactionCall());
         Node query = DbMember(Pluralizer.Pluralize(entity.Name));
         var relationship = plan.Relationship
             ?? throw new InvalidOperationException(
@@ -425,7 +430,6 @@ public sealed partial class MinimalApiGenerator {
             new Equal(new Member(entities, "Count"), new Constant(0)),
             new Block([new Return(SuccessExpression(returnType, isVoid))])));
 
-        var sharesTransaction = DomainModuleLowering.ActionDispatchesContractEventHook(_domain, entity, action.Name);
         var actionNodes = new List<Node>();
         var actionLocals = new List<Node>();
         var authored = new Dictionary<string, Node>(StringComparer.Ordinal);
@@ -483,6 +487,9 @@ public sealed partial class MinimalApiGenerator {
             ? method with { Attributes = [SuppressUnusedPayloadParameter()] }
             : method;
     }
+
+    private static Invoke JoinAmbientTransactionCall() =>
+        new(new Member(new NamedTypeReference("PolyRuntimeStorage", "Poly.Runtime"), "JoinAmbientTransaction"), Db);
 
     private static IReadOnlyList<string> PolicyNamesOf(Entity entity) =>
         [.. entity.Policies
@@ -1159,6 +1166,10 @@ public sealed partial class MinimalApiGenerator {
         // Entity-reference action parameters arrive as their target's route key. Resolve each one inside
         // this DbContext, loading the navigations the action reads through it, so the domain action always
         // receives a tracked graph (a missing key is a typed MissingTarget, never a fabricated instance).
+        // A handler that shares the event transaction joins a joinable ambient transaction before its first
+        // query, so a separate same-target connection reads the caller's uncommitted writes.
+        if (sharesTransaction)
+            nodes.Add(JoinAmbientTransactionCall());
         var entityRefReads = entityRefParameters.Count == 0 ? null : reads;
         foreach (var entityRef in entityRefParameters) {
             var keyValue = new Variable(entityRef.KeyParameterName);

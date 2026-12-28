@@ -1106,7 +1106,7 @@ public static class WorkspaceCSharpGenerator {
             var isStateless = item.SubscriberPlan!.IsStateless;
             if (item.Consumer.HasHandlers) {
                 if (isStateless) {
-                    // A receiver-independent payload-validation action needs no DbContext or row; the
+                    // A stateless payload-validation action needs no DbContext or row; the
                     // constructors keep the generated Host wiring signature for callers.
                     sb.AppendLine($"    public {className}(Func<{dbContextType}> dbContextFactory)");
                     sb.AppendLine("    {");
@@ -1226,7 +1226,7 @@ public static class WorkspaceCSharpGenerator {
                         sb.AppendLine($"                    {dbContextType}.CreateSharedTransactionOptions(tx.Connection!));");
                         sb.AppendLine("                sharedDb.Database.UseTransaction(tx);");
                         sb.AppendLine("                var sharedActions = _actionsFactory(sharedDb);");
-                        sb.AppendLine($"                var sharedResult = sharedActions.__Event{actionMethodName}Async({dtoVariable}, global::System.Threading.CancellationToken.None).GetAwaiter().GetResult();");
+                        sb.AppendLine($"                var sharedResult = sharedActions.__Event{actionMethodName}Async({dtoVariable}, envelope.AggregateId, global::System.Threading.CancellationToken.None).GetAwaiter().GetResult();");
                         sb.AppendLine("                return WorkspaceContractResults.FromDomainResult(sharedResult);");
                         sb.AppendLine("            }");
                         sb.AppendLine("        }");
@@ -1240,7 +1240,7 @@ public static class WorkspaceCSharpGenerator {
                         sb.AppendLine("        }");
                     }
                     sb.AppendLine("        var actions = _actionsFactory(db);");
-                    sb.AppendLine($"        var result = actions.__Event{actionMethodName}Async({dtoVariable}, global::System.Threading.CancellationToken.None).GetAwaiter().GetResult();");
+                    sb.AppendLine($"        var result = actions.__Event{actionMethodName}Async({dtoVariable}, envelope.AggregateId, global::System.Threading.CancellationToken.None).GetAwaiter().GetResult();");
                     sb.AppendLine("        return WorkspaceContractResults.FromDomainResult(result);");
                 }
             }

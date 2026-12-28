@@ -773,11 +773,11 @@ public sealed class WorkspaceSimulator {
     }
 
     /// <summary>
-    /// Resolves every matching consumer binding, subscriber plan, and receiver target before
-    /// invoking any handler. A binding whose action is missing or whose filtered receiver has no
-    /// matching instance fails the event without running an earlier handler (fail-fast preflight,
-    /// matching the generated Host dispatcher and #1548). Only once every handler is present are
-    /// the resolved plans delivered in order.
+    /// Resolves every matching consumer binding, subscriber plan, and related receiver rows before
+    /// invoking any handler. A binding whose action is missing or whose stateful handler has no
+    /// direct relationship fails the event without running an earlier handler (fail-fast preflight,
+    /// matching the generated Host dispatcher and #1548). Zero related rows is a successful no-op.
+    /// Only once every handler is present are the resolved plans delivered in order.
     /// </summary>
     private IEnumerable<(WorkspaceDeliveryTrace Trace, IReadOnlyList<WorkspaceEvent> NestedEvents)> Deliver(WorkspaceEvent workspaceEvent) {
         var plans = new List<EventDeliveryPlan>();
@@ -849,13 +849,6 @@ public sealed class WorkspaceSimulator {
                             workspaceEvent.AggregateId,
                             StringComparison.Ordinal))
                     .ToList();
-                if (targets.Count == 0) {
-                    failures.Add(DeliveryFailure(workspaceEvent, consumer, binding, owner.Name, instanceId: null,
-                        new ModuleFailure(FailureKind.MissingTarget,
-                            $"Consumer domain '{consumer.Domain.Name}' has no '{owner.Name}' instance matching {relationship.ConsumerPropertyName} == {workspaceEvent.AggregateId} for event '{workspaceEvent.EventName}'.",
-                            $"{owner.Name}.{binding.ActionName}", null)));
-                    continue;
-                }
                 plans.Add(new EventDeliveryPlan(
                     consumer, binding, subscriberPlan, targets, deliveredPayload, owner.Name));
             }
@@ -887,10 +880,11 @@ public sealed class WorkspaceSimulator {
                 continue;
             }
             if (plan.Targets.Count == 0) {
+                var relationshipProperty = plan.SubscriberPlan.Relationship?.ConsumerPropertyName ?? "";
                 yield return (new WorkspaceDeliveryTrace(
                     workspaceEvent.EventId, workspaceEvent.ProducerDomain, workspaceEvent.EventName,
                     plan.Consumer.Id, plan.Binding.Name, plan.Binding.ActionName, null, true, null,
-                    $"No '{plan.OwnerEntity}' instances in domain '{plan.Consumer.Id}' for event '{workspaceEvent.EventName}'; delivery is a no-op."),
+                    $"No related '{plan.OwnerEntity}' rows matching {relationshipProperty} == {workspaceEvent.AggregateId} in domain '{plan.Consumer.Id}' for event '{workspaceEvent.EventName}'; delivery is a no-op."),
                     []);
                 continue;
             }

@@ -37,6 +37,8 @@ public sealed class WorkspaceCodegenWave7BTests {
 
         Feed: entity key(Id) {
           Id: Text
+          proposal: Proposal optional
+          proposalId: Text default("")
           DocumentId: Text default("")
           Total: Number default(0)
           LastDocument: Text default("")
@@ -46,7 +48,7 @@ public sealed class WorkspaceCodegenWave7BTests {
           }
         }
 
-        ObserveRevision: bind Authoring RevisionAccepted to Accepted request where DocumentId == request.documentId
+        ObserveRevision: bind Authoring RevisionAccepted to Accepted request
         """;
 
     private static WorkspaceCompiler Compiler() =>
@@ -122,7 +124,7 @@ public sealed class WorkspaceCodegenWave7BTests {
 
         var simulator = new WorkspaceSimulator(compiled);
         var proposal = simulator.Create("authoring", "Proposal", new Dictionary<string, object?> { ["Id"] = "p1" });
-        var feed = simulator.Create("realtime", "Feed", new Dictionary<string, object?> { ["Id"] = "p1", ["DocumentId"] = "doc_1" });
+        var feed = simulator.Create("realtime", "Feed", new Dictionary<string, object?> { ["Id"] = "p1", ["proposalId"] = "p1", ["DocumentId"] = "doc_1" });
         await Assert.That(proposal.Succeeded && feed.Succeeded).IsTrue();
         var accepted = simulator.Invoke("authoring", proposal.InstanceId!, "Accept", new Dictionary<string, object?> {
             ["request"] = new Dictionary<string, object?> { ["documentId"] = "doc_1", ["revision"] = 42L },
@@ -136,7 +138,7 @@ public sealed class WorkspaceCodegenWave7BTests {
 
         // A handler guard failure refuses the whole synchronous step and rolls the producer back.
         var secondProposal = simulator.Create("authoring", "Proposal", new Dictionary<string, object?> { ["Id"] = "p2" });
-        var secondFeed = simulator.Create("realtime", "Feed", new Dictionary<string, object?> { ["Id"] = "p2", ["DocumentId"] = "doc_2" });
+        var secondFeed = simulator.Create("realtime", "Feed", new Dictionary<string, object?> { ["Id"] = "p2", ["proposalId"] = "p2", ["DocumentId"] = "doc_2" });
         await Assert.That(secondProposal.Succeeded && secondFeed.Succeeded).IsTrue();
         var rejected = simulator.Invoke("authoring", secondProposal.InstanceId!, "Accept", new Dictionary<string, object?> {
             ["request"] = new Dictionary<string, object?> { ["documentId"] = "doc_2", ["revision"] = 0L },

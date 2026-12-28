@@ -2014,7 +2014,7 @@ public sealed partial class MinimalApiGenerator {
         string Entity, string Column, string Table, string DbColumn, string Violation);
 
     private sealed record UniqueIndexCandidate(
-        string[] Patterns, string[] KeyColumns, string ElementPath, string Violation);
+        string Table, string[] KeyColumns, string ElementPath, string Violation);
 
     private IReadOnlyList<UniqueColumnCandidate> AllUniqueColumns() {
         var result = new List<UniqueColumnCandidate>();
@@ -2022,7 +2022,9 @@ public sealed partial class MinimalApiGenerator {
         foreach (var entity in _entities) {
             if (!_storageLookup.TryGetValue(entity.Name, out var store))
                 continue;
-            foreach (var column in store.Columns.Where(column => column.IsUnique)) {
+            // A Poly-minted identity (prefixed or default(Guid)) is generated, never supplied by a
+            // caller, so its database unique index is not a user-facing unique failure.
+            foreach (var column in store.Columns.Where(column => column.IsUnique && !DbContextGenerator.IsPolyMinted(column))) {
                 if (!seen.Add(entity.Name + "." + column.Name))
                     continue;
                 result.Add(new UniqueColumnCandidate(
@@ -2033,7 +2035,8 @@ public sealed partial class MinimalApiGenerator {
             // unique it has a metadata entry above; never add a duplicate.
             if (store.KeyIndex is { Columns.Count: 1 } singleKey) {
                 var column = singleKey.Columns[0];
-                if (!column.IsUnique && seen.Add(entity.Name + "." + column.Name))
+                if (!DbContextGenerator.IsPolyMinted(column)
+                    && !column.IsUnique && seen.Add(entity.Name + "." + column.Name))
                     result.Add(new UniqueColumnCandidate(
                         entity.Name, column.Name, store.TableName, column.ColumnName,
                         UniqueConstraintCompiler.Violation(entity.Name, column.Name)));
@@ -2045,25 +2048,11 @@ public sealed partial class MinimalApiGenerator {
     private IReadOnlyList<UniqueIndexCandidate> AllUniqueIndexes() {
         var result = new List<UniqueIndexCandidate>();
         UniqueIndexCandidate Candidate(
-            string entityName, string table, IEnumerable<string> properties, IEnumerable<string> columns,
+            string entityName, string table, IEnumerable<string> columns,
             IEnumerable<string> violationColumns) {
-            var propertyList = properties.ToList();
             var columnList = columns.ToList();
-            var dbNames = string.Join("_", columnList);
-            var clrNames = string.Join("_", propertyList);
-            var patterns = new[] {
-                "IX_" + table + "_" + dbNames,
-                "IX_" + table + "_" + clrNames,
-                table + "_" + dbNames,
-                table + "_" + clrNames,
-                "UQ_" + table + "_" + dbNames,
-                "UX_" + table + "_" + dbNames,
-                "AK_" + table + "_" + dbNames,
-                "AK_" + table + "_" + clrNames,
-            }.Distinct(StringComparer.Ordinal).ToArray();
-            var keyColumns = columnList.Select(column => table + "." + column).ToArray();
             return new UniqueIndexCandidate(
-                patterns, keyColumns, entityName,
+                table, [.. columnList], entityName,
                 UniqueConstraintCompiler.Violation(entityName, string.Join(", ", violationColumns)));
         }
         foreach (var entity in _entities) {
@@ -2073,7 +2062,6 @@ public sealed partial class MinimalApiGenerator {
                 result.Add(Candidate(
                     entity.Name,
                     store.TableName,
-                    keyIndex.Columns.Select(column => DomainTypeMapping.ToPascalCase(column.Name)),
                     keyIndex.Columns.Select(column => column.ColumnName),
                     keyIndex.Columns.Select(column => column.Name)));
             }
@@ -2082,7 +2070,6 @@ public sealed partial class MinimalApiGenerator {
             result.Add(Candidate(
                 scoped.EntityName,
                 scoped.TableName,
-                scoped.Properties,
                 scoped.Columns,
                 scoped.KeyProperties));
         }
@@ -2134,7 +2121,7 @@ public sealed partial class MinimalApiGenerator {
 
         var indexElements = new List<CollectionElement>();
         foreach (var index in indexes) {
-            indexElements.Add(new CollectionElement(new Constant(string.Join(",", index.Patterns))));
+            indexElements.Add(new CollectionElement(new Constant(index.Table)));
             indexElements.Add(new CollectionElement(new Constant(string.Join(",", index.KeyColumns))));
             indexElements.Add(new CollectionElement(new Constant(index.ElementPath)));
             indexElements.Add(new CollectionElement(new Constant(index.Violation)));

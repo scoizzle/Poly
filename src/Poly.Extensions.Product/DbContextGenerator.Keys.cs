@@ -29,7 +29,8 @@ public sealed partial class DbContextGenerator {
     private static Node ArgumentExceptionCall(Node message, string paramName) =>
         new New(new NamedTypeReference("ArgumentException"), message, new Constant(paramName));
 
-    private static bool IsPolyMinted(StorageColumn column) =>
+    /// <summary>A create-minted identity (prefixed or <c>default(Guid)</c>) cannot collide with user input.</summary>
+    internal static bool IsPolyMinted(StorageColumn column) =>
         column.Constraints.Any(static constraint => constraint is PrefixedConstraint)
         || (column.DomainType is "Text" or "String" or "Uuid" or "Guid"
             && column.Constraints.OfType<DefaultValueConstraint>()

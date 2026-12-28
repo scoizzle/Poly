@@ -300,6 +300,18 @@ public sealed class CompositeKeyIntegrationTests {
             return result?.GetType().GetProperty("ElementPath")!.GetValue(result) as string;
         }
 
+        await Assert.That(indexes.Length % 4).IsEqualTo(0);
+        await Assert.That(indexes.Length).IsEqualTo(4);
+        await Assert.That(indexes[0]).IsEqualTo("CrossDomainReferences");
+        await Assert.That(indexes[1]).IsEqualTo(
+            "callerDocumentId,calleeName,repository,path,startLine,endLine,commitSha");
+        await Assert.That(indexes[2]).IsEqualTo("CrossDomainReference");
+        await Assert.That(indexes.Any(value =>
+            value.Contains("IX_", StringComparison.Ordinal)
+            || value.Contains("UQ_", StringComparison.Ordinal)
+            || value.Contains("UX_", StringComparison.Ordinal)
+            || value.Contains("AK_", StringComparison.Ordinal))).IsFalse();
+
         await Assert.That(PathFor(new SqliteException(
                 "UNIQUE constraint failed: CrossDomainReferences.callerDocumentId, CrossDomainReferences.calleeName, "
                 + "CrossDomainReferences.repository, CrossDomainReferences.path, CrossDomainReferences.startLine, "
@@ -309,6 +321,25 @@ public sealed class CompositeKeyIntegrationTests {
                 "Cannot insert duplicate key row in object 'dbo.CrossDomainReferences' with unique index "
                 + "'IX_CrossDomainReferences_callerDocumentId_calleeName_repository_path_startLine_endLine_commitSha'.")))
             .IsEqualTo("CrossDomainReference");
+        await Assert.That(PathFor(new SqlException(
+                "Cannot insert duplicate key row in object 'dbo.CrossDomainReferences' with unique index "
+                + "'UQ_CrossDomainReferences_callerDocumentId_calleeName_repository_path_startLine_endLine_commitSha'.")))
+            .IsEqualTo("CrossDomainReference");
+        await Assert.That(PathFor(new SqlException(
+                "Cannot insert duplicate key row in object 'dbo.CrossDomainReferences' with unique index "
+                + "'UX_CrossDomainReferences_callerDocumentId_calleeName_repository_path_startLine_endLine_commitSha'.")))
+            .IsEqualTo("CrossDomainReference");
+        await Assert.That(PathFor(new SqlException(
+                "Cannot insert duplicate key row in object 'dbo.CrossDomainReferences' with unique index "
+                + "'AK_CrossDomainReferences_callerDocumentId_calleeName_repository_path_startLine_endLine_commitSha'.")))
+            .IsEqualTo("CrossDomainReference");
+        await Assert.That(PathFor(new SqlException(
+                "Cannot insert duplicate key row in object 'dbo.CrossDomainReferences' with unique index "
+                + "'IX_CrossDomainReferences_callerDocumentId'."))).IsNull();
+        await Assert.That(PathFor(new SqlException(
+                "Cannot insert duplicate key row in object 'dbo.CrossDomainReferences' with unique index "
+                + "'IX_CrossDomainReferences_callerDocumentId_calleeName_repository_path_startLine_endLine_commitShaExtra'.")))
+            .IsNull();
     }
 
     [Test]

@@ -356,25 +356,43 @@ internal sealed class NavigationReadAnalyzer : INodeAnalyzer {
                 foreach (var nested in conditional.ElseEffects ?? [])
                     ScanEffect(scope, nested, entities, reads, writes, binders);
                 break;
-            case ForEachEffect forEach:
-                reads.Add((scope.Name, forEach.RelationshipName));
-                ScanQuantifierExpression(scope, forEach.RelationshipName, forEach.Where, entities, reads, writes, binders);
-                foreach (var nested in forEach.Body)
-                    ScanEffect(scope, nested, entities, reads, writes, binders);
-                break;
-            case ForEachInvokeEffect forEachInvoke:
-                reads.Add((scope.Name, forEachInvoke.RelationshipName));
-                foreach (var binding in forEachInvoke.ParameterBindings)
-                    Expr(binding.Expression);
-                break;
-            case InvokeActionEffect invoke:
-                if (invoke.TargetRelationship is { Length: > 0 } targetRelationship) {
-                    if (binders.ContainsKey(targetRelationship))
-                        reads.Add((scope.Name, targetRelationship));
-                    else if (scope.Navigations.Any(nav =>
-                                 string.Equals(nav.Name, targetRelationship, StringComparison.Ordinal)))
-                        reads.Add((scope.Name, targetRelationship));
+            case ForEachEffect forEach: {
+                    reads.Add((scope.Name, forEach.RelationshipName));
+                    var relationship = scope.Navigations.FirstOrDefault(nav =>
+                        string.Equals(nav.Name, forEach.RelationshipName, StringComparison.Ordinal));
+                    var loopBinders = new Dictionary<string, string>(binders, StringComparer.Ordinal);
+                    if (relationship is not null)
+                        loopBinders[forEach.BinderName] = relationship.Target.TypeName;
+                    ScanQuantifierExpression(scope, forEach.Where, entities, reads, writes, loopBinders);
+                    foreach (var nested in forEach.Body)
+                        ScanEffect(scope, nested, entities, reads, writes, loopBinders);
+                    break;
                 }
+            case ForEachInvokeEffect forEachInvoke: {
+                    reads.Add((scope.Name, forEachInvoke.RelationshipName));
+                    var relationship = scope.Navigations.FirstOrDefault(nav =>
+                        string.Equals(nav.Name, forEachInvoke.RelationshipName, StringComparison.Ordinal));
+                    var loopBinders = new Dictionary<string, string>(binders, StringComparer.Ordinal);
+                    if (relationship is not null) {
+                        loopBinders[forEachInvoke.BinderName] = relationship.Target.TypeName;
+                        if (forEachInvoke.Predicate is ForEachNamedPolicy named
+                            && entities.TryGetValue(relationship.Target.TypeName, out var target)
+                            && target.Policies.FirstOrDefault(candidate =>
+                                string.Equals(candidate.Name, named.PolicyName, StringComparison.Ordinal)) is { } predicatePolicy) {
+                            ScanPolicy(target, predicatePolicy, entities, reads, writes,
+                                new HashSet<(string Entity, string Policy)>());
+                        }
+                    }
+                    foreach (var binding in forEachInvoke.ParameterBindings)
+                        ScanExpression(scope, binding.Expression, entities, reads, writes, visited, loopBinders);
+                    break;
+                }
+            case InvokeActionEffect invoke:
+                if (invoke.TargetRelationship is { Length: > 0 } targetRelationship
+                    && !binders.ContainsKey(targetRelationship)
+                    && scope.Navigations.Any(nav =>
+                        string.Equals(nav.Name, targetRelationship, StringComparison.Ordinal)))
+                    reads.Add((scope.Name, targetRelationship));
                 foreach (var binding in invoke.ParameterBindings)
                     Expr(binding.Expression);
                 break;
@@ -402,16 +420,13 @@ internal sealed class NavigationReadAnalyzer : INodeAnalyzer {
         }
     }
 
-    private static void ScanQuantifierExpression(Entity scope, string relationshipName, DomainExpression? expression,
+    private static void ScanQuantifierExpression(Entity scope, DomainExpression? expression,
         IReadOnlyDictionary<string, Entity> entities, HashSet<(string Entity, string Navigation)> reads,
         HashSet<(string Entity, string Navigation)> writes, IReadOnlyDictionary<string, string> binders) {
         if (expression is null)
             return;
-        var relationship = scope.Navigations.FirstOrDefault(nav =>
-            string.Equals(nav.Name, relationshipName, StringComparison.Ordinal));
-        var targetScope = relationship is not null && entities.TryGetValue(relationship.Target.TypeName, out var target)
-            ? target
-            : scope;
-        ScanExpression(targetScope, expression, entities, reads, writes, new HashSet<(string Entity, string Policy)>(), binders);
+        // A `for` where clause evaluates against the loop's source subject with the binder
+        // in scope (bare names read the source entity, `binder Prop` reads the target).
+        ScanExpression(scope, expression, entities, reads, writes, new HashSet<(string Entity, string Policy)>(), binders);
     }
 }

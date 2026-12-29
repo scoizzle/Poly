@@ -1,0 +1,168 @@
+using Poly.Compilation;
+using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Compile;
+using Poly.Extensions.Product;
+using Poly.Extensions.Storage;
+using Poly.Extensions.Storage.Sqlite;
+using Poly.Tests.Hosting;
+using Poly.Tests.TestHelpers;
+
+namespace Poly.Tests.Compilation;
+
+/// <summary>
+/// Producer-side subscription outbox generation: only a producer with a boundary hook emits the
+/// outbox entity/mapping and the Host boundary adapter and drain API; inline-only workspaces are
+/// unchanged.
+/// </summary>
+public sealed class SubscriptionOutboxTests {
+    private sealed class AltStoreLibrary : IDomainLibrary, IStoreVendorLibrary, ILibrarySelectionRuleProvider {
+        public string Id => "altstore";
+        public string StoreVendorId => "altstore";
+
+        public void Register(SessionBuilder builder) =>
+            new SqliteLibrary(new DbContextArtifactContributor()).Register(builder);
+
+        public IReadOnlyList<ILibrarySelectionRule> SelectionRules => [StorageLibrarySelectionRule.Instance];
+    }
+
+    private const string Producer = """
+        domain Producer
+        uses sqlite
+
+        public entity Run key(Id) {
+          Id: Text
+          Title: Text default("")
+          published: Boolean default(false)
+          public action Publish { assign published to true }
+        }
+        """;
+
+    private const string BoundaryConsumer = """
+        domain Consumer
+        uses altstore
+        uses producer
+
+        Tracker: entity key(Id) {
+          Id: Text length(1, 64)
+          run: Run optional
+          flag: Boolean default(false)
+          seen: Text length(0, 128) default("")
+          when run Publish as r {
+            assign flag to true
+            assign seen to r Title
+          }
+        }
+        """;
+
+    private const string InlineConsumer = """
+        domain Consumer
+        uses sqlite
+        uses producer
+
+        Tracker: entity key(Id) {
+          Id: Text length(1, 64)
+          run: Run optional
+          flag: Boolean default(false)
+          when run Publish { assign flag to true }
+        }
+        """;
+
+    private static WorkspaceCompileResult Compile(bool boundary) {
+        var catalog = boundary
+            ? ProductCatalog.Catalog.With(new AltStoreLibrary())
+            : ProductCatalog.Catalog;
+        var compiled = HostCompilation.CreateWorkspaceCompiler(catalog, ProductCatalog.ImplicitIds)
+            .Compile([
+                new WorkspaceDocument("producer.poly", Producer),
+                new WorkspaceDocument("consumer.poly", boundary ? BoundaryConsumer : InlineConsumer),
+            ]);
+        if (!compiled.Succeeded)
+            throw new InvalidOperationException(string.Join("; ",
+                compiled.Diagnostics.Where(d => d.IsError).Select(d => $"{d.Code}: {d.Message}")));
+        return compiled;
+    }
+
+    private static (IReadOnlyList<(string FileName, string Source)> Files, WorkspaceCSharpPlan Plan) Generate(WorkspaceCompileResult compiled) {
+        var files = new List<(string FileName, string Source)>();
+        foreach (var unit in compiled.Documents) {
+            foreach (var file in unit.Files.Where(file => file.FileName != "Poly.Runtime.cs"))
+                files.Add(($"{unit.DomainName}/{file.FileName}", file.Source));
+        }
+        return (files, WorkspaceCSharpGenerator.Plan(compiled.Documents));
+    }
+
+    [Test]
+    public async Task BoundaryWorkspace_EmitsProducerOutboxEntityAndMapping_AndHostDrain() {
+        var compiled = Compile(boundary: true);
+        var producer = compiled.Documents.Single(document => document.DomainName == "Producer");
+        var consumer = compiled.Documents.Single(document => document.DomainName == "Consumer");
+        await Assert.That(producer.Files.Any(file => file.FileName == SubscriptionOutboxFacts.EntityFileName)).IsTrue();
+        await Assert.That(consumer.Files.Any(file => file.FileName == SubscriptionOutboxFacts.EntityFileName)).IsFalse();
+
+        var outbox = producer.Files.Single(file => file.FileName == SubscriptionOutboxFacts.EntityFileName).Source;
+        await Assert.That(outbox).Contains("namespace Producer;");
+        await Assert.That(outbox).Contains("public class SubscriptionOutboxEntry");
+        foreach (var property in new[] {
+            "SubscriptionId", "ConsumerDomain", "ConsumerEntity", "ConsumerStage", "RelationshipName",
+            "ProducerEntity", "ProducerKey", "ProducerVersion", "IdempotencyKey", "CarriedFieldsJson",
+            "Hop", "Delivered", "DeadLettered", "Attempts", "LastError",
+        })
+            await Assert.That(outbox).Contains($"public ").And.Contains(property);
+        await Assert.That(outbox).DoesNotContain("public long Version");
+
+        var producerDbContext = producer.Files.Single(file => file.FileName == "ProducerDbContext.cs").Source;
+        await Assert.That(producerDbContext).Contains("DbSet<SubscriptionOutboxEntry> SubscriptionOutbox");
+        await Assert.That(producerDbContext).Contains("ToTable(\"SubscriptionOutbox\")");
+        await Assert.That(producerDbContext).Contains("HasKey(\"SubscriptionId\", \"ProducerEntity\", \"ProducerKey\", \"ProducerVersion\")");
+        var consumerDbContext = consumer.Files.Single(file => file.FileName == "ConsumerDbContext.cs").Source;
+        await Assert.That(consumerDbContext).DoesNotContain("SubscriptionOutbox");
+        await Assert.That(consumerDbContext).DoesNotContain("SubscriptionOutboxEntry");
+
+        var plan = WorkspaceCSharpGenerator.Plan(compiled.Documents);
+        var integration = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceIntegration.cs").Text;
+        await Assert.That(integration).Contains("SubscriptionOutboxDelivery");
+        await Assert.That(integration).Contains("ISubscriptionOutboxChannel");
+        await Assert.That(integration).Contains("WorkspaceSubscriptionOutbox");
+        await Assert.That(integration).Contains("public async Task<IReadOnlyList<SubscriptionOutboxDelivery>> DrainAsync(CancellationToken ct = default)");
+        await Assert.That(integration).Contains("WorkspaceOutboxHopScope.Enter(row.Hop)");
+        await Assert.That(integration).Contains("WorkspaceOutboxHopScope.CurrentHop + 1");
+        await Assert.That(integration).Contains("producerDb.SubscriptionOutbox.Add(row)");
+        await Assert.That(integration).Contains("HandleAsync(string aggregateId, long version");
+        await Assert.That(integration).DoesNotContain("RequireAmbientTransaction(consumerDb");
+        await Assert.That(plan.Files.Single(file => file.RelativePath == "Poly.Runtime/Poly.Runtime.cs").Text)
+            .Contains("public sealed class WorkspaceOutboxHopScope");
+    }
+
+    [Test]
+    public async Task InlineWorkspace_EmitsNoOutboxEntityMappingOrHostDrain() {
+        var compiled = Compile(boundary: false);
+        var (files, plan) = Generate(compiled);
+        foreach (var unit in compiled.Documents) {
+            await Assert.That(unit.Files.Any(file => file.FileName == SubscriptionOutboxFacts.EntityFileName)).IsFalse();
+            await Assert.That(unit.Files.Single(file => file.FileName == $"{unit.DomainName}DbContext.cs").Source)
+                .DoesNotContain("SubscriptionOutbox");
+        }
+        var integration = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceIntegration.cs").Text;
+        await Assert.That(integration).DoesNotContain("SubscriptionOutbox");
+        await Assert.That(integration).DoesNotContain("ISubscriptionOutboxChannel");
+        await Assert.That(integration).Contains("SubscriberAdapter");
+        await Assert.That(files.Any(file => file.FileName.Contains("SubscriptionOutboxEntry", StringComparison.Ordinal))).IsFalse();
+    }
+
+    [Test]
+    public async Task BoundaryWorkspace_GeneratedCSharpCompilesWithWarningsAsErrors() {
+        var compiled = Compile(boundary: true);
+        var (files, plan) = Generate(compiled);
+        var sources = files.ToList();
+        foreach (var file in plan.Files.Where(file => file.RelativePath.EndsWith(".cs", StringComparison.Ordinal)))
+            sources.Add((file.RelativePath, file.Text));
+        var diagnostics = ExportedCSharp.CompileWithWarningsAsErrors("SubscriptionOutboxGenerated", sources);
+        await Assert.That(diagnostics).IsEmpty().Because(string.Join("\n", diagnostics.Take(20)));
+    }
+
+    [Test]
+    public async Task OutboxIdempotencyKey_MatchesCanonicalProducerChangeIdentity() {
+        var key = SubscriptionOutboxFacts.IdempotencyKey("Producer", "sub:Producer.Tracker.-.run.action.Publish", "Run", "r1", 2);
+        await Assert.That(key).IsEqualTo("8:producer41:sub:Producer.Tracker.-.run.action.Publish3:Run2:r11:2");
+    }
+}

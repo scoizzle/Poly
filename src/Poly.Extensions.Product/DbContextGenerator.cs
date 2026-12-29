@@ -34,6 +34,7 @@ public sealed partial class DbContextGenerator {
     private readonly StorageDialect _dialect;
     private readonly Dictionary<string, StorageEntity> _storageLookup;
     private readonly bool _implementsStoragePort;
+    private readonly bool _includeOutbox;
     private readonly string _versionProperty;
     private readonly HashSet<string> _subscriberNames;
     private readonly Dictionary<string, List<SubscriptionWatcher>> _watchersByTarget;
@@ -51,8 +52,9 @@ public sealed partial class DbContextGenerator {
         string? TrackedFieldName);
 
     public DbContextGenerator(Domain domain, StorageModel storageModel,
-        bool implementsStoragePort = false) {
+        bool implementsStoragePort = false, bool includeOutbox = false) {
         _implementsStoragePort = implementsStoragePort;
+        _includeOutbox = includeOutbox;
         _domain = domain;
         _entities = domain.Types.OfType<Entity>().ToList();
         _contextName = $"{domain.Name}DbContext";
@@ -171,6 +173,17 @@ public sealed partial class DbContextGenerator {
             entityConfigMethods.Add(BuildEntityConfig(entity));
         }
 
+        if (_includeOutbox) {
+            var outboxSet = new Invoke(new TypeReference("Set")) {
+                TypeArguments = [new TypeReference(SubscriptionOutboxFacts.EntityName)]
+            };
+            props.Add(new PropertyDefinitionNode(
+                SubscriptionOutboxFacts.DbSetName,
+                new NamedTypeReference("DbSet",
+                    TypeArguments: [new NamedTypeReference(SubscriptionOutboxFacts.EntityName)]),
+                Getter: new PropertyGetterDefinitionNode(Body: outboxSet)));
+        }
+
         if (implementsUnitOfWork) {
             props.Add(new PropertyDefinitionNode(
                 "IsActive",
@@ -180,6 +193,9 @@ public sealed partial class DbContextGenerator {
                         new Member(new Member(new ThisReference(), "Database"), "CurrentTransaction"),
                         new LogicalPattern(LogicalPatternKind.Not, new ConstantPattern(new Constant(null!)))))));
         }
+
+        if (_includeOutbox)
+            entityConfigMethods.Add(BuildOutboxConfig());
 
         // Relationships come after every entity block: each one needs both ends' keys, declared above.
         entityConfigMethods.AddRange(BuildRelationshipConfigs());

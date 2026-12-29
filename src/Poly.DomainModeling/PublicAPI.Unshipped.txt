@@ -5767,3 +5767,25 @@ Poly.DomainModeling.Compile.SessionOptions.AsyncSubscriptionHookInterfaces.get -
 Poly.DomainModeling.Compile.SessionOptions.AsyncSubscriptionHookInterfaces.init -> void
 Poly.DomainModeling.Evolution.AddImportedContractChange.StoreVendor.get -> string?
 Poly.DomainModeling.Evolution.AddImportedContractChange.StoreVendor.init -> void
+Poly.DomainModeling.Analysis.SubscriptionOutboxFacts
+const Poly.DomainModeling.Analysis.SubscriptionOutboxFacts.AttemptsProperty = "Attempts" -> string!
+const Poly.DomainModeling.Analysis.SubscriptionOutboxFacts.CarriedFieldsJsonProperty = "CarriedFieldsJson" -> string!
+const Poly.DomainModeling.Analysis.SubscriptionOutboxFacts.ConsumerDomainProperty = "ConsumerDomain" -> string!
+const Poly.DomainModeling.Analysis.SubscriptionOutboxFacts.ConsumerEntityProperty = "ConsumerEntity" -> string!
+const Poly.DomainModeling.Analysis.SubscriptionOutboxFacts.ConsumerStageProperty = "ConsumerStage" -> string!
+const Poly.DomainModeling.Analysis.SubscriptionOutboxFacts.DeadLetteredProperty = "DeadLettered" -> string!
+const Poly.DomainModeling.Analysis.SubscriptionOutboxFacts.DbSetName = "SubscriptionOutbox" -> string!
+const Poly.DomainModeling.Analysis.SubscriptionOutboxFacts.DeliveredProperty = "Delivered" -> string!
+const Poly.DomainModeling.Analysis.SubscriptionOutboxFacts.EntityFileName = "SubscriptionOutboxEntry.cs" -> string!
+const Poly.DomainModeling.Analysis.SubscriptionOutboxFacts.EntityName = "SubscriptionOutboxEntry" -> string!
+const Poly.DomainModeling.Analysis.SubscriptionOutboxFacts.HopLimit = 64 -> int
+const Poly.DomainModeling.Analysis.SubscriptionOutboxFacts.HopProperty = "Hop" -> string!
+const Poly.DomainModeling.Analysis.SubscriptionOutboxFacts.IdempotencyKeyProperty = "IdempotencyKey" -> string!
+const Poly.DomainModeling.Analysis.SubscriptionOutboxFacts.LastErrorProperty = "LastError" -> string!
+const Poly.DomainModeling.Analysis.SubscriptionOutboxFacts.ProducerEntityProperty = "ProducerEntity" -> string!
+const Poly.DomainModeling.Analysis.SubscriptionOutboxFacts.ProducerKeyProperty = "ProducerKey" -> string!
+const Poly.DomainModeling.Analysis.SubscriptionOutboxFacts.ProducerVersionProperty = "ProducerVersion" -> string!
+const Poly.DomainModeling.Analysis.SubscriptionOutboxFacts.RelationshipNameProperty = "RelationshipName" -> string!
+const Poly.DomainModeling.Analysis.SubscriptionOutboxFacts.SubscriptionIdProperty = "SubscriptionId" -> string!
+const Poly.DomainModeling.Analysis.SubscriptionOutboxFacts.TableName = "SubscriptionOutbox" -> string!
+static Poly.DomainModeling.Analysis.SubscriptionOutboxFacts.IdempotencyKey(string! producerDomainId, string! subscriptionId, string! producerEntity, string! producerKey, long producerVersion) -> string!

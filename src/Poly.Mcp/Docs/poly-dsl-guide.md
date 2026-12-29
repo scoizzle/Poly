@@ -448,13 +448,34 @@ rollback of producer and consumers. `WorkspaceDeliveryMode.DeferredExternalRelay
 `--defer`, `poly_simulate` `autoDeliver: false`) holds facts in an external-relay queue
 until an explicit `drain` step, with idempotency dedupe, a hop cap and a cycle backstop.
 `TransactionalOutbox` and `TransactionalOutboxBoundary` remain the explicit external/async
-storage-boundary contract only; no generated domain or Host currently writes an outbox row,
-and owned in-process domains never use an in-memory outbox queue. `TransactionalOutboxRecord`
-carries only subscription-keyed producer-change fields (`SubscriptionId`, `ProducerDomain`,
-`ProducerEntity`, `ProducerKey`, `Version`, `IdempotencyKey`, `CarriedFieldsJson`) with no
-event payload or entity snapshot. The simulator's deferred external relay remains the
-authoritative same-database deferral model with receiver expansion, idempotency dedupe and a
-hop cap. A cross-vendor or external-provider subscription is classified as a boundary commit
+storage-boundary contract, and owned in-process domains never use an in-memory outbox queue.
+`TransactionalOutboxRecord` carries only subscription-keyed producer-change fields
+(`SubscriptionId`, `ProducerDomain`, `ProducerEntity`, `ProducerKey`, `Version`,
+`IdempotencyKey`, `CarriedFieldsJson`) with no event payload or entity snapshot, and the
+simulator's deferred external relay remains the authoritative same-database deferral model
+with receiver expansion, idempotency dedupe and a hop cap.
+
+For generated C# in a workspace, a boundary subscription has a real producer-side outbox:
+each producer domain with at least one boundary hook emits `SubscriptionOutboxEntry.cs` and a
+`SubscriptionOutbox` table on its `DbContext` (composite key `(SubscriptionId, ProducerEntity,
+ProducerKey, ProducerVersion)`, deterministic `IdempotencyKey`, `CarriedFieldsJson` carrying
+only the hook's carried fields, `Hop` with limit 64, `Delivered`, `DeadLettered`, `Attempts`,
+`LastError`). The generated Host boundary adapter's `HandleAsync` requires the producer's
+ambient transaction and active producer `DbContext`, adds the row, and does not save — the
+producer action handler's save commits the mutation and outbox row atomically, with no
+consumer write. `DrainAsync(CancellationToken ct = default)` on that adapter (via
+`ISubscriptionOutboxChannel`) returns `IReadOnlyList<SubscriptionOutboxDelivery>`: it loads
+pending rows for its subscription in deterministic producer-key/version order, dead-letters
+rows with `Hop > 64` as a loud `DomainFailure.Cascade` failure, and otherwise delivers each
+row to all matching receiver rows in a new consumer transaction/commit group under
+`WorkspaceSubscriptionGroup` and `WorkspaceOutboxHopScope`. Success commits the consumer and
+marks the row `Delivered`; a consumer failure rolls back only that delivery, increments
+`Attempts`, stores `LastError`, and leaves the row pending while the producer mutation stays
+committed. A boundary hook firing during delivery writes a next-hop row (`CurrentHop + 1`)
+in its own producer domain's ambient transaction, delivered on a later pass;
+`WorkspaceSubscriptionOutbox.DrainAsync(channels, ct)` loops passes across channels for
+nested chains and stops on retryable failures. Inline-only workspaces emit no outbox entity,
+mapping, adapter or drain API. A cross-vendor or external-provider subscription is classified as a boundary commit
 group (`boundary:...`, diagnosis `DMSS013`) instead of an inline one, and a provably
 non-terminating subscription cycle is refused at analysis with `DMSS012`; a guarded cycle is
 accepted with a runtime cycle backstop.
@@ -2235,8 +2256,10 @@ internal-event files),
 `<out>/Host/` (a composition library referencing every domain project with direct-call access
 adapters, subscription adapters and operation wiring that call handlers directly in the caller's
 execution context with no ambient execution context of their own; shared transactions use
-`Poly.Runtime.WorkspaceTransactionScope`; no event dispatchers, event envelopes or in-memory
-outbox queue) and `<out>/PolyWorkspace.slnx`. A consumer domain project references `../Contracts/Contracts.csproj`;
+`Poly.Runtime.WorkspaceTransactionScope`; boundary subscription adapters implement
+`ISubscriptionOutboxChannel` and `WorkspaceSubscriptionOutbox.DrainAsync` drains producer-side
+`SubscriptionOutbox` rows, while no event dispatchers, event envelopes or in-memory outbox queue
+exist) and `<out>/PolyWorkspace.slnx`. A consumer domain project references `../Contracts/Contracts.csproj`;
 a producer does not, and no project references another domain's project, entities or DbContext.
 `poly simulate <dir> --steps <json>` runs the deterministic multi-domain simulator from the CLI
 (see section 15).

@@ -28,8 +28,12 @@ public sealed class DbContextArtifactContributor : IArtifactContributor {
         var fileName = $"{dbContextName}.cs";
         var catalogIndex = new CatalogIndex(catalog);
         var implementsStoragePort = catalogIndex.RequiresStoragePort;
-        var unit = new DbContextGenerator(domain, storageModel, implementsStoragePort: implementsStoragePort)
-            .GenerateCompilationUnit();
+        var includeOutbox = RuntimeAnalysisCache.Session(domain).Options.SubscriptionHooks.Any(hook =>
+            hook.IsBoundary
+            && string.Equals(hook.ProducerDomainName, domain.Name, StringComparison.Ordinal));
+        var generator = new DbContextGenerator(domain, storageModel,
+            implementsStoragePort: implementsStoragePort, includeOutbox: includeOutbox);
+        var unit = generator.GenerateCompilationUnit();
         var tree = GeneratedTree.Create(domain, fileName, unit, nameof(DbContextArtifactContributor));
         var source = new CSharpWriter(
                 DomainSessionEmitExtensions.MemberNameMap(domain), CSharpEmit.CSharpNamespace(domain), CSharpEmit.DomainTypeNames(domain))
@@ -43,6 +47,21 @@ public sealed class DbContextArtifactContributor : IArtifactContributor {
                 nameof(DbContextArtifactContributor),
                 [tree.Descriptor.Id]),
         };
+        if (includeOutbox) {
+            var outboxUnit = generator.GenerateOutboxEntityCompilationUnit();
+            var outboxTree = GeneratedTree.Create(domain, SubscriptionOutboxFacts.EntityFileName, outboxUnit,
+                nameof(DbContextArtifactContributor));
+            var outboxSource = new CSharpWriter(
+                    DomainSessionEmitExtensions.MemberNameMap(domain), CSharpEmit.CSharpNamespace(domain), CSharpEmit.DomainTypeNames(domain))
+                .Write(outboxUnit);
+            artifacts.Add(outboxTree);
+            artifacts.Add(ContributedFile.Create(
+                domain,
+                SubscriptionOutboxFacts.EntityFileName,
+                outboxSource,
+                nameof(DbContextArtifactContributor),
+                [outboxTree.Descriptor.Id]));
+        }
         var behavior = BehaviorMetadata.From(domain, analysis);
         var aggregate = analysis.GetMetadata<OwnershipAggregateMetadata>(domain)?.Aggregate;
         if (aggregate is not null) {

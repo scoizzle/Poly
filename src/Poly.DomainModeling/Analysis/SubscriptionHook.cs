@@ -302,3 +302,78 @@ public static class SubscriptionHookFacts {
     public static string CarriedParameterName(int index) =>
         "carried" + index.ToString(CultureInfo.InvariantCulture);
 }
+
+/// <summary>
+/// Shared neutral facts for the generated producer-side subscription outbox row and its table.
+/// A boundary subscription commits an outbox row in the producer's own transaction; the Host
+/// drains it into the consumer domain in a separate transaction.
+/// </summary>
+public static class SubscriptionOutboxFacts {
+    /// <summary>The generated outbox entity class name.</summary>
+    public const string EntityName = "SubscriptionOutboxEntry";
+
+    /// <summary>The generated outbox entity file name inside a producer domain project.</summary>
+    public const string EntityFileName = "SubscriptionOutboxEntry.cs";
+
+    /// <summary>The outbox table name.</summary>
+    public const string TableName = "SubscriptionOutbox";
+
+    /// <summary>The outbox DbSet name on the producer DbContext.</summary>
+    public const string DbSetName = "SubscriptionOutbox";
+
+    /// <summary>Maximum outbox delivery hop; a row past this hop is dead-lettered loudly.</summary>
+    public const int HopLimit = 64;
+
+    public const string SubscriptionIdProperty = "SubscriptionId";
+    public const string ConsumerDomainProperty = "ConsumerDomain";
+    public const string ConsumerEntityProperty = "ConsumerEntity";
+    public const string ConsumerStageProperty = "ConsumerStage";
+    public const string RelationshipNameProperty = "RelationshipName";
+    public const string ProducerEntityProperty = "ProducerEntity";
+    public const string ProducerKeyProperty = "ProducerKey";
+    public const string ProducerVersionProperty = "ProducerVersion";
+    public const string IdempotencyKeyProperty = "IdempotencyKey";
+    public const string CarriedFieldsJsonProperty = "CarriedFieldsJson";
+    public const string HopProperty = "Hop";
+    public const string DeliveredProperty = "Delivered";
+    public const string DeadLetteredProperty = "DeadLettered";
+    public const string AttemptsProperty = "Attempts";
+    public const string LastErrorProperty = "LastError";
+
+    /// <summary>
+    /// Deterministic idempotency key for one producer change, matching <c>KeyCodec.Canonical</c>
+    /// and the workspace simulator's fact identity (<c>producerDomainId, subscriptionId,
+    /// producerEntity, producerKey, producerVersion</c>).
+    /// </summary>
+    public static string IdempotencyKey(
+        string producerDomainId,
+        string subscriptionId,
+        string producerEntity,
+        string producerKey,
+        long producerVersion) {
+        ArgumentNullException.ThrowIfNull(producerDomainId);
+        ArgumentNullException.ThrowIfNull(subscriptionId);
+        ArgumentNullException.ThrowIfNull(producerEntity);
+        ArgumentNullException.ThrowIfNull(producerKey);
+        var builder = new StringBuilder();
+        AppendCanonical(builder, producerDomainId.ToLowerInvariant());
+        AppendCanonical(builder, subscriptionId);
+        AppendCanonical(builder, producerEntity);
+        AppendCanonical(builder, producerKey);
+        AppendCanonical(builder, producerVersion);
+        return builder.ToString();
+    }
+
+    private static void AppendCanonical(StringBuilder builder, object? part) {
+        if (part is null) {
+            builder.Append('~');
+            return;
+        }
+        var text = part is string value
+            ? value
+            : Convert.ToString(part, CultureInfo.InvariantCulture) ?? string.Empty;
+        builder.Append(text.Length.ToString(CultureInfo.InvariantCulture));
+        builder.Append(':');
+        builder.Append(text);
+    }
+}

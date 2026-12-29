@@ -338,6 +338,39 @@ public sealed class WorkspaceTransactionScope : System.IDisposable
 }
 
 /// <summary>
+/// Ambient outbox delivery hop for one execution flow: top-level producer actions see -1
+/// and write hop 0; an outbox delivery enters the row's hop so nested boundary hooks write
+/// the next hop. Disposing restores the previous hop.
+/// </summary>
+public sealed class WorkspaceOutboxHopScope : System.IDisposable
+{
+    private static readonly System.Threading.AsyncLocal<int?> Current = new();
+    private readonly int? _previous;
+    private bool _disposed;
+
+    private WorkspaceOutboxHopScope(int? previous) {
+        _previous = previous;
+    }
+
+    /// <summary>The current delivery hop, or -1 outside a delivery (a top-level hook writes hop 0).</summary>
+    public static int CurrentHop => Current.Value ?? -1;
+
+    /// <summary>Enters <paramref name="hop"/> for nested boundary hooks; disposing restores the previous hop.</summary>
+    public static WorkspaceOutboxHopScope Enter(int hop) {
+        var scope = new WorkspaceOutboxHopScope(Current.Value);
+        Current.Value = hop;
+        return scope;
+    }
+
+    public void Dispose() {
+        if (_disposed)
+            return;
+        _disposed = true;
+        Current.Value = _previous;
+    }
+}
+
+/// <summary>
 /// Ambient per-group subscription guard: counts receiver occurrences per (subscriptionId, receiverKey)
 /// and coalesces duplicate deliveries of the same (subscriptionId, producerKey, version, receiverKey)
 /// fact within one synchronous subscription group.

@@ -245,9 +245,6 @@ directly — no side tables or handler dispatching:
 | `ThrowStatement` | `Expression.Throw(...)` |
 | `UsingStatement` | Lowered to try/finally with dispose |
 
-The `ExceptionRegionAnalyzer` pass builds a region table (`ExceptionRegionMetadata`)
-listing all protected ranges, handler types, and catch variable names. The emitter
-consumes this to produce the correct nesting of `Try`/`Catch`/`Finally` expressions.
 
 ---
 

@@ -43,13 +43,45 @@ public sealed record DslSyntaxTree(string Name, IReadOnlyList<string> Uses, IRea
         ArgumentNullException.ThrowIfNull(text);
         return DslTokenReader.TryReadAll(text) switch {
             TokenReadFailure readFailure => new ParseFailure(readFailure.Error),
-            TokenList { Tokens: var tokens } => TryReadHeader(tokens) switch {
-                HeaderFailure failure => new ParseFailure(failure.Error),
-                HeaderRead header => (ParseResult)new DslSyntaxTree(header.Name, header.Uses, tokens) {
-                    UsesVersions = header.Versions,
-                    HeaderEnd = header.HeaderEnd,
-                },
+            TokenList { Tokens: var tokens } => TryParseTokens(tokens),
+        };
+    }
+
+    /// <summary>Reads a header from tokens the caller already scanned once.</summary>
+    internal static ParseResult TryParseTokens(IReadOnlyList<DslToken> tokens) =>
+        TryReadHeader(tokens) switch {
+            HeaderFailure failure => new ParseFailure(failure.Error),
+            HeaderRead header => (ParseResult)new DslSyntaxTree(header.Name, header.Uses, tokens) {
+                UsesVersions = header.Versions,
+                HeaderEnd = header.HeaderEnd,
             },
+        };
+
+    /// <summary>
+    /// Tolerant header read for a duplicate <c>uses</c> id over already-scanned tokens: the compiler
+    /// reports the duplicate at the second id (DSL0003) instead of stopping the header parse. Returns
+    /// null when the tokens do not carry a duplicate <c>uses</c> id (the original failure stands).
+    /// </summary>
+    internal static DslSyntaxTree? TryReadDuplicateHeader(IReadOnlyList<DslToken> tokens) {
+        if (tokens.Count < 2 || tokens[0].Kind != DslTokenKind.Domain || tokens[1].Kind != DslTokenKind.Identifier)
+            return null;
+        var uses = new List<string>();
+        var versions = new List<string?>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var duplicate = false;
+        var i = 2;
+        while (TryReadUse(tokens, i, out var id, out var version, out var next)) {
+            if (!seen.Add(id))
+                duplicate = true;
+            uses.Add(id);
+            versions.Add(version);
+            i = next;
+        }
+        if (!duplicate)
+            return null;
+        return new DslSyntaxTree(tokens[1].Name(), uses, tokens) {
+            UsesVersions = versions,
+            HeaderEnd = i,
         };
     }
 

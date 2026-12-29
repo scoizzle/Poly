@@ -181,6 +181,44 @@ public sealed partial class DomainSession {
     }
 
     /// <summary>
+    /// Returns a session with the same language tables, contributions, domain and analysis
+    /// inputs, carrying the workspace's producer-side subscription hooks and async interface
+    /// names. The hooks are lowering/emit inputs, not analysis inputs; the same session is
+    /// returned when both sets are unchanged.
+    /// </summary>
+    public DomainSession WithSubscriptionHooks(
+        IReadOnlyList<SubscriptionHook> hooks,
+        IReadOnlySet<string> asyncSubscriptionInterfaces) {
+        ArgumentNullException.ThrowIfNull(hooks);
+        ArgumentNullException.ThrowIfNull(asyncSubscriptionInterfaces);
+        if (ReferenceEquals(Options.SubscriptionHooks, hooks)
+            && ReferenceEquals(Options.AsyncSubscriptionHookInterfaces, asyncSubscriptionInterfaces))
+            return this;
+        if (hooks.Count == 0
+            && Options.SubscriptionHooks.Count == 0
+            && asyncSubscriptionInterfaces.Count == 0
+            && Options.AsyncSubscriptionHookInterfaces.Count == 0)
+            return this;
+        return Clone(Domain, Options with {
+            SubscriptionHooks = hooks,
+            AsyncSubscriptionHookInterfaces = asyncSubscriptionInterfaces,
+        });
+    }
+
+    /// <summary>
+    /// Binds an already-computed analysis to <paramref name="domain"/> for this session. A caller
+    /// that changes only lowering/emit inputs (for example <see cref="WithSubscriptionHooks"/>)
+    /// uses this instead of re-analyzing; binding a different session over a lowered module is
+    /// still refused by the runtime cache.
+    /// </summary>
+    public DomainSession BindAnalysis(Domain domain, AnalysisResult analysis) {
+        ArgumentNullException.ThrowIfNull(domain);
+        ArgumentNullException.ThrowIfNull(analysis);
+        RuntimeAnalysisCache.Bind(domain, this, analysis);
+        return this;
+    }
+
+    /// <summary>
     /// The one place a session copy is made. Every clone site (a changed domain, a new target)
     /// goes through here so a new session fact cannot be dropped by one of them.
     /// </summary>

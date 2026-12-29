@@ -96,6 +96,15 @@ public sealed class PolyCompiler {
             return ExecutionStack.RunOnParseStack(() => CompileCore(text, file, target, cancel, produce: true));
     }
 
+    /// <summary>Compiles text whose header the caller already parsed, so the header is not read twice.</summary>
+    internal CompileResult CompileParsed(
+        FrontEndDocumentResult header, string text, string file, CancellationToken cancel, string? target) {
+        ArgumentNullException.ThrowIfNull(text);
+        lock (_gate)
+            return ExecutionStack.RunOnParseStack(() =>
+                CompileCore(text, file, target, cancel, produce: true, parsedHeader: header));
+    }
+
     /// <summary>
     /// Header → Load → Parse → Evolve → Analyze, without Lower or Produce. For a host that keeps
     /// the analyzed domain (a workspace) and produces later through <see cref="Produce"/>.
@@ -107,6 +116,15 @@ public sealed class PolyCompiler {
             return ExecutionStack.RunOnParseStack(() => CompileCore(text, file, target, cancel, produce: false));
     }
 
+    /// <summary>Analyzes text whose header the caller already parsed, so the header is not read twice.</summary>
+    internal CompileResult AnalyzeParsed(
+        FrontEndDocumentResult header, string text, string file, CancellationToken cancel, string? target) {
+        ArgumentNullException.ThrowIfNull(text);
+        lock (_gate)
+            return ExecutionStack.RunOnParseStack(() =>
+                CompileCore(text, file, target, cancel, produce: false, parsedHeader: header));
+    }
+
     /// <summary>
     /// Lower and Produce for a domain a host already analyzed on <paramref name="session"/>. The
     /// fail-closed gate <see cref="Compile"/> runs: a refusal is a diagnostic, never an exception.
@@ -116,12 +134,44 @@ public sealed class PolyCompiler {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(analysis);
-        var build = new DiagnosticBuilder(file, "");
+        return ProduceCore(session, domain, analysis, file, FindingPlacement.NoSource, "");
+    }
+
+    /// <summary>
+    /// Produce for a workspace domain whose header and source text are already in hand, so a
+    /// produce finding can be placed in the authored document.
+    /// </summary>
+    internal static CompileResult ProduceParsed(
+        DomainSession session,
+        Domain domain,
+        AnalysisResult analysis,
+        string file,
+        IFrontEnd frontEnd,
+        FrontEndDocument document,
+        string text) {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(domain);
+        ArgumentNullException.ThrowIfNull(analysis);
+        ArgumentNullException.ThrowIfNull(frontEnd);
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(text);
+        return ProduceCore(session, domain, analysis, file,
+            new FindingPlacement(frontEnd, document, text, domain), text);
+    }
+
+    private static CompileResult ProduceCore(
+        DomainSession session,
+        Domain domain,
+        AnalysisResult analysis,
+        string file,
+        FindingPlacement placement,
+        string text) {
+        var build = new DiagnosticBuilder(file, text);
         var diags = new List<CompileDiagnostic>();
         // Lower, the lowered module's VM analysis and the C# print all recurse over the tree, so this door runs on the
         // same parse stack Compile and Analyze use: the caller's stack must not decide whether a legal document emits
         // (#882, where a 256-level policy aborted a 512 KB caller in ConstantFoldingPass).
-        var outcome = ExecutionStack.RunOnParseStack(() => ProduceFiles(build, diags, session, domain, analysis, FindingPlacement.NoSource));
+        var outcome = ExecutionStack.RunOnParseStack(() => ProduceFiles(build, diags, session, domain, analysis, placement));
         return new CompileResult(file, domain.Name, diags, outcome.Files, domain, analysis, session, outcome.Catalog) {
             Reports = outcome.Reports,
             AsyncSubscriptionHookInterfaces = session.Options.AsyncSubscriptionHookInterfaces,
@@ -129,7 +179,12 @@ public sealed class PolyCompiler {
     }
 
     private CompileResult CompileCore(
-        string text, string file, string? target, CancellationToken cancel, bool produce) {
+        string text,
+        string file,
+        string? target,
+        CancellationToken cancel,
+        bool produce,
+        FrontEndDocumentResult? parsedHeader = null) {
         var build = new DiagnosticBuilder(file, text);
         var diags = new List<CompileDiagnostic>();
         string? domainName = null;
@@ -152,7 +207,7 @@ public sealed class PolyCompiler {
 
         // The header reader positions a duplicate id; CheckExtensions keeps the DSL0003 code for it,
         // and HeaderFailure hands any other refusal (a positioned tokenizer error included) to FromGrammar.
-        var parseOutcome = _frontEnd.ParseHeader(text);
+        var parseOutcome = parsedHeader ?? _frontEnd.ParseHeader(text);
         if (parseOutcome is FrontEndFailure headerFailure) {
             diags.Add(HeaderFailure(build, headerFailure.Error));
             return Fail();

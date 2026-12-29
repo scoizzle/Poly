@@ -378,8 +378,7 @@ public sealed partial class DomainModuleLowering {
                     .FirstOrDefault(e => string.Equals(e.Name, rel.Target.TypeName, StringComparison.Ordinal));
                 var attachInverse = attachChildEntity is null ? null : CreateInWiring.Inverse(entity, rel, attachChildEntity);
                 var attachNeedsLink = attachChildEntity is not null && attachInverse is not null
-                    && !IsNavigationEmitted(metadata, attachChildEntity, attachInverse)
-                    && EffectHelpers.CreatesIn(entity, rel.Name);
+                    && !IsNavigationEmitted(metadata, attachChildEntity, attachInverse);
                 if (isUsed || rel.Cardinality == RelationshipCardinality.ManyToMany || (isWriteOnly && attachNeedsLink)) {
                     AddAttachNavMethod(entity, rel, domain, metadata, subscriberSubs, fieldName,
                         attachChildEntity is null ? null : OwnerNavigationOf(attachChildEntity, rel, metadata), methods);
@@ -397,8 +396,8 @@ public sealed partial class DomainModuleLowering {
                     .FirstOrDefault(e => string.Equals(e.Name, rel.Target.TypeName, StringComparison.Ordinal));
                 var singularInverse = singularTarget is null ? null : CreateInWiring.Inverse(entity, rel, singularTarget);
                 var singularNeedsLink = singularTarget is not null && singularInverse is not null
-                    && !IsNavigationEmitted(metadata, singularTarget, singularInverse)
-                    && EffectHelpers.CreatesIn(entity, rel.Name);
+                    && !CreateInWiring.IsCollection(singularInverse)
+                    && !IsNavigationEmitted(metadata, singularTarget, singularInverse);
                 if (isUsed || (isWriteOnly && singularNeedsLink))
                     AddAttachSingularNavMethod(entity, rel, metadata, subscriberSubs, methods);
                 props.Add(new PropertyDefinitionNode(

@@ -50,7 +50,8 @@ public sealed partial class ModuleInstanceExecutor {
                         $"{source.EntityName}.{relationshipName}");
 
                 var sourceEmitted = IsNavigationEmitted(contract);
-                if (sourceEmitted) {
+                var pairedInverse = PairedInverse(contract);
+                if (sourceEmitted || pairedInverse is null) {
                     if (IsToMany(contract)) {
                         var field = CollectionField(contract);
                         if (source.Bag.TryGetValue(field, out var raw) && raw is IList list)
@@ -71,7 +72,7 @@ public sealed partial class ModuleInstanceExecutor {
                 // source member writes only the kept inverse edge, like the printed host's link.
                 if (sourceEmitted)
                     WirePairedInverse(contract, source, target);
-                else
+                else if (pairedInverse is not null)
                     WireDroppedSourceInverse(contract, source, target);
                 foreach (var field in SubscriberFields(contract))
                     AddSubscriber(target.Bag, field, source.Bag);

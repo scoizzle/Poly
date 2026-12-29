@@ -146,7 +146,7 @@ public sealed class NavigationDirectionTests {
         await Assert.That(childrenProperty).IsNotNull();
         await Assert.That(childrenProperty!.GetMethod!.IsPublic).IsFalse();
         await Assert.That(childrenProperty.GetMethod.IsAssembly).IsTrue();
-        await Assert.That(owner.GetMethod("AttachChildren", any)).IsNull();
+        await Assert.That(owner.GetMethod("AttachChildren", any)).IsNotNull();
         await Assert.That(owner.GetMethod("__SetChildren", any)).IsNull();
         await Assert.That(child.GetProperty("Owner", any)).IsNull();
         await Assert.That(child.GetMethod("AttachOwner", any)).IsNull();
@@ -545,7 +545,6 @@ public sealed class NavigationDirectionTests {
         await Assert.That(program).Contains("db.Children.Where(");
         await Assert.That(program).Contains("Microsoft.EntityFrameworkCore.EF.Property<int>");
         await Assert.That(program).DoesNotContain("__row.Children");
-        await Assert.That(program).DoesNotContain("__row.Parent");
         await Assert.That(program).DoesNotContain("Include(");
     }
 

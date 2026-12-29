@@ -140,7 +140,7 @@ public sealed partial class MinimalApiGenerator {
             var isCollection = navigation.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany;
             var navigationExpression = new Member(row, DomainTypeMapping.ToPascalCase(navigation.Name));
             var targetDto = new NamedTypeReference(ReadDtoTypeName(target));
-            var publicNavigation = IsEmittedNavigation(entity, navigation);
+            var publicNavigation = IsReadableNavigation(entity, navigation);
             if (depth == 0) {
                 if (!publicNavigation) {
                     if (isCollection) {
@@ -180,7 +180,8 @@ public sealed partial class MinimalApiGenerator {
             else if (isCollection) {
                 // The DTO still serializes this collection; an emitted collection with a cycle
                 // back to an ancestor is one null placeholder element, matching IgnoreCycles.
-                if (publicNavigation && ancestors.Any(a => string.Equals(a.Name, target.Name, StringComparison.Ordinal))) {
+                if (IsEmittedNavigation(entity, navigation)
+                    && ancestors.Any(a => string.Equals(a.Name, target.Name, StringComparison.Ordinal))) {
                     var param = new Parameter($"__e{_readDtoProjectionLambda++}");
                     var nullElement = new TypeCast(
                         new NullForgiving(new Constant(null!)),
@@ -260,7 +261,7 @@ public sealed partial class MinimalApiGenerator {
         entity.Navigations.Any(navigation =>
             navigation.Cardinality is not (RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany)
             && DomainAccess.NavigationAccess(entity, new NamedTypeReference(navigation.Target.TypeName), _domain) == AccessModifier.Public
-            && !IsEmittedNavigation(entity, navigation)
+            && !IsReadableNavigation(entity, navigation)
             && _entities.Any(target => string.Equals(target.Name, navigation.Target.TypeName, StringComparison.Ordinal)));
 
     /// <summary>
@@ -275,7 +276,7 @@ public sealed partial class MinimalApiGenerator {
             .Where(navigation =>
                 navigation.Cardinality is not (RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany)
                 && DomainAccess.NavigationAccess(entity, new NamedTypeReference(navigation.Target.TypeName), _domain) == AccessModifier.Public
-                && !IsEmittedNavigation(entity, navigation))
+                && !IsReadableNavigation(entity, navigation))
             .Select(navigation => (Navigation: navigation,
                 Target: _entities.FirstOrDefault(target => string.Equals(target.Name, navigation.Target.TypeName, StringComparison.Ordinal))))
             .Where(item => item.Target is not null)
@@ -325,7 +326,7 @@ public sealed partial class MinimalApiGenerator {
                     new Member(new Member(new Variable(collectionParameter.Name), "Item2"), "DefaultIfEmpty"));
                 var leftResult = new Parameter($"__h{i}");
                 var rightResult = new Parameter($"__p{i}");
-                var tupleType = ReadDtoTupleType(currentType, targetType);
+                var tupleType = ReadDtoTupleType(currentType, new OptionalTypeReference(targetType));
                 var pair = new New(tupleType,
                     new Member(new Variable(leftResult.Name), "Item1"),
                     new Variable(rightResult.Name));

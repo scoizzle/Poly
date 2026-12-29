@@ -29,6 +29,11 @@ public sealed partial class MinimalApiGenerator {
     private bool IsEmittedNavigation(Entity owner, Relationship navigation) =>
         NavigationPlan?.IsEmitted(owner.Name, navigation.Name) ?? true;
 
+    /// <summary>A navigation whose public member is readable; child routes use it directly only then.
+    /// A write-only internal member stays out of route queries and is reached through the explicit FK.</summary>
+    private bool IsReadableNavigation(Entity owner, Relationship navigation) =>
+        NavigationPlan?.IsUsed(owner.Name, navigation.Name) ?? IsPublicNavigation(owner, navigation);
+
     private string ShadowKeyPropertyName(Entity entity) {
         var store = GetStorageEntity(entity);
         var taken = entity.Properties.Any(property => string.Equals(property.Name, "Id", StringComparison.Ordinal))

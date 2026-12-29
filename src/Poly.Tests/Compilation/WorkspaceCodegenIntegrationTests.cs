@@ -33,13 +33,13 @@ public sealed class WorkspaceCodegenIntegrationTests {
 
         Quota: entity {
           Id: Text
+          entitlement: Entitlement optional
           LastLimit: Number default(0)
           Check: action (request: UsageCharge) {
             assign LastLimit to 5
+            invoke entitlement.View(request: request)
           }
         }
-
-        View: bind Billing View to Check request
         """;
 
     private const string Authoring = """
@@ -158,15 +158,18 @@ public sealed class WorkspaceCodegenIntegrationTests {
         await Assert.That(billingContract)
             .Contains("public required Meter? Meter { get; init; }");
         await Assert.That(billingContract).Contains("public required long Quantity { get; init; }");
+        await Assert.That(billingContract).Contains("public interface IBillingEntitlementAccess");
+        await Assert.That(billingContract).Contains("Task<DomainResult> ViewAsync(string Id, UsageCharge request, CancellationToken ct = default);");
 
         var host = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceHost.cs").Text;
-        await Assert.That(host).Contains("public sealed partial class BillingOperationsAdapter");
+        await Assert.That(host).DoesNotContain("OperationsAdapter");
         await Assert.That(host).Contains("public sealed partial class AuthoringProposalAcceptedEventDispatcher");
         var integration = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceIntegration.cs").Text;
         await Assert.That(integration).DoesNotContain("BillingContractOperations");
-        await Assert.That(integration).Contains("public BillingOperationsAdapter(");
-        await Assert.That(integration).Contains("global::Billing.Entitlement target)");
-        await Assert.That(integration).DoesNotContain("global::Mcp.Quota target)");
+        await Assert.That(integration).Contains("public sealed class BillingEntitlementAccessAdapter : global::Poly.Generated.Billing.IBillingEntitlementAccess");
+        await Assert.That(integration).Contains("public BillingEntitlementAccessAdapter(Func<global::Billing.BillingDbContext> dbContextFactory)");
+        await Assert.That(integration).Contains("PolyRuntimeStorage.JoinAmbientTransaction(db);");
+        await Assert.That(integration).DoesNotContain("OperationsAdapter");
         await Assert.That(integration).Contains("public RealtimeObserveProposalAcceptedEventHandler(Func<global::Realtime.RealtimeDbContext> dbContextFactory)");
         await Assert.That(integration).DoesNotContain("AttachTo(");
         await Assert.That(integration).Contains("global::Authoring.IProposalAcceptedHandler");
@@ -273,6 +276,7 @@ public sealed class WorkspaceCodegenIntegrationTests {
         var aliases = aliasesByDomain["Mcp"];
         await Assert.That(aliases["Meter"]).IsEqualTo("global::Poly.Generated.Billing.Meter");
         await Assert.That(aliases["UsageCharge"]).IsEqualTo("global::Poly.Generated.Billing.UsageCharge");
+        await Assert.That(aliases["IBillingEntitlementAccess"]).IsEqualTo("global::Poly.Generated.Billing.IBillingEntitlementAccess");
 
         var unit = Document(compiled, "mcp.poly");
         var directory = HostingTestSupport.TempDir();
@@ -297,6 +301,7 @@ public sealed class WorkspaceCodegenIntegrationTests {
         var aliasesFile = File.ReadAllText(Path.Combine(domainDirectory, "GlobalUsings.cs"));
         await Assert.That(aliasesFile).Contains("global using Meter = global::Poly.Generated.Billing.Meter;");
         await Assert.That(aliasesFile).Contains("global using UsageCharge = global::Poly.Generated.Billing.UsageCharge;");
+        await Assert.That(aliasesFile).Contains("global using IBillingEntitlementAccess = global::Poly.Generated.Billing.IBillingEntitlementAccess;");
         var project = File.ReadAllText(Path.Combine(domainDirectory, "Mcp.csproj"));
         await Assert.That(project).Contains("../Poly.Runtime/Poly.Runtime.csproj");
         await Assert.That(project).Contains("../Contracts/Contracts.csproj");

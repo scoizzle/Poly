@@ -5611,3 +5611,4 @@ static Poly.DomainModeling.Lowering.CrossDomainPorts.PolicyMethodName(string! po
 static Poly.DomainModeling.Lowering.CrossDomainPorts.PolicyAsyncMethodName(string! policyName) -> string!
 static Poly.DomainModeling.Lowering.CrossDomainPorts.MethodParameters(Poly.DomainModeling.Ontology.Contract.ContractEntityKey! key, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Contract.ContractActionParameter!>! actionParameters) -> System.Collections.Generic.IReadOnlyList<(string! Name, string! TypeName)>!
 Poly.DomainModeling.Runtime.ModuleInstanceExecutor.ExtraParameters(string! entityName, string! actionName) -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.Parameter!>!
+Poly.DomainModeling.Compile.CatalogIndex.AllTypes() -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.TypeDefinitionNode!>!

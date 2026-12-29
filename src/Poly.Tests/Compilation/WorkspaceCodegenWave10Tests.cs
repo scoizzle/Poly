@@ -76,10 +76,11 @@ public sealed class WorkspaceCodegenWave10Tests {
 
         DeploymentProfile: entity key(Id) {
           Id: Text unique
-          AskCutover: action (request: Text) { }
+          cutover: CutoverPlan optional
+          AskCutover: action (request: Text) {
+            invoke cutover.CheckReady(sliceNameText: request)
+          }
         }
-
-        CheckCutoverReadiness: bind Cutover CheckReady to AskCutover request
         """;
 
     private const string DefaultedChildAndFlow = """
@@ -375,7 +376,7 @@ public sealed class WorkspaceCodegenWave10Tests {
                 {
                     var port = new Port();
                     var profile = Must(DeploymentProfile.Create(id: "d1", db: port));
-                    var cutover = Check(profile.AskCutover(null, null), "DeploymentProfile.AskCutover", "'request' is required.");
+                    var cutover = Check(profile.AskCutover(null, null!).GetAwaiter().GetResult(), "DeploymentProfile.AskCutover", "'request' is required.");
                     if (cutover != "ok") return cutover;
 
                     var parent = Must(Parent.Create(id: "p1", db: port));

@@ -1049,7 +1049,9 @@ public sealed class CrossDomainV13Tests {
                 public value UsageCharge { Meter: Meter Quantity: Number }
                 public entity Entitlement key(Id) {
                   Id: Text
+                  Limit: Number default(0)
                   public action View (request: UsageCharge) { }
+                  public action Bump { assign Limit to Limit + 1 }
                 }
                 """),
             ("mcp.poly", """
@@ -1057,10 +1059,16 @@ public sealed class CrossDomainV13Tests {
                 uses billing
                 Quota: entity {
                   Id: Text
+                  entitlement: Entitlement optional
                   Last: Number default(0)
-                  Check: action (request: UsageCharge) { assign Last to 5 }
+                  LimitRead: Number default(0)
+                  Check: action (request: UsageCharge) {
+                    assign Last to 5
+                    invoke entitlement.View(request: request)
+                    assign LimitRead to entitlement.Limit
+                    invoke entitlement.Bump
+                  }
                 }
-                View: bind Billing View to Check request
                 """));
         await Assert.That(compiled.Succeeded).IsTrue().Because(
             string.Join("; ", compiled.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
@@ -1070,9 +1078,23 @@ public sealed class CrossDomainV13Tests {
         await Assert.That(host).DoesNotContain("WorkspaceExecutionContext");
         await Assert.That(host).DoesNotContain("AsyncLocal");
         await Assert.That(host).Contains("AuthoringProposalAcceptedEventDispatcher");
-        await Assert.That(host).Contains("BillingOperationsAdapter");
+        await Assert.That(host).DoesNotContain("BillingOperationsAdapter");
         var integration = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceIntegration.cs").Text;
         await Assert.That(integration).Contains("RealtimeObserveProposalAcceptedEventHandler");
+        await Assert.That(integration).Contains("public sealed class BillingEntitlementAccessAdapter : global::Poly.Generated.Billing.IBillingEntitlementAccess");
+        await Assert.That(integration).Contains("PolyRuntimeStorage.JoinAmbientTransaction(db);");
+        await Assert.That(integration).DoesNotContain("GetAwaiter().GetResult()");
+        var billingContract = plan.Files.Single(file => file.RelativePath == "Contracts/Billing.cs").Text;
+        await Assert.That(billingContract).Contains("public interface IBillingEntitlementAccess");
+        await Assert.That(billingContract).Contains("Task<DomainResult> ViewAsync(string Id, UsageCharge request, CancellationToken ct = default);");
+        await Assert.That(billingContract).Contains("Task<DomainResult<long>> ReadLimitAsync(string Id, CancellationToken ct = default);");
+        var quotaSource = File(compiled, "mcp.poly").Files.Single(file => file.FileName == "Quota.cs").Source;
+        await Assert.That(quotaSource).Contains("public async Task<DomainResult> Check(");
+        await Assert.That(quotaSource).Contains("await billingEntitlementAccess.ViewAsync(this.EntitlementId!, request)");
+        await Assert.That(quotaSource).Contains("await billingEntitlementAccess.BumpAsync(this.EntitlementId!)");
+        await Assert.That(quotaSource).DoesNotContain("__BindOperation_");
+        foreach (var file in plan.Files)
+            await Assert.That(file.Text).DoesNotContain("GetAwaiter().GetResult()");
         await Assert.That(host).DoesNotContain("WorkspaceOutbox");
         await Assert.That(host).DoesNotContain("IOutbox");
         await Assert.That(host).DoesNotContain("OutboxIntent");
@@ -1099,7 +1121,6 @@ public sealed class CrossDomainV13Tests {
         const string probe = """
             using System;
             using Poly.Generated.Authoring;
-            using Poly.Generated.Billing;
             using Poly.Generated.Contracts;
             using Poly.Generated.Host;
             using Poly.Runtime;
@@ -1131,22 +1152,6 @@ public sealed class CrossDomainV13Tests {
                     }.Dispatch(new EventEnvelope<ProposalAcceptedPayload>("e3", "authoring", "ProposalAccepted", "key3", payload));
                     if (missing.Succeeded || missing.ErrorKind != DomainFailureKind.MissingHandler)
                         return "missing handler did not fail closed";
-                    var opCalls = 0;
-                    var adapter = new BillingOperationsAdapter(
-                        request => {
-                            opCalls++;
-                            return request.Quantity > 0
-                                ? ContractCallResult.Success()
-                                : ContractCallResult.Failure("bad", DomainFailureKind.Constraint);
-                        });
-                    var opOk = adapter.View(new UsageCharge { Meter = Meter.Documents, Quantity = 3 });
-                    if (!opOk.Succeeded || opCalls != 1)
-                        return "operation dispatch failed";
-                    try {
-                        _ = new BillingOperationsAdapter(null!);
-                        return "null operation handler accepted";
-                    }
-                    catch (ArgumentNullException) { }
                     try {
                         TransactionalOutboxBoundary.RequireExternal((OutboxBoundaryKind)0);
                         return "invalid boundary accepted";

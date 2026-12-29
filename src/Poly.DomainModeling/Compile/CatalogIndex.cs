@@ -10,6 +10,7 @@ namespace Poly.DomainModeling.Compile;
 /// </summary>
 public sealed class CatalogIndex {
     private readonly Dictionary<string, Artifact> _trees;
+    private readonly IReadOnlyList<TypeDefinitionNode> _types;
 
     public CatalogIndex(ArtifactCatalog catalog) {
         ArgumentNullException.ThrowIfNull(catalog);
@@ -22,7 +23,19 @@ public sealed class CatalogIndex {
                 trees.TryAdd(id.Segments[^1], artifact);
         }
         _trees = trees;
+        var types = new List<TypeDefinitionNode>();
+        foreach (var artifact in catalog.Artifacts) {
+            var id = artifact.Descriptor.Id;
+            if (id.Type is not ("entity" or "scaffolding"))
+                continue;
+            if (artifact.Payload is IReadOnlyList<TypeDefinitionNode> listed)
+                types.AddRange(listed);
+        }
+        _types = types;
     }
+
+    /// <summary>Every entity and scaffolding type definition in the catalog, in artifact order.</summary>
+    public IReadOnlyList<TypeDefinitionNode> AllTypes() => _types;
 
     /// <summary>
     /// The entity or scaffolding tree whose last path segment is <paramref name="name"/>, or null.

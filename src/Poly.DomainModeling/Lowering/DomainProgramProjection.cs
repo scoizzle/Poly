@@ -141,8 +141,12 @@ public static class DomainProgramProjection {
                 result.Add(DomainModuleLowering.BuildContractEventHandlerInterface(domain, metadata, declaration));
             }
             foreach (var contract in domain.ImportedContracts.OrderBy(candidate => candidate.Name, StringComparer.Ordinal)) {
-                foreach (var surface in contract.EntitySurfaces.OrderBy(candidate => candidate.Entity, StringComparer.Ordinal))
+                foreach (var surface in contract.EntitySurfaces.OrderBy(candidate => candidate.Entity, StringComparer.Ordinal)) {
+                    if (!contract.EntityKeys.Any(key =>
+                            string.Equals(key.Entity, surface.Entity, StringComparison.Ordinal)))
+                        continue;
                     result.Add(CrossDomainPorts.BuildInterface(contract, surface, domain, metadata));
+                }
             }
         }
 

@@ -32,10 +32,11 @@ public sealed class WorkspaceCodegenWave4Tests {
 
         QuotaMeter: entity {
           Id: Text
-          DelegateUsage: action (quantity: Number) { }
+          entitlement: Entitlement optional
+          DelegateUsage: action (quantity: Number) {
+            invoke entitlement.CheckUsage(quantity: quantity)
+          }
         }
-
-        RecordMeterUsage: bind Billing CheckUsage to DelegateUsage quantity
         """;
 
     private const string Cutover = """
@@ -54,12 +55,13 @@ public sealed class WorkspaceCodegenWave4Tests {
         uses cutover
         uses persistence
 
-        DeploymentProfile: entity {
-          Id: Text
-          AskCutover: action (request: Text) { }
+        DeploymentProfile: entity key(Id) {
+          Id: Text unique
+          cutover: CutoverPlan optional
+          AskCutover: action (request: Text) {
+            invoke cutover.CheckReady(sliceNameText: request)
+          }
         }
-
-        CheckCutoverReadiness: bind Cutover CheckReady to AskCutover request
         """;
 
     private const string Limits = """
@@ -79,10 +81,11 @@ public sealed class WorkspaceCodegenWave4Tests {
 
         DecompositionWorkspace: entity {
           Id: Text
-          CheckLimits: action (request: Number) { }
+          limits: ResourceLimits optional
+          CheckLimits: action (request: Number) {
+            invoke limits.CheckCaps(entityCount: request)
+          }
         }
-
-        ReadLimits: bind Limits CheckCaps to CheckLimits request
         """;
 
     private const string StorageBilling = """
@@ -298,28 +301,40 @@ public sealed class WorkspaceCodegenWave4Tests {
                         db.Database.EnsureCreated();
                     }
 
+                    using var entitlementConnection = new SqliteConnection("Data Source=:memory:");
+                    entitlementConnection.Open();
+                    var entitlementOptions = new DbContextOptionsBuilder<BillingDbContext>().UseSqlite(entitlementConnection).Options;
+                    using (var seed = new BillingDbContext(entitlementOptions))
+                    {
+                        seed.Database.EnsureCreated();
+                        seed.Set<Entitlement>().Add(Must(Entitlement.Create(id: "e1", limit: 10, used: 1, db: new Port())));
+                        seed.SaveChanges();
+                    }
                     using var quotaConnection = new SqliteConnection("Data Source=:memory:");
                     quotaConnection.Open();
                     var options = new DbContextOptionsBuilder<McpDbContext>().UseSqlite(quotaConnection).Options;
                     using (var seed = new McpDbContext(options))
                     {
                         seed.Database.EnsureCreated();
-                        var quota = Must(QuotaMeter.Create(id: "q1"));
-                        seed.QuotaMeters.Add(quota);
+                        seed.QuotaMeters.Add(Must(QuotaMeter.Create(id: "q1", entitlementId: "e1")));
+                        seed.QuotaMeters.Add(Must(QuotaMeter.Create(id: "q2", entitlementId: "missing")));
                         seed.SaveChanges();
                     }
                     using (var verify = new McpDbContext(options))
                     {
-                        var loaded = verify.QuotaMeters.Single();
-                        var unwired = loaded.DelegateUsage(1, null);
-                        if (unwired.IsSuccess || unwired.Error?.Kind != DomainFailureKind.MissingHandler)
-                            return $"unwired DelegateUsage did not fail MissingHandler: {unwired.Error?.Kind}";
-                        if (verify.Model.FindEntityType(typeof(QuotaMeter))!.FindProperty("BillingOperations") is not null)
-                            return "injected BillingOperations port was mapped as a column";
-                        var wired = loaded.DelegateUsage(2, new BillingOperationsAdapter(
-                            Must(Entitlement.Create(id: "e1", limit: 10, used: 1, db: new Port()))));
+                        var loaded = verify.QuotaMeters.Single(entity => entity.Id == "q1");
+                        var entityType = verify.Model.FindEntityType(typeof(QuotaMeter))!;
+                        if (entityType.FindProperty("BillingOperations") is not null
+                            || entityType.FindProperty("BillingEntitlementAccess") is not null)
+                            return "injected access port was mapped as a column";
+                        var adapter = new BillingEntitlementAccessAdapter(entitlementOptions);
+                        var wired = loaded.DelegateUsage(2, adapter).GetAwaiter().GetResult();
                         if (!wired.IsSuccess)
                             return $"wired DelegateUsage failed: {wired.ErrorMessage}";
+                        var missing = verify.QuotaMeters.Single(entity => entity.Id == "q2")
+                            .DelegateUsage(1, adapter).GetAwaiter().GetResult();
+                        if (missing.IsSuccess || missing.Error?.Kind != DomainFailureKind.MissingTarget)
+                            return $"missing target was not MissingTarget: {missing.Error?.Kind}";
                     }
                     return "ok";
                 }

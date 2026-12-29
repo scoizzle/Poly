@@ -1,5 +1,6 @@
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Effects;
 using Poly.Extensions.Storage;
@@ -151,6 +152,8 @@ public sealed partial class MinimalApiGenerator {
                     break;
                 case InvokeActionEffect { TargetRelationship: null } self:
                     CollectActionMoves(entity.Name, self.ActionName, moves);
+                    break;
+                case InvokeActionEffect invoke when _analysis.GetMetadata<CrossDomainInvokeMetadata>(invoke) is not null:
                     break;
                 case InvokeActionEffect invoke:
                     CollectActionMoves(

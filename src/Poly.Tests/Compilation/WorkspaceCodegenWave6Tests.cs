@@ -396,10 +396,11 @@ public sealed class WorkspaceCodegenWave6ContractTests {
 
         QuotaMeter: entity {
           Id: Text
-          DelegateUsage: action (quantity: Number) { }
+          entitlement: Entitlement optional
+          DelegateUsage: action (quantity: Number) {
+            invoke entitlement.CheckUsage(quantity: quantity)
+          }
         }
-
-        RecordMeterUsage: bind Billing CheckUsage to DelegateUsage quantity
         """;
 
     private const string Authoring = """
@@ -513,9 +514,12 @@ public sealed class WorkspaceCodegenWave6ContractTests {
             using System;
             using System.Linq;
             using System.Reflection;
+            using System.Threading;
+            using System.Threading.Tasks;
             using Authoring;
             using Billing;
             using Mcp;
+            using Poly.Generated.Billing;
             using Poly.Generated.Contracts;
             using Poly.Generated.Host;
             using Poly.Runtime;
@@ -527,6 +531,20 @@ public sealed class WorkspaceCodegenWave6ContractTests {
                 {
                     public bool Exists(string entity, string property, string value) => false;
                     public bool ExistsKey(string entity, System.Collections.Generic.IReadOnlyList<string> properties, System.Collections.Generic.IReadOnlyList<string> values) => false;
+                }
+
+                private sealed class Access : IBillingEntitlementAccess
+                {
+                    public Task<DomainResult> CheckUsageAsync(string Id, long quantity, CancellationToken ct = default) =>
+                        Task.FromResult(DomainResult.Success());
+                    public Task<DomainResult<string>> ReadIdAsync(string Id, CancellationToken ct = default) =>
+                        Task.FromResult(DomainResult<string>.Success(Id));
+                    public Task<DomainResult<long>> ReadLimitAsync(string Id, CancellationToken ct = default) =>
+                        Task.FromResult(DomainResult<long>.Success(10));
+                    public Task<DomainResult<long>> ReadUsedAsync(string Id, CancellationToken ct = default) =>
+                        Task.FromResult(DomainResult<long>.Success(1));
+                    public Task<DomainResult<bool>> CheckWithinLimitAsync(string Id, CancellationToken ct = default) =>
+                        Task.FromResult(DomainResult<bool>.Success(true));
                 }
 
                 private static T Must<T>(DomainResult<T> result) =>
@@ -554,20 +572,16 @@ public sealed class WorkspaceCodegenWave6ContractTests {
                             return $"{dispatcher.Name} still has AttachTo";
                     }
 
-                    var quota = Must(QuotaMeter.Create(id: "q1"));
-                    var unwired = quota.DelegateUsage(1, null);
-                    if (unwired.IsSuccess || unwired.Error?.Kind != DomainFailureKind.MissingHandler)
-                        return "unwired operation port did not fail closed";
-
+                    var quota = Must(QuotaMeter.Create(id: "q1", entitlementId: "e1"));
                     var proposed = Must(Proposal.Create(id: "p1", db: port));
                     var unwiredEvent = proposed.Accept(new AcceptedPayload { Id = "p1" }, null);
                     if (unwiredEvent.IsSuccess || unwiredEvent.Error?.Kind != DomainFailureKind.MissingHandler)
                         return "unwired event handler did not fail closed";
 
-                    var entitlement = Must(Entitlement.Create(id: "e1", limit: 4, used: 1, db: port));
-                    var allowed = quota.DelegateUsage(2, new BillingOperationsAdapter(entitlement));
+                    _ = Must(Entitlement.Create(id: "e1", limit: 4, used: 1, db: port));
+                    var allowed = quota.DelegateUsage(2, new Access()).GetAwaiter().GetResult();
                     if (!allowed.IsSuccess)
-                        return $"threaded operation port failed: {allowed.ErrorMessage}";
+                        return $"threaded access interface failed: {allowed.ErrorMessage}";
                     return "ok";
                 }
             }
@@ -575,16 +589,17 @@ public sealed class WorkspaceCodegenWave6ContractTests {
         var (assembly, files) = CompileWorkspaceAssembly(compiled, probe);
         await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
         var mcpHandlers = files["Mcp/McpHandlers.cs"];
-        await Assert.That(mcpHandlers).Contains("private readonly IBillingOperations? _billingOperations;");
-        await Assert.That(mcpHandlers).Contains("public QuotaMeterActions(McpDbContext db, IBillingOperations? billingOperations = null)");
+        await Assert.That(mcpHandlers).Contains("private readonly IBillingEntitlementAccess _billingEntitlementAccess;");
+        await Assert.That(mcpHandlers).Contains("public QuotaMeterActions(McpDbContext db, IBillingEntitlementAccess billingEntitlementAccess)");
+        await Assert.That(mcpHandlers).Contains("ArgumentNullException.ThrowIfNull(billingEntitlementAccess);");
         await Assert.That(mcpHandlers).Contains("DelegateUsageAsync(");
-        await Assert.That(mcpHandlers).Contains("entity.DelegateUsage(quantity, _billingOperations)");
+        await Assert.That(mcpHandlers).Contains("entity.DelegateUsage(quantity, _billingEntitlementAccess)");
         var authoringHandlers = files["Authoring/AuthoringHandlers.cs"];
         await Assert.That(authoringHandlers).Contains("public ProposalActions(AuthoringDbContext db, IAcceptedHandler? acceptedHandler = null)");
         await Assert.That(authoringHandlers).Contains("public async Task<DomainResult> AcceptAsync(");
         await Assert.That(authoringHandlers).Contains("entity.Accept(request, _acceptedHandler)");
-        await Assert.That(files["Mcp/QuotaMeter.cs"]).Contains("IBillingOperations? billingOperations");
-        await Assert.That(files["Mcp/QuotaMeter.cs"]).DoesNotContain("BillingOperations { get; set; }");
+        await Assert.That(files["Mcp/QuotaMeter.cs"]).Contains("IBillingEntitlementAccess billingEntitlementAccess");
+        await Assert.That(files["Mcp/QuotaMeter.cs"]).DoesNotContain("BillingEntitlementAccess { get; set; }");
         await Assert.That(files["Authoring/Proposal.cs"]).Contains("IAcceptedHandler? acceptedHandler");
         await Assert.That(files["Authoring/Proposal.cs"]).DoesNotContain("AcceptedHandler { get; set; }");
         await Assert.That(files["Host/WorkspaceIntegration.cs"]).DoesNotContain("AttachTo");

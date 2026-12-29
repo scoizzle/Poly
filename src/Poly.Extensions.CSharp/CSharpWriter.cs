@@ -230,6 +230,10 @@ public sealed class CSharpWriter {
             names.Add("Poly.Runtime");
         if (UsesLinq(body))
             names.Add("System.Linq");
+        if (body.Contains("Task<", StringComparison.Ordinal))
+            names.Add("System.Threading.Tasks");
+        if (body.Contains("CancellationToken", StringComparison.Ordinal))
+            names.Add("System.Threading");
         var ordered = new List<string>(names);
         ordered.Sort(CompareUsings);
         foreach (var name in ordered)
@@ -330,11 +334,17 @@ public sealed class CSharpWriter {
         var domainResult = UsesDomainResult(text);
 
         var header = new StringBuilder("#nullable enable\n");
-        if (system || collections) {
+        var usesTasks = text.Contains("Task<", StringComparison.Ordinal);
+        var usesCancellation = text.Contains("CancellationToken", StringComparison.Ordinal);
+        if (system || collections || usesTasks || usesCancellation) {
             if (system)
                 header.AppendLine("using System;");
             if (collections)
                 header.AppendLine("using System.Collections.Generic;");
+            if (usesTasks)
+                header.AppendLine("using System.Threading.Tasks;");
+            if (usesCancellation)
+                header.AppendLine("using System.Threading;");
             header.AppendLine();
         }
         if (constraintFailure || domainResult || (_simplifyGenerated && UsesRuntimeType(text))) {

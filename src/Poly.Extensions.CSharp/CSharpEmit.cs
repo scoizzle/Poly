@@ -846,15 +846,16 @@ public static class DomainSessionEmitExtensions {
             return new EmitResult([], attempt.Catalog, attempt.Errors);
         var writer = attempt.Writer;
         var catalog = attempt.Catalog;
-        var operationBinds = OperationBindPrinting.Create(domain);
         // Files come in registration order: entities in domain order, then the scaffolding.
         // Snapshot first: registering a file appends to the catalog being enumerated.
         var entityTrees = catalog.Artifacts.Where(a => a.Descriptor.Id.Type == EntityType).ToList();
+        var accessPlan = CrossDomainAccessPlan.Create(
+            domain, [.. entityTrees.SelectMany(TypesOf)]);
         foreach (var tree in entityTrees) {
             var entityName = tree.Descriptor.Id.Segments[^1];
             // Host top-level statements are global Program, so an entity of that name keeps its
             // class name but lands in Program.Entity.cs: the file name is deduped against the host Program.cs.
-            var printed = PrintTypes(TypesOf(tree)).Select(operationBinds.Transform).ToList();
+            var printed = TypesOf(tree).Select(accessPlan.TransformType).Select(PrintType).ToList();
             AddPrintedFile(
                 catalog,
                 domain,
@@ -863,10 +864,8 @@ public static class DomainSessionEmitExtensions {
                 writer.Write(Unit(ns, printed)),
                 tree);
         }
-        if (operationBinds.HasBindings)
-            files.Add(("OperationContractResults.cs", operationBinds.HelperSource(ns)));
         var scaffolding = catalog.Find(ArtifactId.Create([domain.Name], ScaffoldingType))!;
-        var scaffoldingTypes = TypesOf(scaffolding);
+        var scaffoldingTypes = TypesOf(scaffolding).Select(accessPlan.TransformType).ToList();
         // An empty types file is the nullable header alone (R-03 / O-R2(a)): no banner, no namespace.
         var scaffoldingSource = scaffoldingTypes.Count == 0
             ? writer.Write(scaffoldingTypes)
@@ -920,9 +919,13 @@ public static class DomainSessionEmitExtensions {
             throw new InvalidOperationException(
                 attempt.Errors.Count > 0 ? attempt.Errors[0] : "VM analysis reported errors.");
         var catalog = attempt.Catalog;
+        var accessPlan = CrossDomainAccessPlan.Create(
+            domain,
+            [.. catalog.Artifacts.Where(static a => a.Descriptor.Id.Type == EntityType).SelectMany(TypesOf)]);
         var types = catalog.Artifacts
             .Where(static a => a.Descriptor.Id.Type is EntityType or ScaffoldingType)
             .SelectMany(TypesOf)
+            .Select(accessPlan.TransformType)
             .Select(PrintType)
             .ToList();
         var source = attempt.Writer.WriteBlockUnit(
@@ -947,9 +950,13 @@ public static class DomainSessionEmitExtensions {
         if (attempt.Writer is null)
             return new EmitRefusal(attempt.Errors) { Catalog = attempt.Catalog };
         var catalog = attempt.Catalog;
+        var accessPlan = CrossDomainAccessPlan.Create(
+            domain,
+            [.. catalog.Artifacts.Where(static a => a.Descriptor.Id.Type == EntityType).SelectMany(TypesOf)]);
         var types = catalog.Artifacts
             .Where(static a => a.Descriptor.Id.Type is EntityType or ScaffoldingType)
             .SelectMany(TypesOf)
+            .Select(accessPlan.TransformType)
             .Select(PrintType)
             .ToList();
         var source = attempt.Writer.WriteBlockUnit(
@@ -983,9 +990,13 @@ public static class DomainSessionEmitExtensions {
             .ToList();
         if (errors.Count > 0)
             return new EmitRefusal(errors) { Catalog = catalog };
+        var accessPlan = CrossDomainAccessPlan.Create(
+            domain,
+            [.. catalog.Artifacts.Where(static a => a.Descriptor.Id.Type == EntityType).SelectMany(TypesOf)]);
         var types = catalog.Artifacts
             .Where(static a => a.Descriptor.Id.Type is EntityType or ScaffoldingType)
             .SelectMany(TypesOf)
+            .Select(accessPlan.TransformType)
             .Select(PrintType)
             .ToList();
         var source = new CSharpWriter(compiled.VmAnalysis, MemberNameMap(domain), ns, CSharpEmit.DomainTypeNames(domain))
@@ -997,11 +1008,6 @@ public static class DomainSessionEmitExtensions {
     private sealed record LowerAttempt(CSharpWriter? Writer, ArtifactCatalog Catalog, IReadOnlyList<string> Errors) {
         public bool Refused => Writer is null;
     }
-
-    /// <summary>Prints cached collection navigation views as the read-only view the C# surface promises,
-    /// while the VM module keeps the copy constructor it can compile.</summary>
-    private static IReadOnlyList<TypeDefinitionNode> PrintTypes(IReadOnlyList<TypeDefinitionNode> types) =>
-        types.Select(PrintType).ToList();
 
     internal static TypeDefinitionNode PrintType(TypeDefinitionNode type) =>
         PruneDeadPrivateMethods(RewriteUnwiredContractEventHandlers(

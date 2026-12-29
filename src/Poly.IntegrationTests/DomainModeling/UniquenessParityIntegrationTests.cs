@@ -402,4 +402,48 @@ public sealed class UniquenessParityIntegrationTests {
         await context.SaveChangesAsync();
         await Assert.That(CountRows(model, context, "Tag")).IsEqualTo(1);
     }
+
+    [Test]
+    public async Task Simulator_CreateInChildDuplicateUnderNonTargetParent_IsUnique() {
+        const string fixture = """
+            domain UniqueRelay
+            uses sqlite
+
+            Child: entity key(Id) {
+              Id: Text unique prefixed("ch_")
+              code: Text unique length(1, 32)
+              parent: Parent
+            }
+
+            Parent: entity key(Id) {
+              Id: Text unique prefixed("par_")
+              children: many Child
+              Add: action (code: Text) {
+                create in children { code: code }
+              }
+            }
+
+            Relay: entity key(Id) {
+              Id: Text unique prefixed("rel_")
+              target: Parent
+              RelayAdd: action (code: Text) {
+                invoke target.Add(code: code)
+              }
+            }
+            """;
+        var (_, _, executor) = EvolvedDomain.Executable(
+            fixture.Replace("uses sqlite", "uses persistence", StringComparison.Ordinal));
+        var parent = executor.Create("Parent", new Dictionary<string, object?>());
+        await Assert.That(parent.Succeeded).IsTrue();
+        var relay = executor.Create("Relay", new Dictionary<string, object?> { ["target"] = parent.Instance!.Id });
+        await Assert.That(relay.Succeeded).IsTrue();
+        var first = executor.Invoke(parent.Instance, "Add", new Dictionary<string, object?> { ["code"] = "dup" });
+        await Assert.That(first.Succeeded).IsTrue();
+
+        var second = executor.Invoke(relay.Instance!, "RelayAdd", new Dictionary<string, object?> { ["code"] = "dup" });
+        var outcome = Outcome.Of(second);
+        await Assert.That(outcome.Success).IsFalse();
+        await Assert.That(outcome.Kind).IsEqualTo("Unique");
+        await Assert.That(outcome.Path).IsEqualTo("Child.code");
+    }
 }

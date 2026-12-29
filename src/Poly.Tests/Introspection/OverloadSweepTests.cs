@@ -63,7 +63,10 @@ public class OverloadSweepTests {
     /// line can only appear, never change winner. The run drops these lines before comparing, so every baseline entry is
     /// still compared on what it had; a changed winner anywhere still fails. Each row names its slice and is pinned below.
     /// </summary>
-    private static readonly (string Identity, string Why)[] ExplainedAdditions = [];
+    private static readonly (string Identity, string Why)[] ExplainedAdditions = [
+        ("System.Object.ReferenceEquals(System.Object,System.Object)",
+         "Navigation plan: an unread inverse collection is no longer emitted, so subscription registration uses the registry path whose duplicate guard binds object.ReferenceEquals."),
+    ];
 
     /// <summary>
     /// Identities of single-overload methods whose sites a slice adds, removes or moves: the filter hides both the presence

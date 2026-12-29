@@ -34,6 +34,7 @@ public sealed partial class DbContextGenerator {
     private readonly StorageDialect _dialect;
     private readonly Dictionary<string, StorageEntity> _storageLookup;
     private readonly bool _implementsStoragePort;
+    private readonly bool _legacySchemaText;
     private readonly string _versionProperty;
     private readonly HashSet<string> _subscriberNames;
     private readonly Dictionary<string, List<SubscriptionWatcher>> _watchersByTarget;
@@ -51,8 +52,9 @@ public sealed partial class DbContextGenerator {
         string? TrackedFieldName);
 
     public DbContextGenerator(Domain domain, StorageModel storageModel,
-        bool implementsStoragePort = false) {
+        bool implementsStoragePort = false, bool legacySchemaText = false) {
         _implementsStoragePort = implementsStoragePort;
+        _legacySchemaText = legacySchemaText;
         _domain = domain;
         _entities = domain.Types.OfType<Entity>().ToList();
         _contextName = $"{domain.Name}DbContext";

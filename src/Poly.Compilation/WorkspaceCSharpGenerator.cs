@@ -810,7 +810,9 @@ public static class WorkspaceCSharpGenerator {
             sb.AppendLine($"            return ContractCallResult.Failure(\"No handler registered for {owner}.{endpointName} -> {item.Consumer.Domain.Name}.{item.Binding.Name}.\", DomainFailureKind.MissingHandler);");
         }
         for (var index = 0; index < handlers.Count; index++) {
+            sb.AppendLine("        CrossDomainReadCache.Invalidate();");
             sb.AppendLine($"        var result{index} = handler{index}(envelope);");
+            sb.AppendLine("        CrossDomainReadCache.Invalidate();");
             sb.AppendLine($"        if (!result{index}.Succeeded)");
             sb.AppendLine($"            return result{index};");
         }
@@ -831,9 +833,11 @@ public static class WorkspaceCSharpGenerator {
             sb.AppendLine($"            return ContractCallResult.Failure(\"No handler registered for {owner}.{endpointName} -> {item.Consumer.Domain.Name}.{item.Binding.Name}.\", DomainFailureKind.MissingHandler);");
         }
         for (var index = 0; index < handlers.Count; index++) {
+            sb.AppendLine("        CrossDomainReadCache.Invalidate();");
             sb.AppendLine($"        var result{index} = handler{index}Async is not null");
             sb.AppendLine($"            ? await handler{index}Async(envelope, ct).ConfigureAwait(false)");
             sb.AppendLine($"            : handler{index}!(envelope);");
+            sb.AppendLine("        CrossDomainReadCache.Invalidate();");
             sb.AppendLine($"        if (!result{index}.Succeeded)");
             sb.AppendLine($"            return result{index};");
         }

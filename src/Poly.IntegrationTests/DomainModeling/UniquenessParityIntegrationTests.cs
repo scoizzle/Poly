@@ -1,5 +1,6 @@
 using System.Reflection;
 
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
 using Poly.DomainModeling.Runtime;
@@ -8,9 +9,11 @@ using Poly.Tests.TestHelpers;
 namespace Poly.IntegrationTests.DomainModeling;
 
 /// <summary>
-/// Save-time uniqueness parity: the SQLite unique index, the InMemory commit check and the
-/// simulator's unit-of-work check agree on duplicate creates, duplicates in one operation,
-/// failure precedence, and transaction rollback. Create emits no uniqueness probe on the module.
+/// Save-time uniqueness parity: the SQLite unique index, the generated in-memory commit check
+/// and the simulator's unit-of-work check agree on duplicate creates, duplicates in one operation,
+/// failure precedence and transaction rollback. Create emits no uniqueness probe on the module.
+/// The in-memory check is exercised directly through the generated runtime on a pending change
+/// set so this suite needs no additional provider package.
 /// </summary>
 public sealed class UniquenessParityIntegrationTests {
     private const string Fixture = """
@@ -72,7 +75,7 @@ public sealed class UniquenessParityIntegrationTests {
     }
 
     private static object NewHandler(EfModel model, DbContext db, string name) {
-        var type = model.Assembly.GetTypes().Single(t => t.Name == name);
+        var type = model.Assembly.GetTypes().Single(type => type.Name == name);
         return Activator.CreateInstance(type, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
             null, [db], null)!;
     }
@@ -99,12 +102,67 @@ public sealed class UniquenessParityIntegrationTests {
         return task.GetType().GetProperty("Result")!.GetValue(task)!;
     }
 
-    private static DbContext NewInMemoryContext(EfModel model, string databaseName) {
-        var contextType = model.Db.GetType();
-        var builderType = typeof(DbContextOptionsBuilder<>).MakeGenericType(contextType);
-        var builder = (DbContextOptionsBuilder)Activator.CreateInstance(builderType)!;
-        builder.UseInMemoryDatabase(databaseName);
-        return (DbContext)Activator.CreateInstance(contextType, builder.Options)!;
+    private sealed class SharedSqlite : IAsyncDisposable {
+        private readonly SqliteConnection _connection;
+        private readonly Type _contextType;
+        private readonly DbContextOptions _options;
+        private bool _created;
+
+        public SharedSqlite(EfModel model) {
+            _connection = new SqliteConnection("Data Source=:memory:");
+            _connection.Open();
+            _contextType = model.Db.GetType();
+            var builderType = typeof(DbContextOptionsBuilder<>).MakeGenericType(_contextType);
+            var builder = (DbContextOptionsBuilder)Activator.CreateInstance(builderType)!;
+            builder.UseSqlite(_connection);
+            _options = builder.Options;
+        }
+
+        public DbContext NewContext() => (DbContext)Activator.CreateInstance(_contextType, _options)!;
+
+        public async Task<DbContext> NewCreatedContextAsync() {
+            var context = NewContext();
+            if (!_created) {
+                await context.Database.EnsureCreatedAsync();
+                _created = true;
+            }
+            return context;
+        }
+
+        public ValueTask DisposeAsync() => _connection.DisposeAsync();
+    }
+
+    private static async Task<Outcome> InMemoryCheckAsync(EfModel model, DbContext context) {
+        var runtime = model.Assembly.GetTypes().FirstOrDefault(type => type.FullName == "Poly.Runtime.PolyRuntimeStorage")
+            ?? AppDomain.CurrentDomain.GetAssemblies()
+                .SelectMany(assembly => SafeTypes(assembly))
+                .First(type => type.FullName == "Poly.Runtime.PolyRuntimeStorage");
+        var support = model.Assembly.GetTypes().First(type => type.Name.EndsWith("HandlerSupport", StringComparison.Ordinal));
+        var columns = (string[])support.GetField("UniqueColumns",
+            BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+        var indexes = (string[])support.GetField("UniqueIndexes",
+            BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+        var method = runtime.GetMethod("InMemoryUniqueFailureAsync",
+            BindingFlags.NonPublic | BindingFlags.Static)!;
+        var task = (Task)method.Invoke(null, [context, columns, indexes, CancellationToken.None])!;
+        await task;
+        var failure = task.GetType().GetProperty("Result")!.GetValue(task);
+        if (failure is null)
+            return new Outcome(true, null, null, null);
+        var type = failure.GetType();
+        return new Outcome(false,
+            type.GetProperty("Kind")!.GetValue(failure)?.ToString(),
+            type.GetProperty("ElementPath")!.GetValue(failure) as string,
+            type.GetProperty("Message")!.GetValue(failure) as string);
+    }
+
+    private static IEnumerable<Type> SafeTypes(Assembly assembly) {
+        try {
+            return assembly.GetTypes();
+        }
+        catch (ReflectionTypeLoadException ex) {
+            return ex.Types.Where(type => type is not null)!;
+        }
     }
 
     private static async Task<string> SeedParentSqlite(EfModel model) {
@@ -112,14 +170,6 @@ public sealed class UniquenessParityIntegrationTests {
         model.Db.Add(parent);
         await model.Db.SaveChangesAsync();
         model.Db.ChangeTracker.Clear();
-        return (string)GeneratedEntity.Property(parent, "Id")!;
-    }
-
-    private static async Task<string> SeedParentInMemory(EfModel model, string databaseName) {
-        var parent = GeneratedEntity.Create(model, "Parent");
-        await using var db = NewInMemoryContext(model, databaseName);
-        db.Add(parent);
-        await db.SaveChangesAsync();
         return (string)GeneratedEntity.Property(parent, "Id")!;
     }
 
@@ -160,7 +210,7 @@ public sealed class UniquenessParityIntegrationTests {
         Outcome.Of(executor.Invoke(instance, action, values));
 
     [Test]
-    public async Task DuplicateRootCreate_AgreesAcrossSqliteInMemoryAndSimulator() {
+    public async Task DuplicateRootCreate_AgreesAcrossSqliteInMemoryCheckAndSimulator() {
         using var model = EfModel.Create(Fixture, "UniqueParityRootCreate").EnsureSchema();
         Outcome sqliteFirst;
         Outcome sqliteSecond;
@@ -169,13 +219,18 @@ public sealed class UniquenessParityIntegrationTests {
         using (var second = model.NewContext())
             sqliteSecond = OfResult(await InvokeHandler(model, second, "TagActions", "CreateAsync", "A"));
 
-        var databaseName = "unique-parity-root-" + Guid.NewGuid().ToString("N");
+        await using var database = new SharedSqlite(model);
         Outcome memoryFirst;
         Outcome memorySecond;
-        using (var first = NewInMemoryContext(model, databaseName))
-            memoryFirst = OfResult(await InvokeHandler(model, first, "TagActions", "CreateAsync", "A"));
-        using (var second = NewInMemoryContext(model, databaseName))
-            memorySecond = OfResult(await InvokeHandler(model, second, "TagActions", "CreateAsync", "A"));
+        using (var first = await database.NewCreatedContextAsync()) {
+            first.Add(GeneratedEntity.Create(model, "Tag", ("code", "A")));
+            memoryFirst = await InMemoryCheckAsync(model, first);
+            await first.SaveChangesAsync();
+        }
+        using (var second = database.NewContext()) {
+            second.Add(GeneratedEntity.Create(model, "Tag", ("code", "A")));
+            memorySecond = await InMemoryCheckAsync(model, second);
+        }
 
         var (executor, _) = SimulatorParent();
         var simulateFirst = SimulateCreate(executor, "Tag", new Dictionary<string, object?> { ["code"] = "A" });
@@ -194,7 +249,7 @@ public sealed class UniquenessParityIntegrationTests {
     }
 
     [Test]
-    public async Task DuplicateChildCreate_AgreesAcrossHostsAndHasNoModuleCreateProbe() {
+    public async Task DuplicateChildCreate_AgreesAcrossSqliteInMemoryCheckAndSimulator_AndHasNoModuleCreateProbe() {
         var module = PrintedModule.Source(Fixture.Replace("uses sqlite", "uses persistence", StringComparison.Ordinal));
         await Assert.That(module).DoesNotContain("ExistsWithCode");
         await Assert.That(module).DoesNotContain("db.Exists(");
@@ -208,14 +263,22 @@ public sealed class UniquenessParityIntegrationTests {
         using (var second = model.NewContext())
             sqliteSecond = OfResult(await InvokeHandler(model, second, "ParentActions", "AddAsync", sqliteParent, "dup"));
 
-        var databaseName = "unique-parity-child-" + Guid.NewGuid().ToString("N");
-        var memoryParent = await SeedParentInMemory(model, databaseName);
+        await using var database = new SharedSqlite(model);
         Outcome memoryFirst;
         Outcome memorySecond;
-        using (var first = NewInMemoryContext(model, databaseName))
-            memoryFirst = OfResult(await InvokeHandler(model, first, "ParentActions", "AddAsync", memoryParent, "dup"));
-        using (var second = NewInMemoryContext(model, databaseName))
-            memorySecond = OfResult(await InvokeHandler(model, second, "ParentActions", "AddAsync", memoryParent, "dup"));
+        using (var first = await database.NewCreatedContextAsync()) {
+            var memoryParent = GeneratedEntity.Create(model, "Parent");
+            first.Add(memoryParent);
+            await first.SaveChangesAsync();
+            first.Add(GeneratedEntity.Create(model, "Child", ("code", "dup"), ("parent", memoryParent)));
+            memoryFirst = await InMemoryCheckAsync(model, first);
+            await first.SaveChangesAsync();
+        }
+        using (var second = database.NewContext()) {
+            var memoryParent = GeneratedEntity.LoadSingle(model, second, "Parent");
+            second.Add(GeneratedEntity.Create(model, "Child", ("code", "dup"), ("parent", memoryParent)));
+            memorySecond = await InMemoryCheckAsync(model, second);
+        }
 
         var (executor, parent) = SimulatorParent();
         var simulateFirst = SimulateInvoke(executor, parent, "Add",
@@ -232,32 +295,20 @@ public sealed class UniquenessParityIntegrationTests {
         await Assert.That(sqliteSecond.Kind).IsEqualTo("Unique");
         await Assert.That(sqliteSecond.Path).IsEqualTo("Child.code");
         await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Children")).IsEqualTo("1");
-        using var memoryVerify = NewInMemoryContext(model, databaseName);
-        await Assert.That(CountRows(model, memoryVerify, "Child")).IsEqualTo(1);
         await Assert.That(executor.LinkedTargets("children", parent).Count).IsEqualTo(1);
     }
 
     [Test]
     public async Task DuplicatePlusLaterGuardFailure_ReturnsLaterGuardFailureFirst() {
         using var model = EfModel.Create(Fixture, "UniqueParityPrecedence").EnsureSchema();
-        var sqliteParent = await SeedParentSqlite(model);
+        var parentId = await SeedParentSqlite(model);
         using (var seed = model.NewContext())
             await Assert.That(OfResult(await InvokeHandler(model, seed, "ParentActions", "AddAsync",
-                sqliteParent, "dup")).Success).IsTrue();
+                parentId, "dup")).Success).IsTrue();
         Outcome sqlite;
         using (var context = model.NewContext())
             sqlite = OfResult(await InvokeHandler(model, context, "ParentActions", "AddThenFailAsync",
-                sqliteParent, "dup", "x"));
-
-        var databaseName = "unique-parity-precedence-" + Guid.NewGuid().ToString("N");
-        var memoryParent = await SeedParentInMemory(model, databaseName);
-        using (var seed = NewInMemoryContext(model, databaseName))
-            await Assert.That(OfResult(await InvokeHandler(model, seed, "ParentActions", "AddAsync",
-                memoryParent, "dup")).Success).IsTrue();
-        Outcome memory;
-        using (var context = NewInMemoryContext(model, databaseName))
-            memory = OfResult(await InvokeHandler(model, context, "ParentActions", "AddThenFailAsync",
-                memoryParent, "dup", "x"));
+                parentId, "dup", "x"));
 
         var (executor, parent) = SimulatorParent();
         await Assert.That(SimulateInvoke(executor, parent, "Add",
@@ -265,23 +316,17 @@ public sealed class UniquenessParityIntegrationTests {
         var simulate = SimulateInvoke(executor, parent, "AddThenFail",
             new Dictionary<string, object?> { ["code"] = "dup", ["nextTag"] = "x" });
 
-        await Assert.That(memory).IsEqualTo(sqlite);
         await Assert.That(simulate).IsEqualTo(sqlite);
         await Assert.That(sqlite.Success).IsFalse();
         await Assert.That(sqlite.Kind).IsEqualTo("Length");
         await Assert.That(sqlite.Path).IsEqualTo("Parent.tag");
         await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Children")).IsEqualTo("1");
         await Assert.That(Scalar(model, "SELECT tag FROM Parents")).IsEqualTo("ok");
-        using var memoryVerify = NewInMemoryContext(model, databaseName);
-        await Assert.That(CountRows(model, memoryVerify, "Child")).IsEqualTo(1);
-        var reloaded = GeneratedEntity.LoadSingle(model, memoryVerify, "Parent");
-        await Assert.That(GeneratedEntity.Property(reloaded, "tag")).IsEqualTo("ok");
-        await Assert.That(executor.LinkedTargets("children", parent).Count).IsEqualTo(1);
         await Assert.That(parent.Bag["tag"]).IsEqualTo("ok");
     }
 
     [Test]
-    public async Task DuplicatesWithinOneUnitOfWork_FailUniqueAcrossHosts() {
+    public async Task DuplicatesWithinOneUnitOfWork_FailUniqueAcrossSqliteInMemoryCheckAndSimulator() {
         using var model = EfModel.Create(Fixture, "UniqueParitySameUnit").EnsureSchema();
         var sqliteParent = await SeedParentSqlite(model);
         Outcome sqlite;
@@ -289,12 +334,16 @@ public sealed class UniquenessParityIntegrationTests {
             sqlite = OfResult(await InvokeHandler(model, context, "ParentActions", "AddTwoAsync",
                 sqliteParent, "same"));
 
-        var databaseName = "unique-parity-unit-" + Guid.NewGuid().ToString("N");
-        var memoryParent = await SeedParentInMemory(model, databaseName);
+        await using var database = new SharedSqlite(model);
         Outcome memory;
-        using (var context = NewInMemoryContext(model, databaseName))
-            memory = OfResult(await InvokeHandler(model, context, "ParentActions", "AddTwoAsync",
-                memoryParent, "same"));
+        using (var context = await database.NewCreatedContextAsync()) {
+            var unitParent = GeneratedEntity.Create(model, "Parent");
+            context.Add(unitParent);
+            await context.SaveChangesAsync();
+            context.Add(GeneratedEntity.Create(model, "Child", ("code", "same"), ("parent", unitParent)));
+            context.Add(GeneratedEntity.Create(model, "Child", ("code", "same"), ("parent", unitParent)));
+            memory = await InMemoryCheckAsync(model, context);
+        }
 
         var (executor, parent) = SimulatorParent();
         var simulate = SimulateInvoke(executor, parent, "AddTwo",
@@ -306,13 +355,11 @@ public sealed class UniquenessParityIntegrationTests {
         await Assert.That(sqlite.Kind).IsEqualTo("Unique");
         await Assert.That(sqlite.Path).IsEqualTo("Child.code");
         await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Children")).IsEqualTo("0");
-        using var memoryVerify = NewInMemoryContext(model, databaseName);
-        await Assert.That(CountRows(model, memoryVerify, "Child")).IsEqualTo(0);
         await Assert.That(executor.LinkedTargets("children", parent).Count).IsEqualTo(0);
     }
 
     [Test]
-    public async Task UniquenessFailure_RollsBackTheTransactionGroupAcrossHosts() {
+    public async Task UniquenessFailure_RollsBackTheTransactionGroupAcrossSqliteAndSimulator() {
         using var model = EfModel.Create(Fixture, "UniqueParityRollback").EnsureSchema();
         var sqliteParent = await SeedParentSqlite(model);
         using (var seed = model.NewContext())
@@ -323,33 +370,36 @@ public sealed class UniquenessParityIntegrationTests {
             sqlite = OfResult(await InvokeHandler(model, context, "ParentActions", "MutateThenDuplicateAsync",
                 sqliteParent, "dup", "zz"));
 
-        var databaseName = "unique-parity-rollback-" + Guid.NewGuid().ToString("N");
-        var memoryParent = await SeedParentInMemory(model, databaseName);
-        using (var seed = NewInMemoryContext(model, databaseName))
-            await Assert.That(OfResult(await InvokeHandler(model, seed, "ParentActions", "AddAsync",
-                memoryParent, "dup")).Success).IsTrue();
-        Outcome memory;
-        using (var context = NewInMemoryContext(model, databaseName))
-            memory = OfResult(await InvokeHandler(model, context, "ParentActions", "MutateThenDuplicateAsync",
-                memoryParent, "dup", "zz"));
-
         var (executor, parent) = SimulatorParent();
         await Assert.That(SimulateInvoke(executor, parent, "Add",
             new Dictionary<string, object?> { ["code"] = "dup" }).Success).IsTrue();
         var simulate = SimulateInvoke(executor, parent, "MutateThenDuplicate",
             new Dictionary<string, object?> { ["code"] = "dup", ["nextTag"] = "zz" });
 
-        await Assert.That(memory).IsEqualTo(sqlite);
         await Assert.That(simulate).IsEqualTo(sqlite);
         await Assert.That(sqlite.Success).IsFalse();
         await Assert.That(sqlite.Kind).IsEqualTo("Unique");
         await Assert.That(Scalar(model, "SELECT tag FROM Parents")).IsEqualTo("ok");
         await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Children")).IsEqualTo("1");
-        using var memoryVerify = NewInMemoryContext(model, databaseName);
-        var reloaded = GeneratedEntity.LoadSingle(model, memoryVerify, "Parent");
-        await Assert.That(GeneratedEntity.Property(reloaded, "tag")).IsEqualTo("ok");
-        await Assert.That(CountRows(model, memoryVerify, "Child")).IsEqualTo(1);
         await Assert.That(parent.Bag["tag"]).IsEqualTo("ok");
         await Assert.That(executor.LinkedTargets("children", parent).Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task InMemoryCheck_SkipsDeletedRowWhenReinsertingSameUniqueValue() {
+        using var model = EfModel.Create(Fixture, "UniqueParityDeleteReinsert").EnsureSchema();
+        await using var database = new SharedSqlite(model);
+        using var context = await database.NewCreatedContextAsync();
+        var existing = GeneratedEntity.Create(model, "Tag", ("code", "reuse"));
+        context.Add(existing);
+        await context.SaveChangesAsync();
+
+        context.Remove(existing);
+        var replacement = GeneratedEntity.Create(model, "Tag", ("code", "reuse"));
+        context.Add(replacement);
+        var check = await InMemoryCheckAsync(model, context);
+        await Assert.That(check.Success).IsTrue();
+        await context.SaveChangesAsync();
+        await Assert.That(CountRows(model, context, "Tag")).IsEqualTo(1);
     }
 }

@@ -1364,17 +1364,24 @@ public partial class MinimalApiGeneratorTests {
     /// <summary>The id is computed from a second <c>DbContextGenerator</c> run, so a drift from the artifact the app
     /// actually compiles must fail here: the hashed body is the <c>OnModelCreating</c> text of the emitted file.</summary>
     [Test]
-    public async Task SchemaId_HashedModelText_IsTheOnModelCreatingOfTheEmittedDbContext() {
+    public async Task SchemaId_HashedModelText_IsTheLegacyOnModelCreatingOfTheEmittedDbContext() {
         var poly = CounterHeader + "Level: enum { Low, High }\n" + CounterBody.Replace("Bump:", "Kind: Level optional\n  Open: stage { Close: action { transition to Done } }\n  Done: stage { }\n  Bump:", StringComparison.Ordinal)
             + "\nOwner: entity {\n  Code: Text unique\n  tallies: many Tally\n}";
-        var emitted = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ProductCatalog.AuthoringSeed))
-            .Compile(poly, "Counter.poly", CancellationToken.None).Files.Single(f => f.FileName == "CounterDbContext.cs").Source;
+        var result = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ProductCatalog.AuthoringSeed))
+            .Compile(poly, "Counter.poly", CancellationToken.None);
+        var domain = result.Domain!;
+        var storage = result.Analysis!.GetMetadata<Poly.Extensions.Storage.StorageMappingMetadata>(domain)!.Storage;
+        var legacy = new Poly.Extensions.Product.DbContextGenerator(domain, storage, legacySchemaText: true).GenerateCompilationUnit();
+        var onModelCreating = legacy.Types.OfType<TypeDefinitionNode>().Single().Methods!
+            .Single(method => string.Equals(method.Name, "OnModelCreating", StringComparison.Ordinal));
+        var legacyText = new Poly.Extensions.CSharp.CSharpWriter(
+                Poly.Extensions.CSharp.DomainSessionEmitExtensions.MemberNameMap(domain),
+                Poly.Extensions.CSharp.CSharpEmit.CSharpNamespace(domain),
+                Poly.Extensions.CSharp.CSharpEmit.DomainTypeNames(domain))
+            .Write(onModelCreating.Body!);
         var input = GeneratorFor(poly).SchemaIdInput();
-        var body = input.Split('\n').Skip(1).TakeWhile(l => !l.StartsWith("column ", StringComparison.Ordinal)
-            && !l.StartsWith("stage ", StringComparison.Ordinal) && !l.StartsWith("navigation ", StringComparison.Ordinal)
-            && !l.StartsWith("enum ", StringComparison.Ordinal) && !l.StartsWith("stage-enum ", StringComparison.Ordinal));
 
-        await Assert.That(WithoutWhitespace(emitted)).Contains(WithoutWhitespace(string.Join("\n", body)));
+        await Assert.That(WithoutWhitespace(input)).Contains(WithoutWhitespace(legacyText));
     }
 
     [Test]

@@ -216,6 +216,8 @@ public sealed partial class DbContextGenerator {
     }
 
     private Node BuildRelationshipConfig(Entity entity, StorageNavigation nav, StorageDeleteBehavior onDelete) {
+        if (_legacySchemaText)
+            return BuildLegacyRelationshipConfig(entity, nav, onDelete);
         var inverse = FindStorageNavigationOfRelationship(nav);
         var inverseEmitted = inverse?.IsEmitted ?? false;
         var keyName = ShadowFkTargetKeyName(nav);
@@ -323,6 +325,55 @@ public sealed partial class DbContextGenerator {
         return chain;
     }
 
+    /// <summary>
+    /// The exact relationship config shape the master schema-id hash was computed over, so a model
+    /// whose physical schema did not change keeps its existing SQLite user_version id.
+    /// </summary>
+    private Node BuildLegacyRelationshipConfig(Entity entity, StorageNavigation nav, StorageDeleteBehavior onDelete) {
+        var entityBuilder = new Invoke(new Member(new TypeReference("modelBuilder"), "Entity")) {
+            TypeArguments = [new TypeReference(entity.Name)]
+        };
+        var eParam = new Parameter("e");
+        Node chain = new Invoke(
+            new Member(entityBuilder, nav.IsCollection ? "HasMany" : "HasOne"),
+            new Lambda([eParam], new Member(eParam, nav.PropertyName)));
+
+        var withMany = nav.IsCollection ? nav.InverseIsCollection : nav.InversePropertyName is null || nav.InverseIsCollection;
+        var withArgs = new List<Node>();
+        if (nav.InversePropertyName is { } inversePropertyName) {
+            var iParam = new Parameter("i");
+            withArgs.Add(new Lambda([iParam], new Member(iParam, inversePropertyName)));
+        }
+        chain = new Invoke(new Member(chain, withMany ? "WithMany" : "WithOne"), [.. withArgs]);
+
+        if (!nav.IsCollection && nav.ForeignKeyPropertyName is { } foreignKey && nav.PrincipalKeyPropertyName is { } principalKey) {
+            var fkParam = new Parameter("e");
+            var fk = new Invoke(
+                new Member(chain, "HasForeignKey"),
+                new Lambda([fkParam], new Member(fkParam, foreignKey)));
+            if (!withMany)
+                fk = fk with { TypeArguments = [new TypeReference(entity.Name)] };
+            var keyParam = new Parameter("e");
+            var key = new Invoke(
+                new Member(fk, "HasPrincipalKey"),
+                new Lambda([keyParam], new Member(keyParam, principalKey)));
+            if (!withMany)
+                key = key with { TypeArguments = [new TypeReference(nav.TargetEntityName)] };
+            chain = key;
+        }
+        else if (!nav.IsCollection && nav.InversePropertyName is not null && !nav.InverseIsCollection) {
+            chain = new Invoke(new Member(chain, "HasForeignKey"), new Constant(nav.PropertyName + "Id")) {
+                TypeArguments = [new TypeReference(entity.Name)]
+            };
+        }
+
+        Node[] requiredArgs = nav.IsRequired ? [] : [new Constant(false)];
+        chain = new Invoke(new Member(chain, "IsRequired"), requiredArgs);
+        return new Invoke(
+            new Member(chain, "OnDelete"),
+            new Member(new TypeReference("DeleteBehavior"), onDelete.ToString()));
+    }
+
     private StorageNavigation? FindStorageNavigationOfRelationship(StorageNavigation nav) {
         if (nav.InversePropertyName is null)
             return null;
@@ -353,7 +404,7 @@ public sealed partial class DbContextGenerator {
 
     /// <summary>The exporter's own rule (<see cref="DomainAccess.NavigationAccess"/>), not a copy of it.</summary>
     private bool IsPrintedInternal(Entity entity, StorageNavigation nav) =>
-        !nav.IsPublic
+        (_legacySchemaText ? false : !nav.IsPublic)
         || DomainAccess.NavigationAccess(entity, new NamedTypeReference(nav.TargetEntityName), _domain)
             == AccessModifier.Internal;
 
@@ -375,7 +426,7 @@ public sealed partial class DbContextGenerator {
     /// <c>WithMany()</c>: <c>WithOne()</c> would store a one-to-many (#807).
     /// </summary>
     private Node BuildExplicitNavigationMapping(Parameter bParam, StorageNavigation nav) {
-        var inverseEmitted = FindStorageNavigationOfRelationship(nav)?.IsEmitted ?? false;
+        var inverseEmitted = _legacySchemaText || (FindStorageNavigationOfRelationship(nav)?.IsEmitted ?? false);
         var eParam = new Parameter("e");
         var navigation = new Invoke(
             new Member(bParam, nav.IsCollection ? "HasMany" : "HasOne"),

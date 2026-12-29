@@ -22,9 +22,15 @@ internal sealed class NavigationReadAnalyzer : INodeAnalyzer {
         if (node is not Domain domain)
             return;
         var lookup = context.GetTypeLookup(domain);
-        var entities = lookup is null
+        var allEntities = lookup is null
             ? domain.Types.OfType<Entity>().ToList()
             : lookup.Entities.ToList();
+        // Structural analysis reports duplicate entity names; this read pass keeps one per name
+        // so it never throws over the diagnostic another analyzer owns.
+        var entities = allEntities
+            .GroupBy(entity => entity.Name, StringComparer.Ordinal)
+            .Select(group => group.First())
+            .ToList();
         var byName = entities.ToDictionary(e => e.Name, StringComparer.Ordinal);
         var reads = new HashSet<(string Entity, string Navigation)>();
         var writes = new HashSet<(string Entity, string Navigation)>();

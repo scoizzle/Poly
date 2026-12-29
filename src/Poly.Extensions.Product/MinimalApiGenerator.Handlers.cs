@@ -364,7 +364,9 @@ public sealed partial class MinimalApiGenerator {
             $"__Event{DomainTypeMapping.ToPascalCase(action.Name)}Async",
             taskType,
             parameters,
-            CrossDomainReadScope(new Block(nodes, locals)),
+            CrossDomainReadScope(new Block(nodes, locals),
+                parameters.Any(parameter => ContractInterfaceName(parameter.TypeReference) is { } interfaceName
+                    && CrossDomainPlan.IsAccessInterface(interfaceName))),
             IsAsync: true);
         return plan.Fields.Count == 0
             ? method with { Attributes = [SuppressUnusedPayloadParameter()] }
@@ -958,7 +960,7 @@ public sealed partial class MinimalApiGenerator {
             CreateHandlerMethodName(entity),
             new NamedTypeReference(TaskTypeName, TypeArguments: [resultType]),
             parameters,
-            CrossDomainReadScope(new Block(nodes, [.. locals, resultVar, failureVar])),
+            CrossDomainReadScope(new Block(nodes, [.. locals, resultVar, failureVar]), false),
             IsAsync: true);
     }
 
@@ -1180,6 +1182,11 @@ public sealed partial class MinimalApiGenerator {
 
         var locals = new List<Node>();
         var nodes = new List<Node>();
+        if (DomainModuleLowering.ActionDispatchesContractEventHook(_domain, entity, action.Name)) {
+            nodes.Add(new Assignment(
+                new Member(Db, "AllowMintedIdRetry"),
+                new Constant(false)));
+        }
         foreach (var dependency in dependencies.Values.Where(NeedsAccessNullGuard)) {
             nodes.Add(new IfStatement(
                 new Equal(new Variable(dependency.FieldName), new Constant(null!)),
@@ -1206,7 +1213,7 @@ public sealed partial class MinimalApiGenerator {
             else {
                 nodes.AddRange(actionNodes);
             }
-            return DefineHandler(CrossDomainReadScope(new Block(nodes, locals)));
+            return DefineHandler(CrossDomainReadScope(new Block(nodes, locals), dependencies.Count > 0));
         }
 
         var guardPlan = FindActionGuardPlan(entity, action);
@@ -1945,7 +1952,7 @@ public sealed partial class MinimalApiGenerator {
             methodNameOverride ?? $"{DomainTypeMapping.ToPascalCase(policyName)}Async",
             new NamedTypeReference(TaskTypeName, TypeArguments: [resultType]),
             parameters,
-            CrossDomainReadScope(new Block(nodes, locals)),
+            CrossDomainReadScope(new Block(nodes, locals), dependencies.Count > 0),
             IsAsync: true);
     }
 
@@ -2276,13 +2283,13 @@ public sealed partial class MinimalApiGenerator {
             query = current;
         }
         foreach (var include in guardIncludes ?? []) {
+            var includeNav = FindStorageNavigation(_storageLookup.GetValueOrDefault(rootEntity), include.Navigation);
+            if (includeNav is { IsEmitted: false })
+                continue;
             int? takeBound = include.TakeBound is Constant { Value: int bound } ? bound
                 : include.TakeBound is Constant { Value: long longBound } ? (int)Math.Min(int.MaxValue, longBound)
                 : null;
             AddBranch("0:" + include.Navigation, takeBound, 1);
-            var includeNav = FindStorageNavigation(_storageLookup.GetValueOrDefault(rootEntity), include.Navigation);
-            if (includeNav is { IsEmitted: false })
-                continue;
             if (includeNav is not null)
                 AddWidth(includeNav.TargetEntityName);
             var lambdaParam = new Parameter("x");

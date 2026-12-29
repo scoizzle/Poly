@@ -250,6 +250,13 @@ public static class CSharpEmit {
             /// <summary>The shadow concurrency property name; a domain that already uses <c>Version</c> passes its renamed token.</summary>
             protected virtual string VersionPropertyName => _versionPropertyName;
 
+            /// <summary>
+            /// False after a request dispatched a contract event handler (which can write through another
+            /// context), so a minted-id collision returns the typed Unique failure instead of retrying with
+            /// an id the external handler already observed.
+            /// </summary>
+            public bool AllowMintedIdRetry { get; set; } = true;
+
             /// <summary>True when <paramref name="transaction"/> is active on this context's database target; a provider-aware generated context overrides this for same-target enlistment across connections.</summary>
             public virtual bool CanJoinSharedTransaction(System.Data.Common.DbTransaction transaction) =>
                 System.Object.ReferenceEquals(Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.GetDbConnection(this.Database), transaction?.Connection);
@@ -616,6 +623,7 @@ public static class CSharpEmit {
                     catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) {
                         var mintedOffset = FindMintedColumn(ex, mintedColumns);
                         if (mintedOffset >= 0 && attempt < MaxMintedIdRetries
+                            && (db is not PolyDbContext retryPolicy || retryPolicy.AllowMintedIdRetry)
                             && ReassignMintedColumn(db, mintedColumns, mintedOffset))
                             continue;
                         return MapUpdateFailure(db, entity, ex, uniqueColumns, uniqueIndexes);
@@ -661,6 +669,7 @@ public static class CSharpEmit {
                     catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) {
                         var mintedOffset = FindMintedColumn(ex, mintedColumns);
                         if (mintedOffset >= 0 && attempt < MaxMintedIdRetries
+                            && (db is not PolyDbContext retryPolicy || retryPolicy.AllowMintedIdRetry)
                             && ReassignMintedColumn(db, mintedColumns, mintedOffset))
                             continue;
                         return MapUpdateFailure(db, entity, ex, uniqueColumns, uniqueIndexes);
@@ -953,8 +962,17 @@ public static class CSharpEmit {
                 var query = System.Linq.Queryable.Where(db.Set<T>(), predicate);
                 var rows = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ToListAsync(query, ct).ConfigureAwait(false);
                 foreach (var row in rows)
-                    if (!System.Object.ReferenceEquals(row, exclude))
+                    if (!System.Object.ReferenceEquals(row, exclude) && !InMemoryDeleted(db, row))
                         return true;
+                return false;
+            }
+
+            private static bool InMemoryDeleted(Microsoft.EntityFrameworkCore.DbContext db, object? row) {
+                foreach (var entry in db.ChangeTracker.Entries()) {
+                    if (entry.State == Microsoft.EntityFrameworkCore.EntityState.Deleted
+                        && System.Object.ReferenceEquals(entry.Entity, row))
+                        return true;
+                }
                 return false;
             }
 
@@ -978,7 +996,7 @@ public static class CSharpEmit {
                 var predicate = System.Linq.Expressions.Expression.Lambda<System.Func<T, bool>>(body!, parameter);
                 var query = System.Linq.Queryable.Where(db.Set<T>(), predicate);
                 foreach (var row in System.Linq.Enumerable.ToList(query))
-                    if (!System.Object.ReferenceEquals(row, exclude))
+                    if (!System.Object.ReferenceEquals(row, exclude) && !InMemoryDeleted(db, row))
                         return true;
                 return false;
             }
@@ -1080,15 +1098,18 @@ public static class CSharpEmit {
             private static TResult RunEventTransactionCore<TResult>(
                 Microsoft.EntityFrameworkCore.DbContext db,
                 System.Func<TResult> body) where TResult : IDomainResult {
+                CrossDomainReadCache.Invalidate();
                 var ambient = WorkspaceTransactionScope.CurrentTransaction;
                 if (ambient != null) {
                     EnlistAmbientTransaction(db, ambient);
-                    return body();
+                    try { return body(); }
+                    finally { CrossDomainReadCache.Invalidate(); }
                 }
                 var callerTransaction = db.Database.CurrentTransaction;
                 if (callerTransaction != null) {
                     using (var callerScope = WorkspaceTransactionScope.Enter(callerTransaction.GetDbTransaction())) {
-                        return body();
+                        try { return body(); }
+                        finally { CrossDomainReadCache.Invalidate(); }
                     }
                 }
                 var transaction = db.Database.BeginTransaction();
@@ -1107,6 +1128,7 @@ public static class CSharpEmit {
                     throw;
                 }
                 finally {
+                    CrossDomainReadCache.Invalidate();
                     scope.Dispose();
                     transaction.Dispose();
                 }
@@ -1125,15 +1147,18 @@ public static class CSharpEmit {
                 Microsoft.EntityFrameworkCore.DbContext db,
                 System.Func<System.Threading.Tasks.Task<TResult>> body,
                 System.Threading.CancellationToken ct) where TResult : IDomainResult {
+                CrossDomainReadCache.Invalidate();
                 var ambient = WorkspaceTransactionScope.CurrentTransaction;
                 if (ambient != null) {
                     EnlistAmbientTransaction(db, ambient);
-                    return await body().ConfigureAwait(false);
+                    try { return await body().ConfigureAwait(false); }
+                    finally { CrossDomainReadCache.Invalidate(); }
                 }
                 var callerTransaction = db.Database.CurrentTransaction;
                 if (callerTransaction != null) {
                     using (var callerScope = WorkspaceTransactionScope.Enter(callerTransaction.GetDbTransaction())) {
-                        return await body().ConfigureAwait(false);
+                        try { return await body().ConfigureAwait(false); }
+                        finally { CrossDomainReadCache.Invalidate(); }
                     }
                 }
                 var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
@@ -1152,6 +1177,7 @@ public static class CSharpEmit {
                     throw;
                 }
                 finally {
+                    CrossDomainReadCache.Invalidate();
                     scope.Dispose();
                     await transaction.DisposeAsync().ConfigureAwait(false);
                 }

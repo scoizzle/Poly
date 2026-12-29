@@ -25,7 +25,7 @@ public sealed partial class MinimalApiGenerator {
     /// <c>\n</c> (the writer uses <see cref="Environment.NewLine"/>) and nothing else is.
     /// </summary>
     internal string SchemaIdInput() {
-        var context = new DbContextGenerator(_domain, _storageModel).GenerateCompilationUnit();
+        var context = new DbContextGenerator(_domain, _storageModel, legacySchemaText: true).GenerateCompilationUnit();
         var onModelCreating = context.Types.OfType<TypeDefinitionNode>().Single().Methods!
             .Single(m => string.Equals(m.Name, "OnModelCreating", StringComparison.Ordinal));
         var input = new StringBuilder("poly-schema-id/1\n")

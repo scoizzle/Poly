@@ -25,7 +25,7 @@ public class AnalyzeToolTests {
         using var host = await StartAsync("--code-root", Path.GetDirectoryName(directory)!);
         await host.InitializeAsync();
         await Assert.That(await ToolNamesAsync(host)).IsEqualTo(
-            string.Join(' ', _default.Concat(["poly_analyze", "poly_conversions"]).Order(StringComparer.Ordinal)));
+            string.Join(' ', _default.Concat(["poly_analyze", "poly_conversions", "poly_impact"]).Order(StringComparer.Ordinal)));
 
         var listed = new JsonArray();
         var diagnostics = new JsonArray();

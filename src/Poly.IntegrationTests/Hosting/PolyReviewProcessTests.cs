@@ -181,4 +181,58 @@ public class PolyReviewProcessTests {
         await Assert.That((string)edges[0]!["from"]!).IsEqualTo("A/A.csproj");
         await Assert.That((string)edges[0]!["to"]!).IsEqualTo("B/B.csproj");
     }
+    [Test]
+    public async Task Refs_SolutionImpact_Process_ReportsGroupsTestsDependentsAndCoverage() {
+        var directory = HostingTestSupport.TempDir();
+        Write(directory, "Lib/Lib.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+            </Project>
+            """);
+        Write(directory, "Lib/Target.cs", "namespace Lib; public class Target { public static int Value() => 1; }");
+        Write(directory, "App/App.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+              <ItemGroup><ProjectReference Include="../Lib/Lib.csproj" /></ItemGroup>
+            </Project>
+            """);
+        Write(directory, "App/Use.cs", "using Lib; public class Use { public int Run() => Target.Value(); }");
+        Write(directory, "Tests/Tests.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework><IsTestProject>true</IsTestProject></PropertyGroup>
+              <ItemGroup><ProjectReference Include="../Lib/Lib.csproj" /></ItemGroup>
+            </Project>
+            """);
+        Write(directory, "Tests/TargetTests.cs", "using Lib; public class TargetTests { public void Uses() { var x = Target.Value(); } }");
+        Write(directory, "App/Other.cs", "namespace Other; public class Target { }");
+        var solution = Write(directory, "Test.slnx", """
+            <Solution>
+              <Project Path="Lib/Lib.csproj" />
+              <Project Path="App/App.csproj" />
+              <Project Path="Tests/Tests.csproj" />
+            </Solution>
+            """);
+
+        var jsonRun = await Review("refs", "Lib.Target.Value", solution, "--format", "json");
+        await Assert.That(jsonRun.ExitCode).IsEqualTo(0).Because(jsonRun.Stderr);
+        var json = JsonNode.Parse(jsonRun.Stdout)!;
+        await Assert.That((string)json["status"]!).IsEqualTo("resolved");
+        await Assert.That((string)json["declaringProject"]!).IsEqualTo("Lib/Lib.csproj");
+        await Assert.That(json["projects"]!.AsArray().Any(project => (string)project!["project"]! == "Tests/Tests.csproj"
+            && (bool)project["isTest"]!)).IsTrue();
+        await Assert.That(json["tests"]!.AsArray().Count).IsEqualTo(1);
+        await Assert.That(json["dependentProjects"]!.AsArray().Select(item => (string)item!).ToList())
+            .IsEquivalentTo(new[] { "App/App.csproj", "Tests/Tests.csproj" });
+        await Assert.That((bool)json["coverage"]!["complete"]!).IsTrue();
+
+        var textRun = await Review("refs", "Lib.Target.Value", solution);
+        await Assert.That(textRun.ExitCode).IsEqualTo(0).Because(textRun.Stderr);
+        await Assert.That(textRun.Stdout).Contains("Tests (1):");
+        await Assert.That(textRun.Stdout).Contains("Dependent projects (2):");
+
+        var ambiguous = await Review("refs", "Target", solution, "--format", "json");
+        await Assert.That(ambiguous.ExitCode).IsEqualTo(1);
+        await Assert.That((string)JsonNode.Parse(ambiguous.Stdout)!["status"]!).IsEqualTo("ambiguous");
+    }
+
 }

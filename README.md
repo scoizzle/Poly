@@ -134,9 +134,18 @@ each its own compilation unit; with no path and piped stdin, stdin is one docume
 - **`poly lsp`** serves diagnostics, hover, go-to-definition and document symbols over stdio;
   its diagnostics are the `check --format json` records. A malformed notification is reported and
   the server keeps serving; a broken frame exits 2. **`poly mcp`** serves the seven tools below,
-  and with `--code-root <directory>` also `poly_conversions` and `poly_analyze`
-  (`--allow-project-eval` lets those evaluate `.csproj` files inside that root with MSBuild).
+  and with `--code-root <directory>` also `poly_conversions`, `poly_analyze` and `poly_impact`
+  (`--allow-project-eval` lets `poly_conversions`/`poly_analyze` evaluate `.csproj` files inside that root with MSBuild).
 - **`poly conversions <path>`** lists the type conversions in C# or PL/SQL source; **`poly analyze <path>`** lists every analysis finding (conversion diagnostics and failure paths) and what was not covered. **`poly check <source>`** and `poly lsp` report the same findings and coverage as package diagnostics.
+- **`poly refs <symbol> <path>`** answers "who uses this symbol, and what does changing it affect?" across a
+  `.slnx` solution, `.csproj` project, directory or single C# file. It returns the declaration, references
+  grouped by project, file and enclosing member, call sites (`--callers` filters to calls), tests that
+  reference it, dependent projects and a coverage ledger for anything unresolved; an ambiguous name returns
+  its candidates instead of guessing. It reads only projects that can depend on the declaring project,
+  prefilters files by text before binding, and `--format json` carries the full structured answer. The MCP
+  tool `poly_impact` exposes the same query behind `poly mcp --code-root` and is meant to be used instead of
+  grep/rg for symbol lookup, callers, tests and impact; `poly graph` shows the project-reference graph it
+  uses for dependent projects.
 - **Install:** from the repo root, pack the local tool and install only that package; a
   temporary `nuget.config` with `<clear/>` keeps nuget.org's older `Poly` package out of
   resolution. This is a throwaway smoke install in a temp directory; for a lasting install,
@@ -189,6 +198,19 @@ SARIF level is `warning` when the conversion can fail or converts a predicate's 
 
 The output always ends with, or holds, what was not covered, whatever the filters. Exit codes: `0` complete, `1` usage, bad path,
 bad schema file or failed evaluation, `2` unexpected failure, `3` partial coverage. Finding conversions changes none.
+
+### Find a symbol's impact across a solution
+
+```bash
+dotnet run --project src/Poly/Poly.csproj -- refs HostCompilation Poly.slnx
+dotnet run --project src/Poly/Poly.csproj -- refs Lib.Target.Value src/App/App.csproj --format json
+```
+
+`poly refs` takes a symbol name (optionally qualified `Type.Member` or a signature such as `Type.Member(int)`)
+and a `.slnx` solution, `.csproj` project, directory or C# file. The answer names the declaration, groups
+references by project/file/enclosing member, lists caller sites and tests, lists dependent projects and
+reports unresolved coverage. Ambiguous names return their candidates and exit 1. `--framework`, `--reference`,
+`--lang-version` and `--define` tune compilation for loose files and directories.
 
 ### Validate cross-boundary data contracts
 
@@ -275,7 +297,7 @@ The MCP server (`poly mcp`, stdio) provides **seven outcome tools** for agents t
 - **Read:** `poly_inspect`.
 - **Produce:** `poly_export` (dsl, JSON Schema, C#, Markdown, HTML, JSON-LD, SHACL, or `project`: the runnable project `poly build` writes) and `poly_simulate` (ordered scenario with a trace).
 
-`poly mcp --code-root <directory>` adds two source-reading tools: `poly_conversions` and `poly_analyze`, the `poly conversions` and `poly analyze` queries over files in that directory and nowhere else. They are read-only and start no process by default. Add `--allow-project-eval` to let them evaluate a `.csproj` inside that root with MSBuild, resolving its references, `framework`, `ImplicitUsings`, `DefineConstants` and `Nullable`; MSBuild then runs that project's build logic and imports project files above the root and referenced projects outside it, so the tools are no longer marked read-only, and analyzer or `AdditionalFiles` inputs outside the root are skipped and listed in coverage. Without the flag a `.csproj` is refused. MCP tool arguments use one camelCase spelling across all tools (for example `language`). `poly_analyze` also accepts `contract`, `dimension`, `table` and `column` for data-contract validation, with the contract file confined to the code root.
+`poly mcp --code-root <directory>` adds three source-reading tools: `poly_conversions`, `poly_analyze` and `poly_impact`, the `poly conversions`, `poly analyze` and `poly refs` queries over files in that directory and nowhere else. They are read-only and start no process by default. Add `--allow-project-eval` to let `poly_conversions`/`poly_analyze` evaluate a `.csproj` inside that root with MSBuild, resolving its references, `framework`, `ImplicitUsings`, `DefineConstants` and `Nullable`; MSBuild then runs that project's build logic and imports project files above the root and referenced projects outside it, so those tools are no longer marked read-only, and analyzer or `AdditionalFiles` inputs outside the root are skipped and listed in coverage. Without the flag a `.csproj` is refused by `poly_conversions`/`poly_analyze`; `poly_impact` reads a simple `.csproj` as XML without evaluating it. `poly_impact` is the agent's symbol lookup, callers and impact tool meant to replace grep/rg and reuses loaded workspace state across calls until files change. MCP tool arguments use one camelCase spelling across all tools (for example `language`). `poly_analyze` also accepts `contract`, `dimension`, `table` and `column` for data-contract validation, with the contract file confined to the code root.
 
 See [`src/Poly.Mcp/README.md`](src/Poly.Mcp/README.md) for the full tool surface and usage details.
 

@@ -839,4 +839,154 @@ public class ReviewCommandTests {
         await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err);
         await Assert.That(JsonNode.Parse(run.Out)!.AsArray().Select(item => (string)item!["name"]!).ToList()).Contains("Get").Because(run.Out);
     }
+    private static string ImpactSolution(string directory) {
+        Write(directory, "Lib/Lib.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>
+            </Project>
+            """);
+        Write(directory, "Lib/Target.cs", """
+            namespace Lib;
+            public class Target {
+                public static int Value(int x) => x + 1;
+            }
+            """);
+        Write(directory, "App/App.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>
+              <ItemGroup><ProjectReference Include="../Lib/Lib.csproj" /></ItemGroup>
+            </Project>
+            """);
+        Write(directory, "App/Use.cs", """
+            using Lib;
+            public class Use {
+                public int Run(int n) => Target.Value(n);
+            }
+            """);
+        Write(directory, "Tests/Tests.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><IsTestProject>true</IsTestProject></PropertyGroup>
+              <ItemGroup><ProjectReference Include="../Lib/Lib.csproj" /></ItemGroup>
+            </Project>
+            """);
+        Write(directory, "Tests/TargetTests.cs", """
+            using Lib;
+            public class TargetTests {
+                public void Uses() { var x = Target.Value(2); }
+            }
+            """);
+        Write(directory, "Unrelated/Unrelated.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+            </Project>
+            """);
+        Write(directory, "Unrelated/Target.cs", "namespace Other; public class Target { public static int Value(int x) => x; }");
+        return Write(directory, "Test.slnx", """
+            <Solution>
+              <Project Path="Lib/Lib.csproj" />
+              <Project Path="App/App.csproj" />
+              <Project Path="Tests/Tests.csproj" />
+              <Project Path="Unrelated/Unrelated.csproj" />
+            </Solution>
+            """);
+    }
+
+    [Test]
+    public async Task Refs_Solution_ReportsDeclarationGroupsCallersTestsAndDependents() {
+        var dir = HostingTestSupport.TempDir();
+        var solution = ImpactSolution(dir);
+
+        var jsonRun = Run(["refs", "Lib.Target.Value", solution, "--format", "json"]);
+
+        await Assert.That(jsonRun.Exit).IsEqualTo(0).Because(jsonRun.Err);
+        var json = JsonNode.Parse(jsonRun.Out)!;
+        await Assert.That((string)json["status"]!).IsEqualTo("resolved");
+        await Assert.That((string)json["symbol"]!).IsEqualTo("Lib.Target.Value(int)");
+        await Assert.That((string)json["declaringProject"]!).IsEqualTo("Lib/Lib.csproj");
+        await Assert.That(json["declaration"]!["file"]!.GetValue<string>()).IsEqualTo("Target.cs");
+        var projects = json["projects"]!.AsArray();
+        await Assert.That(projects.Select(project => (string)project!["project"]!).ToList())
+            .IsEquivalentTo(new[] { "App/App.csproj", "Lib/Lib.csproj", "Tests/Tests.csproj" });
+        var app = projects.Single(project => (string)project!["project"]! == "App/App.csproj")!;
+        var member = app["files"]!.AsArray().Single()!["members"]!.AsArray().Single()!;
+        await Assert.That((string)member["member"]!).IsEqualTo("Use.Run(int)");
+        await Assert.That((string)member["references"]!.AsArray().Single()!["kind"]!).IsEqualTo("call");
+        await Assert.That(app["isTest"]!.GetValue<bool>()).IsFalse();
+        var testsProject = projects.Single(project => (string)project!["project"]! == "Tests/Tests.csproj")!;
+        await Assert.That(testsProject["isTest"]!.GetValue<bool>()).IsTrue();
+        await Assert.That(json["callers"]!.AsArray().Count).IsEqualTo(2);
+        var tests = json["tests"]!.AsArray();
+        await Assert.That(tests.Count).IsEqualTo(1);
+        await Assert.That((string)tests.Single()!["project"]!).IsEqualTo("Tests/Tests.csproj");
+        await Assert.That((string)tests.Single()!["file"]!).IsEqualTo("TargetTests.cs");
+        await Assert.That(json["dependentProjects"]!.AsArray().Select(item => (string)item!).ToList())
+            .IsEquivalentTo(new[] { "App/App.csproj", "Tests/Tests.csproj" });
+        await Assert.That((bool)json["coverage"]!["complete"]!).IsTrue();
+
+        var textRun = Run(["refs", "Lib.Target.Value", solution]);
+        await Assert.That(textRun.Exit).IsEqualTo(0).Because(textRun.Err);
+        await Assert.That(textRun.Out).Contains("project App/App.csproj");
+        await Assert.That(textRun.Out).Contains("Tests (1):");
+        await Assert.That(textRun.Out).Contains("Dependent projects (2):");
+        await Assert.That(textRun.Out).Contains("Coverage: complete");
+    }
+
+    [Test]
+    public async Task Refs_Solution_AmbiguousNameReturnsCandidatesInsteadOfGuessing() {
+        var dir = HostingTestSupport.TempDir();
+        var solution = ImpactSolution(dir);
+
+        var jsonRun = Run(["refs", "Target", solution, "--format", "json"]);
+
+        await Assert.That(jsonRun.Exit).IsEqualTo(1);
+        var json = JsonNode.Parse(jsonRun.Out)!;
+        await Assert.That((string)json["status"]!).IsEqualTo("ambiguous");
+        await Assert.That(json["candidates"]!.AsArray().Select(item => (string)item!).ToList())
+            .IsEquivalentTo(new[] { "Lib.Target", "Other.Target" });
+        await Assert.That(json["references"]!.AsArray().Count).IsEqualTo(0);
+
+        var textRun = Run(["refs", "Target", solution]);
+        await Assert.That(textRun.Exit).IsEqualTo(1);
+        await Assert.That(textRun.Err).Contains("Lib.Target").And.Contains("Other.Target");
+    }
+
+    [Test]
+    public async Task Refs_Solution_CoverageLedgerRecordsMissingProjectReference() {
+        var dir = HostingTestSupport.TempDir();
+        Write(dir, "App/App.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+              <ItemGroup><ProjectReference Include="../Missing/Missing.csproj" /></ItemGroup>
+            </Project>
+            """);
+        Write(dir, "App/Thing.cs", "public class Thing { public int Value() => 1; public int Use() => Value(); }");
+        var project = Path.Combine(dir, "App", "App.csproj");
+
+        var run = Run(["refs", "Thing.Value", project, "--format", "json"]);
+
+        await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err);
+        var json = JsonNode.Parse(run.Out)!;
+        await Assert.That(json["references"]!.AsArray().Any(item => (string)item!["kind"]! == "call")).IsTrue();
+        await Assert.That((bool)json["coverage"]!["complete"]!).IsFalse();
+        await Assert.That(json["coverage"]!["entries"]!.AsArray().Any(entry =>
+            (string)entry!["kind"]! == "ReferenceUnresolved"
+            && ((string)entry["construct"]!).Contains("Missing.csproj"))).IsTrue().Because(run.Out);
+    }
+
+    [Test]
+    public async Task Refs_Project_ReportsProjectRelativeFilesAndProjectMode() {
+        var dir = HostingTestSupport.TempDir();
+        ImpactSolution(dir);
+        var project = Path.Combine(dir, "App", "App.csproj");
+
+        var run = Run(["refs", "Lib.Target.Value", project, "--format", "json"]);
+
+        await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err);
+        var json = JsonNode.Parse(run.Out)!;
+        await Assert.That((string)json["mode"]!).IsEqualTo("workspace");
+        var hit = json["references"]!.AsArray().Single(item => (string)item!["kind"]! == "call")!;
+        await Assert.That((string)hit["file"]!).IsEqualTo("Use.cs");
+        await Assert.That((string)hit["project"]!).IsEqualTo("App/App.csproj");
+    }
+
 }

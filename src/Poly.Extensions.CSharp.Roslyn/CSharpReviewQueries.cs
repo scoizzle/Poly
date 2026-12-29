@@ -30,14 +30,32 @@ public sealed record CSharpReferenceHit(
     int EndColumn,
     string Kind,
     string Text,
-    string? Member);
+    string? Member) {
+    /// <summary>The workspace project that owns this occurrence, when the query spans projects.</summary>
+    public string? Project { get; init; }
+}
 
 /// <summary>The target symbol a reference query resolved and every occurrence it found.</summary>
 public sealed record CSharpReferenceAnswer(
     string Query,
     string Symbol,
     string SymbolKind,
-    IReadOnlyList<CSharpReferenceHit> References);
+    IReadOnlyList<CSharpReferenceHit> References) {
+    /// <summary><c>resolved</c>, <c>ambiguous</c> or <c>notFound</c> for a workspace query.</summary>
+    public string Status { get; init; } = "resolved";
+
+    /// <summary>Nearby or ambiguous symbol displays when <see cref="Status"/> is not <c>resolved</c>.</summary>
+    public IReadOnlyList<string> Candidates { get; init; } = [];
+
+    /// <summary>The project that declares the symbol, when it is declared in workspace source.</summary>
+    public string? DeclaringProject { get; init; }
+
+    /// <summary>Projects that can depend on the declaring project, transitively.</summary>
+    public IReadOnlyList<string> DependentProjects { get; init; } = [];
+
+    /// <summary>What the workspace query could not read or resolve.</summary>
+    public IReadOnlyList<CoverageLedgerEntry> Coverage { get; init; } = [];
+}
 
 /// <summary>A reference query named no symbol in the package, with ranked display candidates when the query was qualified.</summary>
 public sealed class SymbolNotFoundException : KeyNotFoundException {
@@ -66,21 +84,21 @@ public sealed class SymbolNotFoundException : KeyNotFoundException {
 /// <see cref="SourcePackageRequest"/> and compilation options as <see cref="RoslynCSharpFrontEnd"/>,
 /// using Roslyn's own parser, binder and semantic model rather than a second C# pass.
 /// </summary>
-public static class CSharpReviewQueries {
-    private static readonly SymbolDisplayFormat TypeDisplay = new(
+public static partial class CSharpReviewQueries {
+    internal static readonly SymbolDisplayFormat TypeDisplay = new(
         globalNamespaceStyle: SymbolDisplayGlobalNamespaceStyle.Omitted,
         typeQualificationStyle: SymbolDisplayTypeQualificationStyle.NameAndContainingTypesAndNamespaces,
         genericsOptions: SymbolDisplayGenericsOptions.IncludeTypeParameters,
         miscellaneousOptions: SymbolDisplayMiscellaneousOptions.EscapeKeywordIdentifiers
             | SymbolDisplayMiscellaneousOptions.UseSpecialTypes);
 
-    private static readonly SymbolDisplayFormat QualifiedTypeDisplay = new(
+    internal static readonly SymbolDisplayFormat QualifiedTypeDisplay = new(
         globalNamespaceStyle: SymbolDisplayGlobalNamespaceStyle.Omitted,
         typeQualificationStyle: SymbolDisplayTypeQualificationStyle.NameAndContainingTypesAndNamespaces,
         genericsOptions: SymbolDisplayGenericsOptions.IncludeTypeParameters,
         miscellaneousOptions: SymbolDisplayMiscellaneousOptions.EscapeKeywordIdentifiers);
 
-    private static readonly SymbolDisplayFormat MemberDisplay = TypeDisplay
+    internal static readonly SymbolDisplayFormat MemberDisplay = TypeDisplay
         .WithMemberOptions(SymbolDisplayMemberOptions.IncludeContainingType
             | SymbolDisplayMemberOptions.IncludeType
             | SymbolDisplayMemberOptions.IncludeParameters
@@ -148,6 +166,8 @@ public static class CSharpReviewQueries {
             }
             foreach (var tree in trees) {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (!MayContainName(tree, names, cancellationToken))
+                    continue;
                 var model = compilation.GetSemanticModel(tree);
                 foreach (var node in tree.GetRoot(cancellationToken).DescendantNodes()) {
                     cancellationToken.ThrowIfCancellationRequested();
@@ -244,7 +264,7 @@ public static class CSharpReviewQueries {
     /// (which binds to what it aliases), and the contextual keywords that bind to a type (<c>var</c>, <c>dynamic</c>,
     /// <c>nint</c>, <c>nuint</c>).
     /// </summary>
-    private static HashSet<string> BindableNames(ISymbol target, IReadOnlyList<SyntaxTree> trees, CancellationToken cancellationToken) {
+    internal static HashSet<string> BindableNames(ISymbol target, IReadOnlyList<SyntaxTree> trees, CancellationToken cancellationToken) {
         var names = new HashSet<string>(StringComparer.Ordinal) { target.Name };
         if (target is IMethodSymbol { MethodKind: MethodKind.Constructor, ContainingType: { } owner })
             AddTypeNames(names, owner);
@@ -265,7 +285,7 @@ public static class CSharpReviewQueries {
         return names;
     }
 
-    private static void AddTypeNames(HashSet<string> names, ISymbol type) {
+    internal static void AddTypeNames(HashSet<string> names, ISymbol type) {
         names.Add(type.Name);
         if (type.Name.EndsWith("Attribute", StringComparison.Ordinal) && type.Name.Length > "Attribute".Length)
             names.Add(type.Name[..^"Attribute".Length]);
@@ -403,8 +423,8 @@ public static class CSharpReviewQueries {
         foreach (var tree in trees) {
             var model = compilation.GetSemanticModel(tree);
             foreach (var node in tree.GetRoot(cancellationToken).DescendantNodes()) {
-                // A local's declared symbol binds its whole method body: skip a declaration whose name cannot match.
-                if (DeclaredName(node) is { } declared && !MayMatchName(declared, query))
+                // A declaration's symbol binds its whole body: skip a declaration whose name cannot match.
+                if ((DeclaredName(node) ?? DeclarationSyntaxName(node)) is { } declared && !MayMatchName(declared, query))
                     continue;
                 var symbols = DeclaredSymbols(node, model, cancellationToken);
                 foreach (var symbol in symbols) {
@@ -455,7 +475,7 @@ public static class CSharpReviewQueries {
         return matches[0];
     }
 
-    private static void CollectMetadataSymbols(
+    internal static void CollectMetadataSymbols(
         ISymbol symbol, HashSet<ISymbol> seen, List<ISymbol> candidates) {
         if (!seen.Add(symbol))
             return;
@@ -476,7 +496,7 @@ public static class CSharpReviewQueries {
     }
 
     /// <summary>A bare type name means the type, not its own constructors; a constructor still needs its signature or a qualified owner.</summary>
-    private static INamedTypeSymbol? CollapseTypeWithItsConstructors(IReadOnlyList<ISymbol> matches) {
+    internal static INamedTypeSymbol? CollapseTypeWithItsConstructors(IReadOnlyList<ISymbol> matches) {
         INamedTypeSymbol? onlyType = null;
         foreach (var symbol in matches) {
             if (symbol is INamedTypeSymbol type) {
@@ -512,7 +532,7 @@ public static class CSharpReviewQueries {
         return target.Name;
     }
 
-    private static IEnumerable<ISymbol?> DeclaredSymbols(SyntaxNode node, SemanticModel model, CancellationToken cancellationToken) {
+    internal static IEnumerable<ISymbol?> DeclaredSymbols(SyntaxNode node, SemanticModel model, CancellationToken cancellationToken) {
         switch (node) {
             case BaseTypeDeclarationSyntax or DelegateDeclarationSyntax or MethodDeclarationSyntax
                 or ConstructorDeclarationSyntax or DestructorDeclarationSyntax or PropertyDeclarationSyntax
@@ -525,7 +545,7 @@ public static class CSharpReviewQueries {
         }
     }
 
-    private static string QualifiedName(ISymbol symbol) {
+    internal static string QualifiedName(ISymbol symbol) {
         if (symbol is IMethodSymbol { MethodKind: MethodKind.Constructor } constructor && constructor.ContainingType is { } owner)
             return $"{owner.ToDisplayString(QualifiedTypeDisplay)}.{owner.Name}";
         if (symbol.ContainingType is { } type)
@@ -535,7 +555,7 @@ public static class CSharpReviewQueries {
         return symbol.Name;
     }
 
-    private static IReadOnlyList<string> MissingSymbolCandidates(string query, IEnumerable<ISymbol> candidates) {
+    internal static IReadOnlyList<string> MissingSymbolCandidates(string query, IEnumerable<ISymbol> candidates) {
         if (!query.Contains('.'))
             return [];
         var segments = query.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -615,7 +635,7 @@ public static class CSharpReviewQueries {
     /// of one, so it is the name, ends with the name after one of those separators, or the name ends with a dot and the
     /// query.
     /// </summary>
-    private static bool MayMatchName(string name, string query) {
+    internal static bool MayMatchName(string name, string query) {
         if (name.Length == 0 || query is [.., ')' or ']' or '>' or '?'])
             return true;
         if (query.Length > name.Length)
@@ -629,7 +649,7 @@ public static class CSharpReviewQueries {
     /// that name or with <c>)</c>; null for any other node, and for a parameter with a default value or attributes, whose
     /// minimally qualified form can end with the value (<c>int? t = null</c>).
     /// </summary>
-    private static string? DeclaredName(SyntaxNode node) => node switch {
+    internal static string? DeclaredName(SyntaxNode node) => node switch {
         VariableDeclaratorSyntax variable => variable.Identifier.ValueText,
         SingleVariableDesignationSyntax designation => designation.Identifier.ValueText,
         ForEachStatementSyntax forEach => forEach.Identifier.ValueText,
@@ -638,7 +658,33 @@ public static class CSharpReviewQueries {
         _ => null,
     };
 
-    private static bool Matches(ISymbol symbol, string query) {
+    /// <summary>The identifier a type or member declaration carries, for a syntax-only necessary-condition skip.</summary>
+    internal static string? DeclarationSyntaxName(SyntaxNode node) => node switch {
+        BaseTypeDeclarationSyntax type => type.Identifier.ValueText,
+        DelegateDeclarationSyntax @delegate => @delegate.Identifier.ValueText,
+        MethodDeclarationSyntax method => method.Identifier.ValueText,
+        ConstructorDeclarationSyntax constructor => constructor.Identifier.ValueText,
+        DestructorDeclarationSyntax destructor => destructor.Identifier.ValueText,
+        PropertyDeclarationSyntax property => property.Identifier.ValueText,
+        EventDeclarationSyntax @event => @event.Identifier.ValueText,
+        EnumMemberDeclarationSyntax member => member.Identifier.ValueText,
+        _ => null,
+    };
+
+    internal static bool MayContainName(SyntaxTree tree, HashSet<string> names, CancellationToken cancellationToken) {
+        var text = tree.GetText(cancellationToken).ToString();
+        // Every file has var/dynamic; when the target also has a real name, only a file carrying that name can refer to it.
+        var candidates = names.Count > 1
+            ? names.Where(static name => name is not ("var" or "dynamic" or "nint" or "nuint"))
+            : names;
+        foreach (var name in candidates) {
+            if (text.Contains(name, StringComparison.Ordinal))
+                return true;
+        }
+        return false;
+    }
+
+    internal static bool Matches(ISymbol symbol, string query) {
         var forms = new List<string> {
             symbol.Name,
             symbol.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat),
@@ -665,16 +711,16 @@ public static class CSharpReviewQueries {
         return false;
     }
 
-    private static bool SameSymbol(ISymbol left, ISymbol right) =>
+    internal static bool SameSymbol(ISymbol left, ISymbol right) =>
         SymbolEqualityComparer.Default.Equals(Normalize(left), Normalize(right));
 
-    private static ISymbol Normalize(ISymbol symbol) {
+    internal static ISymbol Normalize(ISymbol symbol) {
         if (symbol is IMethodSymbol { ReducedFrom: { } reduced })
             symbol = reduced;
         return symbol.OriginalDefinition;
     }
 
-    private static bool IsCallSite(SimpleNameSyntax name, ISymbol target) {
+    internal static bool IsCallSite(SimpleNameSyntax name, ISymbol target) {
         if (target is not IMethodSymbol)
             return false;
         SyntaxNode? parent = name.Parent;
@@ -685,14 +731,14 @@ public static class CSharpReviewQueries {
         return parent is InvocationExpressionSyntax;
     }
 
-    private static string? EnclosingMember(Compilation compilation, Location location) {
+    internal static string? EnclosingMember(Compilation compilation, Location location) {
         if (location.SourceTree is not { } tree)
             return null;
         var model = compilation.GetSemanticModel(tree);
         return model.GetEnclosingSymbol(location.SourceSpan.Start)?.ToDisplayString(SymbolDisplayFormat.CSharpShortErrorMessageFormat);
     }
 
-    private static void AddHit(
+    internal static void AddHit(
         List<CSharpReferenceHit> hits, Location location, string kind, string text, string? member) {
         if (!location.IsInSource || location.SourceTree is not { } tree)
             return;

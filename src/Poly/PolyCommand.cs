@@ -176,7 +176,7 @@ internal static class PolyCommand {
             TreatUnmatchedTokensAsErrors = false,
         };
         command.Options.Add(new HelpOption());
-        var codeRoot = ValueOption("--code-root", "Also serve poly_conversions and poly_analyze, which read source files in this directory and nothing outside it.");
+        var codeRoot = ValueOption("--code-root", "Also serve poly_conversions, poly_analyze and poly_impact, which read source files in this directory and nothing outside it.");
         codeRoot.Validators.Add(result => {
             if (result.Tokens.Count > 1 || result.IdentifierTokenCount > 1)
                 result.AddError("--code-root is given once.");
@@ -189,6 +189,7 @@ internal static class PolyCommand {
         command.SetAction(async (parseResult, cancellationToken) => {
             Func<ConversionsRequest, CancellationToken, Task<ConversionsAnswer>>? conversions = null;
             Func<AnalyzeRequest, CancellationToken, Task<AnalyzeAnswer>>? analyze = null;
+            Func<ImpactRequest, CancellationToken, Task<ImpactAnswer>>? impact = null;
             var allowProjectEvaluation = parseResult.GetValue(allowProjectEval);
             if (allowProjectEvaluation && LastValue(parseResult, codeRoot) is null) {
                 parseResult.InvocationConfiguration.Error.WriteLine("poly: --allow-project-eval needs --code-root.");
@@ -199,6 +200,7 @@ internal static class PolyCommand {
                     var root = new CodeRoot(directory, allowProjectEvaluation: allowProjectEvaluation);
                     conversions = new ConversionsTool(Conversions(), root).AnswerAsync;
                     analyze = new AnalyzeTool(Analyze(), root).AnswerAsync;
+                    impact = new ImpactTool(new ImpactQueries(allowProjectEvaluation, root)).AnswerAsync;
                 }
                 catch (Exception ex) when (ex is PackageInputException or ArgumentException or IOException or UnauthorizedAccessException) {
                     parseResult.InvocationConfiguration.Error.WriteLine($"poly: {ex.Message}");
@@ -214,6 +216,7 @@ internal static class PolyCommand {
                 gateCatalog: ProductCatalog.Catalog,
                 conversions: conversions,
                 analyze: analyze,
+                impact: impact,
                 allowProjectEvaluation: allowProjectEvaluation);
             return 0;
         });

@@ -88,3 +88,57 @@ Poly.Extensions.CSharp.Roslyn.SymbolNotFoundException
 Poly.Extensions.CSharp.Roslyn.SymbolNotFoundException.Candidates.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Poly.Extensions.CSharp.Roslyn.SymbolNotFoundException.Query.get -> string!
 Poly.Extensions.CSharp.Roslyn.SymbolNotFoundException.SymbolNotFoundException(string! query, System.Collections.Generic.IReadOnlyList<string!>! candidates) -> void
+Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceDocument
+override Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceDocument.ToString() -> string!
+static Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceDocument.operator !=(Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceDocument? left, Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceDocument? right) -> bool
+static Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceDocument.operator ==(Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceDocument? left, Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceDocument? right) -> bool
+override Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceDocument.GetHashCode() -> int
+override Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceDocument.Equals(object? obj) -> bool
+Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceDocument.Equals(Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceDocument? other) -> bool
+Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceDocument.<Clone>$() -> Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceDocument!
+Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceDocument.Deconstruct(out string! File, out string! FullPath, out string? Text) -> void
+Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceDocument.File.get -> string!
+Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceDocument.File.init -> void
+Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceDocument.FullPath.get -> string!
+Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceDocument.FullPath.init -> void
+Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceDocument.Text.get -> string?
+Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceDocument.Text.init -> void
+Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceIndex
+Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceProject.Name.get -> string!
+Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceProject.Name.init -> void
+Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceProject.File.get -> string!
+Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceProject.File.init -> void
+Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceProject.References.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceProject.Documents.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceDocument!>!
+Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceProject.Options.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceProject.References.init -> void
+Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceProject.ProjectReferences.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceProject.Documents.init -> void
+Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceProject.Options.init -> void
+Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceProject.ProjectReferences.init -> void
+Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceProject
+override Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceProject.ToString() -> string!
+static Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceProject.operator !=(Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceProject? left, Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceProject? right) -> bool
+static Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceProject.operator ==(Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceProject? left, Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceProject? right) -> bool
+override Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceProject.GetHashCode() -> int
+override Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceProject.Equals(object? obj) -> bool
+Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceProject.Equals(Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceProject? other) -> bool
+Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceProject.<Clone>$() -> Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceProject!
+Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceProject.Deconstruct(out string! Name, out string! File, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceDocument!>! Documents, out System.Collections.Generic.IReadOnlyList<string!>! References, out System.Collections.Generic.IReadOnlyList<string!>! ProjectReferences, out System.Collections.Generic.IReadOnlyDictionary<string!, string!>! Options) -> void
+Poly.Extensions.CSharp.Roslyn.CSharpReferenceHit.Project.get -> string?
+Poly.Extensions.CSharp.Roslyn.CSharpReferenceHit.Project.init -> void
+Poly.Extensions.CSharp.Roslyn.CSharpReferenceAnswer.Status.get -> string!
+Poly.Extensions.CSharp.Roslyn.CSharpReferenceAnswer.Candidates.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.Extensions.CSharp.Roslyn.CSharpReferenceAnswer.Candidates.init -> void
+Poly.Extensions.CSharp.Roslyn.CSharpReferenceAnswer.DeclaringProject.get -> string?
+Poly.Extensions.CSharp.Roslyn.CSharpReferenceAnswer.Status.init -> void
+Poly.Extensions.CSharp.Roslyn.CSharpReferenceAnswer.DependentProjects.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.Extensions.CSharp.Roslyn.CSharpReferenceAnswer.Coverage.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.CoverageLedgerEntry!>!
+Poly.Extensions.CSharp.Roslyn.CSharpReferenceAnswer.DependentProjects.init -> void
+Poly.Extensions.CSharp.Roslyn.CSharpReferenceAnswer.DeclaringProject.init -> void
+Poly.Extensions.CSharp.Roslyn.CSharpReferenceAnswer.Coverage.init -> void
+Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceDocument.CSharpWorkspaceDocument(string! File, string! FullPath, string? Text = null) -> void
+Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceProject.CSharpWorkspaceProject(string! Name, string! File, System.Collections.Generic.IReadOnlyList<Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceDocument!>! Documents, System.Collections.Generic.IReadOnlyList<string!>! References, System.Collections.Generic.IReadOnlyList<string!>! ProjectReferences, System.Collections.Generic.IReadOnlyDictionary<string!, string!>! Options) -> void
+Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceIndex.CSharpWorkspaceIndex(System.Collections.Generic.IReadOnlyList<Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceProject!>! projects, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> void
+Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceIndex.Search(string! symbol, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> Poly.Extensions.CSharp.Roslyn.CSharpReferenceAnswer!
+Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceIndex.Dispose() -> void

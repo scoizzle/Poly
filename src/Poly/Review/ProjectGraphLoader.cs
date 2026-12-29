@@ -16,6 +16,7 @@ internal sealed record ProjectGraphNode(
     bool IsTest,
     IReadOnlyDictionary<string, string> Options,
     IReadOnlyList<string> ExternalReferences,
+    IReadOnlyList<string> InternalsVisibleTo,
     bool NeedsEvaluation,
     bool EvaluationAllowed);
 
@@ -73,7 +74,7 @@ internal static class ProjectGraphLoader {
             .Select(project => cache.TryGetValue(project, out var node)
                 ? node with { RelativePath = Relative(root, node.FullPath) }
                 : new ProjectGraphNode(project, Relative(root, project), Path.GetFileNameWithoutExtension(project), false,
-                    [], [], false, new Dictionary<string, string>(), [], false, allowProjectEvaluation))
+                    [], [], false, new Dictionary<string, string>(), [], [], false, allowProjectEvaluation))
             .OrderBy(node => node.RelativePath, StringComparer.Ordinal)
             .ToList();
         var edges = nodes
@@ -104,7 +105,7 @@ internal static class ProjectGraphLoader {
                     continue;
                 if (allowedPath is not null && !allowedPath(current)) {
                     cache[current] = new ProjectGraphNode(current, Relative(root, current), Path.GetFileNameWithoutExtension(current),
-                        false, [], [], false, new Dictionary<string, string>(), [], false, allowProjectEvaluation);
+                        false, [], [], false, new Dictionary<string, string>(), [], [], false, allowProjectEvaluation);
                     continue;
                 }
                 var exists = File.Exists(current);
@@ -120,7 +121,7 @@ internal static class ProjectGraphLoader {
                 cache[current] = new(
                     current, Relative(root, current), Path.GetFileNameWithoutExtension(current), exists, references,
                     details.Documents, details.IsTest, details.Options, details.ExternalReferences,
-                    needsEvaluation, allowProjectEvaluation);
+                    details.InternalsVisibleTo, needsEvaluation, allowProjectEvaluation);
                 foreach (var reference in references)
                     pending.Enqueue(reference);
             }
@@ -131,8 +132,9 @@ internal static class ProjectGraphLoader {
         IReadOnlyList<string> Documents,
         bool IsTest,
         IReadOnlyDictionary<string, string> Options,
-        IReadOnlyList<string> ExternalReferences) {
-        internal static Details Empty { get; } = new([], false, new Dictionary<string, string>(), []);
+        IReadOnlyList<string> ExternalReferences,
+        IReadOnlyList<string> InternalsVisibleTo) {
+        internal static Details Empty { get; } = new([], false, new Dictionary<string, string>(), [], []);
     }
 
     private static Details ReadProjectDetails(
@@ -184,6 +186,21 @@ internal static class ProjectGraphLoader {
             .Concat(usings).DistinctBy(static text => text.Split('=')[0]));
         AddOption("GlobalUsings", globalUsings);
 
+        var internalsVisibleTo = new List<string>();
+        foreach (var item in document.Descendants().Where(static element => element.Name.LocalName == "InternalsVisibleTo")) {
+            var include = item.Attribute("Include")?.Value;
+            if (!string.IsNullOrWhiteSpace(include))
+                internalsVisibleTo.Add(include!.Split(',')[0].Trim());
+        }
+        foreach (var item in document.Descendants().Where(static element => element.Name.LocalName == "AssemblyAttribute")) {
+            if (!string.Equals(item.Attribute("Include")?.Value, "System.Runtime.CompilerServices.InternalsVisibleToAttribute", StringComparison.Ordinal))
+                continue;
+            var parameter = item.Elements().FirstOrDefault(static element => element.Name.LocalName == "_Parameter1")?.Value
+                ?? item.Attribute("_Parameter1")?.Value;
+            if (!string.IsNullOrWhiteSpace(parameter))
+                internalsVisibleTo.Add(parameter!.Split(',')[0].Trim());
+        }
+
         var external = new List<string>();
         foreach (var reference in document.Descendants().Where(static element => element.Name.LocalName == "Reference")) {
             var hint = ChildValue(reference, "HintPath");
@@ -222,7 +239,8 @@ internal static class ProjectGraphLoader {
                     || package.StartsWith("NUnit", StringComparison.OrdinalIgnoreCase)
                     || package.StartsWith("MSTest", StringComparison.OrdinalIgnoreCase)
                     || package.StartsWith("Microsoft.NET.Test.Sdk", StringComparison.OrdinalIgnoreCase));
-        return new Details(compile, isTest, options, external);
+        return new Details(compile, isTest, options, external,
+            internalsVisibleTo.Distinct(StringComparer.Ordinal).ToList());
     }
 
     private static bool ContainsVariable(string value) => value.Contains("$(") || value.Contains("@(") || value.Contains("%(");

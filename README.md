@@ -140,12 +140,14 @@ each its own compilation unit; with no path and piped stdin, stdin is one docume
 - **`poly refs <symbol> <path>`** answers "who uses this symbol, and what does changing it affect?" across a
   `.slnx` solution, `.csproj` project, directory or single C# file. It returns the declaration, references
   grouped by project, file and enclosing member, call sites (`--callers` filters to calls), tests that
-  reference it, dependent projects and a coverage ledger for anything unresolved; an ambiguous name returns
-  its candidates instead of guessing. It reads only projects that can depend on the declaring project,
-  prefilters files by text before binding, and `--format json` carries the full structured answer. The MCP
-  tool `poly_impact` exposes the same query behind `poly mcp --code-root` and is meant to be used instead of
-  grep/rg for symbol lookup, callers, tests and impact; `poly graph` shows the project-reference graph it
-  uses for dependent projects.
+  reference it, only dependent projects that can actually reach the symbol given its accessibility (including
+  `InternalsVisibleTo` friends and derived projects for protected members), and a coverage ledger for anything
+  unresolved; an ambiguous name returns its candidates instead of guessing. Text output is compact (`file:line`,
+  kind, enclosing member and the trimmed source line); `--format json` carries full detail and signatures. It
+  reads only projects that can depend on the declaring project, prefilters files by text before binding, and
+  `--format json` carries the full structured answer. The MCP tool `poly_impact` exposes the same query behind
+  `poly mcp --code-root` and is meant to be used instead of grep/rg for symbol lookup, callers, tests and
+  impact; `poly graph` shows the project-reference graph it uses for dependent projects.
 - **Install:** from the repo root, pack the local tool and install only that package; a
   temporary `nuget.config` with `<clear/>` keeps nuget.org's older `Poly` package out of
   resolution. This is a throwaway smoke install in a temp directory; for a lasting install,
@@ -208,9 +210,12 @@ dotnet run --project src/Poly/Poly.csproj -- refs Lib.Target.Value src/App/App.c
 
 `poly refs` takes a symbol name (optionally qualified `Type.Member` or a signature such as `Type.Member(int)`)
 and a `.slnx` solution, `.csproj` project, directory or C# file. The answer names the declaration, groups
-references by project/file/enclosing member, lists caller sites and tests, lists dependent projects and
-reports unresolved coverage. Ambiguous names return their candidates and exit 1. `--framework`, `--reference`,
-`--lang-version` and `--define` tune compilation for loose files and directories.
+references by project/file/enclosing member, lists caller sites and tests, lists only dependent projects that
+can reach the symbol given its accessibility, and reports unresolved coverage. Text lines are compact
+(`file:line  kind  enclosing member  source line`); JSON keeps the full detail. Ambiguous names return their
+candidates and exit 1. `--framework`, `--reference`, `--lang-version` and `--define` tune compilation for loose
+files and directories (in workspace mode `--lang-version`/`--define` override compile options and `--framework`
+is recorded in the coverage ledger as not evaluated).
 
 ### Validate cross-boundary data contracts
 

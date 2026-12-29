@@ -72,6 +72,7 @@ internal static class ImpactReport {
         text = hit.Text,
         member = hit.Member,
         isTest = hit.IsTest,
+        sourceLine = hit.SourceLine,
     };
 
     private static Dictionary<string, object?> EntryJson(CoverageLedgerEntry entry) {
@@ -108,11 +109,21 @@ internal static class ImpactReport {
             return text.ToString();
         }
         if (result.Declaration is { } declaration) {
-            text.Append("declaration: ");
-            if (declaration.Project is not null)
-                text.Append(declaration.Project).Append(' ');
-            text.Append(declaration.File).Append(':').Append(declaration.Line).Append(':').Append(declaration.Column)
-                .Append("  ").Append(result.Symbol).Append('\n');
+            if (declaration.Kind == "declaration (metadata)") {
+                text.Append("declaration (metadata) ").Append(declaration.File).Append('\n');
+            }
+            else {
+                text.Append("declaration: ");
+                if (declaration.Project is not null)
+                    text.Append(declaration.Project).Append(' ');
+                text.Append(declaration.File).Append(':').Append(declaration.Line)
+                    .Append("  ").Append(declaration.Kind);
+                if (!string.IsNullOrEmpty(declaration.Member))
+                    text.Append("  ").Append(declaration.Member);
+                if (!string.IsNullOrEmpty(declaration.SourceLine))
+                    text.Append("  ").Append(declaration.SourceLine);
+                text.Append('\n');
+            }
         }
         if (result.References.Count == 0) {
             text.Append("no references for ").Append(result.Symbol).Append('\n');
@@ -122,35 +133,28 @@ internal static class ImpactReport {
         foreach (var project in result.Projects) {
             if (project.Project.Length > 0)
                 text.Append("  project ").Append(project.Project).Append(project.IsTest ? " [test]" : "").Append('\n');
-            foreach (var file in project.Files) {
-                if (project.Project.Length > 0)
-                    text.Append("    file ").Append(file.File).Append('\n');
-                foreach (var member in file.Members) {
-                    if (project.Project.Length > 0 && member.Member.Length > 0)
-                        text.Append("      member ").Append(member.Member).Append('\n');
-                    foreach (var hit in member.References) {
-                        if (hit.Kind == "declaration (metadata)") {
-                            text.Append("        declaration (metadata) ").Append(hit.File).Append('\n');
-                            continue;
-                        }
-                        text.Append("        ").Append(Location(hit)).Append("  ").Append(hit.Kind).Append("  ")
-                            .Append(result.Symbol)
-                            .Append(hit.Member is null ? "" : $"  in {hit.Member}").Append('\n');
-                    }
+            foreach (var hit in project.Files.SelectMany(static file => file.Members).SelectMany(static member => member.References)) {
+                if (hit.Kind == "declaration (metadata)") {
+                    text.Append("    declaration (metadata) ").Append(hit.File).Append('\n');
+                    continue;
                 }
+                text.Append("    ").Append(hit.File).Append(':').Append(hit.Line).Append("  ").Append(hit.Kind);
+                if (!string.IsNullOrEmpty(hit.Member))
+                    text.Append("  ").Append(hit.Member);
+                if (!string.IsNullOrEmpty(hit.SourceLine))
+                    text.Append("  ").Append(hit.SourceLine);
+                text.Append('\n');
             }
         }
         if (result.Callers.Count > 0) {
             text.Append("Callers (").Append(result.Callers.Count).Append("):\n");
             foreach (var hit in result.Callers)
-                text.Append("  ").Append(Location(hit)).Append("  ").Append(hit.Kind).Append("  ")
-                    .Append(result.Symbol).Append(hit.Member is null ? "" : $"  in {hit.Member}").Append('\n');
+                AppendHit(text, hit);
         }
         if (result.Tests.Count > 0) {
             text.Append("Tests (").Append(result.Tests.Count).Append("):\n");
             foreach (var hit in result.Tests)
-                text.Append("  ").Append(Location(hit)).Append("  ").Append(hit.Kind).Append("  ")
-                    .Append(result.Symbol).Append(hit.Member is null ? "" : $"  in {hit.Member}").Append('\n');
+                AppendHit(text, hit);
         }
         if (result.DependentProjects.Count > 0) {
             text.Append("Dependent projects (").Append(result.DependentProjects.Count).Append("):\n");
@@ -166,6 +170,16 @@ internal static class ImpactReport {
         }
         return text.ToString();
 
-        static string Location(ImpactReference hit) => $"{hit.File}:{hit.Line}:{hit.Column}";
+        static void AppendHit(StringBuilder text, ImpactReference hit) {
+            text.Append("  ");
+            if (hit.Project is not null)
+                text.Append(hit.Project).Append("  ");
+            text.Append(hit.File).Append(':').Append(hit.Line).Append("  ").Append(hit.Kind);
+            if (!string.IsNullOrEmpty(hit.Member))
+                text.Append("  ").Append(hit.Member);
+            if (!string.IsNullOrEmpty(hit.SourceLine))
+                text.Append("  ").Append(hit.SourceLine);
+            text.Append('\n');
+        }
     }
 }

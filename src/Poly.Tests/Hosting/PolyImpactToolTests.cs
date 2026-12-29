@@ -62,6 +62,11 @@ public class PolyImpactToolTests {
         var second = await Answer(tool, "Lib.Target.Value", "Test.slnx");
         await Assert.That(second["references"]!.AsArray().Count(static hit => (string)hit!["kind"]! == "call")).IsEqualTo(2);
         await Assert.That(second["references"]!.AsArray().Any(static hit => (int)hit!["line"]! == 4)).IsTrue();
+
+        Write(root, "App/Extra.cs", "using Lib; public class Extra { public int Run() => Target.Value(); }");
+        var third = await Answer(tool, "Lib.Target.Value", "Test.slnx");
+        await Assert.That(third["references"]!.AsArray().Any(static hit =>
+            (string)hit!["file"]! == "Extra.cs" && (string)hit["kind"]! == "call")).IsTrue();
     }
 
     [Test]

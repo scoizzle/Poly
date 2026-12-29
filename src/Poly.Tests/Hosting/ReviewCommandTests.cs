@@ -287,8 +287,9 @@ public class ReviewCommandTests {
 
         var textRun = Run(["refs", file, "Helper"]);
         await Assert.That(textRun.Exit).IsEqualTo(0);
-        await Assert.That(textRun.Out).Contains("a.cs:5:5  declaration  Demo.Greeter.Helper(int)");
+        await Assert.That(textRun.Out).Contains("a.cs:5  declaration  Greeter  private string Helper(int x)");
         await Assert.That(textRun.Out).Contains("call");
+        await Assert.That(textRun.Out).DoesNotContain("Demo.Greeter.Helper(int)");
     }
 
     [Test]
@@ -1113,6 +1114,74 @@ public class ReviewCommandTests {
 
         await Assert.That(run.Exit).IsEqualTo(1);
         await Assert.That(run.Err).Contains("C.M(int, int)").And.Contains("C.M(string, string)");
+    }
+
+    private static string AccessibilitySolution(string directory, bool friend) {
+        Write(directory, "Lib/Lib.csproj", $"""
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+              <ItemGroup>{(friend ? "<InternalsVisibleTo Include=\"App\" />" : "")}</ItemGroup>
+            </Project>
+            """);
+        Write(directory, "Lib/Widget.cs", """
+            namespace L;
+            public class Widget {
+                public int PublicValue() => 1;
+                private int PrivateValue() => 2;
+                internal int InternalValue() => 3;
+                public int UsePrivate() => PrivateValue();
+                public int UseInternal() => InternalValue();
+            }
+            """);
+        Write(directory, "App/App.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+              <ItemGroup><ProjectReference Include="../Lib/Lib.csproj" /></ItemGroup>
+            </Project>
+            """);
+        Write(directory, "App/Use.cs", friend ? """
+            using L;
+            public class Use {
+                public int Run(Widget w) => w.PublicValue() + w.InternalValue();
+            }
+            """ : """
+            using L;
+            public class Use {
+                public int Run(Widget w) => w.PublicValue();
+            }
+            """);
+        return Write(directory, "Test.slnx", """
+            <Solution><Project Path="Lib/Lib.csproj" /><Project Path="App/App.csproj" /></Solution>
+            """);
+    }
+
+    [Test]
+    public async Task Refs_Solution_PrivateAndInternalMembersListOnlyReachableProjects() {
+        var dir = HostingTestSupport.TempDir();
+        var solution = AccessibilitySolution(dir, friend: false);
+
+        foreach (var symbol in (string[])["L.Widget.PrivateValue", "L.Widget.InternalValue"]) {
+            var run = Run(["refs", symbol, solution, "--format", "json"]);
+            await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err);
+            var json = JsonNode.Parse(run.Out)!;
+            await Assert.That(json["dependentProjects"]!.AsArray().Count).IsEqualTo(0).Because(symbol);
+            await Assert.That(json["references"]!.AsArray().All(hit => (string)hit!["project"]! == "Lib/Lib.csproj")).IsTrue().Because(symbol);
+        }
+
+        var publicRun = Run(["refs", "L.Widget.PublicValue", solution, "--format", "json"]);
+        await Assert.That(publicRun.Exit).IsEqualTo(0).Because(publicRun.Err);
+        await Assert.That(JsonNode.Parse(publicRun.Out)!["dependentProjects"]!.AsArray()
+            .Select(item => (string)item!).ToList()).IsEquivalentTo(new[] { "App/App.csproj" });
+
+        var friendDir = HostingTestSupport.TempDir();
+        var friendSolution = AccessibilitySolution(friendDir, friend: true);
+        var friendRun = Run(["refs", "L.Widget.InternalValue", friendSolution, "--format", "json"]);
+        await Assert.That(friendRun.Exit).IsEqualTo(0).Because(friendRun.Err);
+        var friendJson = JsonNode.Parse(friendRun.Out)!;
+        await Assert.That(friendJson["dependentProjects"]!.AsArray().Select(item => (string)item!).ToList())
+            .IsEquivalentTo(new[] { "App/App.csproj" });
+        await Assert.That(friendJson["references"]!.AsArray().Any(hit =>
+            (string)hit!["project"]! == "App/App.csproj" && (string)hit["kind"]! == "call")).IsTrue().Because(friendRun.Out);
     }
 
 }

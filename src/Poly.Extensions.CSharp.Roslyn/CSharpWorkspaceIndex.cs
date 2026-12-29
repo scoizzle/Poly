@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -33,7 +35,10 @@ public sealed record CSharpWorkspaceProject(
     IReadOnlyList<string> References,
     /// <summary>Referenced project names (<see cref="Name"/>) within this workspace.</summary>
     IReadOnlyList<string> ProjectReferences,
-    IReadOnlyDictionary<string, string> Options);
+    IReadOnlyDictionary<string, string> Options) {
+    /// <summary>Assembly names granted internal access by the project file's InternalsVisibleTo items.</summary>
+    public IReadOnlyList<string> InternalsVisibleTo { get; init; } = [];
+}
 
 /// <summary>
 /// A loaded multi-project C# workspace: one compilation per project (with project references chained as compilation
@@ -48,6 +53,10 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
     private readonly List<CoverageLedgerEntry> _coverage = [];
     private readonly Dictionary<string, List<string>> _dependents = new(StringComparer.Ordinal);
     private readonly HashSet<string> _compiling = [];
+    private readonly Dictionary<string, CSharpReferenceAnswer> _searchCache = new(StringComparer.Ordinal);
+    private readonly object _cacheGate = new();
+    private IReadOnlyList<ISymbol>? _metadataSymbols;
+    private HashSet<string>? _metadataNames;
 
     private sealed record RawDocument(string File, string Text);
 
@@ -103,6 +112,11 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
             var globals = new List<SyntaxTree>();
             if (settings.GlobalUsings.Length > 0)
                 globals.Add(CSharpSyntaxTree.ParseText(settings.GlobalUsings, settings.Parse, "__GlobalUsings.cs", cancellationToken: cancellationToken));
+            if (project.InternalsVisibleTo.Count > 0) {
+                var attributes = string.Concat(project.InternalsVisibleTo.Select(friend =>
+                    $"[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"{friend.Replace("\\", "\\\\").Replace("\"", "\\\"")}\")]\n"));
+                globals.Add(CSharpSyntaxTree.ParseText(attributes, settings.Parse, "__AssemblyInfo.cs", cancellationToken: cancellationToken));
+            }
             var external = new List<MetadataReference>();
             foreach (var path in project.References.Distinct(StringComparer.Ordinal)) {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -155,6 +169,8 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         }
         state.TreeByFile[document.File] = tree;
         state.ParsedTrees.Add(tree);
+        lock (_cacheGate)
+            _searchCache.Clear();
         return true;
     }
 
@@ -181,7 +197,14 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
     public CSharpReferenceAnswer Search(string symbol, CancellationToken cancellationToken = default) {
         ArgumentException.ThrowIfNullOrWhiteSpace(symbol);
         var query = symbol.Trim();
-        return ExecutionStack.RunOnParseStack(() => SearchCore(query, cancellationToken));
+        lock (_cacheGate) {
+            if (_searchCache.TryGetValue(query, out var cached))
+                return cached;
+        }
+        var answer = ExecutionStack.RunOnParseStack(() => SearchCore(query, cancellationToken));
+        lock (_cacheGate)
+            _searchCache[query] = answer;
+        return answer;
     }
 
     private CSharpReferenceAnswer SearchCore(string query, CancellationToken cancellationToken) {
@@ -190,7 +213,7 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         string? declaringProject = null;
         var metadataTarget = false;
         if (matches.Count == 0) {
-            var (metadataMatches, metadataProject) = ResolveMetadataSymbol(query);
+            var (metadataMatches, metadataProject) = ResolveMetadataSymbol(query, cancellationToken);
             if (metadataMatches.Count == 0)
                 return new CSharpReferenceAnswer(query, query, "", []) {
                     Status = "notFound",
@@ -228,8 +251,8 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
 
         var searchable = declaringProject is null || metadataTarget
             ? _projects.Select(static project => project.Name).ToList()
-            : DependentClosure(declaringProject);
-        var hitList = new List<CSharpReferenceHit>();
+            : ReachableProjects(target, declaringProject, cancellationToken);
+        var hitList = new ConcurrentBag<CSharpReferenceHit>();
         if (target.DeclaringSyntaxReferences.IsEmpty) {
             hitList.Add(new(BuildMetadataFileName(target), 0, 0, 0, 0, "declaration (metadata)", target.Name, null) {
                 Project = declaringProject,
@@ -268,10 +291,13 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
             if (matchingDocuments.Count == 0)
                 continue;
             var compilation = GetCompilation(projectName, cancellationToken);
-            foreach (var (document, documentNames) in matchingDocuments) {
-                cancellationToken.ThrowIfCancellationRequested();
+            Parallel.ForEach(matchingDocuments, new ParallelOptions {
+                CancellationToken = cancellationToken,
+                MaxDegreeOfParallelism = Environment.ProcessorCount,
+            }, matching => {
+                var (document, documentNames) = matching;
                 if (!state.TreeByFile.TryGetValue(document.File, out var tree) || tree is null)
-                    continue;
+                    return;
                 var model = compilation.GetSemanticModel(tree);
                 foreach (var node in tree.GetRoot(cancellationToken).DescendantNodes()) {
                     cancellationToken.ThrowIfCancellationRequested();
@@ -282,7 +308,7 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
                                     || target is INamedTypeSymbol attributeType
                                     && SymbolEqualityComparer.Default.Equals(attributeConstructor.ContainingType, attributeType)))
                                 AddWorkspaceHit(hitList, attribute.Name.GetLocation(), "call", attribute.Name.ToString(),
-                                    Enclosing(compilation, attribute.Name.GetLocation()), projectName);
+                                    Enclosing(model, attribute.Name.GetLocation()), projectName);
                             break;
                         case SimpleNameSyntax name when name.Parent is not AttributeSyntax && documentNames.Contains(name.Identifier.ValueText):
                             var info = model.GetSymbolInfo(name, cancellationToken);
@@ -293,60 +319,60 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
                                 : target is ITypeSymbol or INamespaceSymbol ? "type"
                                 : "reference";
                             AddWorkspaceHit(hitList, name.GetLocation(), kind, name.ToString(),
-                                Enclosing(compilation, name.GetLocation()), projectName);
+                                Enclosing(model, name.GetLocation()), projectName);
                             break;
                         case ObjectCreationExpressionSyntax creation when target is IMethodSymbol { MethodKind: MethodKind.Constructor }:
                             if (model.GetSymbolInfo(creation, cancellationToken).Symbol is IMethodSymbol creationConstructor
                                 && MatchesTarget(creationConstructor, identity))
                                 AddWorkspaceHit(hitList, creation.Type.GetLocation(), "call", creation.Type.ToString(),
-                                    Enclosing(compilation, creation.Type.GetLocation()), projectName);
+                                    Enclosing(model, creation.Type.GetLocation()), projectName);
                             break;
                         case ImplicitObjectCreationExpressionSyntax implicitCreation when target is IMethodSymbol { MethodKind: MethodKind.Constructor }:
                             if (model.GetSymbolInfo(implicitCreation, cancellationToken).Symbol is IMethodSymbol implicitConstructor
                                 && MatchesTarget(implicitConstructor, identity))
                                 AddWorkspaceHit(hitList, implicitCreation.NewKeyword.GetLocation(), "call", "new()",
-                                    Enclosing(compilation, implicitCreation.NewKeyword.GetLocation()), projectName);
+                                    Enclosing(model, implicitCreation.NewKeyword.GetLocation()), projectName);
                             break;
                         case ConstructorInitializerSyntax initializer when target is IMethodSymbol { MethodKind: MethodKind.Constructor }:
                             if (model.GetSymbolInfo(initializer, cancellationToken).Symbol is IMethodSymbol initializerConstructor
                                 && MatchesTarget(initializerConstructor, identity))
                                 AddWorkspaceHit(hitList, initializer.ThisOrBaseKeyword.GetLocation(), "call",
                                     initializer.ThisOrBaseKeyword.ValueText,
-                                    Enclosing(compilation, initializer.ThisOrBaseKeyword.GetLocation()), projectName);
+                                    Enclosing(model, initializer.ThisOrBaseKeyword.GetLocation()), projectName);
                             break;
                         case ElementAccessExpressionSyntax element when target is IPropertySymbol { Parameters.IsEmpty: false }:
                             if (model.GetSymbolInfo(element, cancellationToken).Symbol is IPropertySymbol indexer
                                 && MatchesTarget(indexer, identity))
                                 AddWorkspaceHit(hitList, element.ArgumentList.GetLocation(), "call", "[]",
-                                    Enclosing(compilation, element.ArgumentList.GetLocation()), projectName);
+                                    Enclosing(model, element.ArgumentList.GetLocation()), projectName);
                             break;
                         case BinaryExpressionSyntax binary when target is IMethodSymbol { MethodKind: MethodKind.UserDefinedOperator }:
                             if (model.GetSymbolInfo(binary, cancellationToken).Symbol is IMethodSymbol binaryOperator
                                 && MatchesTarget(binaryOperator, identity))
                                 AddWorkspaceHit(hitList, binary.OperatorToken.GetLocation(), "call", binary.OperatorToken.Text,
-                                    Enclosing(compilation, binary.OperatorToken.GetLocation()), projectName);
+                                    Enclosing(model, binary.OperatorToken.GetLocation()), projectName);
                             break;
                         case PrefixUnaryExpressionSyntax prefix when target is IMethodSymbol { MethodKind: MethodKind.UserDefinedOperator }:
                             if (model.GetSymbolInfo(prefix, cancellationToken).Symbol is IMethodSymbol unaryOperator
                                 && MatchesTarget(unaryOperator, identity))
                                 AddWorkspaceHit(hitList, prefix.OperatorToken.GetLocation(), "call", prefix.OperatorToken.Text,
-                                    Enclosing(compilation, prefix.OperatorToken.GetLocation()), projectName);
+                                    Enclosing(model, prefix.OperatorToken.GetLocation()), projectName);
                             break;
                         case PostfixUnaryExpressionSyntax postfix when target is IMethodSymbol { MethodKind: MethodKind.UserDefinedOperator }:
                             if (model.GetSymbolInfo(postfix, cancellationToken).Symbol is IMethodSymbol postfixOperator
                                 && MatchesTarget(postfixOperator, identity))
                                 AddWorkspaceHit(hitList, postfix.OperatorToken.GetLocation(), "call", postfix.OperatorToken.Text,
-                                    Enclosing(compilation, postfix.OperatorToken.GetLocation()), projectName);
+                                    Enclosing(model, postfix.OperatorToken.GetLocation()), projectName);
                             break;
                         case CastExpressionSyntax cast when target is IMethodSymbol { MethodKind: MethodKind.Conversion }:
                             if (model.GetSymbolInfo(cast, cancellationToken).Symbol is IMethodSymbol conversion
                                 && MatchesTarget(conversion, identity))
                                 AddWorkspaceHit(hitList, cast.Type.GetLocation(), "call", cast.Type.ToString(),
-                                    Enclosing(compilation, cast.Type.GetLocation()), projectName);
+                                    Enclosing(model, cast.Type.GetLocation()), projectName);
                             break;
                     }
                 }
-            }
+            });
         }
         var ordered = hitList
             .GroupBy(static hit => (hit.Project, hit.File, hit.Line, hit.Column, hit.EndLine, hit.EndColumn, hit.Kind))
@@ -361,14 +387,14 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
             target.Kind.ToString(), ordered) {
             Status = "resolved",
             DeclaringProject = declaringProject,
-            DependentProjects = declaringProject is null || metadataTarget ? [] : DependentClosure(declaringProject)
+            DependentProjects = declaringProject is null || metadataTarget ? [] : searchable
                 .Where(name => !string.Equals(name, declaringProject, StringComparison.Ordinal))
                 .Order(StringComparer.Ordinal).ToList(),
             Coverage = Coverage(),
         };
 
-        string? Enclosing(Compilation compilation, Location location) =>
-            CSharpReviewQueries.EnclosingMember(compilation, location);
+        static string? Enclosing(SemanticModel model, Location location) =>
+            model.GetEnclosingSymbol(location.SourceSpan.Start)?.ToDisplayString(SymbolDisplayFormat.CSharpShortErrorMessageFormat);
 
         static bool IsCallSiteFor(SimpleNameSyntax name, ISymbol target) =>
             CSharpReviewQueries.IsCallSite(name, target);
@@ -410,10 +436,23 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         foreach (var node in tree.GetRoot(cancellationToken).DescendantNodes()) {
             if (!MayDeclare(node))
                 continue;
-            if ((CSharpReviewQueries.DeclaredName(node) ?? CSharpReviewQueries.DeclarationSyntaxName(node)) is { } declared
-                && !CSharpReviewQueries.MayMatchName(declared, query))
+            if ((CSharpReviewQueries.DeclaredName(node) ?? CSharpReviewQueries.DeclarationSyntaxName(node)) is { } declared) {
+                if (CSharpReviewQueries.MayMatchName(declared, query))
+                    return true;
                 continue;
-            return true;
+            }
+            switch (node) {
+                case IndexerDeclarationSyntax when query.Contains("this", StringComparison.OrdinalIgnoreCase):
+                    return true;
+                case OperatorDeclarationSyntax or ConversionOperatorDeclarationSyntax
+                    when query.Contains("operator", StringComparison.OrdinalIgnoreCase)
+                        || query.Contains("implicit", StringComparison.OrdinalIgnoreCase)
+                        || query.Contains("explicit", StringComparison.OrdinalIgnoreCase):
+                    return true;
+                case ParameterSyntax parameter
+                    when query.Contains('=') || CSharpReviewQueries.MayMatchName(parameter.Identifier.ValueText, query):
+                    return true;
+            }
         }
         return false;
     }
@@ -518,21 +557,159 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         return trees;
     }
 
-    private (List<ISymbol> Matches, string? Project) ResolveMetadataSymbol(string query) {
-        foreach (var candidateProject in _projects) {
-            var compilation = GetCompilation(candidateProject.Name);
-            var metadataMatches = new List<ISymbol>();
-            var seen = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
-            foreach (var reference in compilation.References) {
-                if (compilation.GetAssemblyOrModuleSymbol(reference) is IAssemblySymbol assembly)
-                    CSharpReviewQueries.CollectMetadataSymbols(assembly.GlobalNamespace, seen, metadataMatches);
-            }
-            var matches = metadataMatches.Where(symbol => CSharpReviewQueries.MayMatch(symbol, query) && CSharpReviewQueries.Matches(symbol, query))
-                .GroupBy(SymbolIdentity, StringComparer.Ordinal).Select(static group => group.First()).ToList();
-            if (matches.Count > 0)
-                return (matches, null);
+    private (List<ISymbol> Matches, string? Project) ResolveMetadataSymbol(string query, CancellationToken cancellationToken) {
+        var lookupNames = MetadataLookupNames(query);
+        if (lookupNames.Count > 0) {
+            EnsureMetadataNames(cancellationToken);
+            if (!lookupNames.Any(_metadataNames!.Contains))
+                return ([], null);
         }
-        return ([], null);
+        EnsureMetadataSymbols(cancellationToken);
+        var matches = _metadataSymbols!
+            .Where(symbol => CSharpReviewQueries.MayMatch(symbol, query) && CSharpReviewQueries.Matches(symbol, query))
+            .GroupBy(SymbolIdentity, StringComparer.Ordinal).Select(static group => group.First()).ToList();
+        return (matches, null);
+    }
+
+    private static List<string> MetadataLookupNames(string query) {
+        var segment = query.Contains('.') ? query[(query.LastIndexOf('.') + 1)..] : query;
+        return [.. Regex.Matches(segment, "[A-Za-z_][A-Za-z0-9_]*")
+            .Select(static match => match.Value)
+            .Where(static token => !_keywords.Contains(token))
+            .Distinct(StringComparer.Ordinal)];
+    }
+
+    private void EnsureMetadataNames(CancellationToken cancellationToken) {
+        if (_metadataNames is not null)
+            return;
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (path, reference) in _referenceByPath) {
+            if (reference is null)
+                continue;
+            cancellationToken.ThrowIfCancellationRequested();
+            try {
+                using var stream = File.OpenRead(path);
+                using var pe = new PEReader(stream);
+                if (!pe.HasMetadata)
+                    continue;
+                var reader = pe.GetMetadataReader();
+                foreach (var handle in reader.TypeDefinitions) {
+                    var definition = reader.GetTypeDefinition(handle);
+                    names.Add(reader.GetString(definition.Name));
+                    var ns = reader.GetString(definition.Namespace);
+                    if (ns.Length > 0)
+                        names.Add(ns[(ns.LastIndexOf('.') + 1)..]);
+                }
+                foreach (var handle in reader.MethodDefinitions)
+                    names.Add(reader.GetString(reader.GetMethodDefinition(handle).Name));
+                foreach (var handle in reader.FieldDefinitions)
+                    names.Add(reader.GetString(reader.GetFieldDefinition(handle).Name));
+                foreach (var handle in reader.PropertyDefinitions)
+                    names.Add(reader.GetString(reader.GetPropertyDefinition(handle).Name));
+                foreach (var handle in reader.EventDefinitions)
+                    names.Add(reader.GetString(reader.GetEventDefinition(handle).Name));
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                or BadImageFormatException or InvalidOperationException or ArgumentException) {
+            }
+        }
+        _metadataNames = names;
+    }
+
+    private void EnsureMetadataSymbols(CancellationToken cancellationToken) {
+        if (_metadataSymbols is not null)
+            return;
+        var references = _states.Values.SelectMany(static state => state.ExternalReferences).Distinct().ToList();
+        var compilation = CSharpCompilation.Create("__ImpactMetadata", [], references,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var seen = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+        var symbols = new List<ISymbol>();
+        foreach (var reference in references) {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (compilation.GetAssemblyOrModuleSymbol(reference) is IAssemblySymbol assembly)
+                CSharpReviewQueries.CollectMetadataSymbols(assembly.GlobalNamespace, seen, symbols);
+        }
+        _metadataSymbols = symbols;
+    }
+
+    private enum AccessKind { Public, Internal, Protected, ProtectedOrInternal, Private }
+
+    private List<string> ReachableProjects(ISymbol target, string declaringProject, CancellationToken cancellationToken) {
+        var dependents = DependentClosure(declaringProject)
+            .Where(name => !string.Equals(name, declaringProject, StringComparison.Ordinal)).ToList();
+        var access = EffectiveAccessibility(target);
+        if (access == AccessKind.Public)
+            return [declaringProject, .. dependents];
+        if (access == AccessKind.Private)
+            return [declaringProject];
+        var friendNames = new HashSet<string>(_byName[declaringProject].InternalsVisibleTo, StringComparer.OrdinalIgnoreCase);
+        if (GetCompilation(declaringProject, cancellationToken).Assembly.GetAttributes()
+            .Where(static attribute => attribute.AttributeClass?.ToDisplayString() == "System.Runtime.CompilerServices.InternalsVisibleToAttribute")
+            .Select(static attribute => attribute.ConstructorArguments.FirstOrDefault().Value)
+            .OfType<string>()
+            .Select(static value => value.Split(',')[0].Trim()) is { } sourceFriends) {
+            foreach (var friend in sourceFriends)
+                friendNames.Add(friend);
+        }
+        var friendProjects = dependents
+            .Where(name => friendNames.Contains(AssemblyName(_byName[name]))).ToList();
+        if (access == AccessKind.Internal)
+            return [declaringProject, .. friendProjects];
+        var derived = dependents.Where(name => DerivesFrom(_byName[name], target, cancellationToken)).ToList();
+        var reachable = access == AccessKind.ProtectedOrInternal
+            ? friendProjects.Concat(derived).Distinct(StringComparer.Ordinal).ToHashSet(StringComparer.Ordinal)
+            : derived.ToHashSet(StringComparer.Ordinal);
+        return [declaringProject, .. dependents.Where(reachable.Contains)];
+    }
+
+    private static AccessKind EffectiveAccessibility(ISymbol target) {
+        var hasInternal = false;
+        var hasProtected = false;
+        for (ISymbol? current = target; current is not null and not INamespaceSymbol; current = current.ContainingSymbol) {
+            switch (current.DeclaredAccessibility) {
+                case Accessibility.Private:
+                case Accessibility.ProtectedAndInternal:
+                    return AccessKind.Private;
+                case Accessibility.Internal:
+                    hasInternal = true;
+                    break;
+                case Accessibility.Protected:
+                    hasProtected = true;
+                    break;
+                case Accessibility.ProtectedOrInternal:
+                    hasInternal = true;
+                    hasProtected = true;
+                    break;
+            }
+        }
+        return hasInternal && hasProtected ? AccessKind.ProtectedOrInternal
+            : hasInternal ? AccessKind.Internal
+            : hasProtected ? AccessKind.Protected
+            : AccessKind.Public;
+    }
+
+    private bool DerivesFrom(CSharpWorkspaceProject project, ISymbol target, CancellationToken cancellationToken) {
+        var type = target as INamedTypeSymbol ?? target.ContainingType;
+        if (type is null)
+            return false;
+        var state = _states[project.Name];
+        var name = type.Name;
+        foreach (var document in state.Documents) {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!document.Text.Contains(name, StringComparison.Ordinal))
+                continue;
+            var tree = CSharpSyntaxTree.ParseText(SourceText.From(document.Text), state.Settings.Parse, document.File, cancellationToken: cancellationToken);
+            foreach (var declaration in tree.GetRoot(cancellationToken).DescendantNodes().OfType<TypeDeclarationSyntax>()) {
+                if (declaration.BaseList is not { } bases)
+                    continue;
+                foreach (var baseType in bases.Types) {
+                    var identifier = baseType.Type.DescendantNodesAndSelf().OfType<SimpleNameSyntax>().LastOrDefault();
+                    if (identifier is not null && string.Equals(identifier.Identifier.ValueText, name, StringComparison.Ordinal))
+                        return true;
+                }
+            }
+        }
+        return false;
     }
 
     private List<string> DependentClosure(string declaringProject) {
@@ -609,7 +786,9 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
     }
 
     private static string AssemblyName(CSharpWorkspaceProject project) =>
-        project.Name.Replace('/', '_').Replace('\\', '_') is { Length: > 0 } name ? name : "Workspace";
+        project.Options.TryGetValue("AssemblyName", out var configured) && !string.IsNullOrWhiteSpace(configured)
+            ? configured.Trim()
+            : Path.GetFileNameWithoutExtension(project.File) is { Length: > 0 } name ? name : "Workspace";
 
     private string BuildMetadataFileName(ISymbol target) {
         var assembly = target.ContainingAssembly?.Name;
@@ -681,7 +860,7 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         string.Equals(SymbolIdentity(found), identity, StringComparison.Ordinal);
 
     private static void AddWorkspaceHit(
-        List<CSharpReferenceHit> hits, Location location, string kind, string text, string? member, string? project) {
+        ConcurrentBag<CSharpReferenceHit> hits, Location location, string kind, string text, string? member, string? project) {
         if (!location.IsInSource || location.SourceTree is not { } tree)
             return;
         var span = location.GetLineSpan();

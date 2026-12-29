@@ -143,10 +143,13 @@ public sealed class Wave6RuntimeHardeningTests {
             domain Links
             Owner: entity {
               items: many owned Item
+              Name: Text default("")
+              HasItems: policy { count items >= 0 }
               Add: action { create in items { } }
             }
             Item: entity {
               owner: Owner
+              OwnerPresent: policy { owner Name != "" }
             }
             """);
         var source = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));

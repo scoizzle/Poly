@@ -24,6 +24,7 @@ public class WhenAnySimulatePrintAgreeTests {
             Loan: entity {
               Code: Text
               patron: Patron via loans optional
+              PatronPresent: policy { patron Flag != "" }
               Draft: stage {
                 Overdue: action { transition to Overdue }
               }

@@ -101,6 +101,8 @@ public sealed partial class DomainModuleLowering {
         // ── Relationships ─────────────────────────────────────────
         AddNavigationMembers(entity, domain, domainRelationships, metadata, subscriberSubs,
             props, fields, methods);
+        if (NeedsCreatedChildCapture(entity, metadata.GetModuleMetadata<NavigationPlanMetadata>()))
+            AddCreatedChildCaptureMembers(fields, methods);
         if (ContractEventHooks(domain, entity).Count > 0)
             fields.Add(new FieldDefinitionNode(
                 ContractEventVersionNames.FieldName(entity),

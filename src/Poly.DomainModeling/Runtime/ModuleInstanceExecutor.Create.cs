@@ -64,6 +64,7 @@ public sealed partial class ModuleInstanceExecutor {
                         $"{entityName}.{propertyName}", namedTypeFailure: supplied);
                 }
                 var collectionValues = new List<(Relationship Nav, object? Raw)>();
+                var droppedSingularValues = new List<(Relationship Nav, object? Raw)>();
                 foreach (var key in values.Keys) {
                     if (known.Contains(key))
                         continue;
@@ -99,6 +100,15 @@ public sealed partial class ModuleInstanceExecutor {
                         collectionValues.Add((nav, values[key]));
                         continue;
                     }
+                    var droppedSingular = entity.Navigations.FirstOrDefault(n =>
+                        string.Equals(n.Name, key, StringComparison.OrdinalIgnoreCase)
+                        && n.Cardinality is not (RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany));
+                    if (droppedSingular is not null
+                        && _analysis.GetModuleMetadata<NavigationPlanMetadata>() is { } navPlan
+                        && !navPlan.IsEmitted(entityName, droppedSingular.Name)) {
+                        droppedSingularValues.Add((droppedSingular, values[key]));
+                        continue;
+                    }
                     throw HostArgument($"Unknown property '{key}' for entity '{entityName}'.",
                         $"{entityName}.{key}");
                 }
@@ -122,6 +132,27 @@ public sealed partial class ModuleInstanceExecutor {
                 }
 
                 var instance = Register(entityName, bag);
+                foreach (var (droppedNav, droppedRaw) in droppedSingularValues) {
+                    if (droppedRaw is null)
+                        continue;
+                    var resolvedDropped = ResolveEntityValue(droppedNav.Target.TypeName, false, droppedRaw,
+                        $"Relationship '{droppedNav.Name}'", $"{entityName}.{droppedNav.Name}");
+                    if (resolvedDropped is not IDictionary<string, object?> droppedTargetBag
+                        || !_byBag.TryGetValue(droppedTargetBag, out var droppedTarget))
+                        throw HostArgument(
+                            $"Relationship '{droppedNav.Name}': instance of '{droppedNav.Target.TypeName}' not found.",
+                            $"{entityName}.{droppedNav.Name}");
+                    var droppedTargetEntity = RequireEntity(droppedNav.Target.TypeName);
+                    var droppedInverse = CreateInWiringInverse(entity, droppedNav, droppedTargetEntity);
+                    if (droppedInverse is null)
+                        continue;
+                    var plan = _analysis.GetModuleMetadata<NavigationPlanMetadata>();
+                    if (plan is not null && !plan.IsEmitted(droppedTargetEntity.Name, droppedInverse.Name))
+                        continue;
+                    var linked = Link(droppedInverse.Name, droppedTarget, instance);
+                    if (!linked.Succeeded)
+                        return linked;
+                }
                 // When the inverse navigation is absent from the module (a dropped parent
                 // collection), the create factory cannot attach it; the host links the paired
                 // inverse on its own bag so simulator create/link/unlink share one graph.
@@ -189,5 +220,6 @@ public sealed partial class ModuleInstanceExecutor {
         return null;
     }
 
-
+    private static Relationship? CreateInWiringInverse(Entity source, Relationship relationship, Entity target) =>
+        Poly.DomainModeling.Analysis.CreateInWiring.Inverse(source, relationship, target);
 }

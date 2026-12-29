@@ -27,6 +27,7 @@ internal static class InitialEntryDomains {
         Leaf: entity {
           Amount: Number range(0, 10) default(1)
           owner: Holder via leaves optional
+          OwnerPresent: policy { owner Total >= 0 }
         }
         Kid: entity {
           holder: Holder via kids optional

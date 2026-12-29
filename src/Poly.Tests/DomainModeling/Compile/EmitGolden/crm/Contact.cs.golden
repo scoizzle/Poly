@@ -15,21 +15,15 @@ internal enum ContactStage
 internal class Contact
 {
     private Contact() { }
-    private Contact(string name, string email, Crm.Account account)
+    private Contact(string name, string email)
     {
         this.Name = name;
         this.Email = email;
-        this.Account = account;
         this.CurrentStage = ContactStage.Active;
     }
     public string Name { get; private set; } = default!;
     public string Email { get; private set; } = default!;
-    internal Crm.Account Account { get; private set; } = null!;
     public ContactStage CurrentStage { get; private set; }
-    internal void __SetAccount(Crm.Account value)
-    {
-        this.Account = value;
-    }
     internal DomainResult Retire()
     {
         if (this.CurrentStage != ContactStage.Active)
@@ -48,7 +42,7 @@ internal class Contact
         this.CurrentStage = ContactStage.Active;
         return DomainResult.Success();
     }
-    internal static DomainResult<Contact> Create(string name, string email, Crm.Account account)
+    internal static DomainResult<Contact> Create(string name, string email, Account account)
     {
         if (name == null)
         {
@@ -66,8 +60,6 @@ internal class Contact
         {
             return DomainResult<Contact>.Failure(DomainFailure.Required("'account' is required.", "Contact.account"));
         }
-        var __created = new Contact(name, email, account);
-        account.AttachContacts(__created);
-        return DomainResult<Contact>.Success(__created);
+        return DomainResult<Contact>.Success(new Contact(name, email));
     }
 }

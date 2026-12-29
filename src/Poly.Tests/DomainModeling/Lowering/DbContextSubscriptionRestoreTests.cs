@@ -30,6 +30,7 @@ public class DbContextSubscriptionRestoreTests {
         Proposal: entity {
           Note: Text optional
           document: Document
+          DocumentPresent: policy { document revision > 0 }
           Open: stage {
             Accept: action { transition to Accepted }
           }
@@ -80,6 +81,7 @@ public class DbContextSubscriptionRestoreTests {
         Document: entity {
           Revision: Number default(1)
           proposals: many Proposal
+          HasProposals: policy { count proposals >= 0 }
           Add: action (note: Text) -> Proposal { create in proposals { Note: note } }
           Open: stage {
             Close: action { transition to Closed }

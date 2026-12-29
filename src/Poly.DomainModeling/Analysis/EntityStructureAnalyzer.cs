@@ -330,9 +330,6 @@ internal sealed class EntityStructureAnalyzer : INodeAnalyzer {
                             or RelationshipCardinality.ManyToMany;
                         if (isMany)
                             break;
-                        if (analysis?.GetModuleMetadata<NavigationPlanMetadata>() is { } navPlan
-                            && !navPlan.IsEmitted(entity.Name, rel.Name))
-                            break;
                         slots.Add(new CreateSlot(
                             rel.Name, SlotKindFor(rel), rel.Target,
                             CreateSlotShape.Reference,

@@ -24,7 +24,6 @@ internal class Patient
     internal void AttachVisits(Visit child)
     {
         this._visits.Add(child);
-        child.__SetPatient(this);
     }
     internal DomainResult CheckInAll()
     {

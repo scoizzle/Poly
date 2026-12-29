@@ -48,10 +48,6 @@ internal class Section
         get => this._waitlistView ?? (this._waitlistView = this._waitlist.AsReadOnly());
     }
     public SectionStage CurrentStage { get; private set; }
-    internal void __SetCourse(University.Course value)
-    {
-        this.Course = value;
-    }
     internal void AttachInstructor(University.Instructor child)
     {
         this.Instructor = child;
@@ -65,7 +61,8 @@ internal class Section
     internal void AttachWaitlist(WaitOffer child)
     {
         this._waitlist.Add(child);
-        child.__SetSection(this);
+        child.RegisterSectionWaitlistOfferedSubscriber(this);
+        child.RegisterSectionWaitlistCancelledSubscriber(this);
     }
     internal DomainResult Close()
     {
@@ -231,6 +228,19 @@ internal class Section
         }
         var __offeredSeats = offeredSeats ?? 0L;
         var __waitCleared = waitCleared ?? 0L;
-        return DomainResult<Section>.Success(new Section(cap, __seatsTaken, offeringTerm, course, instructor, __offeredSeats, __waitCleared));
+        var __created = new Section(cap, __seatsTaken, offeringTerm, course, instructor, __offeredSeats, __waitCleared);
+        __created.InitializeSubscriptions();
+        return DomainResult<Section>.Success(__created);
+    }
+    internal void InitializeSubscriptions()
+    {
+        foreach (var target in this.Waitlist)
+        {
+            target.RegisterSectionWaitlistOfferedSubscriber(this);
+        }
+        foreach (var target in this.Waitlist)
+        {
+            target.RegisterSectionWaitlistCancelledSubscriber(this);
+        }
     }
 }

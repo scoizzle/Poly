@@ -35,7 +35,6 @@ internal class Property
     internal void AttachHalls(Hall child)
     {
         this._halls.Add(child);
-        child.__SetProperty(this);
     }
     internal static DomainFailure? __ValidateAddHall(string name)
     {

@@ -132,6 +132,52 @@ public sealed class NavigationDirectionIntegrationTests {
         await Assert.That(value).IsEqualTo(1);
     }
 
+    private static bool QueryDroppedPrincipalReference<TPrincipal, TChild>(DbContext db, string foreignKey, string principalKey)
+        where TPrincipal : class
+        where TChild : class {
+        return db.Set<TPrincipal>().AsNoTracking()
+            .Select(parent => db.Set<TChild>().AsNoTracking()
+                .Any(child => EF.Property<int>(child, foreignKey) == EF.Property<int>(parent, principalKey)))
+            .ToList()
+            .All(found => found);
+    }
+
+    [Test]
+    public async Task DroppedPrincipalOneToOne_CorrelatedReferenceQueryTranslates() {
+        const string dsl = """
+            domain NavOneToOneInteg
+            uses sqlite
+
+            Owner: entity key(Id) {
+              Id: Text unique prefixed("ow_")
+              Name: Text default("")
+              profile: owned Profile optional
+            }
+            Profile: entity key(Id) {
+              Id: Text unique prefixed("pr_")
+              Bio: Text default("")
+              owner: Owner
+              OwnerNamed: policy { owner Name != "" }
+            }
+            """;
+        using var model = EfModel.Create(dsl, "NavOneToOneInteg").EnsureSchema();
+        var owner = GeneratedEntity.Create(model, "Owner", ("Id", "ow_1"), ("Name", "n"));
+        var profile = GeneratedEntity.Create(model, "Profile", ("Id", "pr_1"), ("Bio", "b"), ("owner", owner));
+        model.Db.AddRange(owner, profile);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+        var fk = model.Fk("Profile", "Owner");
+        var method = typeof(NavigationDirectionIntegrationTests)
+            .GetMethod(nameof(QueryDroppedPrincipalReference), BindingFlags.Static | BindingFlags.NonPublic)!
+            .MakeGenericMethod(model.Entity("Owner").ClrType, model.Entity("Profile").ClrType);
+        var value = (bool)method.Invoke(null, [
+            model.Db,
+            fk.Properties.Single().Name,
+            fk.PrincipalKey.Properties.Single().Name,
+        ])!;
+        await Assert.That(value).IsTrue();
+    }
+
     [Test]
     public async Task DroppedCollection_ReadDtoShape_OneCorrelatedSqlQueryTranslates() {
         const string dsl = """

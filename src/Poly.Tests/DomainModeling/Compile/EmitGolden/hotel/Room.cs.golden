@@ -45,14 +45,6 @@ internal class Room
         get => this._staysView ?? (this._staysView = this._stays.AsReadOnly());
     }
     public RoomStage CurrentStage { get; private set; }
-    internal void __SetProperty(Hotel.Property value)
-    {
-        this.Property = value;
-    }
-    internal void __SetRoomType(Hotel.RoomType value)
-    {
-        this.RoomType = value;
-    }
     internal void AttachStays(Reservation child)
     {
         this._stays.Add(child);

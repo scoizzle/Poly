@@ -19,12 +19,11 @@ internal enum OrderStage
 internal class Order
 {
     private Order() { }
-    private Order(decimal total, decimal discount, OrderState state, Logistics.Customer customer, string cancelReason)
+    private Order(decimal total, decimal discount, OrderState state, string cancelReason)
     {
         this.Total = total;
         this.Discount = discount;
         this.State = state;
-        this.Customer = customer;
         this.CancelReason = cancelReason;
         this.CurrentStage = OrderStage.Pending;
         if (this.State == OrderState.Paid)
@@ -48,12 +47,7 @@ internal class Order
     public decimal Discount { get; private set; }
     public OrderState State { get; private set; }
     public string CancelReason { get; private set; } = default!;
-    internal Logistics.Customer Customer { get; private set; } = null!;
     public OrderStage CurrentStage { get; private set; }
-    internal void __SetCustomer(Logistics.Customer value)
-    {
-        this.Customer = value;
-    }
     internal static DomainFailure? __ValidateCancel(string reason)
     {
         if (reason == null)
@@ -114,7 +108,7 @@ internal class Order
         return DomainResult.Success();
     }
     public bool IsPaid() => this.State == OrderState.Paid;
-    internal static DomainResult<Order> Create(decimal total, decimal discount, Logistics.Customer customer, string cancelReason, OrderState? state = default)
+    internal static DomainResult<Order> Create(decimal total, decimal discount, Customer customer, string cancelReason, OrderState? state = default)
     {
         if (total < 0m)
         {
@@ -149,7 +143,7 @@ internal class Order
         {
             return DomainResult<Order>.Failure(DomainFailure.Length("'CancelReason' must be at most 200 characters.", "Order.CancelReason"));
         }
-        var __created = new Order(total, discount, __state, customer, cancelReason);
+        var __created = new Order(total, discount, __state, cancelReason);
         customer.AttachOrders(__created);
         return DomainResult<Order>.Success(__created);
     }

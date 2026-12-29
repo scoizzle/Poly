@@ -9,22 +9,12 @@ namespace Crm;
 internal class CampaignMember
 {
     private CampaignMember() { }
-    private CampaignMember(Crm.Contact contact, Crm.Campaign campaign)
+    private CampaignMember(Crm.Contact contact)
     {
         this.Contact = contact;
-        this.Campaign = campaign;
     }
     internal Crm.Contact Contact { get; private set; } = null!;
-    internal Crm.Campaign Campaign { get; private set; } = null!;
-    internal void __SetContact(Crm.Contact value)
-    {
-        this.Contact = value;
-    }
-    internal void __SetCampaign(Crm.Campaign value)
-    {
-        this.Campaign = value;
-    }
-    internal static DomainResult<CampaignMember> Create(Crm.Contact contact, Crm.Campaign campaign)
+    internal static DomainResult<CampaignMember> Create(Crm.Contact contact, Campaign campaign)
     {
         if (contact == null)
         {
@@ -34,8 +24,6 @@ internal class CampaignMember
         {
             return DomainResult<CampaignMember>.Failure(DomainFailure.Required("'campaign' is required.", "CampaignMember.campaign"));
         }
-        var __created = new CampaignMember(contact, campaign);
-        campaign.AttachMembers(__created);
-        return DomainResult<CampaignMember>.Success(__created);
+        return DomainResult<CampaignMember>.Success(new CampaignMember(contact));
     }
 }

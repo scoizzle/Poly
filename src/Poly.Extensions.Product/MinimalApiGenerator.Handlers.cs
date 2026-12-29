@@ -1369,6 +1369,17 @@ public sealed partial class MinimalApiGenerator {
         var entityMethodName = factPlan is not null ? factPlan.FactsMethod.Name : action.Name;
         actionNodes.Add(new Assignment(resultVar, AwaitIfAsync(entity.Name, entityMethodName, new Invoke(
             new Member(entityVar, entityMethodName), [.. invokeArgs]))));
+        var capturedCreatedTargets = CapturedCreatedTargets(entity);
+        Variable? createdItems = null;
+        if (capturedCreatedTargets.Count > 0) {
+            createdItems = new Variable("__createdItems");
+            if (sharesTransaction)
+                actionLocals.Add(createdItems);
+            else
+                locals.Add(createdItems);
+            actionNodes.Add(new Assignment(createdItems,
+                new Invoke(new Member(entityVar, "__TakeCreated"))));
+        }
         if (IsActionReadOnly(entity, action) && !crossMutates) {
             actionNodes.Add(new Return(resultVar));
             return FinishAction();
@@ -1376,6 +1387,40 @@ public sealed partial class MinimalApiGenerator {
         actionNodes.Add(new IfStatement(
             new Poly.AbstractSyntax.Nodes.Not(new Member(resultVar, "IsSuccess")),
             new Block([new Return(resultVar)])));
+        if (createdItems is not null && capturedCreatedTargets.Count > 0) {
+            var createdItem = new Variable("__createdItem");
+            var loopBody = new List<Node>();
+            for (var index = 0; index < capturedCreatedTargets.Count; index++) {
+                var target = capturedCreatedTargets[index];
+                var item = new Variable($"__created{index}");
+                var check = new IfStatement(
+                    new TypeIs(new Variable(createdItem.Name), new NamedTypeReference(target.Name)) {
+                        VariableName = item.Name
+                    },
+                    new Block([new IfStatement(
+                        new Equal(
+                            new Member(new Invoke(DbMember("Entry"), item), "State"),
+                            new Member(new NamedTypeReference("EntityState"), "Detached")),
+                        new Block([
+                            new Invoke(new Member(DbMember(Pluralizer.Pluralize(target.Name)), "Add"), item)
+                        ]))]));
+                loopBody.Add(check);
+            }
+            actionNodes.Add(new ForEachLoop(createdItem, createdItems, new Block(loopBody)));
+        }
+        else if (capturedCreatedTargets.Count == 0
+            && action.ResultTypeName is { } returnedTypeName
+            && DroppedCollectionCreatedTargets(entity, action).Any(target =>
+                string.Equals(target.Name, returnedTypeName, StringComparison.Ordinal))) {
+            var resultValue = new Member(resultVar, "Value");
+            actionNodes.Add(new IfStatement(
+                new Equal(
+                    new Member(new Invoke(DbMember("Entry"), resultValue), "State"),
+                    new Member(new NamedTypeReference("EntityState"), "Detached")),
+                new Block([
+                    new Invoke(new Member(DbMember(Pluralizer.Pluralize(returnedTypeName)), "Add"), resultValue)
+                ])));
+        }
 
         if (!DomainAccess.WorkspaceDomainApi(_domain) && ActionNeedsRootBump(entity, action)) {
             actionNodes.Add(new Assignment(

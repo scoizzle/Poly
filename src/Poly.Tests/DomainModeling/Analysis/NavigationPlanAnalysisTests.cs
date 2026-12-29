@@ -195,6 +195,7 @@ public sealed class NavigationPlanAnalysisTests {
         await Assert.That(plan.IsEmitted("Parent", "children")).IsFalse();
         await Assert.That(plan.IsWriteOnly("Child", "parent")).IsTrue();
         await Assert.That(plan.IsEmitted("Child", "parent")).IsTrue();
+        await Assert.That(plan.IsWriteOnly("Parent", "children")).IsFalse();
     }
 
     [Test]
@@ -218,7 +219,7 @@ public sealed class NavigationPlanAnalysisTests {
         await Assert.That(plan.IsUsed("Owner", "children")).IsFalse();
         await Assert.That(plan.IsWriteOnly("Owner", "children")).IsTrue();
         await Assert.That(plan.IsEmitted("Owner", "children")).IsTrue();
-        await Assert.That(plan.IsWriteOnly("Child", "owner")).IsTrue();
-        await Assert.That(plan.IsEmitted("Child", "owner")).IsTrue();
+        await Assert.That(plan.IsWriteOnly("Child", "owner")).IsFalse();
+        await Assert.That(plan.IsEmitted("Child", "owner")).IsFalse();
     }
 }

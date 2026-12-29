@@ -458,6 +458,7 @@ public class AtomicityParityTests {
           Code: Text
           shelf: Shelf
           owner: Owner optional
+          ShelfNamed: policy { shelf Label != "" }
         }
         Owner: entity {
           Count: Number range(0, 5) default(0)
@@ -505,6 +506,7 @@ public class AtomicityParityTests {
         Loan: entity {
           book: Book
           library: Library
+          BookTitle: policy { book title != "" }
         }
         Library: entity {
           lendCount: Number range(0, 1) default(0)

@@ -21,10 +21,12 @@ public sealed class CreateInverseWiringTests {
             Customer: entity {
               Name: Text
               profile: owned Profile optional
+              HasProfile: policy { profile Vip == true or profile Vip == false }
             }
             Profile: entity {
               Vip: Boolean
               owner: Customer optional
+              OwnerNamed: policy { owner Name != "" }
             }
             """);
         var ann = ExportedCSharp.CreateEntity(asm, "Customer", ("name", "Ann"));
@@ -47,6 +49,7 @@ public sealed class CreateInverseWiringTests {
             Order: entity {
               Total: Number
               customer: Customer
+              HasCustomer: policy { customer Name != "" }
             }
             """);
         var ann = ExportedCSharp.CreateEntity(asm, "Customer", ("name", "Ann"));

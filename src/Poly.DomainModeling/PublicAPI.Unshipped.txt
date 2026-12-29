@@ -5662,3 +5662,5 @@ Poly.DomainModeling.Analysis.NavigationPlanEntry.WriteOnly.get -> bool
 Poly.DomainModeling.Analysis.NavigationPlanEntry.WriteOnly.init -> void
 Poly.DomainModeling.Analysis.NavigationPlanMetadata.IsEmitted(string! sourceEntityName, string! navigationName) -> bool
 Poly.DomainModeling.Analysis.NavigationPlanMetadata.IsWriteOnly(string! sourceEntityName, string! navigationName) -> bool
+static Poly.DomainModeling.Lowering.DomainModuleLowering.CapturesCreatedChild(Poly.DomainModeling.Ontology.Entity! entity, Poly.DomainModeling.Ontology.Relationship! relationship, Poly.DomainModeling.Analysis.NavigationPlanMetadata? plan) -> bool
+static Poly.DomainModeling.Lowering.DomainModuleLowering.NeedsCreatedChildCapture(Poly.DomainModeling.Ontology.Entity! entity, Poly.DomainModeling.Analysis.NavigationPlanMetadata? plan) -> bool

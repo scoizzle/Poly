@@ -52,7 +52,7 @@ builder.Services.AddScoped<TicketActions>();
 
 var app = builder.Build();
 
-var schemaId = 67171502;
+var schemaId = 171215250;
 
 using (var scope = app.Services.CreateScope())
 {
@@ -60,7 +60,7 @@ using (var scope = app.Services.CreateScope())
     var created = await db.Database.EnsureCreatedAsync();
     if (created)
     {
-        await db.Database.ExecuteSqlRawAsync("PRAGMA user_version = 67171502");
+        await db.Database.ExecuteSqlRawAsync("PRAGMA user_version = 171215250");
     }
     else
     {
@@ -940,7 +940,6 @@ app.MapPost("/api/opportunities/{id}/activities/{activityId}/snooze", async (int
     {
         return StatusProblem(404, "Not Found", "Opportunity not found");
     }
-    await db.Entry(parentEntity).Reference(e => e.Account).LoadAsync();
     await db.Entry(parentEntity).Reference(e => e.Contact).LoadAsync();
     var entity = await db.Activities.FindAsync(activityId);
     if (entity == null)
@@ -976,7 +975,6 @@ app.MapPost("/api/opportunities/{id}/activities/{activityId}/complete", async (i
     {
         return StatusProblem(404, "Not Found", "Opportunity not found");
     }
-    await db.Entry(parentEntity).Reference(e => e.Account).LoadAsync();
     await db.Entry(parentEntity).Reference(e => e.Contact).LoadAsync();
     var entity = await db.Activities.FindAsync(activityId);
     if (entity == null)
@@ -1012,7 +1010,6 @@ app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/addline", async (int id, i
     {
         return StatusProblem(404, "Not Found", "Opportunity not found");
     }
-    await db.Entry(parentEntity).Reference(e => e.Account).LoadAsync();
     await db.Entry(parentEntity).Reference(e => e.Contact).LoadAsync();
     var entity = await db.Quotes.FindAsync(quoteId);
     if (entity == null)
@@ -1056,7 +1053,6 @@ app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/present", async (int id, i
     {
         return StatusProblem(404, "Not Found", "Opportunity not found");
     }
-    await db.Entry(parentEntity).Reference(e => e.Account).LoadAsync();
     await db.Entry(parentEntity).Reference(e => e.Contact).LoadAsync();
     var entity = await db.Quotes.FindAsync(quoteId);
     if (entity == null)
@@ -1092,7 +1088,6 @@ app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/accept", async (int id, in
     {
         return StatusProblem(404, "Not Found", "Opportunity not found");
     }
-    await db.Entry(parentEntity).Reference(e => e.Account).LoadAsync();
     await db.Entry(parentEntity).Reference(e => e.Contact).LoadAsync();
     var entity = await db.Quotes.FindAsync(quoteId);
     if (entity == null)
@@ -1128,7 +1123,6 @@ app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/reject", async (int id, in
     {
         return StatusProblem(404, "Not Found", "Opportunity not found");
     }
-    await db.Entry(parentEntity).Reference(e => e.Account).LoadAsync();
     await db.Entry(parentEntity).Reference(e => e.Contact).LoadAsync();
     var entity = await db.Quotes.FindAsync(quoteId);
     if (entity == null)

@@ -18,10 +18,6 @@ internal class OrderItem
     public string Sku { get; private set; } = default!;
     public long Qty { get; private set; }
     internal Logistics.Order Order { get; private set; } = null!;
-    internal void __SetOrder(Logistics.Order value)
-    {
-        this.Order = value;
-    }
     internal static DomainResult<OrderItem> Create(string sku, long qty, Logistics.Order order)
     {
         if (sku == null)

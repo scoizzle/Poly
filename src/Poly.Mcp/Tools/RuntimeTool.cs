@@ -9,6 +9,7 @@ using ModelContextProtocol.Server;
 
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Lowering;
+using Poly.DomainModeling.Meaning;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Runtime;
 using Poly.Interpretation.Vm;
@@ -120,7 +121,7 @@ internal sealed class RuntimeTool(ISessionStore store, ILogger<RuntimeTool> logg
     /// subscriber registry stay in the bag for the module and are not properties.
     /// </summary>
     private static List<KeyValuePair<string, object?>> SnapshotEntries(
-        McpSessionState state, ModuleInstance instance) {
+        McpSessionState state, ModuleInstance instance, ModuleInstanceExecutor? executor = null) {
         var entries = new List<KeyValuePair<string, object?>>();
         var declared = new HashSet<string>(StringComparer.Ordinal);
         if (EntityOf(state, instance) is { } entity) {
@@ -134,6 +135,17 @@ internal sealed class RuntimeTool(ISessionStore store, ILogger<RuntimeTool> logg
             if (!declared.Contains(key) && value is IDictionary<string, object?>)
                 entries.Add(new(key, value));
         }
+        if (executor is not null && EntityOf(state, instance) is { } navEntity) {
+            foreach (var navigation in navEntity.Navigations) {
+                if (navigation.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany)
+                    continue;
+                var key = DomainTypeMapping.ToPascalCase(navigation.Name);
+                if (entries.Any(entry => string.Equals(entry.Key, key, StringComparison.Ordinal)))
+                    continue;
+                if (executor.LinkedTargets(navigation.Name, instance) is [var target, ..])
+                    entries.Add(new(key, target.Bag));
+            }
+        }
         return entries;
     }
 
@@ -141,7 +153,7 @@ internal sealed class RuntimeTool(ISessionStore store, ILogger<RuntimeTool> logg
         McpSessionState state, ModuleInstance instance, int createdChildCount = 0) {
         var executor = state.Executor;
         var props = new List<PropertyValueData>();
-        foreach (var (key, value) in SnapshotEntries(state, instance))
+        foreach (var (key, value) in SnapshotEntries(state, instance, executor))
             props.Add(new PropertyValueData(key, RenderPropertyValue(value, executor)));
         return new InstanceSnapshotData(
             InstanceId: instance.Id,
@@ -632,7 +644,7 @@ internal sealed class RuntimeTool(ISessionStore store, ILogger<RuntimeTool> logg
                 !string.Equals(instance.EntityName, entityName, StringComparison.Ordinal))
                 continue;
             summaries.Add(new InstanceSummaryData(instance.Id, instance.EntityName,
-                RenderStage(StageOf(state, instance)), SnapshotEntries(state, instance).Count));
+                RenderStage(StageOf(state, instance)), SnapshotEntries(state, instance, state.ExecutorIfCreated).Count));
         }
 
         return new DomainToolResponse(

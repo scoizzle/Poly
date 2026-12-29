@@ -31,63 +31,132 @@ internal sealed class NavigationReadAnalyzer : INodeAnalyzer {
         foreach (var entity in entities)
             ScanEntity(entity, byName, reads, writes);
 
-        var entries = new List<NavigationPlanEntry>();
+        var raw = new List<(Entity Entity, Relationship Rel, bool Read, bool Write)>();
         foreach (var entity in entities) {
             foreach (var rel in entity.Navigations) {
                 if (DirectRelationshipFacts.IsCrossDomain(domain, rel))
                     continue;
-                var used = reads.Contains((entity.Name, rel.Name));
-                var written = writes.Contains((entity.Name, rel.Name));
-                var isCollection = rel.Cardinality is RelationshipCardinality.OneToMany
-                    or RelationshipCardinality.ManyToMany;
-                bool writeOnly;
-                if (used) {
-                    writeOnly = false;
-                }
-                else if (isCollection) {
-                    writeOnly = rel.Cardinality == RelationshipCardinality.ManyToMany || written;
+                raw.Add((entity, rel,
+                    reads.Contains((entity.Name, rel.Name)),
+                    writes.Contains((entity.Name, rel.Name))));
+            }
+        }
+        var decisions = new Dictionary<(string Entity, string Name), (bool Used, bool WriteOnly)>();
+        var handled = new HashSet<(string Entity, string Name)>();
+        bool IsCollection(Relationship rel) =>
+            rel.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany;
+        foreach (var item in raw) {
+            var key = (item.Entity.Name, item.Rel.Name);
+            if (!handled.Add(key))
+                continue;
+            var target = byName.GetValueOrDefault(item.Rel.Target.TypeName);
+            var inverse = target is null ? null : FindInverse(item.Entity, item.Rel, byName);
+            var inverseKey = inverse is null ? ((string Entity, string Name)?)null : (target!.Name, inverse.Name);
+            var inverseItem = inverseKey is { } ik
+                ? raw.FirstOrDefault(candidate => candidate.Entity.Name == ik.Entity && candidate.Rel.Name == ik.Name)
+                : default;
+            if (inverse is null || inverseKey is null || inverseItem.Entity is null) {
+                if (item.Read)
+                    decisions[key] = (true, false);
+                else if (IsCollection(item.Rel)) {
+                    var keep = item.Rel.Cardinality == RelationshipCardinality.ManyToMany || item.Write;
+                    decisions[key] = (false, keep);
                 }
                 else {
-                    // Singular references stay as internal write-only members: create slots,
-                    // direct link wiring and EF fixup need the edge even when no authored logic
-                    // reads it. Their Attach* helper is omitted.
-                    writeOnly = true;
+                    decisions[key] = (false, true);
                 }
-                entries.Add(new NavigationPlanEntry(
-                    Name: rel.Name,
-                    SourceEntityName: rel.Source.TypeName,
-                    TargetEntityName: rel.Target.TypeName,
-                    Cardinality: rel.Cardinality,
-                    Used: used) {
-                    WriteOnly = !used && writeOnly,
-                });
+                continue;
+            }
+            handled.Add(inverseKey.Value);
+            var invKey = inverseKey.Value;
+            var relColl = IsCollection(item.Rel);
+            var invColl = IsCollection(inverse);
+            if (relColl && invColl) {
+                if (item.Read && inverseItem.Read) {
+                    decisions[key] = (true, false);
+                    decisions[invKey] = (true, false);
+                }
+                else if (item.Read) {
+                    decisions[key] = (true, false);
+                    decisions[invKey] = (false, false);
+                }
+                else if (inverseItem.Read) {
+                    decisions[key] = (false, false);
+                    decisions[invKey] = (true, false);
+                }
+                else if (item.Write && !inverseItem.Write) {
+                    decisions[key] = (false, true);
+                    decisions[invKey] = (false, false);
+                }
+                else {
+                    decisions[key] = (false, false);
+                    decisions[invKey] = (false, true);
+                }
+            }
+            else if (!relColl && !invColl) {
+                if (item.Read && inverseItem.Read) {
+                    decisions[key] = (true, false);
+                    decisions[invKey] = (true, false);
+                }
+                else if (item.Read) {
+                    decisions[key] = (true, false);
+                    decisions[invKey] = (false, false);
+                }
+                else if (inverseItem.Read) {
+                    decisions[key] = (false, false);
+                    decisions[invKey] = (true, false);
+                }
+                else if (!item.Write && inverseItem.Write) {
+                    decisions[key] = (false, false);
+                    decisions[invKey] = (false, true);
+                }
+                else {
+                    decisions[key] = (false, true);
+                    decisions[invKey] = (false, false);
+                }
+            }
+            else {
+                var coll = relColl ? item : inverseItem;
+                var collKey = relColl ? key : invKey;
+                var sing = relColl ? inverseItem : item;
+                var singKey = relColl ? invKey : key;
+                if (coll.Read && sing.Read) {
+                    decisions[collKey] = (true, false);
+                    decisions[singKey] = (true, false);
+                }
+                else if (coll.Read) {
+                    // parent-only: keep parent collection public, drop child reference
+                    decisions[collKey] = (true, false);
+                    decisions[singKey] = (false, false);
+                }
+                else if (sing.Read) {
+                    // child-only: keep child reference public, drop parent collection
+                    decisions[singKey] = (true, false);
+                    decisions[collKey] = (false, false);
+                }
+                else if (coll.Write) {
+                    // neither with create-in on the parent collection: one internal write-only collection
+                    decisions[collKey] = (false, true);
+                    decisions[singKey] = (false, false);
+                }
+                else {
+                    // neither otherwise: one internal write-only child reference
+                    decisions[collKey] = (false, false);
+                    decisions[singKey] = (false, true);
+                }
             }
         }
-        // A written singular navigation pairs through the target's inverse collection when
-        // create-in attaches the source into the new target (self/parent create-in); keep that
-        // inverse collection as an internal write-only member when it is not read publicly.
-        var byKey = entries.ToDictionary(e => (e.SourceEntityName, e.Name));
-        foreach (var entry in entries.ToArray()) {
-            if (entry.Used || !entry.WriteOnly
-                || !writes.Contains((entry.SourceEntityName, entry.Name))
-                || entry.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany)
-                continue;
-            var source = byName[entry.SourceEntityName];
-            var rel = source.Navigations.FirstOrDefault(nav => string.Equals(nav.Name, entry.Name, StringComparison.Ordinal));
-            if (rel is null)
-                continue;
-            var inverse = FindInverse(source, rel, byName);
-            if (inverse is null)
-                continue;
-            var inverseKey = (rel.Target.TypeName, inverse.Name);
-            if (byKey.TryGetValue(inverseKey, out var inverseEntry)
-                && !inverseEntry.Used
-                && !inverseEntry.WriteOnly
-                && CreateInWiring.IsCollection(inverse)) {
-                var index = entries.IndexOf(inverseEntry);
-                entries[index] = inverseEntry with { WriteOnly = true };
-            }
-        }
+        var entries = raw.Select(item => {
+            var decision = decisions[(item.Entity.Name, item.Rel.Name)];
+            return new NavigationPlanEntry(
+                Name: item.Rel.Name,
+                SourceEntityName: item.Entity.Name,
+                TargetEntityName: item.Rel.Target.TypeName,
+                Cardinality: item.Rel.Cardinality,
+                Used: decision.Used) {
+                WriteOnly = decision.WriteOnly,
+            };
+        }).ToList();
         context.SetModuleMetadata(new NavigationPlanMetadata(entries));
     }
 

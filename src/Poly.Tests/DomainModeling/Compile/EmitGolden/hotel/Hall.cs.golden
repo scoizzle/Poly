@@ -15,7 +15,7 @@ internal enum HallStage
 internal class Hall
 {
     private Hall() { }
-    private Hall(string name, long capacity, decimal dayRate, bool occupied, bool offline, long busySections, Hotel.Property property)
+    private Hall(string name, long capacity, decimal dayRate, bool occupied, bool offline, long busySections)
     {
         this.Name = name;
         this.Capacity = capacity;
@@ -23,7 +23,6 @@ internal class Hall
         this.Occupied = occupied;
         this.Offline = offline;
         this.BusySections = busySections;
-        this.Property = property;
         this.CurrentStage = HallStage.InService;
     }
     public string Name { get; private set; } = default!;
@@ -32,12 +31,7 @@ internal class Hall
     public bool Occupied { get; private set; }
     public bool Offline { get; private set; }
     public long BusySections { get; private set; }
-    internal Hotel.Property Property { get; private set; } = null!;
     public HallStage CurrentStage { get; private set; }
-    internal void __SetProperty(Hotel.Property value)
-    {
-        this.Property = value;
-    }
     internal DomainResult Occupy()
     {
         if (this.CurrentStage != HallStage.InService)
@@ -134,7 +128,7 @@ internal class Hall
     public bool ChildrenFree() => this.BusySections == 0L;
     public bool CanBook() => !this.Occupied && !this.Offline && this.BusySections == 0L;
     public bool IsOccupied() => this.Occupied;
-    internal static DomainResult<Hall> Create(string name, long capacity, decimal dayRate, Hotel.Property property, bool? occupied = default, bool? offline = default, long? busySections = default)
+    internal static DomainResult<Hall> Create(string name, long capacity, decimal dayRate, Property property, bool? occupied = default, bool? offline = default, long? busySections = default)
     {
         if (name == null)
         {
@@ -171,7 +165,7 @@ internal class Hall
         {
             return DomainResult<Hall>.Failure(DomainFailure.Required("'property' is required.", "Hall.property"));
         }
-        var __created = new Hall(name, capacity, dayRate, __occupied, __offline, __busySections, property);
+        var __created = new Hall(name, capacity, dayRate, __occupied, __offline, __busySections);
         property.AttachHalls(__created);
         return DomainResult<Hall>.Success(__created);
     }

@@ -54,10 +54,6 @@ internal class Account
         get => this._ticketsView ?? (this._ticketsView = this._tickets.AsReadOnly());
     }
     public AccountStage CurrentStage { get; private set; }
-    internal void __SetParent(Account value)
-    {
-        this.Parent = value;
-    }
     internal DomainResult<Site> CreateHq(string city, string region)
     {
         var __siteResult = Site.Create(city, region);
@@ -73,11 +69,16 @@ internal class Account
     {
         this.Hq = child;
     }
-    internal DomainResult<Contact> CreateContacts(string name, string email) => Contact.Create(name, email, this);
-    internal void AttachContacts(Contact child)
+    internal DomainResult<Contact> CreateContacts(string name, string email)
     {
-        this._contacts.Add(child);
-        child.__SetAccount(this);
+        var __contactResult = Contact.Create(name, email, this);
+        if (!__contactResult.IsSuccess)
+        {
+            return DomainResult<Contact>.Failure(__contactResult.Error!);
+        }
+        var __contact = __contactResult.Value;
+        this._contacts.Add(__contact);
+        return __contactResult;
     }
     internal DomainResult<Opportunity> CreateOpportunities(string title, decimal amount, DateOnly? closeBy = default, Contact? contact = default)
     {
@@ -97,13 +98,15 @@ internal class Account
     internal void AttachOpportunities(Opportunity child)
     {
         this._opportunities.Add(child);
-        child.__SetAccount(this);
+        child.RegisterAccountOpportunitiesWonSubscriber(this);
+        child.RegisterAccountOpportunitiesProposeSubscriber(this);
+        child.RegisterAccountOpportunitiesLostSubscriber(this);
     }
     internal DomainResult<Ticket> CreateTickets(string subject) => Ticket.Create(subject, this);
     internal void AttachTickets(Ticket child)
     {
         this._tickets.Add(child);
-        child.__SetAccount(this);
+        child.RegisterAccountTicketsClosedSubscriber(this);
     }
     internal static DomainFailure? __ValidatePlaceHq(string city, string region)
     {
@@ -335,6 +338,27 @@ internal class Account
         var __wonCount = wonCount ?? 0L;
         var __openPipeline = openPipeline ?? 0m;
         var __closedTickets = closedTickets ?? 0L;
-        return DomainResult<Account>.Success(new Account(name, industry, parent, __wonCount, __openPipeline, hq, __closedTickets));
+        var __created = new Account(name, industry, parent, __wonCount, __openPipeline, hq, __closedTickets);
+        __created.InitializeSubscriptions();
+        return DomainResult<Account>.Success(__created);
+    }
+    internal void InitializeSubscriptions()
+    {
+        foreach (var target in this.Opportunities)
+        {
+            target.RegisterAccountOpportunitiesWonSubscriber(this);
+        }
+        foreach (var target in this.Opportunities)
+        {
+            target.RegisterAccountOpportunitiesProposeSubscriber(this);
+        }
+        foreach (var target in this.Opportunities)
+        {
+            target.RegisterAccountOpportunitiesLostSubscriber(this);
+        }
+        foreach (var target in this.Tickets)
+        {
+            target.RegisterAccountTicketsClosedSubscriber(this);
+        }
     }
 }

@@ -35,6 +35,7 @@ public sealed partial class DbContextGenerator {
     private readonly Dictionary<string, StorageEntity> _storageLookup;
     private readonly bool _implementsStoragePort;
     private readonly bool _includeOutbox;
+    private readonly bool _includeInbox;
     private readonly string _versionProperty;
     private readonly HashSet<string> _subscriberNames;
     private readonly Dictionary<string, List<SubscriptionWatcher>> _watchersByTarget;
@@ -52,9 +53,10 @@ public sealed partial class DbContextGenerator {
         string? TrackedFieldName);
 
     public DbContextGenerator(Domain domain, StorageModel storageModel,
-        bool implementsStoragePort = false, bool includeOutbox = false) {
+        bool implementsStoragePort = false, bool includeOutbox = false, bool includeInbox = false) {
         _implementsStoragePort = implementsStoragePort;
         _includeOutbox = includeOutbox;
+        _includeInbox = includeInbox;
         _domain = domain;
         _entities = domain.Types.OfType<Entity>().ToList();
         _contextName = $"{domain.Name}DbContext";
@@ -184,6 +186,17 @@ public sealed partial class DbContextGenerator {
                 Getter: new PropertyGetterDefinitionNode(Body: outboxSet)));
         }
 
+        if (_includeInbox) {
+            var inboxSet = new Invoke(new TypeReference("Set")) {
+                TypeArguments = [new TypeReference(SubscriptionOutboxFacts.InboxEntityName)]
+            };
+            props.Add(new PropertyDefinitionNode(
+                SubscriptionOutboxFacts.InboxDbSetName,
+                new NamedTypeReference("DbSet",
+                    TypeArguments: [new NamedTypeReference(SubscriptionOutboxFacts.InboxEntityName)]),
+                Getter: new PropertyGetterDefinitionNode(Body: inboxSet)));
+        }
+
         if (implementsUnitOfWork) {
             props.Add(new PropertyDefinitionNode(
                 "IsActive",
@@ -196,6 +209,8 @@ public sealed partial class DbContextGenerator {
 
         if (_includeOutbox)
             entityConfigMethods.Add(BuildOutboxConfig());
+        if (_includeInbox)
+            entityConfigMethods.Add(BuildInboxConfig());
 
         // Relationships come after every entity block: each one needs both ends' keys, declared above.
         entityConfigMethods.AddRange(BuildRelationshipConfigs());

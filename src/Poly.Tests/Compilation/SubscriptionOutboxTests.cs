@@ -114,7 +114,22 @@ public sealed class SubscriptionOutboxTests {
         await Assert.That(producerDbContext).Contains("DbSet<SubscriptionOutboxEntry> SubscriptionOutbox");
         await Assert.That(producerDbContext).Contains("ToTable(\"SubscriptionOutbox\")");
         await Assert.That(producerDbContext).Contains("HasKey(\"SubscriptionId\", \"ProducerEntity\", \"ProducerKey\", \"ProducerVersion\")");
+        await Assert.That(producerDbContext).DoesNotContain("SubscriptionInbox");
+
+        await Assert.That(consumer.Files.Any(file => file.FileName == SubscriptionOutboxFacts.InboxEntityFileName)).IsTrue();
+        var inbox = consumer.Files.Single(file => file.FileName == SubscriptionOutboxFacts.InboxEntityFileName).Source;
+        await Assert.That(inbox).Contains("namespace Consumer;");
+        await Assert.That(inbox).Contains("public class SubscriptionInboxEntry");
+        foreach (var property in new[] {
+            "IdempotencyKey", "SubscriptionId", "ProducerEntity", "ProducerKey", "ProducerVersion",
+        })
+            await Assert.That(inbox).Contains("public ").And.Contains(property);
+        await Assert.That(inbox).DoesNotContain("public long Version");
+
         var consumerDbContext = consumer.Files.Single(file => file.FileName == "ConsumerDbContext.cs").Source;
+        await Assert.That(consumerDbContext).Contains("DbSet<SubscriptionInboxEntry> SubscriptionInbox");
+        await Assert.That(consumerDbContext).Contains("ToTable(\"SubscriptionInbox\")");
+        await Assert.That(consumerDbContext).Contains("HasKey(\"IdempotencyKey\")");
         await Assert.That(consumerDbContext).DoesNotContain("SubscriptionOutbox");
         await Assert.That(consumerDbContext).DoesNotContain("SubscriptionOutboxEntry");
 
@@ -123,11 +138,20 @@ public sealed class SubscriptionOutboxTests {
         await Assert.That(integration).Contains("SubscriptionOutboxDelivery");
         await Assert.That(integration).Contains("ISubscriptionOutboxChannel");
         await Assert.That(integration).Contains("WorkspaceSubscriptionOutbox");
-        await Assert.That(integration).Contains("public async Task<IReadOnlyList<SubscriptionOutboxDelivery>> DrainAsync(CancellationToken ct = default)");
+        await Assert.That(integration).Contains("public async Task<IReadOnlyList<SubscriptionOutboxDelivery>> DrainAsync(IReadOnlySet<string> skipIdempotencyKeys, CancellationToken ct = default)");
+        await Assert.That(integration).Contains("Task<IReadOnlyList<SubscriptionOutboxDelivery>> DrainAsync(CancellationToken ct = default)");
+        await Assert.That(integration).Contains($"Take({SubscriptionOutboxFacts.DrainBatchSize})");
+        await Assert.That(integration).Contains("skipIdempotencyKeys.Contains(row.IdempotencyKey)");
+        await Assert.That(integration).Contains("blockedProducerKeys.Add(row.ProducerKey)");
+        await Assert.That(integration).Contains("consumerDb.SubscriptionInbox.AnyAsync");
         await Assert.That(integration).Contains("WorkspaceOutboxHopScope.Enter(row.Hop)");
         await Assert.That(integration).Contains("WorkspaceOutboxHopScope.CurrentHop + 1");
         await Assert.That(integration).Contains("producerDb.SubscriptionOutbox.Add(row)");
         await Assert.That(integration).Contains("HandleAsync(string aggregateId, long version");
+        await Assert.That(integration).Contains("public Task<DomainResult> HandleAsync(string aggregateId, long version");
+        await Assert.That(integration).DoesNotContain("public async Task<DomainResult> HandleAsync");
+        await Assert.That(integration).DoesNotContain("Task.Yield()");
+        await Assert.That(integration).DoesNotContain("catch (Exception");
         await Assert.That(integration).DoesNotContain("RequireAmbientTransaction(consumerDb");
         await Assert.That(plan.Files.Single(file => file.RelativePath == "Poly.Runtime/Poly.Runtime.cs").Text)
             .Contains("public sealed class WorkspaceOutboxHopScope");

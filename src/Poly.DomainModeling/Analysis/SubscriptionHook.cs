@@ -324,6 +324,21 @@ public static class SubscriptionOutboxFacts {
     /// <summary>Maximum outbox delivery hop; a row past this hop is dead-lettered loudly.</summary>
     public const int HopLimit = 64;
 
+    /// <summary>Maximum pending outbox rows loaded and attempted in one bounded drain query.</summary>
+    public const int DrainBatchSize = 100;
+
+    /// <summary>The generated consumer-side receipt entity class name.</summary>
+    public const string InboxEntityName = "SubscriptionInboxEntry";
+
+    /// <summary>The generated consumer-side receipt entity file name inside a consumer domain project.</summary>
+    public const string InboxEntityFileName = "SubscriptionInboxEntry.cs";
+
+    /// <summary>The consumer-side receipt table name.</summary>
+    public const string InboxTableName = "SubscriptionInbox";
+
+    /// <summary>The consumer-side receipt DbSet name on the consumer DbContext.</summary>
+    public const string InboxDbSetName = "SubscriptionInbox";
+
     public const string SubscriptionIdProperty = "SubscriptionId";
     public const string ConsumerDomainProperty = "ConsumerDomain";
     public const string ConsumerEntityProperty = "ConsumerEntity";

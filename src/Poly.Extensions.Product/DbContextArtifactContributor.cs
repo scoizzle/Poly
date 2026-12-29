@@ -28,11 +28,15 @@ public sealed class DbContextArtifactContributor : IArtifactContributor {
         var fileName = $"{dbContextName}.cs";
         var catalogIndex = new CatalogIndex(catalog);
         var implementsStoragePort = catalogIndex.RequiresStoragePort;
-        var includeOutbox = RuntimeAnalysisCache.Session(domain).Options.SubscriptionHooks.Any(hook =>
-            hook.IsBoundary
-            && string.Equals(hook.ProducerDomainName, domain.Name, StringComparison.Ordinal));
+        var boundaryHooks = RuntimeAnalysisCache.Session(domain).Options.SubscriptionHooks
+            .Where(hook => hook.IsBoundary)
+            .ToList();
+        var includeOutbox = boundaryHooks.Any(hook =>
+            string.Equals(hook.ProducerDomainName, domain.Name, StringComparison.Ordinal));
+        var includeInbox = boundaryHooks.Any(hook =>
+            string.Equals(hook.ConsumerDomainName, domain.Name, StringComparison.Ordinal));
         var generator = new DbContextGenerator(domain, storageModel,
-            implementsStoragePort: implementsStoragePort, includeOutbox: includeOutbox);
+            implementsStoragePort: implementsStoragePort, includeOutbox: includeOutbox, includeInbox: includeInbox);
         var unit = generator.GenerateCompilationUnit();
         var tree = GeneratedTree.Create(domain, fileName, unit, nameof(DbContextArtifactContributor));
         var source = new CSharpWriter(
@@ -61,6 +65,21 @@ public sealed class DbContextArtifactContributor : IArtifactContributor {
                 outboxSource,
                 nameof(DbContextArtifactContributor),
                 [outboxTree.Descriptor.Id]));
+        }
+        if (includeInbox) {
+            var inboxUnit = generator.GenerateInboxEntityCompilationUnit();
+            var inboxTree = GeneratedTree.Create(domain, SubscriptionOutboxFacts.InboxEntityFileName, inboxUnit,
+                nameof(DbContextArtifactContributor));
+            var inboxSource = new CSharpWriter(
+                    DomainSessionEmitExtensions.MemberNameMap(domain), CSharpEmit.CSharpNamespace(domain), CSharpEmit.DomainTypeNames(domain))
+                .Write(inboxUnit);
+            artifacts.Add(inboxTree);
+            artifacts.Add(ContributedFile.Create(
+                domain,
+                SubscriptionOutboxFacts.InboxEntityFileName,
+                inboxSource,
+                nameof(DbContextArtifactContributor),
+                [inboxTree.Descriptor.Id]));
         }
         var behavior = BehaviorMetadata.From(domain, analysis);
         var aggregate = analysis.GetMetadata<OwnershipAggregateMetadata>(domain)?.Aggregate;

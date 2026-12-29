@@ -41,6 +41,27 @@ public sealed partial class DbContextGenerator {
             TopLevelStatements: null);
     }
 
+    /// <summary>Generates the consumer-side dedupe receipt POCO as its own compilation unit.</summary>
+    public CompilationUnitNode GenerateInboxEntityCompilationUnit(string? @namespace = null) {
+        @namespace ??= CSharpEmit.CSharpNamespace(_domain);
+        var properties = new List<PropertyDefinitionNode> {
+            OutboxString(SubscriptionOutboxFacts.IdempotencyKeyProperty),
+            OutboxString(SubscriptionOutboxFacts.SubscriptionIdProperty),
+            OutboxString(SubscriptionOutboxFacts.ProducerEntityProperty),
+            OutboxString(SubscriptionOutboxFacts.ProducerKeyProperty),
+            OutboxValue(SubscriptionOutboxFacts.ProducerVersionProperty, typeof(long)),
+        };
+        var type = new TypeDefinitionNode(
+            SubscriptionOutboxFacts.InboxEntityName,
+            Properties: properties,
+            AccessModifier: AccessModifier.Public);
+        return new CompilationUnitNode(
+            Usings: [],
+            Namespace: @namespace,
+            Types: [type],
+            TopLevelStatements: null);
+    }
+
     private static PropertyDefinitionNode OutboxString(string name) => new(
         name,
         TypeReference.To(typeof(string)),
@@ -90,6 +111,26 @@ public sealed partial class DbContextGenerator {
             new Member(new TypeReference("modelBuilder"), "Entity"),
             new Lambda([bParam], new Block(body))) {
             TypeArguments = [new TypeReference(SubscriptionOutboxFacts.EntityName)],
+        };
+    }
+
+    private Node BuildInboxConfig() {
+        var bParam = new Parameter("b");
+        var body = new List<Node> {
+            new Invoke(new Member(bParam, "ToTable"), new Constant(SubscriptionOutboxFacts.InboxTableName)),
+            new Invoke(
+                new Member(bParam, "HasKey"),
+                new Constant(SubscriptionOutboxFacts.IdempotencyKeyProperty)),
+        };
+        body.Add(OutboxPropertyConfig(bParam, SubscriptionOutboxFacts.IdempotencyKeyProperty, required: true, maxLength: 512));
+        body.Add(OutboxPropertyConfig(bParam, SubscriptionOutboxFacts.SubscriptionIdProperty, required: true, maxLength: 200));
+        body.Add(OutboxPropertyConfig(bParam, SubscriptionOutboxFacts.ProducerEntityProperty, required: true, maxLength: 100));
+        body.Add(OutboxPropertyConfig(bParam, SubscriptionOutboxFacts.ProducerKeyProperty, required: true, maxLength: 128));
+        body.Add(OutboxPropertyConfig(bParam, SubscriptionOutboxFacts.ProducerVersionProperty, required: true, maxLength: null));
+        return new Invoke(
+            new Member(new TypeReference("modelBuilder"), "Entity"),
+            new Lambda([bParam], new Block(body))) {
+            TypeArguments = [new TypeReference(SubscriptionOutboxFacts.InboxEntityName)],
         };
     }
 

@@ -27,6 +27,7 @@ public static class PolyMcpHost {
         LibraryCatalog? gateCatalog = null,
         Func<ConversionsRequest, CancellationToken, Task<ConversionsAnswer>>? conversions = null,
         Func<AnalyzeRequest, CancellationToken, Task<AnalyzeAnswer>>? analyze = null,
+        Func<ImpactRequest, CancellationToken, Task<ImpactAnswer>>? impact = null,
         bool allowProjectEvaluation = false) {
         ArgumentNullException.ThrowIfNull(args);
         var composition = new McpSessionCatalog(catalog, implicitIds, executionOverlayId, gateCatalog);
@@ -61,6 +62,8 @@ public static class PolyMcpHost {
             mcp.WithTools([ConversionsMcpTool.Create(conversions, allowProjectEvaluation)]);
         if (analyze is not null)
             mcp.WithTools([AnalyzeMcpTool.Create(analyze, allowProjectEvaluation)]);
+        if (impact is not null)
+            mcp.WithTools([ImpactMcpTool.Create(impact, allowProjectEvaluation)]);
 
         var app = builder.Build();
 

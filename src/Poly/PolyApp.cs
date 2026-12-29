@@ -30,9 +30,9 @@ internal static class PolyApp {
             }
             var parseResult = Parse(root, args);
             if (parseResult.Errors.Count > 0 && parseResult.Action is not HelpAction) {
-                foreach (var error in parseResult.Errors)
-                    stderr.WriteLine($"poly: {error.Message}");
                 var command = parseResult.CommandResult.Command;
+                foreach (var error in parseResult.Errors)
+                    stderr.WriteLine($"poly: {PolyCommand.ParseErrorMessage(command, error.Message)}");
                 WriteHelp(root, ReferenceEquals(command, root) ? null : command.Name, stderr);
                 return 1;
             }
@@ -42,6 +42,10 @@ internal static class PolyApp {
                 EnableDefaultExceptionHandler = false,
             };
             return parseResult.InvokeAsync(configuration).GetAwaiter().GetResult();
+        }
+        catch (Exception ex) when (ex is ArgumentException or FormatException or IOException or UnauthorizedAccessException) {
+            stderr.WriteLine($"poly: {ex.Message}");
+            return 1;
         }
         catch (Exception ex) {
             stderr.WriteLine($"poly: unexpected failure: {ex}");
@@ -83,6 +87,10 @@ internal static class PolyApp {
         TextWriter stderr) {
         try {
             return RunCore(options, stdin, stdinRedirected, stdout, stderr);
+        }
+        catch (Exception ex) when (ex is ArgumentException or FormatException or IOException or UnauthorizedAccessException) {
+            stderr.WriteLine($"poly: {ex.Message}");
+            return 1;
         }
         catch (Exception ex) {
             stderr.WriteLine($"poly: unexpected failure: {ex}");
@@ -167,7 +175,34 @@ internal static class PolyApp {
         foreach (var output in outputs)
             output.Write();
         workspaceOutput?.Write();
-        if (workspaceOutput is not null && options.Format != "json")
+        var verificationFailed = false;
+        if (!failed && options.Command == "build" && options.VerifyCompile) {
+            var targets = new List<string>();
+            if (workspaceOutput is not null) {
+                var solution = Path.Combine(workspaceOutput.Directory, "PolyWorkspace.slnx");
+                targets.Add(File.Exists(solution) ? solution : workspaceOutput.Directory);
+            }
+            else {
+                targets.AddRange(outputs.Where(output => output.ProjectFile is not null).Select(output => output.ProjectFile!));
+            }
+            if (targets.Count > 0) {
+                var verified = CompileVerifier.Verify(targets);
+                if (!verified.Succeeded) {
+                    verificationFailed = true;
+                    extra.Add(new CompileDiagnostic(targets[0], 1, 1, 1, 2, Severities.Error, DiagnosticCodes.Refused,
+                        "Generated C# failed compile verification; fix the generator or model and build again.", "", Placed: false));
+                    stderr.WriteLine("poly: compile verification failed: generated C# does not build.");
+                    if (!string.IsNullOrWhiteSpace(verified.Output))
+                        stderr.WriteLine(verified.Output.TrimEnd());
+                }
+                else if (options.Format != "json") {
+                    stdout.WriteLine($"poly: compile verification passed for {targets.Count} generated project(s).");
+                }
+            }
+        }
+        if (verificationFailed)
+            outputs.Clear();
+        if (!verificationFailed && workspaceOutput is not null && options.Format != "json")
             stdout.WriteLine($"poly: wrote {workspaceOutput.WrittenFiles.Count()} workspace file(s) to {workspaceOutput.Directory}: Poly.Runtime, Contracts, Host and PolyWorkspace.slnx.");
         return Finish(options, units, extra, outputs, stdout, stderr);
     }
@@ -198,6 +233,10 @@ internal static class PolyApp {
                 stdout.WriteLine(line);
             foreach (var output in outputs)
                 WriteSummary(output, stdout);
+            if (options.Command == "check" && errors == 0 && !(options.WarnAsError && warnings > 0)) {
+                var diagnostics = warnings == 0 ? "no diagnostics." : $"no errors, {warnings} warning(s).";
+                stdout.WriteLine($"poly: checked {units.Count} input(s): {diagnostics}");
+            }
         }
         return errors > 0 || (options.WarnAsError && warnings > 0) ? 1 : 0;
     }
@@ -210,6 +249,8 @@ internal static class PolyApp {
             return;
         stdout.WriteLine($"poly: {Path.GetFileName(project)} is {CSharpHostDependencies.Requirement(output.Session)}. "
             + $"{(output.HasHost ? "Run" : "Build")} it: {output.Command}");
+        if (output.HasHost)
+            stdout.WriteLine("poly: when launching the built apphost outside the default .NET location, set DOTNET_ROOT to that installation.");
     }
 
     /// <summary>Plans every write before any happens. The first refusal is recorded and ends planning.</summary>

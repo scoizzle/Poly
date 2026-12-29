@@ -19,9 +19,7 @@ internal static class GraphCommand {
             "Show project-reference edges and unreferenced projects for a .slnx, .csproj or directory.");
         command.Options.Add(new HelpOption());
 
-        var path = new Argument<string>("path") {
-            Description = "A .slnx file, a .csproj file, or a directory containing .csproj files.",
-        };
+        var path = PolyCommand.PathArgument(command, "path", "A .slnx file, a .csproj file, or a directory containing .csproj files.");
         command.Arguments.Add(path);
         var format = PolyCommand.FormatOption("Output format: text or json (default text).");
         command.Options.Add(format);

@@ -4,6 +4,7 @@ using System.Text;
 using Poly.AbstractSyntax.Analysis;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Lowering;
+using Poly.DomainModeling.Meaning;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Contract;
 using Poly.DomainModeling.Runtime;
@@ -50,13 +51,14 @@ public sealed record WorkspaceDeliveryTrace(
     ModuleFailure? Failure,
     string? Message);
 
-/// <summary>A read-only snapshot of one simulator instance's bag and stage.</summary>
+/// <summary>A read-only, cycle-free snapshot of one simulator instance: scalar properties plus related instance ids.</summary>
 public sealed record WorkspaceInstanceSnapshot(
     string Domain,
     string Id,
     string EntityName,
     string? Stage,
-    IReadOnlyDictionary<string, object?> Properties);
+    IReadOnlyDictionary<string, object?> Properties,
+    IReadOnlyDictionary<string, IReadOnlyList<string>> RelatedInstanceIds);
 
 /// <summary>The outcome of one simulator step, plus events recorded and deliveries attempted.</summary>
 public sealed record WorkspaceSimStep(
@@ -350,19 +352,145 @@ public sealed class WorkspaceSimulator {
     public IReadOnlyList<WorkspaceInstanceSnapshot> Instances(string domain) {
         if (!TryDomain(domain, out var state) || !state.HasExecutor)
             return [];
-        return [.. state.Executor.Instances.Select(instance => new WorkspaceInstanceSnapshot(
-            state.Id, instance.Id, instance.EntityName, StageOf(state.Domain, instance),
-            new Dictionary<string, object?>(instance.Bag, StringComparer.Ordinal)))];
+        return [.. state.Executor.Instances.Select(instance => Snapshot(state, instance))];
     }
 
-    /// <summary>Reads one instance's bag snapshot, or null when the domain or instance is absent.</summary>
+    /// <summary>Reads one instance's safe snapshot, or null when the domain or instance is absent.</summary>
     public WorkspaceInstanceSnapshot? FindInstance(string domain, string instanceId) {
         if (!TryDomain(domain, out var state) || !state.HasExecutor
             || !state.Executor.TryGet(instanceId, out var instance) || instance is null)
             return null;
+        return Snapshot(state, instance);
+    }
+
+    /// <summary>
+    /// Projects an instance bag into JSON-safe scalars and related instance ids. Navigation bags and
+    /// lists become ids, internal bookkeeping fields are dropped, and non-entity composite values are
+    /// projected recursively with cycle protection.
+    /// </summary>
+    private static WorkspaceInstanceSnapshot Snapshot(DomainState state, ModuleInstance instance) {
+        var properties = new Dictionary<string, object?>(StringComparer.Ordinal);
+        var related = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (var (key, value) in instance.Bag) {
+            if (IsInternalBagKey(key))
+                continue;
+            var isNavigation = IsNavigationField(state.Domain, instance.EntityName, key);
+            if (TryNavigationIds(state.Executor, value, out var ids) || isNavigation) {
+                if (ids.Count > 0)
+                    related[RelatedKey(state.Domain, instance.EntityName, key)] = ids;
+                continue;
+            }
+            properties[key] = ProjectValue(value, new HashSet<object>(ReferenceEqualityComparer.Instance));
+        }
         return new WorkspaceInstanceSnapshot(
             state.Id, instance.Id, instance.EntityName, StageOf(state.Domain, instance),
-            new Dictionary<string, object?>(instance.Bag, StringComparer.Ordinal));
+            properties,
+            related.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<string>)pair.Value, StringComparer.Ordinal));
+    }
+
+    private static bool IsInternalBagKey(string key) =>
+        key.StartsWith("__", StringComparison.Ordinal)
+        || (key.StartsWith("_", StringComparison.Ordinal) && key.EndsWith("Subscribers", StringComparison.Ordinal))
+        || string.Equals(key, "_notifyDepth", StringComparison.Ordinal);
+
+    private static bool IsNavigationField(Domain domain, string entityName, string field) {
+        var entity = domain.Types.OfType<Entity>().FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, entityName, StringComparison.Ordinal));
+        if (entity is null)
+            return false;
+        foreach (var navigation in entity.Navigations) {
+            var collection = navigation.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany;
+            var name = collection
+                ? "_" + DomainTypeMapping.ToCamelCase(navigation.Name)
+                : DomainTypeMapping.ToPascalCase(navigation.Name);
+            if (string.Equals(name, field, StringComparison.Ordinal))
+                return true;
+        }
+        return false;
+    }
+
+    private static string RelatedKey(Domain domain, string entityName, string field) {
+        var entity = domain.Types.OfType<Entity>().FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, entityName, StringComparison.Ordinal));
+        if (entity is not null) {
+            foreach (var navigation in entity.Navigations) {
+                var collection = navigation.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany;
+                var name = collection
+                    ? "_" + DomainTypeMapping.ToCamelCase(navigation.Name)
+                    : DomainTypeMapping.ToPascalCase(navigation.Name);
+                if (string.Equals(name, field, StringComparison.Ordinal))
+                    return navigation.Name;
+            }
+        }
+        var trimmed = field.StartsWith("_", StringComparison.Ordinal) ? field[1..] : field;
+        return DomainTypeMapping.ToCamelCase(trimmed);
+    }
+
+    private static bool TryNavigationIds(ModuleInstanceExecutor executor, object? value, out List<string> ids) {
+        ids = [];
+        if (value is IDictionary<string, object?> single) {
+            if (executor.TryFind(single, out var peer) && peer is not null) {
+                ids.Add(peer.Id);
+                return true;
+            }
+            return false;
+        }
+        if (value is System.Collections.IEnumerable items and not string and not byte[]) {
+            var sawBag = false;
+            var allResolved = true;
+            foreach (var item in items) {
+                if (item is IDictionary<string, object?> bag && executor.TryFind(bag, out var peer) && peer is not null) {
+                    sawBag = true;
+                    ids.Add(peer.Id);
+                }
+                else {
+                    allResolved = false;
+                }
+            }
+            if (sawBag && allResolved)
+                return true;
+        }
+        ids.Clear();
+        return false;
+    }
+
+    private static object? ProjectValue(object? value, HashSet<object> seen) {
+        switch (value) {
+            case null:
+            case string:
+            case DateOnly:
+            case DateTime:
+            case DateTimeOffset:
+            case TimeOnly:
+            case Guid:
+                return value;
+            case IDictionary<string, object?> dictionary:
+                if (!seen.Add(dictionary))
+                    return "(cycle)";
+                try {
+                    var projected = new Dictionary<string, object?>(StringComparer.Ordinal);
+                    foreach (var (key, item) in dictionary)
+                        projected[key] = ProjectValue(item, seen);
+                    return projected;
+                }
+                finally {
+                    seen.Remove(dictionary);
+                }
+            case System.Collections.IEnumerable items and not byte[]:
+                if (!seen.Add(items))
+                    return "(cycle)";
+                try {
+                    var projected = new List<object?>();
+                    foreach (var item in items)
+                        projected.Add(ProjectValue(item, seen));
+                    return projected;
+                }
+                finally {
+                    seen.Remove(items);
+                }
+            default:
+                return value;
+        }
     }
 
     /// <summary>Clears all instances, deferred relay state and recorded traces, keeping the domains.</summary>

@@ -73,6 +73,84 @@ public partial class MinimalApiGeneratorTests {
         await Assert.That(notBlank).Contains("/ 2");
     }
 
+    private const string ExplicitStringColumnPolicyFixture = """
+        domain ExplicitStringColumnSql
+        uses sqlite
+
+        NvarcharCode: entity key(Id) {
+          Id: Text unique length(1, 128) prefixed("nvc_")
+          code: Text column("CODE", "nvarchar(20)")
+          NvarcharOpen: policy { code is "OPEN" }
+          NvarcharLong: policy { Length(code) > 3 }
+        }
+
+        VarcharCode: entity key(Id) {
+          Id: Text unique length(1, 128) prefixed("vcc_")
+          code: Text column("CODE", "varchar(20)")
+          VarcharOpen: policy { code is "OPEN" }
+          VarcharLong: policy { Length(code) > 3 }
+        }
+
+        CharCode: entity key(Id) {
+          Id: Text unique length(1, 128) prefixed("chc_")
+          code: Text column("CODE", "char(20)")
+          CharOpen: policy { code is "OPEN" }
+          CharLong: policy { Length(code) > 3 }
+        }
+
+        TextCode: entity key(Id) {
+          Id: Text unique length(1, 128) prefixed("txc_")
+          code: Text column("CODE", "text")
+          TextOpen: policy { code is "OPEN" }
+          TextLong: policy { Length(code) > 3 }
+        }
+
+        UnknownCode: entity key(Id) {
+          Id: Text unique length(1, 128) prefixed("unc_")
+          code: Text column("CODE", "customtext(20)")
+          UnknownOpen: policy { code is "OPEN" }
+          UnknownLong: policy { Length(code) > 3 }
+        }
+        """;
+
+    [Test]
+    public async Task SqlServerHandler_ExplicitNonUnicodeStringColumnsRefuseDataLengthPushdown() {
+        var result = new HostCompilation(ProductCatalog.Create, ProductCatalog.ImplicitIds)
+            .AddHostId("http")
+            .Compile(ExplicitStringColumnPolicyFixture.Replace("uses sqlite", "uses sqlserver", StringComparison.Ordinal),
+                CompileMode.All, DbmsPack.SqlServer);
+        await Assert.That(result.Success).IsTrue().Because(result.Errors is null ? "" : string.Join("; ", result.Errors));
+        var handlers = result.Files!.Single(f => f.FileName == "ExplicitStringColumnSqlHandlers.cs").Source;
+
+        // Explicit Unicode nvarchar keeps the exact DATALENGTH / 2 and BIN2 length-guard SQL pushdown.
+        var nvarcharOpen = MethodSource(handlers, "NvarcharOpenAsync(string id", "\n    }\n");
+        await Assert.That(nvarcharOpen).Contains("Select(x => (bool?)");
+        await Assert.That(nvarcharOpen).Contains("Latin1_General_100_BIN2");
+        await Assert.That(nvarcharOpen).Contains(
+            "EF.Functions.DataLength(x.Code) == Microsoft.EntityFrameworkCore.EF.Functions.DataLength(\"OPEN\")");
+        var nvarcharLong = MethodSource(handlers, "NvarcharLongAsync(string id", "\n    }\n");
+        await Assert.That(nvarcharLong).Contains("Select(x => (bool?)");
+        await Assert.That(nvarcharLong).Contains("EF.Functions.DataLength(x.Code)");
+        await Assert.That(nvarcharLong).Contains("/ 2");
+
+        // byte-counted or unknown declared text column types refuse SQL pushdown and fall back to C#.
+        foreach (var (open, length) in new[] {
+            ("VarcharOpenAsync(string id", "VarcharLongAsync(string id"),
+            ("CharOpenAsync(string id", "CharLongAsync(string id"),
+            ("TextOpenAsync(string id", "TextLongAsync(string id"),
+            ("UnknownOpenAsync(string id", "UnknownLongAsync(string id"),
+        }) {
+            var openMethod = MethodSource(handlers, open, "\n    }\n");
+            await Assert.That(openMethod).DoesNotContain("Select(x => (bool?)");
+            await Assert.That(openMethod).DoesNotContain("EF.Functions.DataLength");
+            await Assert.That(openMethod).DoesNotContain("EF.Functions.Collate");
+            var lengthMethod = MethodSource(handlers, length, "\n    }\n");
+            await Assert.That(lengthMethod).DoesNotContain("Select(x => (bool?)");
+            await Assert.That(lengthMethod).DoesNotContain("EF.Functions.DataLength");
+            await Assert.That(lengthMethod).DoesNotContain("/ 2");
+        }
+    }
+
     [Test]
     public async Task SqliteHandler_PolicyPredicatesUseBinaryCollationAndReadDtosProjectNoTracking() {
         var result = new HostCompilation(ProductCatalog.Create, ProductCatalog.ImplicitIds)

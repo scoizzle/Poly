@@ -1,5 +1,6 @@
 using System.CommandLine;
 using System.CommandLine.Help;
+using System.CommandLine.Parsing;
 
 using Poly.Compilation;
 using Poly.DomainModeling.Compile;
@@ -61,34 +62,18 @@ internal static class PolyCommand {
             : "Check .poly domains and report diagnostics without writing.");
         command.Options.Add(new HelpOption());
 
-        var paths = new Argument<string[]>("paths") {
-            Description = "A .poly file or a directory of *.poly files (not recursive). With no path and piped stdin, stdin is one document.",
-            Arity = ArgumentArity.ZeroOrMore,
-        };
-        paths.Validators.Add(result => {
-            foreach (var token in result.Tokens) {
-                if (token.Value is { } value && value.StartsWith("--", StringComparison.Ordinal))
-                    result.AddError($"Unknown option '{value}'.");
-            }
-        });
+        var paths = PathsArgument(command, "paths",
+            "A .poly file or a directory of *.poly files (not recursive). With no path and piped stdin, stdin is one document.");
         command.Arguments.Add(paths);
 
         Option<string[]>? outOption = null;
         if (build) {
-            outOption = ValueOption("--out", "Output directory.");
+            outOption = OutOption("Output directory.");
             outOption.DefaultValueFactory = _ => ["./poly-out"];
             command.Options.Add(outOption);
         }
-        var seedOption = ValueOption("--seed", "omit: implicit set [storage, persistence]; authoring: alias for it; language: no ids.");
-        var targetOption = ValueOption("--target", "Host target (for example posix); an unknown id is DSL0005.");
-        targetOption.Validators.Add(result => {
-            if (result.Tokens.Count == 0)
-                return;
-            foreach (var value in result.GetValueOrDefault<string[]>() ?? []) {
-                if (string.IsNullOrWhiteSpace(value))
-                    result.AddError("--target needs a value.");
-            }
-        });
+        var seedOption = SeedOption();
+        var targetOption = TargetOption();
         var formatOption = FormatOption("Output format: text or json (default text). json prints an object with summary counts and a diagnostics array.");
         var warnOption = new Option<bool>("--warn-as-error") {
             Description = "Treat warnings as errors.",
@@ -96,23 +81,7 @@ internal static class PolyCommand {
         var failOnWarningOption = new Option<bool>("--fail-on-warning") {
             Description = "Treat warnings as errors (same as --warn-as-error).",
         };
-        var verbosityOption = ValueOption("--verbosity", "Text verbosity: info or hint (default warning).");
-        verbosityOption.Validators.Add(result => {
-            if (result.Tokens.Count == 0)
-                return;
-            foreach (var value in result.GetValueOrDefault<string[]>() ?? []) {
-                if (value is not ("info" or "information" or "hint"))
-                    result.AddError($"Unknown verbosity '{value}'. Use info or hint.");
-            }
-        });
-        seedOption.Validators.Add(result => {
-            var values = result.GetValueOrDefault<string[]>();
-            if (values is not { Length: > 0 })
-                return;
-            var value = values[^1];
-            if (value is not null && ProductCatalog.Catalog.TrySeed(value) is SeedFailure seedFailure)
-                result.AddError(seedFailure.Error.Message);
-        });
+        var verbosityOption = VerbosityOption();
 
         command.Options.Add(seedOption);
         command.Options.Add(targetOption);
@@ -120,6 +89,13 @@ internal static class PolyCommand {
         command.Options.Add(warnOption);
         command.Options.Add(failOnWarningOption);
         command.Options.Add(verbosityOption);
+        Option<bool>? verifyCompileOption = null;
+        if (build) {
+            verifyCompileOption = new Option<bool>("--verify-compile") {
+                Description = "Compile the generated C# with the .NET SDK after writing it and fail when it does not build. Off by default; adds build time.",
+            };
+            command.Options.Add(verifyCompileOption);
+        }
 
         Option<string[]>? languageOption = null;
         Option<string[]>? schemaOption = null;
@@ -144,17 +120,8 @@ internal static class PolyCommand {
 
         Option<string[]>? artifactOption = null;
         if (build) {
-            artifactOption = new Option<string[]>("--artifact") {
-                Description = "Artifact type to write (repeatable): file, analysis-report, json-schema, json-ld, shacl, html, markdown.",
-                Arity = ArgumentArity.ZeroOrMore,
-                AllowMultipleArgumentsPerToken = false,
-            };
-            artifactOption.Validators.Add(result => {
-                if (result.Implicit)
-                    return;
-                if (result.Tokens.Count < result.IdentifierTokenCount)
-                    result.AddError("--artifact needs a value.");
-            });
+            artifactOption = ValueOption("--artifact",
+                "Artifact type to write (repeatable): file, analysis-report, json-schema, json-ld, shacl, html, markdown.");
             command.Options.Add(artifactOption);
         }
 
@@ -171,6 +138,7 @@ internal static class PolyCommand {
                     "hint" => Severities.Hint,
                     _ => Severities.Warning,
                 },
+                VerifyCompile = verifyCompileOption is not null && parseResult.GetValue(verifyCompileOption),
                 Language = languageOption is null ? null : LastValue(parseResult, languageOption),
                 LengthSemantics = lengthSemanticsOption is null ? null : LastValue(parseResult, lengthSemanticsOption),
                 Framework = frameworkOption is null ? null : LastValue(parseResult, frameworkOption),
@@ -258,6 +226,130 @@ internal static class PolyCommand {
         return option;
     }
 
+    /// <summary>The one seed option and validator shared by build, check and simulate.</summary>
+    internal static Option<string[]> SeedOption() {
+        var option = ValueOption("--seed",
+            "Seed library set: default implicit set [storage, persistence]; authoring: alias for it; language: no ids.");
+        option.Validators.Add(result => {
+            var values = result.GetValueOrDefault<string[]>();
+            if (values is not { Length: > 0 })
+                return;
+            var value = values[^1];
+            if (string.IsNullOrWhiteSpace(value)) {
+                result.AddError("Unknown seed ''. Valid values: authoring, language. Omit --seed for the implicit set [storage, persistence].");
+                return;
+            }
+            if (ProductCatalog.Catalog.TrySeed(value) is SeedFailure)
+                result.AddError($"Unknown seed '{value}'. Valid values: authoring, language. Omit --seed for the implicit set [storage, persistence].");
+        });
+        return option;
+    }
+
+    /// <summary>The one target option and validator shared by build, check and simulate.</summary>
+    internal static Option<string[]> TargetOption() {
+        var option = ValueOption("--target", "Host target (for example posix); an unknown id is DSL0005.");
+        option.Validators.Add(result => {
+            if (result.Tokens.Count == 0)
+                return;
+            foreach (var value in result.GetValueOrDefault<string[]>() ?? []) {
+                if (string.IsNullOrWhiteSpace(value))
+                    result.AddError("--target needs a value.");
+            }
+        });
+        return option;
+    }
+
+    /// <summary>The text verbosity option shared by build and check.</summary>
+    internal static Option<string[]> VerbosityOption() {
+        var option = ValueOption("--verbosity", "Text verbosity: info or hint (default warning).");
+        option.Validators.Add(result => {
+            if (result.Tokens.Count == 0)
+                return;
+            foreach (var value in result.GetValueOrDefault<string[]>() ?? []) {
+                if (value is not ("info" or "information" or "hint"))
+                    result.AddError($"Unknown verbosity '{value}'. Use info or hint.");
+            }
+        });
+        return option;
+    }
+
+    /// <summary>The one <c>--out</c> option, with <c>-o</c> as its alias.</summary>
+    internal static Option<string[]> OutOption(string description) => ValueOption("--out", description, "-o");
+
+    /// <summary>A positional path argument that rejects option-looking tokens with a clear suggestion.</summary>
+    internal static Argument<string[]> PathsArgument(Command command, string name, string description) {
+        var argument = new Argument<string[]>(name) {
+            Description = description,
+            Arity = ArgumentArity.ZeroOrMore,
+        };
+        argument.Validators.Add(result => RejectUnknownOptions(command, result));
+        return argument;
+    }
+
+    /// <summary>A single positional path argument that rejects option-looking tokens with a clear suggestion.</summary>
+    internal static Argument<string> PathArgument(Command command, string name, string description) {
+        var argument = new Argument<string>(name) { Description = description };
+        argument.Validators.Add(result => RejectUnknownOptions(command, result));
+        return argument;
+    }
+
+    /// <summary>The shared rejection for a positional token that names an unknown option.</summary>
+    internal static void RejectUnknownOptions(Command command, ArgumentResult result) {
+        foreach (var token in result.Tokens) {
+            if (token.Value is { Length: > 1 } value && value[0] == '-')
+                result.AddError(UnknownOptionMessage(command, value));
+        }
+    }
+
+    /// <summary>Rewrites a System.CommandLine unrecognized-option error into the shared unknown-option message.</summary>
+    internal static string ParseErrorMessage(Command command, string message) {
+        const string marker = "Unrecognized command or argument";
+        if (!message.StartsWith(marker, StringComparison.Ordinal))
+            return message;
+        var start = message.IndexOf('\'');
+        var end = start >= 0 ? message.IndexOf('\'', start + 1) : -1;
+        if (start < 0 || end <= start)
+            return message;
+        var token = message[(start + 1)..end];
+        return token.Length > 1 && token[0] == '-' ? UnknownOptionMessage(command, token) : message;
+    }
+
+    /// <summary>An unknown-option message naming the token and the nearest accepted option, when there is one.</summary>
+    internal static string UnknownOptionMessage(Command command, string value) {
+        var candidates = command.Options
+            .SelectMany(option => option.Aliases.Prepend(option.Name))
+            .Where(name => name.StartsWith('-') && name is not ("-?" or "-h" or "--help"))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        var nearest = candidates
+            .Select(name => (Name: name, Distance: EditDistance(value, name)))
+            .OrderBy(pair => pair.Distance)
+            .ThenBy(pair => pair.Name, StringComparer.Ordinal)
+            .FirstOrDefault();
+        var threshold = Math.Max(1, value.Length / 3);
+        var suggestion = nearest.Name is not null && nearest.Distance <= threshold
+            ? $" Did you mean '{nearest.Name}'?"
+            : "";
+        var help = string.Equals(command.Name, "poly", StringComparison.Ordinal)
+            ? "poly --help"
+            : $"poly {command.Name} --help";
+        return $"Unknown option '{value}'.{suggestion} Run '{help}' to see the accepted options.";
+    }
+
+    private static int EditDistance(string left, string right) {
+        var previous = Enumerable.Range(0, right.Length + 1).ToArray();
+        for (var i = 1; i <= left.Length; i++) {
+            var current = new int[right.Length + 1];
+            current[0] = i;
+            for (var j = 1; j <= right.Length; j++) {
+                var cost = left[i - 1] == right[j - 1] ? 0 : 1;
+                current[j] = Math.Min(Math.Min(current[j - 1] + 1, previous[j] + 1), previous[j - 1] + cost);
+            }
+            previous = current;
+        }
+        return previous[right.Length];
+    }
+
     /// <summary>Refuses every value of the option that is not one of <paramref name="values"/>.</summary>
     internal static void OneOf(this Option<string[]> option, params string[] values) => option.Validators.Add(result => {
         if (result.Tokens.Count == 0)
@@ -268,8 +360,8 @@ internal static class PolyCommand {
         }
     });
 
-    internal static Option<string[]> ValueOption(string name, string description) {
-        var option = new Option<string[]>(name) {
+    internal static Option<string[]> ValueOption(string name, string description, params string[] aliases) {
+        var option = new Option<string[]>(name, aliases) {
             Description = description,
             Arity = ArgumentArity.ZeroOrMore,
             AllowMultipleArgumentsPerToken = false,

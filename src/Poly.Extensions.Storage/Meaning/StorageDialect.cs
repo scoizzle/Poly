@@ -3,6 +3,16 @@ using Poly.DomainModeling.Ontology.Constraints;
 
 namespace Poly.Extensions.Storage;
 
+/// <summary>How a dialect expresses C# ordinal string equality in SQL (#1718).</summary>
+public enum StorageStringEqualityPushdown {
+    /// <summary>The provider is unknown or cannot promise ordinal equality, so do not push string comparisons.</summary>
+    None = 0,
+    /// <summary>A binary collation on both operands matches ordinal comparison.</summary>
+    BinaryCollation = 1,
+    /// <summary>A binary collation plus a length guard matches ordinal comparison (SQL Server pads spaces).</summary>
+    BinaryCollationWithLengthGuard = 2,
+}
+
 /// <summary>
 /// One storage pack's SQL dialect facts: identifier quoting, length and range CHECK
 /// expressions, constraint naming, unique-key indexability and type-value encodings.
@@ -60,6 +70,34 @@ public sealed class StorageDialect {
     /// the DbContext omits dialect-specific column types and CHECK constraints, leaving the schema to the
     /// host's EF provider. A vendor library supplies the concrete dialect.</summary>
     public bool IsProviderNeutral { get; init; }
+
+    /// <summary>How provider-sensitive ordinal string equality (#1718) can be promised in SQL.
+    /// <see cref="StorageStringEqualityPushdown.None"/> means the database collation is unknown or cannot
+    /// match C# ordinal equality, so a pushed predicate would be unsound.</summary>
+    public StorageStringEqualityPushdown StringEqualityPushdown { get; init; } = StorageStringEqualityPushdown.None;
+
+    /// <summary>The binary collation a pushed string comparison pins, when one is available.</summary>
+    public string? OrdinalStringCollation { get; init; }
+
+    /// <summary>True when the dialect can compute C# UTF-16 <c>string.Length</c> in SQL exactly.
+    /// Unknown providers and dialects whose length counts code points or bytes leave this false.</summary>
+    public bool SupportsUtf16StringLengthSql { get; init; }
+
+    /// <summary>True when <c>DataLength</c> for this text column counts UTF-16 bytes exactly, so half of
+    /// it is C# <c>string.Length</c> and equal <c>DataLength</c> is a sound length guard. Dialects whose
+    /// default text type is Unicode nvarchar/nchar but that also accept byte-counted varchar/char/text
+    /// columns override this; an unknown declared column type stays false (fail closed).</summary>
+    public Func<StorageColumn, bool> ColumnSupportsUtf16StringLengthSql { get; init; } = static _ => false;
+
+    /// <summary>True when this dialect and this text column can promise UTF-16 DataLength semantics.</summary>
+    public bool SupportsUtf16StringLengthSqlFor(StorageColumn column) {
+        ArgumentNullException.ThrowIfNull(column);
+        return SupportsUtf16StringLengthSql && ColumnSupportsUtf16StringLengthSql(column);
+    }
+
+    /// <summary>True when a pushed string predicate can promise C# ordinal semantics on this provider.</summary>
+    public bool SupportsProviderSensitiveStringSql =>
+        StringEqualityPushdown is not StorageStringEqualityPushdown.None;
 
     /// <summary>The provider-neutral dialect for generic persistence and tests.</summary>
     public static StorageDialect Generic { get; } = new("generic") { IsProviderNeutral = true };

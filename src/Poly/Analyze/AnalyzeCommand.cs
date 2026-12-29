@@ -22,9 +22,8 @@ internal static class AnalyzeCommand {
             + "3 partial by default (the coverage ledger has entries).");
         command.Options.Add(new HelpOption());
 
-        var path = new Argument<string>("path") {
-            Description = "A .cs file, a .csproj, a PL/SQL file (.pks, .pkb, .pls, .plb, .prc, .fnc) or a directory (every such source file below it, except in bin, obj, node_modules and dot directories; no process is started).",
-        };
+        var path = PolyCommand.PathArgument(command, "path",
+            "A .cs file, a .csproj, a PL/SQL file (.pks, .pkb, .pls, .plb, .prc, .fnc) or a directory (every such source file below it, except in bin, obj, node_modules and dot directories; no process is started).");
         command.Arguments.Add(path);
 
         var language = PolyCommand.ValueOption("--lang", "csharp or plsql. Needed for a .sql file and a directory that holds .sql files or both languages; with plsql, .sql files count.");

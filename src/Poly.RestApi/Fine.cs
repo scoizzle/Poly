@@ -77,7 +77,11 @@ internal class Fine
     }
     internal DomainResult NotifyResolvedSubscribers()
     {
-        var __depth = this.EnterNotifyCascade("Resolved");
+        var __depth = this.EnterNotifyCascade();
+        if (__depth < 0)
+        {
+            return DomainResult.Failure(DomainFailure.Cascade("Subscription cascade on entity 'Fine' exceeded max depth (16) while notifying 'Resolved'; subscription cycle limit reached.", "Library/Fine/Resolved"));
+        }
         try
         {
             if (this.Patron is { } __subscriber0)
@@ -110,11 +114,11 @@ internal class Fine
         patron.AttachFines(__created);
         return DomainResult<Fine>.Success(__created);
     }
-    private int EnterNotifyCascade(string stageName)
+    private int EnterNotifyCascade()
     {
         if (this._notifyDepth >= 16)
         {
-            throw new InvalidOperationException(string.Concat("Subscription cascade on entity 'Fine' exceeded max depth (16) while notifying '", stageName, "'."));
+            return -1;
         }
         this._notifyDepth++;
         return this._notifyDepth - 1;

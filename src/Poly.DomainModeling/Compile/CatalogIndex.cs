@@ -14,7 +14,7 @@ public sealed class CatalogIndex {
 
     public CatalogIndex(ArtifactCatalog catalog) {
         ArgumentNullException.ThrowIfNull(catalog);
-        AsyncContractEventHandlers = catalog.AsyncContractEventHandlers;
+        AsyncSubscriptionHookInterfaces = catalog.AsyncSubscriptionHookInterfaces;
         NeededCompositePolicyMethods = catalog.NeededCompositePolicyMethods;
         var trees = new Dictionary<string, Artifact>(StringComparer.Ordinal);
         foreach (var artifact in catalog.Artifacts) {
@@ -40,7 +40,7 @@ public sealed class CatalogIndex {
     public IReadOnlyList<TypeDefinitionNode> AllTypes() => _types;
 
     /// <summary>Contract-event handler interfaces the host printer treats as async for this catalog.</summary>
-    public IReadOnlySet<string> AsyncContractEventHandlers { get; }
+    public IReadOnlySet<string> AsyncSubscriptionHookInterfaces { get; }
 
     /// <summary>Composite-key policy queries the workspace cross-domain adapters reference, or null for all.</summary>
     public IReadOnlySet<string>? NeededCompositePolicyMethods { get; }

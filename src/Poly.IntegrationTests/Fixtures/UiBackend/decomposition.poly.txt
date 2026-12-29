@@ -21,14 +21,6 @@ uses persistence
 // callee/member verdict that the service hands to the Authoring contradiction
 // queue when blocked.
 
-public value DraftRecordedPayload {
-  domainName: Text
-  tableCount: Number
-  draftSuccess: Boolean
-  errorCount: Number
-  published: Boolean
-}
-
 public enum OracleFactKind {
   Table,
   Column,
@@ -90,12 +82,6 @@ DecompositionWorkspace: entity key(Id) {
   runs: many DecompositionRun
   reruns: many CoverageRerun
 
-  // Authoring's accepted-proposal contract event reaches this handler
-  // synchronously in context. No payload field is readable yet, so the handler
-  // stays side-effect free until contract payload routing/reads land.
-  OnProposalAccepted: action (request: ProposalAcceptedPayload) {
-  }
-
   // Read-only direct cross-domain call into Limits' ResourceLimits.CheckCaps.
   CheckLimits: action (request: Number, limits: ResourceLimitsRef) {
     invoke limits.CheckCaps(entityCount: request)
@@ -155,7 +141,6 @@ public entity DecompositionRun key(Id) {
   draftSuccess: Boolean default(false)
   polyText: Text length(0, 1000000) default("")
   errorCount: Number range(0,) default(0)
-  published: Boolean default(false)
 
   workspace: DecompositionWorkspace
   coverageRows: many CoverageRow
@@ -184,16 +169,18 @@ public entity DecompositionRun key(Id) {
     assign errorCount to errors
   }
 
-  // Contract-surface event seam for Projection: publishing is a one-time
-  // transition validated against the recorded draft error count; the event
-  // payload is built from the run's actual state.
-  public action PublishDraft (errorCountCheck: Number)
-    require not published
-    require errorCountCheck >= 0
-    require errorCountCheck == errorCount
-  {
-    assign published to true
+  // Lifecycle seam for Projection: a run starts Drafting and publishes by
+  // transitioning once into Published, validated against the recorded draft
+  // error count; the consuming ProjectionResult subscribes to stage Published.
+  Drafting: stage {
+    public action PublishDraft (errorCountCheck: Number)
+      require errorCountCheck >= 0
+      require errorCountCheck == errorCount
+    {
+      transition to Published
+    }
   }
+  Published: stage { }
 
   // One coverage row per Oracle fact (DomainProposal.Draft.Coverage): Modelled
   // rows carry a domain path; Unmapped rows carry no path and a reason.
@@ -565,8 +552,3 @@ CrossDomainReference: entity key(Id) {
   PublicResolvedNeedsOwner: policy { not (verdict is Public and status is ResolvedPublic) or calleeOwner is not null }
 }
 
-// Cross-domain contract event binding: Authoring proposal events reach this
-// handler. Decomposition's Limits cap query is a direct cross-domain call.
-ObserveProposalAccepted: bind Authoring ProposalAccepted to OnProposalAccepted request
-
-DraftRecorded: event DraftRecordedPayload on DecompositionRun.PublishDraft

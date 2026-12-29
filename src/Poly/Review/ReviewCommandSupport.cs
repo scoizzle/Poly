@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 using Poly.Extensions.CSharp.Roslyn;
 using Poly.Extensions.Ingestion;
@@ -16,7 +17,12 @@ internal sealed record ReviewOutlineItem(
     string Kind,
     string Name,
     string Signature,
-    string? Container);
+    string? Container,
+    bool? IsBoundary = null,
+    string? BoundaryReason = null,
+    bool? RequiresCycleBackstop = null,
+    bool? CycleTerminationProven = null,
+    IReadOnlyList<string>? SubscriberSteps = null);
 
 internal static class ReviewCommandSupport {
     internal const string TextFormat = "text";
@@ -37,6 +43,10 @@ internal static class ReviewCommandSupport {
         return request;
     }
 
+    private static readonly JsonSerializerOptions OutlineJsonOptions = new(Poly.Hosting.Analyze.AnalyzeReport.JsonOptions) {
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+
     internal static string OutlineJson(IReadOnlyList<ReviewOutlineItem> items) {
         var json = items.Select(static item => new {
             file = item.File,
@@ -48,8 +58,14 @@ internal static class ReviewCommandSupport {
             name = item.Name,
             signature = item.Signature,
             container = item.Container,
+            commitGroup = item.Kind == "commit-group" ? item.Name : null,
+            isBoundary = item.IsBoundary,
+            boundaryReason = item.BoundaryReason,
+            requiresCycleBackstop = item.RequiresCycleBackstop,
+            cycleTerminationProven = item.CycleTerminationProven,
+            subscriberSteps = item.SubscriberSteps,
         });
-        return JsonSerializer.Serialize(json, Poly.Hosting.Analyze.AnalyzeReport.JsonOptions) + "\n";
+        return JsonSerializer.Serialize(json, OutlineJsonOptions) + "\n";
     }
 
     internal static string OutlineText(IReadOnlyList<ReviewOutlineItem> items) {

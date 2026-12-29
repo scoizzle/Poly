@@ -286,7 +286,7 @@ public sealed partial class MinimalApiGenerator {
 
         var rowPath = new List<string>();
         var navigationPaths = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-        Node currentType = new NamedTypeReference(entity.Name);
+        Node currentType = new NamedTypeReference(VisibleType(entity.Name));
         for (var i = 0; i < dropped.Count; i++) {
             var (navigation, target) = (dropped[i].Navigation, dropped[i].Target!);
             var (foreignKey, principalKey, clrType, ownerIsPrincipal) = NavigationKeyInfo(entity, navigation, target);
@@ -302,7 +302,7 @@ public sealed partial class MinimalApiGenerator {
                 : EfProperty(clrType, new Variable(innerParameter.Name), principalKey);
             var outerLambda = new Lambda([leftParameter], outerKey);
             var innerLambda = new Lambda([innerParameter], innerKey);
-            var targetType = new NamedTypeReference(target.Name);
+            var targetType = new NamedTypeReference(VisibleType(target.Name));
 
             if (navigation.IsRequiredToOne()) {
                 var tupleType = ReadDtoTupleType(currentType, targetType);

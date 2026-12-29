@@ -420,7 +420,6 @@ public static class PolyEdit {
                     "enum" => "enum",
                     "value" => "value",
                     "contract" => "contract",
-                    "bind" => "bind",
                     _ => "entity",
                 };
         }

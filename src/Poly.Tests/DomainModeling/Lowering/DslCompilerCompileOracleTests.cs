@@ -191,7 +191,7 @@ public class DslCompilerCompileOracleTests {
 
     [Test]
     public async Task Compile_All_BoundContractDomain_EmitCompilableSolution() {
-        // #421: operation `bind` was removed and reports DMCON029 instead of compiling away.
+        // #421: top-level `bind` is removed and reports DSL0001 at parse instead of compiling away.
         const string poly = """
             domain Shop
 
@@ -216,9 +216,10 @@ public class DslCompilerCompileOracleTests {
             .Compile(poly, "bound.poly");
         await Assert.That(result.Succeeded).IsFalse();
         await Assert.That(result.Diagnostics.Any(d =>
-            d.Code == "DMCON029" && d.IsError
+            d.Code == "DSL0001" && d.IsError
+            && d.Message.Contains("bind", StringComparison.Ordinal)
             && d.Message.Contains("removed", StringComparison.Ordinal)
-            && d.Message.Contains("invoke", StringComparison.Ordinal))).IsTrue();
+            && d.Message.Contains("when", StringComparison.Ordinal))).IsTrue();
         await Assert.That(result.Files).IsEmpty();
     }
 

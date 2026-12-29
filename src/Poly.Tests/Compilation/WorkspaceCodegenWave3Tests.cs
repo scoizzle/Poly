@@ -38,40 +38,6 @@ public sealed class WorkspaceCodegenWave3Tests {
         RecordMeterUsage: bind Billing CheckUsage to DelegateUsage quantity
         """;
 
-    private const string AuthoringEvent = """
-        domain Authoring
-
-        public value AcceptedPayload {
-          id: Text
-        }
-
-        public entity Proposal key(Id) {
-          Id: Text
-          Accepted: Boolean default(false)
-          Open: stage {
-            public action Accept (request: AcceptedPayload) {
-              assign Accepted to true
-              transition to Done
-            }
-          }
-          Done: stage { }
-        }
-
-        Accepted: event AcceptedPayload on Proposal.Done
-        """;
-
-    private const string RealtimeEvent = """
-        domain Realtime
-        uses authoring
-
-        DocumentFeed: entity {
-          Id: Text
-          Accepted: action (request: AcceptedPayload) { }
-        }
-
-        ObserveAccepted: bind Authoring Accepted to Accepted request
-        """;
-
     private static WorkspaceCompiler Workspace() =>
         HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds);
 
@@ -139,80 +105,19 @@ public sealed class WorkspaceCodegenWave3Tests {
     }
 
     [Test]
-    public async Task OperationBind_IsRemoved_WithDmcon029Diagnostic() {
+    public async Task OperationBind_IsRemoved_WithClearPositionedDiagnostic() {
         var result = Workspace().Compile([
             new WorkspaceDocument("billing.poly", Billing),
             new WorkspaceDocument("mcp.poly", Mcp),
         ]);
         await Assert.That(result.Succeeded).IsFalse();
         var mcp = result.Documents.Single(document => Path.GetFileName(document.File) == "mcp.poly");
-        var diagnostic = mcp.Diagnostics.Single(candidate =>
-            candidate.Code == "DMCON029" && candidate.IsError);
+        var diagnostic = mcp.Diagnostics.Single(candidate => candidate.IsError);
+        await Assert.That(diagnostic.Message).Contains("bind");
         await Assert.That(diagnostic.Message).Contains("removed");
         await Assert.That(diagnostic.Message).Contains("invoke");
-    }
-
-    [Test]
-    public async Task SynchronousEventHandlerFailure_RollsBackProducerAction_AndRetrySucceedsOnce() {
-        var compiled = Compile(("authoring.poly", AuthoringEvent), ("realtime.poly", RealtimeEvent));
-        const string probe = """
-            using System;
-            using Authoring;
-            using Poly.Runtime;
-
-            namespace Wave3Probe;
-            public static class Probe
-            {
-                private static T Must<T>(DomainResult<T> result) =>
-                    result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
-
-                private sealed class Port : IStoragePort
-                {
-                    public bool Exists(string entity, string property, string value) => false;
-                    public bool ExistsKey(string entity, System.Collections.Generic.IReadOnlyList<string> properties, System.Collections.Generic.IReadOnlyList<string> values) => false;
-                }
-
-                private sealed class Failing : IAcceptedHandler
-                {
-                    public int Calls;
-                    public DomainResult Handle(string aggregateId, long version, string id)
-                    {
-                        Calls++;
-                        return DomainResult.Failure(DomainFailure.Constraint("downstream unavailable", "Realtime.Accepted"));
-                    }
-                }
-
-                private sealed class Succeeding : IAcceptedHandler
-                {
-                    public int Calls;
-                    public DomainResult Handle(string aggregateId, long version, string id)
-                    {
-                        Calls++;
-                        return DomainResult.Success();
-                    }
-                }
-
-                public static string Run()
-                {
-                    var port = new Port();
-                    var proposal = Must(Proposal.Create(id: "p1"));
-                    var failing = new Failing();
-                    var failed = proposal.Accept(new AcceptedPayload { Id = "p1" }, failing);
-                    if (failed.IsSuccess || failed.ErrorMessage != "downstream unavailable" || failing.Calls != 1)
-                        return $"failing handler was not propagated: calls={failing.Calls}";
-                    // Standard unit of work: the failed action is not saved; a fresh aggregate retries cleanly.
-                    var fresh = Must(Proposal.Create(id: "p2"));
-                    var succeeding = new Succeeding();
-                    var retried = fresh.Accept(new AcceptedPayload { Id = "p2" }, succeeding);
-                    if (!retried.IsSuccess || succeeding.Calls != 1 || !fresh.Accepted
-                        || fresh.CurrentStage != ProposalStage.Done)
-                        return "retry on a fresh aggregate did not succeed once";
-                    return "ok";
-                }
-            }
-            """;
-        var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
-        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        await Assert.That(diagnostic.Message).Contains("relationship");
+        await Assert.That(diagnostic.Line).IsGreaterThan(0);
     }
 
     [Test]
@@ -333,38 +238,12 @@ public sealed class WorkspaceCodegenWave3Tests {
               reason: Text
             }
             """;
-        const string parity = """
-            domain Parity
-
-            public value CompletedPayload { revision: Text }
-            public entity Report key(Id) {
-              Id: Text
-              revision: Text default("")
-              public action Run (reason: Text) {
-                assign revision to reason
-              }
-            }
-            ParityCompleted: event CompletedPayload on Report.Run
-            """;
-        const string cutover = """
-            domain Cutover
-            uses parity
-
-            public entity Plan key(Id) {
-              Id: Text
-              Observe: action (request: CompletedPayload) { }
-            }
-            ObserveParityCompleted: bind Parity ParityCompleted to Observe request
-            """;
-
         var compiled = Compile(
             ("billing.poly", billing),
             ("durability.poly", durability),
             ("authoring.poly", authoring),
             ("policies.poly", policies),
-            ("guard.poly", guard),
-            ("parity.poly", parity),
-            ("cutover.poly", cutover));
+            ("guard.poly", guard));
         var (_, files) = CompileWorkspaceAssembly(compiled);
         var allText = string.Join("\n", files.Values);
 
@@ -424,10 +303,10 @@ public sealed class WorkspaceCodegenWave3Tests {
         await Assert.That(decision).DoesNotContain("else if");
         await Assert.That(Regex.Matches(decision, "if \\(kind == \"[abc]\"\\)").Count).IsEqualTo(3);
 
-        // Event dispatcher name does not double the owner prefix.
+        // The generated host carries no legacy event dispatcher.
         var host = files["Host/WorkspaceHost.cs"];
-        await Assert.That(host).Contains("public sealed partial class ParityCompletedEventDispatcher");
-        await Assert.That(host).DoesNotContain("ParityParityCompletedEventDispatcher");
+        await Assert.That(host).DoesNotContain("EventDispatcher");
+        await Assert.That(host).DoesNotContain("EventEnvelope");
 
         // Runtime uses MaxValue/MinValue and clean string concatenation, not magic literals or + "".
         var runtime = files["Poly.Runtime/Poly.Runtime.cs"];
@@ -437,156 +316,6 @@ public sealed class WorkspaceCodegenWave3Tests {
         await Assert.That(runtime).DoesNotContain("79228162514264337593543950335m");
         await Assert.That(runtime).DoesNotContain("+ \"\"");
     }
-    [Test]
-    public async Task Simulator_CreateWithFailingSynchronousHandler_RollsBackCreatedInstance() {
-        const string producer = """
-            domain Authoring
-
-            public value OpenedPayload { id: Text }
-            public entity Proposal key(Id) {
-              Id: Text
-              Open: stage { }
-            }
-
-            ProposalOpened: event OpenedPayload on Proposal.Open
-            """;
-        const string consumer = """
-            domain Realtime
-            uses authoring
-
-            Feed: entity {
-              Id: Text
-              proposal: Proposal optional
-              DocumentId: Text default("")
-              Never: policy { Id is "never" }
-              Handle: action (request: OpenedPayload) require Never { }
-            }
-
-            ObserveOpened: bind Authoring ProposalOpened to Handle request
-            """;
-        var compiled = Compile(("authoring.poly", producer), ("realtime.poly", consumer));
-        var simulator = new WorkspaceSimulator(compiled);
-        var feed = simulator.Create("realtime", "Feed", new Dictionary<string, object?> { ["Id"] = "f1", ["proposalId"] = "p1", ["DocumentId"] = "p1" });
-        await Assert.That(feed.Succeeded).IsTrue().Because(feed.Message ?? "");
-        var created = simulator.Create("authoring", "Proposal", new Dictionary<string, object?> { ["Id"] = "p1" });
-        await Assert.That(created.Succeeded).IsFalse();
-        await Assert.That(created.Deliveries.Count).IsGreaterThan(0);
-        await Assert.That(simulator.Instances("authoring")).IsEmpty();
-    }
-
-    [Test]
-    public async Task GeneratedCSharp_ReadOnlyActionWithEvents_UsesActionScope_AndRollsBackTouchedConsumers() {
-        const string producer = """
-            domain Producer
-
-            public value PingPayload { tag: Text }
-            public entity Pinger key(Id) {
-              Id: Text
-              public action Ping (tag: Text) require Length(tag) > 0 { }
-            }
-
-            Pinged: event PingPayload on Pinger.Ping
-            """;
-        const string alpha = """
-            domain Alpha
-            uses sqlite
-            uses producer
-
-            Feed: entity {
-              Id: Text
-              pinger: Pinger optional
-              Tag: Text default("")
-              State: Number default(0)
-              Handle: action (request: PingPayload) { assign State to 5 }
-            }
-
-            BindAlpha: bind Producer Pinged to Handle request
-            """;
-        const string zeta = """
-            domain Zeta
-            uses sqlite
-            uses producer
-
-            Sink: entity {
-              Id: Text
-              pinger: Pinger optional
-              Tag: Text default("")
-              State: Number default(0)
-              Never: policy { State < 0 }
-              Handle: action (request: PingPayload) require Never { assign State to 7 }
-            }
-
-            BindZeta: bind Producer Pinged to Handle request
-            """;
-        var compiled = Compile(("producer.poly", producer), ("alpha.poly", alpha), ("zeta.poly", zeta));
-        const string probe = """
-            using System;
-            using System.Linq;
-            using Alpha;
-            using Microsoft.Data.Sqlite;
-            using Microsoft.EntityFrameworkCore;
-            using Poly.Runtime;
-            using Producer;
-            using Zeta;
-            using Poly.Generated.Contracts;
-            using Poly.Generated.Host;
-
-            namespace Wave3Probe;
-            public static class Probe
-            {
-                private sealed class Port : IStoragePort
-                {
-                    public bool Exists(string entity, string property, string value) => false;
-                    public bool ExistsKey(string entity, System.Collections.Generic.IReadOnlyList<string> properties, System.Collections.Generic.IReadOnlyList<string> values) => false;
-                }
-
-                private static T Must<T>(DomainResult<T> result) =>
-                    result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
-
-                public static string Run()
-                {
-                    var port = new Port();
-                    using var alphaConnection = new SqliteConnection("Data Source=:memory:");
-                    alphaConnection.Open();
-                    var alphaOptions = new DbContextOptionsBuilder<AlphaDbContext>().UseSqlite(alphaConnection).Options;
-                    using (var seed = new AlphaDbContext(alphaOptions)) {
-                        seed.Database.EnsureCreated();
-                        seed.Set<Feed>().Add(Must(Feed.Create(id: "p1", pingerId: "p1", tag: "hello")));
-                        seed.SaveChanges();
-                    }
-                    using var zetaConnection = new SqliteConnection("Data Source=:memory:");
-                    zetaConnection.Open();
-                    var zetaOptions = new DbContextOptionsBuilder<ZetaDbContext>().UseSqlite(zetaConnection).Options;
-                    using (var seed = new ZetaDbContext(zetaOptions)) {
-                        seed.Database.EnsureCreated();
-                        seed.Set<Sink>().Add(Must(Sink.Create(id: "p1", pingerId: "p1", tag: "hello")));
-                        seed.SaveChanges();
-                    }
-                    var pinger = Must(Pinger.Create(id: "p1"));
-                    var dispatcher = new ProducerPingedEventDispatcher()
-                    {
-                        AlphaBindAlphaHandler = new AlphaBindAlphaEventHandler(alphaOptions).Handle,
-                        ZetaBindZetaHandler = new ZetaBindZetaEventHandler(zetaOptions).Handle,
-                    };
-                    var result = pinger.Ping("hello", dispatcher);
-                    if (result.IsSuccess)
-                        return "ping unexpectedly succeeded";
-                    if (result.Error?.Kind != DomainFailureKind.Policy)
-                        return $"failed consumer guard was not propagated: {result.Error?.Kind}";
-                    using (var verify = new ZetaDbContext(zetaOptions)) {
-                        var sink = verify.Set<Sink>().Single();
-                        if (sink.State != 0)
-                            return "failed consumer handler persisted partial state";
-                    }
-                    return "ok";
-                }
-            }
-            """;
-        var (assembly, files) = CompileWorkspaceAssembly(compiled, probe);
-        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
-        await Assert.That(files["Producer/Pinger.cs"]).DoesNotContain("ActionScope");
-    }
-
     [Test]
     public async Task FallibleQuantifierInsidePolicy_StaysInlineAndExecutesOnBothHosts() {
         const string domain = """
@@ -613,99 +342,6 @@ public sealed class WorkspaceCodegenWave3Tests {
         var orderSource = files["Ordering/Order.cs"];
         await Assert.That(orderSource).Contains("foreach");
         await Assert.That(orderSource).DoesNotContain("private bool __AnyLines");
-    }
-
-    [Test]
-    public async Task FailedEventHandler_LeavesNoStaleTouchedOrRequiredMarkers() {
-        const string producer = """
-            domain MarkerProducer
-
-            public value TappedPayload { tag: Text }
-            public entity Tapper key(Id) {
-              Id: Text
-              State: Number default(0)
-              public action Tap (tag: Text) { assign State to 1 }
-            }
-
-            Tapped: event TappedPayload on Tapper.Tap
-            """;
-        const string consumer = """
-            domain MarkerConsumer
-            uses sqlite
-            uses markerproducer
-
-            Entry: entity {
-              Tag: Text
-            }
-
-            Sink: entity {
-              Id: Text
-              tapper: Tapper optional
-              Tag: Text default("")
-              State: Number default(0)
-              entries: many Entry
-              HasEntries: policy { count entries > 0 }
-              Handle: action (request: TappedPayload) require HasEntries { assign State to 9 }
-            }
-
-            BindSink: bind MarkerProducer Tapped to Handle request
-            """;
-        var compiled = Compile(("markerproducer.poly", producer), ("markerconsumer.poly", consumer));
-        const string probe = """
-            using System;
-            using System.Linq;
-            using Microsoft.Data.Sqlite;
-            using Microsoft.EntityFrameworkCore;
-            using Poly.Generated.Contracts;
-            using Poly.Generated.Host;
-            using Poly.Runtime;
-            using MarkerConsumer;
-            using MarkerProducer;
-
-            namespace MarkerProbe;
-            public static class Probe
-            {
-                private sealed class Port : IStoragePort
-                {
-                    public bool Exists(string entity, string property, string value) => false;
-                    public bool ExistsKey(string entity, System.Collections.Generic.IReadOnlyList<string> properties, System.Collections.Generic.IReadOnlyList<string> values) => false;
-                }
-
-                private static T Must<T>(DomainResult<T> result) =>
-                    result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
-
-                public static string Run()
-                {
-                    var port = new Port();
-                    using var connection = new SqliteConnection("Data Source=:memory:");
-                    connection.Open();
-                    var options = new DbContextOptionsBuilder<MarkerConsumerDbContext>().UseSqlite(connection).Options;
-                    using (var seed = new MarkerConsumerDbContext(options)) {
-                        seed.Database.EnsureCreated();
-                        seed.Set<Sink>().Add(Must(Sink.Create(id: "t1", tapperId: "t1", tag: "x")));
-                        seed.SaveChanges();
-                    }
-                    var tapper = Must(Tapper.Create(id: "t1"));
-                    var dispatcher = new MarkerProducerTappedEventDispatcher()
-                    {
-                        MarkerConsumerBindSinkHandler = new MarkerConsumerBindSinkEventHandler(options).Handle,
-                    };
-                    var result = tapper.Tap("x", dispatcher);
-                    if (result.IsSuccess)
-                        return "tap unexpectedly succeeded";
-                    if (result.Error?.Kind != DomainFailureKind.Policy)
-                        return $"failed guard was not propagated: {result.Error?.Kind}";
-                    using (var verify = new MarkerConsumerDbContext(options)) {
-                        var sink = verify.Set<Sink>().Single();
-                        if (sink.State != 0)
-                            return "failed handler persisted partial state";
-                    }
-                    return "ok";
-                }
-            }
-            """;
-        var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
-        await Assert.That(RunProbe(assembly, "MarkerProbe.Probe")).IsEqualTo("ok");
     }
 
 }

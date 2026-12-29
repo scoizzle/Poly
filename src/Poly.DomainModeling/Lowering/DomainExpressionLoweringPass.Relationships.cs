@@ -11,6 +11,8 @@ namespace Poly.DomainModeling.Lowering;
 
 public sealed partial class DomainExpressionLoweringPass {
     protected override LoweredExpression RelationshipNavigation(RelationshipNavigation rn) {
+        if (TryResolvePeerField(rn, out var peerField))
+            return LoweredExpression.Of(peerField);
         if (AggregateFact(rn) is { } aggregateFact)
             return aggregateFact;
         if (_analysis.GetMetadata<CrossDomainMemberReadMetadata>(rn) is { } crossDomain)
@@ -110,6 +112,19 @@ public sealed partial class DomainExpressionLoweringPass {
 
     private LoweredExpression LowerPathComparison(Comparison comparison, RelationshipNavigation leftPath) {
         var left = Route(leftPath);
+        if (TryResolvePeerField(leftPath, out var peerValue)) {
+            var peerType = peerValue switch {
+                Parameter { TypeReference: NamedTypeReference named } => new DomainTypeReference(named.TypeName),
+                Parameter { TypeReference: OptionalTypeReference { InnerType: NamedTypeReference named } } =>
+                    new DomainTypeReference(named.TypeName),
+                _ => null,
+            };
+            var peerRight = peerType is not null
+                ? AdaptTo(comparison.Right, peerType, _currentSubject)
+                : Route(comparison.Right);
+            return LowerComparisonOperands(
+                comparison, leftPath, left, comparison.Right, peerRight, ValuePresence.Present);
+        }
         var enumTarget = EnumTargetOf(leftPath);
         var leftPresence = PresenceOf(leftPath, _currentSubject);
         if (PathTarget(leftPath, out var targetEntity, out var targetSubject)

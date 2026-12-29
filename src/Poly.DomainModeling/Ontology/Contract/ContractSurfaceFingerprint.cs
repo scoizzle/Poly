@@ -50,10 +50,27 @@ internal static class ContractSurfaceFingerprint {
                     lines.Add($"entityprecondition|{surface.Entity}|{action.Name}|{signature}|{precondition}");
                 }
             }
+            foreach (var action in orderedActions) {
+                foreach (var target in action.TransitionTargets.OrderBy(t => t, StringComparer.Ordinal))
+                    lines.Add($"entitytransition|{surface.Entity}|{action.Name}|{target}");
+            }
             foreach (var field in surface.Fields.OrderBy(f => f.Name, StringComparer.Ordinal))
                 lines.Add($"entityfield|{surface.Entity}|{field.Name}|{field.TypeName}{(field.IsOptional ? "|optional" : "")}");
             foreach (var policy in surface.Policies.OrderBy(p => p, StringComparer.Ordinal))
                 lines.Add($"entitypolicy|{surface.Entity}|{policy}");
+            if (surface.Stages.Count > 0) {
+                foreach (var stage in surface.Stages)
+                    lines.Add($"entitystage|{surface.Entity}|{stage}");
+                if (surface.InitialStage is not null)
+                    lines.Add($"entityinitialstage|{surface.Entity}|{surface.InitialStage}");
+            }
+            foreach (var stagePolicy in surface.StagePolicies
+                         .OrderBy(pair => pair.Key, StringComparer.Ordinal)) {
+                foreach (var policy in stagePolicy.Value
+                             .Select(p => $"{p.Name}|{StructuralExpressionPrinter.PrintExpression(p.Expression)}")
+                             .OrderBy(p => p, StringComparer.Ordinal))
+                    lines.Add($"entitystagepolicy|{surface.Entity}|{stagePolicy.Key}|{policy}");
+            }
         }
 
         foreach (var valueType in contract.Types.OrderBy(t => t.Name, StringComparer.Ordinal)) {
@@ -83,10 +100,6 @@ internal static class ContractSurfaceFingerprint {
             lines.Add(
                 $"endpoint|{sourceName}|{endpoint.Direction}|{endpoint.Kind}|{endpoint.PayloadType.TypeName}" +
                 $"|result:{endpoint.ResultType?.TypeName ?? ""}|param:{endpoint.ParameterName ?? ""}");
-            if (endpoint.ObservableEntity is not null || endpoint.ObservableName is not null) {
-                lines.Add(
-                    $"eventobservable|{sourceName}|{endpoint.ObservableKind}|{endpoint.ObservableEntity}|{endpoint.ObservableName}");
-            }
             foreach (var precondition in endpoint.Preconditions
                          .Select(p => $"{p.Name}|{StructuralExpressionPrinter.PrintExpression(p.Expression)}")
                          .OrderBy(p => p, StringComparer.Ordinal)) {

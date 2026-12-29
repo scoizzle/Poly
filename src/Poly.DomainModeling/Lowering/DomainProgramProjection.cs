@@ -132,12 +132,16 @@ public static class DomainProgramProjection {
             }
         }
 
-        // ── Build contract event handler and cross-domain access interfaces ──
+        // ── Build subscription hook interfaces ────────────────────
+        foreach (var hook in DomainModuleLowering.SubscriptionHooksForDomain(domain)) {
+            var interfaceName = Poly.DomainModeling.Analysis.SubscriptionHookFacts.InterfaceName(hook);
+            if (result.Any(type => string.Equals(type.Name, interfaceName, StringComparison.Ordinal)))
+                continue;
+            result.Add(DomainModuleLowering.BuildSubscriptionHookInterface(domain, metadata, hook));
+        }
+
+        // ── Build cross-domain access interfaces ──
         if (DomainAccess.WorkspaceDomainApi(domain)) {
-            foreach (var declaration in domain.ContractEvents
-                .OrderBy(eventDeclaration => eventDeclaration.Name, StringComparer.Ordinal)) {
-                result.Add(DomainModuleLowering.BuildContractEventHandlerInterface(domain, metadata, declaration));
-            }
             foreach (var contract in domain.ImportedContracts.OrderBy(candidate => candidate.Name, StringComparer.Ordinal)) {
                 foreach (var surface in contract.EntitySurfaces.OrderBy(candidate => candidate.Entity, StringComparer.Ordinal)) {
                     if (!contract.EntityKeys.Any(key =>

@@ -1,6 +1,5 @@
 domain Realtime
 uses kernel
-uses authoring
 uses persistence
 
 // Phase 5: realtime collaboration contracts for the customer-facing UI backend.
@@ -148,15 +147,7 @@ DocumentFeed: entity key(Id) {
       status: Open
     }
   }
-
-  // Authoring's ProposalAccepted contract event reaches this handler
-  // synchronously in context. Event routing by payload key is not available
-  // yet, so the handler stays side-effect free rather than mutating every feed.
-  OnProposalAccepted: action (request: ProposalAcceptedPayload) {
-  }
 }
-
-ObserveProposalAccepted: bind Authoring ProposalAccepted to OnProposalAccepted request
 
 // Data-free change wake-up: only the document and revision, never source text,
 // payload, diagnostics or actor. The op log remains the only source of changes.

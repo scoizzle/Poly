@@ -398,40 +398,6 @@ public sealed class WorkspaceCodegenWave6ContractTests {
         }
         """;
 
-    private const string Authoring = """
-        domain Authoring
-
-        public value AcceptedPayload {
-          id: Text
-        }
-
-        public entity Proposal key(Id) {
-          Id: Text
-          Accepted: Boolean default(false)
-          Open: stage {
-            public action Accept (request: AcceptedPayload) {
-              assign Accepted to true
-              transition to Done
-            }
-          }
-          Done: stage { }
-        }
-
-        Accepted: event AcceptedPayload on Proposal.Done
-        """;
-
-    private const string Realtime = """
-        domain Realtime
-        uses authoring
-
-        DocumentFeed: entity {
-          Id: Text
-          Accepted: action (request: AcceptedPayload) { }
-        }
-
-        ObserveAccepted: bind Authoring Accepted to Accepted request
-        """;
-
     private static WorkspaceCompiler Workspace() =>
         HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds);
 
@@ -504,16 +470,13 @@ public sealed class WorkspaceCodegenWave6ContractTests {
     public async Task EntitiesCarryNoPublicMutablePortOrHandlerProperties_AndParameterThreadedCallsFailClosed() {
         var compiled = Compile(
             ("billing.poly", Billing),
-            ("mcp.poly", Mcp),
-            ("authoring.poly", Authoring),
-            ("realtime.poly", Realtime));
+            ("mcp.poly", Mcp));
         const string probe = """
             using System;
             using System.Linq;
             using System.Reflection;
             using System.Threading;
             using System.Threading.Tasks;
-            using Authoring;
             using Billing;
             using Mcp;
             using Poly.Generated.Billing;
@@ -570,10 +533,6 @@ public sealed class WorkspaceCodegenWave6ContractTests {
                     }
 
                     var quota = Must(QuotaMeter.Create(id: "q1", entitlementId: "e1"));
-                    var proposed = Must(Proposal.Create(id: "p1"));
-                    var unwiredEvent = proposed.Accept(new AcceptedPayload { Id = "p1" }, null);
-                    if (unwiredEvent.IsSuccess || unwiredEvent.Error?.Kind != DomainFailureKind.MissingHandler)
-                        return "unwired event handler did not fail closed";
 
                     _ = Must(Entitlement.Create(id: "e1", limit: 4, used: 1));
                     var allowed = await quota.DelegateUsageAsync(2, new Access());
@@ -591,14 +550,8 @@ public sealed class WorkspaceCodegenWave6ContractTests {
         await Assert.That(mcpHandlers).Contains("ArgumentNullException.ThrowIfNull(billingEntitlementAccess);");
         await Assert.That(mcpHandlers).Contains("DelegateUsageAsync(");
         await Assert.That(mcpHandlers).Contains("entity.DelegateUsageAsync(quantity, _billingEntitlementAccess, ct)");
-        var authoringHandlers = files["Authoring/AuthoringHandlers.cs"];
-        await Assert.That(authoringHandlers).Contains("public ProposalActions(AuthoringDbContext db, IAcceptedHandler? acceptedHandler = null)");
-        await Assert.That(authoringHandlers).Contains("public async Task<DomainResult> AcceptAsync(");
-        await Assert.That(authoringHandlers).Contains("entity.Accept(request, _acceptedHandler)");
         await Assert.That(files["Mcp/QuotaMeter.cs"]).Contains("IBillingEntitlementAccess billingEntitlementAccess");
         await Assert.That(files["Mcp/QuotaMeter.cs"]).DoesNotContain("BillingEntitlementAccess { get; set; }");
-        await Assert.That(files["Authoring/Proposal.cs"]).Contains("IAcceptedHandler? acceptedHandler");
-        await Assert.That(files["Authoring/Proposal.cs"]).DoesNotContain("AcceptedHandler { get; set; }");
         await Assert.That(files["Host/WorkspaceIntegration.cs"]).DoesNotContain("AttachTo");
     }
 }

@@ -200,10 +200,7 @@ internal static class RoundTripMatrixCells {
             foreach (var direction in Enum.GetValues<ContractEndpointDirection>())
                 Add("contract", $"endpoint/{kind}/{direction}", () => ContractDomain(ContractSourceKind.ExternalProvider, kind, direction, "stripe", "v1"), covers: [Cov(kind), Cov(direction), Cov(ContractSourceKind.ExternalProvider)]);
         Add("contract", "internal-source", () => ContractDomain(ContractSourceKind.InternalDomain, ContractEndpointKind.Operation, ContractEndpointDirection.Inbound, "Orders", "v2"), covers: [Cov(ContractSourceKind.InternalDomain)]);
-        Add("contract", "quoted-source-and-version", () => ContractDomain(ContractSourceKind.ExternalProvider, ContractEndpointKind.Event, ContractEndpointDirection.Outbound, "stripe.com", "2024-11-20"));
-        Add("contract", "binding", () => ContractDomain(ContractSourceKind.ExternalProvider, ContractEndpointKind.Operation, ContractEndpointDirection.Inbound, "stripe", "v1") with {
-            ContractBindings = [new ContractBinding("Bn", "Pay", "Charge", "Go", "m", [])],
-        });
+        Add("contract", "quoted-source-and-version", () => ContractDomain(ContractSourceKind.ExternalProvider, ContractEndpointKind.Operation, ContractEndpointDirection.Outbound, "stripe.com", "2024-11-20"));
 
         // expression kinds the print baseline's built/expression-kinds case prints, as an entity policy (G-34 rewrites their printing)
         void Expression(string id, string kind, DomainExpression expression, CellSession session = CellSession.Bare) =>

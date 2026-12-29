@@ -320,90 +320,32 @@ public sealed class CrossDomainDirectCallAnalysisTests {
     }
 
     [Test]
-    public async Task OperationBind_IsRemoved_DirectFormRequired_AndNotReadOnlyError() {
+    public async Task OperationBind_ParsingFailsClosedWithRemovedMessage() {
         const string billing = """
             domain Billing
-            public value UsageCharge { Quantity: Number }
-            public entity Ledger key(Id) {
+            public entity Entitlement key(Id) {
               Id: Text
-              Total: Number
-              public action Record (request: UsageCharge) { assign Total to Total }
-              public action Read (request: UsageCharge) { }
+              Record: action (request: Text) { }
             }
             """;
         const string consumer = """
             domain Mcp
             uses billing
-
             Quota: entity {
               Id: Text
-              Record: action (request: UsageCharge) { }
-              Read: action (request: UsageCharge) { }
+              Record: action (request: Text) { }
             }
             Record: bind Billing Record to Record request
-            Read: bind Billing Read to Read request
             """;
         var result = Compile(("billing.poly", billing), ("mcp.poly", consumer));
         var mcp = Document(result, "mcp.poly");
         await Assert.That(mcp.Succeeded).IsFalse();
-        await Assert.That(mcp.Diagnostics.Any(d => d.Code == "DMCON021")).IsFalse();
-        var operationErrors = mcp.Diagnostics.Where(d =>
-            d.Code == DomainModelDiagnosticCodes.ContractOperationBindRemoved && d.IsError).ToList();
-        await Assert.That(operationErrors.Count).IsEqualTo(2);
-        await Assert.That(operationErrors.All(d =>
-            d.Message.Contains("bind") && d.Message.Contains("removed")
-            && d.Message.Contains("invoke") && d.Message.Contains("relationship")
-            && d.Message.Contains("<Entity>Ref"))).IsTrue();
-    }
-
-    [Test]
-    public async Task EventBind_RemainsAccepted() {
-        const string authoring = """
-            domain Authoring
-            public value NotePayload { documentId: Text }
-            public entity Proposal key(Id) {
-              Id: Text
-              public action Accept (request: NotePayload) { }
-            }
-            Accepted: event NotePayload on Proposal.Accept
-            """;
-        const string consumer = """
-            domain Realtime
-            uses authoring
-            Feed: entity {
-              Id: Text
-              sourceProposal: Proposal optional
-              Accepted: action (request: NotePayload) { }
-            }
-            Observe: bind Authoring Accepted to Accepted request
-            """;
-        var result = Compile(("authoring.poly", authoring), ("realtime.poly", consumer));
-        var realtime = Document(result, "realtime.poly");
-        await Assert.That(realtime.Succeeded).IsTrue().Because(Diagnostics(result));
-        var binding = realtime.Domain!.ContractBindings.Single();
-        var metadata = realtime.Analysis!.GetMetadata<ContractBindingMetadata>(binding);
-        await Assert.That(metadata).IsNotNull();
-        await Assert.That(metadata!.EndpointKind).IsEqualTo(ContractEndpointKind.Event);
-    }
-
-    [Test]
-    public async Task StageVariant_WithAnyMutation_IsMutatingOnSurface() {
-        const string billing = """
-            domain Billing
-            public entity Entitlement key(Id) {
-              Id: Text
-              Limit: Number default(0)
-              Draft: stage {
-                public action StageBump { }
-              }
-              Live: stage {
-                public action StageBump { assign Limit to Limit + 1 }
-              }
-            }
-            """;
-        var contract = SurfaceOf(billing);
-        var surface = contract.EntitySurfaces.Single(surface => surface.Entity == "Entitlement");
-        await Assert.That(surface.Actions.Single(action => action.Name == "StageBump").IsReadOnly).IsFalse();
+        var error = mcp.Diagnostics.Single(candidate => candidate.IsError);
+        await Assert.That(error.Message).Contains("bind");
+        await Assert.That(error.Message).Contains("removed");
+        await Assert.That(error.Message).Contains("invoke");
+        await Assert.That(error.Message).Contains("relationship");
+        await Assert.That(error.Message).Contains("<Entity>Ref");
     }
 
     [Test]

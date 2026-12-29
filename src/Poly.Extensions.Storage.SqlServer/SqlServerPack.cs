@@ -8,7 +8,7 @@ namespace Poly.Extensions.Storage.SqlServer;
 /// When constructed with an <see cref="IArtifactContributor"/>, Register adds it
 /// (Load-time, not bag invent).
 /// </summary>
-public sealed class SqlServerLibrary : IDomainLibrary, ILibrarySelectionRuleProvider {
+public sealed class SqlServerLibrary : IDomainLibrary, IStoreVendorLibrary, ILibrarySelectionRuleProvider {
     private readonly IArtifactContributor? _contributor;
 
     public SqlServerLibrary(IArtifactContributor? contributor = null) {
@@ -16,6 +16,8 @@ public sealed class SqlServerLibrary : IDomainLibrary, ILibrarySelectionRuleProv
     }
 
     public string Id => "sqlserver";
+
+    public string StoreVendorId => SqlServerDefaults.Dialect.Name;
 
     public void Register(SessionBuilder builder) {
         ArgumentNullException.ThrowIfNull(builder);

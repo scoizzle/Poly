@@ -1,6 +1,7 @@
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax.Nodes;
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Lowering;
 using Poly.Interpretation.Analysis.Semantics;
@@ -28,7 +29,7 @@ public sealed class CrossDomainAccessPlan {
     private readonly AnalysisResult _moduleAnalysis;
     private readonly HashSet<MethodKey> _asyncMethods;
     private readonly HashSet<MethodKey> _mutatingMethods;
-    private readonly IReadOnlySet<string> _asyncEventHandlerInterfaces;
+    private readonly IReadOnlySet<string> _asyncSubscriptionInterfaces;
     private readonly HashSet<AccessMemberReference> _referencedMembers;
 
     private CrossDomainAccessPlan(
@@ -38,7 +39,7 @@ public sealed class CrossDomainAccessPlan {
         AnalysisResult moduleAnalysis,
         HashSet<MethodKey> asyncMethods,
         HashSet<MethodKey> mutatingMethods,
-        IReadOnlySet<string> asyncEventHandlerInterfaces,
+        IReadOnlySet<string> asyncSubscriptionInterfaces,
         HashSet<AccessMemberReference> referencedMembers) {
         _portMethods = portMethods;
         _methodNamesByType = methodNamesByType;
@@ -46,7 +47,7 @@ public sealed class CrossDomainAccessPlan {
         _moduleAnalysis = moduleAnalysis;
         _asyncMethods = asyncMethods;
         _mutatingMethods = mutatingMethods;
-        _asyncEventHandlerInterfaces = asyncEventHandlerInterfaces;
+        _asyncSubscriptionInterfaces = asyncSubscriptionInterfaces;
         _referencedMembers = referencedMembers;
     }
 
@@ -55,19 +56,19 @@ public sealed class CrossDomainAccessPlan {
         Create(domain, moduleTypes, new HashSet<string>(StringComparer.Ordinal));
 
     /// <summary>
-    /// Builds the plan, treating each named contract-event handler interface as async: its producer's
-    /// dispatch awaits <c>HandleAsync</c>, and the interface gains that method. Interfaces not named
-    /// keep the existing synchronous <c>Handle</c> dispatch.
+    /// Builds the plan, treating every subscription hook interface as async: its producer's
+    /// dispatch awaits <c>HandleAsync</c> with the caller cancellation token, and the interface
+    /// exposes only that async method.
     /// </summary>
     public static CrossDomainAccessPlan Create(
         Domain domain,
         IReadOnlyList<TypeDefinitionNode> moduleTypes,
-        IReadOnlySet<string> asyncEventHandlerInterfaces) {
+        IReadOnlySet<string> asyncSubscriptionInterfaces) {
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(moduleTypes);
-        ArgumentNullException.ThrowIfNull(asyncEventHandlerInterfaces);
+        ArgumentNullException.ThrowIfNull(asyncSubscriptionInterfaces);
         var moduleAnalysis = DomainSession.AnalyzeModule(moduleTypes, CSharpTypeSystem.Shared);
-        return Create(domain, moduleTypes, asyncEventHandlerInterfaces, moduleAnalysis);
+        return Create(domain, moduleTypes, asyncSubscriptionInterfaces, moduleAnalysis);
     }
 
     /// <summary>
@@ -77,11 +78,11 @@ public sealed class CrossDomainAccessPlan {
     public static CrossDomainAccessPlan Create(
         Domain domain,
         IReadOnlyList<TypeDefinitionNode> moduleTypes,
-        IReadOnlySet<string> asyncEventHandlerInterfaces,
+        IReadOnlySet<string> asyncSubscriptionInterfaces,
         AnalysisResult moduleAnalysis) {
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(moduleTypes);
-        ArgumentNullException.ThrowIfNull(asyncEventHandlerInterfaces);
+        ArgumentNullException.ThrowIfNull(asyncSubscriptionInterfaces);
         ArgumentNullException.ThrowIfNull(moduleAnalysis);
 
         var portMethods = new Dictionary<string, Dictionary<string, PortBinding>>(StringComparer.Ordinal);
@@ -142,6 +143,12 @@ public sealed class CrossDomainAccessPlan {
                     : null;
         }
 
+        bool IsHookInterface(string name) =>
+            asyncSubscriptionInterfaces.Contains(name)
+            || (moduleTypes.FirstOrDefault(candidate => string.Equals(candidate.Name, name, StringComparison.Ordinal)) is { } hookType
+                && (hookType.Methods ?? []).Any(method =>
+                    string.Equals(method.Name, SubscriptionHookFacts.HandlerMethodName, StringComparison.Ordinal)));
+
         var edges = new Dictionary<MethodKey, HashSet<MethodKey>>();
         var directAsync = new HashSet<MethodKey>();
         var directMutation = new HashSet<MethodKey>();
@@ -159,9 +166,9 @@ public sealed class CrossDomainAccessPlan {
                 while (pending.Count > 0) {
                     var node = pending.Pop();
                     if (node is Invoke invoke && invoke.Delegate is Member member) {
-                        if (member.MemberName == "Handle"
-                            && resolveMemberType(member.Value) is { } eventInterface
-                            && asyncEventHandlerInterfaces.Contains(eventInterface)) {
+                        if (invoke.Delegate is Member { MemberName: SubscriptionHookFacts.HandlerMethodName, Value: Parameter eventPort }
+                            && (resolveMemberType(eventPort) ?? ModuleTypeName(eventPort.TypeReference)) is { } eventInterface
+                            && IsHookInterface(eventInterface)) {
                             portHit = true;
                         }
                         if (ClassifyPort(member, out var portInterface) is { } port) {
@@ -191,7 +198,7 @@ public sealed class CrossDomainAccessPlan {
         var mutatingMethods = Fixpoint(directMutation, edges);
         return new CrossDomainAccessPlan(
             portMethods, methodNamesByType, moduleTypes, moduleAnalysis, asyncMethods, mutatingMethods,
-            asyncEventHandlerInterfaces, referencedMembers);
+            asyncSubscriptionInterfaces, referencedMembers);
     }
 
     private static HashSet<MethodKey> Fixpoint(HashSet<MethodKey> seed, Dictionary<MethodKey, HashSet<MethodKey>> edges) {
@@ -291,21 +298,28 @@ public sealed class CrossDomainAccessPlan {
             return changed ? type with { Methods = rewrittenInterface } : type;
         }
         if (type.Form == TypeDeclarationForm.Interface
-            && _asyncEventHandlerInterfaces.Contains(type.Name)
-            && type.Methods is { Count: > 0 } handlerMethods) {
-            var rewrittenHandlers = new List<MethodDefinitionNode>(handlerMethods);
-            var added = false;
-            foreach (var method in handlerMethods) {
-                if (!string.Equals(method.Name, "Handle", StringComparison.Ordinal)
-                    || rewrittenHandlers.Any(candidate => string.Equals(candidate.Name, "HandleAsync", StringComparison.Ordinal)))
+            && (type.Methods ?? []).Any(method =>
+                string.Equals(method.Name, SubscriptionHookFacts.HandlerMethodName, StringComparison.Ordinal)
+                || string.Equals(method.Name, "Handle", StringComparison.Ordinal))) {
+            var rewrittenHandlers = new List<MethodDefinitionNode>(type.Methods!.Count);
+            var changed = false;
+            foreach (var method in type.Methods!) {
+                if (!string.Equals(method.Name, SubscriptionHookFacts.HandlerMethodName, StringComparison.Ordinal)
+                    && !string.Equals(method.Name, "Handle", StringComparison.Ordinal)) {
+                    rewrittenHandlers.Add(method);
                     continue;
-                rewrittenHandlers.Add(new MethodDefinitionNode(
-                    "HandleAsync",
-                    WrapTask(method.ReturnType),
-                    Parameters: AddCtParameter(method.Parameters)));
-                added = true;
+                }
+                var methodParameters = new List<Parameter>(method.Parameters ?? []);
+                if (!methodParameters.Any(parameter => string.Equals(parameter.Name, "ct", StringComparison.Ordinal)))
+                    methodParameters.Add(new Parameter("ct", new NamedTypeReference("CancellationToken"), new Default()));
+                rewrittenHandlers.Add(method with {
+                    Name = SubscriptionHookFacts.HandlerMethodName,
+                    ReturnType = WrapTask(method.ReturnType),
+                    Parameters = methodParameters,
+                });
+                changed = true;
             }
-            if (added)
+            if (changed)
                 return type with { Methods = rewrittenHandlers };
         }
         if (type.Methods is not { Count: > 0 } methods)
@@ -315,12 +329,22 @@ public sealed class CrossDomainAccessPlan {
         foreach (var method in methods) {
             var key = new MethodKey(type.Name, method.Name);
             var isAsync = _asyncMethods.Contains(key);
+            IReadOnlyList<Parameter>? parameters = method.Parameters;
+            string cancellationTokenName = "ct";
+            if (isAsync) {
+                var list = new List<Parameter>(method.Parameters ?? []);
+                var usedNames = list.Select(parameter => parameter.Name).ToHashSet(StringComparer.Ordinal);
+                for (var suffix = 2; usedNames.Contains(cancellationTokenName); suffix++)
+                    cancellationTokenName = "ct" + suffix;
+                list.Add(new Parameter(cancellationTokenName, new NamedTypeReference("CancellationToken"), new Default()));
+                parameters = list;
+            }
             if (method.Body is null) {
                 if (isAsync) {
                     rewritten.Add(method with {
                         Name = AsyncName(method.Name),
                         ReturnType = WrapTask(method.ReturnType),
-                        Parameters = AddCtParameter(method.Parameters),
+                        Parameters = parameters,
                         IsAsync = true,
                     });
                     typeChanged = true;
@@ -330,7 +354,7 @@ public sealed class CrossDomainAccessPlan {
                 }
                 continue;
             }
-            var body = Rewrite(method.Body);
+            var body = Rewrite(method.Body, cancellationTokenName);
             var collapsedBody = body;
             var forwarding = isAsync && TryCollapseForwardingBody(body, out collapsedBody);
             if (forwarding)
@@ -343,7 +367,7 @@ public sealed class CrossDomainAccessPlan {
             rewritten.Add(method with {
                 Name = isAsync ? AsyncName(method.Name) : method.Name,
                 Body = body,
-                Parameters = isAsync ? AddCtParameter(method.Parameters) : method.Parameters,
+                Parameters = parameters,
                 IsAsync = forwarding ? false : isAsync || method.IsAsync,
                 ReturnType = isAsync ? WrapTask(method.ReturnType) : method.ReturnType,
             });
@@ -416,69 +440,69 @@ public sealed class CrossDomainAccessPlan {
         _ => null,
     };
 
-    private Node Rewrite(Node node) {
+    private Node Rewrite(Node node, string ctName) {
         switch (node) {
             case Invoke invoke:
-                return RewriteInvoke(invoke);
+                return RewriteInvoke(invoke, ctName);
             case Block block: {
-                var nodes = MapList(block.Nodes, child => Rewrite(child));
+                var nodes = MapList(block.Nodes, child => Rewrite(child, ctName));
                 return ReferenceEquals(nodes, block.Nodes) ? block : new Block(nodes, block.Variables);
             }
             case IfStatement ifStatement:
-                return RewriteIf(ifStatement);
+                return RewriteIf(ifStatement, ctName);
             case Return ret: {
                 if (ret.Value is null)
                     return ret;
-                var value = Rewrite(ret.Value);
+                var value = Rewrite(ret.Value, ctName);
                 return ReferenceEquals(value, ret.Value) ? ret : new Return(value);
             }
             case Assignment assignment: {
-                var destination = Rewrite(assignment.Destination);
-                var value = Rewrite(assignment.Value);
+                var destination = Rewrite(assignment.Destination, ctName);
+                var value = Rewrite(assignment.Value, ctName);
                 if (ReferenceEquals(destination, assignment.Destination) && ReferenceEquals(value, assignment.Value))
                     return assignment;
                 return assignment with { Destination = destination, Value = value };
             }
             case Member member: {
-                var value = Rewrite(member.Value);
+                var value = Rewrite(member.Value, ctName);
                 return ReferenceEquals(value, member.Value) ? member : new Member(value, member.MemberName);
             }
             case Await awaitNode: {
-                var operand = Rewrite(awaitNode.Operand);
+                var operand = Rewrite(awaitNode.Operand, ctName);
                 return ReferenceEquals(operand, awaitNode.Operand) ? awaitNode : new Await(operand);
             }
             case NullForgiving forgiving: {
-                var operand = Rewrite(forgiving.Operand);
+                var operand = Rewrite(forgiving.Operand, ctName);
                 return ReferenceEquals(operand, forgiving.Operand) ? forgiving : new NullForgiving(operand);
             }
             case ForEachLoop loop: {
-                var collection = Rewrite(loop.Collection);
-                var body = Rewrite(loop.Body);
-                var declaredType = loop.DeclaredType is null ? null : Rewrite(loop.DeclaredType);
+                var collection = Rewrite(loop.Collection, ctName);
+                var body = Rewrite(loop.Body, ctName);
+                var declaredType = loop.DeclaredType is null ? null : Rewrite(loop.DeclaredType, ctName);
                 if (ReferenceEquals(collection, loop.Collection) && ReferenceEquals(body, loop.Body)
                     && ReferenceEquals(declaredType, loop.DeclaredType))
                     return loop;
                 return new ForEachLoop(loop.LoopVariable, collection, body, loop.Label, declaredType);
             }
             case WhileLoop loop: {
-                var condition = Rewrite(loop.Condition);
-                var body = Rewrite(loop.Body);
+                var condition = Rewrite(loop.Condition, ctName);
+                var body = Rewrite(loop.Body, ctName);
                 if (ReferenceEquals(condition, loop.Condition) && ReferenceEquals(body, loop.Body))
                     return loop;
                 return new WhileLoop(condition, body, loop.Label);
             }
             case DoWhileLoop loop: {
-                var body = Rewrite(loop.Body);
-                var condition = Rewrite(loop.Condition);
+                var body = Rewrite(loop.Body, ctName);
+                var condition = Rewrite(loop.Condition, ctName);
                 if (ReferenceEquals(body, loop.Body) && ReferenceEquals(condition, loop.Condition))
                     return loop;
                 return new DoWhileLoop(body, condition, loop.Label);
             }
             case ForLoop loop: {
-                var initializer = loop.Initializer is null ? null : Rewrite(loop.Initializer);
-                var condition = loop.Condition is null ? null : Rewrite(loop.Condition);
-                var increment = loop.Increment is null ? null : Rewrite(loop.Increment);
-                var body = Rewrite(loop.Body);
+                var initializer = loop.Initializer is null ? null : Rewrite(loop.Initializer, ctName);
+                var condition = loop.Condition is null ? null : Rewrite(loop.Condition, ctName);
+                var increment = loop.Increment is null ? null : Rewrite(loop.Increment, ctName);
+                var body = Rewrite(loop.Body, ctName);
                 if (ReferenceEquals(initializer, loop.Initializer)
                     && ReferenceEquals(condition, loop.Condition)
                     && ReferenceEquals(increment, loop.Increment)
@@ -487,20 +511,20 @@ public sealed class CrossDomainAccessPlan {
                 return new ForLoop(initializer, condition, increment, body, loop.Label, loop.DeclaredVariables);
             }
             case UsingStatement usingStatement: {
-                var resource = Rewrite(usingStatement.Resource);
-                var body = Rewrite(usingStatement.Body);
+                var resource = Rewrite(usingStatement.Resource, ctName);
+                var body = Rewrite(usingStatement.Body, ctName);
                 if (ReferenceEquals(resource, usingStatement.Resource) && ReferenceEquals(body, usingStatement.Body))
                     return usingStatement;
                 return new UsingStatement(resource, body);
             }
             case TryCatchFinally tryCatch:
-                return RewriteTry(tryCatch);
+                return RewriteTry(tryCatch, ctName);
             case SwitchStatement switchStatement:
-                return RewriteSwitch(switchStatement);
+                return RewriteSwitch(switchStatement, ctName);
             case Conditional conditional: {
-                var condition = Rewrite(conditional.Condition);
-                var ifTrue = Rewrite(conditional.IfTrue);
-                var ifFalse = Rewrite(conditional.IfFalse);
+                var condition = Rewrite(conditional.Condition, ctName);
+                var ifTrue = Rewrite(conditional.IfTrue, ctName);
+                var ifFalse = Rewrite(conditional.IfFalse, ctName);
                 if (ReferenceEquals(condition, conditional.Condition)
                     && ReferenceEquals(ifTrue, conditional.IfTrue)
                     && ReferenceEquals(ifFalse, conditional.IfFalse))
@@ -508,27 +532,27 @@ public sealed class CrossDomainAccessPlan {
                 return new Conditional(condition, ifTrue, ifFalse);
             }
             case SwitchExpression switchExpression:
-                return RewriteSwitchExpression(switchExpression);
+                return RewriteSwitchExpression(switchExpression, ctName);
             case Lambda lambda: {
-                var body = Rewrite(lambda.Body);
+                var body = Rewrite(lambda.Body, ctName);
                 return ReferenceEquals(body, lambda.Body) ? lambda : lambda with { Body = body };
             }
             case TypeCast cast: {
-                var operand = Rewrite(cast.Operand);
-                var target = Rewrite(cast.TargetTypeReference);
+                var operand = Rewrite(cast.Operand, ctName);
+                var target = Rewrite(cast.TargetTypeReference, ctName);
                 if (ReferenceEquals(operand, cast.Operand) && ReferenceEquals(target, cast.TargetTypeReference))
                     return cast;
                 return new TypeCast(operand, target, cast.IsChecked);
             }
             case New n: {
-                var type = Rewrite(n.Type);
-                var arguments = MapList(n.Arguments, argument => Rewrite(argument));
+                var type = Rewrite(n.Type, ctName);
+                var arguments = MapList(n.Arguments, argument => Rewrite(argument, ctName));
                 if (ReferenceEquals(type, n.Type) && ReferenceEquals(arguments, n.Arguments))
                     return n;
                 return new New(type, [.. arguments]);
             }
             case TargetTypedNew n: {
-                var arguments = MapList(n.Arguments, argument => Rewrite(argument));
+                var arguments = MapList(n.Arguments, argument => Rewrite(argument, ctName));
                 return ReferenceEquals(arguments, n.Arguments) ? n : new TargetTypedNew([.. arguments]);
             }
             case CollectionExpression expression: {
@@ -536,7 +560,7 @@ public sealed class CrossDomainAccessPlan {
                 var elements = new CollectionElement[expression.Elements.Count];
                 for (var i = 0; i < elements.Length; i++) {
                     var element = expression.Elements[i];
-                    var value = Rewrite(element.Value);
+                    var value = Rewrite(element.Value, ctName);
                     if (!ReferenceEquals(value, element.Value))
                         changed = true;
                     elements[i] = ReferenceEquals(value, element.Value) ? element : element with { Value = value };
@@ -544,12 +568,12 @@ public sealed class CrossDomainAccessPlan {
                 return changed ? new CollectionExpression(elements) : expression;
             }
             case WithExpression withExpression: {
-                var target = Rewrite(withExpression.Target);
+                var target = Rewrite(withExpression.Target, ctName);
                 var changed = !ReferenceEquals(target, withExpression.Target);
                 var assignments = new WithMemberAssignment[withExpression.Assignments.Count];
                 for (var i = 0; i < assignments.Length; i++) {
                     var assignment = withExpression.Assignments[i];
-                    var value = Rewrite(assignment.Value);
+                    var value = Rewrite(assignment.Value, ctName);
                     if (!ReferenceEquals(value, assignment.Value))
                         changed = true;
                     assignments[i] = new WithMemberAssignment(assignment.Name, value);
@@ -560,98 +584,98 @@ public sealed class CrossDomainAccessPlan {
                 var holes = new Expression[interpolated.Holes.Count];
                 var changed = false;
                 for (var i = 0; i < holes.Length; i++) {
-                    holes[i] = (Expression)Rewrite(interpolated.Holes[i]);
+                    holes[i] = (Expression)Rewrite(interpolated.Holes[i], ctName);
                     changed |= !ReferenceEquals(holes[i], interpolated.Holes[i]);
                 }
                 return changed ? new InterpolatedString(interpolated.Literals, holes) : interpolated;
             }
             case IndexAccess index: {
-                var value = Rewrite(index.Value);
-                var arguments = MapList(index.Arguments, argument => Rewrite(argument));
+                var value = Rewrite(index.Value, ctName);
+                var arguments = MapList(index.Arguments, argument => Rewrite(argument, ctName));
                 if (ReferenceEquals(value, index.Value) && ReferenceEquals(arguments, index.Arguments))
                     return index;
                 return new IndexAccess(value, [.. arguments]);
             }
             case IsPattern isPattern: {
-                var operand = Rewrite(isPattern.Operand);
-                var pattern = (Pattern)RewritePattern(isPattern.Pattern);
+                var operand = Rewrite(isPattern.Operand, ctName);
+                var pattern = (Pattern)RewritePattern(isPattern.Pattern, ctName);
                 if (ReferenceEquals(operand, isPattern.Operand) && ReferenceEquals(pattern, isPattern.Pattern))
                     return isPattern;
                 return new IsPattern(operand, pattern);
             }
             case TypeAs typeAs: {
-                var operand = Rewrite(typeAs.Operand);
-                var target = Rewrite(typeAs.TargetTypeReference);
+                var operand = Rewrite(typeAs.Operand, ctName);
+                var target = Rewrite(typeAs.TargetTypeReference, ctName);
                 if (ReferenceEquals(operand, typeAs.Operand) && ReferenceEquals(target, typeAs.TargetTypeReference))
                     return typeAs;
                 return new TypeAs(operand, target);
             }
             case TypeIs typeIs: {
-                var operand = Rewrite(typeIs.Operand);
-                var target = Rewrite(typeIs.TargetTypeReference);
+                var operand = Rewrite(typeIs.Operand, ctName);
+                var target = Rewrite(typeIs.TargetTypeReference, ctName);
                 if (ReferenceEquals(operand, typeIs.Operand) && ReferenceEquals(target, typeIs.TargetTypeReference))
                     return typeIs;
                 return new TypeIs(operand, target) { VariableName = typeIs.VariableName };
             }
             case Poly.AbstractSyntax.Nodes.Not n: {
-                var value = Rewrite(n.Value);
+                var value = Rewrite(n.Value, ctName);
                 return ReferenceEquals(value, n.Value) ? n : new Poly.AbstractSyntax.Nodes.Not(value);
             }
             case BitwiseNot n: {
-                var operand = Rewrite(n.Operand);
+                var operand = Rewrite(n.Operand, ctName);
                 return ReferenceEquals(operand, n.Operand) ? n : new BitwiseNot(operand);
             }
             case UnaryMinus n: {
-                var operand = Rewrite(n.Operand);
+                var operand = Rewrite(n.Operand, ctName);
                 return ReferenceEquals(operand, n.Operand) ? n : new UnaryMinus(operand);
             }
             case PopCount n: {
-                var operand = Rewrite(n.Operand);
+                var operand = Rewrite(n.Operand, ctName);
                 return ReferenceEquals(operand, n.Operand) ? n : new PopCount(operand);
             }
-            case Equal n: return Binary(n, n.LeftHandValue, n.RightHandValue, (l, r) => new Equal(l, r));
-            case NotEqual n: return Binary(n, n.LeftHandValue, n.RightHandValue, (l, r) => new NotEqual(l, r));
-            case LessThan n: return Binary(n, n.LeftHandValue, n.RightHandValue, (l, r) => new LessThan(l, r));
-            case LessThanOrEqual n: return Binary(n, n.LeftHandValue, n.RightHandValue, (l, r) => new LessThanOrEqual(l, r));
-            case GreaterThan n: return Binary(n, n.LeftHandValue, n.RightHandValue, (l, r) => new GreaterThan(l, r));
-            case GreaterThanOrEqual n: return Binary(n, n.LeftHandValue, n.RightHandValue, (l, r) => new GreaterThanOrEqual(l, r));
-            case Poly.AbstractSyntax.Nodes.Add n: return Binary(n, n.LeftHandValue, n.RightHandValue, (l, r) => new Poly.AbstractSyntax.Nodes.Add(l, r));
-            case Poly.AbstractSyntax.Nodes.Subtract n: return Binary(n, n.LeftHandValue, n.RightHandValue, (l, r) => new Poly.AbstractSyntax.Nodes.Subtract(l, r));
-            case Poly.AbstractSyntax.Nodes.Multiply n: return Binary(n, n.LeftHandValue, n.RightHandValue, (l, r) => new Poly.AbstractSyntax.Nodes.Multiply(l, r));
-            case Poly.AbstractSyntax.Nodes.Divide n: return Binary(n, n.LeftHandValue, n.RightHandValue, (l, r) => new Poly.AbstractSyntax.Nodes.Divide(l, r));
-            case Poly.AbstractSyntax.Nodes.Modulo n: return Binary(n, n.LeftHandValue, n.RightHandValue, (l, r) => new Poly.AbstractSyntax.Nodes.Modulo(l, r));
-            case Poly.AbstractSyntax.Nodes.And n: return Binary(n, n.LeftHandValue, n.RightHandValue, (l, r) => new Poly.AbstractSyntax.Nodes.And(l, r));
-            case Poly.AbstractSyntax.Nodes.Or n: return Binary(n, n.LeftHandValue, n.RightHandValue, (l, r) => new Poly.AbstractSyntax.Nodes.Or(l, r));
-            case Coalesce n: return Binary(n, n.LeftHandValue, n.RightHandValue, (l, r) => new Coalesce(l, r));
-            case BitwiseAnd n: return Binary(n, n.LeftHandValue, n.RightHandValue, (l, r) => new BitwiseAnd(l, r));
-            case BitwiseOr n: return Binary(n, n.LeftHandValue, n.RightHandValue, (l, r) => new BitwiseOr(l, r));
-            case BitwiseXor n: return Binary(n, n.LeftHandValue, n.RightHandValue, (l, r) => new BitwiseXor(l, r));
-            case ShiftLeft n: return Binary(n, n.LeftHandValue, n.RightHandValue, (l, r) => new ShiftLeft(l, r));
-            case ShiftRight n: return Binary(n, n.LeftHandValue, n.RightHandValue, (l, r) => new ShiftRight(l, r));
+            case Equal n: return Binary(n, n.LeftHandValue, n.RightHandValue, ctName, (l, r) => new Equal(l, r));
+            case NotEqual n: return Binary(n, n.LeftHandValue, n.RightHandValue, ctName, (l, r) => new NotEqual(l, r));
+            case LessThan n: return Binary(n, n.LeftHandValue, n.RightHandValue, ctName, (l, r) => new LessThan(l, r));
+            case LessThanOrEqual n: return Binary(n, n.LeftHandValue, n.RightHandValue, ctName, (l, r) => new LessThanOrEqual(l, r));
+            case GreaterThan n: return Binary(n, n.LeftHandValue, n.RightHandValue, ctName, (l, r) => new GreaterThan(l, r));
+            case GreaterThanOrEqual n: return Binary(n, n.LeftHandValue, n.RightHandValue, ctName, (l, r) => new GreaterThanOrEqual(l, r));
+            case Poly.AbstractSyntax.Nodes.Add n: return Binary(n, n.LeftHandValue, n.RightHandValue, ctName, (l, r) => new Poly.AbstractSyntax.Nodes.Add(l, r));
+            case Poly.AbstractSyntax.Nodes.Subtract n: return Binary(n, n.LeftHandValue, n.RightHandValue, ctName, (l, r) => new Poly.AbstractSyntax.Nodes.Subtract(l, r));
+            case Poly.AbstractSyntax.Nodes.Multiply n: return Binary(n, n.LeftHandValue, n.RightHandValue, ctName, (l, r) => new Poly.AbstractSyntax.Nodes.Multiply(l, r));
+            case Poly.AbstractSyntax.Nodes.Divide n: return Binary(n, n.LeftHandValue, n.RightHandValue, ctName, (l, r) => new Poly.AbstractSyntax.Nodes.Divide(l, r));
+            case Poly.AbstractSyntax.Nodes.Modulo n: return Binary(n, n.LeftHandValue, n.RightHandValue, ctName, (l, r) => new Poly.AbstractSyntax.Nodes.Modulo(l, r));
+            case Poly.AbstractSyntax.Nodes.And n: return Binary(n, n.LeftHandValue, n.RightHandValue, ctName, (l, r) => new Poly.AbstractSyntax.Nodes.And(l, r));
+            case Poly.AbstractSyntax.Nodes.Or n: return Binary(n, n.LeftHandValue, n.RightHandValue, ctName, (l, r) => new Poly.AbstractSyntax.Nodes.Or(l, r));
+            case Coalesce n: return Binary(n, n.LeftHandValue, n.RightHandValue, ctName, (l, r) => new Coalesce(l, r));
+            case BitwiseAnd n: return Binary(n, n.LeftHandValue, n.RightHandValue, ctName, (l, r) => new BitwiseAnd(l, r));
+            case BitwiseOr n: return Binary(n, n.LeftHandValue, n.RightHandValue, ctName, (l, r) => new BitwiseOr(l, r));
+            case BitwiseXor n: return Binary(n, n.LeftHandValue, n.RightHandValue, ctName, (l, r) => new BitwiseXor(l, r));
+            case ShiftLeft n: return Binary(n, n.LeftHandValue, n.RightHandValue, ctName, (l, r) => new ShiftLeft(l, r));
+            case ShiftRight n: return Binary(n, n.LeftHandValue, n.RightHandValue, ctName, (l, r) => new ShiftRight(l, r));
             case ThrowStatement throwStatement: {
-                var exception = Rewrite(throwStatement.Exception);
+                var exception = Rewrite(throwStatement.Exception, ctName);
                 return ReferenceEquals(exception, throwStatement.Exception)
                     ? throwStatement
                     : new ThrowStatement(exception) { IsRethrow = throwStatement.IsRethrow };
             }
             case ThrowExpression throwExpression: {
-                var value = Rewrite(throwExpression.Value);
+                var value = Rewrite(throwExpression.Value, ctName);
                 return ReferenceEquals(value, throwExpression.Value)
                     ? throwExpression
                     : new ThrowExpression((Poly.AbstractSyntax.Nodes.Expression)value);
             }
             case StridedSetBits strided: {
-                var array = Rewrite(strided.Array);
-                var start = Rewrite(strided.StartValue);
-                var step = Rewrite(strided.Step);
-                var limit = Rewrite(strided.Limit);
+                var array = Rewrite(strided.Array, ctName);
+                var start = Rewrite(strided.StartValue, ctName);
+                var step = Rewrite(strided.Step, ctName);
+                var limit = Rewrite(strided.Limit, ctName);
                 if (ReferenceEquals(array, strided.Array) && ReferenceEquals(start, strided.StartValue)
                     && ReferenceEquals(step, strided.Step) && ReferenceEquals(limit, strided.Limit))
                     return strided;
                 return new StridedSetBits(array, start, step, limit);
             }
             case LabelDeclaration label: {
-                var statement = Rewrite(label.Statement);
+                var statement = Rewrite(label.Statement, ctName);
                 return ReferenceEquals(statement, label.Statement)
                     ? label
                     : new LabelDeclaration(label.Name, statement);
@@ -672,7 +696,14 @@ public sealed class CrossDomainAccessPlan {
         }
     }
 
-    private Node RewriteInvoke(Invoke invoke) {
+    private bool IsAsyncSubscriptionInterface(string name) =>
+        _asyncSubscriptionInterfaces.Contains(name)
+        || (_moduleTypes.FirstOrDefault(candidate => string.Equals(candidate.Name, name, StringComparison.Ordinal)) is { } hookType
+            && (hookType.Methods ?? []).Any(method =>
+                string.Equals(method.Name, SubscriptionHookFacts.HandlerMethodName, StringComparison.Ordinal)
+                || string.Equals(method.Name, "Handle", StringComparison.Ordinal)));
+
+    private Node RewriteInvoke(Invoke invoke, string ctName) {
         PortBinding? portBinding = null;
         ModuleTarget? moduleTarget = null;
         if (invoke.Delegate is Member member) {
@@ -690,26 +721,27 @@ public sealed class CrossDomainAccessPlan {
             }
         }
 
-        var delegateNode = Rewrite(invoke.Delegate);
-        var eventHook = invoke.Delegate is Member { MemberName: "Handle" } eventMember
+        var delegateNode = Rewrite(invoke.Delegate, ctName);
+        var eventHook = invoke.Delegate is Member { MemberName: SubscriptionHookFacts.HandlerMethodName } eventMember
             && (_moduleAnalysis.GetResolvedType(eventMember.Value)?.Name
                 ?? ModuleTypeName(eventMember.Value is Parameter ep ? ep.TypeReference : null)) is { } eventType
-            && _asyncEventHandlerInterfaces.Contains(eventType);
+            && IsAsyncSubscriptionInterface(eventType);
         if (portBinding is not null && delegateNode is Member portMember) {
             delegateNode = new Member(portMember.Value, portBinding.AsyncName);
         }
         else if (eventHook && delegateNode is Member eventMemberNode) {
-            delegateNode = new Member(eventMemberNode.Value, "HandleAsync");
+            delegateNode = new Member(eventMemberNode.Value, SubscriptionHookFacts.HandlerMethodName);
         }
         var moduleIsAsync = moduleTarget is { } target
             && _asyncMethods.Contains(new MethodKey(target.TypeName, target.MethodName));
         if (moduleIsAsync && delegateNode is Member moduleMember)
             delegateNode = new Member(moduleMember.Value, CrossDomainPorts.AsyncName(moduleMember.MemberName));
-        var rewriteArgsCount = invoke.Arguments.Length + ((portBinding is not null || moduleIsAsync) ? 1 : 0);
+        var appendsCt = portBinding is not null || eventHook || moduleIsAsync;
+        var rewriteArgsCount = invoke.Arguments.Length + (appendsCt ? 1 : 0);
         var arguments = new Node[rewriteArgsCount];
         var argumentsSame = invoke.Arguments.Length == rewriteArgsCount;
         for (var i = 0; i < invoke.Arguments.Length; i++) {
-            arguments[i] = Rewrite(invoke.Arguments[i]);
+            arguments[i] = Rewrite(invoke.Arguments[i], ctName);
             if (portBinding is { } keyedBinding
                 && i < keyedBinding.NullableKeyArguments.Count
                 && keyedBinding.NullableKeyArguments[i]
@@ -718,12 +750,12 @@ public sealed class CrossDomainAccessPlan {
             }
             argumentsSame &= ReferenceEquals(arguments[i], invoke.Arguments[i]);
         }
-        if (portBinding is not null || moduleIsAsync)
-            arguments[^1] = new Variable("ct");
+        if (appendsCt)
+            arguments[^1] = new Variable(ctName);
         var typeArguments = invoke.TypeArguments;
         List<Node>? rewrittenTypeArguments = null;
         for (var i = 0; i < typeArguments.Count; i++) {
-            var rewritten = Rewrite(typeArguments[i]);
+            var rewritten = Rewrite(typeArguments[i], ctName);
             if (ReferenceEquals(rewritten, typeArguments[i]))
                 continue;
             rewrittenTypeArguments ??= [.. typeArguments];
@@ -736,7 +768,7 @@ public sealed class CrossDomainAccessPlan {
                 updated = updated with { TypeArguments = rewrittenTypeArguments ?? typeArguments };
         }
 
-        if (portBinding is not null || eventHook || moduleIsAsync)
+        if (appendsCt)
             return ConfiguredAwait(updated);
         return updated;
     }
@@ -744,10 +776,10 @@ public sealed class CrossDomainAccessPlan {
     private static Node ConfiguredAwait(Node awaitable) =>
         new Await(new Invoke(new Member(awaitable, "ConfigureAwait"), new Constant(false)));
 
-    private IfStatement RewriteIf(IfStatement statement) {
-        var condition = Rewrite(statement.Condition);
-        var then = Rewrite(statement.ThenBranch);
-        var otherwise = statement.ElseBranch is null ? null : Rewrite(statement.ElseBranch);
+    private IfStatement RewriteIf(IfStatement statement, string ctName) {
+        var condition = Rewrite(statement.Condition, ctName);
+        var then = Rewrite(statement.ThenBranch, ctName);
+        var otherwise = statement.ElseBranch is null ? null : Rewrite(statement.ElseBranch, ctName);
         if (ReferenceEquals(condition, statement.Condition)
             && ReferenceEquals(then, statement.ThenBranch)
             && ReferenceEquals(otherwise, statement.ElseBranch))
@@ -755,30 +787,30 @@ public sealed class CrossDomainAccessPlan {
         return new IfStatement(condition, then, otherwise);
     }
 
-    private Node Binary(Node node, Node left, Node right, Func<Node, Node, Node> create) {
-        var mappedLeft = Rewrite(left);
-        var mappedRight = Rewrite(right);
+    private Node Binary(Node node, Node left, Node right, string ctName, Func<Node, Node, Node> create) {
+        var mappedLeft = Rewrite(left, ctName);
+        var mappedRight = Rewrite(right, ctName);
         return ReferenceEquals(mappedLeft, left) && ReferenceEquals(mappedRight, right)
             ? node
             : create(mappedLeft, mappedRight);
     }
 
-    private TryCatchFinally RewriteTry(TryCatchFinally statement) {
-        var tryBlock = Rewrite(statement.TryBlock);
-        var finallyBlock = statement.FinallyBlock is null ? null : Rewrite(statement.FinallyBlock);
+    private TryCatchFinally RewriteTry(TryCatchFinally statement, string ctName) {
+        var tryBlock = Rewrite(statement.TryBlock, ctName);
+        var finallyBlock = statement.FinallyBlock is null ? null : Rewrite(statement.FinallyBlock, ctName);
         IReadOnlyList<CatchClause>? catches = statement.CatchClauses;
         if (statement.CatchClauses is not null) {
             List<CatchClause>? rewritten = null;
             for (var i = 0; i < statement.CatchClauses.Count; i++) {
                 var clause = statement.CatchClauses[i];
-                var exceptionType = clause.ExceptionType is null ? null : Rewrite(clause.ExceptionType);
-                var filter = clause.Filter is null ? null : Rewrite(clause.Filter);
-                var body = Rewrite(clause.Body);
+                var exceptionType = clause.ExceptionType is null ? null : Rewrite(clause.ExceptionType, ctName);
+                var filter = clause.Filter is null ? null : Rewrite(clause.Filter, ctName);
+                var body = Rewrite(clause.Body, ctName);
                 IReadOnlyList<Node>? alsoCatches = clause.AlsoCatches;
                 if (alsoCatches is not null) {
                     List<Node>? rewrittenAlso = null;
                     for (var j = 0; j < alsoCatches.Count; j++) {
-                        var mapped = Rewrite(alsoCatches[j]);
+                        var mapped = Rewrite(alsoCatches[j], ctName);
                         if (ReferenceEquals(mapped, alsoCatches[j]))
                             continue;
                         rewrittenAlso ??= [.. alsoCatches];
@@ -809,15 +841,15 @@ public sealed class CrossDomainAccessPlan {
         return new TryCatchFinally(tryBlock, catches, finallyBlock);
     }
 
-    private SwitchStatement RewriteSwitch(SwitchStatement statement) {
-        var value = Rewrite(statement.Value);
-        var defaultCase = statement.DefaultCase is null ? null : Rewrite(statement.DefaultCase);
+    private SwitchStatement RewriteSwitch(SwitchStatement statement, string ctName) {
+        var value = Rewrite(statement.Value, ctName);
+        var defaultCase = statement.DefaultCase is null ? null : Rewrite(statement.DefaultCase, ctName);
         List<SwitchCase>? cases = null;
         for (var i = 0; i < statement.Cases.Count; i++) {
             var item = statement.Cases[i];
-            var pattern = Rewrite(item.Pattern);
-            var guard = item.Guard is null ? null : Rewrite(item.Guard);
-            var body = Rewrite(item.Body);
+            var pattern = Rewrite(item.Pattern, ctName);
+            var guard = item.Guard is null ? null : Rewrite(item.Guard, ctName);
+            var body = Rewrite(item.Body, ctName);
             if (ReferenceEquals(pattern, item.Pattern)
                 && ReferenceEquals(guard, item.Guard)
                 && ReferenceEquals(body, item.Body))
@@ -832,15 +864,15 @@ public sealed class CrossDomainAccessPlan {
         return new SwitchStatement(value, cases ?? statement.Cases, defaultCase);
     }
 
-    private SwitchExpression RewriteSwitchExpression(SwitchExpression expression) {
-        var subject = Rewrite(expression.Subject);
+    private SwitchExpression RewriteSwitchExpression(SwitchExpression expression, string ctName) {
+        var subject = Rewrite(expression.Subject, ctName);
         var changed = !ReferenceEquals(subject, expression.Subject);
         var arms = new SwitchExpressionArm[expression.Arms.Count];
         for (var i = 0; i < arms.Length; i++) {
             var arm = expression.Arms[i];
-            var pattern = (Pattern)RewritePattern(arm.Pattern);
-            var guard = arm.Guard is null ? null : Rewrite(arm.Guard);
-            var value = Rewrite(arm.Value);
+            var pattern = (Pattern)RewritePattern(arm.Pattern, ctName);
+            var guard = arm.Guard is null ? null : Rewrite(arm.Guard, ctName);
+            var value = Rewrite(arm.Value, ctName);
             var armSame = ReferenceEquals(pattern, arm.Pattern)
                 && ReferenceEquals(guard, arm.Guard)
                 && ReferenceEquals(value, arm.Value);
@@ -850,49 +882,49 @@ public sealed class CrossDomainAccessPlan {
         return changed ? new SwitchExpression(subject, arms) : expression;
     }
 
-    private Node RewritePattern(Node pattern) => pattern switch {
-        ConstantPattern constant => RewriteConstantPattern(constant),
-        RelationalPattern relational => RewriteRelationalPattern(relational),
-        TypePattern typePattern => RewriteTypePattern(typePattern),
-        LogicalPattern logical => RewriteLogicalPattern(logical),
-        PropertyPattern property => RewritePropertyPattern(property),
-        ListPattern list => RewriteListPattern(list),
+    private Node RewritePattern(Node pattern, string ctName) => pattern switch {
+        ConstantPattern constant => RewriteConstantPattern(constant, ctName),
+        RelationalPattern relational => RewriteRelationalPattern(relational, ctName),
+        TypePattern typePattern => RewriteTypePattern(typePattern, ctName),
+        LogicalPattern logical => RewriteLogicalPattern(logical, ctName),
+        PropertyPattern property => RewritePropertyPattern(property, ctName),
+        ListPattern list => RewriteListPattern(list, ctName),
         _ => pattern,
     };
 
-    private Pattern RewriteConstantPattern(ConstantPattern constant) {
-        var value = Rewrite(constant.Value);
+    private Pattern RewriteConstantPattern(ConstantPattern constant, string ctName) {
+        var value = Rewrite(constant.Value, ctName);
         return ReferenceEquals(value, constant.Value) ? constant : new ConstantPattern(value);
     }
 
-    private Pattern RewriteRelationalPattern(RelationalPattern relational) {
-        var value = Rewrite(relational.Value);
+    private Pattern RewriteRelationalPattern(RelationalPattern relational, string ctName) {
+        var value = Rewrite(relational.Value, ctName);
         return ReferenceEquals(value, relational.Value)
             ? relational
             : new RelationalPattern(relational.Operator, value);
     }
 
-    private Pattern RewriteTypePattern(TypePattern typePattern) {
-        var target = Rewrite(typePattern.TargetTypeReference);
+    private Pattern RewriteTypePattern(TypePattern typePattern, string ctName) {
+        var target = Rewrite(typePattern.TargetTypeReference, ctName);
         return ReferenceEquals(target, typePattern.TargetTypeReference)
             ? typePattern
             : new TypePattern(target, typePattern.VariableName);
     }
 
-    private Pattern RewriteLogicalPattern(LogicalPattern logical) {
-        var left = (Pattern)RewritePattern(logical.Left);
-        var right = logical.Right is null ? null : (Pattern)RewritePattern(logical.Right);
+    private Pattern RewriteLogicalPattern(LogicalPattern logical, string ctName) {
+        var left = (Pattern)RewritePattern(logical.Left, ctName);
+        var right = logical.Right is null ? null : (Pattern)RewritePattern(logical.Right, ctName);
         if (ReferenceEquals(left, logical.Left) && ReferenceEquals(right, logical.Right))
             return logical;
         return new LogicalPattern(logical.Kind, left, right);
     }
 
-    private Pattern RewritePropertyPattern(PropertyPattern property) {
-        var target = property.TargetTypeReference is null ? null : Rewrite(property.TargetTypeReference);
+    private Pattern RewritePropertyPattern(PropertyPattern property, string ctName) {
+        var target = property.TargetTypeReference is null ? null : Rewrite(property.TargetTypeReference, ctName);
         List<PatternProperty>? properties = null;
         for (var i = 0; i < property.Properties.Count; i++) {
             var member = property.Properties[i];
-            var pattern = (Pattern)RewritePattern(member.Pattern);
+            var pattern = (Pattern)RewritePattern(member.Pattern, ctName);
             if (ReferenceEquals(pattern, member.Pattern))
                 continue;
             properties ??= [.. property.Properties];
@@ -903,11 +935,11 @@ public sealed class CrossDomainAccessPlan {
         return new PropertyPattern(target, property.VariableName, properties ?? property.Properties);
     }
 
-    private Pattern RewriteListPattern(ListPattern list) {
+    private Pattern RewriteListPattern(ListPattern list, string ctName) {
         var elements = new Pattern[list.Elements.Count];
         var same = true;
         for (var i = 0; i < elements.Length; i++) {
-            elements[i] = (Pattern)RewritePattern(list.Elements[i]);
+            elements[i] = (Pattern)RewritePattern(list.Elements[i], ctName);
             same &= ReferenceEquals(elements[i], list.Elements[i]);
         }
         return same ? list : new ListPattern(elements);

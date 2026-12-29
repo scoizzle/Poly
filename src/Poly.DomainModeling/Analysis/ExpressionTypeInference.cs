@@ -220,6 +220,7 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
             Entity = entity;
             EntityName = entity.Name;
             Binders = new Dictionary<string, string>(StringComparer.Ordinal);
+            CrossDomainBinders = new Dictionary<string, CrossDomainAccessTarget>(StringComparer.Ordinal);
             Optional = properties.Where(p => !EntityStructureAnalyzer.IsRequired(p))
                 .Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
             Policies = entity.Policies
@@ -238,15 +239,31 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
             ThroughHop = true;
         }
 
+        public EntityScope(Entity entity, IReadOnlyDictionary<string, string> outerBinders,
+            IReadOnlyDictionary<string, CrossDomainAccessTarget> outerCrossDomainBinders, AnalysisContext? analysis)
+            : this(entity, analysis) {
+            Binders = new Dictionary<string, string>(outerBinders, StringComparer.Ordinal);
+            CrossDomainBinders = new Dictionary<string, CrossDomainAccessTarget>(outerCrossDomainBinders, StringComparer.Ordinal);
+            ThroughHop = true;
+        }
+
         private static IReadOnlyList<Property> ScopeProperties(AnalysisContext? analysis, Entity entity) =>
             analysis is not null && analysis.GetTypeLookup()?.Domain is { } domain
                 ? DirectRelationshipFacts.GetProperties(domain, entity, analysis)
                 : entity.Properties;
 
-        private EntityScope(EntityScope outer, string binder, string entityTypeName) : base(outer, StringComparer.Ordinal) {
+        private EntityScope(
+            EntityScope outer,
+            string binder,
+            string entityTypeName,
+            CrossDomainAccessTarget? crossDomainTarget = null) : base(outer, StringComparer.Ordinal) {
             Entity = outer.Entity;
             EntityName = outer.EntityName;
             Binders = new Dictionary<string, string>(outer.Binders, StringComparer.Ordinal) { [binder] = entityTypeName };
+            var crossDomainBinders = new Dictionary<string, CrossDomainAccessTarget>(outer.CrossDomainBinders, StringComparer.Ordinal);
+            if (crossDomainTarget is not null)
+                crossDomainBinders[binder] = crossDomainTarget;
+            CrossDomainBinders = crossDomainBinders;
             Optional = outer.Optional;
             Policies = outer.Policies;
         }
@@ -262,6 +279,8 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
 
         public IReadOnlyDictionary<string, string> Binders { get; }
 
+        public IReadOnlyDictionary<string, CrossDomainAccessTarget> CrossDomainBinders { get; }
+
         /// <summary>The entity's properties declared <c>optional</c>.</summary>
         public IReadOnlySet<string> Optional { get; }
 
@@ -269,6 +288,9 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
         public bool ThroughHop { get; }
 
         public EntityScope WithBinder(string binder, string entityTypeName) => new(this, binder, entityTypeName);
+
+        public EntityScope WithCrossDomainBinder(string binder, string entityTypeName, CrossDomainAccessTarget target) =>
+            new(this, binder, entityTypeName, target);
     }
 
     /// <summary>The scope with <paramref name="binder"/> bound to <paramref name="entityTypeName"/>, when both are known.</summary>
@@ -276,6 +298,15 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
         Dictionary<string, string> props, string? binder, string? entityTypeName) =>
         props is EntityScope scope && binder is not null && entityTypeName is not null
             ? scope.WithBinder(binder, entityTypeName)
+            : props;
+
+    private static Dictionary<string, string> WithBinder(
+        Dictionary<string, string> props, string? binder, string? entityTypeName,
+        CrossDomainAccessTarget? crossDomainTarget) =>
+        props is EntityScope scope && binder is not null && entityTypeName is not null
+            ? crossDomainTarget is not null
+                ? scope.WithCrossDomainBinder(binder, entityTypeName, crossDomainTarget)
+                : scope.WithBinder(binder, entityTypeName)
             : props;
 
     /// <summary>A primitive type with its domain name dropped (D1); an enum, entity, value type or unresolved name keeps it.</summary>

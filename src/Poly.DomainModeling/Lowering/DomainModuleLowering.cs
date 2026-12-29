@@ -103,9 +103,10 @@ public sealed partial class DomainModuleLowering {
             props, fields, methods);
         if (NeedsCreatedChildCapture(entity, metadata.GetModuleMetadata<NavigationPlanMetadata>()))
             AddCreatedChildCaptureMembers(fields, methods);
-        if (ContractEventHooks(domain, entity).Count > 0)
+        var subscriptionHooks = SubscriptionHooksForEntity(domain, entity);
+        if (subscriptionHooks.Count > 0)
             fields.Add(new FieldDefinitionNode(
-                ContractEventVersionNames.FieldName(entity),
+                SubscriptionVersionNames.FieldName(entity),
                 TypeReference.To(typeof(long)),
                 AccessModifier: AccessModifier.Private));
 
@@ -123,16 +124,14 @@ public sealed partial class DomainModuleLowering {
                 .ToHashSet(StringComparer.Ordinal);
         }
 
-        var contractEventHooks = ContractEventHooks(domain, entity);
-
         // ── Actions as void methods ───────────────────────────────
         // Same action name on multiple stages is one C# method that dispatches on
         // CurrentStage. Emitting one method per stage produced illegal duplicate members
         // (FieldService WorkOrder.Cancel on Draft/Scheduled/Blocked).
         var quantifierHelpers = new QuantifierHelperSink();
         AddActionMethods(entity, methods, stageEnumTypeName, postTransitionNotifyStages,
-            previousStageNotifyStages, domain, metadata, provenance, contractEventHooks,
-            quantifierHelpers, targetSubs, typeDefs);
+            previousStageNotifyStages, domain, metadata, provenance,
+            quantifierHelpers, targetSubs, subscriptionHooks, typeDefs);
 
         // ── Policies as bool methods ──────────────────────────────
         AddPolicyMethods(entity, domain, metadata, methods, policyBodies, provenance, quantifierHelpers);
@@ -145,13 +144,16 @@ public sealed partial class DomainModuleLowering {
         AddSubscriptionHandlers(entity, domain, metadata, esm, subscriberSubs, handlerNames,
             postTransitionNotifyStages, previousStageNotifyStages, stageEnumTypeName,
             subscriptionBodies, methods, provenance);
+        AddSubscriptionPlanHandlers(entity, domain, metadata, esm, stageEnumTypeName,
+            postTransitionNotifyStages, previousStageNotifyStages, methods, provenance);
 
         // ── Stage enum + CurrentStage property ────────────────────
         AddStageMembers(domain, entity, esm, stageEnumTypeName, typeDefs, props);
 
         // ── Private constructor + public static Create factory ─────
         var ctors = AddCreateFactory(entity, domain, metadata, esm, stageEnumTypeName,
-            postTransitionNotifyStages, previousStageNotifyStages, subscriberSubs, methods, provenance);
+            postTransitionNotifyStages, previousStageNotifyStages, subscriberSubs, methods, provenance,
+            subscriptionHooks: subscriptionHooks);
 
         // Generated C# fans out via Notify{Stage}Subscribers; do not emit a
         // no-op Notify(string) (Fleet dogfood).

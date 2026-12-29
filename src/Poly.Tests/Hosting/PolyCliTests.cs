@@ -1055,7 +1055,6 @@ public class PolyCliTests {
           Accepted: stage { }
         }
 
-        ProposalAccepted: event ProposalAcceptedPayload on Proposal.Accepted
         """;
 
     private const string V13Realtime = """
@@ -1067,12 +1066,10 @@ public class PolyCliTests {
           proposal: Proposal optional
           Revision: Number default(0)
           DocumentId: Text default("")
-          Accepted: action (request: ProposalAcceptedPayload) {
+          when proposal Accepted {
             assign Revision to 7
           }
         }
-
-        ObserveProposalAccepted: bind Authoring ProposalAccepted to Accepted request
         """;
 
     private const string V13Billing = """
@@ -1130,10 +1127,10 @@ public class PolyCliTests {
         await Assert.That(File.Exists(Path.Combine(outDir, "Host", "Host.csproj"))).IsTrue();
         var host = File.ReadAllText(Path.Combine(outDir, "Host", "WorkspaceHost.cs"));
         await Assert.That(host).DoesNotContain("WorkspaceExecutionContext");
-        await Assert.That(host).Contains("EventDispatcher");
-        await Assert.That(host).Contains("AuthoringProposalAcceptedEventDispatcher");
+        await Assert.That(host).DoesNotContain("EventDispatcher");
         var integration = File.ReadAllText(Path.Combine(outDir, "Host", "WorkspaceIntegration.cs"));
-        await Assert.That(integration).Contains("ObserveProposalAcceptedEventHandler");
+        await Assert.That(integration).Contains("DocumentFeedProposalAcceptedSubscriberAdapter");
+        await Assert.That(integration).Contains("SubscriberAdapter");
         await Assert.That(host).DoesNotContain("WorkspaceOutbox");
         await Assert.That(host).DoesNotContain("IOutbox");
         var contracts = File.ReadAllText(Path.Combine(outDir, "Contracts", "Contracts.cs"));
@@ -1197,17 +1194,17 @@ public class PolyCliTests {
         var trace = report["trace"]!.AsArray();
         var invoke = trace.Single(entry => (string?)entry!["op"] == "invoke"
             && (string?)entry!["domain"] == "authoring")!;
-        await Assert.That(invoke["events"]!.AsArray().Count).IsEqualTo(1);
-        await Assert.That((string?)invoke["events"]![0]!["eventName"]).IsEqualTo("ProposalAccepted");
-        await Assert.That((string?)invoke["events"]![0]!["payload"]!["documentId"]).IsEqualTo("doc_1");
-        await Assert.That((string?)invoke["deliveries"]![0]!["consumerDomain"]).IsEqualTo("realtime");
-        await Assert.That((bool)invoke["deliveries"]![0]!["ok"]!).IsTrue();
+        await Assert.That(invoke["subscriptionFacts"]!.AsArray().Count).IsEqualTo(1);
+        await Assert.That((string?)invoke["subscriptionFacts"]![0]!["observableName"]).IsEqualTo("Accepted");
+        await Assert.That((string?)invoke["subscriptionFacts"]![0]!["subscriptionId"]).Contains("Realtime.DocumentFeed");
+        await Assert.That((string?)invoke["subscriptionDeliveries"]![0]!["consumerDomain"]).IsEqualTo("Realtime");
+        await Assert.That((bool)invoke["subscriptionDeliveries"]![0]!["ok"]!).IsTrue();
         var get = trace.Single(entry => (string?)entry!["op"] == "get")!;
         await Assert.That((string?)get["message"]!).Contains("Revision=7");
     }
 
     [Test]
-    public async Task Simulate_DirectoryWorkspace_DefaultSynchronousDispatch_DrainRefusesOwnedInProcess() {
+    public async Task Simulate_DirectoryWorkspace_DefaultSynchronousDispatch_DrainIsNoOpForOwnedInProcess() {
         var dir = HostingTestSupport.TempDir();
         Write(dir, "authoring.poly", V13Authoring);
         Write(dir, "realtime.poly", V13Realtime);
@@ -1223,16 +1220,17 @@ public class PolyCliTests {
 
         var (exit, stdout, stderr) = Run(["simulate", dir, "--steps", steps, "--format", "json"]);
 
-        await Assert.That(exit).IsEqualTo(1).Because(stdout + stderr);
+        await Assert.That(exit).IsEqualTo(0).Because(stdout + stderr);
         var trace = JsonNode.Parse(stdout)!["trace"]!.AsArray();
         var invoke = trace.Single(entry => (string?)entry!["op"] == "invoke")!;
         await Assert.That((bool)invoke["ok"]!).IsTrue();
-        await Assert.That(invoke["deliveries"]!.AsArray().Count).IsEqualTo(1);
-        await Assert.That((bool)invoke["deliveries"]![0]!["ok"]!).IsTrue();
+        await Assert.That(invoke["subscriptionDeliveries"]!.AsArray().Count).IsEqualTo(1);
+        await Assert.That((bool)invoke["subscriptionDeliveries"]![0]!["ok"]!).IsTrue();
         var get = trace.Single(entry => (string?)entry!["op"] == "get")!;
         await Assert.That((string?)get["message"]!).Contains("Revision=7");
         var drain = trace.Single(entry => (string?)entry!["op"] == "drain")!;
-        await Assert.That((bool)drain["ok"]!).IsFalse();
+        await Assert.That((bool)drain["ok"]!).IsTrue();
+        await Assert.That((string?)drain["message"]!).Contains("No pending external relay subscription facts");
     }
 
     [Test]
@@ -1246,13 +1244,14 @@ public class PolyCliTests {
               proposal: Proposal optional
               Revision: Number default(0)
               DocumentId: Text default("")
-              Accepted: action (request: ProposalAcceptedPayload) require Never {
+              Never: policy { Revision < 0 }
+              Fail: action require Never {
                 assign Revision to 3
               }
-              Never: policy { Revision < 0 }
+              when proposal Accepted {
+                invoke Fail
+              }
             }
-
-            ObserveProposalAccepted: bind Authoring ProposalAccepted to Accepted request
             """;
         var dir = HostingTestSupport.TempDir();
         Write(dir, "authoring.poly", V13Authoring);
@@ -1271,8 +1270,8 @@ public class PolyCliTests {
         var trace = JsonNode.Parse(stdout)!["trace"]!.AsArray();
         var invoke = trace.Single(entry => (string?)entry!["op"] == "invoke")!;
         await Assert.That((bool)invoke["ok"]!).IsFalse();
-        await Assert.That(invoke["deliveries"]!.AsArray().Count).IsEqualTo(1);
-        await Assert.That((bool)invoke["deliveries"]![0]!["ok"]!).IsFalse();
+        await Assert.That(invoke["subscriptionDeliveries"]!.AsArray().Count).IsEqualTo(1);
+        await Assert.That((bool)invoke["subscriptionDeliveries"]![0]!["ok"]!).IsFalse();
     }
 
     [Test]

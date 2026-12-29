@@ -81,6 +81,8 @@ public sealed partial class DomainExpressionLoweringPass {
 
     private ValuePresence NavigationPresence(
         RelationshipNavigation navigation, Node subject, Node? pending, string? entityName) {
+        if (TryResolvePeerField(navigation, out _))
+            return ValuePresence.Present;
         // A direct cross-domain read is a port call whose failure is its own result channel, never a
         // absent navigation dereference.
         if (_analysis.GetMetadata<CrossDomainMemberReadMetadata>(navigation) is not null)

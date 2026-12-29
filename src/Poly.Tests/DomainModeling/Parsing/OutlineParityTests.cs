@@ -31,7 +31,6 @@ public sealed class OutlineParityTests {
                 case AddValueTypeChange v: heads.Add($"value|{v.Name}"); break;
                 case AddFunctionChange f: heads.Add($"function|{f.Name}"); break;
                 case AddImportedContractChange c: heads.Add($"contract|{c.Name}"); break;
-                case AddContractBindingChange b: heads.Add($"bind|{b.Name}"); break;
                 case AddPropertyToEntityChange p: heads.Add($"property|{p.EntityName}.{p.Property.Name}"); break;
                 case AddRelationshipChange r: heads.Add($"navigation|{r.Source.TypeName}.{r.Name}"); break;
                 case AddStageChange s: heads.Add($"stage|{s.EntityName}.{s.Name}"); break;

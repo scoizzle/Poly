@@ -10,7 +10,7 @@ namespace Poly.Extensions.Storage.Sqlite;
 /// When constructed with an <see cref="IArtifactContributor"/>, Register adds it
 /// (Load-time, not bag invent).
 /// </summary>
-public sealed class SqliteLibrary : IDomainLibrary, ILibrarySelectionRuleProvider {
+public sealed class SqliteLibrary : IDomainLibrary, IStoreVendorLibrary, ILibrarySelectionRuleProvider {
     private readonly IArtifactContributor? _contributor;
 
     public SqliteLibrary(IArtifactContributor? contributor = null) {
@@ -18,6 +18,8 @@ public sealed class SqliteLibrary : IDomainLibrary, ILibrarySelectionRuleProvide
     }
 
     public string Id => "sqlite";
+
+    public string StoreVendorId => SqliteDefaults.Dialect.Name;
 
     public void Register(SessionBuilder builder) {
         ArgumentNullException.ThrowIfNull(builder);

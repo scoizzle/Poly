@@ -98,7 +98,7 @@ public sealed class ContractContributionTests {
                     "Charge", ContractEndpointKind.Operation, ContractEndpointDirection.Outbound,
                     new DomainTypeReference("Number")),
                 new ContractEndpoint(
-                    "Charge", ContractEndpointKind.Event, ContractEndpointDirection.Inbound,
+                    "Charge", ContractEndpointKind.Operation, ContractEndpointDirection.Inbound,
                     new DomainTypeReference("Number")),
             ],
         };

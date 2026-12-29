@@ -90,7 +90,11 @@ internal class Loan
     }
     internal DomainResult NotifyOverdueSubscribers()
     {
-        var __depth = this.EnterNotifyCascade("Overdue");
+        var __depth = this.EnterNotifyCascade();
+        if (__depth < 0)
+        {
+            return DomainResult.Failure(DomainFailure.Cascade("Subscription cascade on entity 'Loan' exceeded max depth (16) while notifying 'Overdue'; subscription cycle limit reached.", "Library/Loan/Overdue"));
+        }
         try
         {
             if (this.__deferringStageNotifications)
@@ -115,7 +119,11 @@ internal class Loan
     }
     internal DomainResult NotifyReturnedSubscribers()
     {
-        var __depth = this.EnterNotifyCascade("Returned");
+        var __depth = this.EnterNotifyCascade();
+        if (__depth < 0)
+        {
+            return DomainResult.Failure(DomainFailure.Cascade("Subscription cascade on entity 'Loan' exceeded max depth (16) while notifying 'Returned'; subscription cycle limit reached.", "Library/Loan/Returned"));
+        }
         try
         {
             if (this.__deferringStageNotifications)
@@ -210,11 +218,11 @@ internal class Loan
         borrower.AttachLoans(__created);
         return DomainResult<Loan>.Success(__created);
     }
-    private int EnterNotifyCascade(string stageName)
+    private int EnterNotifyCascade()
     {
         if (this._notifyDepth >= 16)
         {
-            throw new InvalidOperationException(string.Concat("Subscription cascade on entity 'Loan' exceeded max depth (16) while notifying '", stageName, "'."));
+            return -1;
         }
         this._notifyDepth++;
         return this._notifyDepth - 1;

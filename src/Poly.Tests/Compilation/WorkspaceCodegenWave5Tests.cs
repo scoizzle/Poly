@@ -10,7 +10,7 @@ namespace Poly.Tests.Compilation;
 
 /// <summary>
 /// Wave 5A regressions (#1596 aggregate encapsulation and create policy invariants, #1598 explicit
-/// IActionScoped snapshot shape, #1599 unwired contract event handlers fail closed) exercised through
+/// IActionScoped snapshot shape, #1599 unwired subscription handlers fail closed) exercised through
 /// real EF Core SQLite contexts and the generated workspace assembly.
 /// </summary>
 public sealed class WorkspaceCodegenWave5Tests {
@@ -152,64 +152,6 @@ public sealed class WorkspaceCodegenWave5Tests {
           issuedTo: Text optional
           HasIssuer: policy { issuedTo is not null }
         }
-        """;
-
-    private const string Authoring = """
-        domain Authoring
-
-        public value ProposalAcceptedPayload {
-          documentId: Text
-        }
-
-        public entity Proposal key(Id) {
-          Id: Text
-          accepted: Boolean default(false)
-          Open: stage {
-            public action Accept (request: ProposalAcceptedPayload) {
-              assign accepted to true
-              transition to Accepted
-            }
-          }
-          Accepted: stage { }
-        }
-
-        ProposalAccepted: event ProposalAcceptedPayload on Proposal.Accepted
-        """;
-
-    private const string Decomposition = """
-        domain Decomposition
-
-        public value DraftRecordedPayload {
-          reason: Text
-        }
-
-        public entity DecompositionRun key(Id) {
-          Id: Text
-          published: Boolean default(false)
-          public action PublishDraft (reason: Text) require not published {
-            assign published to true
-          }
-        }
-
-        DraftRecorded: event DraftRecordedPayload on DecompositionRun.PublishDraft
-        """;
-
-    private const string Parity = """
-        domain Parity
-
-        public value ParityCompletedPayload {
-          revision: Text
-        }
-
-        public entity ParityReport key(Id) {
-          Id: Text
-          completed: Boolean default(false)
-          public action Complete (revision: Text) require not completed {
-            assign completed to true
-          }
-        }
-
-        ParityCompleted: event ParityCompletedPayload on ParityReport.Complete
         """;
 
     private static WorkspaceCompiler Workspace() =>
@@ -470,179 +412,6 @@ public sealed class WorkspaceCodegenWave5Tests {
             await Assert.That(file.Value).DoesNotContain("ActionScope");
     }
 
-    [Test]
-    public async Task EfLoadedContractEventProducers_UnwiredFailMissingHandlerAndRollBack_WiredDeliver() {
-        var compiled = Compile(
-            ("authoring.poly", Authoring),
-            ("decomposition.poly", Decomposition),
-            ("parity.poly", Parity));
-        const string probe = """
-            using System;
-            using System.Linq;
-            using Authoring;
-            using Decomposition;
-            using Microsoft.Data.Sqlite;
-            using Microsoft.EntityFrameworkCore;
-            using Parity;
-            using Poly.Runtime;
-
-            namespace Wave5Probe;
-            public static class Probe
-            {
-                private static T Must<T>(DomainResult<T> result) =>
-                    result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
-
-                private sealed class AcceptHandler : IProposalAcceptedHandler
-                {
-                    public int Calls;
-                    public string? Seen;
-                    public DomainResult Handle(string aggregateId, long version, string documentId)
-                    {
-                        Calls++;
-                        Seen = documentId;
-                        return DomainResult.Success();
-                    }
-                }
-
-                private sealed class DraftHandler : IDraftRecordedHandler
-                {
-                    public int Calls;
-                    public string? Seen;
-                    public DomainResult Handle(string aggregateId, long version, string reason)
-                    {
-                        Calls++;
-                        Seen = reason;
-                        return DomainResult.Success();
-                    }
-                }
-
-                private sealed class ParityHandler : IParityCompletedHandler
-                {
-                    public int Calls;
-                    public string? Seen;
-                    public DomainResult Handle(string aggregateId, long version, string revision)
-                    {
-                        Calls++;
-                        Seen = revision;
-                        return DomainResult.Success();
-                    }
-                }
-
-                private static (SqliteConnection Connection, DbContextOptions<TContext> Options, TContext Db) Open<TContext>(SqliteConnection connection)
-                    where TContext : DbContext
-                {
-                    var builder = new DbContextOptionsBuilder<TContext>().UseSqlite(connection);
-                    var options = builder.Options;
-                    var db = (TContext)Activator.CreateInstance(typeof(TContext), options)!;
-                    db.Database.EnsureCreated();
-                    return (connection, options, db);
-                }
-
-                public static string Run()
-                {
-                    using var connection = new SqliteConnection("Data Source=:memory:");
-                    connection.Open();
-                    var authoringOptions = new DbContextOptionsBuilder<AuthoringDbContext>().UseSqlite(connection).Options;
-                    using (var seed = new AuthoringDbContext(authoringOptions))
-                    {
-                        seed.Database.EnsureCreated();
-                        seed.Set<Proposal>().Add(Must(Proposal.Create(id: "p1")));
-                        seed.SaveChanges();
-                    }
-                    using (var db = new AuthoringDbContext(authoringOptions))
-                    {
-                        var loaded = db.Set<Proposal>().Single();
-                        var unwired = loaded.Accept(new ProposalAcceptedPayload { DocumentId = "doc_1" }, null);
-                        if (unwired.IsSuccess || unwired.Error?.Kind != DomainFailureKind.MissingHandler)
-                            return $"unwired Proposal.Accept did not fail MissingHandler: {unwired.Error?.Kind}";
-                        // Standard unit of work: a failed action is discarded with the scoped DbContext, never saved.
-                    }
-                    using (var verify = new AuthoringDbContext(authoringOptions))
-                    {
-                        var reloaded = verify.Set<Proposal>().Single();
-                        if (reloaded.Accepted || reloaded.CurrentStage != ProposalStage.Open)
-                            return "unwired Proposal.Accept was persisted";
-                        var handler = new AcceptHandler();
-                        var wired = reloaded.Accept(new ProposalAcceptedPayload { DocumentId = "doc_1" }, handler);
-                        if (!wired.IsSuccess)
-                            return $"wired Proposal.Accept failed: {wired.ErrorMessage}";
-                        if (handler.Calls != 1 || handler.Seen != "doc_1")
-                            return $"wired Proposal.Accept did not deliver the event: calls={handler.Calls} seen={handler.Seen}";
-                        if (!reloaded.Accepted || reloaded.CurrentStage != ProposalStage.Accepted)
-                            return "wired Proposal.Accept did not commit";
-                        verify.SaveChanges();
-                    }
-
-                    using var decompositionConnection = new SqliteConnection("Data Source=:memory:");
-                    decompositionConnection.Open();
-                    var decompositionOptions = new DbContextOptionsBuilder<DecompositionDbContext>().UseSqlite(decompositionConnection).Options;
-                    using (var seed = new DecompositionDbContext(decompositionOptions))
-                    {
-                        seed.Database.EnsureCreated();
-                        seed.Set<DecompositionRun>().Add(Must(DecompositionRun.Create(id: "d1")));
-                        seed.SaveChanges();
-                    }
-                    using (var db = new DecompositionDbContext(decompositionOptions))
-                    {
-                        var loaded = db.Set<DecompositionRun>().Single();
-                        var unwired = loaded.PublishDraft("draft", null);
-                        if (unwired.IsSuccess || unwired.Error?.Kind != DomainFailureKind.MissingHandler)
-                            return $"unwired PublishDraft did not fail MissingHandler: {unwired.Error?.Kind}";
-                    }
-                    using (var verify = new DecompositionDbContext(decompositionOptions))
-                    {
-                        var reloaded = verify.Set<DecompositionRun>().Single();
-                        if (reloaded.Published)
-                            return "unwired PublishDraft was persisted";
-                        var handler = new DraftHandler();
-                        var wired = reloaded.PublishDraft("draft", handler);
-                        if (!wired.IsSuccess)
-                            return $"wired PublishDraft failed: {wired.ErrorMessage}";
-                        if (handler.Calls != 1 || handler.Seen != "draft" || !reloaded.Published)
-                            return $"wired PublishDraft did not deliver/commit: calls={handler.Calls} seen={handler.Seen}";
-                        verify.SaveChanges();
-                    }
-
-                    using var parityConnection = new SqliteConnection("Data Source=:memory:");
-                    parityConnection.Open();
-                    var parityOptions = new DbContextOptionsBuilder<ParityDbContext>().UseSqlite(parityConnection).Options;
-                    using (var seed = new ParityDbContext(parityOptions))
-                    {
-                        seed.Database.EnsureCreated();
-                        seed.Set<ParityReport>().Add(Must(ParityReport.Create(id: "r1")));
-                        seed.SaveChanges();
-                    }
-                    using (var db = new ParityDbContext(parityOptions))
-                    {
-                        var loaded = db.Set<ParityReport>().Single();
-                        var unwired = loaded.Complete("r42", null);
-                        if (unwired.IsSuccess || unwired.Error?.Kind != DomainFailureKind.MissingHandler)
-                            return $"unwired Complete did not fail MissingHandler: {unwired.Error?.Kind}";
-                    }
-                    using (var verify = new ParityDbContext(parityOptions))
-                    {
-                        var reloaded = verify.Set<ParityReport>().Single();
-                        if (reloaded.Completed)
-                            return "unwired Complete was persisted";
-                        var handler = new ParityHandler();
-                        var wired = reloaded.Complete("r42", handler);
-                        if (!wired.IsSuccess)
-                            return $"wired Complete failed: {wired.ErrorMessage}";
-                        if (handler.Calls != 1 || handler.Seen != "r42" || !reloaded.Completed)
-                            return $"wired Complete did not deliver/commit: calls={handler.Calls} seen={handler.Seen}";
-                        verify.SaveChanges();
-                    }
-                    return "ok";
-                }
-            }
-            """;
-        var (assembly, files) = CompileWorkspaceAssembly(compiled, probe);
-        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
-        await Assert.That(files["Authoring/Proposal.cs"]).Contains("DomainFailure.MissingHandler(");
-        await Assert.That(files["Decomposition/DecompositionRun.cs"]).Contains("DomainFailure.MissingHandler(");
-        await Assert.That(files["Parity/ParityReport.cs"]).Contains("DomainFailure.MissingHandler(");
-    }
-
     private static string FileOf(WorkspaceCompileResult compiled, string domain, string fileName) =>
         compiled.Documents.Single(unit => unit.DomainName == domain)
             .Files.Single(file => file.FileName == fileName).Source;
@@ -816,20 +585,8 @@ public sealed class WorkspaceCodegenWave5Tests {
               Accepted: stage { }
             }
 
-            ProposalAccepted: event ProposalAcceptedPayload on Proposal.Accepted
             """;
-        const string realtime = """
-            domain Realtime
-            uses authoring
-
-            Feed: entity key(Id) {
-              Id: Text
-              OnProposalAccepted: action (request: ProposalAcceptedPayload) { }
-            }
-
-            Observe: bind Authoring ProposalAccepted to OnProposalAccepted request
-            """;
-        var compiled = Compile(("authoring.poly", authoring), ("realtime.poly", realtime));
+        var compiled = Compile(("authoring.poly", authoring));
         var plan = WorkspaceCSharpGenerator.Plan(compiled.Documents);
         var contract = plan.Files.Single(file => file.RelativePath == "Contracts/Authoring.cs").Text;
         await Assert.That(contract).Contains("public readonly record struct ProposalAcceptedPayload");
@@ -839,8 +596,6 @@ public sealed class WorkspaceCodegenWave5Tests {
         await Assert.That(contract).Contains("public required Priority? Priority { get; init; }");
         await Assert.That(contract).DoesNotContain("sealed record");
         await Assert.That(contract).DoesNotContain("default!");
-        var types = FileOf(compiled, "Authoring", "Poly.Types.cs");
-        await Assert.That(types).Contains("Handle(string aggregateId, long version, string documentId, long baseRevision, Priority? priority)");
 
         const string probe = """
             using System;

@@ -382,6 +382,47 @@ internal static class DomainModelDiagnosticCodes {
     /// stage declaration, so a stage nobody watches stays silent.
     /// </summary>
     public const string SubscriptionToNeverEnteredStage = "DMSS007";
+    /// <summary>
+    /// A subscription observable name does not resolve to any stage on the relationship
+    /// target entity.
+    /// </summary>
+    public const string SubscriptionObservableNotFound = "DMSS009";
+    /// <summary>
+    /// A subscription observable name exists on a different entity than the relationship target,
+    /// so the relation does not carry the state the subscription claims to watch.
+    /// </summary>
+    public const string SubscriptionObservableWrongEntity = "DMSS010";
+    /// <summary>
+    /// Two subscriptions in one receiver scope name the same relationship/observable and have
+    /// structurally identical effects; duplicate delivery is refused.
+    /// </summary>
+    public const string SubscriptionDuplicateObservable = "DMSS011";
+    /// <summary>
+    /// A subscription cycle is provably non-terminating: every trigger is unconditional, no stage
+    /// transition changes stage membership along the cycle, and no write can disable the next
+    /// trigger. Refused at analysis so it never compiles to a runtime backstop failure.
+    /// </summary>
+    public const string SubscriptionNonTerminatingCycle = "DMSS012";
+    /// <summary>
+    /// A subscription commit group crosses a storage boundary: the producer's contract is an
+    /// external provider, or producer and consumer use different concrete storage vendors, so the
+    /// subscription cannot commit atomically with the producer in one transaction.
+    /// </summary>
+    public const string SubscriptionStorageBoundary = "DMSS013";
+    /// <summary>
+    /// A boundary subscription crosses a spanning invariant: a producer commit-time guarantee
+    /// (producer action transitioning into the subscribed stage, destination-stage policy/require,
+    /// entity policy/constraint, or required relationship) depends on state the subscriber writes
+    /// in the later outbox transaction. The
+    /// boundary route cannot evaluate that guarantee in the producer's commit, so analysis refuses it.
+    /// </summary>
+    public const string SubscriptionSpanningInvariantConflict = "DMSS014";
+    /// <summary>
+    /// A subscription names an action on the relationship target entity instead of a stage.
+    /// Subscriptions observe stage entry only; the action completion is refused with a suggestion
+    /// to model the lifecycle as a stage the action transitions into.
+    /// </summary>
+    public const string SubscriptionActionObservableNotSupported = "DMSS015";
 
     // General system diagnostics
     public const string RuleCoverage = "DMSYS001";

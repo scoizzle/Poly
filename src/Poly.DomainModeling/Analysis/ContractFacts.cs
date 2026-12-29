@@ -47,31 +47,8 @@ public sealed record ContractSurfaceMetadata(
     bool PinMatched) : IAnalysisMetadata;
 
 /// <summary>
-/// #420: one bind's recorded fact. <see cref="Endpoint"/> is the resolved exported identity
-/// (<c>Charge__Money</c>), which may differ from <see cref="AuthoredEndpoint"/> when the bind
-/// named the original action. Lower splices or erases that identity; it does not re-resolve.
-/// </summary>
-public sealed record ContractBindingMetadata(
-    string? LibraryId,
-    string Contract,
-    string? SourceIdentifier,
-    string? Version,
-    string? Fingerprint,
-    string AuthoredEndpoint,
-    string? Endpoint,
-    string Action,
-    string Parameter,
-    ContractBindingStatus Status) : IAnalysisMetadata {
-    /// <summary>#1518 v1.3: the resolved endpoint's kind (Operation or Event), recorded by the same bind pass.</summary>
-    public ContractEndpointKind EndpointKind { get; init; } = ContractEndpointKind.Operation;
-
-    /// <summary>#1518 v1.3: the resolved endpoint's direction, recorded by the same bind pass.</summary>
-    public ContractEndpointDirection EndpointDirection { get; init; } = ContractEndpointDirection.Outbound;
-}
-
-/// <summary>
 /// #426: one expression call's recorded fact, on the <see cref="FunctionCall"/> node. The same
-/// resolution and status a bind gets (<see cref="ContractBindingMetadata"/>), keyed to the
+/// resolution and status a contract call gets, keyed to the
 /// surface only: the fact carries no caller kind, so the call's meaning does not depend on
 /// where it is written. <see cref="Endpoint"/> is the resolved exported identity; null when the
 /// call did not resolve. Lower reads this fact; it does not resolve again.

@@ -6,7 +6,7 @@ public sealed record ContractEndpoint(
     ContractEndpointDirection Direction,
     DomainTypeReference PayloadType
 ) : DomainMember(Name) {
-    /// <summary>The operation's result type when the producer action returns a value; null for a void action and for events.</summary>
+    /// <summary>The operation's result type when the producer action returns a value; null for a void action.</summary>
     public DomainTypeReference? ResultType { get; init; }
 
     /// <summary>The producer action's payload parameter name, kept as part of the exported surface identity.</summary>
@@ -42,15 +42,4 @@ public sealed record ContractEndpoint(
     /// </summary>
     public string? TargetEntity { get; init; }
 
-    /// <summary>
-    /// #1518 v1.3: the observable kind for an <see cref="ContractEndpointKind.Event"/> endpoint.
-    /// Null for operations and hand-authored event endpoints.
-    /// </summary>
-    public ContractEventObservableKind? ObservableKind { get; init; }
-
-    /// <summary>The producer entity whose action or stage is observed for a surface event.</summary>
-    public string? ObservableEntity { get; init; }
-
-    /// <summary>The producer action or stage name observed for a surface event.</summary>
-    public string? ObservableName { get; init; }
 }

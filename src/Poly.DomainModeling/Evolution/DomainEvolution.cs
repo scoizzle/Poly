@@ -238,10 +238,6 @@ public sealed class EvolutionBuilder {
     public EvolutionBuilder AddContractValueType(string contractName, ValueType valueType) =>
         Apply(new AddContractValueTypeChange(contractName, valueType));
 
-    public EvolutionBuilder AddContractBinding(
-        string name, string contractName, string endpointName, string actionName, string localParameterName) =>
-        Apply(new AddContractBindingChange(name, contractName, endpointName, actionName, localParameterName));
-
     public EvolutionBuilder AddPrimitiveType(string name, PrimitiveSemantics semantics) =>
         Apply(new AddPrimitiveTypeChange(name, semantics, []));
 

@@ -872,7 +872,7 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
                 string message;
                 string? returnedId = null;
                 object? data = null;
-                var deliveries = new List<WorkspaceDeliveryTrace>();
+                var deliveries = new List<WorkspaceSubscriptionDelivery>();
                 var ok = false;
                 try {
                     switch (op) {
@@ -881,12 +881,13 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
                             var properties = WorkspaceProperties(step, "properties");
                             var created = simulator.Create(domain, entity, properties);
                             stepOutcome = created;
-                            ok = created.Succeeded && !created.HasDeliveryFailure;
+                            ok = created.Succeeded && !created.HasSubscriptionDeliveryFailure;
                             returnedId = created.InstanceId;
-                            message = created.HasDeliveryFailure ? $"{created.Message} Handler delivery failed." : created.Message ?? "";
+                            message = created.HasSubscriptionDeliveryFailure ? $"{created.Message} Subscription delivery failed." : created.Message ?? "";
                             if (ok && alias is not null && returnedId is not null)
                                 aliases[alias] = (domain, returnedId);
                             data = WorkspaceStepData(created);
+                            deliveries.AddRange(created.SubscriptionDeliveries);
                             break;
                         }
                         case "invoke": {
@@ -895,13 +896,13 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
                             var args = WorkspaceProperties(step, "args");
                             var invoked = simulator.Invoke(resolvedDomain, instanceId, action, args);
                             stepOutcome = invoked;
-                            ok = invoked.Succeeded && !invoked.HasDeliveryFailure;
+                            ok = invoked.Succeeded && !invoked.HasSubscriptionDeliveryFailure;
                             returnedId = invoked.InstanceId;
-                            message = invoked.HasDeliveryFailure ? $"{invoked.Message} Handler delivery failed." : invoked.Message ?? "";
+                            message = invoked.HasSubscriptionDeliveryFailure ? $"{invoked.Message} Subscription delivery failed." : invoked.Message ?? "";
                             if (ok && alias is not null && returnedId is not null)
                                 aliases[alias] = (resolvedDomain, returnedId);
                             data = WorkspaceStepData(invoked);
-                            deliveries.AddRange(invoked.Deliveries);
+                            deliveries.AddRange(invoked.SubscriptionDeliveries);
                             break;
                         }
                         case "drain": {
@@ -909,8 +910,8 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
                             var failed = deliveries.Count(delivery => !delivery.Succeeded);
                             ok = true;
                             message = deliveries.Count == 0
-                                ? "No pending external relay events."
-                                : $"Delivered {deliveries.Count - failed} handler(s); {failed} failed.";
+                                ? "No pending external relay subscription facts."
+                                : $"Delivered {deliveries.Count - failed} receiver(s); {failed} failed.";
                             data = new { deliveries, failed };
                             break;
                         }
@@ -960,11 +961,11 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
                         break;
                 }
                 if (stepOutcome is { } outcome) {
-                    foreach (var observedEvent in outcome.Events)
-                        trace.Add(WorkspaceEventTraceEntry(trace.Count, observedEvent));
+                    foreach (var fact in outcome.SubscriptionFacts)
+                        trace.Add(WorkspaceSubscriptionFactTraceEntry(trace.Count, fact));
                 }
                 foreach (var delivery in deliveries)
-                    trace.Add(WorkspaceDeliveryTraceEntry(trace.Count, delivery));
+                    trace.Add(WorkspaceSubscriptionDeliveryTraceEntry(trace.Count, delivery));
             }
             return new PolyResponse(
                 Ok: true,
@@ -981,26 +982,26 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
     private static object WorkspaceStepData(WorkspaceSimStep step) => new {
         domain = step.Domain,
         instanceId = step.InstanceId,
-        events = step.Events,
-        deliveries = step.Deliveries,
+        subscriptionFacts = step.SubscriptionFacts,
+        subscriptionDeliveries = step.SubscriptionDeliveries,
         failure = step.Failure,
     };
 
-    private static object WorkspaceEventTraceEntry(int index, WorkspaceEvent observedEvent) => new {
+    private static object WorkspaceSubscriptionFactTraceEntry(int index, WorkspaceSubscriptionFact fact) => new {
         index,
-        op = "event",
+        op = "subscription",
         ok = true,
-        summary = $"Event {observedEvent.ProducerDomain}.{observedEvent.EventName} observed (key {observedEvent.IdempotencyKey}).",
-        data = observedEvent,
+        summary = $"Subscription {fact.SubscriptionId} observed for {fact.ProducerDomain}.{fact.ProducerEntity} key {fact.ProducerKey} version {fact.Version} (key {fact.IdempotencyKey}).",
+        data = fact,
     };
 
-    private static object WorkspaceDeliveryTraceEntry(int index, WorkspaceDeliveryTrace delivery) => new {
+    private static object WorkspaceSubscriptionDeliveryTraceEntry(int index, WorkspaceSubscriptionDelivery delivery) => new {
         index,
         op = "deliver",
         ok = delivery.Succeeded,
         summary = delivery.Succeeded
-            ? $"Delivered {delivery.ProducerDomain}.{delivery.EventName} to {delivery.ConsumerDomain}.{delivery.HandlerAction}."
-            : $"Delivery of {delivery.ProducerDomain}.{delivery.EventName} to {delivery.ConsumerDomain}.{delivery.HandlerAction} failed: {delivery.Message}",
+            ? $"Delivered subscription {delivery.SubscriptionId} to {delivery.ConsumerDomain}.{delivery.ConsumerEntity} ({delivery.InstanceId ?? "no receiver"})."
+            : $"Delivery of subscription {delivery.SubscriptionId} to {delivery.ConsumerDomain}.{delivery.ConsumerEntity} failed: {delivery.Message}",
         data = delivery,
     };
 

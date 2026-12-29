@@ -114,12 +114,14 @@ public sealed partial class DomainModuleLowering {
     private static bool SubscriptionUsesRegistry(SubscriptionInfo info, INodeMetadataProvider? metadata = null) =>
         SubscriptionInverse(info.SourceEntity, info.Relationship, info.TargetEntity, metadata) is null;
 
-    /// <summary>Printed notify-cascade bound. Nested calls past this throw instead of overflowing the stack.</summary>
+    /// <summary>Printed notify-cascade bound. Nested calls past this return a typed Cascade failure instead of overflowing the stack.</summary>
     private const int MaxNotifyDepth = 16;
 
     /// <summary>
-    /// Nested <c>Notify{Stage}Subscribers</c> calls past <see cref="MaxNotifyDepth"/>
-    /// throw instead of overflowing the stack. <c>EnterNotifyCascade</c> returns the depth it entered at and
+    /// Nested <c>Notify{Stage}Subscribers</c> calls past <see cref="MaxNotifyDepth"/> return a typed
+    /// <see cref="FailureKind.Cascade"/> failure instead of overflowing the stack; <c>EnterNotifyCascade</c>
+    /// returns <c>-1</c> when the bound is reached and the caller returns the failure before entering the
+    /// try/finally. <c>EnterNotifyCascade</c> returns the depth it entered at and
     /// <c>ExitNotifyCascade</c> assigns that depth back (L-03c, F2): a rollback inside the cascade restores the depth
     /// the action started with, and a relative decrement in the unwinding <c>finally</c> would then leave it one below.
     /// </summary>
@@ -133,19 +135,12 @@ public sealed partial class DomainModuleLowering {
         methods.Add(new MethodDefinitionNode(
             "EnterNotifyCascade",
             TypeReference.To(typeof(int)),
-            Parameters: [new Parameter("stageName", TypeReference.To(typeof(string)))],
             Body: new Block([
                 new IfStatement(
                     new GreaterThanOrEqual(
                         new Member(new ThisReference(), "_notifyDepth"),
                         new Constant(MaxNotifyDepth)),
-                    new ThrowStatement(new New(
-                        TypeReference.To(typeof(InvalidOperationException)),
-                        new Invoke(
-                            new Member(TypeReference.To(typeof(string)), "Concat"),
-                            new Constant($"Subscription cascade on entity '{entity.Name}' exceeded max depth ({MaxNotifyDepth}) while notifying '"),
-                            new Parameter("stageName"),
-                            new Constant("'."))))),
+                    new Block([new Return(new Constant(-1))])),
                 new Assignment(depth, new Syntactic.Add(depth, new Constant(1))),
                 new Return(new Syntactic.Subtract(depth, new Constant(1)))
             ]),
@@ -318,10 +313,18 @@ public sealed partial class DomainModuleLowering {
                 // `__depth` is reserved, so no handler local or parameter can collide with it.
                 var depth = new Variable("__depth");
                 var notifyName = $"Notify{stageGroup.Key}Subscribers";
+                var notifyPath = TargetSubscriptionPath(domain, entity, stageGroup.Key);
+                var notifyLocation = LoweringSourceLocations.FirstEffect(stageGroup.First()[0].Subscription.Effects);
+                var cascadeMessage = $"Subscription cascade on entity '{entity.Name}' exceeded max depth ({MaxNotifyDepth}) "
+                    + $"while notifying '{stageGroup.Key}'; subscription cycle limit reached.";
                 var notifyBody = new Block([
                     new Assignment(depth, new Invoke(
-                        new Member(new ThisReference(), "EnterNotifyCascade"),
-                        new Constant(stageGroup.Key))),
+                        new Member(new ThisReference(), "EnterNotifyCascade"))),
+                    new IfStatement(
+                        new LessThan(depth, new Constant(0)),
+                        new Block([FailureLowering.Return(
+                            new NamedTypeReference("DomainResult"),
+                            new FailureLowering.Spec(FailureKind.Cascade, new Constant(cascadeMessage), notifyPath))])),
                     new TryCatchFinally(
                         notifyNodes.Count == 1 ? notifyNodes[0] : new Block(notifyNodes),
                         FinallyBlock: new Invoke(
@@ -335,8 +338,6 @@ public sealed partial class DomainModuleLowering {
                     Body: notifyBody,
                     AccessModifier: AccessModifier.Internal
                 ));
-                var notifyPath = TargetSubscriptionPath(domain, entity, stageGroup.Key);
-                var notifyLocation = LoweringSourceLocations.FirstEffect(stageGroup.First()[0].Subscription.Effects);
                 provenance?.AddMethod(entity.Name, notifyName, notifyPath, notifyLocation);
                 provenance?.AnchorSubtree(notifyBody, notifyPath, notifyLocation);
             }

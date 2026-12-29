@@ -4,18 +4,17 @@ using Poly.DomainModeling.Ontology;
 namespace Poly.DomainModeling.Lowering;
 
 /// <summary>
-/// The deterministic C# member and database column names for the per-entity contract-event
-/// version. The idiomatic defaults are <c>_eventVersion</c> and <c>EventVersion</c>; a name
-/// suffix (<c>_eventVersion2</c>, <c>EventVersion2</c>, ...) is chosen only when a generated
-/// member or database column would collide with the user's model. Storage columns are
-/// compared case-insensitively, as SQLite and SQL Server do, and both names are computed from
-/// the domain facts shared by lowering and the DbContext generator.
+/// Deterministic member and column names for the per-transition subscription version an entity
+/// increments whenever it dispatches a subscription hook. Both are needed by lowering (the private
+/// field the generated action increments) and DbContext mapping (the column that persists it across
+/// reloads); a suffix (<c>_subscriptionVersion2</c>, <c>SubscriptionVersion2</c>, …) is chosen only
+/// when a declared or generated member/column already takes the default.
 /// </summary>
-public static class ContractEventVersionNames {
-    internal const string DefaultFieldName = DomainModuleLowering.ContractEventVersionFieldName;
-    internal const string DefaultColumnName = "EventVersion";
+public static class SubscriptionVersionNames {
+    internal const string DefaultFieldName = DomainModuleLowering.SubscriptionVersionFieldName;
+    internal const string DefaultColumnName = "SubscriptionVersion";
 
-    /// <summary>The entity's private event-version field name, avoiding every generated CLR member.</summary>
+    /// <summary>The entity's private subscription-version field name, avoiding every generated CLR member.</summary>
     public static string FieldName(Entity entity) {
         var taken = new HashSet<string>(StringComparer.Ordinal);
         foreach (var property in entity.Properties)
@@ -47,7 +46,7 @@ public static class ContractEventVersionNames {
         return NextFree(DefaultFieldName, taken);
     }
 
-    /// <summary>The entity's event-version database column, avoiding every mapped column case-insensitively.</summary>
+    /// <summary>The entity's subscription-version database column, avoiding every mapped column case-insensitively.</summary>
     public static string ColumnName(IEnumerable<string> takenColumns) {
         var taken = new HashSet<string>(takenColumns, StringComparer.OrdinalIgnoreCase);
         return NextFree(DefaultColumnName, taken);

@@ -675,7 +675,8 @@ public sealed class WorkspaceSimulator {
         var keyFields = CrossDomainKeyFields(contract, surface);
         var path = $"{surface.Entity}.{action.Name}";
         if (ResolveCrossDomainInstance(producer, surface, keyFields, args) is not { } instance)
-            return CrossDomainFailure(FailureKind.MissingTarget, $"{surface.Entity} not found.", path, null);
+            return CrossDomainFailure(FailureKind.MissingTarget, $"{surface.Entity} not found.",
+                CrossDomainMissingTargetPath(contract, surface), null);
         var actionArgs = new Dictionary<string, object?>(StringComparer.Ordinal);
         for (var i = 0; i < action.Parameters.Count; i++) {
             var index = keyFields.Count + i;
@@ -714,9 +715,9 @@ public sealed class WorkspaceSimulator {
                 $"{surface.Entity}.{field.Name}",
                 null);
         var keyFields = CrossDomainKeyFields(contract, surface);
-        var path = $"{surface.Entity}.{field.Name}";
         if (ResolveCrossDomainInstance(producer, surface, keyFields, args) is not { } instance)
-            return CrossDomainFailure(FailureKind.MissingTarget, $"{surface.Entity} not found.", path, null);
+            return CrossDomainFailure(FailureKind.MissingTarget, $"{surface.Entity} not found.",
+                CrossDomainMissingTargetPath(contract, surface), null);
         object? value;
         if (!instance.Bag.TryGetValue(field.Name, out value)
             && !TryGetIgnoreCase(instance.Bag, field.Name, out value))
@@ -737,12 +738,13 @@ public sealed class WorkspaceSimulator {
                 $"{surface.Entity}.{policy}",
                 null);
         var keyFields = CrossDomainKeyFields(contract, surface);
-        var path = $"{surface.Entity}.{policy}";
         if (ResolveCrossDomainInstance(producer, surface, keyFields, args) is not { } instance)
-            return CrossDomainFailure(FailureKind.MissingTarget, $"{surface.Entity} not found.", path, null);
+            return CrossDomainFailure(FailureKind.MissingTarget, $"{surface.Entity} not found.",
+                CrossDomainMissingTargetPath(contract, surface), null);
         return producer.Executor.TryEvaluatePolicy(instance, policy) switch {
             PolicyEvaluated evaluated => CrossDomainSuccess(evaluated.Value),
-            PolicyRefused refused => CrossDomainFailure(FailureKind.Constraint, refused.Message, path, null),
+            PolicyRefused refused => CrossDomainFailure(FailureKind.Constraint, refused.Message,
+                CrossDomainMissingTargetPath(contract, surface), null),
         };
     }
 
@@ -755,6 +757,12 @@ public sealed class WorkspaceSimulator {
         ImportedContract contract, ContractEntitySurface surface) =>
         contract.EntityKeys.FirstOrDefault(candidate =>
             string.Equals(candidate.Entity, surface.Entity, StringComparison.Ordinal))?.KeyFields ?? [];
+
+    private static string CrossDomainMissingTargetPath(ImportedContract contract, ContractEntitySurface surface) =>
+        contract.EntityKeys.FirstOrDefault(candidate =>
+            string.Equals(candidate.Entity, surface.Entity, StringComparison.Ordinal)) is { } key
+            ? CrossDomainPorts.MissingTargetPath(key)
+            : surface.Entity;
 
     private static ModuleInstance? ResolveCrossDomainInstance(
         DomainState producer,

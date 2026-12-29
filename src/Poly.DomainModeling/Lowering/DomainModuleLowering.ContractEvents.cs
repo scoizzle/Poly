@@ -118,6 +118,13 @@ public sealed partial class DomainModuleLowering {
                     "Handle",
                     new NamedTypeReference("DomainResult"),
                     Parameters: parameters),
+                new MethodDefinitionNode(
+                    "HandleAsync",
+                    new NamedTypeReference("Task", "System.Threading.Tasks", [new NamedTypeReference("DomainResult")]),
+                    Parameters: [
+                        .. parameters,
+                        new Parameter("ct", TypeReference.To(typeof(CancellationToken)), new Default()),
+                    ]),
             ]);
     }
 

@@ -166,4 +166,33 @@ public sealed class CrossDomainDirectCallCodegenTests {
         var errors = ExportedCSharp.CompileWithWarningsAsErrors("CrossDomainDirectCallWorkspace", files);
         await Assert.That(errors).IsEmpty().Because(string.Join("\n", errors.Select(error => error.ToString())));
     }
+
+    [Test]
+    public async Task HttpHost_DirectCrossDomainAccess_KeepsAccessDependencyOptionalAndFailsClosedUnwired() {
+        const string httpMcp = """
+            domain Mcp
+            uses sqlite
+            uses http
+            uses billing
+
+            Quota: entity {
+              Id: Text
+              entitlement: Entitlement optional
+              Mutate: action { invoke entitlement.Bump }
+            }
+            """;
+        var compiled = HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)
+            .Compile([
+                new WorkspaceDocument("billing.poly", Billing),
+                new WorkspaceDocument("mcp.poly", httpMcp),
+            ]);
+        await Assert.That(compiled.Succeeded).IsTrue().Because(
+            string.Join("; ", compiled.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
+        var handlers = Document(compiled, "mcp.poly").Files
+            .Single(file => file.FileName == "McpHandlers.cs").Source;
+        await Assert.That(handlers).Contains(
+            "public QuotaActions(McpDbContext db, IBillingEntitlementAccess? billingEntitlementAccess = null)");
+        await Assert.That(handlers).DoesNotContain("ArgumentNullException.ThrowIfNull(billingEntitlementAccess);");
+        await Assert.That(handlers).Contains("No IBillingEntitlementAccess is wired for Quota.Mutate.");
+    }
 }

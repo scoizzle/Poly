@@ -333,4 +333,71 @@ public sealed class CrossDomainDirectCallAnalysisTests {
         await Assert.That(metadata).IsNotNull();
         await Assert.That(metadata!.EndpointKind).IsEqualTo(ContractEndpointKind.Event);
     }
+
+    [Test]
+    public async Task StageVariant_WithAnyMutation_IsMutatingOnSurface() {
+        const string billing = """
+            domain Billing
+            public entity Entitlement key(Id) {
+              Id: Text
+              Limit: Number default(0)
+              Draft: stage {
+                public action StageBump { }
+              }
+              Live: stage {
+                public action StageBump { assign Limit to Limit + 1 }
+              }
+            }
+            """;
+        var contract = SurfaceOf(billing);
+        var surface = contract.EntitySurfaces.Single(surface => surface.Entity == "Entitlement");
+        await Assert.That(surface.Actions.Single(action => action.Name == "StageBump").IsReadOnly).IsFalse();
+    }
+
+    [Test]
+    public async Task StageOrConstructionPolicy_CrossDomainRead_IsDmcon028() {
+        const string billing = """
+            domain Billing
+            public entity Entitlement key(Id) {
+              Id: Text
+              Limit: Number default(0)
+              Positive: policy { Limit > 0 }
+            }
+            """;
+        const string stageRequire = """
+            domain Mcp
+            uses billing
+            Quota: entity key(Id) {
+              Id: Text
+              entitlement: Entitlement optional
+              Open: stage require LinkOk {
+                Go: action { }
+              }
+              LinkOk: policy { entitlement.Positive }
+            }
+            """;
+        const string invariant = """
+            domain Mcp
+            uses billing
+            Quota: entity key(Id) {
+              Id: Text
+              entitlement: Entitlement optional
+              Limit: Number default(0)
+              Checked: policy { Limit <= entitlement.Limit }
+            }
+            """;
+        var stageResult = Compile(("billing.poly", billing), ("mcp.poly", stageRequire));
+        var stageDoc = Document(stageResult, "mcp.poly");
+        await Assert.That(stageDoc.Succeeded).IsFalse();
+        await Assert.That(stageDoc.Diagnostics.Any(d =>
+            d.Code == DomainModelDiagnosticCodes.CrossDomainAccess && d.IsError
+            && d.Message.Contains("Create"))).IsTrue().Because(Diagnostics(stageResult));
+        var invariantResult = Compile(("billing.poly", billing), ("mcp.poly", invariant));
+        var invariantDoc = Document(invariantResult, "mcp.poly");
+        await Assert.That(invariantDoc.Succeeded).IsFalse();
+        await Assert.That(invariantDoc.Diagnostics.Any(d =>
+            (d.Code == DomainModelDiagnosticCodes.CrossDomainAccess
+                || d.Code == DomainModelDiagnosticCodes.UnsupportedConstructionInvariant)
+            && d.IsError)).IsTrue().Because(Diagnostics(invariantResult));
+    }
 }

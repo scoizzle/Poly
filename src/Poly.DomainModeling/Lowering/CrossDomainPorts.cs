@@ -82,6 +82,15 @@ public static class CrossDomainPorts {
     public static string PolicyAsyncMethodName(string policyName) =>
         PolicyMethodName(policyName) + "Async";
 
+    /// <summary>The one missing-target ElementPath shared by the simulator and generated access adapters.</summary>
+    public static string MissingTargetPath(ContractEntityKey key) {
+        ArgumentNullException.ThrowIfNull(key);
+        var field = key.KeyFields.FirstOrDefault();
+        return field is null
+            ? key.Entity
+            : $"{key.Entity}.{DomainTypeMapping.ToCamelCase(field.Name)}";
+    }
+
     /// <summary>
     /// The ordered parameter list of an imported action operation: declared key fields first
     /// (contract names as-is), then the action's parameters in declaration order. An action

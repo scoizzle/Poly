@@ -5617,3 +5617,4 @@ static Poly.DomainModeling.Lowering.DateTimeShapeWalker.DateTimePaths(System.Col
 static Poly.DomainModeling.Lowering.DateTimeShapeWalker.IsDateTimeType(string? typeName) -> bool
 static Poly.DomainModeling.Lowering.DateTimeShapeWalker.NormalizeValue(Poly.DomainModeling.Ontology.Domain! domain, string? typeName, Poly.AbstractSyntax.Node! value) -> Poly.AbstractSyntax.Node?
 static Poly.DomainModeling.Lowering.DateTimeShapeWalker.ToUtc(Poly.AbstractSyntax.Node! value) -> Poly.AbstractSyntax.Node!
+static Poly.DomainModeling.Lowering.CrossDomainPorts.MissingTargetPath(Poly.DomainModeling.Ontology.Contract.ContractEntityKey! key) -> string!

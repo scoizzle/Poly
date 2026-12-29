@@ -1,6 +1,7 @@
 using System.Text;
 
 using Poly.AbstractSyntax.Analysis;
+using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.ContractFill;
@@ -859,8 +860,7 @@ public static class WorkspaceCSharpGenerator {
     private static string HandlerPropertyName(EventBindingEntry item) =>
         $"{Escape(item.Consumer.Domain.Name)}{Escape(item.Binding.Name)}Handler";
 
-    private static IReadOnlyList<string> RequiredAccessInterfaces(
-        DomainEntry entry, string entityName, string actionName) {
+    private static IReadOnlyList<Poly.AbstractSyntax.Nodes.TypeDefinitionNode> ProducerTypes(DomainEntry entry) {
         if (entry.Catalog is null)
             return [];
         var types = new List<Poly.AbstractSyntax.Nodes.TypeDefinitionNode>();
@@ -871,8 +871,55 @@ public static class WorkspaceCSharpGenerator {
             if (artifact.Payload is IReadOnlyList<Poly.AbstractSyntax.Nodes.TypeDefinitionNode> listed)
                 types.AddRange(listed);
         }
-        return CrossDomainAccessPlan.Create(entry.Domain, types).RequiredAccessInterfaces(entityName, actionName);
+        return types;
     }
+
+    private static IReadOnlyList<string> RequiredAccessInterfaces(
+        DomainEntry entry, string entityName, string actionName) =>
+        entry.Catalog is null
+            ? []
+            : CrossDomainAccessPlan.Create(entry.Domain, ProducerTypes(entry))
+                .RequiredAccessInterfaces(entityName, actionName);
+
+    private static IReadOnlyList<string> RequiredAccessInterfacesFor(
+        DomainEntry entry, string entityName, IEnumerable<string> methodNames, IReadOnlyList<TypeDefinitionNode> types) {
+        if (entry.Catalog is null)
+            return [];
+        var plan = CrossDomainAccessPlan.Create(entry.Domain, types);
+        var names = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var methodName in methodNames)
+            foreach (var interfaceName in plan.RequiredAccessInterfaces(entityName, methodName))
+                names.Add(interfaceName);
+        return [.. names];
+    }
+
+    private static string DependencyParameterName(
+        DomainEntry entry, string entityName, string interfaceName, IReadOnlyList<TypeDefinitionNode> types) {
+        foreach (var type in types) {
+            if (!string.Equals(type.Name, entityName, StringComparison.Ordinal))
+                continue;
+            foreach (var method in type.Methods ?? []) {
+                foreach (var parameter in method.Parameters ?? []) {
+                    var typeName = parameter.TypeReference switch {
+                        OptionalTypeReference optional => optional.InnerType switch {
+                            NamedTypeReference n => n.TypeName,
+                            TypeReference t => t.TypeName,
+                            _ => null,
+                        },
+                        NamedTypeReference n => n.TypeName,
+                        TypeReference t => t.TypeName,
+                        _ => null,
+                    };
+                    if (string.Equals(typeName, interfaceName, StringComparison.Ordinal))
+                        return parameter.Name;
+                }
+            }
+        }
+        var stem = interfaceName.Length > 1 && interfaceName[0] == 'I' ? interfaceName[1..] : interfaceName;
+        return DomainTypeMapping.ToCamelCase(stem);
+    }
+
+    private sealed record AccessDependency(string InterfaceName, string OwnerName);
 
     private sealed record AccessAdapterEntry(
         DomainEntry Producer,
@@ -881,7 +928,10 @@ public static class WorkspaceCSharpGenerator {
         ContractEntityKey Key,
         string OwnerName,
         string InterfaceName,
-        string ClassName);
+        string ClassName,
+        IReadOnlyList<AccessDependency> ActionDependencies,
+        IReadOnlyList<AccessDependency> QueryDependencies,
+        IReadOnlyDictionary<string, string> ParameterNames);
 
     private static List<AccessAdapterEntry> BuildAccessAdapters(
         IReadOnlyList<DomainEntry> domains,
@@ -909,8 +959,47 @@ public static class WorkspaceCSharpGenerator {
                     var owner = OwnerNamespace(ownerSurface.Name);
                     if (!seen.Add(owner + "\0" + interfaceName))
                         continue;
+                    var producerTypes = ProducerTypes(producer);
+                    var producerEntity = producer.Domain.Types.OfType<Entity>()
+                        .FirstOrDefault(entity => string.Equals(entity.Name, surface.Entity, StringComparison.Ordinal));
+                    var actionNames = producerEntity is null
+                        ? []
+                        : producerEntity.Actions
+                            .Concat(producerEntity.Stages.SelectMany(stage => stage.Actions))
+                            .Select(action => action.Name)
+                            .Distinct(StringComparer.Ordinal)
+                            .ToList();
+                    var policyNames = producerEntity is null
+                        ? []
+                        : producerEntity.Policies
+                            .Concat(producerEntity.Stages.SelectMany(stage => stage.Policies))
+                            .Where(policy => !policy.IsInlineGuard)
+                            .Select(policy => policy.Name)
+                            .Distinct(StringComparer.Ordinal)
+                            .OrderBy(name => name, StringComparer.Ordinal)
+                            .ToList();
+                    var dependencyOwners = new Dictionary<string, string>(StringComparer.Ordinal);
+                    foreach (var imported in producer.Domain.ImportedContracts) {
+                        foreach (var importedSurface in imported.EntitySurfaces)
+                            dependencyOwners[CrossDomainPorts.InterfaceName(imported, importedSurface)] =
+                                OwnerNamespace(imported.Name);
+                    }
+                    var actionDeps = RequiredAccessInterfacesFor(producer, surface.Entity, actionNames, producerTypes)
+                        .Select(name => new AccessDependency(name, dependencyOwners[name]))
+                        .ToList();
+                    var queryDeps = RequiredAccessInterfacesFor(producer, surface.Entity, policyNames, producerTypes)
+                        .Select(name => new AccessDependency(name, dependencyOwners[name]))
+                        .ToList();
+                    var parameterNames = actionDeps.Concat(queryDeps)
+                        .Select(dep => dep.InterfaceName)
+                        .Distinct(StringComparer.Ordinal)
+                        .ToDictionary(
+                            name => name,
+                            name => DependencyParameterName(producer, surface.Entity, name, producerTypes),
+                            StringComparer.Ordinal);
                     entries.Add(new AccessAdapterEntry(
-                        producer, ownerSurface, surface, key, owner, interfaceName, AccessAdapterClassName(interfaceName)));
+                        producer, ownerSurface, surface, key, owner, interfaceName,
+                        AccessAdapterClassName(interfaceName), actionDeps, queryDeps, parameterNames));
                 }
             }
         }
@@ -945,6 +1034,25 @@ public static class WorkspaceCSharpGenerator {
         var interfaceType = $"global::Poly.Generated.{Escape(owner)}.{Escape(entry.InterfaceName)}";
         var needsActions = surface.Actions.Count > 0;
         var needsQueries = surface.Policies.Count > 0;
+        var actionDeps = entry.ActionDependencies;
+        var queryDeps = entry.QueryDependencies;
+        var allDeps = actionDeps.Concat(queryDeps)
+            .GroupBy(dep => dep.InterfaceName, StringComparer.Ordinal)
+            .Select(group => group.First())
+            .OrderBy(dep => dep.InterfaceName, StringComparer.Ordinal)
+            .ToList();
+        string DepType(AccessDependency dep) =>
+            $"global::Poly.Generated.{Escape(dep.OwnerName)}.{Escape(dep.InterfaceName)}";
+        string DepParamName(AccessDependency dep) => Escape(entry.ParameterNames[dep.InterfaceName]);
+        string CtorExtraParameters() => allDeps.Count == 0
+            ? ""
+            : ", " + string.Join(", ", allDeps.Select(dep => $"{DepType(dep)} {DepParamName(dep)}"));
+        string CtorExtraArguments() => allDeps.Count == 0
+            ? ""
+            : ", " + string.Join(", ", allDeps.Select(DepParamName));
+        string FactoryArgs(IReadOnlyList<AccessDependency> deps) =>
+            string.Join(", ", new[] { "db" }.Concat(deps.Select(dep =>
+                $"{DepParamName(dep)}: {DepParamName(dep)}")));
         sb.AppendLine($"public sealed class {entry.ClassName} : {interfaceType}");
         sb.AppendLine("{");
         sb.AppendLine($"    private readonly Func<{dbContextType}> _dbContextFactory;");
@@ -954,12 +1062,12 @@ public static class WorkspaceCSharpGenerator {
             sb.AppendLine($"    private readonly Func<{dbContextType}, {queriesType}> _queriesFactory;");
         sb.AppendLine();
         if (needsActions || needsQueries) {
-            sb.AppendLine($"    public {entry.ClassName}(Func<{dbContextType}> dbContextFactory)");
+            sb.AppendLine($"    public {entry.ClassName}(Func<{dbContextType}> dbContextFactory{CtorExtraParameters()})");
             sb.Append($"        : this(dbContextFactory");
             if (needsActions)
-                sb.Append($", db => new {actionsType}(db)");
+                sb.Append($", db => new {actionsType}({FactoryArgs(actionDeps)})");
             if (needsQueries)
-                sb.Append($", db => new {queriesType}(db)");
+                sb.Append($", db => new {queriesType}({FactoryArgs(queryDeps)})");
             sb.AppendLine(")");
             sb.AppendLine("    {");
             sb.AppendLine("    }");
@@ -972,8 +1080,8 @@ public static class WorkspaceCSharpGenerator {
             sb.AppendLine("    }");
         }
         sb.AppendLine();
-        sb.AppendLine($"    public {entry.ClassName}(DbContextOptions<{dbContextType}> options)");
-        sb.AppendLine($"        : this(() => new {dbContextType}(options))");
+        sb.AppendLine($"    public {entry.ClassName}(DbContextOptions<{dbContextType}> options{CtorExtraParameters()})");
+        sb.AppendLine($"        : this(() => new {dbContextType}(options){CtorExtraArguments()})");
         sb.AppendLine("    {");
         sb.AppendLine("        ArgumentNullException.ThrowIfNull(options);");
         sb.AppendLine("    }");
@@ -1011,7 +1119,8 @@ public static class WorkspaceCSharpGenerator {
                 ? "DomainResult"
                 : $"DomainResult<{ContractTypeName(action.ResultType, owner)}>";
             var arguments = string.Join(", ", parameters.Select(p => Escape(p.Name)).Append("ct"));
-            var handlerName = Escape(DomainTypeMapping.ToPascalCase(action.Name) + "Async");
+            var handlerName = Escape(DomainTypeMapping.ToPascalCase(action.Name)
+                + (key.KeyFields.Count == 1 ? "Async" : "ByKeyAsync"));
             sb.AppendLine();
             sb.AppendLine($"    public async Task<{resultType}> {Escape(CrossDomainPorts.ActionAsyncMethodName(action.Name))}({declarations})");
             sb.AppendLine("    {");
@@ -1045,7 +1154,7 @@ public static class WorkspaceCSharpGenerator {
             sb.AppendLine("            .SingleOrDefaultAsync(ct)");
             sb.AppendLine("            .ConfigureAwait(false);");
             sb.AppendLine("        if (row is null)");
-            sb.AppendLine($"            return DomainResult<{fieldType}>.Failure(DomainFailure.MissingTarget(\"{EscapeString(surface.Entity)} not found.\", \"{EscapeString(surface.Entity)}.{EscapeString(field.Name)}\"));");
+            sb.AppendLine($"            return DomainResult<{fieldType}>.Failure(DomainFailure.MissingTarget(\"{EscapeString(surface.Entity)} not found.\", \"{EscapeString(CrossDomainPorts.MissingTargetPath(key))}\"));");
             sb.AppendLine($"        return DomainResult<{fieldType}>.Success(row.{propertyName}{(field.IsOptional ? "" : "!")});");
             sb.AppendLine("    }");
         }
@@ -1055,7 +1164,8 @@ public static class WorkspaceCSharpGenerator {
                 $"{ContractTypeName(p.TypeName, owner)} {Escape(p.Name)}")
                 .Append("CancellationToken ct = default"));
             var arguments = string.Join(", ", keyParameters.Select(p => Escape(p.Name)).Append("ct"));
-            var queryName = Escape(DomainTypeMapping.ToPascalCase(policy) + "Async");
+            var queryName = Escape(DomainTypeMapping.ToPascalCase(policy)
+                + (key.KeyFields.Count == 1 ? "Async" : "ByKeyAsync"));
             sb.AppendLine();
             sb.AppendLine($"    public async Task<DomainResult<bool>> {Escape(CrossDomainPorts.PolicyAsyncMethodName(policy))}({declarations})");
             sb.AppendLine("    {");
@@ -1312,6 +1422,19 @@ public static class WorkspaceCSharpGenerator {
                 }
             }
 
+            void EmitAggregateHandleAsync(bool isAsync, Action<StringBuilder> writeBody) {
+                sb.Append(isAsync
+                    ? "    public async global::System.Threading.Tasks.Task<DomainResult> HandleAsync(string aggregateId, long version"
+                    : "    public global::System.Threading.Tasks.Task<DomainResult> HandleAsync(string aggregateId, long version");
+                foreach (var property in item.PayloadProperties)
+                    sb.Append($", {PayloadMemberType(property, item.OwnerName)} {Escape(DomainTypeMapping.ToCamelCase(property.Name))}");
+                sb.AppendLine(", global::System.Threading.CancellationToken ct = default)");
+                sb.AppendLine("    {");
+                writeBody(sb);
+                sb.AppendLine("    }");
+                sb.AppendLine();
+            }
+
             sb.Append($"    public DomainResult Handle(string aggregateId, long version");
             foreach (var property in item.PayloadProperties)
                 sb.Append($", {PayloadMemberType(property, item.OwnerName)} {Escape(DomainTypeMapping.ToCamelCase(property.Name))}");
@@ -1326,6 +1449,9 @@ public static class WorkspaceCSharpGenerator {
                 sb.AppendLine("        ArgumentNullException.ThrowIfNull(envelope);");
                 sb.AppendLine($"        return ContractCallResult.Failure(\"{EscapeString(missingMessage)}\", DomainFailureKind.MissingHandler);");
                 sb.AppendLine("    }");
+                sb.AppendLine();
+                EmitAggregateHandleAsync(false, b => b.AppendLine(
+                    $"        return global::System.Threading.Tasks.Task.FromResult(WorkspaceContractResults.ToDomainResult(ContractCallResult.Failure(\"{EscapeString(missingMessage)}\", DomainFailureKind.MissingHandler)));"));
             }
             else if (isStateless) {
                 var argument = EmitInternalEventArgument(sb, "        ", ParameterFieldValue);
@@ -1338,6 +1464,11 @@ public static class WorkspaceCSharpGenerator {
                 var envelopeArgument = EmitInternalEventArgument(sb, "        ", EnvelopeFieldValue);
                 sb.AppendLine($"        return WorkspaceContractResults.FromDomainResult({actionsType}.__Event{actionMethodName}({envelopeArgument}));");
                 sb.AppendLine("    }");
+                sb.AppendLine();
+                EmitAggregateHandleAsync(false, b => {
+                    var argument = EmitInternalEventArgument(b, "        ", ParameterFieldValue);
+                    b.AppendLine($"        return global::System.Threading.Tasks.Task.FromResult({actionsType}.__Event{actionMethodName}({argument}));");
+                });
             }
             else {
                 var parameterArgument = EmitInternalEventArgument(sb, "        ", ParameterFieldValue);
@@ -1362,6 +1493,13 @@ public static class WorkspaceCSharpGenerator {
                 sb.AppendLine("        return WorkspaceContractResults.FromDomainResult(result);");
                 sb.AppendLine("    }");
                 sb.AppendLine();
+                EmitAggregateHandleAsync(true, b => {
+                    var parameterArgument = EmitInternalEventArgument(b, "        ", ParameterFieldValue);
+                    b.AppendLine("        using var db = _dbContextFactory();");
+                    EmitTransactionJoin(b);
+                    b.AppendLine("        var actions = _actionsFactory(db);");
+                    b.AppendLine($"        return await actions.__Event{actionMethodName}Async({parameterArgument}, aggregateId, ct).ConfigureAwait(false);");
+                });
                 sb.AppendLine($"    private ContractCallResult HandleCore(string aggregateId, {internalType} payload)");
                 sb.AppendLine("    {");
                 sb.AppendLine("        using var db = _dbContextFactory();");

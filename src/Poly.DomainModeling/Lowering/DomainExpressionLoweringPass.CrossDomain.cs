@@ -37,9 +37,12 @@ public sealed partial class DomainExpressionLoweringPass {
         };
         var failed = new Poly.AbstractSyntax.Nodes.Not(new Member(result, "IsSuccess"));
         if (_context.ActionResultType is { } resultType) {
+            var callerPath = _context.ActionName is { } actionName
+                ? $"{_context.ActionEntityName ?? _context.SourceEntityName}.{actionName}"
+                : null;
             var failure = _context.ActiveGuard is not null && ElementPath is { } guardPath
                 ? FailureLowering.PropagateWithPath(resultType, result, guardPath)
-                : FailureLowering.Propagate(resultType, result);
+                : FailureLowering.Propagate(resultType, result, callerPath);
             statements.Add(new IfStatement(failed, new Block([failure])));
         }
         else if (_context.BoolPredicateFailsClosed) {

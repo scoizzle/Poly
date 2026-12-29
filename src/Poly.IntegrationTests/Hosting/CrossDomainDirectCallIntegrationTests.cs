@@ -13,9 +13,21 @@ namespace Poly.IntegrationTests.Hosting;
 /// </summary>
 [NotInParallel("ChildProcessSlots")]
 public sealed class CrossDomainDirectCallIntegrationTests {
+    private const string Ledger = """
+        domain Ledger
+        uses sqlite
+
+        public entity Account key(Id) {
+          Id: Text
+          Total: Number default(0)
+          public action Add { assign Total to Total + 1 }
+        }
+        """;
+
     private const string Billing = """
         domain Billing
         uses sqlite
+        uses ledger
 
         public value UsageCharge {
           Quantity: Number
@@ -25,10 +37,30 @@ public sealed class CrossDomainDirectCallIntegrationTests {
           Id: Text
           Title: Text
           Limit: Number
+          account: Account optional
           Positive: policy { Limit > 0 }
           public action View (request: UsageCharge) require Positive { }
           public action Bump { assign Limit to Limit + 1 }
           public action Guarded require Positive { assign Limit to Limit + 1 }
+          public action BumpAccount {
+            assign Limit to Limit + 1
+            invoke account.Add
+          }
+          Draft: stage {
+            public action StageBump { }
+            EnterLive: action { transition to Live }
+          }
+          Live: stage {
+            public action StageBump { assign Limit to Limit + 1 }
+          }
+        }
+
+        public entity Seat key(Org, Num) {
+          Org: Text
+          Num: Text
+          Used: Number default(0)
+          Available: policy { Used < 5 }
+          public action Use { assign Used to Used + 1 }
         }
         """;
 
@@ -71,6 +103,25 @@ public sealed class CrossDomainDirectCallIntegrationTests {
             invoke entitlement.Bump
             invoke Fail
           }
+          NestedBump: action {
+            assign Count to Count + 1
+            invoke entitlement.BumpAccount
+          }
+          UseSeat: action (seat: SeatRef) {
+            invoke seat.Use
+          }
+          CheckSeat: action (seat: SeatRef) {
+            assign Flag to seat.Available
+          }
+          StageBumpLink: action {
+            assign Count to Count + 1
+            invoke entitlement.StageBump
+          }
+          StageRollback: action {
+            assign Count to Count + 5
+            invoke entitlement.StageBump
+            invoke Fail
+          }
         }
         """;
 
@@ -102,7 +153,7 @@ public sealed class CrossDomainDirectCallIntegrationTests {
     [Timeout(600_000)]
     public async Task Simulator_ReadMutateRollbackParity_AndCompileRejections(CancellationToken cancellationToken) {
         _ = cancellationToken;
-        var compiled = Compile(("billing.poly", Billing), ("mcp.poly", Mcp));
+        var compiled = Compile(("ledger.poly", Ledger), ("billing.poly", Billing), ("mcp.poly", Mcp));
         await Assert.That(compiled.Succeeded).IsTrue().Because(Diagnostics(compiled));
         var simulator = new WorkspaceSimulator(compiled);
         var entitlement = simulator.Create("billing", "Entitlement",
@@ -132,6 +183,8 @@ public sealed class CrossDomainDirectCallIntegrationTests {
         var viewDenied = InvokeView(simulator, zeroQuota.InstanceId!);
         await Assert.That(viewDenied.Succeeded).IsFalse();
         await Assert.That(viewDenied.Failure!.Kind).IsEqualTo(Poly.DomainModeling.Lowering.FailureKind.Policy);
+        await Assert.That(viewDenied.Failure.ElementPath).IsEqualTo("Quota.ViewOnly.Entitlement.View");
+        await Assert.That(viewDenied.Failure.Guard).IsEqualTo("Positive");
         var guardedDenied = simulator.Invoke("mcp", zeroQuota.InstanceId!, "BumpGuarded");
         await Assert.That(guardedDenied.Succeeded).IsFalse();
         await Assert.That(Value(simulator, "mcp", zeroQuota.InstanceId!, "Count")).IsEqualTo(0L);
@@ -139,6 +192,8 @@ public sealed class CrossDomainDirectCallIntegrationTests {
         var calleeFailed = simulator.Invoke("mcp", zeroQuota.InstanceId!, "CalleeFails");
         await Assert.That(calleeFailed.Succeeded).IsFalse();
         await Assert.That(calleeFailed.Failure!.Kind).IsEqualTo(Poly.DomainModeling.Lowering.FailureKind.Policy);
+        await Assert.That(calleeFailed.Failure.ElementPath).IsEqualTo("Quota.CalleeFails.Entitlement.Guarded");
+        await Assert.That(calleeFailed.Failure.Guard).IsEqualTo("Positive");
         await Assert.That(Value(simulator, "mcp", zeroQuota.InstanceId!, "Count")).IsEqualTo(0L);
         await Assert.That(Value(simulator, "billing", zero.InstanceId!, "Limit")).IsEqualTo(0L);
 
@@ -206,6 +261,7 @@ public sealed class CrossDomainDirectCallIntegrationTests {
         CancellationToken cancellationToken) {
         _ = cancellationToken;
         var directory = HostingTestSupport.TempDir();
+        await File.WriteAllTextAsync(Path.Combine(directory, "ledger.poly"), Ledger);
         await File.WriteAllTextAsync(Path.Combine(directory, "billing.poly"), Billing);
         await File.WriteAllTextAsync(Path.Combine(directory, "mcp.poly"), Mcp);
         var output = Path.Combine(directory, "out");
@@ -257,6 +313,7 @@ public sealed class CrossDomainDirectCallIntegrationTests {
         using System.Threading;
         using System.Threading.Tasks;
         using Billing;
+        using Ledger;
         using Mcp;
         using Microsoft.Data.Sqlite;
         using Microsoft.EntityFrameworkCore;
@@ -286,10 +343,13 @@ public sealed class CrossDomainDirectCallIntegrationTests {
                 Directory.CreateDirectory(directory);
                 try {
                     var connectionString = "Data Source=" + Path.Combine(directory, "shared.sqlite");
+                    var ledgerOptions = new DbContextOptionsBuilder<LedgerDbContext>().UseSqlite(connectionString).Options;
                     var billingOptions = new DbContextOptionsBuilder<BillingDbContext>().UseSqlite(connectionString).Options;
                     var mcpOptions = new DbContextOptionsBuilder<McpDbContext>().UseSqlite(connectionString).Options;
                     using (var connection = new SqliteConnection(connectionString)) {
                         connection.Open();
+                        using (var ledger = new LedgerDbContext(ledgerOptions))
+                            ExecuteScript(connection, ledger.Database.GenerateCreateScript());
                         using (var billing = new BillingDbContext(billingOptions))
                             ExecuteScript(connection, billing.Database.GenerateCreateScript());
                         using (var mcp = new McpDbContext(mcpOptions))
@@ -297,24 +357,33 @@ public sealed class CrossDomainDirectCallIntegrationTests {
                     }
 
                     var port = new Port();
+                    using (var db = new LedgerDbContext(ledgerOptions)) {
+                        db.Set<Account>().Add(Must(Account.Create(id: "a1", db: port)));
+                        db.SaveChanges();
+                    }
                     using (var db = new BillingDbContext(billingOptions)) {
-                        db.Set<Entitlement>().Add(Must(Entitlement.Create(id: "e1", title: "hello", limit: 5, db: port)));
+                        db.Set<Entitlement>().Add(Must(Entitlement.Create(id: "e1", title: "hello", limit: 5, accountId: "a1", db: port)));
                         db.Set<Entitlement>().Add(Must(Entitlement.Create(id: "e2", title: "zero", limit: 0, db: port)));
                         db.Set<Entitlement>().Add(Must(Entitlement.Create(id: "e3", title: "later", limit: 10, db: port)));
+                        db.Set<Entitlement>().Add(Must(Entitlement.Create(id: "e4", title: "stage", limit: 7, db: port)));
+                        db.Set<Seat>().Add(Must(Seat.Create(org: "o1", num: "n1", db: port)));
                         db.SaveChanges();
                     }
                     using (var db = new McpDbContext(mcpOptions)) {
                         db.Set<Quota>().Add(Must(Quota.Create(id: "q1", entitlementId: "e1")));
                         db.Set<Quota>().Add(Must(Quota.Create(id: "q2", entitlementId: "e2")));
                         db.Set<Quota>().Add(Must(Quota.Create(id: "q3", entitlementId: "e3")));
+                        db.Set<Quota>().Add(Must(Quota.Create(id: "q4", entitlementId: "e4")));
                         db.SaveChanges();
                     }
 
-                    var adapter = new BillingEntitlementAccessAdapter(billingOptions);
+                    var ledgerAdapter = new LedgerAccountAccessAdapter(ledgerOptions);
+                    var adapter = new BillingEntitlementAccessAdapter(billingOptions, ledgerAdapter);
+                    var seatAdapter = new BillingSeatAccessAdapter(billingOptions);
 
                     DomainResult read;
                     using (var db = new McpDbContext(mcpOptions))
-                        read = await new QuotaActions(db, adapter).ReadDotAsync("q1");
+                        read = await new QuotaActions(db, adapter, seatAdapter).ReadDotAsync("q1");
                     if (!read.IsSuccess)
                         throw new Exception("ReadDot failed: " + read.ErrorMessage);
                     using (var db = new McpDbContext(mcpOptions)) {
@@ -325,57 +394,111 @@ public sealed class CrossDomainDirectCallIntegrationTests {
 
                     DomainResult viewOk;
                     using (var db = new McpDbContext(mcpOptions))
-                        viewOk = await new QuotaActions(db, adapter).ViewOnlyAsync("q1", Request());
+                        viewOk = await new QuotaActions(db, adapter, seatAdapter).ViewOnlyAsync("q1", Request());
                     if (!viewOk.IsSuccess)
                         throw new Exception("ViewOnly failed: " + viewOk.ErrorMessage);
 
                     DomainResult bump;
                     using (var db = new McpDbContext(mcpOptions))
-                        bump = await new QuotaActions(db, adapter).BumpLinkAsync("q1");
+                        bump = await new QuotaActions(db, adapter, seatAdapter).BumpLinkAsync("q1");
                     if (!bump.IsSuccess)
                         throw new Exception("BumpLink failed: " + bump.ErrorMessage);
 
                     DomainResult viewDenied;
                     using (var db = new McpDbContext(mcpOptions))
-                        viewDenied = await new QuotaActions(db, adapter).ViewOnlyAsync("q2", Request());
+                        viewDenied = await new QuotaActions(db, adapter, seatAdapter).ViewOnlyAsync("q2", Request());
                     if (viewDenied.IsSuccess || viewDenied.Error?.Kind != DomainFailureKind.Policy)
                         throw new Exception($"ViewOnly on non-positive producer did not fail Policy: {viewDenied.Error?.Kind}");
+                    if (viewDenied.Error?.ElementPath != "Quota.ViewOnly.Entitlement.View" || viewDenied.Error?.Guard != "Positive")
+                        throw new Exception($"ViewOnly failure path/guard mismatch: path={viewDenied.Error?.ElementPath} guard={viewDenied.Error?.Guard}");
 
                     DomainResult guardedDenied;
                     using (var db = new McpDbContext(mcpOptions))
-                        guardedDenied = await new QuotaActions(db, adapter).BumpGuardedAsync("q2");
+                        guardedDenied = await new QuotaActions(db, adapter, seatAdapter).BumpGuardedAsync("q2");
                     if (guardedDenied.IsSuccess || guardedDenied.Error?.Kind != DomainFailureKind.Policy)
                         throw new Exception($"BumpGuarded did not fail Policy: {guardedDenied.Error?.Kind}");
 
                     DomainResult calleeFailed;
                     using (var db = new McpDbContext(mcpOptions))
-                        calleeFailed = await new QuotaActions(db, adapter).CalleeFailsAsync("q2");
+                        calleeFailed = await new QuotaActions(db, adapter, seatAdapter).CalleeFailsAsync("q2");
                     if (calleeFailed.IsSuccess || calleeFailed.Error?.Kind != DomainFailureKind.Policy)
                         throw new Exception($"CalleeFails did not fail Policy: {calleeFailed.Error?.Kind}");
+                    if (calleeFailed.Error?.ElementPath != "Quota.CalleeFails.Entitlement.Guarded" || calleeFailed.Error?.Guard != "Positive")
+                        throw new Exception($"CalleeFails failure path/guard mismatch: path={calleeFailed.Error?.ElementPath} guard={calleeFailed.Error?.Guard}");
 
                     DomainResult callerFailed;
                     using (var db = new McpDbContext(mcpOptions))
-                        callerFailed = await new QuotaActions(db, adapter).FailLaterAsync("q3");
+                        callerFailed = await new QuotaActions(db, adapter, seatAdapter).FailLaterAsync("q3");
                     if (callerFailed.IsSuccess || callerFailed.Error?.Kind != DomainFailureKind.Policy)
                         throw new Exception($"FailLater did not fail Policy: {callerFailed.Error?.Kind}");
+
+                    DomainResult nested;
+                    using (var db = new McpDbContext(mcpOptions))
+                        nested = await new QuotaActions(db, adapter, seatAdapter).NestedBumpAsync("q1");
+                    if (!nested.IsSuccess)
+                        throw new Exception("NestedBump failed: " + nested.ErrorMessage);
+
+                    var seat = new Poly.Generated.Billing.SeatRef { Org = "o1", Num = "n1" };
+                    DomainResult seatUsed;
+                    using (var db = new McpDbContext(mcpOptions))
+                        seatUsed = await new QuotaActions(db, adapter, seatAdapter).UseSeatAsync("q1", seat);
+                    if (!seatUsed.IsSuccess)
+                        throw new Exception("UseSeat failed: " + seatUsed.ErrorMessage);
+                    DomainResult seatChecked;
+                    using (var db = new McpDbContext(mcpOptions))
+                        seatChecked = await new QuotaActions(db, adapter, seatAdapter).CheckSeatAsync("q1", seat);
+                    if (!seatChecked.IsSuccess)
+                        throw new Exception("CheckSeat failed: " + seatChecked.ErrorMessage);
+                    using (var db = new BillingDbContext(billingOptions)) {
+                        var used = db.Set<Seat>().Single(entity => entity.Org == "o1" && entity.Num == "n1").Used;
+                        if (used != 1)
+                            throw new Exception($"composite-key action did not persist: {used}");
+                    }
+
+                    using (var db = new BillingDbContext(billingOptions)) {
+                        var entered = await new EntitlementActions(db, ledgerAdapter).EnterLiveAsync("e4");
+                        if (!entered.IsSuccess)
+                            throw new Exception("EnterLive failed: " + entered.ErrorMessage);
+                    }
+                    DomainResult stageRolled;
+                    using (var db = new McpDbContext(mcpOptions))
+                        stageRolled = await new QuotaActions(db, adapter, seatAdapter).StageRollbackAsync("q4");
+                    if (stageRolled.IsSuccess || stageRolled.Error?.Kind != DomainFailureKind.Policy)
+                        throw new Exception($"StageRollback did not fail Policy: {stageRolled.Error?.Kind}");
+                    DomainResult stageBumped;
+                    using (var db = new McpDbContext(mcpOptions))
+                        stageBumped = await new QuotaActions(db, adapter, seatAdapter).StageBumpLinkAsync("q4");
+                    if (!stageBumped.IsSuccess)
+                        throw new Exception("StageBumpLink failed: " + stageBumped.ErrorMessage);
 
                     using (var db = new BillingDbContext(billingOptions)) {
                         var e1 = db.Set<Entitlement>().Single(entity => entity.Id == "e1");
                         var e2 = db.Set<Entitlement>().Single(entity => entity.Id == "e2");
                         var e3 = db.Set<Entitlement>().Single(entity => entity.Id == "e3");
-                        if (e1.Limit != 6)
-                            throw new Exception($"producer Bump did not persist: {e1.Limit}");
+                        var e4 = db.Set<Entitlement>().Single(entity => entity.Id == "e4");
+                        if (e1.Limit != 7)
+                            throw new Exception($"nested BumpAccount did not persist: {e1.Limit}");
+                        if (e4.Limit != 8)
+                            throw new Exception($"stage variant Bump did not persist: {e4.Limit}");
                         if (e2.Limit != 0)
                             throw new Exception($"guarded producer write was not rolled back: {e2.Limit}");
                         if (e3.Limit != 10)
                             throw new Exception($"producer write was not rolled back when caller failed: {e3.Limit}");
                     }
+                    using (var db = new LedgerDbContext(ledgerOptions)) {
+                        var total = db.Set<Account>().Single(entity => entity.Id == "a1").Total;
+                        if (total != 1)
+                            throw new Exception($"nested cross-domain write did not persist: {total}");
+                    }
                     using (var db = new McpDbContext(mcpOptions)) {
                         var q1 = db.Set<Quota>().Single(entity => entity.Id == "q1");
                         var q2 = db.Set<Quota>().Single(entity => entity.Id == "q2");
                         var q3 = db.Set<Quota>().Single(entity => entity.Id == "q3");
-                        if (q1.Count != 1)
+                        var q4 = db.Set<Quota>().Single(entity => entity.Id == "q4");
+                        if (q1.Count != 2)
                             throw new Exception($"caller mutation did not persist: {q1.Count}");
+                        if (q4.Count != 1)
+                            throw new Exception($"stage variant caller mutation wrong: {q4.Count}");
                         if (q2.Count != 0)
                             throw new Exception($"caller mutation was not rolled back after callee guard failure: {q2.Count}");
                         if (q3.Count != 0)

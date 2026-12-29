@@ -39,6 +39,60 @@ internal sealed class ConstructionInvariantAnalyzer : INodeAnalyzer {
                     + "constructor-supplied to-one references.",
                     DomainModelDiagnosticCodes.UnsupportedConstructionInvariant);
             }
+            var reported = new HashSet<Node>(ReferenceEqualityComparer.Instance);
+            foreach (var stage in entity.Stages) {
+                foreach (var policy in stage.Policies) {
+                    if (FindCrossDomainRead(context, policy.Expression, new HashSet<Policy>()) is { } read)
+                        ReportInvariantCrossDomainRead(context, read, reported,
+                            $"Stage policy '{policy.Name}' on entity '{entity.Name}' is checked by Create and reads a cross-domain member");
+                }
+            }
+            foreach (var policy in entity.Policies) {
+                var classification = ConstructionInvariantFacts.Classify(
+                    entity, structure, policy, DirectRelationshipFacts.GetProperties(lookup.Domain, entity, context));
+                if (!classification.IsInvariant)
+                    continue;
+                if (FindCrossDomainRead(context, policy.Expression, new HashSet<Policy>()) is { } read)
+                    ReportInvariantCrossDomainRead(context, read, reported,
+                        $"Construction-invariant policy '{policy.Name}' on entity '{entity.Name}' is enforced by Create and reads a cross-domain member");
+            }
+        }
+    }
+
+    private static void ReportInvariantCrossDomainRead(
+        AnalysisContext context, Node node, HashSet<Node> reported, string prefix) {
+        if (!reported.Add(node))
+            return;
+        context.ReportError(
+            node,
+            $"{prefix}. Cross-domain access needs a threaded access port and async host call, which Create does not carry; keep cross-domain reads in an action body or action-level guard instead.",
+            DomainModelDiagnosticCodes.CrossDomainAccess);
+    }
+
+    private static Node? FindCrossDomainRead(
+        AnalysisContext context, DomainExpression expression, HashSet<Policy> visited) {
+        foreach (var node in Walk(expression)) {
+            if (node is DomainExpression candidate
+                && context.GetMetadata<CrossDomainMemberReadMetadata>(candidate) is not null)
+                return candidate;
+        }
+        foreach (var node in Walk(expression)) {
+            if (node is PropertyAccess property
+                && context.GetMetadata<PolicyReferenceMetadata>(property) is { } reference
+                && visited.Add(reference.Policy)
+                && FindCrossDomainRead(context, reference.Policy.Expression, visited) is { } nested)
+                return nested;
+        }
+        return null;
+    }
+
+    private static IEnumerable<Node> Walk(Node node) {
+        yield return node;
+        foreach (var child in node.Children) {
+            if (child is null)
+                continue;
+            foreach (var descendant in Walk(child))
+                yield return descendant;
         }
     }
 }

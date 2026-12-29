@@ -171,7 +171,7 @@ public sealed class InternalDomainProducer {
                     new DomainTypeReference(payloadType)) {
                     SourceName = representative.Name,
                     Preconditions = preconditions,
-                    IsReadOnlyQuery = ReadOnlyEffectClassifier.IsReadOnly(representative.Effects),
+                    IsReadOnlyQuery = publicOccurrences.All(o => ReadOnlyEffectClassifier.IsReadOnly(o.Action.Effects)),
                     TargetEntity = entity.Name,
                     ParameterName = representative.Parameters[0].Name,
                     ResultType = representative.Result.Members.Count > 0
@@ -307,7 +307,7 @@ public sealed class InternalDomainProducer {
                     representative.Result.Members.Count > 0
                         ? representative.Result.Members[0].Type.TypeName
                         : null,
-                    ReadOnlyEffectClassifier.IsReadOnly(representative.Effects),
+                    publicOccurrences.All(o => ReadOnlyEffectClassifier.IsReadOnly(o.Action.Effects)),
                     preconditions));
             }
 

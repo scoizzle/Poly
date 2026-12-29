@@ -376,7 +376,7 @@ direct-call target. Both roots reach its exported surface:
 - **Direct relationship**: `Link: ImportedEntity` or `Link: ImportedEntity optional` on
   the caller entity (the derived key property above is the stored link).
 - **Ref parameter**: an action parameter typed with the key-based reference payload, e.g.
-  `Run: action (run: ImportedEntityRef) { ... }` (or inside a value payload).
+  `Run: action (run: ImportedEntityRef) { ... }`.
 
 Through either root the consumer calls the imported public entity directly:
 

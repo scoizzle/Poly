@@ -261,6 +261,7 @@ public sealed partial class DomainModuleLowering {
         var plan = metadata.GetMetadata<DomainSubscriptionPlanMetadata>(domain);
         if (plan is null || plan.Entries.Count == 0)
             return;
+        var applyStems = SubscriptionHookFacts.AllocateStems(entity, domain, plan.Entries);
         foreach (var entry in plan.Entries) {
             if (!string.Equals(entry.ConsumerDomainName, domain.Name, StringComparison.Ordinal)
                 || !string.Equals(entry.ConsumerEntityName, entity.Name, StringComparison.Ordinal)
@@ -317,7 +318,7 @@ public sealed partial class DomainModuleLowering {
             }
 
             var domainResultType = new NamedTypeReference("DomainResult");
-            var methodName = SubscriptionHookFacts.ApplyMethodName(entity, domain, plan.Entries, entry);
+            var methodName = "Apply" + applyStems[entry.SubscriptionId];
             // A subscription write that transitions the receiver into a subscribed stage fires
             // that stage's producer hook, sharing the one new version for this mutation.
             var applyHooks = entry.Effects.Count == 0

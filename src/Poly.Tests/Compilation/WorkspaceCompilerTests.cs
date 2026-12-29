@@ -1,9 +1,11 @@
 using Poly.Compilation;
 using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.ContractFill;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Effects;
 using Poly.DomainModeling.Ontology.Contract;
+using Poly.Extensions.Dsl;
 using Poly.Extensions.Product;
 
 namespace Poly.Tests.Compilation;
@@ -426,5 +428,71 @@ public sealed class WorkspaceCompilerTests {
         }
         var contract = File(result, "mcp.poly").Domain!.ImportedContracts.Single();
         await Assert.That(contract.Name).IsEqualTo("Billing");
+    }
+
+    private sealed class CountingFrontEnd : IFrontEnd {
+        private readonly IFrontEnd _inner = DslFrontEnd.Instance;
+        public int ParseHeaderCalls { get; private set; }
+        public int ResolveCalls { get; private set; }
+
+        public FrontEndDocumentResult ParseHeader(string text) {
+            ParseHeaderCalls++;
+            return _inner.ParseHeader(text);
+        }
+
+        public FrontEndResolveResult Resolve(
+            FrontEndDocument document,
+            IReadOnlyList<string> uses,
+            IReadOnlyList<string?> versions,
+            DomainSession session) {
+            ResolveCalls++;
+            return _inner.Resolve(document, uses, versions, session);
+        }
+
+        public FrontEndLocation? Locate(FrontEndDocument document, string text, string elementPath) =>
+            _inner.Locate(document, text, elementPath);
+    }
+
+    private static WorkspaceCompiler Compiler(IFrontEnd frontEnd) =>
+        new(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ProductCatalog.ImplicitIds), frontEnd);
+
+    [Test]
+    public async Task Compile_ParsesEachHeaderAndResolvesEachDomainOnce() {
+        var frontEnd = new CountingFrontEnd();
+        var result = Compiler(frontEnd).Compile([
+            new WorkspaceDocument("mcp.poly", Mcp),
+            new WorkspaceDocument("billing.poly", Billing),
+        ]);
+
+        await Assert.That(result.Succeeded).IsTrue();
+        await Assert.That(frontEnd.ParseHeaderCalls).IsEqualTo(2);
+        await Assert.That(frontEnd.ResolveCalls).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task Analyze_ParsesEachHeaderAndResolvesEachDomainOnce() {
+        var frontEnd = new CountingFrontEnd();
+        var result = Compiler(frontEnd).Analyze([
+            new WorkspaceDocument("mcp.poly", Mcp),
+            new WorkspaceDocument("billing.poly", Billing),
+        ]);
+
+        await Assert.That(result.Succeeded).IsTrue();
+        await Assert.That(frontEnd.ParseHeaderCalls).IsEqualTo(2);
+        await Assert.That(frontEnd.ResolveCalls).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task Compile_HeaderFailure_IsReportedFromTheSingleWorkspaceHeaderParse() {
+        var frontEnd = new CountingFrontEnd();
+        var result = Compiler(frontEnd).Compile([
+            new WorkspaceDocument("bad.poly", "domain Bad\n@@"),
+            new WorkspaceDocument("good.poly", "domain Good\n\nThing: entity { Name: Text }\n"),
+        ]);
+
+        await Assert.That(frontEnd.ParseHeaderCalls).IsEqualTo(2);
+        await Assert.That(frontEnd.ResolveCalls).IsEqualTo(1);
+        await Assert.That(File(result, "bad.poly").Succeeded).IsFalse();
+        await Assert.That(File(result, "good.poly").Succeeded).IsTrue();
     }
 }

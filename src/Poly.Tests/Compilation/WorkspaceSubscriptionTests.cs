@@ -2153,4 +2153,15 @@ public sealed class WorkspaceSubscriptionTests {
         await Assert.That(Poly.DomainModeling.Analysis.SubscriptionHookFacts.HandlerParameterName(hook))
             .IsEqualTo("trackerRunPublishedSubscriber");
     }
+
+    [Test]
+    public async Task Compile_ReusedAnalysis_IsBoundToTheComposedSubscriptionHookSession() {
+        var compiled = Compile();
+        var producer = compiled.Documents.Single(document => document.DomainName == "Producer");
+        await Assert.That(producer.Session!.Options.SubscriptionHooks).IsNotEmpty();
+        await Assert.That(producer.Session.Options.SubscriptionHooks.Any(hook =>
+            hook.ProducerDomainName == "Producer" && hook.ConsumerDomainName == "Consumer")).IsTrue();
+        await Assert.That(ReferenceEquals(RuntimeAnalysisCache.Session(producer.Domain!), producer.Session)).IsTrue();
+        await Assert.That(ReferenceEquals(RuntimeAnalysisCache.Analysis(producer.Domain!), producer.Analysis!)).IsTrue();
+    }
 }

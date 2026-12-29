@@ -36,8 +36,6 @@ internal static class QueryShapePlanner {
             else {
                 fanOut *= Math.Max(1, bound.Value);
             }
-            if (fanOut > MaxSingleQueryFanOut && unbounded < 2)
-                return fanOut > MaxSingleQueryFanOut || columnWidth > MaxSingleQueryColumnValues;
         }
         if (unbounded >= 2 || fanOut > MaxSingleQueryFanOut)
             return true;

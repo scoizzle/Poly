@@ -484,27 +484,45 @@ public static class CSharpEmit {
         {
             private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, System.Reflection.PropertyInfo?> IntProperties = new();
 
+            private const int MaxMintedIdRetries = 5;
+
+            public static System.Threading.Tasks.Task<DomainFailure?> SaveAsync(
+                Microsoft.EntityFrameworkCore.DbContext db,
+                string entity,
+                object? key,
+                System.Threading.CancellationToken ct,
+                string[] uniqueColumns,
+                string[] uniqueIndexes) =>
+                SaveAsync(db, entity, key, ct, uniqueColumns, uniqueIndexes, System.Array.Empty<string>());
+
             public static async System.Threading.Tasks.Task<DomainFailure?> SaveAsync(
                 Microsoft.EntityFrameworkCore.DbContext db,
                 string entity,
                 object? key,
                 System.Threading.CancellationToken ct,
                 string[] uniqueColumns,
-                string[] uniqueIndexes) {
-                try {
-                    await db.SaveChangesAsync(ct).ConfigureAwait(false);
-                    return null;
-                }
-                catch (Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException) {
-                    db.ChangeTracker.Clear();
-                    return DomainFailure.Conflict($"Concurrency conflict on '{entity}' '{key}': the row changed after this request read it, so the request was not applied; retry it.");
-                }
-                catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) {
-                    return MapUpdateFailure(db, entity, ex, uniqueColumns, uniqueIndexes);
-                }
-                catch (System.Exception) {
-                    db.ChangeTracker.Clear();
-                    throw;
+                string[] uniqueIndexes,
+                string[] mintedColumns) {
+                for (var attempt = 0; ; attempt++) {
+                    try {
+                        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+                        return null;
+                    }
+                    catch (Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException) {
+                        db.ChangeTracker.Clear();
+                        return DomainFailure.Conflict($"Concurrency conflict on '{entity}' '{key}': the row changed after this request read it, so the request was not applied; retry it.");
+                    }
+                    catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) {
+                        var mintedOffset = FindMintedColumn(ex, mintedColumns);
+                        if (mintedOffset >= 0 && attempt < MaxMintedIdRetries
+                            && ReassignMintedColumn(db, mintedColumns, mintedOffset))
+                            continue;
+                        return MapUpdateFailure(db, entity, ex, uniqueColumns, uniqueIndexes);
+                    }
+                    catch (System.Exception) {
+                        db.ChangeTracker.Clear();
+                        throw;
+                    }
                 }
             }
 
@@ -513,22 +531,153 @@ public static class CSharpEmit {
                 string entity,
                 object? key,
                 string[] uniqueColumns,
-                string[] uniqueIndexes) {
-                try {
-                    db.SaveChanges();
-                    return null;
+                string[] uniqueIndexes) =>
+                Save(db, entity, key, uniqueColumns, uniqueIndexes, System.Array.Empty<string>());
+
+            public static DomainFailure? Save(
+                Microsoft.EntityFrameworkCore.DbContext db,
+                string entity,
+                object? key,
+                string[] uniqueColumns,
+                string[] uniqueIndexes,
+                string[] mintedColumns) {
+                for (var attempt = 0; ; attempt++) {
+                    try {
+                        db.SaveChanges();
+                        return null;
+                    }
+                    catch (Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException) {
+                        db.ChangeTracker.Clear();
+                        return DomainFailure.Conflict($"Concurrency conflict on '{entity}' '{key}': the row changed after this request read it, so the request was not applied; retry it.");
+                    }
+                    catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) {
+                        var mintedOffset = FindMintedColumn(ex, mintedColumns);
+                        if (mintedOffset >= 0 && attempt < MaxMintedIdRetries
+                            && ReassignMintedColumn(db, mintedColumns, mintedOffset))
+                            continue;
+                        return MapUpdateFailure(db, entity, ex, uniqueColumns, uniqueIndexes);
+                    }
+                    catch (System.Exception) {
+                        db.ChangeTracker.Clear();
+                        throw;
+                    }
                 }
-                catch (Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException) {
-                    db.ChangeTracker.Clear();
-                    return DomainFailure.Conflict($"Concurrency conflict on '{entity}' '{key}': the row changed after this request read it, so the request was not applied; retry it.");
+            }
+
+            /// <summary>Matches a unique violation to a Poly-minted column (entity, table, dbColumn, property, path, violation, prefix, form).</summary>
+            private static int FindMintedColumn(
+                Microsoft.EntityFrameworkCore.DbUpdateException ex,
+                string[] mintedColumns) {
+                if (mintedColumns.Length == 0 || !IsUniqueViolation(ex))
+                    return -1;
+                var normalized = UniqueIdentifyingClause(NormalizeIdentifierText(ex.InnerException!.Message));
+                for (var i = 0; i < mintedColumns.Length; i += 8) {
+                    if (MatchesUniqueColumn(normalized, mintedColumns[i + 1], mintedColumns[i + 2], mintedColumns[i + 3]))
+                        return i;
                 }
-                catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) {
-                    return MapUpdateFailure(db, entity, ex, uniqueColumns, uniqueIndexes);
+                return -1;
+            }
+
+            /// <summary>Mints fresh UUID v7 values for a colliding minted entity and rewrites every tracked reference to the old id.</summary>
+            private static bool ReassignMintedColumn(
+                Microsoft.EntityFrameworkCore.DbContext db,
+                string[] mintedColumns,
+                int offset) {
+                var entityName = mintedColumns[offset];
+                var propertyName = mintedColumns[offset + 3];
+                var prefix = mintedColumns[offset + 6];
+                var form = mintedColumns[offset + 7];
+                var replacements = new System.Collections.Generic.List<(string Old, string New)>();
+                var guidReplacements = new System.Collections.Generic.List<(System.Guid Old, System.Guid New)>();
+                var reassigned = 0;
+                foreach (var entry in db.ChangeTracker.Entries()) {
+                    if (entry.State != Microsoft.EntityFrameworkCore.EntityState.Added)
+                        continue;
+                    if (!string.Equals(entry.Metadata.ClrType.Name, entityName, StringComparison.Ordinal))
+                        continue;
+                    var info = entry.Entity.GetType().GetProperty(propertyName,
+                        System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
+                    if (info is null || !info.CanRead || !info.CanWrite)
+                        continue;
+                    var oldValue = info.GetValue(entry.Entity);
+                    if (oldValue is null)
+                        continue;
+                    var newGuid = System.Guid.CreateVersion7();
+                    object newValue;
+                    string oldText;
+                    string newText;
+                    if (string.Equals(form, "prefixed", StringComparison.Ordinal)) {
+                        newText = prefix + newGuid.ToString("N");
+                        newValue = newText;
+                        oldText = oldValue.ToString()!;
+                    }
+                    else if (info.PropertyType == typeof(System.Guid)) {
+                        oldText = oldValue is System.Guid oldGuidValue ? oldGuidValue.ToString() : oldValue.ToString()!;
+                        newText = newGuid.ToString();
+                        newValue = newGuid;
+                    }
+                    else {
+                        oldText = oldValue.ToString()!;
+                        newText = newGuid.ToString();
+                        newValue = newText;
+                    }
+                    info.SetValue(entry.Entity, newValue);
+                    replacements.Add((oldText, newText));
+                    if (System.Guid.TryParse(oldText, out var oldGuid)) {
+                        guidReplacements.Add((oldGuid, newGuid));
+                        var oldCompact = oldGuid.ToString("N");
+                        if (!string.Equals(oldCompact, oldText, StringComparison.Ordinal))
+                            replacements.Add((oldCompact, newGuid.ToString("N")));
+                    }
+                    reassigned++;
                 }
-                catch (System.Exception) {
-                    db.ChangeTracker.Clear();
-                    throw;
+                if (reassigned == 0)
+                    return false;
+                foreach (var entry in db.ChangeTracker.Entries()) {
+                    if (entry.State != Microsoft.EntityFrameworkCore.EntityState.Added
+                        && entry.State != Microsoft.EntityFrameworkCore.EntityState.Modified)
+                        continue;
+                    foreach (var info in entry.Entity.GetType().GetProperties(
+                        System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
+                        | System.Reflection.BindingFlags.Instance)) {
+                        if (info.GetIndexParameters().Length != 0 || !info.CanRead || !info.CanWrite)
+                            continue;
+                        if (info.PropertyType == typeof(string)) {
+                            if (info.GetValue(entry.Entity) is not string text)
+                                continue;
+                            var updated = text;
+                            foreach (var replacement in replacements) {
+                                if (replacement.Old.Length == 0)
+                                    continue;
+                                updated = updated.Replace(replacement.Old, replacement.New, StringComparison.Ordinal);
+                            }
+                            if (!string.Equals(updated, text, StringComparison.Ordinal))
+                                info.SetValue(entry.Entity, updated);
+                        }
+                        else if (info.PropertyType == typeof(System.Guid)) {
+                            if (info.GetValue(entry.Entity) is not System.Guid value)
+                                continue;
+                            foreach (var replacement in guidReplacements) {
+                                if (value == replacement.Old) {
+                                    info.SetValue(entry.Entity, replacement.New);
+                                    break;
+                                }
+                            }
+                        }
+                        else if (info.PropertyType == typeof(System.Guid?)) {
+                            if (info.GetValue(entry.Entity) is not System.Guid value)
+                                continue;
+                            foreach (var replacement in guidReplacements) {
+                                if (value == replacement.Old) {
+                                    info.SetValue(entry.Entity, replacement.New);
+                                    break;
+                                }
+                            }
+                        }
+                    }
                 }
+                db.ChangeTracker.DetectChanges();
+                return true;
             }
 
             private static DomainFailure? MapUpdateFailure(

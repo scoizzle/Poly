@@ -302,8 +302,8 @@ public sealed partial class EffectLoweringPass : EffectDispatch<Node> {
         return guid.Name switch {
             "Guid" => targetName is "Text" or "String"
                 ? new Invoke(new Member(
-                    new Invoke(new Member(TypeReference.To<Guid>(), "NewGuid")), "ToString"))
-                : new Invoke(new Member(TypeReference.To<Guid>(), "NewGuid")),
+                    new Invoke(new Member(TypeReference.To<Guid>(), "CreateVersion7")), "ToString"))
+                : new Invoke(new Member(TypeReference.To<Guid>(), "CreateVersion7")),
             _ => null,
         };
     }

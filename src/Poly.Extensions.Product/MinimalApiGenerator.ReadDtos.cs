@@ -178,7 +178,9 @@ public sealed partial class MinimalApiGenerator {
                 }
             }
             else if (isCollection) {
-                if (publicNavigation && ancestors.Any(a => string.Equals(a.Name, target.Name, StringComparison.Ordinal))) {
+                // The DTO still serializes this collection; a cycle back to an ancestor is one
+                // null placeholder element, matching ReferenceHandler.IgnoreCycles on the entity.
+                if (ancestors.Any(a => string.Equals(a.Name, target.Name, StringComparison.Ordinal))) {
                     var param = new Parameter($"__e{_readDtoProjectionLambda++}");
                     var nullElement = new TypeCast(
                         new NullForgiving(new Constant(null!)),

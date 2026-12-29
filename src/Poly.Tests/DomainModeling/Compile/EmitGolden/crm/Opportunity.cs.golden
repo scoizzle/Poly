@@ -42,8 +42,8 @@ internal class Opportunity
     public decimal Amount { get; private set; }
     public DateOnly CloseBy { get; private set; }
     public long Probability { get; private set; }
-    public Crm.Account Account { get; private set; } = null!;
-    public Crm.Contact? Contact { get; private set; }
+    internal Crm.Account Account { get; private set; } = null!;
+    internal Crm.Contact? Contact { get; private set; }
     public IReadOnlyList<Activity> Activities
     {
         get => this._activitiesView ?? (this._activitiesView = this._activities.AsReadOnly());
@@ -198,15 +198,15 @@ internal class Opportunity
         }
         return DomainResult<Quote>.Success(__create0.Value);
     }
-    internal DomainResult Commit() => this.__CommitWithFacts(this.Lines.Count > 0);
-    internal DomainResult __CommitWithFacts(bool anyLines)
+    internal DomainResult Commit() => this.__CommitWithFacts(new OpportunityCommitFacts(this.Lines.Count > 0));
+    internal DomainResult __CommitWithFacts(OpportunityCommitFacts facts)
     {
         if (this.CurrentStage != OpportunityStage.Propose)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Commit' requires stage 'Propose' on entity 'Opportunity'.", "Opportunity.Commit", "Propose"));
         }
         {
-            if (!anyLines)
+            if (!facts.AnyLines)
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Commit' blocked by policy 'HasLines'.", "Opportunity.Commit", "HasLines"));
             }

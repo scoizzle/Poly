@@ -32,7 +32,7 @@ internal class Enrollment
     public DateOnly DueDate { get; private set; }
     public long Grade { get; private set; }
     public University.Section Section { get; private set; } = null!;
-    public University.Student Student { get; private set; } = null!;
+    internal University.Student Student { get; private set; } = null!;
     public EnrollmentStage CurrentStage { get; private set; }
     internal void AttachSection(University.Section child)
     {

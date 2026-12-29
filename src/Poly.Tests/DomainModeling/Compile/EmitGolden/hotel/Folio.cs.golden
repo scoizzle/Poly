@@ -22,7 +22,7 @@ internal class Folio
         this.CurrentStage = FolioStage.Open;
     }
     public decimal Balance { get; private set; }
-    public Hotel.Reservation Reservation { get; private set; } = null!;
+    internal Hotel.Reservation Reservation { get; private set; } = null!;
     public FolioStage CurrentStage { get; private set; }
     internal void AttachReservation(Hotel.Reservation child)
     {

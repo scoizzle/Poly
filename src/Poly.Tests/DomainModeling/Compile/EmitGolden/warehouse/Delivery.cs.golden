@@ -19,7 +19,7 @@ internal class Delivery
     public string Reference { get; private set; } = default!;
     public long Weight { get; private set; }
     public string Notes { get; private set; } = default!;
-    public Fleet.Truck Truck { get; private set; } = null!;
+    internal Fleet.Truck Truck { get; private set; } = null!;
     internal void AttachTruck(Fleet.Truck child)
     {
         this.Truck = child;

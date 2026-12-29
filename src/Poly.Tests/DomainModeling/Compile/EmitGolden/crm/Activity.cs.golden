@@ -25,7 +25,7 @@ internal class Activity
     }
     public string Subject { get; private set; } = default!;
     public DateOnly DueOn { get; private set; }
-    public Crm.Opportunity Opportunity { get; private set; } = null!;
+    internal Crm.Opportunity Opportunity { get; private set; } = null!;
     public ActivityStage CurrentStage { get; private set; }
     internal void AttachOpportunity(Crm.Opportunity child)
     {

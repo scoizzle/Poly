@@ -24,8 +24,8 @@ internal class WaitOffer
         this.Section = section;
         this.CurrentStage = WaitOfferStage.Queued;
     }
-    public University.Student Student { get; private set; } = null!;
-    public University.Section Section { get; private set; } = null!;
+    internal University.Student Student { get; private set; } = null!;
+    internal University.Section Section { get; private set; } = null!;
     public WaitOfferStage CurrentStage { get; private set; }
     internal void AttachStudent(University.Student child)
     {

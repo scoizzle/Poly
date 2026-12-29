@@ -62,7 +62,7 @@ internal class Customer
         }
         return DomainResult.Success();
     }
-    internal static DomainResult<Customer> Create(string email, string name, IStoragePort db, string? tier = default)
+    internal static DomainResult<Customer> Create(string email, string name, string? tier = default)
     {
         if (email == null)
         {
@@ -81,11 +81,6 @@ internal class Customer
             return DomainResult<Customer>.Failure(DomainFailure.Length("'Name' must be at most 100 characters.", "Customer.Name"));
         }
         var __tier = tier ?? "standard";
-        if (Customer.ExistsWithEmail(db, email))
-        {
-            return DomainResult<Customer>.Failure(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Customer'.", "Customer.Email"));
-        }
         return DomainResult<Customer>.Success(new Customer(email, name, __tier));
     }
-    public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("Logistics.Customer", "Email", email);
 }

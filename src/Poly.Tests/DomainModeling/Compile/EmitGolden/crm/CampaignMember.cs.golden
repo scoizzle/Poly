@@ -14,8 +14,8 @@ internal class CampaignMember
         this.Contact = contact;
         this.Campaign = campaign;
     }
-    public Crm.Contact Contact { get; private set; } = null!;
-    public Crm.Campaign Campaign { get; private set; } = null!;
+    internal Crm.Contact Contact { get; private set; } = null!;
+    internal Crm.Campaign Campaign { get; private set; } = null!;
     internal void AttachContact(Crm.Contact child)
     {
         this.Contact = child;

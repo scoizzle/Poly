@@ -25,7 +25,7 @@ internal class Ticket
         this.CurrentStage = TicketStage.New;
     }
     public string Subject { get; private set; } = default!;
-    public Crm.Account Account { get; private set; } = null!;
+    internal Crm.Account Account { get; private set; } = null!;
     public TicketStage CurrentStage { get; private set; }
     internal void AttachAccount(Crm.Account child)
     {

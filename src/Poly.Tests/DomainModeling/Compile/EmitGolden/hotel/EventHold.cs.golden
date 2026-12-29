@@ -37,7 +37,7 @@ internal class EventHold
     public decimal DayRate { get; private set; }
     public DateOnly StartDate { get; private set; }
     public DateOnly EndDate { get; private set; }
-    public Hotel.Guest Guest { get; private set; } = null!;
+    internal Hotel.Guest Guest { get; private set; } = null!;
     public Hotel.Hall Hall { get; private set; } = null!;
     public Hotel.Section? Section { get; private set; }
     public EventHoldStage CurrentStage { get; private set; }

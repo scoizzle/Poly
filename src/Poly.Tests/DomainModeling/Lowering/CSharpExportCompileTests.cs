@@ -120,6 +120,7 @@ public sealed class CSharpExportCompileTests {
           Total: Number default(0)
           lines: many Line
           main: Line
+          MainPresent: policy { main Qty > 0 }
           AddLine: action (qty: Number) {
             create in lines { Qty: qty }
           }
@@ -342,6 +343,7 @@ public sealed class CSharpExportCompileTests {
             Line: entity {
               Qty: Number range(1, 100)
               order: Order via lines
+              HasOrder: policy { order Code != "" }
             }
 
             public entity Order {
@@ -371,6 +373,7 @@ public sealed class CSharpExportCompileTests {
             Order: entity {
               Code: Text unique length(3, 8)
               lines: many Line
+              HasLines: policy { count lines >= 0 }
             }
 
             public entity Line {
@@ -409,6 +412,7 @@ public sealed class CSharpExportCompileTests {
             {{owner}} {
               Code: Text unique length(3, 8)
               lines: many Line
+              HasLines: policy { count lines >= 0 }
             }
             """);
 
@@ -438,6 +442,7 @@ public sealed class CSharpExportCompileTests {
             {{owner}} {
               Code: Text unique length(3, 8)
               receipt: one Receipt
+              ReceiptPresent: policy { receipt Note != "" }
             }
             """);
 

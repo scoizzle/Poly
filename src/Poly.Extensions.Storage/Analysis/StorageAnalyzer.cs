@@ -1,6 +1,8 @@
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Analysis;
+using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Meaning;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Constraints;
@@ -1099,6 +1101,12 @@ public sealed class StorageAnalyzer {
                 && columns.FirstOrDefault(column => string.Equals(column.Name, candidateProof.ForeignKeyPropertyName, StringComparison.Ordinal)) is { } scalarColumn
                 && scalarColumn.IsRequired == isRequired)
                 proof = candidateProof;
+            var navigationPlan = (_context?.GetModuleMetadata<NavigationPlanMetadata>()
+                ?? _analysis?.GetModuleMetadata<NavigationPlanMetadata>());
+            var used = navigationPlan?.IsUsed(entity.Name, rel.Name) ?? true;
+            var isPublic = used
+                && DomainAccess.NavigationAccess(entity, new NamedTypeReference(rel.Target.TypeName), _domain)
+                    == Poly.Introspection.AccessModifier.Public;
             var nav = new StorageNavigation(
                 rel,
                 DomainTypeMapping.ToPascalCase(rel.Name),
@@ -1110,6 +1118,7 @@ public sealed class StorageAnalyzer {
                 configures) {
                 ForeignKeyPropertyName = proof?.ForeignKeyPropertyName,
                 PrincipalKeyPropertyName = proof?.PrincipalKeyPropertyName,
+                IsPublic = isPublic,
             };
             if (isCollection) collections.Add(nav);
             else references.Add(nav);

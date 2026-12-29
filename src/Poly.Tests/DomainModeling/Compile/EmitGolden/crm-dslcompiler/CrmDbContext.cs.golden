@@ -2,15 +2,12 @@
 
 #nullable enable
 
-using System;
-using System.Collections.Generic;
-using System.Linq;
 using Microsoft.EntityFrameworkCore;
 using Poly.Runtime;
 
 namespace Crm;
 
-internal class CrmDbContext : PolyDbContext, IStoragePort
+internal class CrmDbContext : PolyDbContext
 {
     public CrmDbContext(DbContextOptions<CrmDbContext> options) : base(options) { }
     public DbSet<Site> Sites
@@ -108,6 +105,7 @@ internal class CrmDbContext : PolyDbContext, IStoragePort
             b.Property(x => x.WonCount).HasColumnName("wonCount").HasColumnType("INTEGER").HasDefaultValue(0L);
             b.Property(x => x.OpenPipeline).HasColumnName("openPipeline").HasColumnType("TEXT").HasDefaultValue(0m);
             b.Property(x => x.ClosedTickets).HasColumnName("closedTickets").HasColumnType("INTEGER").HasDefaultValue(0L);
+            b.HasOne(e => e.Parent).WithMany();
             b.Metadata.FindNavigation("Contacts")!.SetPropertyAccessMode(PropertyAccessMode.Field);
             b.Metadata.FindNavigation("Opportunities")!.SetPropertyAccessMode(PropertyAccessMode.Field);
             b.Metadata.FindNavigation("Tickets")!.SetPropertyAccessMode(PropertyAccessMode.Field);
@@ -120,6 +118,7 @@ internal class CrmDbContext : PolyDbContext, IStoragePort
             b.Property(x => x.Name).HasColumnName("name").HasColumnType("TEXT").IsRequired();
             b.Property(x => x.Email).HasColumnName("email").HasColumnType("TEXT").IsRequired();
             b.HasIndex(x => x.Email).IsUnique();
+            b.HasOne(e => e.Account).WithMany(i => i.Contacts);
         });
         modelBuilder.Entity<Opportunity>(b => {
             b.ToTable("Opportunities", t => {
@@ -132,6 +131,8 @@ internal class CrmDbContext : PolyDbContext, IStoragePort
             b.Property(x => x.Amount).HasColumnName("amount").HasColumnType("TEXT");
             b.Property(x => x.CloseBy).HasColumnName("closeBy").HasColumnType("TEXT");
             b.Property(x => x.Probability).HasColumnName("probability").HasColumnType("INTEGER").HasDefaultValue(10L).HasSentinel(10L);
+            b.HasOne(e => e.Account).WithMany(i => i.Opportunities);
+            b.HasOne(e => e.Contact).WithMany();
             b.Metadata.FindNavigation("Activities")!.SetPropertyAccessMode(PropertyAccessMode.Field);
             b.Metadata.FindNavigation("Lines")!.SetPropertyAccessMode(PropertyAccessMode.Field);
             b.Metadata.FindNavigation("Quotes")!.SetPropertyAccessMode(PropertyAccessMode.Field);
@@ -143,6 +144,7 @@ internal class CrmDbContext : PolyDbContext, IStoragePort
             b.Property<long>("Version").IsConcurrencyToken().HasDefaultValue(0L);
             b.Property(x => x.Subject).HasColumnName("subject").HasColumnType("TEXT").IsRequired();
             b.Property(x => x.DueOn).HasColumnName("dueOn").HasColumnType("TEXT");
+            b.HasOne(e => e.Opportunity).WithMany(i => i.Activities);
         });
         modelBuilder.Entity<Quote>(b => {
             b.ToTable("Quotes");
@@ -151,6 +153,7 @@ internal class CrmDbContext : PolyDbContext, IStoragePort
             b.Property<long>("Version").IsConcurrencyToken().HasDefaultValue(0L);
             b.Property(x => x.Title).HasColumnName("title").HasColumnType("TEXT").IsRequired();
             b.Property(x => x.Amount).HasColumnName("amount").HasColumnType("TEXT");
+            b.HasOne(e => e.Opportunity).WithMany(i => i.Quotes);
             b.Metadata.FindNavigation("Lines")!.SetPropertyAccessMode(PropertyAccessMode.Field);
         });
         modelBuilder.Entity<Campaign>(b => {
@@ -166,6 +169,8 @@ internal class CrmDbContext : PolyDbContext, IStoragePort
             b.Property<int>("Id");
             b.HasKey("Id");
             b.Property<long>("Version").IsConcurrencyToken().HasDefaultValue(0L);
+            b.HasOne(e => e.Contact).WithMany();
+            b.HasOne(e => e.Campaign).WithMany(i => i.Members);
         });
         modelBuilder.Entity<Ticket>(b => {
             b.ToTable("Tickets");
@@ -173,6 +178,7 @@ internal class CrmDbContext : PolyDbContext, IStoragePort
             b.HasKey("Id");
             b.Property<long>("Version").IsConcurrencyToken().HasDefaultValue(0L);
             b.Property(x => x.Subject).HasColumnName("subject").HasColumnType("TEXT").IsRequired();
+            b.HasOne(e => e.Account).WithMany(i => i.Tickets);
         });
         modelBuilder.Entity<Line>(b => {
             b.ToTable("Lines", t => {
@@ -184,6 +190,8 @@ internal class CrmDbContext : PolyDbContext, IStoragePort
             b.Property<long>("Version").IsConcurrencyToken().HasDefaultValue(0L);
             b.Property(x => x.Qty).HasColumnName("qty").HasColumnType("INTEGER");
             b.Property(x => x.UnitPrice).HasColumnName("unitPrice").HasColumnType("TEXT");
+            b.HasOne(e => e.Product).WithMany();
+            b.HasOne(e => e.Opportunity).WithMany(i => i.Lines);
         });
         modelBuilder.Entity<QuoteLine>(b => {
             b.ToTable("QuoteLines", t => {
@@ -195,59 +203,23 @@ internal class CrmDbContext : PolyDbContext, IStoragePort
             b.Property<long>("Version").IsConcurrencyToken().HasDefaultValue(0L);
             b.Property(x => x.Qty).HasColumnName("qty").HasColumnType("INTEGER");
             b.Property(x => x.UnitPrice).HasColumnName("unitPrice").HasColumnType("TEXT");
+            b.HasOne(e => e.Product).WithMany();
+            b.HasOne(e => e.Quote).WithMany(i => i.Lines);
         });
-        modelBuilder.Entity<Lead>().HasOne(e => e.Account).WithMany().IsRequired(false).OnDelete(DeleteBehavior.ClientSetNull);
-        modelBuilder.Entity<Account>().HasOne(e => e.Parent).WithMany().IsRequired(false).OnDelete(DeleteBehavior.ClientSetNull);
-        modelBuilder.Entity<Account>().HasOne(e => e.Hq).WithMany().IsRequired(false).OnDelete(DeleteBehavior.ClientSetNull);
-        modelBuilder.Entity<Contact>().HasOne(e => e.Account).WithMany(i => i.Contacts).IsRequired().OnDelete(DeleteBehavior.Restrict);
-        modelBuilder.Entity<Opportunity>().HasOne(e => e.Account).WithMany(i => i.Opportunities).IsRequired().OnDelete(DeleteBehavior.Restrict);
-        modelBuilder.Entity<Opportunity>().HasOne(e => e.Contact).WithMany().IsRequired(false).OnDelete(DeleteBehavior.ClientSetNull);
-        modelBuilder.Entity<Activity>().HasOne(e => e.Opportunity).WithMany(i => i.Activities).IsRequired().OnDelete(DeleteBehavior.Restrict);
-        modelBuilder.Entity<Quote>().HasOne(e => e.Opportunity).WithMany(i => i.Quotes).IsRequired().OnDelete(DeleteBehavior.Restrict);
-        modelBuilder.Entity<CampaignMember>().HasOne(e => e.Contact).WithMany().IsRequired().OnDelete(DeleteBehavior.Restrict);
-        modelBuilder.Entity<CampaignMember>().HasOne(e => e.Campaign).WithMany(i => i.Members).IsRequired().OnDelete(DeleteBehavior.Restrict);
-        modelBuilder.Entity<Ticket>().HasOne(e => e.Account).WithMany(i => i.Tickets).IsRequired().OnDelete(DeleteBehavior.Restrict);
-        modelBuilder.Entity<Line>().HasOne(e => e.Product).WithMany().IsRequired().OnDelete(DeleteBehavior.Restrict);
-        modelBuilder.Entity<Line>().HasOne(e => e.Opportunity).WithMany(i => i.Lines).IsRequired().OnDelete(DeleteBehavior.Restrict);
-        modelBuilder.Entity<QuoteLine>().HasOne(e => e.Product).WithMany().IsRequired().OnDelete(DeleteBehavior.Restrict);
-        modelBuilder.Entity<QuoteLine>().HasOne(e => e.Quote).WithMany(i => i.Lines).IsRequired().OnDelete(DeleteBehavior.Restrict);
-    }
-    public bool Exists(string entity, string property, string value)
-    {
-        ArgumentNullException.ThrowIfNull(entity, nameof(entity));
-        ArgumentNullException.ThrowIfNull(property, nameof(property));
-        ArgumentNullException.ThrowIfNull(value, nameof(value));
-        if (entity == "Crm.Contact")
-        {
-            if (property == "Email")
-            {
-                return this.Contacts.Any(e => e.Email == value);
-            }
-            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Contact'.", "property");
-        }
-        if (entity == "Crm.Lead")
-        {
-            if (property == "Email")
-            {
-                return this.Leads.Any(e => e.Email == value);
-            }
-            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Lead'.", "property");
-        }
-        if (entity == "Crm.Product")
-        {
-            if (property == "Sku")
-            {
-                return this.Products.Any(e => e.Sku == value);
-            }
-            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Product'.", "property");
-        }
-        throw new ArgumentException("Unknown entity '" + entity + "'.", "entity");
-    }
-    public bool ExistsKey(string entity, IReadOnlyList<string> properties, IReadOnlyList<string> values)
-    {
-        ArgumentNullException.ThrowIfNull(entity, nameof(entity));
-        ArgumentNullException.ThrowIfNull(properties, nameof(properties));
-        ArgumentNullException.ThrowIfNull(values, nameof(values));
-        throw new ArgumentException("Unknown entity '" + entity + "'.", "entity");
+        modelBuilder.Entity<Lead>().HasOne(e => e.Account).WithMany().HasForeignKey("AccountId").HasPrincipalKey("Id").IsRequired(false).OnDelete(DeleteBehavior.ClientSetNull);
+        modelBuilder.Entity<Account>().HasOne(e => e.Parent).WithMany().HasForeignKey("ParentId").HasPrincipalKey("Id").IsRequired(false).OnDelete(DeleteBehavior.ClientSetNull);
+        modelBuilder.Entity<Account>().HasOne(e => e.Hq).WithMany().HasForeignKey("HqId").HasPrincipalKey("Id").IsRequired(false).OnDelete(DeleteBehavior.ClientSetNull);
+        modelBuilder.Entity<Contact>().HasOne(e => e.Account).WithMany(i => i.Contacts).HasForeignKey("AccountId").HasPrincipalKey("Id").IsRequired().OnDelete(DeleteBehavior.Restrict).HasAnnotation("Poly:AggregateParent", true);
+        modelBuilder.Entity<Opportunity>().HasOne(e => e.Account).WithMany(i => i.Opportunities).HasForeignKey("AccountId").HasPrincipalKey("Id").IsRequired().OnDelete(DeleteBehavior.Restrict).HasAnnotation("Poly:AggregateParent", true);
+        modelBuilder.Entity<Opportunity>().HasOne(e => e.Contact).WithMany().HasForeignKey("ContactId").HasPrincipalKey("Id").IsRequired(false).OnDelete(DeleteBehavior.ClientSetNull);
+        modelBuilder.Entity<Activity>().HasOne(e => e.Opportunity).WithMany(i => i.Activities).HasForeignKey("OpportunityId").HasPrincipalKey("Id").IsRequired().OnDelete(DeleteBehavior.Restrict).HasAnnotation("Poly:AggregateParent", true);
+        modelBuilder.Entity<Quote>().HasOne(e => e.Opportunity).WithMany(i => i.Quotes).HasForeignKey("OpportunityId").HasPrincipalKey("Id").IsRequired().OnDelete(DeleteBehavior.Restrict).HasAnnotation("Poly:AggregateParent", true);
+        modelBuilder.Entity<CampaignMember>().HasOne(e => e.Contact).WithMany().HasForeignKey("ContactId").HasPrincipalKey("Id").IsRequired().OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<CampaignMember>().HasOne(e => e.Campaign).WithMany(i => i.Members).HasForeignKey("CampaignId").HasPrincipalKey("Id").IsRequired().OnDelete(DeleteBehavior.Restrict).HasAnnotation("Poly:AggregateParent", true);
+        modelBuilder.Entity<Ticket>().HasOne(e => e.Account).WithMany(i => i.Tickets).HasForeignKey("AccountId").HasPrincipalKey("Id").IsRequired().OnDelete(DeleteBehavior.Restrict).HasAnnotation("Poly:AggregateParent", true);
+        modelBuilder.Entity<Line>().HasOne(e => e.Product).WithMany().HasForeignKey("ProductId").HasPrincipalKey("Id").IsRequired().OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<Line>().HasOne(e => e.Opportunity).WithMany(i => i.Lines).HasForeignKey("OpportunityId").HasPrincipalKey("Id").IsRequired().OnDelete(DeleteBehavior.Restrict).HasAnnotation("Poly:AggregateParent", true);
+        modelBuilder.Entity<QuoteLine>().HasOne(e => e.Product).WithMany().HasForeignKey("ProductId").HasPrincipalKey("Id").IsRequired().OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<QuoteLine>().HasOne(e => e.Quote).WithMany(i => i.Lines).HasForeignKey("QuoteId").HasPrincipalKey("Id").IsRequired().OnDelete(DeleteBehavior.Restrict).HasAnnotation("Poly:AggregateParent", true);
     }
 }

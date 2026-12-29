@@ -338,7 +338,7 @@ public static class CSharpEmit {
             }
 
             private static bool IsAggregateParent(Microsoft.EntityFrameworkCore.Metadata.IForeignKey foreignKey) =>
-                foreignKey.PrincipalToDependent is { IsCollection: true };
+                foreignKey.FindAnnotation("Poly:AggregateParent")?.Value is true;
 
             private static bool HasAggregateParent(Microsoft.EntityFrameworkCore.Metadata.IEntityType entityType) {
                 foreach (var foreignKey in entityType.GetForeignKeys()) {

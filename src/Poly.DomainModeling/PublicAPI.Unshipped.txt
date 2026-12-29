@@ -5628,3 +5628,37 @@ Poly.DomainModeling.Compile.ArtifactCatalog.NeededCompositePolicyMethods.get -> 
 Poly.DomainModeling.Compile.ArtifactCatalog.NeededCompositePolicyMethods.set -> void
 Poly.DomainModeling.Compile.CatalogIndex.AsyncContractEventHandlers.get -> System.Collections.Generic.IReadOnlySet<string!>!
 Poly.DomainModeling.Compile.CatalogIndex.NeededCompositePolicyMethods.get -> System.Collections.Generic.IReadOnlySet<string!>?
+Poly.DomainModeling.Analysis.NavigationPlanEntry
+Poly.DomainModeling.Analysis.NavigationPlanEntry.<Clone>$() -> Poly.DomainModeling.Analysis.NavigationPlanEntry!
+Poly.DomainModeling.Analysis.NavigationPlanEntry.Cardinality.get -> Poly.DomainModeling.Ontology.RelationshipCardinality
+Poly.DomainModeling.Analysis.NavigationPlanEntry.Cardinality.init -> void
+Poly.DomainModeling.Analysis.NavigationPlanEntry.Deconstruct(out string! Name, out string! SourceEntityName, out string! TargetEntityName, out Poly.DomainModeling.Ontology.RelationshipCardinality Cardinality, out bool Used) -> void
+Poly.DomainModeling.Analysis.NavigationPlanEntry.Equals(Poly.DomainModeling.Analysis.NavigationPlanEntry? other) -> bool
+Poly.DomainModeling.Analysis.NavigationPlanEntry.Name.get -> string!
+Poly.DomainModeling.Analysis.NavigationPlanEntry.Name.init -> void
+Poly.DomainModeling.Analysis.NavigationPlanEntry.NavigationPlanEntry(string! Name, string! SourceEntityName, string! TargetEntityName, Poly.DomainModeling.Ontology.RelationshipCardinality Cardinality, bool Used) -> void
+Poly.DomainModeling.Analysis.NavigationPlanEntry.SourceEntityName.get -> string!
+Poly.DomainModeling.Analysis.NavigationPlanEntry.SourceEntityName.init -> void
+Poly.DomainModeling.Analysis.NavigationPlanEntry.TargetEntityName.get -> string!
+Poly.DomainModeling.Analysis.NavigationPlanEntry.TargetEntityName.init -> void
+Poly.DomainModeling.Analysis.NavigationPlanEntry.Used.get -> bool
+Poly.DomainModeling.Analysis.NavigationPlanEntry.Used.init -> void
+Poly.DomainModeling.Analysis.NavigationPlanMetadata
+Poly.DomainModeling.Analysis.NavigationPlanMetadata.<Clone>$() -> Poly.DomainModeling.Analysis.NavigationPlanMetadata!
+Poly.DomainModeling.Analysis.NavigationPlanMetadata.Deconstruct(out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.NavigationPlanEntry!>! Entries) -> void
+Poly.DomainModeling.Analysis.NavigationPlanMetadata.Entries.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.NavigationPlanEntry!>!
+Poly.DomainModeling.Analysis.NavigationPlanMetadata.Entries.init -> void
+Poly.DomainModeling.Analysis.NavigationPlanMetadata.Equals(Poly.DomainModeling.Analysis.NavigationPlanMetadata? other) -> bool
+Poly.DomainModeling.Analysis.NavigationPlanMetadata.Find(string! sourceEntityName, string! navigationName) -> Poly.DomainModeling.Analysis.NavigationPlanEntry?
+Poly.DomainModeling.Analysis.NavigationPlanMetadata.IsUsed(string! sourceEntityName, string! navigationName) -> bool
+Poly.DomainModeling.Analysis.NavigationPlanMetadata.NavigationPlanMetadata(System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.NavigationPlanEntry!>! Entries) -> void
+override Poly.DomainModeling.Analysis.NavigationPlanEntry.Equals(object? obj) -> bool
+override Poly.DomainModeling.Analysis.NavigationPlanEntry.GetHashCode() -> int
+override Poly.DomainModeling.Analysis.NavigationPlanEntry.ToString() -> string!
+override Poly.DomainModeling.Analysis.NavigationPlanMetadata.Equals(object? obj) -> bool
+override Poly.DomainModeling.Analysis.NavigationPlanMetadata.GetHashCode() -> int
+override Poly.DomainModeling.Analysis.NavigationPlanMetadata.ToString() -> string!
+static Poly.DomainModeling.Analysis.NavigationPlanEntry.operator !=(Poly.DomainModeling.Analysis.NavigationPlanEntry? left, Poly.DomainModeling.Analysis.NavigationPlanEntry? right) -> bool
+static Poly.DomainModeling.Analysis.NavigationPlanEntry.operator ==(Poly.DomainModeling.Analysis.NavigationPlanEntry? left, Poly.DomainModeling.Analysis.NavigationPlanEntry? right) -> bool
+static Poly.DomainModeling.Analysis.NavigationPlanMetadata.operator !=(Poly.DomainModeling.Analysis.NavigationPlanMetadata? left, Poly.DomainModeling.Analysis.NavigationPlanMetadata? right) -> bool
+static Poly.DomainModeling.Analysis.NavigationPlanMetadata.operator ==(Poly.DomainModeling.Analysis.NavigationPlanMetadata? left, Poly.DomainModeling.Analysis.NavigationPlanMetadata? right) -> bool

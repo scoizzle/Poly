@@ -52,7 +52,7 @@ builder.Services.AddScoped<TicketActions>();
 
 var app = builder.Build();
 
-var schemaId = 2042355458;
+var schemaId = 1331363478;
 
 using (var scope = app.Services.CreateScope())
 {
@@ -60,7 +60,7 @@ using (var scope = app.Services.CreateScope())
     var created = await db.Database.EnsureCreatedAsync();
     if (created)
     {
-        await db.Database.ExecuteSqlRawAsync("PRAGMA user_version = 2042355458");
+        await db.Database.ExecuteSqlRawAsync("PRAGMA user_version = 1331363478");
     }
     else
     {

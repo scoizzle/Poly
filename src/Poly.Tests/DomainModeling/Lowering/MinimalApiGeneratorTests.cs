@@ -1,5 +1,8 @@
 using Poly.Extensions.Storage;
 using Microsoft.CodeAnalysis;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
@@ -1362,27 +1365,222 @@ public partial class MinimalApiGeneratorTests {
 
     private static string WithoutWhitespace(string text) => new(text.Where(c => !char.IsWhiteSpace(c)).ToArray());
 
-    /// <summary>The id is computed from a second <c>DbContextGenerator</c> run, so a drift from the artifact the app
-    /// actually compiles must fail here: the hashed body is the <c>OnModelCreating</c> text of the emitted file.</summary>
+    /// <summary>The schema id is computed from the physical schema, so a drift from the emitted DbContext must
+    /// fail here: every table, column, key, foreign key, check and index the EF model of the emitted files declares
+    /// must be in the hashed input, with the same shape, and the input must add nothing the model does not have.</summary>
     [Test]
-    public async Task SchemaId_HashedModelText_IsTheLegacyOnModelCreatingOfTheEmittedDbContext() {
-        var poly = CounterHeader + "Level: enum { Low, High }\n" + CounterBody.Replace("Bump:", "Kind: Level optional\n  Open: stage { Close: action { transition to Done } }\n  Done: stage { }\n  Bump:", StringComparison.Ordinal)
+    public async Task SchemaId_Input_MatchesTheEmittedDbContextModel() {
+        var poly = CounterHeader + "Level: enum { Low, High }\n"
+            + CounterBody.Replace("Bump:", "Kind: Level optional\n  Open: stage { Close: action { transition to Done } }\n  Done: stage { }\n  Bump:", StringComparison.Ordinal)
             + "\nOwner: entity {\n  Code: Text unique\n  tallies: many Tally\n}";
-        var result = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ProductCatalog.AuthoringSeed))
-            .Compile(poly, "Counter.poly", CancellationToken.None);
-        var domain = result.Domain!;
-        var storage = result.Analysis!.GetMetadata<Poly.Extensions.Storage.StorageMappingMetadata>(domain)!.Storage;
-        var legacy = new Poly.Extensions.Product.DbContextGenerator(domain, storage, legacySchemaText: true).GenerateCompilationUnit();
-        var onModelCreating = legacy.Types.OfType<TypeDefinitionNode>().Single().Methods!
-            .Single(method => string.Equals(method.Name, "OnModelCreating", StringComparison.Ordinal));
-        var legacyText = new Poly.Extensions.CSharp.CSharpWriter(
-                Poly.Extensions.CSharp.DomainSessionEmitExtensions.MemberNameMap(domain),
-                Poly.Extensions.CSharp.CSharpEmit.CSharpNamespace(domain),
-                Poly.Extensions.CSharp.CSharpEmit.DomainTypeNames(domain))
-            .Write(onModelCreating.Body!);
-        var input = GeneratorFor(poly).SchemaIdInput();
+        await AssertSchemaInputMatchesEmittedModel(poly, "SchemaIdDrift");
+    }
 
-        await Assert.That(WithoutWhitespace(input)).Contains(WithoutWhitespace(legacyText));
+    [Test]
+    public async Task SchemaId_Input_MatchesEmittedModel_WithOneToOneAndAlternateKey() {
+        const string poly = CounterHeader + """
+            DomainDocument: entity key(Id) {
+              Id: Text unique prefixed("doc_")
+              binding: ReferenceLink via doc optional
+            }
+            Ledger: entity key(Id) {
+              Id: Text unique prefixed("led_")
+              references: many ReferenceLink
+              Make: action (d: DomainDocument) -> ReferenceLink {
+                create in references {
+                  docId: d Id
+                  doc: d
+                }
+              }
+            }
+            ReferenceLink: entity key(Id) {
+              Id: Text unique prefixed("link_")
+              docId: Text
+              doc: DomainDocument via binding
+              DocPresent: policy { doc Id != "" }
+            }
+            """;
+        await AssertSchemaInputMatchesEmittedModel(poly, "SchemaIdOneToOne");
+    }
+
+    [Test]
+    public async Task SchemaId_Input_MatchesEmittedModel_WithManyToManyJoinTable() {
+        const string poly = CounterHeader + """
+            Course: entity {
+              Code: Text unique
+              students: many Student
+            }
+            Student: entity {
+              Code: Text unique
+              courses: many Course via students
+            }
+            """;
+        await AssertSchemaInputMatchesEmittedModel(poly, "SchemaIdManyToMany");
+    }
+
+    [Test]
+    public async Task SchemaId_Input_MatchesEmittedModel_WithManyToManyActionsAndStages() {
+        const string poly = CounterHeader + """
+            Course: entity {
+              Code: Text unique
+              Gone: Number default(0)
+              Size: Number default(0)
+              students: many Student
+              AddStudent: action (code: Text) -> Student { create in students { Code: code } }
+              when students Left { assign Gone to Gone + 1  assign Size to count students }
+            }
+            Student: entity {
+              Code: Text unique
+              courses: many Course via students
+              Here: stage { Leave: action { transition to Left } }
+              Left: stage { }
+            }
+            """;
+        await AssertSchemaInputMatchesEmittedModel(poly, "SchemaIdManyToManyActions");
+    }
+
+    [Test]
+    public async Task SchemaId_Input_MatchesEmittedModel_WithOwnedSelfReferenceAndOptionalLinks() {
+        const string poly = CounterHeader + """
+            Course: entity {
+              Code: Text unique
+              sections: many Section
+            }
+            Section: entity {
+              Cap: Number
+              course: Course
+            }
+            Account: entity {
+              Name: Text
+              parent: Account optional
+              hq: owned Site optional
+              parts: many owned LineItem
+            }
+            Site: entity { City: Text }
+            LineItem: entity { Qty: Number }
+            """;
+        await AssertSchemaInputMatchesEmittedModel(poly, "SchemaIdRelationships");
+    }
+
+    private static async Task AssertSchemaInputMatchesEmittedModel(string poly, string name) {
+        var input = GeneratorFor(poly).SchemaIdInput();
+        var lines = input.Split('\n', StringSplitOptions.RemoveEmptyEntries).Skip(1).ToList();
+        var tables = lines.Where(static line => line.StartsWith("table ", StringComparison.Ordinal))
+            .Select(static line => line["table ".Length..]).ToHashSet(StringComparer.Ordinal);
+        var columns = lines.Where(static line => line.StartsWith("column ", StringComparison.Ordinal))
+            .Select(ParseSchemaColumn).ToDictionary(static c => (c.Table, c.Name));
+        var primaryKeys = lines.Where(static line => line.StartsWith("primary-key ", StringComparison.Ordinal))
+            .ToDictionary(static line => line.Split(' ')[1], static line => line);
+        var uniqueKeys = lines.Where(static line => line.StartsWith("unique-key ", StringComparison.Ordinal)).ToList();
+        var foreignKeys = lines.Where(static line => line.StartsWith("foreign-key ", StringComparison.Ordinal)).ToHashSet(StringComparer.Ordinal);
+        var indexes = lines.Where(static line => line.StartsWith("index ", StringComparison.Ordinal)).ToHashSet(StringComparer.Ordinal);
+        var checks = lines.Where(static line => line.StartsWith("check ", StringComparison.Ordinal)).ToHashSet(StringComparer.Ordinal);
+
+        using var model = Poly.Tests.TestHelpers.EfModel.Create(poly, name).EnsureSchema();
+        var designTimeModel = model.Db.GetService<IDesignTimeModel>().Model;
+        var actualTables = designTimeModel.GetEntityTypes().Select(static entity => entity.GetTableName()!).ToHashSet(StringComparer.Ordinal);
+        await Assert.That(tables).IsEquivalentTo(actualTables);
+
+        var actualColumns = new Dictionary<(string Table, string Name), SchemaColumn>();
+        var actualPrimaryKeys = new Dictionary<string, string>(StringComparer.Ordinal);
+        var actualUniqueKeys = new HashSet<string>(StringComparer.Ordinal);
+        var actualForeignKeys = new HashSet<string>(StringComparer.Ordinal);
+        var actualIndexes = new HashSet<string>(StringComparer.Ordinal);
+        var actualChecks = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entity in designTimeModel.GetEntityTypes()) {
+            var table = entity.GetTableName()!;
+            foreach (var property in entity.GetProperties()) {
+                var physical = property.GetColumnName();
+                var propertyType = Nullable.GetUnderlyingType(property.ClrType) ?? property.ClrType;
+                actualColumns[(table, physical)] = new SchemaColumn(
+                    table, physical, ClrName(propertyType), property.GetColumnType(),
+                    !property.IsNullable, propertyType.IsEnum, property.GetMaxLength()?.ToString() ?? "-",
+                    false);
+            }
+            var primary = entity.FindPrimaryKey()!;
+            actualPrimaryKeys[table] =
+                $"primary-key {table} PK_{table} cols={string.Join(",", primary.Properties.Select(static p => p.GetColumnName()))}";
+            foreach (var key in entity.GetKeys().Where(static key => !key.IsPrimaryKey())) {
+                var keyColumns = string.Join(",", key.Properties.Select(static p => p.GetColumnName()));
+                actualUniqueKeys.Add($"unique-key {table} {key.GetName()} cols={keyColumns}");
+            }
+            foreach (var foreignKey in entity.GetForeignKeys()) {
+                var fkColumns = string.Join(",", foreignKey.Properties.Select(static p => p.GetColumnName()));
+                var principalTable = foreignKey.PrincipalEntityType.GetTableName()!;
+                var principalColumns = string.Join(",", foreignKey.PrincipalKey.Properties.Select(static p => p.GetColumnName()));
+                actualForeignKeys.Add($"foreign-key {table} {foreignKey.GetConstraintName()} cols={fkColumns} "
+                    + $"principal={principalTable}({principalColumns}) required={Bool(foreignKey.IsRequired)} delete={foreignKey.DeleteBehavior}");
+            }
+            foreach (var index in entity.GetIndexes()) {
+                var indexColumns = string.Join(",", index.Properties.Select(static p => ((IProperty)p).GetColumnName()));
+                actualIndexes.Add($"index {table} {index.GetDatabaseName()} unique={Bool(index.IsUnique)} cols={indexColumns}");
+            }
+            foreach (var check in entity.GetCheckConstraints())
+                actualChecks.Add($"check {table} {check.Name} sql={check.Sql}");
+        }
+
+        await Assert.That(columns).IsEquivalentTo(actualColumns);
+        await Assert.That(primaryKeys).IsEquivalentTo(actualPrimaryKeys);
+        await Assert.That(uniqueKeys.ToHashSet(StringComparer.Ordinal)).IsEquivalentTo(actualUniqueKeys);
+        await Assert.That(foreignKeys).IsEquivalentTo(actualForeignKeys);
+        await Assert.That(indexes).IsEquivalentTo(actualIndexes);
+        await Assert.That(checks).IsEquivalentTo(actualChecks);
+
+        static string ClrName(Type type) => type switch {
+            _ when type == typeof(string) => "string",
+            _ when type == typeof(bool) => "bool",
+            _ when type == typeof(int) => "int",
+            _ when type == typeof(long) => "long",
+            _ when type == typeof(short) => "short",
+            _ when type == typeof(byte) => "byte",
+            _ when type == typeof(decimal) => "decimal",
+            _ when type == typeof(double) => "double",
+            _ when type == typeof(float) => "float",
+            _ when type == typeof(Guid) => "Guid",
+            _ when type == typeof(DateTime) => "DateTime",
+            _ when type == typeof(DateOnly) => "DateOnly",
+            _ when type == typeof(TimeOnly) => "TimeOnly",
+            _ when type == typeof(TimeSpan) => "TimeSpan",
+            _ when type == typeof(byte[]) => "byte[]",
+            _ => type.Name,
+        };
+        static string Bool(bool value) => value ? "true" : "false";
+    }
+
+    private sealed record SchemaColumn(
+        string Table, string Name, string Clr, string Sql, bool Required, bool IsEnum, string MaxLength, bool HasDefault);
+
+    private static SchemaColumn ParseSchemaColumn(string line) {
+        var head = line.Split(' ');
+        var table = head[1];
+        var name = head[2];
+        static string Value(string text, string key) {
+            var marker = " " + key + "=";
+            var start = text.IndexOf(marker, StringComparison.Ordinal);
+            if (start < 0)
+                return "";
+            start += marker.Length;
+            var end = text.IndexOf(' ', start);
+            return end < 0 ? text[start..] : text[start..end];
+        }
+        return new SchemaColumn(
+            table, name, Value(line, "clr"), Value(line, "sql"),
+            Value(line, "required") == "true", Value(line, "enum") == "true",
+            Value(line, "maxLength"), false);
+    }
+
+    /// <summary>Navigation visibility and explicit relationship-config spelling are not physical schema: changing a
+    /// navigation from public to internal changes the emitted mapping calls but not the tables EF creates.</summary>
+    [Test]
+    public async Task SchemaId_NavigationPublicShapeChange_KeepsTheId() {
+        var internalShape = "domain Counter\nuses http\nuses sqlite\n"
+            + "Tally: entity {\n  Name: Text unique length(1, 20)\n}\n"
+            + "Owner: entity {\n  Code: Text unique\n  tallies: many Tally\n}";
+        var publicShape = "domain Counter\nuses http\nuses sqlite\n"
+            + "public entity Tally {\n  Name: Text unique length(1, 20)\n}\n"
+            + "public entity Owner {\n  Code: Text unique\n  tallies: many Tally\n}";
+
+        await Assert.That(SchemaIdOf(publicShape)).IsEqualTo(SchemaIdOf(internalShape));
     }
 
     [Test]

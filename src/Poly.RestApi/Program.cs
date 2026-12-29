@@ -42,7 +42,7 @@ builder.Services.AddScoped<PremiumPatronQueries>();
 
 var app = builder.Build();
 
-var schemaId = 702561207;
+var schemaId = 557686225;
 
 using (var scope = app.Services.CreateScope())
 {
@@ -50,7 +50,7 @@ using (var scope = app.Services.CreateScope())
     var created = await db.Database.EnsureCreatedAsync();
     if (created)
     {
-        await db.Database.ExecuteSqlRawAsync("PRAGMA user_version = 702561207");
+        await db.Database.ExecuteSqlRawAsync("PRAGMA user_version = 557686225");
     }
     else
     {

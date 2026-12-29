@@ -463,7 +463,8 @@ public class PackOracleTests {
 
     /// <summary>A file with tables and <c>user_version = 0</c> (made before this slice, or by another tool) cannot be
     /// vouched for, so it is a different schema: fail closed.</summary>
-    private async Task Boot_DatabaseWithTablesAndNoSchemaId_IsRefused(CancellationToken cancellationToken) {
+    [Test]
+    public async Task Boot_DatabaseWithTablesAndNoSchemaId_IsRefused(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await WithRunDirectory(async directory => {
             var database = Path.Combine(directory, "counter.db");
@@ -2010,11 +2011,13 @@ public class PackOracleTests {
         }
     }
 
-    /// <summary>The schema id's input must account for every column, foreign key and index the database really has: the
-    /// app is booted, the file it created is read back (EF's own output, not a second reading of the model), and each
-    /// table, column and key is looked up in the hashed input. A stage column (EF maps it by convention) or a foreign key
-    /// (derived from a navigation) that no line of the input names fails here.</summary>
-    private async Task SchemaId_Input_AccountsForEveryColumnForeignKeyAndIndexOfTheCreatedDatabase(CancellationToken cancellationToken) {
+    /// <summary>The schema id's input must account for every table, column, key, foreign key, check and index the database
+    /// really has: the app is booted, the file it created is read back (EF's own output, not a second reading of the
+    /// model), and every schema fact is compared with the hashed input. A stage column (EF maps it by convention), an
+    /// automatic foreign-key index, a constraint name or a foreign key derived from a navigation that no line of the
+    /// input names fails here.</summary>
+    [Test]
+    public async Task SchemaId_Input_AccountsForEveryColumnForeignKeyAndIndexOfTheCreatedDatabase(CancellationToken cancellationToken) {
         _ = cancellationToken;
         const string body = """
             Level: enum { Low, High }
@@ -2038,10 +2041,61 @@ public class PackOracleTests {
             """;
         var model = Counter("SchemaCover", body);
         var input = MinimalApiGeneratorFixture.For(model.Poly).SchemaIdInput();
-        var flat = new string(input.Where(c => !char.IsWhiteSpace(c)).ToArray());
-        var navigationNames = input.Split('\n').Where(l => l.StartsWith("navigation ", StringComparison.Ordinal))
-            .SelectMany(l => new[] { l.Split(' ')[1].Split('.')[0], l.Split(' ')[1].Split('.')[1], l.Split(' ')[3] }).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var unaccounted = new List<string>();
+        var inputLines = input.Split('\n', StringSplitOptions.RemoveEmptyEntries).ToList();
+
+        static string Field(string line, string key) {
+            var marker = " " + key + "=";
+            var start = line.IndexOf(marker, StringComparison.Ordinal);
+            if (start < 0)
+                return "";
+            start += marker.Length;
+            var end = line.IndexOf(' ', start);
+            return end < 0 ? line[start..] : line[start..end];
+        }
+
+        // Parse the structured input: each family of lines is keyed the same way the database reports it.
+        var inputTables = inputLines.Where(static line => line.StartsWith("table ", StringComparison.Ordinal))
+            .Select(static line => line["table ".Length..]).ToHashSet(StringComparer.Ordinal);
+        var inputColumnFacts = inputLines.Where(static line => line.StartsWith("column ", StringComparison.Ordinal))
+            .Select(static line => new { Parts = line.Split(' '), Line = line })
+            .ToDictionary(static item => (item.Parts[1], item.Parts[2]),
+                static item => (Required: Field(item.Line, "required") == "true", Sql: Field(item.Line, "sql")));
+        var inputPrimaryKeys = inputLines.Where(static line => line.StartsWith("primary-key ", StringComparison.Ordinal))
+            .ToDictionary(static line => line.Split(' ')[1],
+                static line => line[(line.IndexOf("cols=", StringComparison.Ordinal) + "cols=".Length)..], StringComparer.Ordinal);
+        var inputIndexes = inputLines.Where(static line => line.StartsWith("index ", StringComparison.Ordinal))
+            .Select(static line => new {
+                Line = line,
+                Parts = line.Split(' '),
+                Table = line.Split(' ')[1],
+                Name = line.Split(' ')[2],
+                Unique = line.Contains(" unique=true ", StringComparison.Ordinal),
+                Columns = line[(line.IndexOf("cols=", StringComparison.Ordinal) + "cols=".Length)..],
+            })
+            .ToDictionary(static index => (index.Table, index.Name));
+        var inputForeignKeys = inputLines.Where(static line => line.StartsWith("foreign-key ", StringComparison.Ordinal))
+            .Select(static line => new {
+                Line = line,
+                Parts = line.Split(' '),
+                Table = line.Split(' ')[1],
+                Name = line.Split(' ')[2],
+                Columns = line[(line.IndexOf("cols=", StringComparison.Ordinal) + "cols=".Length)..line.IndexOf(" principal=", StringComparison.Ordinal)],
+                PrincipalTable = line[(line.IndexOf("principal=", StringComparison.Ordinal) + "principal=".Length)..line.IndexOf('(', StringComparison.Ordinal)],
+                PrincipalColumns = line[(line.IndexOf('(', line.IndexOf("principal=", StringComparison.Ordinal)) + 1)..line.IndexOf(')', StringComparison.Ordinal)],
+                Required = line.Contains(" required=true ", StringComparison.Ordinal),
+                Delete = Field(line, "delete"),
+            })
+            .ToDictionary(static fk => (fk.Table, fk.Columns));
+        var inputChecks = inputLines.Where(static line => line.StartsWith("check ", StringComparison.Ordinal))
+            .Select(static line => new {
+                Table = line.Split(' ')[1],
+                Name = line.Split(' ')[2],
+                Sql = line[(line.IndexOf("sql=", StringComparison.Ordinal) + "sql=".Length)..],
+            })
+            .ToList();
+        var inputUniqueKeys = inputLines.Where(static line => line.StartsWith("unique-key ", StringComparison.Ordinal))
+            .Select(static line => (Table: line.Split(' ')[1], Name: line.Split(' ')[2]))
+            .ToHashSet();
 
         await WithRunDirectory(async directory => {
             await using (await PackOracle.BootAsync(model, options: new PackOracleBootOptions { RunDirectory = directory })) { }
@@ -2056,31 +2110,82 @@ public class PackOracleTests {
                     rows.Add(read(reader));
                 return rows;
             }
-            var tables = Query("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'", r => r.GetString(0));
-            await Assert.That(tables.Count).IsEqualTo(3);
-            foreach (var table in tables) {
-                var foreignKeys = Query($"SELECT \"from\" FROM pragma_foreign_key_list('{table}')", r => r.GetString(0)).ToHashSet();
-                foreach (var column in Query($"SELECT name FROM pragma_table_info('{table}')", r => r.GetString(0))) {
-                    var accounted =
-                        Regex.IsMatch(input, $@"^column \w+\.{Regex.Escape(column)} ", RegexOptions.Multiline)
-                        || (column == "CurrentStage" && Regex.IsMatch(input, @"^stage \w+\.CurrentStage ", RegexOptions.Multiline))
-                        || ((column == "Id" || column == "PolyId") && flat.Contains($"Property<int>(\"{column}\")", StringComparison.Ordinal))
-                        // The optimistic-concurrency token (#626, #653): a long shadow column, named by the printed model.
-                        || flat.Contains($"Property<long>(\"{column}\")", StringComparison.Ordinal)
-                        || (foreignKeys.Contains(column) && navigationNames.Contains(column.EndsWith("Id", StringComparison.Ordinal) ? column[..^2] : column));
-                    if (!accounted)
-                        unaccounted.Add($"{table}.{column}");
+            string Scalar(string sql) {
+                using var command = connection.CreateCommand();
+                command.CommandText = sql;
+                return Convert.ToString(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) ?? "";
+            }
+            var tableSql = Query("SELECT name || '\n' || sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'", r => r.GetString(0))
+                .ToDictionary(static row => row.Split('\n', 2)[0], static row => row.Split('\n', 2)[1], StringComparer.Ordinal);
+            var tables = tableSql.Keys.ToHashSet(StringComparer.Ordinal);
+            await Assert.That(inputTables).IsEquivalentTo(tables);
+
+            var actualColumns = new Dictionary<(string Table, string Column), (bool Required, string Sql)>();
+            var actualIndexes = new Dictionary<(string Table, string Name), (bool Unique, string Columns)>();
+            var actualForeignKeys = new Dictionary<(string Table, string Columns), (string Name, string PrincipalTable, string PrincipalColumns, bool Required, string Delete)>();
+            foreach (var (table, sql) in tableSql) {
+                var columns = Query($"SELECT name, type, \"notnull\" FROM pragma_table_info('{table}')", r =>
+                    $"{r.GetString(0)}|{r.GetString(1)}|{r.GetInt64(2)}");
+                foreach (var row in columns) {
+                    var parts = row.Split('|');
+                    actualColumns[(table, parts[0])] = (parts[2] == "1", parts[1]);
                 }
-                foreach (var index in Query($"SELECT name FROM pragma_index_list('{table}') WHERE origin = 'c'", r => r.GetString(0))) {
-                    foreach (var column in Query($"SELECT name FROM pragma_index_info('{index}')", r => r.GetString(0))) {
-                        if (!foreignKeys.Contains(column) && !flat.Contains($"HasIndex(x=>x.", StringComparison.Ordinal))
-                            unaccounted.Add($"{table} index on {column}");
-                    }
+                var actualPkColumns = Query($"SELECT name FROM pragma_table_info('{table}') WHERE pk > 0 ORDER BY pk", r => r.GetString(0));
+                await Assert.That(inputPrimaryKeys.GetValueOrDefault(table)).IsEqualTo(string.Join(",", actualPkColumns));
+
+                foreach (var name in Query($"SELECT name FROM pragma_index_list('{table}') WHERE origin = 'c'", r => r.GetString(0))) {
+                    var unique = Scalar($"SELECT \"unique\" FROM pragma_index_list('{table}') WHERE name = '{name}'") == "1";
+                    var indexColumns = Query($"SELECT name FROM pragma_index_info('{name}') ORDER BY seqno", r => r.GetString(0));
+                    actualIndexes[(table, name)] = (unique, string.Join(",", indexColumns));
+                }
+
+                var foreignKeyRows = Query($"SELECT id, \"from\", \"table\", \"to\", on_delete FROM pragma_foreign_key_list('{table}') ORDER BY id, seq", r =>
+                    $"{r.GetInt64(0)}|{r.GetString(1)}|{r.GetString(2)}|{r.GetString(3)}|{r.GetString(4)}");
+                foreach (var group in foreignKeyRows.GroupBy(static row => row.Split('|')[0])) {
+                    var rows = group.Select(static row => row.Split('|')).ToList();
+                    var fromColumns = string.Join(",", rows.Select(static row => row[1]));
+                    var principalTable = rows[0][2];
+                    var toColumns = string.Join(",", rows.Select(static row => row[3]));
+                    var onDelete = rows[0][4];
+                    var delete = onDelete switch {
+                        "RESTRICT" => "Restrict",
+                        "CASCADE" => "Cascade",
+                        _ => "ClientSetNull",
+                    };
+                    var fkColumnsQuoted = string.Join(", ", rows.Select(static row => "\"" + row[1] + "\""));
+                    var match = Regex.Match(sql,
+                        "CONSTRAINT \"([^\"]+)\" FOREIGN KEY \\(" + Regex.Escape(fkColumnsQuoted) + "\\) REFERENCES \""
+                        + Regex.Escape(principalTable) + "\"");
+                    await Assert.That(match.Success).IsTrue().Because($"{table} foreign key {fromColumns}");
+                    var required = fromColumns.Split(',').All(column => actualColumns[(table, column)].Required);
+                    actualForeignKeys[(table, fromColumns)] = (match.Groups[1].Value, principalTable, toColumns, required, delete);
                 }
             }
+            await Assert.That(inputColumnFacts).IsEquivalentTo(actualColumns);
+            await Assert.That(inputIndexes.Count).IsEqualTo(actualIndexes.Count);
+            foreach (var ((table, name), (unique, columns)) in actualIndexes) {
+                await Assert.That(inputIndexes.TryGetValue((table, name), out var index)).IsTrue().Because($"{table}.{name}");
+                await Assert.That(index!.Unique).IsEqualTo(unique).Because($"{table}.{name}");
+                await Assert.That(index.Columns).IsEqualTo(columns).Because($"{table}.{name}");
+            }
+            await Assert.That(inputForeignKeys.Count).IsEqualTo(actualForeignKeys.Count);
+            foreach (var ((table, columns), (name, principalTable, principalColumns, required, delete)) in actualForeignKeys) {
+                await Assert.That(inputForeignKeys.TryGetValue((table, columns), out var foreignKey)).IsTrue().Because($"{table}.{columns}");
+                await Assert.That(foreignKey!.Name).IsEqualTo(name).Because($"{table}.{columns}");
+                await Assert.That(foreignKey.PrincipalTable).IsEqualTo(principalTable).Because($"{table}.{columns}");
+                await Assert.That(foreignKey.PrincipalColumns).IsEqualTo(principalColumns).Because($"{table}.{columns}");
+                await Assert.That(foreignKey.Required).IsEqualTo(required).Because($"{table}.{columns}");
+                await Assert.That(foreignKey.Delete).IsEqualTo(delete).Because($"{table}.{columns}");
+            }
+            foreach (var check in inputChecks)
+                await Assert.That(tableSql[check.Table]).Contains($"CONSTRAINT \"{check.Name}\" CHECK ({check.Sql})").Because($"{check.Table}.{check.Name}");
+            foreach (var uniqueKey in inputUniqueKeys)
+                await Assert.That(tableSql[uniqueKey.Table]).Contains($"CONSTRAINT \"{uniqueKey.Name}\" UNIQUE (").Because($"{uniqueKey.Table}.{uniqueKey.Name}");
+            var actualCheckNames = tableSql.SelectMany(pair =>
+                    Regex.Matches(pair.Value, "CONSTRAINT \"([^\"]+)\" CHECK").Select(match => (pair.Key, Name: match.Groups[1].Value)))
+                .ToHashSet();
+            await Assert.That(inputChecks.Select(static check => (check.Table, check.Name)).ToHashSet()).IsEquivalentTo(actualCheckNames);
         });
-
-        await Assert.That(unaccounted).IsEmpty();
     }
     // ───────────────────────────── shared read-mostly boots (G-12) ─────────────────────────────
 
@@ -2853,10 +2958,8 @@ public class PackOracleTests {
         var cases = new List<TestCase> {
             new("PackOracleTests/Boot_OldSchemaDatabase_ExitsWithClearMessage", "fixture=schema", "existing assertions pass", async ct => { await Boot_OldSchemaDatabase_ExitsWithClearMessage("required property added", "Tally: entity {\n  Name: Text unique length(1, 20)\n  N: Number default(0) range(0, 1000000)\n  Label: Text length(1, 10)\n  Bump: action { assign N to N + 1 }\n}", ct); return CaseObservation.Pass("passed"); }),
             new("PackOracleTests/Boot_SameSchema_Twice_Serves", "fixture=schema", "existing assertions pass", async ct => { await Boot_SameSchema_Twice_Serves(ct); return CaseObservation.Pass("passed"); }),
-            new("PackOracleTests/Boot_DatabaseWithTablesAndNoSchemaId_IsRefused", "fixture=schema", "existing assertions pass", async ct => { await Boot_DatabaseWithTablesAndNoSchemaId_IsRefused(ct); return CaseObservation.Pass("passed"); }),
-            new("PackOracleTests/SchemaId_Input_AccountsForEveryColumnForeignKeyAndIndexOfTheCreatedDatabase", "fixture=schema", "existing assertions pass", async ct => { await SchemaId_Input_AccountsForEveryColumnForeignKeyAndIndexOfTheCreatedDatabase(ct); return CaseObservation.Pass("passed"); }),
         };
-        await CaseRunner.RunAsync("PackOracleTests/schema", cases, expectedCount: 4);
+        await CaseRunner.RunAsync("PackOracleTests/schema", cases, expectedCount: 2);
     }
 
     // Regrouped by fixture subset: the original test methods are the cases of this combined suite.

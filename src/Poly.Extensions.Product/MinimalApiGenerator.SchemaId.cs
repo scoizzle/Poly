@@ -4,7 +4,6 @@ using System.Text;
 
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
-using Poly.Extensions.CSharp;
 
 using Poly.Interpretation;
 namespace Poly.Extensions.Product;
@@ -18,51 +17,19 @@ public sealed partial class MinimalApiGenerator {
     internal int SchemaId() => FoldSchemaId(SchemaIdInput());
 
     /// <summary>
-    /// What the schema id hashes: the storage pack's own printed <c>OnModelCreating</c> (tables, columns, keys, indexes,
-    /// relationships, check constraints, column defaults), the column CLR type and requiredness, the stage column of an
-    /// entity with stages, and the navigations (EF derives a foreign key from its navigation): the model, not the host.
-    /// Routes, DTOs, action bodies, policies, comments and the EF version are not in it. Line endings are normalised to
-    /// <c>\n</c> (the writer uses <see cref="Environment.NewLine"/>) and nothing else is.
+    /// What the schema id hashes: the physical schema the emitted DbContext creates — every table, column
+    /// (name, CLR type, SQL type, requiredness, length, default), check constraint, primary key, alternate key,
+    /// foreign key (columns, requiredness, delete behaviour), index (unique flag, columns, name), stage column and
+    /// enum ordinal order, including the outbox/inbox tables a boundary workspace adds. Navigation visibility,
+    /// explicit relationship-config spelling, model annotations and routes are not part of it. Line endings are
+    /// normalised to <c>\n</c>.
     /// </summary>
     internal string SchemaIdInput() {
-        var context = new DbContextGenerator(_domain, _storageModel, legacySchemaText: true).GenerateCompilationUnit();
-        var onModelCreating = context.Types.OfType<TypeDefinitionNode>().Single().Methods!
-            .Single(m => string.Equals(m.Name, "OnModelCreating", StringComparison.Ordinal));
-        var input = new StringBuilder("poly-schema-id/1\n")
-            .Append(new CSharpWriter(
-                    DomainSessionEmitExtensions.MemberNameMap(_domain), CSharpEmit.CSharpNamespace(_domain),
-                    CSharpEmit.DomainTypeNames(_domain))
-                .Write(onModelCreating.Body!)).Append('\n');
-        foreach (var store in _storageModel.Entities) {
-            foreach (var column in store.Columns)
-                input.Append($"column {store.Name}.{column.ColumnName} {column.ClrTypeName} required={column.IsRequired}\n");
-            if (store.HasStages)
-                input.Append($"stage {store.Name}.{store.StagePropertyName} {store.StageEnumTypeName} stored=enum\n");
-            foreach (var navigation in store.CollectionNavigations.Concat(store.ReferenceNavigations))
-                input.Append($"navigation {store.Name}.{navigation.PropertyName} -> {navigation.TargetEntityName} "
-                    + $"collection={navigation.IsCollection} owns={navigation.SourceOwnsTarget} "
-                    + $"cardinality={navigation.Source.Cardinality} inverse={navigation.InversePropertyName}\n");
-        }
-        // Enum columns persist by member ordinal, so member order is schema: reordering or inserting a
-        // member changes every stored value of that enum. Append each stored enum's member ordinals and
-        // each stage enum's stage ordinals (the one enum ordering the columns do not name directly).
-        var emittedEnums = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var store in _storageModel.Entities) {
-            foreach (var column in store.Columns.Where(static c => c.IsEnum)) {
-                if (!emittedEnums.Add(column.DomainType))
-                    continue;
-                DomainEnums.ByName(_domain).TryGetValue(column.DomainType, out var enumType);
-                if (enumType is not null)
-                    input.Append($"enum {enumType.Name}: {Ordinals(enumType.MemberNames)}\n");
-            }
-            if (store.HasStages && store.StageEnumTypeName is { } stageEnum) {
-                var entity = _domain.Types.OfType<Entity>().FirstOrDefault(e =>
-                    string.Equals(e.Name, store.Name, StringComparison.Ordinal));
-                if (entity is not null && emittedEnums.Add(stageEnum))
-                    input.Append($"stage-enum {stageEnum}: {Ordinals(entity.Stages.Select(s => s.Name))}\n");
-            }
-        }
-        return NormalizeSchemaIdInput(input.ToString());
+        var generator = new DbContextGenerator(
+            _domain, _storageModel,
+            includeOutbox: DbContextGenerator.IncludesOutbox(_domain),
+            includeInbox: DbContextGenerator.IncludesInbox(_domain));
+        return NormalizeSchemaIdInput(generator.SchemaIdInput());
     }
 
     private static string Ordinals(IEnumerable<string> members) =>

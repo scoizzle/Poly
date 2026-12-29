@@ -126,8 +126,10 @@ public sealed class GeneratedHostEventBridgeTests {
         return (assembly, texts);
     }
 
-    private static string RunProbe(Assembly assembly, string typeName = "EventBridgeProbe.Probe") {
+    private static async Task<string> RunProbe(Assembly assembly, string typeName = "EventBridgeProbe.Probe") {
         var result = assembly.GetType(typeName)!.GetMethod("Run")!.Invoke(null, null);
+        if (result is Task<string> pending)
+            return await pending;
         return result as string ?? "";
     }
 
@@ -175,6 +177,7 @@ public sealed class GeneratedHostEventBridgeTests {
         var compiled = Compile();
         const string probe = """
             using System;
+            using System.Threading.Tasks;
             using System.Linq;
             using Consumer;
             using Microsoft.Data.Sqlite;
@@ -196,7 +199,7 @@ public sealed class GeneratedHostEventBridgeTests {
                 private static T Must<T>(DomainResult<T> result) =>
                     result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
 
-                public static string Run()
+                public static async Task<string> Run()
                 {
                     using var producerConnection = new SqliteConnection("Data Source=:memory:");
                     producerConnection.Open();
@@ -296,7 +299,7 @@ public sealed class GeneratedHostEventBridgeTests {
             }
             """;
         var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
-        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        await Assert.That(await RunProbe(assembly)).IsEqualTo("ok");
 
         // Simulator parity: the direct relationship hydrates only the related receiver row.
         var simulator = new WorkspaceSimulator(compiled);
@@ -455,6 +458,7 @@ public sealed class GeneratedHostEventBridgeTests {
 
         const string probe = """
             using System;
+            using System.Threading.Tasks;
             using System.Linq;
             using System.Threading;
             using Alpha;
@@ -479,7 +483,7 @@ public sealed class GeneratedHostEventBridgeTests {
                 private static T Must<T>(DomainResult<T> result) =>
                     result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
 
-                public static string Run()
+                public static async Task<string> Run()
                 {
                     var port = new Port();
                     using var alphaConnection = new SqliteConnection("Data Source=:memory:");
@@ -529,7 +533,7 @@ public sealed class GeneratedHostEventBridgeTests {
                     using (var alphaDb = new AlphaDbContext(alphaOptions))
                     {
                         var actions = new RunActions(alphaDb, dispatcher);
-                        var finished = actions.FinishAsync("r1", "done", CancellationToken.None).GetAwaiter().GetResult();
+                        var finished = await actions.FinishAsync("r1", "done", CancellationToken.None);
                         if (!finished.IsSuccess)
                             return "chained finish failed: " + finished.ErrorMessage;
                     }
@@ -557,7 +561,7 @@ public sealed class GeneratedHostEventBridgeTests {
                     using (var alphaDb = new AlphaDbContext(alphaOptions))
                     {
                         var actions = new RunActions(alphaDb, unwiredDispatcher);
-                        var failed = actions.FinishAsync("r2", "done", CancellationToken.None).GetAwaiter().GetResult();
+                        var failed = await actions.FinishAsync("r2", "done", CancellationToken.None);
                         if (failed.IsSuccess || failed.Error?.Kind != DomainFailureKind.MissingHandler)
                             return $"missing chained dependency did not fail MissingHandler: {failed.Error?.Kind}";
                     }
@@ -581,7 +585,7 @@ public sealed class GeneratedHostEventBridgeTests {
             }
             """;
         var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
-        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        await Assert.That(await RunProbe(assembly)).IsEqualTo("ok");
 
         var simulator = new WorkspaceSimulator(compiled);
         var run = simulator.Create("alpha", "Run", new Dictionary<string, object?> { ["Id"] = "r1" });
@@ -626,6 +630,7 @@ public sealed class GeneratedHostEventBridgeTests {
 
         const string probe = """
             using System;
+            using System.Threading.Tasks;
             using System.Linq;
             using Consumer;
             using Microsoft.Data.Sqlite;
@@ -648,7 +653,7 @@ public sealed class GeneratedHostEventBridgeTests {
                 private static T Must<T>(DomainResult<T> result) =>
                     result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
 
-                public static string Run()
+                public static async Task<string> Run()
                 {
                     using var producerConnection = new SqliteConnection("Data Source=:memory:");
                     producerConnection.Open();
@@ -679,7 +684,7 @@ public sealed class GeneratedHostEventBridgeTests {
                     using (var db = new ProducerDbContext(producerOptions))
                     {
                         var actions = new RunActions(db, dispatcher);
-                        var fired = actions.FinishAsync("run_abc", "ok", System.Threading.CancellationToken.None).GetAwaiter().GetResult();
+                        var fired = await actions.FinishAsync("run_abc", "ok", System.Threading.CancellationToken.None);
                         if (!fired.IsSuccess)
                             return $"shadow-key relationship dispatch failed: {fired.ErrorMessage}";
                     }
@@ -708,7 +713,7 @@ public sealed class GeneratedHostEventBridgeTests {
             }
             """;
         var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
-        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        await Assert.That(await RunProbe(assembly)).IsEqualTo("ok");
 
         var simulator = new WorkspaceSimulator(compiled);
         var run = simulator.Create("producer", "Run", new Dictionary<string, object?> { ["Id"] = "run_abc" });
@@ -748,6 +753,7 @@ public sealed class GeneratedHostEventBridgeTests {
 
         const string probe = """
             using System;
+            using System.Threading.Tasks;
             using System.Linq;
             using Consumer;
             using Microsoft.Data.Sqlite;
@@ -770,7 +776,7 @@ public sealed class GeneratedHostEventBridgeTests {
                 private static T Must<T>(DomainResult<T> result) =>
                     result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
 
-                public static string Run()
+                public static async Task<string> Run()
                 {
                     using var producerConnection = new SqliteConnection("Data Source=:memory:");
                     producerConnection.Open();
@@ -801,7 +807,7 @@ public sealed class GeneratedHostEventBridgeTests {
                     using (var db = new ProducerDbContext(producerOptions))
                     {
                         var actions = new RunActions(db, dispatcher);
-                        var fired = actions.FinishAsync("run_abc", "ok", System.Threading.CancellationToken.None).GetAwaiter().GetResult();
+                        var fired = await actions.FinishAsync("run_abc", "ok", System.Threading.CancellationToken.None);
                         if (!fired.IsSuccess)
                             return $"uuid relationship dispatch failed: {fired.ErrorMessage}";
                     }
@@ -826,7 +832,7 @@ public sealed class GeneratedHostEventBridgeTests {
             }
             """;
         var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
-        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        await Assert.That(await RunProbe(assembly)).IsEqualTo("ok");
 
         var simulator = new WorkspaceSimulator(compiled);
         var run = simulator.Create("producer", "Run", new Dictionary<string, object?> { ["Id"] = "run_abc" });
@@ -867,6 +873,7 @@ public sealed class GeneratedHostEventBridgeTests {
 
         const string probe = """
             using System;
+            using System.Threading.Tasks;
             using System.Linq;
             using Consumer;
             using Microsoft.Data.Sqlite;
@@ -888,7 +895,7 @@ public sealed class GeneratedHostEventBridgeTests {
                 private static T Must<T>(DomainResult<T> result) =>
                     result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
 
-                public static string Run()
+                public static async Task<string> Run()
                 {
                     using var consumerConnection = new SqliteConnection("Data Source=:memory:");
                     consumerConnection.Open();
@@ -931,7 +938,7 @@ public sealed class GeneratedHostEventBridgeTests {
             }
             """;
         var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
-        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        await Assert.That(await RunProbe(assembly)).IsEqualTo("ok");
 
         var simulator = new WorkspaceSimulator(compiled);
         var row = simulator.Create("consumer", "ProjectionResult", new Dictionary<string, object?> {
@@ -982,6 +989,7 @@ public sealed class GeneratedHostEventBridgeTests {
 
         const string probe = """
             using System;
+            using System.Threading.Tasks;
             using System.Linq;
             using Consumer;
             using Microsoft.Data.Sqlite;
@@ -998,7 +1006,7 @@ public sealed class GeneratedHostEventBridgeTests {
                 private static T Must<T>(DomainResult<T> result) =>
                     result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
 
-                public static string Run()
+                public static async Task<string> Run()
                 {
                     using var consumerConnection = new SqliteConnection("Data Source=:memory:");
                     consumerConnection.Open();
@@ -1018,9 +1026,8 @@ public sealed class GeneratedHostEventBridgeTests {
                             throw new InvalidOperationException("synchronous bridge should not be used on the async path"),
                         ConsumerObserveDraftRecordedHandlerAsync = bridge.HandleAsync,
                     };
-                    var dispatched = dispatcher.HandleAsync(
-                        "p1", 1, "p1", "reason", System.Threading.CancellationToken.None)
-                        .GetAwaiter().GetResult();
+                    var dispatched = await dispatcher.HandleAsync(
+                        "p1", 1, "p1", "reason", System.Threading.CancellationToken.None);
                     if (!dispatched.IsSuccess)
                         return $"async dispatch failed: {dispatched.ErrorMessage}";
                     using (var verify = new ConsumerDbContext(consumerOptions))
@@ -1035,7 +1042,7 @@ public sealed class GeneratedHostEventBridgeTests {
             }
             """;
         var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
-        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        await Assert.That(await RunProbe(assembly)).IsEqualTo("ok");
     }
 
     private const string RequiredConsumer = """
@@ -1112,6 +1119,7 @@ public sealed class GeneratedHostEventBridgeTests {
 
         const string probe = """
             using System;
+            using System.Threading.Tasks;
             using System.Linq;
             using Consumer;
             using Microsoft.Data.Sqlite;
@@ -1133,7 +1141,7 @@ public sealed class GeneratedHostEventBridgeTests {
                 private static T Must<T>(DomainResult<T> result) =>
                     result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
 
-                public static string Run()
+                public static async Task<string> Run()
                 {
                     using var consumerConnection = new SqliteConnection("Data Source=:memory:");
                     consumerConnection.Open();
@@ -1193,7 +1201,7 @@ public sealed class GeneratedHostEventBridgeTests {
             }
             """;
         var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
-        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        await Assert.That(await RunProbe(assembly)).IsEqualTo("ok");
 
         var simulator = new WorkspaceSimulator(compiled);
         var run = simulator.Create("producer", "DecompositionRun", new Dictionary<string, object?> { ["Id"] = "p1" });

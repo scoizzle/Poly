@@ -198,8 +198,12 @@ public sealed class WorkspaceEventBridgeRoutingTests {
         return (assembly, texts);
     }
 
-    private static string RunProbe(Assembly assembly) =>
-        assembly.GetType("EventBridgeProbe.Probe")!.GetMethod("Run")!.Invoke(null, null) as string ?? "";
+    private static async Task<string> RunProbe(Assembly assembly) {
+        var result = assembly.GetType("EventBridgeProbe.Probe")!.GetMethod("Run")!.Invoke(null, null);
+        if (result is Task<string> pending)
+            return await pending;
+        return result as string ?? "";
+    }
 
     [Test]
     public async Task HostEventBridge_StatelessHandler_InvokesPayloadValidationWithoutTargetRow_SimulatorParity() {
@@ -219,6 +223,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
 
         const string probe = """
             using System;
+            using System.Threading.Tasks;
             using System.Linq;
             using Consumer;
             using Microsoft.Data.Sqlite;
@@ -240,7 +245,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                 private static T Must<T>(DomainResult<T> result) =>
                     result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
 
-                public static string Run()
+                public static async Task<string> Run()
                 {
                     using var producerConnection = new SqliteConnection("Data Source=:memory:");
                     producerConnection.Open();
@@ -277,7 +282,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                     using (var producerDb = new ProducerDbContext(producerOptions))
                     {
                         var actions = new RunActions(producerDb, dispatcher);
-                        var failed = actions.FireAsync(runId, "", System.Threading.CancellationToken.None).GetAwaiter().GetResult();
+                        var failed = await actions.FireAsync(runId, "", System.Threading.CancellationToken.None);
                         if (failed.IsSuccess || failed.Error?.Kind != DomainFailureKind.Policy)
                             return $"failing stateless handler did not propagate Policy: {failed.Error?.Kind}";
                     }
@@ -289,7 +294,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                     using (var producerDb = new ProducerDbContext(producerOptions))
                     {
                         var actions = new RunActions(producerDb, dispatcher);
-                        var fired = actions.FireAsync(runId, "hello", System.Threading.CancellationToken.None).GetAwaiter().GetResult();
+                        var fired = await actions.FireAsync(runId, "hello", System.Threading.CancellationToken.None);
                         if (!fired.IsSuccess)
                             return $"valid stateless dispatch failed: {fired.ErrorMessage}";
                     }
@@ -308,7 +313,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
             }
             """;
         var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
-        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        await Assert.That(await RunProbe(assembly)).IsEqualTo("ok");
 
         var simulator = new WorkspaceSimulator(compiled);
         var producer = simulator.Create("producer", "Run");
@@ -358,6 +363,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
 
         const string probe = """
             using System;
+            using System.Threading.Tasks;
             using System.Linq;
             using Consumer;
             using Microsoft.Data.Sqlite;
@@ -379,7 +385,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                 private static T Must<T>(DomainResult<T> result) =>
                     result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
 
-                public static string Run()
+                public static async Task<string> Run()
                 {
                     using var producerConnection = new SqliteConnection("Data Source=:memory:");
                     producerConnection.Open();
@@ -419,7 +425,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                     using (var db = new ProducerDbContext(producerOptions))
                     {
                         var actions = new RunActions(db, dispatcher);
-                        var fired = actions.FireAsync(firstRunId, "why", System.Threading.CancellationToken.None).GetAwaiter().GetResult();
+                        var fired = await actions.FireAsync(firstRunId, "why", System.Threading.CancellationToken.None);
                         if (!fired.IsSuccess)
                             return $"relationship dispatch failed: {fired.ErrorMessage}";
                     }
@@ -445,7 +451,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                         db.Set<global::Producer.Run>().Add(run);
                         db.SaveChanges();
                         var actions = new RunActions(db, dispatcher);
-                        var empty = actions.FireAsync(emptyRunId, "why", System.Threading.CancellationToken.None).GetAwaiter().GetResult();
+                        var empty = await actions.FireAsync(emptyRunId, "why", System.Threading.CancellationToken.None);
                         if (!empty.IsSuccess)
                             return $"zero-related dispatch did not succeed as a no-op: {empty.ErrorMessage}";
                     }
@@ -459,7 +465,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
             }
             """;
         var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
-        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        await Assert.That(await RunProbe(assembly)).IsEqualTo("ok");
 
         var simulator = new WorkspaceSimulator(compiled);
         var run = simulator.Create("producer", "Run");
@@ -513,6 +519,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
 
         const string probe = """
             using System;
+            using System.Threading.Tasks;
             using System.Linq;
             using Consumer;
             using Microsoft.Data.Sqlite;
@@ -535,7 +542,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                 private static T Must<T>(DomainResult<T> result) =>
                     result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
 
-                public static string Run()
+                public static async Task<string> Run()
                 {
                     using var producerConnection = new SqliteConnection("Data Source=:memory:");
                     producerConnection.Open();
@@ -566,7 +573,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                     using (var db = new ProducerDbContext(producerOptions))
                     {
                         var actions = new RunActions(db, dispatcher);
-                        var fired = actions.FireAsync("run_abc", "ok", System.Threading.CancellationToken.None).GetAwaiter().GetResult();
+                        var fired = await actions.FireAsync("run_abc", "ok", System.Threading.CancellationToken.None);
                         if (!fired.IsSuccess)
                             return $"shadow-key relationship dispatch failed: {fired.ErrorMessage}";
                     }
@@ -600,7 +607,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                         db.Set<global::Producer.Run>().Add(run);
                         db.SaveChanges();
                         var actions = new RunActions(db, dispatcher);
-                        var updated = actions.FireAsync("anything", "again", System.Threading.CancellationToken.None).GetAwaiter().GetResult();
+                        var updated = await actions.FireAsync("anything", "again", System.Threading.CancellationToken.None);
                         if (!updated.IsSuccess)
                             return $"second shadow-key dispatch failed: {updated.ErrorMessage}";
                     }
@@ -626,7 +633,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
             }
             """;
         var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
-        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        await Assert.That(await RunProbe(assembly)).IsEqualTo("ok");
 
         var simulator = new WorkspaceSimulator(compiled);
         var run = simulator.Create("producer", "Run", new Dictionary<string, object?> { ["Id"] = "42" });
@@ -777,6 +784,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
 
         const string probe = """
             using System;
+            using System.Threading.Tasks;
             using System.Linq;
             using System.Threading;
             using Consumer;
@@ -799,7 +807,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                 private static T Must<T>(DomainResult<T> result) =>
                     result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
 
-                public static string Run()
+                public static async Task<string> Run()
                 {
                     using var producerConnection = new SqliteConnection("Data Source=:memory:");
                     producerConnection.Open();
@@ -835,7 +843,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                     using (var db = new ProducerDbContext(producerOptions))
                     {
                         var actions = new RunActions(db, dispatcher);
-                        var fired = actions.FireAsync(runId, new ConditionalPayload { Slot = "a", Note = "changed" }, CancellationToken.None).GetAwaiter().GetResult();
+                        var fired = await actions.FireAsync(runId, new ConditionalPayload { Slot = "a", Note = "changed" }, CancellationToken.None);
                         if (!fired.IsSuccess)
                             return $"conditional dispatch failed: {fired.ErrorMessage}";
                     }
@@ -858,7 +866,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                     using (var db = new ProducerDbContext(producerOptions))
                     {
                         var actions = new RunActions(db, dispatcher);
-                        var fired = actions.FireAsync(runId, new ConditionalPayload { Slot = "b", Note = "second" }, CancellationToken.None).GetAwaiter().GetResult();
+                        var fired = await actions.FireAsync(runId, new ConditionalPayload { Slot = "b", Note = "second" }, CancellationToken.None);
                         if (!fired.IsSuccess)
                             return $"second conditional dispatch failed: {fired.ErrorMessage}";
                     }
@@ -881,7 +889,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
             }
             """;
         var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
-        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        await Assert.That(await RunProbe(assembly)).IsEqualTo("ok");
 
         var simulator = new WorkspaceSimulator(compiled);
         var run = simulator.Create("producer", "Run");
@@ -940,6 +948,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
 
         const string probe = """
             using System;
+            using System.Threading.Tasks;
             using System.Linq;
             using System.Threading;
             using Consumer;
@@ -963,7 +972,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                 private static T Must<T>(DomainResult<T> result) =>
                     result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
 
-                public static string Run()
+                public static async Task<string> Run()
                 {
                     using var producerConnection = new SqliteConnection("Data Source=:memory:");
                     producerConnection.Open();
@@ -997,9 +1006,9 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                     using (var db = new ProducerDbContext(producerOptions))
                     {
                         var actions = new RunActions(db, dispatcher);
-                        var invalid = actions.FireAsync(runId,
+                        var invalid = await actions.FireAsync(runId,
                             new FilterPayload { RequiredLabel = "", Slot = "a", Priority = Priority.High, Note = "changed" },
-                            CancellationToken.None).GetAwaiter().GetResult();
+                            CancellationToken.None);
                         if (invalid.IsSuccess || invalid.Error?.Kind != DomainFailureKind.Length)
                             return $"invalid unused constrained field did not fail Length at producer: {invalid.Error?.Kind}";
                         if (invalid.Error?.ElementPath != "request.requiredLabel")
@@ -1019,9 +1028,9 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                     using (var db = new ProducerDbContext(producerOptions))
                     {
                         var actions = new RunActions(db, dispatcher);
-                        var ok = actions.FireAsync(runId,
+                        var ok = await actions.FireAsync(runId,
                             new FilterPayload { RequiredLabel = "ok", Slot = "a", Priority = Priority.High, Note = "changed" },
-                            CancellationToken.None).GetAwaiter().GetResult();
+                            CancellationToken.None);
                         if (!ok.IsSuccess)
                             return $"valid filtered dispatch failed: {ok.ErrorMessage}";
                     }
@@ -1060,7 +1069,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
             }
             """;
         var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
-        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        await Assert.That(await RunProbe(assembly)).IsEqualTo("ok");
 
         var simulator = new WorkspaceSimulator(compiled);
         var run = simulator.Create("producer", "Run");
@@ -1159,6 +1168,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
 
         const string probe = """
             using System;
+            using System.Threading.Tasks;
             using System.Linq;
             using System.Threading;
             using Consumer;
@@ -1182,7 +1192,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                 private static T Must<T>(DomainResult<T> result) =>
                     result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
 
-                public static string Run()
+                public static async Task<string> Run()
                 {
                     using var producerConnection = new SqliteConnection("Data Source=:memory:");
                     producerConnection.Open();
@@ -1212,7 +1222,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                     using (var db = new ProducerDbContext(producerOptions))
                     {
                         var actions = new RunActions(db, dispatcher);
-                        var invalid = actions.FireAsync(invalidRunId, "hello", CancellationToken.None).GetAwaiter().GetResult();
+                        var invalid = await actions.FireAsync(invalidRunId, "hello", CancellationToken.None);
                         if (invalid.IsSuccess || invalid.Error?.Kind != DomainFailureKind.Length)
                             return $"unused constrained field did not fail Length at producer: {invalid.Error?.Kind}";
                         if (invalid.Error?.ElementPath != "PingPayload.requiredLabel")
@@ -1226,7 +1236,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                     using (var db = new ProducerDbContext(producerOptions))
                     {
                         var actions = new RunActions(db, dispatcher);
-                        var valid = actions.FireAsync(validRunId, "hello", CancellationToken.None).GetAwaiter().GetResult();
+                        var valid = await actions.FireAsync(validRunId, "hello", CancellationToken.None);
                         if (!valid.IsSuccess)
                             return $"valid stateless dispatch failed: {valid.ErrorMessage}";
                     }
@@ -1238,7 +1248,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                     using (var db = new ProducerDbContext(producerOptions))
                     {
                         var actions = new RunActions(db, dispatcher);
-                        var invalidCarried = actions.FireAsync(carriedRunId, "", CancellationToken.None).GetAwaiter().GetResult();
+                        var invalidCarried = await actions.FireAsync(carriedRunId, "", CancellationToken.None);
                         if (invalidCarried.IsSuccess || invalidCarried.Error?.Kind != DomainFailureKind.Policy)
                             return $"carried-field guard did not fail Policy: {invalidCarried.Error?.Kind}";
                     }
@@ -1252,7 +1262,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
             }
             """;
         var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
-        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        await Assert.That(await RunProbe(assembly)).IsEqualTo("ok");
 
         var simulator = new WorkspaceSimulator(compiled);
         var invalidRun = simulator.Create("producer", "Run", new Dictionary<string, object?> { ["requiredLabel"] = "" });
@@ -1300,6 +1310,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
 
         const string probe = """
             using System;
+            using System.Threading.Tasks;
             using System.Linq;
             using Consumer;
             using Microsoft.Data.Sqlite;
@@ -1320,7 +1331,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                 private static T Must<T>(DomainResult<T> result) =>
                     result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
 
-                public static string Run()
+                public static async Task<string> Run()
                 {
                     using var producerConnection = new SqliteConnection("Data Source=:memory:");
                     producerConnection.Open();
@@ -1355,7 +1366,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                     using (var db = new ProducerDbContext(producerOptions))
                     {
                         var actions = new RunActions(db, dispatcher);
-                        var failed = actions.FireAsync(runId, "bad", System.Threading.CancellationToken.None).GetAwaiter().GetResult();
+                        var failed = await actions.FireAsync(runId, "bad", System.Threading.CancellationToken.None);
                         // Row "a" fails Length on aMark and row "b" fails Pattern on bMark; the key-ordered
                         // query visits "a" first, so the handler reports Length.
                         if (failed.IsSuccess || failed.Error?.Kind != DomainFailureKind.Length)
@@ -1377,7 +1388,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                     using (var db = new ProducerDbContext(producerOptions))
                     {
                         var actions = new RunActions(db, dispatcher);
-                        var updated = actions.FireAsync(runId, "x", System.Threading.CancellationToken.None).GetAwaiter().GetResult();
+                        var updated = await actions.FireAsync(runId, "x", System.Threading.CancellationToken.None);
                         if (!updated.IsSuccess)
                             return $"successful multi-row delivery failed: {updated.ErrorMessage}";
                     }
@@ -1397,7 +1408,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
             }
             """;
         var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
-        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        await Assert.That(await RunProbe(assembly)).IsEqualTo("ok");
 
         var simulator = new WorkspaceSimulator(compiled);
         var run = simulator.Create("producer", "Run");

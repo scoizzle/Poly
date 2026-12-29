@@ -239,8 +239,10 @@ public sealed class WorkspaceCodegenWave4Tests {
         return (assembly, texts);
     }
 
-    private static string RunProbe(Assembly assembly, string typeName = "Wave4Probe.Probe") {
+    private static async Task<string> RunProbe(Assembly assembly, string typeName = "Wave4Probe.Probe") {
         var result = assembly.GetType(typeName)!.GetMethod("Run")!.Invoke(null, null);
+        if (result is Task<string> pending)
+            return await pending;
         return result as string ?? "";
     }
 
@@ -257,6 +259,7 @@ public sealed class WorkspaceCodegenWave4Tests {
             using System;
             using System.Linq;
             using System.Reflection;
+            using System.Threading.Tasks;
             using Billing;
             using Cutover;
             using Decomposition;
@@ -281,7 +284,7 @@ public sealed class WorkspaceCodegenWave4Tests {
                 private static T Must<T>(DomainResult<T> result) =>
                     result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
 
-                public static string Run()
+                public static async Task<string> Run()
                 {
                     var contexts = typeof(Probe).Assembly.GetTypes()
                         .Where(t => !t.IsAbstract && typeof(DbContext).IsAssignableFrom(t))
@@ -328,11 +331,11 @@ public sealed class WorkspaceCodegenWave4Tests {
                             || entityType.FindProperty("BillingEntitlementAccess") is not null)
                             return "injected access port was mapped as a column";
                         var adapter = new BillingEntitlementAccessAdapter(entitlementOptions);
-                        var wired = loaded.DelegateUsage(2, adapter).GetAwaiter().GetResult();
+                        var wired = await loaded.DelegateUsage(2, adapter);
                         if (!wired.IsSuccess)
                             return $"wired DelegateUsage failed: {wired.ErrorMessage}";
-                        var missing = verify.QuotaMeters.Single(entity => entity.Id == "q2")
-                            .DelegateUsage(1, adapter).GetAwaiter().GetResult();
+                        var missing = await verify.QuotaMeters.Single(entity => entity.Id == "q2")
+                            .DelegateUsage(1, adapter);
                         if (missing.IsSuccess || missing.Error?.Kind != DomainFailureKind.MissingTarget)
                             return $"missing target was not MissingTarget: {missing.Error?.Kind}";
                     }
@@ -341,7 +344,7 @@ public sealed class WorkspaceCodegenWave4Tests {
             }
             """;
         var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
-        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        await Assert.That(await RunProbe(assembly)).IsEqualTo("ok");
     }
 
     [Test]
@@ -451,7 +454,7 @@ public sealed class WorkspaceCodegenWave4Tests {
             }
             """;
         var (assembly, files) = CompileWorkspaceAssembly(compiled, probe);
-        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        await Assert.That(await RunProbe(assembly)).IsEqualTo("ok");
 
         // #1589: a prefixed identity or default(Guid) is minted by Poly and cannot collide; no ExistsWithId probe is emitted.
         var item = files["Mint/Item.cs"];
@@ -528,7 +531,7 @@ public sealed class WorkspaceCodegenWave4Tests {
             }
             """;
         var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
-        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        await Assert.That(await RunProbe(assembly)).IsEqualTo("ok");
 
         var contractType = assembly.GetType("Claims.Contract")!;
         var claimType = assembly.GetType("Claims.Claim")!;

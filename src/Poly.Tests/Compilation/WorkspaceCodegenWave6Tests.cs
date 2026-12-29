@@ -192,8 +192,12 @@ public sealed class WorkspaceCodegenWave6Tests {
         return (assembly, texts);
     }
 
-    private static string RunProbe(Assembly assembly) =>
-        assembly.GetType("Wave6Probe.Probe")!.GetMethod("Run")!.Invoke(null, null) as string ?? "";
+    private static async Task<string> RunProbe(Assembly assembly) {
+        var result = assembly.GetType("Wave6Probe.Probe")!.GetMethod("Run")!.Invoke(null, null);
+        if (result is Task<string> pending)
+            return await pending;
+        return result as string ?? "";
+    }
 
     [Test]
     public async Task ConstructionInvariants_EnforcedInBothCreateFactories_WhilePredicatesStayQueries() {
@@ -278,7 +282,7 @@ public sealed class WorkspaceCodegenWave6Tests {
             }
             """;
         var (assembly, files) = CompileWorkspaceAssembly(compiled, probe);
-        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        await Assert.That(await RunProbe(assembly)).IsEqualTo("ok");
         await Assert.That(files["Invariants/Item.cs"]).Contains("blocked by policy 'LinesOrdered'");
         await Assert.That(files["Invariants/Item.cs"]).DoesNotContain("blocked by policy 'Available'");
     }
@@ -355,7 +359,7 @@ public sealed class WorkspaceCodegenWave6Tests {
             }
             """;
         var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
-        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        await Assert.That(await RunProbe(assembly)).IsEqualTo("ok");
 
         var simulator = new WorkspaceSimulator(compiled);
         var firstShard = simulator.Create("shards", "Shard");
@@ -498,8 +502,10 @@ public sealed class WorkspaceCodegenWave6ContractTests {
         return (assembly, texts);
     }
 
-    private static string RunProbe(Assembly assembly, string typeName = "Wave6Probe.Probe") {
+    private static async Task<string> RunProbe(Assembly assembly, string typeName = "Wave6Probe.Probe") {
         var result = assembly.GetType(typeName)!.GetMethod("Run")!.Invoke(null, null);
+        if (result is Task<string> pending)
+            return await pending;
         return result as string ?? "";
     }
 
@@ -550,7 +556,7 @@ public sealed class WorkspaceCodegenWave6ContractTests {
                 private static T Must<T>(DomainResult<T> result) =>
                     result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
 
-                public static string Run()
+                public static async Task<string> Run()
                 {
                     var port = new Port();
                     var entities = typeof(Probe).Assembly.GetTypes()
@@ -579,7 +585,7 @@ public sealed class WorkspaceCodegenWave6ContractTests {
                         return "unwired event handler did not fail closed";
 
                     _ = Must(Entitlement.Create(id: "e1", limit: 4, used: 1, db: port));
-                    var allowed = quota.DelegateUsage(2, new Access()).GetAwaiter().GetResult();
+                    var allowed = await quota.DelegateUsage(2, new Access());
                     if (!allowed.IsSuccess)
                         return $"threaded access interface failed: {allowed.ErrorMessage}";
                     return "ok";
@@ -587,7 +593,7 @@ public sealed class WorkspaceCodegenWave6ContractTests {
             }
             """;
         var (assembly, files) = CompileWorkspaceAssembly(compiled, probe);
-        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        await Assert.That(await RunProbe(assembly)).IsEqualTo("ok");
         var mcpHandlers = files["Mcp/McpHandlers.cs"];
         await Assert.That(mcpHandlers).Contains("private readonly IBillingEntitlementAccess _billingEntitlementAccess;");
         await Assert.That(mcpHandlers).Contains("public QuotaMeterActions(McpDbContext db, IBillingEntitlementAccess billingEntitlementAccess)");

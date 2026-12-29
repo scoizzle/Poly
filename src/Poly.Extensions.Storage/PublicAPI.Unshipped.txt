@@ -93,3 +93,14 @@ Poly.Extensions.Storage.StorageModel.ScopedUniqueIndexes.get -> System.Collectio
 Poly.Extensions.Storage.StorageModel.ScopedUniqueIndexes.init -> void
 static Poly.Extensions.Storage.ScopedUniqueIndex.operator !=(Poly.Extensions.Storage.ScopedUniqueIndex? left, Poly.Extensions.Storage.ScopedUniqueIndex? right) -> bool
 static Poly.Extensions.Storage.ScopedUniqueIndex.operator ==(Poly.Extensions.Storage.ScopedUniqueIndex? left, Poly.Extensions.Storage.ScopedUniqueIndex? right) -> bool
+Poly.Extensions.Storage.StorageDialect.OrdinalStringCollation.get -> string?
+Poly.Extensions.Storage.StorageDialect.OrdinalStringCollation.init -> void
+Poly.Extensions.Storage.StorageDialect.StringEqualityPushdown.get -> Poly.Extensions.Storage.StorageStringEqualityPushdown
+Poly.Extensions.Storage.StorageDialect.StringEqualityPushdown.init -> void
+Poly.Extensions.Storage.StorageDialect.SupportsProviderSensitiveStringSql.get -> bool
+Poly.Extensions.Storage.StorageDialect.SupportsUtf16StringLengthSql.get -> bool
+Poly.Extensions.Storage.StorageDialect.SupportsUtf16StringLengthSql.init -> void
+Poly.Extensions.Storage.StorageStringEqualityPushdown
+Poly.Extensions.Storage.StorageStringEqualityPushdown.BinaryCollation = 1 -> Poly.Extensions.Storage.StorageStringEqualityPushdown
+Poly.Extensions.Storage.StorageStringEqualityPushdown.BinaryCollationWithLengthGuard = 2 -> Poly.Extensions.Storage.StorageStringEqualityPushdown
+Poly.Extensions.Storage.StorageStringEqualityPushdown.None = 0 -> Poly.Extensions.Storage.StorageStringEqualityPushdown

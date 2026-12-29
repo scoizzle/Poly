@@ -5,6 +5,8 @@ using Poly.Interpretation;
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Ontology.Constraints;
+using Poly.DomainModeling.Ontology.Contract;
+using ValueType = Poly.DomainModeling.Ontology.ValueType;
 
 namespace Poly.DomainModeling.Lowering;
 
@@ -30,16 +32,22 @@ public sealed partial class DomainExpressionLoweringPass {
     /// </summary>
     private Node AsUtcInstant(
         DomainExpression operand, Node value, List<Node> presenceGuards, bool preserveNull) {
-        if (!TryDateTimeRead(operand, out var optional))
-            return value;
-        // An equal/not-equal against an absent optional is a lifted comparison: keep the null through the
-        // nullable helper. An ordering against an absent value is false on every door (C#'s lifted comparison),
-        // so an ordering normalizes through Value behind the same absence guard the hop reads use.
-        if (optional && !preserveNull) {
-            presenceGuards.Add(new NotEqual(value, new Constant(null!)));
-            return ToUtc(new Member(value, "Value"));
+        if (TryDateTimeRead(operand, out var optional)) {
+            // An equal/not-equal against an absent optional is a lifted comparison: keep the null through the
+            // nullable helper. An ordering against an absent value is false on every door (C#'s lifted comparison),
+            // so an ordering normalizes through Value behind the same absence guard the hop reads use.
+            if (optional && !preserveNull) {
+                presenceGuards.Add(new NotEqual(value, new Constant(null!)));
+                return ToUtc(new Member(value, "Value"));
+            }
+            return ToUtc(value);
         }
-        return ToUtc(value);
+        // #1657: a value/contract record compared as a whole (or a nested record read) normalizes every
+        // DateTime leaf through the shared shape walker before C# record equality sees their ticks.
+        if (TryValueRecordName(operand, out var recordType)
+            && DateTimeNormalization.NormalizeValue(_domain, recordType, value) is { } normalized)
+            return normalized;
+        return value;
     }
 
     private static Node ToUtc(Node value) =>
@@ -66,10 +74,95 @@ public sealed partial class DomainExpressionLoweringPass {
                 && pathProperty is not null:
                 optional = !EntityStructureAnalyzer.IsRequired(pathProperty);
                 return IsDateTimeType(pathProperty.Type.TypeName);
+            case MemberAccess access
+                when TryResolveExpressionType(access, out var memberType, out var memberOptional):
+                optional = memberOptional;
+                return IsDateTimeType(memberType);
             default:
                 return false;
         }
     }
+
+    private bool TryValueRecordName(DomainExpression expr, out string typeName) {
+        typeName = "";
+        if (!TryResolveExpressionType(expr, out var resolved, out _)
+            || resolved is null
+            || FindValueType(resolved) is null)
+            return false;
+        typeName = resolved;
+        return true;
+    }
+
+    /// <summary>The domain type name and optionality of one read, following dotted value-record members.</summary>
+    private bool TryResolveExpressionType(DomainExpression expr, out string? typeName, out bool optional) {
+        typeName = null;
+        optional = false;
+        switch (expr) {
+            case ParameterAccess parameter: {
+                    var declared = CurrentAction()?.Parameters.FirstOrDefault(p =>
+                        string.Equals(p.Name, parameter.Name, StringComparison.Ordinal));
+                    if (declared is null)
+                        return false;
+                    typeName = declared.Type.TypeName;
+                    optional = declared.Constraints.OfType<OptionalConstraint>().Any();
+                    return true;
+                }
+            case PropertyAccess property: {
+                    var parameter = CurrentAction()?.Parameters.FirstOrDefault(p =>
+                        string.Equals(p.Name, property.Name, StringComparison.Ordinal));
+                    if (parameter is not null) {
+                        typeName = parameter.Type.TypeName;
+                        optional = parameter.Constraints.OfType<OptionalConstraint>().Any();
+                        return true;
+                    }
+                    if (SourceProperty(property.Name) is { } source) {
+                        typeName = source.Type.TypeName;
+                        optional = !EntityStructureAnalyzer.IsRequired(source);
+                        return true;
+                    }
+                    return false;
+                }
+            case MemberAccess member: {
+                    if (!TryResolveExpressionType(member.Target, out var targetType, out var targetOptional)
+                        || targetType is null
+                        || FindValueType(targetType) is not { } valueType)
+                        return false;
+                    var memberProperty = valueType.Properties.FirstOrDefault(candidate =>
+                        string.Equals(candidate.Name, member.MemberName, StringComparison.Ordinal)
+                        || string.Equals(candidate.Name, member.MemberName, StringComparison.OrdinalIgnoreCase));
+                    if (memberProperty is null)
+                        return false;
+                    typeName = memberProperty.Type.TypeName;
+                    optional = targetOptional;
+                    return true;
+                }
+            case DateOperation operation: {
+                    if (!TryResolveExpressionType(operation.Date, out var dateType, out var dateOptional))
+                        return false;
+                    typeName = dateType;
+                    optional = dateOptional;
+                    return true;
+                }
+            case RelationshipNavigation navigation
+                when TryResolvePathLeaf(navigation, out _, out var pathProperty)
+                    && pathProperty is not null:
+                typeName = pathProperty.Type.TypeName;
+                optional = !EntityStructureAnalyzer.IsRequired(pathProperty);
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private ValueType? FindValueType(string typeName) =>
+        _domain.Types.OfType<ValueType>().FirstOrDefault(type =>
+            string.Equals(type.Name, typeName, StringComparison.Ordinal))
+        ?? _domain.ImportedContracts
+            .SelectMany(contract => contract.Types)
+            .FirstOrDefault(type => string.Equals(type.Name, typeName, StringComparison.Ordinal))
+        ?? _domain.ImportedContracts
+            .SelectMany(contract => contract.EntityKeys.Select(key => key.ToReferenceValueType()))
+            .FirstOrDefault(type => string.Equals(type.Name, typeName, StringComparison.Ordinal));
 
     /// <summary>The declared parameter of the action being lowered, when it is a DateTime; a name it does not declare
     /// is not a parameter read this pass can type, so it is left as it is.</summary>

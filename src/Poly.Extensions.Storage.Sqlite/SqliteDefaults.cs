@@ -15,7 +15,10 @@ namespace Poly.Extensions.Storage.Sqlite;
 public static class SqliteDefaults {
     /// <summary>SQLite's dialect facts: double-quoted identifiers, SQLite <c>length()</c> checks and
     /// table-scoped constraint names.</summary>
-    public static StorageDialect Dialect { get; } = new("sqlite");
+    public static StorageDialect Dialect { get; } = new("sqlite") {
+        StringEqualityPushdown = StorageStringEqualityPushdown.BinaryCollation,
+        OrdinalStringCollation = "BINARY",
+    };
 
     /// <summary>
     /// Registers SQLite type-map overrides on the given registry.

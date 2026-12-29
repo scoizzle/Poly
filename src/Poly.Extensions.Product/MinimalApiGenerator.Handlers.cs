@@ -38,6 +38,8 @@ public sealed partial class MinimalApiGenerator {
             var policies = PolicyNamesOf(entity);
             if (policies.Count > 0)
                 types.Add(BuildQueriesType(entity, policies, dbContextName));
+            if (Refusal is not null)
+                return null;
         }
         if (types.Count == 0)
             return null;
@@ -159,9 +161,14 @@ public sealed partial class MinimalApiGenerator {
                     string.Equals(candidate.DomainName, property.Name, StringComparison.Ordinal));
             if (field is null)
                 continue;
+            Node value = new Member(internalEvent, field.MemberName);
+            if (Poly.DomainModeling.Lowering.DateTimeShapeWalker.IsDateTimeType(property.Type.TypeName))
+                value = Poly.DomainModeling.Lowering.DateTimeShapeWalker.ToUtc(value);
+            else if (Poly.DomainModeling.Lowering.DateTimeShapeWalker.NormalizeValue(_domain, property.Type.TypeName, value) is { } normalized)
+                value = normalized;
             assignments.Add(new WithMemberAssignment(
                 ContractValueShape.PropertyName(property.Name),
-                new Member(internalEvent, field.MemberName)));
+                value));
         }
         return assignments.Count == 0
             ? new Default(payloadType)
@@ -576,10 +583,11 @@ public sealed partial class MinimalApiGenerator {
         if (assignment.ValueNode is not Constant { Value: var value })
             return null;
         if (value is string) {
-            if (!IsProviderVendor(_vendor))
+            var dialect = _storageModel.Dialect;
+            if (!dialect.SupportsProviderSensitiveStringSql)
                 return null;
             Node comparison = new NotEqual(SqlCollate(property), assignment.ValueNode);
-            if (_vendor == "sqlserver") {
+            if (dialect.StringEqualityPushdown == Poly.Extensions.Storage.StorageStringEqualityPushdown.BinaryCollationWithLengthGuard) {
                 // SQL Server '=' pads trailing spaces under the binary collation; ordinal C# does not.
                 comparison = new SN.Or(
                     comparison,
@@ -1774,7 +1782,25 @@ public sealed partial class MinimalApiGenerator {
                 new Member(value, "Value"))));
         }
         else {
-            var reads = ReadsOfPolicy(entity, policyName);
+            ActionReads reads;
+            try {
+                reads = ReadsOfPolicy(entity, policyName);
+            }
+            catch (ActionReadsRefusedException ex) {
+                // #1718: a provider-sensitive predicate refused SQL pushdown has no sound in-memory
+                // fallback for this policy shape; fail closed with the reason instead of emitting a query.
+                Refusal = new ArtifactRefusal(
+                    $"Policy query '{entity.Name}.{policyName}' cannot promise provider parity in SQL and its "
+                    + $"in-memory fallback cannot be generated: {ex.Message}",
+                    policy is not null ? DomainElementPath.Resolve(_domain, policy) : DomainElementPath.Resolve(_domain, entity),
+                    policy?.Location ?? entity.Location ?? _domain.Location);
+                return new MethodDefinitionNode(
+                    $"{DomainTypeMapping.ToPascalCase(policyName)}Async",
+                    new NamedTypeReference(TaskTypeName, TypeArguments: [resultType]),
+                    parameters,
+                    new Block([new Return(missing)]),
+                    IsAsync: true);
+            }
             var thisReads = reads.Roots.FirstOrDefault(root => root.Name == "this")?.Children ?? [];
             var entityVar = new Variable("entity");
             var query = BuildLoadedQuery(DbMember(Pluralizer.Pluralize(entity.Name)), entity.Name, thisReads,

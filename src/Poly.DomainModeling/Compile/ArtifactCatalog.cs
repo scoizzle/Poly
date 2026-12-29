@@ -30,6 +30,13 @@ public sealed class ArtifactCatalog {
     public IReadOnlySet<string> AsyncContractEventHandlers { get; set; } =
         new HashSet<string>(StringComparer.Ordinal);
 
+    /// <summary>
+    /// Composite-key policy queries (<c>Entity.Policy</c>) that a workspace cross-domain adapter
+    /// actually references. Null keeps every composite-key policy query for a standalone host;
+    /// a workspace printer sets the exact needed set so unused <c>ByKeyAsync</c> methods are not emitted.
+    /// </summary>
+    public IReadOnlySet<string>? NeededCompositePolicyMethods { get; set; }
+
     internal void AttachTo(DomainSession session) {
         ArgumentNullException.ThrowIfNull(session);
         if (Session is not null && !ReferenceEquals(Session, session))

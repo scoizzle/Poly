@@ -75,8 +75,7 @@ public sealed class CrossDomainDirectCallCodegenTests {
 
         var billingContract = plan.Files.Single(file => file.RelativePath == "Contracts/Billing.cs").Text;
         await Assert.That(billingContract).Contains("public interface IBillingEntitlementAccess");
-        await Assert.That(billingContract).Contains(
-            "Task<DomainResult> ViewAsync(string Id, UsageCharge request, CancellationToken ct = default);");
+        await Assert.That(billingContract).DoesNotContain("ViewAsync");
         await Assert.That(billingContract).Contains(
             "Task<DomainResult> BumpAsync(string Id, CancellationToken ct = default);");
         await Assert.That(billingContract).Contains(
@@ -85,14 +84,14 @@ public sealed class CrossDomainDirectCallCodegenTests {
             "Task<DomainResult<bool>> CheckPositiveAsync(string Id, CancellationToken ct = default);");
 
         var quota = Document(compiled, "mcp.poly").Files.Single(file => file.FileName == "Quota.cs").Source;
-        await Assert.That(quota).Contains("public async Task<DomainResult> ReadLimit(");
+        await Assert.That(quota).Contains("public async Task<DomainResult> ReadLimitAsync(");
         await Assert.That(quota).Contains(
-            "await billingEntitlementAccess.ReadTitleAsync(this.EntitlementId!)");
+            "await billingEntitlementAccess.ReadTitleAsync(this.EntitlementId!, ct)");
         await Assert.That(quota).Contains(
-            "await billingEntitlementAccess.CheckPositiveAsync(this.EntitlementId!)");
-        await Assert.That(quota).Contains("public async Task<DomainResult> Mutate(");
-        await Assert.That(quota).Contains("await billingEntitlementAccess.BumpAsync(this.EntitlementId!)");
-        await Assert.That(quota).Contains("public async Task<bool> LinkPositive(");
+            "await billingEntitlementAccess.CheckPositiveAsync(this.EntitlementId!, ct)");
+        await Assert.That(quota).Contains("public async Task<DomainResult> MutateAsync(");
+        await Assert.That(quota).Contains("await billingEntitlementAccess.BumpAsync(this.EntitlementId!, ct)");
+        await Assert.That(quota).Contains("public async Task<bool> LinkPositiveAsync(");
         await Assert.That(quota).DoesNotContain("__BindOperation_");
 
         var handlers = Document(compiled, "mcp.poly").Files.Single(file => file.FileName == "McpHandlers.cs").Source;
@@ -101,8 +100,8 @@ public sealed class CrossDomainDirectCallCodegenTests {
         await Assert.That(handlers).Contains("ArgumentNullException.ThrowIfNull(billingEntitlementAccess);");
         await Assert.That(handlers).Contains("PolyRuntimeStorage.JoinAmbientTransaction(_db);");
         await Assert.That(handlers).Contains("PolyRuntimeStorage.RunEventTransactionAsync(_db, async () =>");
-        await Assert.That(handlers).Contains("await entity.Mutate(_billingEntitlementAccess).ConfigureAwait(false);");
-        await Assert.That(handlers).Contains("await entity.LinkPositive(_billingEntitlementAccess).ConfigureAwait(false)");
+        await Assert.That(handlers).Contains("await entity.MutateAsync(_billingEntitlementAccess, ct).ConfigureAwait(false);");
+        await Assert.That(handlers).Contains("await entity.LinkPositiveAsync(_billingEntitlementAccess, ct).ConfigureAwait(false)");
 
         var integration = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceIntegration.cs").Text;
         await Assert.That(integration).Contains(
@@ -113,9 +112,9 @@ public sealed class CrossDomainDirectCallCodegenTests {
             "PolyRuntimeStorage.RunEventTransactionAsync(db, async () => await actions.BumpAsync(Id, ct).ConfigureAwait(false), ct)");
         await Assert.That(integration).Contains(
             "public async Task<DomainResult<string>> ReadTitleAsync(string Id, CancellationToken ct = default)");
-        await Assert.That(integration).Contains(".Select(x => new { x.Title })");
-        await Assert.That(integration).Contains(".SingleOrDefaultAsync(ct)");
-        await Assert.That(integration).Contains("return await queries.PositiveAsync(Id, ct).ConfigureAwait(false);");
+        await Assert.That(integration).Contains("db.Set<global::Billing.Entitlement>()");
+        await Assert.That(integration).Contains(".SingleOrDefaultAsync(x => x.Id == Id, ct)");
+        await Assert.That(integration).Contains("return DomainResult<bool>.Success(row.Positive());");
         await Assert.That(integration).DoesNotContain("OperationsAdapter");
 
         var host = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceHost.cs").Text;
@@ -244,4 +243,127 @@ public sealed class CrossDomainDirectCallCodegenTests {
         await Assert.That(handlers).DoesNotContain("ArgumentNullException.ThrowIfNull(billingEntitlementAccess);");
         await Assert.That(handlers).Contains("No IBillingEntitlementAccess is wired for Quota.Mutate.");
     }
+    [Test]
+    public async Task DirectCrossDomain_TrimsAccessSurface_ThreadsCt_AndSkipsKeyFieldQuery() {
+        const string mcp = """
+            domain Mcp
+            uses sqlite
+            uses billing
+
+            Quota: entity {
+              Id: Text
+              entitlement: Entitlement optional
+              Last: Text default("")
+              LastId: Text default("")
+              Flag: Boolean default(false)
+              ReadKey: action {
+                assign LastId to entitlement.Id
+                assign LastId to entitlement.Id
+                assign LastId to entitlement.Id
+              }
+              ViewIt: action (request: UsageCharge) {
+                invoke entitlement.View(request: request)
+              }
+              Mutate: action { invoke entitlement.Bump }
+            }
+            """;
+        var compiled = HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)
+            .Compile([
+                new WorkspaceDocument("billing.poly", Billing),
+                new WorkspaceDocument("mcp.poly", mcp),
+            ]);
+        await Assert.That(compiled.Succeeded).IsTrue().Because(
+            string.Join("; ", compiled.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
+        var plan = WorkspaceCSharpGenerator.Plan(compiled.Documents);
+
+        var billingContract = plan.Files.Single(file => file.RelativePath == "Contracts/Billing.cs").Text;
+        await Assert.That(billingContract).DoesNotContain("ReadIdAsync");
+        await Assert.That(billingContract).DoesNotContain("CheckPositiveAsync");
+        await Assert.That(billingContract).Contains(
+            "Task<DomainResult> ViewAsync(string Id, UsageCharge request, CancellationToken ct = default);");
+
+        var quota = Document(compiled, "mcp.poly").Files.Single(file => file.FileName == "Quota.cs").Source;
+        await Assert.That(quota).Contains("public DomainResult ReadKey()");
+        await Assert.That(quota).DoesNotContain("billingEntitlementAccess.ReadIdAsync");
+        await Assert.That(quota).Contains(
+            "public async Task<DomainResult> ViewItAsync(UsageCharge request, IBillingEntitlementAccess billingEntitlementAccess, CancellationToken ct = default)");
+        await Assert.That(quota).Contains(
+            "await billingEntitlementAccess.ViewAsync(this.EntitlementId!, request, ct)");
+        await Assert.That(quota).Contains("public async Task<DomainResult> MutateAsync(IBillingEntitlementAccess billingEntitlementAccess, CancellationToken ct = default)");
+        await Assert.That(quota).Contains("await billingEntitlementAccess.BumpAsync(this.EntitlementId!, ct)");
+
+        var handlers = Document(compiled, "mcp.poly").Files.Single(file => file.FileName == "McpHandlers.cs").Source;
+        await Assert.That(handlers).Contains("await entity.ViewItAsync(request, _billingEntitlementAccess, ct).ConfigureAwait(false)");
+        await Assert.That(handlers).Contains("await entity.MutateAsync(_billingEntitlementAccess, ct).ConfigureAwait(false)");
+        var viewHandler = handlers[handlers.IndexOf("ViewItAsync(string id", StringComparison.Ordinal)..];
+        viewHandler = viewHandler[..viewHandler.IndexOf("\n    }\n", StringComparison.Ordinal)];
+        await Assert.That(viewHandler).Contains("_db.Quotas.AsNoTracking().SingleOrDefaultAsync");
+        var mutateHandler = handlers[handlers.IndexOf("MutateAsync(string id", StringComparison.Ordinal)..];
+        mutateHandler = mutateHandler[..mutateHandler.IndexOf("\n    }\n", StringComparison.Ordinal)];
+        await Assert.That(mutateHandler).DoesNotContain(".AsNoTracking()");
+
+        var integration = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceIntegration.cs").Text;
+        await Assert.That(integration).Contains("public sealed class BillingEntitlementAccessAdapter");
+        await Assert.That(integration).DoesNotContain("CheckPositiveAsync");
+        var nullGuard = integration.IndexOf("if (Id is null)", StringComparison.Ordinal);
+        var openContext = integration.IndexOf("using var db = _dbContextFactory();", StringComparison.Ordinal);
+        await Assert.That(nullGuard).IsGreaterThan(0);
+        await Assert.That(openContext).IsGreaterThan(nullGuard);
+        await Assert.That(integration).Contains("CrossDomainReadCache.Invalidate()");
+    }
+
+    [Test]
+    public async Task DirectCrossDomain_CompositeKeyPolicies_OnlyEmitReferencedByKeyQueriesAndAdapters() {
+        const string producer = """
+            domain Producer
+            uses sqlite
+
+            public entity Seat key(Org, Num) {
+              Org: Text
+              Num: Text
+              Used: Number default(0)
+              Available: policy { Used < 5 }
+              public action Use { assign Used to Used + 1 }
+            }
+
+            public entity RefDoc key(A, B) {
+              A: Text
+              B: Text
+              Sha: Text default("")
+              Ok: policy { Length(Sha) > 0 }
+            }
+            """;
+        const string consumer = """
+            domain Consumer
+            uses sqlite
+            uses producer
+
+            Ticket: entity {
+              Id: Text
+              Flag: Boolean default(false)
+              Check: action (seatRef: SeatRef) {
+                if (seatRef.Available) { assign Flag to true }
+              }
+            }
+            """;
+        var compiled = HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)
+            .Compile([
+                new WorkspaceDocument("producer.poly", producer),
+                new WorkspaceDocument("consumer.poly", consumer),
+            ]);
+        await Assert.That(compiled.Succeeded).IsTrue().Because(
+            string.Join("; ", compiled.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
+        var plan = WorkspaceCSharpGenerator.Plan(compiled.Documents);
+        var producerHandlers = Document(compiled, "producer.poly").Files
+            .Single(file => file.FileName == "ProducerHandlers.cs").Source;
+        await Assert.That(producerHandlers).DoesNotContain("AvailableByKeyAsync");
+        await Assert.That(producerHandlers).DoesNotContain("OkByKeyAsync");
+        var contracts = plan.Files.Single(file => file.RelativePath == "Contracts/Producer.cs").Text;
+        await Assert.That(contracts).Contains("public interface IProducerSeatAccess");
+        await Assert.That(contracts).DoesNotContain("IProducerRefDocAccess");
+        var integration = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceIntegration.cs").Text;
+        await Assert.That(integration).Contains("ProducerSeatAccessAdapter");
+        await Assert.That(integration).DoesNotContain("RefDocAccessAdapter");
+    }
+
 }

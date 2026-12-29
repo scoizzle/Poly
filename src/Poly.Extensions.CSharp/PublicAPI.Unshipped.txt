@@ -213,5 +213,23 @@ Poly.Extensions.CSharp.CrossDomainAccessPlan.TransformType(Poly.AbstractSyntax.N
 static Poly.Extensions.CSharp.CrossDomainAccessPlan.Create(Poly.DomainModeling.Ontology.Domain! domain, System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.TypeDefinitionNode!>! moduleTypes) -> Poly.Extensions.CSharp.CrossDomainAccessPlan!
 Poly.Extensions.CSharp.CrossDomainAccessPlan.RequiredAccessInterfaces(string! typeName, string! methodName) -> System.Collections.Generic.IReadOnlyList<string!>!
 static Poly.Extensions.CSharp.CrossDomainAccessPlan.Create(Poly.DomainModeling.Ontology.Domain! domain, System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.TypeDefinitionNode!>! moduleTypes, System.Collections.Generic.IReadOnlySet<string!>! asyncEventHandlerInterfaces) -> Poly.Extensions.CSharp.CrossDomainAccessPlan!
-static Poly.Extensions.CSharp.DomainSessionEmitExtensions.EmitToCatalog(this Poly.DomainModeling.Compile.DomainSession! session, Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Analysis.CleanAnalysis! analysis, System.Collections.Generic.IReadOnlySet<string!>! asyncEventHandlerInterfaces) -> Poly.Extensions.CSharp.EmitResult!
+static Poly.Extensions.CSharp.DomainSessionEmitExtensions.EmitToCatalog(this Poly.DomainModeling.Compile.DomainSession! session, Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Analysis.CleanAnalysis! analysis, System.Collections.Generic.IReadOnlySet<string!>! asyncEventHandlerInterfaces, System.Collections.Generic.IReadOnlySet<string!>? neededCompositePolicyMethods = null) -> Poly.Extensions.CSharp.EmitResult!
 static Poly.Extensions.CSharp.DomainSessionEmitExtensions.PrintScaffoldingWithout(this Poly.DomainModeling.Compile.DomainSession! session, Poly.DomainModeling.Ontology.Domain! domain, Poly.AbstractSyntax.Analysis.AnalysisResult! analysis, Poly.DomainModeling.Compile.ArtifactCatalog! catalog, System.Collections.Generic.IReadOnlySet<string!>! excludedTypeNames, System.Collections.Generic.IReadOnlySet<string!>! asyncEventHandlerInterfaces) -> string!
+Poly.Extensions.CSharp.CrossDomainAccessPlan.AccessMemberReference
+Poly.Extensions.CSharp.CrossDomainAccessPlan.AccessMemberReference.<Clone>$() -> Poly.Extensions.CSharp.CrossDomainAccessPlan.AccessMemberReference!
+Poly.Extensions.CSharp.CrossDomainAccessPlan.AccessMemberReference.AccessMemberReference(string! InterfaceName, string! InterfaceMethodName) -> void
+Poly.Extensions.CSharp.CrossDomainAccessPlan.AccessMemberReference.Deconstruct(out string! InterfaceName, out string! InterfaceMethodName) -> void
+Poly.Extensions.CSharp.CrossDomainAccessPlan.AccessMemberReference.Equals(Poly.Extensions.CSharp.CrossDomainAccessPlan.AccessMemberReference? other) -> bool
+override Poly.Extensions.CSharp.CrossDomainAccessPlan.AccessMemberReference.Equals(object? obj) -> bool
+override Poly.Extensions.CSharp.CrossDomainAccessPlan.AccessMemberReference.GetHashCode() -> int
+Poly.Extensions.CSharp.CrossDomainAccessPlan.AccessMemberReference.InterfaceMethodName.get -> string!
+Poly.Extensions.CSharp.CrossDomainAccessPlan.AccessMemberReference.InterfaceMethodName.init -> void
+Poly.Extensions.CSharp.CrossDomainAccessPlan.AccessMemberReference.InterfaceName.get -> string!
+Poly.Extensions.CSharp.CrossDomainAccessPlan.AccessMemberReference.InterfaceName.init -> void
+static Poly.Extensions.CSharp.CrossDomainAccessPlan.AccessMemberReference.operator !=(Poly.Extensions.CSharp.CrossDomainAccessPlan.AccessMemberReference? left, Poly.Extensions.CSharp.CrossDomainAccessPlan.AccessMemberReference? right) -> bool
+static Poly.Extensions.CSharp.CrossDomainAccessPlan.AccessMemberReference.operator ==(Poly.Extensions.CSharp.CrossDomainAccessPlan.AccessMemberReference? left, Poly.Extensions.CSharp.CrossDomainAccessPlan.AccessMemberReference? right) -> bool
+override Poly.Extensions.CSharp.CrossDomainAccessPlan.AccessMemberReference.ToString() -> string!
+Poly.Extensions.CSharp.CrossDomainAccessPlan.HasCrossDomainCalls.get -> bool
+Poly.Extensions.CSharp.CrossDomainAccessPlan.ReferencedMembers.get -> System.Collections.Generic.IReadOnlySet<Poly.Extensions.CSharp.CrossDomainAccessPlan.AccessMemberReference!>!
+static Poly.Extensions.CSharp.CrossDomainAccessPlan.AsyncName(string! methodName) -> string!
+static Poly.Extensions.CSharp.CrossDomainAccessPlan.Create(Poly.DomainModeling.Ontology.Domain! domain, System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.TypeDefinitionNode!>! moduleTypes, System.Collections.Generic.IReadOnlySet<string!>! asyncEventHandlerInterfaces, Poly.AbstractSyntax.Analysis.AnalysisResult! moduleAnalysis) -> Poly.Extensions.CSharp.CrossDomainAccessPlan!

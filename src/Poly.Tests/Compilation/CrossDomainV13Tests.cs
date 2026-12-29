@@ -1089,9 +1089,9 @@ public sealed class CrossDomainV13Tests {
         await Assert.That(billingContract).Contains("Task<DomainResult> ViewAsync(string Id, UsageCharge request, CancellationToken ct = default);");
         await Assert.That(billingContract).Contains("Task<DomainResult<long>> ReadLimitAsync(string Id, CancellationToken ct = default);");
         var quotaSource = File(compiled, "mcp.poly").Files.Single(file => file.FileName == "Quota.cs").Source;
-        await Assert.That(quotaSource).Contains("public async Task<DomainResult> Check(");
-        await Assert.That(quotaSource).Contains("await billingEntitlementAccess.ViewAsync(this.EntitlementId!, request)");
-        await Assert.That(quotaSource).Contains("await billingEntitlementAccess.BumpAsync(this.EntitlementId!)");
+        await Assert.That(quotaSource).Contains("public async Task<DomainResult> CheckAsync(");
+        await Assert.That(quotaSource).Contains("await billingEntitlementAccess.ViewAsync(this.EntitlementId!, request, ct)");
+        await Assert.That(quotaSource).Contains("await billingEntitlementAccess.BumpAsync(this.EntitlementId!, ct)");
         await Assert.That(quotaSource).DoesNotContain("__BindOperation_");
         foreach (var file in plan.Files)
             await Assert.That(file.Text).DoesNotContain("GetAwaiter().GetResult()");

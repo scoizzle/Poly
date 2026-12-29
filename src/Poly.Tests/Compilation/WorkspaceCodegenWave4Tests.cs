@@ -331,11 +331,11 @@ public sealed class WorkspaceCodegenWave4Tests {
                             || entityType.FindProperty("BillingEntitlementAccess") is not null)
                             return "injected access port was mapped as a column";
                         var adapter = new BillingEntitlementAccessAdapter(entitlementOptions);
-                        var wired = await loaded.DelegateUsage(2, adapter);
+                        var wired = await loaded.DelegateUsageAsync(2, adapter);
                         if (!wired.IsSuccess)
                             return $"wired DelegateUsage failed: {wired.ErrorMessage}";
                         var missing = await verify.QuotaMeters.Single(entity => entity.Id == "q2")
-                            .DelegateUsage(1, adapter);
+                            .DelegateUsageAsync(1, adapter);
                         if (missing.IsSuccess || missing.Error?.Kind != DomainFailureKind.MissingTarget)
                             return $"missing target was not MissingTarget: {missing.Error?.Kind}";
                     }

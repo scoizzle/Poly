@@ -60,6 +60,7 @@ public sealed class CrossDomainDirectCallAtomicityIntegrationTests {
             assign Count to 3
             invoke entitlement.Bump
           }
+          NestedEntry: action { invoke entitlement.BumpAccount }
           SameThenDifferentFail: action {
             assign Count to 2
             invoke account.Add

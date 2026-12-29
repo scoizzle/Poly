@@ -379,7 +379,7 @@ public sealed class WorkspaceCodegenWave10Tests {
                 {
                     var port = new Port();
                     var profile = Must(DeploymentProfile.Create(id: "d1", db: port));
-                    var cutover = Check(await profile.AskCutover(null, null!), "DeploymentProfile.AskCutover", "'request' is required.");
+                    var cutover = Check(await profile.AskCutoverAsync(null, null!), "DeploymentProfile.AskCutover", "'request' is required.");
                     if (cutover != "ok") return cutover;
 
                     var parent = Must(Parent.Create(id: "p1", db: port));
@@ -397,7 +397,7 @@ public sealed class WorkspaceCodegenWave10Tests {
         await Assert.That(await RunProbe(assembly)).IsEqualTo("ok");
 
         // Handlers mirror the entry guard before any query.
-        var deploymentHandlers = files.Single(pair => pair.Value.Contains("AskCutoverAsync")).Value;
+        var deploymentHandlers = files.Single(pair => pair.Key.EndsWith("DeploymentHandlers.cs", StringComparison.Ordinal)).Value;
         var handlerStart = deploymentHandlers.IndexOf("AskCutoverAsync", StringComparison.Ordinal);
         var handlerGuard = deploymentHandlers.IndexOf("DeploymentProfile.__ValidateAskCutover(request)", handlerStart, StringComparison.Ordinal);
         var handlerQuery = deploymentHandlers.IndexOf(".SingleOrDefaultAsync", handlerStart, StringComparison.Ordinal);

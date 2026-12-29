@@ -68,6 +68,7 @@ public static class WorkspaceCSharpGenerator {
         var surfaceIndex = BuildSurfaceIndex(domains);
         var surfaces = surfaceIndex.ByContract;
         var domainSurfaces = surfaceIndex.ByDomain;
+        var referencedAccess = ReferencedAccessMembers(workspaceUnits);
 
         var projectDomains = ProjectDomainNames(domains, workspaceUnits);
         var outboxPlans = BuildOutboxPlans(domains, surfaces, domainSurfaces);
@@ -97,7 +98,7 @@ public static class WorkspaceCSharpGenerator {
             if (!SurfaceHasContent(surface))
                 continue;
             files.Add(new WorkspaceGeneratedFile(
-                $"Contracts/{Escape(OwnerNamespace(surface.Name))}.cs", OwnerContracts(surface)));
+                $"Contracts/{Escape(OwnerNamespace(surface.Name))}.cs", OwnerContracts(surface, referencedAccess)));
             if (entry.Domain.ImportedContracts.Count > 0)
                 consumerDomains.Add(entry.Domain.Name);
         }
@@ -105,7 +106,7 @@ public static class WorkspaceCSharpGenerator {
         var host = new StringBuilder();
         EmitHost(host, domains, surfaces, eventBindings);
         var integration = new StringBuilder();
-        EmitHostIntegration(integration, domains, surfaces, eventBindings);
+        EmitHostIntegration(integration, domains, surfaces, eventBindings, referencedAccess);
         var emittedDomains = domains
             .Where(entry => projectDomains.Contains(entry.Domain.Name))
             .ToList();
@@ -324,7 +325,8 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine();
     }
 
-    private static string OwnerContracts(ImportedContract surface) {
+    private static string OwnerContracts(
+        ImportedContract surface, IReadOnlySet<CrossDomainAccessPlan.AccessMemberReference> referencedAccess) {
         var ns = $"Poly.Generated.{Escape(OwnerNamespace(surface.Name))}";
         var body = new StringBuilder();
         body.AppendLine($"namespace {ns};");
@@ -372,12 +374,19 @@ public static class WorkspaceCSharpGenerator {
                 string.Equals(candidate.Entity, entitySurface.Entity, StringComparison.Ordinal));
             if (key is null)
                 continue;
-            hasAccessInterfaces = true;
             var interfaceName = CrossDomainPorts.InterfaceName(surface, entitySurface);
+            var referencedMethods = referencedAccess
+                .Where(reference => string.Equals(reference.InterfaceName, interfaceName, StringComparison.Ordinal))
+                .Select(reference => reference.InterfaceMethodName)
+                .ToHashSet(StringComparer.Ordinal);
+            if (referencedMethods.Count == 0)
+                continue;
+            hasAccessInterfaces = true;
             sb.AppendLine($"public interface {Escape(interfaceName)}");
             sb.AppendLine("{");
             foreach (var action in entitySurface.Actions
-                .Where(a => IsContractOwnedType(surface, a.ResultType)
+                .Where(a => referencedMethods.Contains(CrossDomainPorts.ActionMethodName(a.Name))
+                    && IsContractOwnedType(surface, a.ResultType)
                     && a.Parameters.All(p => IsContractOwnedType(surface, p.TypeName)))
                 .OrderBy(a => a.Name, StringComparer.Ordinal)) {
                 var parameters = CrossDomainPorts.MethodParameters(key, action.Parameters);
@@ -390,7 +399,8 @@ public static class WorkspaceCSharpGenerator {
                 sb.AppendLine($"    Task<{result}> {Escape(CrossDomainPorts.ActionAsyncMethodName(action.Name))}({parameterText});");
             }
             foreach (var field in entitySurface.Fields
-                .Where(f => IsContractOwnedType(surface, f.TypeName))
+                .Where(f => referencedMethods.Contains(CrossDomainPorts.FieldMethodName(f.Name))
+                    && IsContractOwnedType(surface, f.TypeName))
                 .OrderBy(f => f.Name, StringComparer.Ordinal)) {
                 var parameters = CrossDomainPorts.MethodParameters(key, []);
                 var parameterText = string.Join(", ", parameters.Select(parameter =>
@@ -399,7 +409,9 @@ public static class WorkspaceCSharpGenerator {
                 var fieldType = MapType(field.TypeName, surface.Name) + (field.IsOptional ? "?" : "");
                 sb.AppendLine($"    Task<DomainResult<{fieldType}>> {Escape(CrossDomainPorts.FieldAsyncMethodName(field.Name))}({parameterText});");
             }
-            foreach (var policy in entitySurface.Policies.OrderBy(p => p, StringComparer.Ordinal)) {
+            foreach (var policy in entitySurface.Policies
+                .Where(p => referencedMethods.Contains(CrossDomainPorts.PolicyMethodName(p)))
+                .OrderBy(p => p, StringComparer.Ordinal)) {
                 var parameters = CrossDomainPorts.MethodParameters(key, []);
                 var parameterText = string.Join(", ", parameters.Select(parameter =>
                     $"{MapType(parameter.TypeName, surface.Name)} {Escape(parameter.Name)}")
@@ -470,6 +482,10 @@ public static class WorkspaceCSharpGenerator {
         var surfaceIndex = BuildSurfaceIndex(domains);
         var surfaces = surfaceIndex.ByContract;
         var domainSurfaces = surfaceIndex.ByDomain;
+        var referencedAccess = ReferencedAccessMembers(workspaceUnits);
+        var emittedInterfaces = referencedAccess
+            .Select(reference => reference.InterfaceName)
+            .ToHashSet(StringComparer.Ordinal);
         var result = new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.Ordinal);
         foreach (var entry in domains) {
             var aliases = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -486,7 +502,8 @@ public static class WorkspaceCSharpGenerator {
                             string.Equals(key.Entity, entitySurface.Entity, StringComparison.Ordinal)))
                         continue;
                     var interfaceName = CrossDomainPorts.InterfaceName(surface, entitySurface);
-                    aliases.TryAdd(interfaceName, $"{ns}.{Escape(interfaceName)}");
+                    if (emittedInterfaces.Contains(interfaceName))
+                        aliases.TryAdd(interfaceName, $"{ns}.{Escape(interfaceName)}");
                 }
             }
             if (domainSurfaces.TryGetValue(entry.Domain.Name, out var own))
@@ -859,7 +876,14 @@ public static class WorkspaceCSharpGenerator {
         foreach (var consumer in units) {
             if (consumer.Domain is not { } consumerDomain || consumer.Catalog is null)
                 continue;
-            var consumerPlan = CrossDomainAccessPlan.Create(consumerDomain, CatalogTypes(consumer.Catalog));
+            var consumerAnalysis = consumer.Session is not null && consumer.Analysis is not null
+                ? consumer.Session.Compile(consumerDomain, consumer.Analysis.RequireClean()).VmAnalysis
+                : null;
+            var consumerPlan = consumerAnalysis is null
+                ? CrossDomainAccessPlan.Create(consumerDomain, CatalogTypes(consumer.Catalog))
+                : CrossDomainAccessPlan.Create(
+                    consumerDomain, CatalogTypes(consumer.Catalog),
+                    new HashSet<string>(StringComparer.Ordinal), consumerAnalysis);
             foreach (var binding in consumerDomain.ContractBindings) {
                 var contract = consumerDomain.ImportedContracts.FirstOrDefault(candidate =>
                     string.Equals(candidate.Name, binding.ContractName, StringComparison.Ordinal));
@@ -905,6 +929,90 @@ public static class WorkspaceCSharpGenerator {
                 AsyncContractEventHandlers = handlers,
             };
         }
+    }
+
+    /// <summary>
+    /// Re-emits each producer domain whose composite-key policy queries are narrowed by the
+    /// workspace's actual cross-domain references, so unused <c>ByKeyAsync</c> policy methods
+    /// are not left in generated handlers.
+    /// </summary>
+    internal static void ReprintCrossDomainProducerHandlers(IList<CompileResult> units) {
+        ArgumentNullException.ThrowIfNull(units);
+        var domains = units
+            .Where(unit => unit.Domain is not null)
+            .Select(unit => new DomainEntry(
+                unit.Domain!, unit.Domain!.Name.ToLowerInvariant(), HasGeneratedHandlers(unit),
+                unit.Analysis, HasGeneratedDbContext(unit), unit.Catalog))
+            .OrderBy(entry => entry.Domain.Name, StringComparer.Ordinal)
+            .ToList();
+        var surfaceIndex = BuildSurfaceIndex(domains);
+        var referencedAccess = ReferencedAccessMembers([.. units]);
+        var neededByProducer = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        foreach (var entry in domains) {
+            var needed = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var ownerSurface in surfaceIndex.ByContract.Values
+                .Where(surface => string.Equals(surface.SourceIdentifier, entry.Domain.Name, StringComparison.Ordinal)
+                    || string.Equals(surface.Name, entry.Domain.Name, StringComparison.Ordinal))) {
+                foreach (var entitySurface in ownerSurface.EntitySurfaces) {
+                    var key = ownerSurface.EntityKeys.FirstOrDefault(candidate =>
+                        string.Equals(candidate.Entity, entitySurface.Entity, StringComparison.Ordinal));
+                    if (key is null || key.KeyFields.Count <= 1)
+                        continue;
+                    var interfaceName = CrossDomainPorts.InterfaceName(ownerSurface, entitySurface);
+                    var referencedMethods = referencedAccess
+                        .Where(reference => string.Equals(reference.InterfaceName, interfaceName, StringComparison.Ordinal))
+                        .Select(reference => reference.InterfaceMethodName)
+                        .ToHashSet(StringComparer.Ordinal);
+                    foreach (var policy in entitySurface.Policies) {
+                        if (referencedMethods.Contains(CrossDomainPorts.PolicyMethodName(policy))
+                            && !IsSelfOnlyPolicy(entry, entitySurface.Entity, policy))
+                            needed.Add($"{entitySurface.Entity}.{policy}");
+                    }
+                }
+            }
+            var hasCompositePolicy = entry.Domain.Types.OfType<Entity>().Any(entity =>
+                entity.KeyProperties.Count > 1
+                && (entity.Policies.Count > 0 || entity.Stages.Any(stage => stage.Policies.Count > 0)));
+            if (hasCompositePolicy)
+                neededByProducer[entry.Domain.Name] = needed;
+        }
+        if (neededByProducer.Count == 0)
+            return;
+        for (var index = 0; index < units.Count; index++) {
+            var unit = units[index];
+            if (unit.Domain is not { } domain
+                || !neededByProducer.TryGetValue(domain.Name, out var needed)
+                || unit.Session is null
+                || unit.Analysis is null
+                || unit.Catalog is null)
+                continue;
+            if (unit.Catalog.NeededCompositePolicyMethods is { } current && current.SetEquals(needed))
+                continue;
+            var emitted = unit.Session.EmitToCatalog(
+                domain, unit.Analysis.RequireClean(), unit.AsyncContractEventHandlers, needed);
+            if (emitted.Refusal is { Count: > 0 } refusal)
+                throw new InvalidOperationException(refusal[0]);
+            units[index] = unit with {
+                Files = emitted.Files,
+                Catalog = emitted.Catalog,
+            };
+        }
+    }
+
+    private static HashSet<CrossDomainAccessPlan.AccessMemberReference> ReferencedAccessMembers(
+        IReadOnlyList<CompileResult> workspaceUnits) {
+        var result = new HashSet<CrossDomainAccessPlan.AccessMemberReference>();
+        foreach (var unit in workspaceUnits) {
+            if (unit.Domain is null || unit.Catalog is null)
+                continue;
+            var plan = unit.Session is not null && unit.Analysis is not null
+                ? CrossDomainAccessPlan.Create(
+                    unit.Domain, CatalogTypes(unit.Catalog), unit.AsyncContractEventHandlers,
+                    unit.Session.Compile(unit.Domain, unit.Analysis.RequireClean()).VmAnalysis)
+                : CrossDomainAccessPlan.Create(unit.Domain, CatalogTypes(unit.Catalog), unit.AsyncContractEventHandlers);
+            result.UnionWith(plan.ReferencedMembers);
+        }
+        return result;
     }
 
     private static IReadOnlyList<TypeDefinitionNode> CatalogTypes(ArtifactCatalog catalog) {
@@ -990,11 +1098,13 @@ public static class WorkspaceCSharpGenerator {
         string InterfaceName,
         string ClassName,
         IReadOnlyList<HandlerDependency> ActionDependencies,
-        IReadOnlyList<HandlerDependency> QueryDependencies);
+        IReadOnlyList<HandlerDependency> QueryDependencies,
+        IReadOnlySet<string> ReferencedMethods);
 
     private static List<AccessAdapterEntry> BuildAccessAdapters(
         IReadOnlyList<DomainEntry> domains,
-        IReadOnlyDictionary<string, ImportedContract> surfaces) {
+        IReadOnlyDictionary<string, ImportedContract> surfaces,
+        IReadOnlySet<CrossDomainAccessPlan.AccessMemberReference> referencedAccess) {
         var entries = new List<AccessAdapterEntry>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var entry in domains) {
@@ -1016,13 +1126,19 @@ public static class WorkspaceCSharpGenerator {
                         continue;
                     var interfaceName = CrossDomainPorts.InterfaceName(ownerSurface, surface);
                     var owner = OwnerNamespace(ownerSurface.Name);
+                    var referencedMethods = referencedAccess
+                        .Where(reference => string.Equals(reference.InterfaceName, interfaceName, StringComparison.Ordinal))
+                        .Select(reference => reference.InterfaceMethodName)
+                        .ToHashSet(StringComparer.Ordinal);
+                    if (referencedMethods.Count == 0)
+                        continue;
                     if (!seen.Add(owner + "\0" + interfaceName))
                         continue;
                     var actionDeps = HandlerDependencies(producer, $"{surface.Entity}Actions");
                     var queryDeps = HandlerDependencies(producer, $"{surface.Entity}Queries");
                     entries.Add(new AccessAdapterEntry(
                         producer, ownerSurface, surface, key, owner, interfaceName,
-                        AccessAdapterClassName(interfaceName), actionDeps, queryDeps));
+                        AccessAdapterClassName(interfaceName), actionDeps, queryDeps, referencedMethods));
                 }
             }
         }
@@ -1045,6 +1161,43 @@ public static class WorkspaceCSharpGenerator {
             ? ContractValueShape.ClrTypeName(typeName)
             : $"global::Poly.Generated.{Escape(owner)}.{Escape(ContractValueShape.ClrTypeName(typeName))}";
 
+    private static bool IsSelfOnlyPolicy(DomainEntry producer, string entityName, string policyName) {
+        var entity = producer.Domain.Types.OfType<Entity>().FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, entityName, StringComparison.Ordinal));
+        if (entity is null)
+            return false;
+        var policies = entity.Policies
+            .Concat(entity.Stages.SelectMany(stage => stage.Policies))
+            .Where(policy => string.Equals(policy.Name, policyName, StringComparison.Ordinal))
+            .ToList();
+        return policies.Count > 0 && policies.All(policy => IsSelfOnlyExpression(entity, policy.Expression));
+    }
+
+    private static bool IsSelfOnlyExpression(Entity entity, DomainExpression expression) {
+        switch (expression) {
+            case RelationshipNavigation:
+            case OwnedAccess:
+            case MemberAccess:
+            case Exists:
+            case NotExists:
+            case CountExpr:
+            case AnyExpr:
+            case AllExpr:
+            case NoneExpr:
+            case SumExpr:
+                return false;
+            case PropertyAccess property
+                when entity.Policies.Concat(entity.Stages.SelectMany(stage => stage.Policies))
+                    .Any(policy => string.Equals(policy.Name, property.Name, StringComparison.Ordinal)):
+                return false;
+        }
+        foreach (var child in expression.Children) {
+            if (child is DomainExpression nested && !IsSelfOnlyExpression(entity, nested))
+                return false;
+        }
+        return true;
+    }
+
     private static void EmitAccessAdapter(StringBuilder sb, AccessAdapterEntry entry) {
         var surface = entry.Surface;
         var key = entry.Key;
@@ -1055,8 +1208,29 @@ public static class WorkspaceCSharpGenerator {
         var actionsType = $"{producerNamespace}.{Escape(surface.Entity)}Actions";
         var queriesType = $"{producerNamespace}.{Escape(surface.Entity)}Queries";
         var interfaceType = $"global::Poly.Generated.{Escape(owner)}.{Escape(entry.InterfaceName)}";
-        var needsActions = surface.Actions.Count > 0;
-        var needsQueries = surface.Policies.Count > 0;
+        var referencedActions = surface.Actions
+            .Where(a => entry.ReferencedMethods.Contains(CrossDomainPorts.ActionMethodName(a.Name))
+                && IsContractOwnedType(entry.OwnerSurface, a.ResultType)
+                && a.Parameters.All(p => IsContractOwnedType(entry.OwnerSurface, p.TypeName)))
+            .OrderBy(a => a.Name, StringComparer.Ordinal)
+            .ToList();
+        var referencedFields = surface.Fields
+            .Where(f => entry.ReferencedMethods.Contains(CrossDomainPorts.FieldMethodName(f.Name))
+                && IsContractOwnedType(entry.OwnerSurface, f.TypeName))
+            .OrderBy(f => f.Name, StringComparer.Ordinal)
+            .ToList();
+        var referencedPolicies = surface.Policies
+            .Where(p => entry.ReferencedMethods.Contains(CrossDomainPorts.PolicyMethodName(p)))
+            .OrderBy(p => p, StringComparer.Ordinal)
+            .ToList();
+        var inMemoryPolicies = referencedPolicies
+            .Where(policy => IsSelfOnlyPolicy(entry.Producer, surface.Entity, policy))
+            .ToHashSet(StringComparer.Ordinal);
+        var queryPolicies = referencedPolicies
+            .Where(policy => !inMemoryPolicies.Contains(policy))
+            .ToList();
+        var needsActions = referencedActions.Count > 0;
+        var needsQueries = queryPolicies.Count > 0;
         var actionDeps = needsActions ? entry.ActionDependencies : [];
         var queryDeps = needsQueries ? entry.QueryDependencies : [];
         var allDeps = actionDeps.Concat(queryDeps)
@@ -1131,10 +1305,21 @@ public static class WorkspaceCSharpGenerator {
             sb.AppendLine("    }");
         }
 
-        foreach (var action in surface.Actions
-            .Where(a => IsContractOwnedType(entry.OwnerSurface, a.ResultType)
-                && a.Parameters.All(p => IsContractOwnedType(entry.OwnerSurface, p.TypeName)))
-            .OrderBy(a => a.Name, StringComparer.Ordinal)) {
+        var nullableKeyNames = key.KeyFields
+            .Where(field => ContractValueShape.IsBuiltInClrType(field.TypeName)
+                && ContractValueShape.ClrTypeName(field.TypeName) is "string" or "byte[]")
+            .Select(field => Escape(field.Name))
+            .ToList();
+        void EmitKeyGuard(string resultType) {
+            if (nullableKeyNames.Count == 0)
+                return;
+            sb.AppendLine($"        if ({string.Join(" || ", nullableKeyNames.Select(name => $"{name} is null"))})");
+            sb.AppendLine($"            return {resultType}.Failure(DomainFailure.MissingTarget(\"{EscapeString(surface.Entity)} not found.\", \"{EscapeString(CrossDomainPorts.MissingTargetPath(key))}\"));");
+        }
+        var keyArgumentList = string.Join(", ", key.KeyFields.Select(field => Escape(field.Name)));
+        var entityType = $"{producerNamespace}.{Escape(surface.Entity)}";
+
+        foreach (var action in referencedActions) {
             var parameters = CrossDomainPorts.MethodParameters(key, action.Parameters);
             var declarations = string.Join(", ", parameters.Select(p =>
                 $"{ContractTypeName(p.TypeName, owner)} {Escape(p.Name)}")
@@ -1148,6 +1333,9 @@ public static class WorkspaceCSharpGenerator {
             sb.AppendLine();
             sb.AppendLine($"    public async Task<{resultType}> {Escape(CrossDomainPorts.ActionAsyncMethodName(action.Name))}({declarations})");
             sb.AppendLine("    {");
+            EmitKeyGuard(resultType);
+            if (!action.IsReadOnly)
+                sb.AppendLine("        CrossDomainReadCache.Invalidate();");
             sb.AppendLine("        using var db = _dbContextFactory();");
             if (!action.IsReadOnly) {
                 sb.AppendLine($"        var transactionFailure = PolyRuntimeStorage.RequireAmbientTransaction(db, \"{EscapeString($"{surface.Entity}.{action.Name}")}\");");
@@ -1158,15 +1346,17 @@ public static class WorkspaceCSharpGenerator {
                 sb.AppendLine("        PolyRuntimeStorage.JoinAmbientTransaction(db);");
             }
             sb.AppendLine($"        var actions = _actionsFactory(db);");
-            if (!action.IsReadOnly)
-                sb.AppendLine($"        return await PolyRuntimeStorage.RunEventTransactionAsync(db, async () => await actions.{handlerName}({arguments}).ConfigureAwait(false), ct).ConfigureAwait(false);");
-            else
+            if (!action.IsReadOnly) {
+                sb.AppendLine($"        var __result = await PolyRuntimeStorage.RunEventTransactionAsync(db, async () => await actions.{handlerName}({arguments}).ConfigureAwait(false), ct).ConfigureAwait(false);");
+                sb.AppendLine("        CrossDomainReadCache.Invalidate();");
+                sb.AppendLine("        return __result;");
+            }
+            else {
                 sb.AppendLine($"        return await actions.{handlerName}({arguments}).ConfigureAwait(false);");
+            }
             sb.AppendLine("    }");
         }
-        foreach (var field in surface.Fields
-            .Where(f => IsContractOwnedType(entry.OwnerSurface, f.TypeName))
-            .OrderBy(f => f.Name, StringComparer.Ordinal)) {
+        foreach (var field in referencedFields) {
             var keyParameters = CrossDomainPorts.MethodParameters(key, []);
             var declarations = string.Join(", ", keyParameters.Select(p =>
                 $"{ContractTypeName(p.TypeName, owner)} {Escape(p.Name)}")
@@ -1175,24 +1365,56 @@ public static class WorkspaceCSharpGenerator {
             var predicate = string.Join(" && ", key.KeyFields.Select(keyField =>
                 $"x.{Escape(DomainTypeMapping.ToPascalCase(keyField.Name))} == {Escape(keyField.Name)}"));
             var propertyName = Escape(DomainTypeMapping.ToPascalCase(field.Name));
-            var setName = Escape(Pluralizer.Pluralize(surface.Entity));
             sb.AppendLine();
             sb.AppendLine($"    public async Task<DomainResult<{fieldType}>> {Escape(CrossDomainPorts.FieldAsyncMethodName(field.Name))}({declarations})");
             sb.AppendLine("    {");
-            sb.AppendLine("        using var db = _dbContextFactory();");
-            sb.AppendLine("        PolyRuntimeStorage.JoinAmbientTransaction(db);");
-            sb.AppendLine($"        var row = await db.{setName}");
-            sb.AppendLine("            .AsNoTracking()");
-            sb.AppendLine($"            .Where(x => {predicate})");
-            sb.AppendLine($"            .Select(x => new {{ x.{propertyName} }})");
-            sb.AppendLine("            .SingleOrDefaultAsync(ct)");
-            sb.AppendLine("            .ConfigureAwait(false);");
+            EmitKeyGuard($"DomainResult<{fieldType}>");
+            sb.AppendLine($"        var __cacheKey = CrossDomainReadCache.CacheKey(\"{EscapeString(entry.InterfaceName + ".Row")}\", {keyArgumentList});");
+            sb.AppendLine($"        if (!CrossDomainReadCache.TryGet<{entityType}>(__cacheKey, out var row))");
+            sb.AppendLine("        {");
+            sb.AppendLine("            using var db = _dbContextFactory();");
+            sb.AppendLine("            PolyRuntimeStorage.JoinAmbientTransaction(db);");
+            sb.AppendLine($"            var __loaded = await db.Set<{entityType}>()");
+            sb.AppendLine("                .AsNoTracking()");
+            sb.AppendLine($"                .SingleOrDefaultAsync(x => {predicate}, ct)");
+            sb.AppendLine("                .ConfigureAwait(false);");
+            sb.AppendLine("            CrossDomainReadCache.Set(__cacheKey, __loaded);");
+            sb.AppendLine("            row = __loaded;");
+            sb.AppendLine("        }");
             sb.AppendLine("        if (row is null)");
             sb.AppendLine($"            return DomainResult<{fieldType}>.Failure(DomainFailure.MissingTarget(\"{EscapeString(surface.Entity)} not found.\", \"{EscapeString(CrossDomainPorts.MissingTargetPath(key))}\"));");
-            sb.AppendLine($"        return DomainResult<{fieldType}>.Success(row.{propertyName}{(field.IsOptional ? "" : "!")});");
+            sb.AppendLine($"        return DomainResult<{fieldType}>.Success(row.{propertyName}{(!field.IsOptional && fieldType != "string" && fieldType != "byte[]" && !fieldType.Contains("DateTime") ? "!" : "")});");
             sb.AppendLine("    }");
         }
-        foreach (var policy in surface.Policies.OrderBy(p => p, StringComparer.Ordinal)) {
+        foreach (var policy in inMemoryPolicies.OrderBy(p => p, StringComparer.Ordinal)) {
+            var keyParameters = CrossDomainPorts.MethodParameters(key, []);
+            var declarations = string.Join(", ", keyParameters.Select(p =>
+                $"{ContractTypeName(p.TypeName, owner)} {Escape(p.Name)}")
+                .Append("CancellationToken ct = default"));
+            var predicate = string.Join(" && ", key.KeyFields.Select(keyField =>
+                $"x.{Escape(DomainTypeMapping.ToPascalCase(keyField.Name))} == {Escape(keyField.Name)}"));
+            sb.AppendLine();
+            sb.AppendLine($"    public async Task<DomainResult<bool>> {Escape(CrossDomainPorts.PolicyAsyncMethodName(policy))}({declarations})");
+            sb.AppendLine("    {");
+            EmitKeyGuard("DomainResult<bool>");
+            sb.AppendLine($"        var __cacheKey = CrossDomainReadCache.CacheKey(\"{EscapeString(entry.InterfaceName + ".Row")}\", {keyArgumentList});");
+            sb.AppendLine($"        if (!CrossDomainReadCache.TryGet<{entityType}>(__cacheKey, out var row))");
+            sb.AppendLine("        {");
+            sb.AppendLine("            using var db = _dbContextFactory();");
+            sb.AppendLine("            PolyRuntimeStorage.JoinAmbientTransaction(db);");
+            sb.AppendLine($"            var __loaded = await db.Set<{entityType}>()");
+            sb.AppendLine("                .AsNoTracking()");
+            sb.AppendLine($"                .SingleOrDefaultAsync(x => {predicate}, ct)");
+            sb.AppendLine("                .ConfigureAwait(false);");
+            sb.AppendLine("            CrossDomainReadCache.Set(__cacheKey, __loaded);");
+            sb.AppendLine("            row = __loaded;");
+            sb.AppendLine("        }");
+            sb.AppendLine("        if (row is null)");
+            sb.AppendLine($"            return DomainResult<bool>.Failure(DomainFailure.MissingTarget(\"{EscapeString(surface.Entity)} not found.\", \"{EscapeString(CrossDomainPorts.MissingTargetPath(key))}\"));");
+            sb.AppendLine($"        return DomainResult<bool>.Success(row.{Escape(policy)}());");
+            sb.AppendLine("    }");
+        }
+        foreach (var policy in queryPolicies) {
             var keyParameters = CrossDomainPorts.MethodParameters(key, []);
             var declarations = string.Join(", ", keyParameters.Select(p =>
                 $"{ContractTypeName(p.TypeName, owner)} {Escape(p.Name)}")
@@ -1203,10 +1425,16 @@ public static class WorkspaceCSharpGenerator {
             sb.AppendLine();
             sb.AppendLine($"    public async Task<DomainResult<bool>> {Escape(CrossDomainPorts.PolicyAsyncMethodName(policy))}({declarations})");
             sb.AppendLine("    {");
+            EmitKeyGuard("DomainResult<bool>");
+            sb.AppendLine($"        var __cacheKey = CrossDomainReadCache.CacheKey(\"{EscapeString(entry.InterfaceName + ".Policy." + policy)}\", {keyArgumentList});");
+            sb.AppendLine("        if (CrossDomainReadCache.TryGet<DomainResult<bool>>(__cacheKey, out var __cached))");
+            sb.AppendLine("            return __cached!;");
             sb.AppendLine("        using var db = _dbContextFactory();");
             sb.AppendLine("        PolyRuntimeStorage.JoinAmbientTransaction(db);");
             sb.AppendLine("        var queries = _queriesFactory(db);");
-            sb.AppendLine($"        return await queries.{queryName}({arguments}).ConfigureAwait(false);");
+            sb.AppendLine($"        var __result = await queries.{queryName}({arguments}).ConfigureAwait(false);");
+            sb.AppendLine("        CrossDomainReadCache.Set(__cacheKey, __result);");
+            sb.AppendLine("        return __result;");
             sb.AppendLine("    }");
         }
         sb.AppendLine("}");
@@ -1243,8 +1471,9 @@ public static class WorkspaceCSharpGenerator {
         StringBuilder sb,
         IReadOnlyList<DomainEntry> domains,
         IReadOnlyDictionary<string, ImportedContract> surfaces,
-        IReadOnlyList<EventBindingEntry> eventBindings) {
-        var accessAdapters = BuildAccessAdapters(domains, surfaces);
+        IReadOnlyList<EventBindingEntry> eventBindings,
+        IReadOnlySet<CrossDomainAccessPlan.AccessMemberReference> referencedAccess) {
+        var accessAdapters = BuildAccessAdapters(domains, surfaces, referencedAccess);
         sb.AppendLine("// <auto-generated/>");
         sb.AppendLine();
         sb.AppendLine("#nullable enable");

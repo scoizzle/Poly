@@ -326,9 +326,8 @@ public sealed partial class MinimalApiGenerator {
         var entityVariable = new Variable("entity");
         var resultVariable = new Variable("result");
         var loopBody = new Block([
-            new Assignment(resultVariable, AwaitIfAsync(entity.Name, internalActionMethodName, new Invoke(
-                new Member(entityVariable, internalActionMethodName),
-                [.. invokeArgs]))),
+            new Assignment(resultVariable, EntityInvocation(
+                entity.Name, internalActionMethodName, entityVariable, invokeArgs, new Variable("ct"))),
             new IfStatement(
                 new Poly.AbstractSyntax.Nodes.Not(new Member(resultVariable, "IsSuccess")),
                 new Block([new Return(resultVariable)])),
@@ -365,7 +364,7 @@ public sealed partial class MinimalApiGenerator {
             $"__Event{DomainTypeMapping.ToPascalCase(action.Name)}Async",
             taskType,
             parameters,
-            new Block(nodes, locals),
+            CrossDomainReadScope(new Block(nodes, locals)),
             IsAsync: true);
         return plan.Fields.Count == 0
             ? method with { Attributes = [SuppressUnusedPayloadParameter()] }
@@ -794,9 +793,13 @@ public sealed partial class MinimalApiGenerator {
             methods.Add(BuildPolicyQueryMethod(entity, policy, dependencies));
         var compositeKey = DeclaredCompositeKey(entity);
         if (compositeKey is { Count: > 1 }) {
-            foreach (var policy in policies)
+            foreach (var policy in policies) {
+                var key = $"{entity.Name}.{policy}";
+                if (_catalog?.NeededCompositePolicyMethods is { } needed && !needed.Contains(key))
+                    continue;
                 methods.Add(BuildPolicyQueryMethod(entity, policy, dependencies, compositeKey,
                     $"{DomainTypeMapping.ToPascalCase(policy)}ByKeyAsync"));
+            }
         }
         return HandlerType($"{entity.Name}Queries", dbContextName, methods, dependencies.Values.ToList());
     }
@@ -934,8 +937,8 @@ public sealed partial class MinimalApiGenerator {
         }
         nodes.AddRange(RestoreSubscribersCall(MovesOfCreate(entity), new Variable("ct")));
         nodes.AddRange([
-            new Assignment(resultVar, AwaitIfAsync(entity.Name, "Create", new Invoke(
-                new Member(new NamedTypeReference(entity.Name), "Create"), [.. callArgs]))),
+            new Assignment(resultVar, EntityInvocation(
+                entity.Name, "Create", new NamedTypeReference(entity.Name), callArgs, new Variable("ct"))),
             new IfStatement(
                 new Poly.AbstractSyntax.Nodes.Not(new Member(resultVar, "IsSuccess")),
                 new Block([new Return(resultVar)])),
@@ -955,7 +958,7 @@ public sealed partial class MinimalApiGenerator {
             CreateHandlerMethodName(entity),
             new NamedTypeReference(TaskTypeName, TypeArguments: [resultType]),
             parameters,
-            new Block(nodes, [.. locals, resultVar, failureVar]),
+            CrossDomainReadScope(new Block(nodes, [.. locals, resultVar, failureVar])),
             IsAsync: true);
     }
 
@@ -1078,12 +1081,8 @@ public sealed partial class MinimalApiGenerator {
         var failure = new Variable(localName);
         locals.Add(failure);
         var validationMethodName = ActionArgumentValidation.MethodName(action.Name);
-        var validationCall = new Invoke(
-            new Member(new NamedTypeReference(entity.Name), validationMethodName),
-            [.. arguments]);
-        nodes.Add(new Assignment(failure, IsAsyncEntityMethod(entity.Name, validationMethodName)
-            ? ConfiguredAwait(validationCall)
-            : validationCall));
+        nodes.Add(new Assignment(failure, EntityInvocation(
+            entity.Name, validationMethodName, new NamedTypeReference(entity.Name), arguments, new Variable("ct"))));
         nodes.Add(new IfStatement(
             new NotEqual(failure, new Constant(null!)),
             new Block([new Return(new Invoke(new Member(returnType, "Failure"), failure))])));
@@ -1159,7 +1158,7 @@ public sealed partial class MinimalApiGenerator {
                 TypeArguments: [HandlerParameterType(action.ResultTypeName)]);
         var taskType = new NamedTypeReference(TaskTypeName, TypeArguments: [returnType]);
         var handlerMethodName = methodNameOverride ?? $"{DomainTypeMapping.ToPascalCase(action.Name)}Async";
-        MethodDefinitionNode DefineHandler(Block body) {
+        MethodDefinitionNode DefineHandler(Node body) {
             var method = new MethodDefinitionNode(
                 handlerMethodName,
                 taskType,
@@ -1207,7 +1206,7 @@ public sealed partial class MinimalApiGenerator {
             else {
                 nodes.AddRange(actionNodes);
             }
-            return DefineHandler(new Block(nodes, locals));
+            return DefineHandler(CrossDomainReadScope(new Block(nodes, locals)));
         }
 
         var guardPlan = FindActionGuardPlan(entity, action);
@@ -1367,8 +1366,8 @@ public sealed partial class MinimalApiGenerator {
         else
             locals.Add(resultVar);
         var entityMethodName = factPlan is not null ? factPlan.FactsMethod.Name : action.Name;
-        actionNodes.Add(new Assignment(resultVar, AwaitIfAsync(entity.Name, entityMethodName, new Invoke(
-            new Member(entityVar, entityMethodName), [.. invokeArgs]))));
+        actionNodes.Add(new Assignment(resultVar, EntityInvocation(
+            entity.Name, entityMethodName, entityVar, invokeArgs, new Variable("ct"))));
         if (IsActionReadOnly(entity, action) && !crossMutates) {
             actionNodes.Add(new Return(resultVar));
             return FinishAction();
@@ -1936,9 +1935,9 @@ public sealed partial class MinimalApiGenerator {
                 new Equal(entityVar, new Constant(null!)),
                 new Block([new Return(missing)])));
             var policyArgs = TryBuildPolicyInvokeArguments(entity, policyName, dependencies);
-            var policyCall = new Invoke(new Member(entityVar, policyName), [.. policyArgs]);
-            nodes.Add(new Return(new Invoke(new Member(resultType, "Success"),
-                IsAsyncEntityMethod(entity.Name, policyName) ? ConfiguredAwait(policyCall) : policyCall)));
+            var policyCall = EntityInvocation(
+                entity.Name, policyName, entityVar, policyArgs, new Variable("ct"));
+            nodes.Add(new Return(new Invoke(new Member(resultType, "Success"), policyCall)));
             locals.Add(entityVar);
         }
 
@@ -1946,7 +1945,7 @@ public sealed partial class MinimalApiGenerator {
             methodNameOverride ?? $"{DomainTypeMapping.ToPascalCase(policyName)}Async",
             new NamedTypeReference(TaskTypeName, TypeArguments: [resultType]),
             parameters,
-            new Block(nodes, locals),
+            CrossDomainReadScope(new Block(nodes, locals)),
             IsAsync: true);
     }
 

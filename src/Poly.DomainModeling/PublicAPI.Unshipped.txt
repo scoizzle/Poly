@@ -5606,6 +5606,7 @@ Poly.DomainModeling.Lowering.CrossDomainPorts
 static Poly.DomainModeling.Lowering.CrossDomainPorts.InterfaceName(Poly.DomainModeling.Ontology.Contract.ImportedContract! contract, Poly.DomainModeling.Ontology.Contract.ContractEntitySurface! surface) -> string!
 static Poly.DomainModeling.Lowering.CrossDomainPorts.ParameterName(Poly.DomainModeling.Ontology.Contract.ImportedContract! contract, Poly.DomainModeling.Ontology.Contract.ContractEntitySurface! surface, System.Collections.Generic.IEnumerable<string!>! reserved) -> string!
 static Poly.DomainModeling.Lowering.CrossDomainPorts.ActionMethodName(string! actionName) -> string!
+static Poly.DomainModeling.Lowering.CrossDomainPorts.AsyncName(string! methodName) -> string!
 static Poly.DomainModeling.Lowering.CrossDomainPorts.ActionAsyncMethodName(string! actionName) -> string!
 static Poly.DomainModeling.Lowering.CrossDomainPorts.FieldMethodName(string! fieldName) -> string!
 static Poly.DomainModeling.Lowering.CrossDomainPorts.FieldAsyncMethodName(string! fieldName) -> string!
@@ -5623,4 +5624,7 @@ static Poly.DomainModeling.Lowering.DateTimeShapeWalker.ToUtc(Poly.AbstractSynta
 static Poly.DomainModeling.Lowering.CrossDomainPorts.MissingTargetPath(Poly.DomainModeling.Ontology.Contract.ContractEntityKey! key) -> string!
 Poly.DomainModeling.Compile.ArtifactCatalog.AsyncContractEventHandlers.get -> System.Collections.Generic.IReadOnlySet<string!>!
 Poly.DomainModeling.Compile.ArtifactCatalog.AsyncContractEventHandlers.set -> void
+Poly.DomainModeling.Compile.ArtifactCatalog.NeededCompositePolicyMethods.get -> System.Collections.Generic.IReadOnlySet<string!>?
+Poly.DomainModeling.Compile.ArtifactCatalog.NeededCompositePolicyMethods.set -> void
 Poly.DomainModeling.Compile.CatalogIndex.AsyncContractEventHandlers.get -> System.Collections.Generic.IReadOnlySet<string!>!
+Poly.DomainModeling.Compile.CatalogIndex.NeededCompositePolicyMethods.get -> System.Collections.Generic.IReadOnlySet<string!>?

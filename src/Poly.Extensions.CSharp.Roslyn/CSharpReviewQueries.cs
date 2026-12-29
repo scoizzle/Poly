@@ -640,7 +640,7 @@ public static partial class CSharpReviewQueries {
     /// An explicit interface member's name is the full interface path, but its short display form uses the interface's
     /// simple name, so a dotted name is always compared too.
     /// </summary>
-    private static bool MayMatch(ISymbol symbol, string query) =>
+    internal static bool MayMatch(ISymbol symbol, string query) =>
         symbol is ITypeSymbol { SpecialType: not SpecialType.None }
         || symbol.Name.Contains('.')
         || MayMatchName(symbol.Name, query)

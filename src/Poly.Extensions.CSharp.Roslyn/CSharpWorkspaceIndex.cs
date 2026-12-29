@@ -61,7 +61,8 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         internal List<MetadataReference> ExternalReferences { get; } = externalReferences;
         internal List<SyntaxTree> ParsedTrees { get; } = [];
         internal Dictionary<string, SyntaxTree?> TreeByFile { get; } = new(StringComparer.Ordinal);
-        internal List<(string Alias, string Target)>? Aliases { get; set; }
+        internal Dictionary<string, List<(string Alias, string Target)>>? DocumentAliases { get; set; }
+        internal List<(string Alias, string Target)>? GlobalAliases { get; set; }
     }
 
     private readonly HashSet<string> _parseErrors = new(StringComparer.Ordinal);
@@ -246,20 +247,31 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
             .ToList(), cancellationToken);
         if (target.Name.Contains('.') && target.Name[(target.Name.LastIndexOf('.') + 1)..] is { Length: > 0 } shortName)
             names.Add(shortName);
-        var targetNames = new HashSet<string>(names, StringComparer.Ordinal);
-        AddConsumerAliases(names, searchable, targetNames);
+        var targetNames = new HashSet<string>(
+            names.Where(static name => name is not ("var" or "dynamic" or "nint" or "nuint")), StringComparer.Ordinal);
+        if (targetNames.Count == 0)
+            targetNames = new HashSet<string>(names, StringComparer.Ordinal);
         var identity = SymbolIdentity(target);
         foreach (var projectName in searchable) {
             cancellationToken.ThrowIfCancellationRequested();
             var state = _states[projectName];
-            if (!state.Documents.Any(document => ContainsAnyName(document.Text, names)))
+            var matchingDocuments = new List<(RawDocument Document, HashSet<string> Names)>();
+            EnsureAliasCaches(state);
+            foreach (var document in state.Documents) {
+                var documentNames = new HashSet<string>(names, StringComparer.Ordinal);
+                AddMatchingAliases(documentNames, state.GlobalAliases!, targetNames);
+                if (state.DocumentAliases!.TryGetValue(document.File, out var documentAliases))
+                    AddMatchingAliases(documentNames, documentAliases, targetNames);
+                if (ContainsAnyName(document.Text, documentNames))
+                    matchingDocuments.Add((document, documentNames));
+            }
+            if (matchingDocuments.Count == 0)
                 continue;
             var compilation = GetCompilation(projectName, cancellationToken);
-            var matchingTrees = MatchingDocuments(state, document => ContainsAnyName(document.Text, names), cancellationToken);
-            if (matchingTrees.Count == 0)
-                continue;
-            foreach (var tree in matchingTrees) {
+            foreach (var (document, documentNames) in matchingDocuments) {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (!state.TreeByFile.TryGetValue(document.File, out var tree) || tree is null)
+                    continue;
                 var model = compilation.GetSemanticModel(tree);
                 foreach (var node in tree.GetRoot(cancellationToken).DescendantNodes()) {
                     cancellationToken.ThrowIfCancellationRequested();
@@ -272,7 +284,7 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
                                 AddWorkspaceHit(hitList, attribute.Name.GetLocation(), "call", attribute.Name.ToString(),
                                     Enclosing(compilation, attribute.Name.GetLocation()), projectName);
                             break;
-                        case SimpleNameSyntax name when name.Parent is not AttributeSyntax && names.Contains(name.Identifier.ValueText):
+                        case SimpleNameSyntax name when name.Parent is not AttributeSyntax && documentNames.Contains(name.Identifier.ValueText):
                             var info = model.GetSymbolInfo(name, cancellationToken);
                             var found = info.Symbol;
                             if (found is null || !MatchesTarget(found, identity))
@@ -394,6 +406,18 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         return false;
     }
 
+    private static bool HasCandidateDeclaration(SyntaxTree tree, string query, CancellationToken cancellationToken) {
+        foreach (var node in tree.GetRoot(cancellationToken).DescendantNodes()) {
+            if (!MayDeclare(node))
+                continue;
+            if ((CSharpReviewQueries.DeclaredName(node) ?? CSharpReviewQueries.DeclarationSyntaxName(node)) is { } declared
+                && !CSharpReviewQueries.MayMatchName(declared, query))
+                continue;
+            return true;
+        }
+        return false;
+    }
+
     private static bool MayDeclare(SyntaxNode node) => node is BaseTypeDeclarationSyntax or DelegateDeclarationSyntax
         or MethodDeclarationSyntax or ConstructorDeclarationSyntax or DestructorDeclarationSyntax
         or PropertyDeclarationSyntax or IndexerDeclarationSyntax or EventDeclarationSyntax
@@ -410,14 +434,25 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         foreach (var project in _projects) {
             cancellationToken.ThrowIfCancellationRequested();
             var state = _states[project.Name];
-            if (!state.Documents.Any(document => ContainsAnyToken(document.Text, tokens)))
+            var matchingDocs = state.Documents.Where(document => ContainsAnyToken(document.Text, tokens)).ToList();
+            if (matchingDocs.Count == 0)
+                continue;
+            var candidateTrees = new List<SyntaxTree>();
+            foreach (var document in matchingDocs) {
+                cancellationToken.ThrowIfCancellationRequested();
+                var tree = state.TreeByFile.TryGetValue(document.File, out var parsed)
+                    ? parsed
+                    : ParseDocument(state, document, cancellationToken) ? state.TreeByFile[document.File] : null;
+                if (tree is not null && HasCandidateDeclaration(tree, query, cancellationToken))
+                    candidateTrees.Add(tree);
+            }
+            if (candidateTrees.Count == 0)
                 continue;
             var compilation = GetCompilation(project.Name, cancellationToken);
-            var trees = MatchingDocuments(state, document => ContainsAnyToken(document.Text, tokens), cancellationToken);
-            if (trees.Count == 0)
-                continue;
-            foreach (var tree in trees) {
+            foreach (var candidateTree in candidateTrees) {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (!state.TreeByFile.TryGetValue(candidateTree.FilePath, out var tree) || tree is null)
+                    continue;
                 SemanticModel? model = null;
                 foreach (var node in tree.GetRoot(cancellationToken).DescendantNodes()) {
                     if ((CSharpReviewQueries.DeclaredName(node) ?? CSharpReviewQueries.DeclarationSyntaxName(node)) is { } declared
@@ -492,7 +527,7 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
                 if (compilation.GetAssemblyOrModuleSymbol(reference) is IAssemblySymbol assembly)
                     CSharpReviewQueries.CollectMetadataSymbols(assembly.GlobalNamespace, seen, metadataMatches);
             }
-            var matches = metadataMatches.Where(symbol => CSharpReviewQueries.Matches(symbol, query))
+            var matches = metadataMatches.Where(symbol => CSharpReviewQueries.MayMatch(symbol, query) && CSharpReviewQueries.Matches(symbol, query))
                 .GroupBy(SymbolIdentity, StringComparer.Ordinal).Select(static group => group.First()).ToList();
             if (matches.Count > 0)
                 return (matches, null);
@@ -587,33 +622,37 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         return assembly + ".dll";
     }
 
-    private void AddConsumerAliases(HashSet<string> names, IReadOnlyList<string> projects, HashSet<string> targetNames) {
-        // BindableNames reads aliases from the declaring trees; a consuming file may alias the target under a name
-        // of its own, so collect `using Alias = target` directives whose target text names the symbol.
-        foreach (var project in projects) {
-            var state = _states[project];
-            if (state.Aliases is null) {
-                var aliases = new List<(string Alias, string Target)>();
-                foreach (var document in state.Documents) {
-                    foreach (Match match in Regex.Matches(document.Text,
-                        @"\busing\s+(?<alias>@?[A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?<target>[^;]+);")) {
-                        var alias = match.Groups["alias"].Value;
-                        aliases.Add((alias.StartsWith('@') ? alias[1..] : alias, match.Groups["target"].Value));
-                    }
-                }
-                foreach (Match match in Regex.Matches(state.Settings.GlobalUsings,
-                    @"\busing\s+(?<alias>@?[A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?<target>[^;]+);")) {
-                    var alias = match.Groups["alias"].Value;
-                    aliases.Add((alias.StartsWith('@') ? alias[1..] : alias, match.Groups["target"].Value));
-                }
-                state.Aliases = aliases;
+    private static void EnsureAliasCaches(ProjectState state) {
+        if (state.DocumentAliases is not null && state.GlobalAliases is not null)
+            return;
+        var perDocument = new Dictionary<string, List<(string Alias, string Target)>>(StringComparer.Ordinal);
+        foreach (var document in state.Documents) {
+            var aliases = new List<(string Alias, string Target)>();
+            foreach (Match match in Regex.Matches(document.Text,
+                @"\busing\s+(?<alias>@?[A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?<target>[^;]+);")) {
+                var alias = match.Groups["alias"].Value;
+                aliases.Add((alias.StartsWith('@') ? alias[1..] : alias, match.Groups["target"].Value));
             }
-            foreach (var (alias, target) in state.Aliases) {
-                foreach (var name in targetNames) {
-                    if (target.Contains(name, StringComparison.Ordinal)) {
-                        names.Add(alias);
-                        break;
-                    }
+            if (aliases.Count > 0)
+                perDocument[document.File] = aliases;
+        }
+        var globalAliases = new List<(string Alias, string Target)>();
+        foreach (Match match in Regex.Matches(state.Settings.GlobalUsings,
+            @"\busing\s+(?<alias>@?[A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?<target>[^;]+);")) {
+            var alias = match.Groups["alias"].Value;
+            globalAliases.Add((alias.StartsWith('@') ? alias[1..] : alias, match.Groups["target"].Value));
+        }
+        state.DocumentAliases = perDocument;
+        state.GlobalAliases = globalAliases;
+    }
+
+    private static void AddMatchingAliases(
+        HashSet<string> names, List<(string Alias, string Target)> aliases, HashSet<string> targetNames) {
+        foreach (var (alias, target) in aliases) {
+            foreach (var name in targetNames) {
+                if (target.Contains(name, StringComparison.Ordinal)) {
+                    names.Add(alias);
+                    break;
                 }
             }
         }

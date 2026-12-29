@@ -15,12 +15,9 @@ internal static class RefsCommand {
             "Find declarations, references and call sites of a C# symbol in a file, project or directory.");
         command.Options.Add(new HelpOption());
 
-        var symbol = new Argument<string>("symbol") {
-            Description = "The symbol name, qualified member (Type.Member) or signature (Type.Member(int)).",
-        };
-        var path = new Argument<string>("path") {
-            Description = "A C# file, .csproj or directory.",
-        };
+        var symbol = PolyCommand.PathArgument(command, "symbol",
+            "The symbol name, qualified member (Type.Member) or signature (Type.Member(int)).");
+        var path = PolyCommand.PathArgument(command, "path", "A C# file, .csproj or directory.");
         command.Arguments.Add(symbol);
         command.Arguments.Add(path);
 

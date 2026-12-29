@@ -21,9 +21,7 @@ internal static class OutlineCommand {
             "List types, members, stages and signatures for a C# source package or a .poly domain file.");
         command.Options.Add(new HelpOption());
 
-        var path = new Argument<string>("path") {
-            Description = "A C# file, .csproj or directory, or a .poly file or a directory of .poly files.",
-        };
+        var path = PolyCommand.PathArgument(command, "path", "A C# file, .csproj or directory, or a .poly file or a directory of .poly files.");
         command.Arguments.Add(path);
 
         var format = PolyCommand.FormatOption("Output format: text or json (default text).");

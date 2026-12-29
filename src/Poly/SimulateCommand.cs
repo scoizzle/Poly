@@ -25,16 +25,16 @@ internal static class SimulateCommand {
         var command = new Command("simulate",
             "Run a deterministic multi-domain workspace simulation scenario and print its trace.");
         command.Options.Add(new HelpOption());
-        var path = new Argument<string>("path") { Description = "A .poly file or a directory of *.poly files workspace." };
+        var path = PolyCommand.PathArgument(command, "path", "A .poly file or a directory of *.poly files workspace.");
         command.Arguments.Add(path);
         var steps = new Option<string>("--steps") {
-            Description = "JSON array of scenario steps (or @file to read a JSON file).",
+            Description = "JSON array of scenario steps, or @file to read a JSON file.",
             Required = true,
         };
         command.Options.Add(steps);
-        var seed = PolyCommand.ValueOption("--seed", "omit: implicit set; authoring: alias; language: no ids.");
+        var seed = PolyCommand.SeedOption();
         command.Options.Add(seed);
-        var target = PolyCommand.ValueOption("--target", "Host target; an unknown id is DSL0005.");
+        var target = PolyCommand.TargetOption();
         command.Options.Add(target);
         var defer = new Option<bool>("--defer") {
             Description = "Simulate an external/cross-service outbox relay: hold events until a drain step instead of synchronous in-context delivery.",
@@ -42,7 +42,7 @@ internal static class SimulateCommand {
         command.Options.Add(defer);
         var format = PolyCommand.FormatOption("Output format: text or json (default text).");
         command.Options.Add(format);
-        var outFile = PolyCommand.ValueOption("--out", "Write the output to this file instead of stdout.");
+        var outFile = PolyCommand.OutOption("Write the output to this file instead of stdout.");
         command.Options.Add(outFile);
 
         command.SetAction(parseResult => {
@@ -81,17 +81,27 @@ internal static class SimulateCommand {
             if (stepsText.Length > 1 && stepsText[0] == '@') {
                 var stepsPath = stepsText[1..];
                 if (!File.Exists(stepsPath)) {
-                    stderr.WriteLine($"poly: no such steps file: {stepsPath}");
+                    stderr.WriteLine($"poly: no such steps file: {stepsPath}. Check the path after '@'.");
                     return 1;
                 }
-                stepsText = File.ReadAllText(stepsPath);
+                try {
+                    stepsText = File.ReadAllText(stepsPath);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+                    stderr.WriteLine($"poly: cannot read steps file '{stepsPath}': {ex.Message}");
+                    return 1;
+                }
+            }
+            else if (!stepsText.TrimStart().StartsWith('[') && File.Exists(stepsText)) {
+                stderr.WriteLine($"poly: --steps got a file path '{stepsText}'; pass '@{stepsText}' to read a JSON file.");
+                return 1;
             }
             JsonDocument parsedSteps;
             try {
                 parsedSteps = JsonDocument.Parse(stepsText);
             }
             catch (JsonException ex) {
-                stderr.WriteLine($"poly: invalid steps JSON: {ex.Message}");
+                stderr.WriteLine($"poly: invalid steps JSON: {ex.Message}. --steps must be JSON array text, or @file to read a JSON file.");
                 return 1;
             }
             using var _ = parsedSteps;

@@ -511,7 +511,7 @@ public sealed partial class MinimalApiGenerator {
             .Distinct(StringComparer.Ordinal)
             .OrderBy(name => name, StringComparer.Ordinal)];
 
-    private sealed record BulkAssignment(string PropertyName, Node ValueNode);
+    private sealed record BulkAssignment(string PropertyName, Node ValueNode, StorageColumn Column);
 
     private bool TryBuildBulkInternalEventStatefulUpdate(
         Entity entity,
@@ -589,6 +589,9 @@ public sealed partial class MinimalApiGenerator {
             Node comparison = new NotEqual(SqlCollate(property), assignment.ValueNode);
             if (dialect.StringEqualityPushdown == Poly.Extensions.Storage.StorageStringEqualityPushdown.BinaryCollationWithLengthGuard) {
                 // SQL Server '=' pads trailing spaces under the binary collation; ordinal C# does not.
+                // A byte-counted non-Unicode column makes DataLength unsound, so keep the loaded path.
+                if (!dialect.SupportsUtf16StringLengthSqlFor(assignment.Column))
+                    return null;
                 comparison = new SN.Or(
                     comparison,
                     new NotEqual(SqlDataLength(property), SqlDataLength(assignment.ValueNode)));
@@ -654,7 +657,7 @@ public sealed partial class MinimalApiGenerator {
                             return false;
                         if (BulkAssignedValueNode(column, assign.Value) is not { } valueNode)
                             return false;
-                        collected.Add(new BulkAssignment(DomainTypeMapping.ToPascalCase(property.Name), valueNode));
+                        collected.Add(new BulkAssignment(DomainTypeMapping.ToPascalCase(property.Name), valueNode, column));
                         break;
                     default:
                         return false;

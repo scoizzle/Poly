@@ -94,10 +94,10 @@ public sealed class GuardSqlCodegenTests {
         }
         """;
 
-    private static string FileSource(string dsl, string fileName) {
+    private static string FileSource(string dsl, string fileName, DbmsPack pack = DbmsPack.Sqlite) {
         var result = new HostCompilation(ProductCatalog.Create, ProductCatalog.ImplicitIds)
             .AddHostId("http")
-            .Compile(dsl, CompileMode.All, DbmsPack.Sqlite);
+            .Compile(dsl, CompileMode.All, pack);
         if (!result.Success)
             throw new InvalidOperationException(result.Errors is null ? "compile failed" : string.Join("; ", result.Errors));
         return result.Files!.Single(file => file.FileName == fileName).Source;
@@ -483,6 +483,63 @@ public sealed class GuardSqlCodegenTests {
         await Assert.That(method).DoesNotContain(".Include(");
         await Assert.That(method).DoesNotContain("AsSplitQuery");
         await Assert.That(CountOccurrences(method, ".SingleOrDefaultAsync")).IsEqualTo(1);
+    }
+
+    private const string GuardStringColumnFixture = """
+        domain GuardStringColumn
+        uses sqlserver
+
+        Entry: entity key(Id) {
+          Id: Text unique length(1, 128) prefixed("ent_")
+          code: Text default("")__COLUMN__
+          ledger: Ledger
+        }
+
+        Ledger: entity key(Id) {
+          Id: Text unique length(1, 128) prefixed("led_")
+          entries: many Entry
+
+          AddCode: action (label: Text)
+            require none entries where code == label
+          {
+            create in entries { code: label }
+          }
+
+          AddLong: action ()
+            require none entries where Length(code) > 3
+          {
+          }
+        }
+        """;
+
+    [Test]
+    public async Task SqlServerGuard_DefaultNvarcharKeepsDataLengthPushdown_ExplicitVarcharFallsBackToCSharp() {
+        var nvarchar = FileSource(GuardStringColumnFixture.Replace("__COLUMN__", "", StringComparison.Ordinal),
+            "GuardStringColumnHandlers.cs", DbmsPack.SqlServer);
+        var nvarcharAdd = MethodSource(nvarchar, "AddCodeAsync(string id", "\n    }\n");
+        await Assert.That(nvarcharAdd).Contains("AddCodeLoad");
+        await Assert.That(nvarcharAdd).Contains("Latin1_General_100_BIN2");
+        await Assert.That(nvarcharAdd).Contains("EF.Functions.DataLength");
+        await Assert.That(nvarcharAdd).DoesNotContain(".Include(x => x.Entries)");
+        var nvarcharLong = MethodSource(nvarchar, "AddLongAsync(string id", "\n    }\n");
+        await Assert.That(nvarcharLong).Contains(".Include(x => x.Entries.Where(guardItem => ");
+        await Assert.That(nvarcharLong).Contains("EF.Functions.DataLength(guardItem.Code) / 2 > 3L");
+        await Assert.That(nvarcharLong).Contains("entity.AddLong()");
+
+        var varchar = FileSource(
+            GuardStringColumnFixture.Replace("__COLUMN__", " column(\"CODE\", \"varchar(20)\")", StringComparison.Ordinal),
+            "GuardStringColumnHandlers.cs", DbmsPack.SqlServer);
+        var varcharAdd = MethodSource(varchar, "AddCodeAsync(string id", "\n    }\n");
+        await Assert.That(varcharAdd).DoesNotContain("AddCodeLoad");
+        await Assert.That(varcharAdd).DoesNotContain("EF.Functions.DataLength");
+        await Assert.That(varcharAdd).DoesNotContain("EF.Functions.Collate");
+        await Assert.That(varcharAdd).Contains(".Include(x => x.Entries)");
+        await Assert.That(varcharAdd).Contains("entity.AddCode(label)");
+        var varcharLong = MethodSource(varchar, "AddLongAsync(string id", "\n    }\n");
+        await Assert.That(varcharLong).DoesNotContain("AddLongLoad");
+        await Assert.That(varcharLong).DoesNotContain("EF.Functions.DataLength");
+        await Assert.That(varcharLong).Contains(".Include(x => x.Entries)");
+        await Assert.That(varcharLong).Contains("entity.AddLong()");
     }
 
     [Test]

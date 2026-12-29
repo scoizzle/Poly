@@ -18,6 +18,7 @@ public static class SqlServerDefaults {
         StringEqualityPushdown = StorageStringEqualityPushdown.BinaryCollationWithLengthGuard,
         OrdinalStringCollation = "Latin1_General_100_BIN2",
         SupportsUtf16StringLengthSql = true,
+        ColumnSupportsUtf16StringLengthSql = static column => IsUnicodeStringColumnType(column.ColumnType),
         LengthAtLeastSql = static (column, min) => $"DATALENGTH({column}) >= {min}",
         LengthAtMostSql = static (column, max) => $"LEN({column} + N'.') - 1 <= {max}",
         StoresNumberAsText = StorageDialect.IsTextStoredNumeric,
@@ -33,6 +34,16 @@ public static class SqlServerDefaults {
             return !IsUnbounded(column.ColumnType);
         },
     };
+
+    // Only SQL Server's n-prefixed character types store UTF-16, so DATALENGTH returns 2*code units.
+    // varchar/char/text count bytes (and an unknown declared type is not proven UTF-16): fail closed.
+    private static bool IsUnicodeStringColumnType(string columnType) {
+        var trimmed = columnType.Trim();
+        var paren = trimmed.IndexOf('(');
+        var baseName = (paren >= 0 ? trimmed[..paren] : trimmed).Trim();
+        return string.Equals(baseName, "nvarchar", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(baseName, "nchar", StringComparison.OrdinalIgnoreCase);
+    }
 
     private static bool IsUnbounded(string columnType) =>
         string.Equals(columnType, "nvarchar(max)", StringComparison.OrdinalIgnoreCase)

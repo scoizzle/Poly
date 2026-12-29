@@ -83,6 +83,18 @@ public sealed class StorageDialect {
     /// Unknown providers and dialects whose length counts code points or bytes leave this false.</summary>
     public bool SupportsUtf16StringLengthSql { get; init; }
 
+    /// <summary>True when <c>DataLength</c> for this text column counts UTF-16 bytes exactly, so half of
+    /// it is C# <c>string.Length</c> and equal <c>DataLength</c> is a sound length guard. Dialects whose
+    /// default text type is Unicode nvarchar/nchar but that also accept byte-counted varchar/char/text
+    /// columns override this; an unknown declared column type stays false (fail closed).</summary>
+    public Func<StorageColumn, bool> ColumnSupportsUtf16StringLengthSql { get; init; } = static _ => false;
+
+    /// <summary>True when this dialect and this text column can promise UTF-16 DataLength semantics.</summary>
+    public bool SupportsUtf16StringLengthSqlFor(StorageColumn column) {
+        ArgumentNullException.ThrowIfNull(column);
+        return SupportsUtf16StringLengthSql && ColumnSupportsUtf16StringLengthSql(column);
+    }
+
     /// <summary>True when a pushed string predicate can promise C# ordinal semantics on this provider.</summary>
     public bool SupportsProviderSensitiveStringSql =>
         StringEqualityPushdown is not StorageStringEqualityPushdown.None;

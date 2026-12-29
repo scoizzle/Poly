@@ -31,6 +31,10 @@ public sealed partial class MinimalApiGenerator {
         string? ClrType = null) {
         public long Min { get; init; } = long.MinValue;
         public long Max { get; init; } = long.MaxValue;
+        /// <summary>False when a string value reads a column whose SQL DATALENGTH is not UTF-16 bytes
+        /// (e.g. an explicitly declared varchar/char/text SQL Server column), so DataLength/2 and the
+        /// length equality guard cannot promise C# ordinal semantics.</summary>
+        public bool Utf16StringLengthSql { get; init; } = true;
     }
 
     private sealed record NormalizedDateTimeParameter(string ParameterName, string LocalName);
@@ -154,6 +158,15 @@ public sealed partial class MinimalApiGenerator {
         new Invoke(
             new Member(new Member(new NamedTypeReference("Microsoft.EntityFrameworkCore.EF"), "Functions"), "DataLength"),
             expression);
+
+    private bool StringColumnSupportsUtf16LengthSql(Entity entity, Property property) {
+        if (!_storageLookup.TryGetValue(entity.Name, out var store))
+            return false;
+        var column = store.Columns.FirstOrDefault(candidate =>
+            ReferenceEquals(candidate.Source, property)
+            || string.Equals(candidate.Source.Name, property.Name, StringComparison.OrdinalIgnoreCase));
+        return column is not null && _storageModel.Dialect.SupportsUtf16StringLengthSqlFor(column);
+    }
 
     private sealed class PolicySqlTranslator {
         private readonly MinimalApiGenerator _gen;
@@ -322,7 +335,10 @@ public sealed partial class MinimalApiGenerator {
                 nullable,
                 kind == SqlValueKind.Entity ? property.Type.TypeName : null,
                 enumName,
-                _gen.SqlClrOf(property.Type.TypeName));
+                _gen.SqlClrOf(property.Type.TypeName)) {
+                Utf16StringLengthSql = kind != SqlValueKind.String
+                    || _gen.StringColumnSupportsUtf16LengthSql(entity, property),
+            };
             if (kind == SqlValueKind.Integer) {
                 long min = long.MinValue;
                 long max = long.MaxValue;
@@ -633,6 +649,11 @@ public sealed partial class MinimalApiGenerator {
                 if (!dialect.SupportsProviderSensitiveStringSql)
                     throw new SqlPolicyRefusal(
                         $"String comparison cannot promise ordinal semantics on provider '{dialect.Name}'.");
+                if (dialect.StringEqualityPushdown == StorageStringEqualityPushdown.BinaryCollationWithLengthGuard
+                    && ((left.Kind == SqlValueKind.String && !left.Utf16StringLengthSql)
+                        || (right.Kind == SqlValueKind.String && !right.Utf16StringLengthSql)))
+                    throw new SqlPolicyRefusal(
+                        "String equality on a non-Unicode text column cannot promise UTF-16 DataLength parity in SQL.");
                 if (left.Kind == SqlValueKind.String && l is not Constant)
                     l = _gen.SqlCollate(l);
                 if (right.Kind == SqlValueKind.String && r is not Constant)
@@ -862,7 +883,7 @@ public sealed partial class MinimalApiGenerator {
                 return new SqlValue(new Constant((long)literal.Length), SqlValueKind.Integer, false, null, null, "long");
             Node text = value.Nullable ? new Coalesce(value.Node, new Constant("")) : value.Node;
             var dialect = _gen._storageModel.Dialect;
-            if (!dialect.SupportsUtf16StringLengthSql)
+            if (!dialect.SupportsUtf16StringLengthSql || !value.Utf16StringLengthSql)
                 throw new SqlPolicyRefusal(
                     $"Length cannot promise UTF-16 code-unit string.Length parity on provider '{dialect.Name}'.");
             return new SqlValue(new SN.Divide(_gen.SqlDataLength(text), new Constant(2)), SqlValueKind.Integer, false, null, null, "long");

@@ -390,7 +390,7 @@ public sealed class WorkspaceSimulator {
 
     private static bool IsInternalBagKey(string key) =>
         key.StartsWith("__", StringComparison.Ordinal)
-        || key.EndsWith("Subscribers", StringComparison.Ordinal)
+        || (key.StartsWith("_", StringComparison.Ordinal) && key.EndsWith("Subscribers", StringComparison.Ordinal))
         || string.Equals(key, "_notifyDepth", StringComparison.Ordinal);
 
     private static bool IsNavigationField(Domain domain, string entityName, string field) {

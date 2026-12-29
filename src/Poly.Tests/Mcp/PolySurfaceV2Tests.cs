@@ -347,6 +347,34 @@ public class PolySurfaceV2Tests {
     }
 
     [Test]
+    public async Task Simulate_SnapshotKeepsUserPropertyNamedPaidSubscribers() {
+        var surface = Surface();
+        var workspace = Open(surface, "SubscriberSnapshot");
+        await Assert.That(surface.Define(workspace, """
+            domain SubscriberSnapshot
+            Newsletter: entity {
+              paidSubscribers: Number default(0)
+            }
+            """).Ok).IsTrue();
+
+        var steps = """
+            [
+              {"op":"create","entity":"Newsletter","properties":{"paidSubscribers":7},"as":"n1"},
+              {"op":"get","instanceId":"n1"}
+            ]
+            """;
+        var response = surface.Simulate(workspace, JsonSerializer.SerializeToElement(steps));
+
+        var data = JsonSerializer.SerializeToNode(response.Data)!;
+        await Assert.That(response.Ok).IsTrue();
+        await Assert.That(data["failedAt"]).IsNull().Because(response.Summary);
+        var snapshot = data["trace"]!.AsArray()[1]!["data"]!["instance"]!;
+        var property = snapshot["properties"]!.AsArray()
+            .Single(entry => entry!["name"]!.GetValue<string>() == "paidSubscribers");
+        await Assert.That(property!["value"]!.GetValue<string>()).IsEqualTo("7");
+    }
+
+    [Test]
     public async Task Check_SelectMemberPath_IsNotProvenOnAViolatedModel() {
         var (sessionId, state) = McpTestTools.Store.Create("Broken");
         var broken = new Domain("Broken", [

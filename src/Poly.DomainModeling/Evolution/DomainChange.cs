@@ -1124,6 +1124,9 @@ public sealed record AddImportedContractChange(
     /// <summary>Key-based reference schema for the public entities on the imported surface.</summary>
     public IReadOnlyList<ContractEntityKey> EntityKeys { get; init; } = [];
 
+    /// <summary>Direct-call surface per public producer entity on the imported surface.</summary>
+    public IReadOnlyList<ContractEntitySurface> EntitySurfaces { get; init; } = [];
+
     /// <summary>Public entity names on the seeded surface. Surface metadata only; never merged into the caller.</summary>
     public IReadOnlyList<string> Entities { get; init; } = [];
 
@@ -1134,6 +1137,7 @@ public sealed record AddImportedContractChange(
             Enums = Enums,
             Entities = Entities,
             EntityKeys = EntityKeys,
+            EntitySurfaces = EntitySurfaces,
         };
         context.ImportedContracts.Add(contract);
         context.ModifiedNodes.Add(contract);

@@ -2,6 +2,7 @@ using Poly.DomainModeling.Ontology;
 using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax;
 using Poly.DomainModeling.Meaning;
+using Poly.DomainModeling.Ontology.Contract;
 
 using ValueType = Poly.DomainModeling.Ontology.ValueType;
 using Action = Poly.DomainModeling.Ontology.Action;
@@ -138,6 +139,10 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
                 // relationship is invalid (use Collection quantifiers instead).
                 ValidateRelationshipCardinality(context, lookup, rn, entity, entity, parameterMap, inlineGuard);
                 return;
+            case MemberAccess ma:
+                if (TryValidateCrossDomainMemberAccess(context, lookup, ma, entity, entityPropMap, parameterMap))
+                    return;
+                break;
             case ParameterAccess:
                 // Parameter references are not entity properties — skip.
                 return;
@@ -289,7 +294,7 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
 
         if (DirectRelationshipFacts.IsCrossDomain(domain, relationship)) {
             context.ReportError(expr,
-                $"Quantifier '{resolvedRelName}' reads cross-domain direct relationship '{entity.Name}.{resolvedRelName}' to imported entity '{relationship.Target.TypeName}'. Cross-domain entities are read-only references: query through a bound operation instead.",
+                $"Quantifier '{resolvedRelName}' reads cross-domain direct relationship '{entity.Name}.{resolvedRelName}' to imported entity '{relationship.Target.TypeName}'. Cross-domain entities are read-only references: invoke or read the public member directly instead (e.g. 'invoke {resolvedRelName}.Action', '{resolvedRelName}.Field', '{resolvedRelName}.Policy').",
                 DomainModelDiagnosticCodes.ImportedEntityReadOnlyReference);
             return (null, null);
         }
@@ -356,6 +361,22 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
             return;
         }
 
+        // Cross-domain direct access: a relationship or <Entity>Ref parameter rooted read of
+        // one public field or entity policy on the imported entity surface.
+        var parameterTypes = parameterMap is null
+            ? null
+            : parameterMap.ToDictionary(pair => pair.Key, pair => pair.Value.Type.TypeName, StringComparer.Ordinal);
+        var crossStatus = CrossDomainAccess.ResolveRoot(
+            domain, entity, parameterTypes, rn.RelationshipName, out var crossTarget, out var crossError);
+        if (crossStatus is CrossDomainRootStatus.Resolved or CrossDomainRootStatus.UnsupportedImportedTarget) {
+            if (crossStatus == CrossDomainRootStatus.UnsupportedImportedTarget) {
+                ReportCrossDomainErrorOnce(context, rn, crossError!);
+                return;
+            }
+            ValidateCrossDomainPathRead(context, lookup, rn, crossTarget);
+            return;
+        }
+
         // amu-w1-2: catalog/RLM name resolve (no domain.Relationships scans).
         var relLookup = ResolveRelationshipLookup(context, lookup.Domain);
         if (relLookup is null) return; // bag unavailable — skip
@@ -402,7 +423,7 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
 
         if (DirectRelationshipFacts.IsCrossDomain(domain, relationship)) {
             context.ReportError(rn,
-                $"Path-prefix '{entity.Name}.{rn.RelationshipName}' reads cross-domain direct relationship to imported entity '{relationship.Target.TypeName}'. Cross-domain entities are read-only references: read the derived key property or query through a bound operation instead.",
+                $"Path-prefix '{entity.Name}.{rn.RelationshipName}' reads cross-domain direct relationship to imported entity '{relationship.Target.TypeName}'. Cross-domain entities are read-only references: read the public field or policy directly instead (e.g. '{rn.RelationshipName}.Field' or '{rn.RelationshipName}.Policy').",
                 DomainModelDiagnosticCodes.ImportedEntityReadOnlyReference);
             return;
         }
@@ -833,6 +854,89 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
                 string.Equals(n.Name, relationshipName, StringComparison.Ordinal)) is { } navigation
             && entities.TryGetValue(navigation.Target.TypeName, out var target))
             CollectPolicyEdges(context, domain, body, target, entities, edges, visited);
+    }
+
+    private static string? PolicyMemberRootName(DomainExpression expression) => expression switch {
+        PropertyAccess property => property.Name,
+        ParameterAccess parameter => parameter.Name,
+        MemberAccess member => PolicyMemberRootName(member.Target),
+        _ => null,
+    };
+
+    private static bool TryValidateCrossDomainMemberAccess(
+        AnalysisContext context,
+        DomainTypeLookupMetadata? lookup,
+        MemberAccess member,
+        Entity entity,
+        Dictionary<string, Property> entityPropMap,
+        Dictionary<string, Property>? parameterMap) {
+        if (lookup is null) return false;
+        var rootName = PolicyMemberRootName(member);
+        if (rootName is null || entityPropMap.ContainsKey(rootName))
+            return false;
+        var direct = member.Target is PropertyAccess or ParameterAccess;
+        if (!direct && member.Target is not MemberAccess)
+            return false;
+        var parameterTypes = parameterMap is null
+            ? null
+            : parameterMap.ToDictionary(pair => pair.Key, pair => pair.Value.Type.TypeName, StringComparer.Ordinal);
+        var status = CrossDomainAccess.ResolveRoot(
+            lookup.Domain, entity, parameterTypes, rootName, out var target, out var error);
+        if (status is not (CrossDomainRootStatus.Resolved or CrossDomainRootStatus.UnsupportedImportedTarget))
+            return false;
+        if (status == CrossDomainRootStatus.UnsupportedImportedTarget) {
+            ReportCrossDomainErrorOnce(context, member, error!);
+            return true;
+        }
+        if (!direct) {
+            ReportCrossDomainErrorOnce(context, member,
+                "Cross-domain access supports only one direct field or policy read; nested member access is not supported. Use a single 'rel.Field' or 'rel.Policy' read or invoke an action.");
+            return true;
+        }
+        if (!CrossDomainAccess.TryResolveMemberRead(target, member.MemberName, out var field, out var policy, out var readError)) {
+            ReportCrossDomainErrorOnce(context, member, readError!);
+            return true;
+        }
+        StampCrossDomainRead(context, lookup.Domain, member, target, field, policy);
+        return true;
+    }
+
+    private static void ValidateCrossDomainPathRead(
+        AnalysisContext context,
+        DomainTypeLookupMetadata lookup,
+        RelationshipNavigation navigation,
+        CrossDomainAccessTarget target) {
+        if (navigation.TargetProperty is not PropertyAccess leaf) {
+            ReportCrossDomainErrorOnce(context, navigation,
+                $"Cross-domain access '{navigation.RelationshipName}' supports only one direct field or policy read; nested hops are not supported. Use 'rel.Field' or 'rel.Policy'.");
+            return;
+        }
+        if (!CrossDomainAccess.TryResolveMemberRead(target, leaf.Name, out var field, out var policy, out var error)) {
+            ReportCrossDomainErrorOnce(context, navigation, error!);
+            return;
+        }
+        StampCrossDomainRead(context, lookup.Domain, navigation, target, field, policy);
+    }
+
+    private static void StampCrossDomainRead(
+        AnalysisContext context,
+        Domain domain,
+        Node node,
+        CrossDomainAccessTarget target,
+        ContractEntityField? field,
+        string? policy) {
+        context.SetMetadata(node, new CrossDomainMemberReadMetadata(target, field, policy));
+        var model = DomainTypeModel.Of(context, domain);
+        var type = field is not null ? model.Resolve(field.TypeName) : model.Resolve("Boolean");
+        if (type.IsResolved)
+            context.SetMetadata(node, new TypedExpressionMetadata(type));
+    }
+
+    private static void ReportCrossDomainErrorOnce(AnalysisContext context, Node node, string message) {
+        if (context.Diagnostics.Any(diagnostic =>
+                diagnostic.Severity == DiagnosticSeverity.Error && ReferenceEquals(diagnostic.Node, node)))
+            return;
+        context.ReportError(node, message, DomainModelDiagnosticCodes.CrossDomainAccess);
     }
 
     private static Dictionary<string, Property> BuildPropertyMap(Entity entity, AnalysisContext context) {

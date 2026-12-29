@@ -347,6 +347,20 @@ internal static class DomainModelDiagnosticCodes {
     public const string ContractEventReceiverBinding = "DMCON027";
 
     /// <summary>
+    /// Direct cross-domain access through a relationship or <c>&lt;Entity&gt;Ref</c> parameter
+    /// names a root, action, field, or policy the imported entity's surface does not export, or
+    /// uses an unsupported shape (a nested hop beyond one member read).
+    /// </summary>
+    public const string CrossDomainAccess = "DMCON028";
+
+    /// <summary>
+    /// Cross-domain operation <c>bind</c> declarations were removed; use a direct relationship or
+    /// <c>&lt;Entity&gt;Ref</c> action parameter and invoke/read the imported public surface directly.
+    /// Event <c>bind</c> declarations remain accepted.
+    /// </summary>
+    public const string ContractOperationBindRemoved = "DMCON029";
+
+    /// <summary>
     /// #684 C-05: a constraint no loaded library compiles. <c>unique</c> is the one
     /// shipped record: its guard is the storage port, so a document that lists
     /// <c>uses</c> without <c>persistence</c> or a vendor library would have it

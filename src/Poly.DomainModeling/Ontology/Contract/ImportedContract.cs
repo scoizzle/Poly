@@ -40,6 +40,12 @@ public sealed record ImportedContract(
     public IReadOnlyList<ContractEntityKey> EntityKeys { get; init; } = [];
 
     /// <summary>
+    /// Direct-call surface per public producer entity: public actions, readable fields, and
+    /// entity-level policy names. Not nodes, so not in <see cref="Children"/>.
+    /// </summary>
+    public IReadOnlyList<ContractEntitySurface> EntitySurfaces { get; init; } = [];
+
+    /// <summary>
     /// Enums named by the public surface. A <c>public enum</c> is exported even without a
     /// signature; an unmarked enum is exported when a public signature (or an exported value
     /// type, or a public entity key schema) reaches it. Not a node, so not in <see cref="Children"/>.

@@ -667,11 +667,11 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
                 DomainModelDiagnosticCodes.ContractIntegration);
         }
 
-        if (classified.Endpoint is { Kind: ContractEndpointKind.Operation, IsReadOnlyQuery: false } mutating) {
+        if (classified.Endpoint is { Kind: ContractEndpointKind.Operation } operation) {
             context.ReportError(
                 binding,
-                $"Contract binding '{binding.Name}' targets operation '{mutating.Name}' on contract '{contract.Name}', which mutates producer state. The v1.2 cross-domain surface is read-only: bind a read-only query operation (one with no mutating effects); mutating sync commands are not supported yet.",
-                DomainModelDiagnosticCodes.ContractOperationNotReadOnly);
+                $"Contract binding '{binding.Name}' targets operation '{operation.Name}' on contract '{contract.Name}'. Operation `bind` has been removed: declare a cross-domain relationship to the imported public keyed entity (or accept the target as an <Entity>Ref action parameter) and invoke or read directly — e.g. `invoke run.{operation.SourceName ?? operation.Name}(...)`, `run.Field`, `run.Policy`.",
+                DomainModelDiagnosticCodes.ContractOperationBindRemoved);
         }
 
         foreach (var map in binding.FieldMaps) {

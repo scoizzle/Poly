@@ -5457,3 +5457,149 @@ static Poly.DomainModeling.Lowering.ActionAggregateFacts.EffectMutatedRelationsh
 static Poly.DomainModeling.Lowering.ActionAggregateFacts.MethodName(string! actionName) -> string!
 static Poly.DomainModeling.Lowering.ActionAggregateFacts.TryGetEmptinessTest(Poly.DomainModeling.Ontology.Comparison! comparison, out Poly.DomainModeling.Ontology.CountExpr! count, out bool nonEmpty) -> bool
 static Poly.DomainModeling.Lowering.ActionAggregateFacts.VacuousGuardOperands(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Ontology.Entity! entity, Poly.DomainModeling.Ontology.Action! action, Poly.AbstractSyntax.Analysis.INodeMetadataProvider! analysis) -> System.Collections.Generic.IReadOnlySet<Poly.DomainModeling.Ontology.DomainExpression!>!
+Poly.DomainModeling.Analysis.CrossDomainAccessSourceKind.Relationship = 0 -> Poly.DomainModeling.Analysis.CrossDomainAccessSourceKind
+Poly.DomainModeling.Analysis.CrossDomainAccessSourceKind.RefParameter = 1 -> Poly.DomainModeling.Analysis.CrossDomainAccessSourceKind
+Poly.DomainModeling.Analysis.CrossDomainAccessTarget.Key.get -> Poly.DomainModeling.Ontology.Contract.ContractEntityKey!
+Poly.DomainModeling.Analysis.CrossDomainAccessTarget.Key.init -> void
+Poly.DomainModeling.Analysis.CrossDomainAccessTarget.Contract.get -> Poly.DomainModeling.Ontology.Contract.ImportedContract!
+Poly.DomainModeling.Analysis.CrossDomainAccessTarget.RelationshipName.get -> string?
+Poly.DomainModeling.Analysis.CrossDomainAccessTarget.DerivedKeyPropertyName.get -> string?
+Poly.DomainModeling.Analysis.CrossDomainAccessTarget.RefParameterName.get -> string?
+Poly.DomainModeling.Analysis.CrossDomainAccessTarget.RelationshipName.init -> void
+Poly.DomainModeling.Analysis.CrossDomainAccessTarget.KeyFields.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Contract.ContractKeyField!>!
+Poly.DomainModeling.Analysis.CrossDomainAccessTarget.DerivedKeyPropertyName.init -> void
+Poly.DomainModeling.Analysis.CrossDomainAccessTarget.RefParameterName.init -> void
+Poly.DomainModeling.Analysis.CrossDomainAccessTarget.KeyFields.init -> void
+Poly.DomainModeling.Analysis.CrossDomainRootStatus.Resolved = 1 -> Poly.DomainModeling.Analysis.CrossDomainRootStatus
+Poly.DomainModeling.Analysis.CrossDomainRootStatus.NotCrossDomain = 0 -> Poly.DomainModeling.Analysis.CrossDomainRootStatus
+Poly.DomainModeling.Analysis.CrossDomainRootStatus.Missing = 3 -> Poly.DomainModeling.Analysis.CrossDomainRootStatus
+Poly.DomainModeling.Analysis.CrossDomainRootStatus.UnsupportedImportedTarget = 2 -> Poly.DomainModeling.Analysis.CrossDomainRootStatus
+Poly.DomainModeling.Analysis.CrossDomainInvokeMetadata.Target.get -> Poly.DomainModeling.Analysis.CrossDomainAccessTarget!
+Poly.DomainModeling.Analysis.CrossDomainInvokeMetadata.Target.init -> void
+Poly.DomainModeling.Analysis.CrossDomainRootStatus
+Poly.DomainModeling.Analysis.CrossDomainInvokeMetadata.Action.get -> Poly.DomainModeling.Ontology.Contract.ContractEntityAction!
+Poly.DomainModeling.Analysis.CrossDomainInvokeMetadata.Action.init -> void
+Poly.DomainModeling.Analysis.CrossDomainMemberReadMetadata.Field.get -> Poly.DomainModeling.Ontology.Contract.ContractEntityField?
+Poly.DomainModeling.Analysis.CrossDomainMemberReadMetadata.Target.get -> Poly.DomainModeling.Analysis.CrossDomainAccessTarget!
+Poly.DomainModeling.Analysis.CrossDomainMemberReadMetadata.Field.init -> void
+Poly.DomainModeling.Analysis.CrossDomainAccessSourceKind
+Poly.DomainModeling.Analysis.CrossDomainMemberReadMetadata.PolicyName.get -> string?
+Poly.DomainModeling.Analysis.CrossDomainMemberReadMetadata.Target.init -> void
+Poly.DomainModeling.Analysis.CrossDomainMemberReadMetadata.PolicyName.init -> void
+Poly.DomainModeling.Analysis.CrossDomainInvokeMetadata
+override Poly.DomainModeling.Analysis.CrossDomainInvokeMetadata.ToString() -> string!
+static Poly.DomainModeling.Analysis.CrossDomainInvokeMetadata.operator !=(Poly.DomainModeling.Analysis.CrossDomainInvokeMetadata? left, Poly.DomainModeling.Analysis.CrossDomainInvokeMetadata? right) -> bool
+static Poly.DomainModeling.Analysis.CrossDomainInvokeMetadata.operator ==(Poly.DomainModeling.Analysis.CrossDomainInvokeMetadata? left, Poly.DomainModeling.Analysis.CrossDomainInvokeMetadata? right) -> bool
+override Poly.DomainModeling.Analysis.CrossDomainInvokeMetadata.GetHashCode() -> int
+override Poly.DomainModeling.Analysis.CrossDomainInvokeMetadata.Equals(object? obj) -> bool
+Poly.DomainModeling.Analysis.CrossDomainMemberReadMetadata
+Poly.DomainModeling.Analysis.CrossDomainInvokeMetadata.Equals(Poly.DomainModeling.Analysis.CrossDomainInvokeMetadata? other) -> bool
+override Poly.DomainModeling.Analysis.CrossDomainMemberReadMetadata.ToString() -> string!
+Poly.DomainModeling.Analysis.CrossDomainInvokeMetadata.<Clone>$() -> Poly.DomainModeling.Analysis.CrossDomainInvokeMetadata!
+static Poly.DomainModeling.Analysis.CrossDomainMemberReadMetadata.operator !=(Poly.DomainModeling.Analysis.CrossDomainMemberReadMetadata? left, Poly.DomainModeling.Analysis.CrossDomainMemberReadMetadata? right) -> bool
+Poly.DomainModeling.Analysis.CrossDomainInvokeMetadata.Deconstruct(out Poly.DomainModeling.Analysis.CrossDomainAccessTarget! Target, out Poly.DomainModeling.Ontology.Contract.ContractEntityAction! Action) -> void
+static Poly.DomainModeling.Analysis.CrossDomainMemberReadMetadata.operator ==(Poly.DomainModeling.Analysis.CrossDomainMemberReadMetadata? left, Poly.DomainModeling.Analysis.CrossDomainMemberReadMetadata? right) -> bool
+Poly.DomainModeling.Analysis.CrossDomainAccessTarget.SourceKind.get -> Poly.DomainModeling.Analysis.CrossDomainAccessSourceKind
+override Poly.DomainModeling.Analysis.CrossDomainMemberReadMetadata.GetHashCode() -> int
+Poly.DomainModeling.Analysis.CrossDomainAccessTarget.SourceKind.init -> void
+override Poly.DomainModeling.Analysis.CrossDomainMemberReadMetadata.Equals(object? obj) -> bool
+Poly.DomainModeling.Analysis.CrossDomainMemberReadMetadata.Equals(Poly.DomainModeling.Analysis.CrossDomainMemberReadMetadata? other) -> bool
+Poly.DomainModeling.Analysis.CrossDomainMemberReadMetadata.<Clone>$() -> Poly.DomainModeling.Analysis.CrossDomainMemberReadMetadata!
+Poly.DomainModeling.Analysis.CrossDomainMemberReadMetadata.Deconstruct(out Poly.DomainModeling.Analysis.CrossDomainAccessTarget! Target, out Poly.DomainModeling.Ontology.Contract.ContractEntityField? Field, out string? PolicyName) -> void
+Poly.DomainModeling.Analysis.CrossDomainAccess
+Poly.DomainModeling.Analysis.CrossDomainAccessTarget.Contract.init -> void
+Poly.DomainModeling.Analysis.CrossDomainAccessTarget
+override Poly.DomainModeling.Analysis.CrossDomainAccessTarget.ToString() -> string!
+static Poly.DomainModeling.Analysis.CrossDomainAccessTarget.operator !=(Poly.DomainModeling.Analysis.CrossDomainAccessTarget? left, Poly.DomainModeling.Analysis.CrossDomainAccessTarget? right) -> bool
+static Poly.DomainModeling.Analysis.CrossDomainAccessTarget.operator ==(Poly.DomainModeling.Analysis.CrossDomainAccessTarget? left, Poly.DomainModeling.Analysis.CrossDomainAccessTarget? right) -> bool
+override Poly.DomainModeling.Analysis.CrossDomainAccessTarget.GetHashCode() -> int
+override Poly.DomainModeling.Analysis.CrossDomainAccessTarget.Equals(object? obj) -> bool
+Poly.DomainModeling.Analysis.CrossDomainAccessTarget.Equals(Poly.DomainModeling.Analysis.CrossDomainAccessTarget? other) -> bool
+Poly.DomainModeling.Analysis.CrossDomainAccessTarget.<Clone>$() -> Poly.DomainModeling.Analysis.CrossDomainAccessTarget!
+Poly.DomainModeling.Analysis.CrossDomainAccessTarget.Deconstruct(out string! Entity, out Poly.DomainModeling.Ontology.Contract.ImportedContract! Contract, out Poly.DomainModeling.Ontology.Contract.ContractEntityKey! Key, out Poly.DomainModeling.Ontology.Contract.ContractEntitySurface? Surface, out Poly.DomainModeling.Analysis.CrossDomainAccessSourceKind SourceKind, out string? RelationshipName, out string? DerivedKeyPropertyName, out string? RefParameterName, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Contract.ContractKeyField!>! KeyFields) -> void
+Poly.DomainModeling.Analysis.CrossDomainAccessTarget.Surface.get -> Poly.DomainModeling.Ontology.Contract.ContractEntitySurface?
+Poly.DomainModeling.Analysis.CrossDomainAccessTarget.Entity.get -> string!
+Poly.DomainModeling.Analysis.CrossDomainAccessTarget.Entity.init -> void
+Poly.DomainModeling.Analysis.CrossDomainAccessTarget.Surface.init -> void
+Poly.DomainModeling.Ontology.Contract.ContractEntityAction
+override Poly.DomainModeling.Ontology.Contract.ContractEntityAction.ToString() -> string!
+static Poly.DomainModeling.Ontology.Contract.ContractEntityAction.operator !=(Poly.DomainModeling.Ontology.Contract.ContractEntityAction? left, Poly.DomainModeling.Ontology.Contract.ContractEntityAction? right) -> bool
+static Poly.DomainModeling.Ontology.Contract.ContractEntityAction.operator ==(Poly.DomainModeling.Ontology.Contract.ContractEntityAction? left, Poly.DomainModeling.Ontology.Contract.ContractEntityAction? right) -> bool
+override Poly.DomainModeling.Ontology.Contract.ContractEntityAction.GetHashCode() -> int
+override Poly.DomainModeling.Ontology.Contract.ContractEntityAction.Equals(object? obj) -> bool
+Poly.DomainModeling.Ontology.Contract.ContractEntityAction.Equals(Poly.DomainModeling.Ontology.Contract.ContractEntityAction? other) -> bool
+Poly.DomainModeling.Ontology.Contract.ContractEntityAction.<Clone>$() -> Poly.DomainModeling.Ontology.Contract.ContractEntityAction!
+Poly.DomainModeling.Ontology.Contract.ContractEntityAction.Deconstruct(out string! Name, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Contract.ContractActionParameter!>! Parameters, out string? ResultType, out bool IsReadOnly, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Policy!>! Preconditions) -> void
+Poly.DomainModeling.Ontology.Contract.ContractEntityAction.Name.get -> string!
+Poly.DomainModeling.Ontology.Contract.ContractEntityAction.Name.init -> void
+Poly.DomainModeling.Ontology.Contract.ContractEntityAction.Parameters.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Contract.ContractActionParameter!>!
+Poly.DomainModeling.Ontology.Contract.ContractEntityAction.Parameters.init -> void
+Poly.DomainModeling.Ontology.Contract.ContractEntityAction.ResultType.get -> string?
+Poly.DomainModeling.Ontology.Contract.ContractEntityAction.ResultType.init -> void
+Poly.DomainModeling.Ontology.Contract.ContractEntityAction.IsReadOnly.get -> bool
+Poly.DomainModeling.Ontology.Contract.ContractEntityAction.IsReadOnly.init -> void
+Poly.DomainModeling.Ontology.Contract.ContractEntityAction.Preconditions.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Policy!>!
+Poly.DomainModeling.Ontology.Contract.ContractEntityAction.Preconditions.init -> void
+Poly.DomainModeling.Ontology.Contract.ContractEntityField
+override Poly.DomainModeling.Ontology.Contract.ContractEntityField.ToString() -> string!
+static Poly.DomainModeling.Ontology.Contract.ContractEntityField.operator !=(Poly.DomainModeling.Ontology.Contract.ContractEntityField? left, Poly.DomainModeling.Ontology.Contract.ContractEntityField? right) -> bool
+static Poly.DomainModeling.Ontology.Contract.ContractEntityField.operator ==(Poly.DomainModeling.Ontology.Contract.ContractEntityField? left, Poly.DomainModeling.Ontology.Contract.ContractEntityField? right) -> bool
+override Poly.DomainModeling.Ontology.Contract.ContractEntityField.GetHashCode() -> int
+override Poly.DomainModeling.Ontology.Contract.ContractEntityField.Equals(object? obj) -> bool
+Poly.DomainModeling.Ontology.Contract.ContractEntityField.Equals(Poly.DomainModeling.Ontology.Contract.ContractEntityField? other) -> bool
+Poly.DomainModeling.Ontology.Contract.ContractEntityField.<Clone>$() -> Poly.DomainModeling.Ontology.Contract.ContractEntityField!
+Poly.DomainModeling.Ontology.Contract.ContractEntityField.Deconstruct(out string! Name, out string! TypeName) -> void
+Poly.DomainModeling.Ontology.Contract.ContractEntityField.Name.get -> string!
+Poly.DomainModeling.Ontology.Contract.ContractEntityField.Name.init -> void
+Poly.DomainModeling.Ontology.Contract.ContractActionParameter
+override Poly.DomainModeling.Ontology.Contract.ContractActionParameter.ToString() -> string!
+static Poly.DomainModeling.Ontology.Contract.ContractActionParameter.operator !=(Poly.DomainModeling.Ontology.Contract.ContractActionParameter? left, Poly.DomainModeling.Ontology.Contract.ContractActionParameter? right) -> bool
+static Poly.DomainModeling.Ontology.Contract.ContractActionParameter.operator ==(Poly.DomainModeling.Ontology.Contract.ContractActionParameter? left, Poly.DomainModeling.Ontology.Contract.ContractActionParameter? right) -> bool
+override Poly.DomainModeling.Ontology.Contract.ContractActionParameter.GetHashCode() -> int
+Poly.DomainModeling.Ontology.Contract.ContractActionParameter.Name.get -> string!
+override Poly.DomainModeling.Ontology.Contract.ContractActionParameter.Equals(object? obj) -> bool
+Poly.DomainModeling.Ontology.Contract.ContractActionParameter.Equals(Poly.DomainModeling.Ontology.Contract.ContractActionParameter? other) -> bool
+Poly.DomainModeling.Ontology.Contract.ContractActionParameter.Name.init -> void
+Poly.DomainModeling.Ontology.Contract.ContractActionParameter.<Clone>$() -> Poly.DomainModeling.Ontology.Contract.ContractActionParameter!
+Poly.DomainModeling.Ontology.Contract.ContractActionParameter.TypeName.get -> string!
+Poly.DomainModeling.Ontology.Contract.ContractActionParameter.Deconstruct(out string! Name, out string! TypeName) -> void
+Poly.DomainModeling.Ontology.Contract.ContractActionParameter.TypeName.init -> void
+Poly.DomainModeling.Ontology.Contract.ContractEntitySurface
+Poly.DomainModeling.Ontology.Contract.ContractEntitySurface.Entity.get -> string!
+override Poly.DomainModeling.Ontology.Contract.ContractEntitySurface.ToString() -> string!
+static Poly.DomainModeling.Ontology.Contract.ContractEntitySurface.operator !=(Poly.DomainModeling.Ontology.Contract.ContractEntitySurface? left, Poly.DomainModeling.Ontology.Contract.ContractEntitySurface? right) -> bool
+Poly.DomainModeling.Ontology.Contract.ContractEntitySurface.Entity.init -> void
+Poly.DomainModeling.Ontology.Contract.ContractEntitySurface.Actions.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Contract.ContractEntityAction!>!
+static Poly.DomainModeling.Ontology.Contract.ContractEntitySurface.operator ==(Poly.DomainModeling.Ontology.Contract.ContractEntitySurface? left, Poly.DomainModeling.Ontology.Contract.ContractEntitySurface? right) -> bool
+Poly.DomainModeling.Ontology.Contract.ContractEntitySurface.Actions.init -> void
+override Poly.DomainModeling.Ontology.Contract.ContractEntitySurface.GetHashCode() -> int
+Poly.DomainModeling.Ontology.Contract.ContractEntitySurface.Fields.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Contract.ContractEntityField!>!
+override Poly.DomainModeling.Ontology.Contract.ContractEntitySurface.Equals(object? obj) -> bool
+Poly.DomainModeling.Ontology.Contract.ContractEntitySurface.Fields.init -> void
+Poly.DomainModeling.Ontology.Contract.ContractEntitySurface.Equals(Poly.DomainModeling.Ontology.Contract.ContractEntitySurface? other) -> bool
+Poly.DomainModeling.Ontology.Contract.ContractEntitySurface.<Clone>$() -> Poly.DomainModeling.Ontology.Contract.ContractEntitySurface!
+Poly.DomainModeling.Ontology.Contract.ContractEntitySurface.Policies.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.DomainModeling.Ontology.Contract.ContractEntitySurface.Deconstruct(out string! Entity, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Contract.ContractEntityAction!>! Actions, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Contract.ContractEntityField!>! Fields, out System.Collections.Generic.IReadOnlyList<string!>! Policies) -> void
+Poly.DomainModeling.Ontology.Contract.ContractEntitySurface.Policies.init -> void
+Poly.DomainModeling.Ontology.Contract.ContractEntityField.TypeName.get -> string!
+Poly.DomainModeling.Ontology.Contract.ContractEntityField.TypeName.init -> void
+Poly.DomainModeling.Ontology.Contract.ImportedContract.EntitySurfaces.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Contract.ContractEntitySurface!>!
+Poly.DomainModeling.Ontology.Contract.ImportedContract.EntitySurfaces.init -> void
+Poly.DomainModeling.Ontology.Contract.ContractActionParameter.ContractActionParameter(string! Name, string! TypeName) -> void
+Poly.DomainModeling.Ontology.Contract.ContractEntityAction.ContractEntityAction(string! Name, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Contract.ContractActionParameter!>! Parameters, string? ResultType, bool IsReadOnly, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Policy!>! Preconditions) -> void
+Poly.DomainModeling.Ontology.Contract.ContractEntityField.ContractEntityField(string! Name, string! TypeName) -> void
+Poly.DomainModeling.Ontology.Contract.ContractEntitySurface.ContractEntitySurface(string! Entity, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Contract.ContractEntityAction!>! Actions, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Contract.ContractEntityField!>! Fields, System.Collections.Generic.IReadOnlyList<string!>! Policies) -> void
+Poly.DomainModeling.Analysis.CrossDomainAccessTarget.CrossDomainAccessTarget(string! Entity, Poly.DomainModeling.Ontology.Contract.ImportedContract! Contract, Poly.DomainModeling.Ontology.Contract.ContractEntityKey! Key, Poly.DomainModeling.Ontology.Contract.ContractEntitySurface? Surface, Poly.DomainModeling.Analysis.CrossDomainAccessSourceKind SourceKind, string? RelationshipName, string? DerivedKeyPropertyName, string? RefParameterName, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Contract.ContractKeyField!>! KeyFields) -> void
+Poly.DomainModeling.Analysis.CrossDomainInvokeMetadata.CrossDomainInvokeMetadata(Poly.DomainModeling.Analysis.CrossDomainAccessTarget! Target, Poly.DomainModeling.Ontology.Contract.ContractEntityAction! Action) -> void
+Poly.DomainModeling.Analysis.CrossDomainMemberReadMetadata.CrossDomainMemberReadMetadata(Poly.DomainModeling.Analysis.CrossDomainAccessTarget! Target, Poly.DomainModeling.Ontology.Contract.ContractEntityField? Field, string? PolicyName) -> void
+static Poly.DomainModeling.Analysis.CrossDomainAccess.TryResolveRelationshipTarget(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Ontology.Relationship! relationship, out Poly.DomainModeling.Ontology.Contract.ImportedContract! contract, out Poly.DomainModeling.Ontology.Contract.ContractEntityKey! key, out Poly.DomainModeling.Ontology.Contract.ContractEntitySurface? surface) -> bool
+static Poly.DomainModeling.Analysis.CrossDomainAccess.TryResolveRefType(Poly.DomainModeling.Ontology.Domain! domain, string! parameterTypeName, out Poly.DomainModeling.Ontology.Contract.ImportedContract! contract, out Poly.DomainModeling.Ontology.Contract.ContractEntityKey! key, out Poly.DomainModeling.Ontology.Contract.ContractEntitySurface? surface) -> bool
+static Poly.DomainModeling.Analysis.CrossDomainAccess.TryResolveRefParameterTarget(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Ontology.Action! callerAction, string! parameterName, out Poly.DomainModeling.Ontology.Contract.ImportedContract! contract, out Poly.DomainModeling.Ontology.Contract.ContractEntityKey! key, out Poly.DomainModeling.Ontology.Contract.ContractEntitySurface? surface) -> bool
+static Poly.DomainModeling.Analysis.CrossDomainAccess.TryResolveTarget(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Ontology.Entity! callerEntity, Poly.DomainModeling.Ontology.Action? callerAction, string! rootName, out Poly.DomainModeling.Analysis.CrossDomainAccessTarget! target, out string? error) -> bool
+static Poly.DomainModeling.Analysis.CrossDomainAccess.ResolveRoot(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Ontology.Entity! callerEntity, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? parameterTypes, string! rootName, out Poly.DomainModeling.Analysis.CrossDomainAccessTarget! target, out string? error) -> Poly.DomainModeling.Analysis.CrossDomainRootStatus
+static Poly.DomainModeling.Analysis.CrossDomainAccess.TryResolveField(Poly.DomainModeling.Analysis.CrossDomainAccessTarget! target, string! fieldName, out Poly.DomainModeling.Ontology.Contract.ContractEntityField! field) -> bool
+static Poly.DomainModeling.Analysis.CrossDomainAccess.TryResolvePolicy(Poly.DomainModeling.Analysis.CrossDomainAccessTarget! target, string! policyName, out string! policy) -> bool
+static Poly.DomainModeling.Analysis.CrossDomainAccess.TryResolveMemberRead(Poly.DomainModeling.Analysis.CrossDomainAccessTarget! target, string! memberName, out Poly.DomainModeling.Ontology.Contract.ContractEntityField? field, out string? policy, out string? error) -> bool
+static Poly.DomainModeling.Analysis.CrossDomainAccess.TryResolvePublicAction(Poly.DomainModeling.Analysis.CrossDomainAccessTarget! target, string! actionName, out Poly.DomainModeling.Ontology.Contract.ContractEntityAction! action, out string? error) -> bool
+Poly.DomainModeling.Evolution.AddImportedContractChange.EntitySurfaces.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Contract.ContractEntitySurface!>!
+Poly.DomainModeling.Evolution.AddImportedContractChange.EntitySurfaces.init -> void

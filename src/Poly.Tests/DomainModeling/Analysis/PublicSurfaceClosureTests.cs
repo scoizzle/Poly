@@ -217,8 +217,6 @@ public sealed class PublicSurfaceClosureTests {
               }
               Charge: outbound operation ChargeRequest
             }
-
-            ChargeOrder: bind Stripe Charge to Pay request
             """);
 
         await Assert.That(Errors(analysis, DomainModelDiagnosticCodes.PublicSurfaceNotClosed)).IsEmpty();

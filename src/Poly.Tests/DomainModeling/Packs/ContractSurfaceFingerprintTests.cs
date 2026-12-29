@@ -229,7 +229,7 @@ public sealed class ContractSurfaceFingerprintTests {
             public entity Order {
               Total: Number
               public action Charge (request: Money) {
-                assign Total to Total + 1
+                if (Total > 0) { }
               }
             }
             """);

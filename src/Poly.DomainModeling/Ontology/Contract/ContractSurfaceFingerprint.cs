@@ -29,6 +29,33 @@ internal static class ContractSurfaceFingerprint {
             lines.Add($"entitykey|{entityKey.Entity}|{fields}");
         }
 
+        foreach (var surface in contract.EntitySurfaces.OrderBy(s => s.Entity, StringComparer.Ordinal)) {
+            lines.Add($"entitysurface|{surface.Entity}");
+            foreach (var action in surface.Actions
+                         .Select(action => {
+                             var parameters = string.Join(",", action.Parameters.Select(p => $"{p.Name}:{p.TypeName}"));
+                             return $"{action.Name}|{parameters}|result:{action.ResultType ?? ""}|readonly:{action.IsReadOnly}";
+                         })
+                         .OrderBy(s => s, StringComparer.Ordinal)) {
+                lines.Add($"entityaction|{surface.Entity}|{action}");
+            }
+            var orderedActions = surface.Actions
+                .OrderBy(a => $"{a.Name}|{string.Join(",", a.Parameters.Select(p => $"{p.Name}:{p.TypeName}"))}", StringComparer.Ordinal)
+                .ToList();
+            foreach (var action in orderedActions) {
+                var signature = string.Join(",", action.Parameters.Select(p => $"{p.Name}:{p.TypeName}"));
+                foreach (var precondition in action.Preconditions
+                             .Select(p => $"{p.Name}|{StructuralExpressionPrinter.PrintExpression(p.Expression)}")
+                             .OrderBy(p => p, StringComparer.Ordinal)) {
+                    lines.Add($"entityprecondition|{surface.Entity}|{action.Name}|{signature}|{precondition}");
+                }
+            }
+            foreach (var field in surface.Fields.OrderBy(f => f.Name, StringComparer.Ordinal))
+                lines.Add($"entityfield|{surface.Entity}|{field.Name}|{field.TypeName}");
+            foreach (var policy in surface.Policies.OrderBy(p => p, StringComparer.Ordinal))
+                lines.Add($"entitypolicy|{surface.Entity}|{policy}");
+        }
+
         foreach (var valueType in contract.Types.OrderBy(t => t.Name, StringComparer.Ordinal)) {
             lines.Add($"value|{valueType.Name}");
             foreach (var constraint in Constraints(valueType.Constraints))

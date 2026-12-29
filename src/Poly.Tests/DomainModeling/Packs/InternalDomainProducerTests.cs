@@ -336,7 +336,7 @@ public sealed class InternalDomainProducerTests {
     }
 
     [Test]
-    public async Task Produce_MultiParameterPublicAction_Throws() {
+    public async Task Produce_MultiParameterPublicAction_IsOnEntitySurfaceAndAbsentFromEndpoints() {
         var domain = Parse("""
             domain billing
 
@@ -346,13 +346,16 @@ public sealed class InternalDomainProducerTests {
             }
             """);
 
-        await Assert.That(() => Produce(domain))
-            .Throws<InvalidOperationException>()
-            .WithMessageContaining("Bad");
+        var contract = Produce(domain);
+        await Assert.That(contract.Endpoints).IsEmpty();
+        var surface = contract.EntitySurfaces.Single(s => s.Entity == "Ledger");
+        var bad = surface.Actions.Single(a => a.Name == "Bad");
+        await Assert.That(bad.Parameters.Select(p => (p.Name, p.TypeName)))
+            .IsEquivalentTo(new[] { ("a", "Number"), ("b", "Text") });
     }
 
     [Test]
-    public async Task Produce_NoParameterPublicAction_Throws() {
+    public async Task Produce_NoParameterPublicAction_IsOnEntitySurfaceAndAbsentFromEndpoints() {
         var domain = Parse("""
             domain billing
 
@@ -362,9 +365,12 @@ public sealed class InternalDomainProducerTests {
             }
             """);
 
-        await Assert.That(() => Produce(domain))
-            .Throws<InvalidOperationException>()
-            .WithMessageContaining("Nop");
+        var contract = Produce(domain);
+        await Assert.That(contract.Endpoints).IsEmpty();
+        var surface = contract.EntitySurfaces.Single(s => s.Entity == "Ledger");
+        var nop = surface.Actions.Single(a => a.Name == "Nop");
+        await Assert.That(nop.Parameters).IsEmpty();
+        await Assert.That(nop.ResultType).IsNull();
     }
 
     [Test]

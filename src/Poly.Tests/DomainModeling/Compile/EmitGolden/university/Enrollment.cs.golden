@@ -138,7 +138,11 @@ internal class Enrollment
     public bool IsPassing() => this.Grade >= 70L;
     internal DomainResult NotifyDroppedSubscribers()
     {
-        var __depth = this.EnterNotifyCascade("Dropped");
+        var __depth = this.EnterNotifyCascade();
+        if (__depth < 0)
+        {
+            return DomainResult.Failure(DomainFailure.Cascade("Subscription cascade on entity 'Enrollment' exceeded max depth (16) while notifying 'Dropped'; subscription cycle limit reached.", "University/Enrollment/Dropped"));
+        }
         try
         {
             if (this.Student is { } __subscriber0)
@@ -166,7 +170,11 @@ internal class Enrollment
     }
     internal DomainResult NotifyCompletedSubscribers()
     {
-        var __depth = this.EnterNotifyCascade("Completed");
+        var __depth = this.EnterNotifyCascade();
+        if (__depth < 0)
+        {
+            return DomainResult.Failure(DomainFailure.Cascade("Subscription cascade on entity 'Enrollment' exceeded max depth (16) while notifying 'Completed'; subscription cycle limit reached.", "University/Enrollment/Completed"));
+        }
         try
         {
             if (this.Student is { } __subscriber0)
@@ -191,7 +199,11 @@ internal class Enrollment
     }
     internal DomainResult NotifyRegisteredSubscribers()
     {
-        var __depth = this.EnterNotifyCascade("Registered");
+        var __depth = this.EnterNotifyCascade();
+        if (__depth < 0)
+        {
+            return DomainResult.Failure(DomainFailure.Cascade("Subscription cascade on entity 'Enrollment' exceeded max depth (16) while notifying 'Registered'; subscription cycle limit reached.", "University/Enrollment/Registered"));
+        }
         try
         {
             if (this.Section is { } __subscriber0)
@@ -235,11 +247,11 @@ internal class Enrollment
         student.AttachEnrollments(__created);
         return DomainResult<Enrollment>.Success(__created);
     }
-    private int EnterNotifyCascade(string stageName)
+    private int EnterNotifyCascade()
     {
         if (this._notifyDepth >= 16)
         {
-            throw new InvalidOperationException(string.Concat("Subscription cascade on entity 'Enrollment' exceeded max depth (16) while notifying '", stageName, "'."));
+            return -1;
         }
         this._notifyDepth++;
         return this._notifyDepth - 1;

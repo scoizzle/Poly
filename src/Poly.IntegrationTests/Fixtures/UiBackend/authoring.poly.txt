@@ -182,8 +182,8 @@ public entity Document key(Id) {
   // Accepting an open proposal at head moves head exactly once and appends its
   // operation to the revision log. Stale siblings are projected Superseded by
   // the service; Poly cannot transition sibling entities from a numeric compare.
-  // Decomposition and Realtime subscribe to Proposal.Accepted (declared by the
-  // consumers, not the producer).
+  // Document's own Accepted-stage subscription (declared by the same domain) updates
+  // the revision log; no other domain subscribes to Proposal.Accepted.
   when proposals Accepted as p {
     assign revision to revision + 1
     assign updatedAt to Now

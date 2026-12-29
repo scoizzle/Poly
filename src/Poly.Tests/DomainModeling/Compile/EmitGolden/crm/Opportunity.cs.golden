@@ -268,7 +268,11 @@ internal class Opportunity
     public bool HasLines() => this.Lines.Count > 0;
     internal DomainResult NotifyWonSubscribers()
     {
-        var __depth = this.EnterNotifyCascade("Won");
+        var __depth = this.EnterNotifyCascade();
+        if (__depth < 0)
+        {
+            return DomainResult.Failure(DomainFailure.Cascade("Subscription cascade on entity 'Opportunity' exceeded max depth (16) while notifying 'Won'; subscription cycle limit reached.", "Crm/Opportunity/Won"));
+        }
         try
         {
             if (this.__deferringStageNotifications)
@@ -298,7 +302,11 @@ internal class Opportunity
     }
     internal DomainResult NotifyProposeSubscribers()
     {
-        var __depth = this.EnterNotifyCascade("Propose");
+        var __depth = this.EnterNotifyCascade();
+        if (__depth < 0)
+        {
+            return DomainResult.Failure(DomainFailure.Cascade("Subscription cascade on entity 'Opportunity' exceeded max depth (16) while notifying 'Propose'; subscription cycle limit reached.", "Crm/Opportunity/Propose"));
+        }
         try
         {
             if (this.__deferringStageNotifications)
@@ -323,7 +331,11 @@ internal class Opportunity
     }
     internal DomainResult NotifyLostSubscribers()
     {
-        var __depth = this.EnterNotifyCascade("Lost");
+        var __depth = this.EnterNotifyCascade();
+        if (__depth < 0)
+        {
+            return DomainResult.Failure(DomainFailure.Cascade("Subscription cascade on entity 'Opportunity' exceeded max depth (16) while notifying 'Lost'; subscription cycle limit reached.", "Crm/Opportunity/Lost"));
+        }
         try
         {
             if (this.__deferringStageNotifications)
@@ -432,11 +444,11 @@ internal class Opportunity
         account.AttachOpportunities(__created);
         return DomainResult<Opportunity>.Success(__created);
     }
-    private int EnterNotifyCascade(string stageName)
+    private int EnterNotifyCascade()
     {
         if (this._notifyDepth >= 16)
         {
-            throw new InvalidOperationException(string.Concat("Subscription cascade on entity 'Opportunity' exceeded max depth (16) while notifying '", stageName, "'."));
+            return -1;
         }
         this._notifyDepth++;
         return this._notifyDepth - 1;

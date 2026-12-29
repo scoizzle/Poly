@@ -432,15 +432,15 @@ public sealed partial class MinimalApiGenerator {
         for (var index = 0; index < fields.Count; index++)
             parameters.Add(new Parameter(SubscriptionHookFacts.CarriedParameterName(index), fields[index].TypeNode));
         parameters.Add(CancellationTokenParameter());
+        // Direct callers and reused contexts must flush already-tracked rows through the change tracker;
+        // a host adapter with a fresh context has no tracked rows and passes false to skip that scan.
+        parameters.Add(new Parameter("checkTracked", TypeReference.To(typeof(bool)), new Constant(true)));
 
         var nodes = new List<Node>();
         var locals = new List<Node>();
         var groupVar = new Variable("__subscriptionGroup");
         var versionNode = new Variable("version");
-        var failureVar = new Variable("failure") {
-            DeclaredType = new OptionalTypeReference(new NamedTypeReference("DomainFailure", "Poly.Runtime")),
-        };
-        var usesFailure = false;
+        var checkTrackedVar = new Variable("checkTracked");
 
         // Required relationship with an empty producer key is an explicit Required failure;
         // an optional relationship with no key is a zero-receiver no-op (never match "").
@@ -470,8 +470,9 @@ public sealed partial class MinimalApiGenerator {
             TryBuildSubscriptionSetBasedUpdate(entity, entry, store, fields, aggregateId, out executeUpdate);
         if (executeUpdate is not null) {
             var trackedChangedVar = new Variable("trackedChanged");
-            locals.Add(failureVar);
-            usesFailure = true;
+            var trackedFailureVar = new Variable("failure") {
+                DeclaredType = new OptionalTypeReference(new NamedTypeReference("DomainFailure", "Poly.Runtime")),
+            };
             var trackedEntriesVar = new Variable("trackedEntries");
             _handlersNeedLinq = true;
             var trackedEntryVar = new Variable("trackedEntry");
@@ -516,33 +517,38 @@ public sealed partial class MinimalApiGenerator {
                 trackedEntriesVar,
                 new Block(trackedBody,
                     [trackedEntityVar, trackedResultVar, trackedKeyVar, trackedDeliveredVar, trackedCycleFailureVar]));
+            var trackedFlush = new Block(
+                [
+                    new Assignment(trackedChangedVar, new Constant(false)),
+                    new Assignment(
+                        trackedEntriesVar,
+                        new Invoke(
+                            new Member(
+                                new Invoke(new Member(new Member(Db, "ChangeTracker"), "Entries")) {
+                                    TypeArguments = [new TypeReference(VisibleType(entity.Name))],
+                                },
+                                "ToList"))),
+                    trackedLoop,
+                    new IfStatement(
+                        new SN.And(
+                            trackedChangedVar,
+                            new Invoke(new Member(new Member(Db, "ChangeTracker"), "HasChanges"))),
+                        new Block([
+                            new Assignment(trackedFailureVar, SharedSaveCall(entity, new Constant(null!), new Variable("ct"))),
+                            new IfStatement(
+                                new NotEqual(trackedFailureVar, new Constant(null!)),
+                                new Block([new Return(new Invoke(new Member(domainResultType, "Failure"), trackedFailureVar))])),
+                        ])),
+                ],
+                [trackedChangedVar, trackedEntriesVar, trackedFailureVar]);
             var relationalBody = new List<Node> {
-                new Assignment(trackedChangedVar, new Constant(false)),
-                new Assignment(
-                    trackedEntriesVar,
-                    new Invoke(
-                        new Member(
-                            new Invoke(new Member(new Member(Db, "ChangeTracker"), "Entries")) {
-                                TypeArguments = [new TypeReference(VisibleType(entity.Name))],
-                            },
-                            "ToList"))),
-                trackedLoop,
-                new IfStatement(
-                    new SN.And(
-                        trackedChangedVar,
-                        new Invoke(new Member(new Member(Db, "ChangeTracker"), "HasChanges"))),
-                    new Block([
-                        new Assignment(failureVar, SharedSaveCall(entity, new Constant(null!), new Variable("ct"))),
-                        new IfStatement(
-                            new NotEqual(failureVar, new Constant(null!)),
-                            new Block([new Return(new Invoke(new Member(domainResultType, "Failure"), failureVar))])),
-                    ])),
+                new IfStatement(checkTrackedVar, trackedFlush),
                 executeUpdate!,
                 new Return(SuccessExpression(domainResultType, true)),
             };
             nodes.Add(new IfStatement(
                 new Invoke(new Member(new Member(Db, "Database"), "IsRelational")),
-                new Block(relationalBody, [trackedChangedVar, trackedEntriesVar])));
+                new Block(relationalBody)));
         }
 
         // Row-wise path (also the non-relational fallback).
@@ -625,12 +631,17 @@ public sealed partial class MinimalApiGenerator {
                 [loopResultVar, loopReceiverKeyVar, loopDeliveredVar, loopCycleFailureVar])));
 
         if (!EffectsAreReadOnly(entry.Effects)) {
-            if (!usesFailure)
-                locals.Add(failureVar);
-            nodes.Add(new Assignment(failureVar, SharedSaveCall(entity, new Constant(null!), new Variable("ct"))));
-            nodes.Add(new IfStatement(
-                new NotEqual(failureVar, new Constant(null!)),
-                new Block([new Return(new Invoke(new Member(domainResultType, "Failure"), failureVar))])));
+            var rowFailureVar = new Variable("failure") {
+                DeclaredType = new OptionalTypeReference(new NamedTypeReference("DomainFailure", "Poly.Runtime")),
+            };
+            nodes.Add(new Block(
+                [
+                    new Assignment(rowFailureVar, SharedSaveCall(entity, new Constant(null!), new Variable("ct"))),
+                    new IfStatement(
+                        new NotEqual(rowFailureVar, new Constant(null!)),
+                        new Block([new Return(new Invoke(new Member(domainResultType, "Failure"), rowFailureVar))])),
+                ],
+                [rowFailureVar]));
         }
         nodes.Add(new Return(SuccessExpression(domainResultType, true)));
 

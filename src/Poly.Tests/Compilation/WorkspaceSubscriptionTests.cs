@@ -118,9 +118,57 @@ public sealed class WorkspaceSubscriptionTests {
         await Assert.That(producerTypes).DoesNotContain("IHandler");
         await Assert.That(files["Producer/ProducerHandlers.cs"]).Contains("Subscriber");
         await Assert.That(files["Host/WorkspaceHost.cs"]).DoesNotContain("EventDispatcher");
-        await Assert.That(integration).Contains("actions.__Subscription_sub_Consumer_Tracker_run_action_PublishAsync(aggregateId, version, ct)");
+        await Assert.That(integration).Contains("actions.__Subscription_sub_Consumer_Tracker_run_action_PublishAsync(aggregateId, version, ct, checkTracked: !ownsDb)");
     }
 
+
+    [Test]
+    public async Task GeneratedProducerAction_ForwardsCancellationTokenToHookAsync() {
+        var compiled = Compile();
+        const string probe = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Poly.Runtime;
+            using Producer;
+
+            namespace SubscriptionProbe;
+            public sealed class RecordingHandler : Isub_Consumer_Tracker_run_action_PublishSubscriber
+            {
+                public CancellationToken Seen;
+                public DomainResult Handle(string aggregateId, long version) => DomainResult.Success();
+                public Task<DomainResult> HandleAsync(string aggregateId, long version, CancellationToken ct = default)
+                {
+                    Seen = ct;
+                    return Task.FromResult(DomainResult.Success());
+                }
+            }
+            public sealed class EmptyStorage : IStoragePort
+            {
+                public bool Exists(string entity, string property, string value) => false;
+                public bool ExistsKey(string entity, IReadOnlyList<string> properties, IReadOnlyList<string> values) => false;
+            }
+            public static class Probe
+            {
+                public static string Execute()
+                {
+                    using var cts = new CancellationTokenSource();
+                    var created = Run.Create("r1", new EmptyStorage());
+                    if (!created.IsSuccess) return "create failed: " + created.ErrorMessage;
+                    var handler = new RecordingHandler();
+                    var result = created.Value.Publish(handler, cts.Token).GetAwaiter().GetResult();
+                    if (!result.IsSuccess) return "publish failed: " + result.ErrorMessage;
+                    if (handler.Seen != cts.Token) return "token was not forwarded to HandleAsync";
+                    return "ok";
+                }
+            }
+            """;
+        var (assembly, files) = CompileWorkspaceAssembly(compiled, probe);
+        await Assert.That(files["Producer/ProducerHandlers.cs"]).Contains(", ct)");
+        var result = assembly.GetType("SubscriptionProbe.Probe")!.GetMethod("Execute")!.Invoke(null, null) as string;
+        await Assert.That(result).IsEqualTo("ok");
+    }
 
     [Test]
     public async Task HostSubscriptionAdapter_ActionSubscription_PersistsAtomicallyWithProducer() {

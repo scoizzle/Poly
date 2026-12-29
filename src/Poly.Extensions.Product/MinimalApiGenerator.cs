@@ -92,8 +92,11 @@ public sealed partial class MinimalApiGenerator {
     private bool MayMutateAcrossDomain(string entityName, string methodName) =>
         CrossDomainPlan.ActionMayMutateAcrossDomain(entityName, methodName);
 
-    private Node AwaitIfAsync(string entityName, string methodName, Node call) =>
-        IsAsyncEntityMethod(entityName, methodName) ? ConfiguredAwait(call) : call;
+    private Node AwaitIfAsync(string entityName, string methodName, Invoke call) {
+        if (!IsAsyncEntityMethod(entityName, methodName))
+            return call;
+        return ConfiguredAwait(call with { Arguments = [.. call.Arguments, new Variable("ct")] });
+    }
 
     private ApiRoute RouteFor(ApiRouteKind kind, Entity entity, string? action = null) =>
         Routes.FirstOrDefault(route => route.Kind == kind

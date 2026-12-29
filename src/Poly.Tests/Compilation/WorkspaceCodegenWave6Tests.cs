@@ -552,7 +552,7 @@ public sealed class WorkspaceCodegenWave6ContractTests {
         await Assert.That(mcpHandlers).Contains("public QuotaMeterActions(McpDbContext db, IBillingEntitlementAccess billingEntitlementAccess)");
         await Assert.That(mcpHandlers).Contains("ArgumentNullException.ThrowIfNull(billingEntitlementAccess);");
         await Assert.That(mcpHandlers).Contains("DelegateUsageAsync(");
-        await Assert.That(mcpHandlers).Contains("entity.DelegateUsage(quantity, _billingEntitlementAccess)");
+        await Assert.That(mcpHandlers).Contains("entity.DelegateUsage(quantity, _billingEntitlementAccess, ct)");
         await Assert.That(files["Mcp/QuotaMeter.cs"]).Contains("IBillingEntitlementAccess billingEntitlementAccess");
         await Assert.That(files["Mcp/QuotaMeter.cs"]).DoesNotContain("BillingEntitlementAccess { get; set; }");
         await Assert.That(files["Host/WorkspaceIntegration.cs"]).DoesNotContain("AttachTo");

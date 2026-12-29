@@ -194,7 +194,11 @@ internal class EventHold
     public bool HasSection() => this.Section != null;
     internal DomainResult NotifyReleasedSubscribers()
     {
-        var __depth = this.EnterNotifyCascade("Released");
+        var __depth = this.EnterNotifyCascade();
+        if (__depth < 0)
+        {
+            return DomainResult.Failure(DomainFailure.Cascade("Subscription cascade on entity 'EventHold' exceeded max depth (16) while notifying 'Released'; subscription cycle limit reached.", "Hotel/EventHold/Released"));
+        }
         try
         {
             if (this.Guest is { } __subscriber0)
@@ -250,11 +254,11 @@ internal class EventHold
         guest.AttachEvents(__created);
         return DomainResult<EventHold>.Success(__created);
     }
-    private int EnterNotifyCascade(string stageName)
+    private int EnterNotifyCascade()
     {
         if (this._notifyDepth >= 16)
         {
-            throw new InvalidOperationException(string.Concat("Subscription cascade on entity 'EventHold' exceeded max depth (16) while notifying '", stageName, "'."));
+            return -1;
         }
         this._notifyDepth++;
         return this._notifyDepth - 1;

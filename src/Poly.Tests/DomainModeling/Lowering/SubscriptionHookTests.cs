@@ -269,7 +269,7 @@ public sealed class SubscriptionHookTests {
 
     private static object InvokeSubscription(
         EfModel model, string entityName, DbContext db, string methodName,
-        string? aggregateId, IReadOnlyList<object?>? carried = null) {
+        string? aggregateId, IReadOnlyList<object?>? carried = null, bool? checkTracked = null) {
         var actions = HandlerInstance(model, entityName, db);
         var method = actions.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
             .Single(candidate => string.Equals(candidate.Name, methodName, StringComparison.Ordinal));
@@ -280,6 +280,7 @@ public sealed class SubscriptionHookTests {
             if (parameter.Name == "aggregateId") args[i] = aggregateId;
             else if (parameter.Name == "version") args[i] = 0L;
             else if (parameter.Name == "ct") args[i] = CancellationToken.None;
+            else if (parameter.Name == "checkTracked") args[i] = checkTracked ?? (bool)parameter.DefaultValue!;
             else if (parameter.Name!.StartsWith("carried", StringComparison.Ordinal)) {
                 var index = int.Parse(parameter.Name["carried".Length..], System.Globalization.CultureInfo.InvariantCulture);
                 args[i] = carried is not null && index < carried.Count ? carried[index] : null;
@@ -348,6 +349,54 @@ public sealed class SubscriptionHookTests {
         await Assert.That(VersionOf(model, model.Db, rows["t1"])).IsEqualTo(1L);
         await Assert.That(VersionOf(model, model.Db, rows["t2"])).IsEqualTo(1L);
         await Assert.That(VersionOf(model, model.Db, rows["t3"])).IsEqualTo(0L);
+    }
+
+    [Test]
+    public async Task ConsumerHandler_FreshContextSkipsTrackedFlushAndUpdatesRowsOnce() {
+        const string source = """
+            domain Sub
+            uses persistence
+            Run: entity key(Id) {
+              Id: Text
+              Title: Text
+              Draft: stage {
+                Publish: action { transition to Published }
+              }
+              Published: stage { }
+            }
+            Tracker: entity key(Id) {
+              Id: Text
+              Note: Text default("")
+              run: Run optional
+              draftRecorded: Boolean default(false)
+              when run Publish { assign draftRecorded to true }
+            }
+            """;
+        var model = EfModel.Create(source, "SbsFresh").EnsureSchema();
+        var run = GeneratedEntity.Create(model, "Run", ("Id", "r1"), ("Title", "one"));
+        var t1 = GeneratedEntity.Create(model, "Tracker", ("Id", "t1"));
+        var t2 = GeneratedEntity.Create(model, "Tracker", ("Id", "t2"));
+        SetProperty(t1, "Run", run);
+        SetProperty(t2, "Run", run);
+        model.Db.AddRange(run, t1, t2);
+        model.Db.SaveChanges();
+        model.Db.ChangeTracker.Clear();
+
+        var tracked = Rows(model, model.Db, "Tracker").Single(row => StringProperty(row, "Id") == "t1");
+        SetProperty(tracked, "Note", "dirty");
+        var methodName = MethodNameFor("Sub", "Tracker", "run", "action", "Publish");
+        var result = InvokeSubscription(model, "Tracker", model.Db, methodName, "r1", checkTracked: false);
+        await Assert.That(IsSuccess(result)).IsTrue().Because(FailureKind(result) ?? "");
+
+        model.Db.ChangeTracker.Clear();
+        var rows = Rows(model, model.Db, "Tracker").ToDictionary(row => StringProperty(row, "Id")!, row => row);
+        await Assert.That(BoolProperty(rows["t1"], "draftRecorded")).IsTrue();
+        await Assert.That(BoolProperty(rows["t2"], "draftRecorded")).IsTrue();
+        await Assert.That(VersionOf(model, model.Db, rows["t1"])).IsEqualTo(1L);
+        await Assert.That(VersionOf(model, model.Db, rows["t2"])).IsEqualTo(1L);
+        // The fresh-context path skips the change-tracker scan and tracked save; the dirty tracked
+        // property is not flushed and only ExecuteUpdate's one Version bump lands.
+        await Assert.That(StringProperty(rows["t1"], "Note")).IsEqualTo("");
     }
 
     [Test]

@@ -36,7 +36,7 @@ public class UiBackendHostEventBridgeIntegrationTests {
         var cutoverEntity = await File.ReadAllTextAsync(Path.Combine(output, "Cutover", "CutoverPlan.cs"));
         await Assert.That(cutoverEntity).Contains("public bool ContainerVerified { get; private set; }");
         await Assert.That(cutoverEntity).DoesNotContain("ReportId");
-        await Assert.That(cutoverEntity).Contains("ConfirmContainer(string subjectText, ParityReportRef parityReport, IParityReportAccess parityReportAccess)");
+        await Assert.That(cutoverEntity).Contains("ConfirmContainer(string subjectText, ParityReportRef parityReport, IParityReportAccess parityReportAccess, CancellationToken ct = default)");
         var cutoverDb = await File.ReadAllTextAsync(Path.Combine(output, "Cutover", "CutoverDbContext.cs"));
         await Assert.That(cutoverDb).Contains("b.Property(x => x.ContainerVerified)");
         await Assert.That(cutoverDb).DoesNotContain("ReportId");

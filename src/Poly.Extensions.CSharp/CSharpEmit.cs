@@ -91,7 +91,7 @@ public static class CSharpEmit {
     internal static string WorkspaceTransactionSource() => """
 
 
-            /// <summary>Ambient storage transaction shared by synchronous cross-domain subscription propagation.</summary>
+            /// <summary>Ambient storage transaction shared by subscriber and direct-call cross-domain propagation.</summary>
             public sealed class WorkspaceTransactionScope : System.IDisposable
             {
                 private static readonly System.Threading.AsyncLocal<System.Data.Common.DbTransaction?> Current = new();

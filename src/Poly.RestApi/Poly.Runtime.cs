@@ -301,7 +301,7 @@ public static class DateTimeInstant
     public static DateTime? ToUtc(DateTime? value) => (value.HasValue ? DateTimeInstant.ToUtc(value.Value) : null);
 }
 
-/// <summary>Ambient storage transaction shared by synchronous cross-domain subscription propagation.</summary>
+/// <summary>Ambient storage transaction shared by subscriber and direct-call cross-domain propagation.</summary>
 public sealed class WorkspaceTransactionScope : System.IDisposable
 {
     private static readonly System.Threading.AsyncLocal<System.Data.Common.DbTransaction?> Current = new();
@@ -347,7 +347,7 @@ public sealed class WorkspaceSubscriptionGroup : System.IDisposable
     private sealed class State
     {
         public System.Collections.Generic.Dictionary<(string SubscriptionId, string ReceiverKey), int> Counts { get; } = new();
-        public System.Collections.Generic.HashSet<string> Delivered { get; } = new(StringComparer.Ordinal);
+        public System.Collections.Generic.HashSet<string> Delivered { get; } = new(System.StringComparer.Ordinal);
     }
 
     private static readonly System.Threading.AsyncLocal<State?> Current = new();

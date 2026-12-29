@@ -257,9 +257,24 @@ public sealed class CrossDomainAccessPlan {
         foreach (var method in methods) {
             var key = new MethodKey(type.Name, method.Name);
             var isAsync = _asyncMethods.Contains(key);
+            IReadOnlyList<Parameter>? parameters = method.Parameters;
+            string? cancellationTokenName = null;
+            if (isAsync) {
+                var list = new List<Parameter>(method.Parameters ?? []);
+                cancellationTokenName = "ct";
+                var usedNames = list.Select(parameter => parameter.Name).ToHashSet(StringComparer.Ordinal);
+                for (var suffix = 2; usedNames.Contains(cancellationTokenName); suffix++)
+                    cancellationTokenName = "ct" + suffix;
+                list.Add(new Parameter(cancellationTokenName, new NamedTypeReference("CancellationToken"), new Default()));
+                parameters = list;
+            }
             if (method.Body is null) {
                 if (isAsync) {
-                    rewritten.Add(method with { ReturnType = WrapTask(method.ReturnType), IsAsync = true });
+                    rewritten.Add(method with {
+                        Parameters = parameters,
+                        ReturnType = WrapTask(method.ReturnType),
+                        IsAsync = true,
+                    });
                     typeChanged = true;
                 }
                 else {
@@ -268,6 +283,7 @@ public sealed class CrossDomainAccessPlan {
                 continue;
             }
             var scope = InitialScope(type.Name, method);
+            scope.CancellationTokenName = cancellationTokenName;
             var body = Rewrite(method.Body, scope);
             if (!isAsync && ReferenceEquals(body, method.Body)) {
                 rewritten.Add(method);
@@ -276,6 +292,7 @@ public sealed class CrossDomainAccessPlan {
             typeChanged = true;
             rewritten.Add(method with {
                 Body = body,
+                Parameters = parameters,
                 IsAsync = isAsync || method.IsAsync,
                 ReturnType = isAsync ? WrapTask(method.ReturnType) : method.ReturnType,
             });
@@ -316,9 +333,10 @@ public sealed class CrossDomainAccessPlan {
     private sealed class Scope {
         public Scope(string currentType) => CurrentType = currentType;
         public string CurrentType { get; }
+        public string? CancellationTokenName { get; set; }
         public Dictionary<string, string> Variables { get; } = new(StringComparer.Ordinal);
         public Scope Clone() {
-            var copy = new Scope(CurrentType);
+            var copy = new Scope(CurrentType) { CancellationTokenName = CancellationTokenName };
             foreach (var (name, type) in Variables)
                 copy.Variables[name] = type;
             return copy;
@@ -765,17 +783,26 @@ public sealed class CrossDomainAccessPlan {
         else if (eventHook && delegateNode is Member eventMemberNode) {
             delegateNode = new Member(eventMemberNode.Value, "HandleAsync");
         }
-        var arguments = new Node[invoke.Arguments.Length];
+        var arguments = new List<Node>(invoke.Arguments.Length + 1);
         var argumentsSame = true;
-        for (var i = 0; i < arguments.Length; i++) {
-            arguments[i] = Rewrite(invoke.Arguments[i], scope);
+        for (var i = 0; i < invoke.Arguments.Length; i++) {
+            var argument = Rewrite(invoke.Arguments[i], scope);
             if (classified?.Port is { } keyedBinding
                 && i < keyedBinding.NullableKeyArguments.Count
                 && keyedBinding.NullableKeyArguments[i]
-                && arguments[i] is not NullForgiving) {
-                arguments[i] = new NullForgiving(arguments[i]);
+                && argument is not NullForgiving) {
+                argument = new NullForgiving(argument);
             }
-            argumentsSame &= ReferenceEquals(arguments[i], invoke.Arguments[i]);
+            arguments.Add(argument);
+            argumentsSame &= ReferenceEquals(argument, invoke.Arguments[i]);
+        }
+        var awaitsAsyncCallee = classified?.Port is not null
+            || eventHook
+            || (classified?.Module is { } asyncTarget
+                && _asyncMethods.Contains(new MethodKey(asyncTarget.TypeName, asyncTarget.MethodName)));
+        if (awaitsAsyncCallee) {
+            arguments.Add(new Variable(scope.CancellationTokenName ?? "ct"));
+            argumentsSame = false;
         }
         var typeArguments = invoke.TypeArguments;
         List<Node>? rewrittenTypeArguments = null;
@@ -788,7 +815,7 @@ public sealed class CrossDomainAccessPlan {
         }
         var updated = invoke;
         if (!ReferenceEquals(delegateNode, invoke.Delegate) || !argumentsSame || rewrittenTypeArguments is not null) {
-            updated = new Invoke(delegateNode, arguments);
+            updated = new Invoke(delegateNode, [.. arguments]);
             if (rewrittenTypeArguments is not null || typeArguments.Count > 0)
                 updated = updated with { TypeArguments = rewrittenTypeArguments ?? typeArguments };
         }

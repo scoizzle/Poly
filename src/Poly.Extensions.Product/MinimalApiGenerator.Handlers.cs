@@ -570,9 +570,7 @@ public sealed partial class MinimalApiGenerator {
         var validationCall = new Invoke(
             new Member(new NamedTypeReference(entity.Name), validationMethodName),
             [.. arguments]);
-        nodes.Add(new Assignment(failure, IsAsyncEntityMethod(entity.Name, validationMethodName)
-            ? ConfiguredAwait(validationCall)
-            : validationCall));
+        nodes.Add(new Assignment(failure, AwaitIfAsync(entity.Name, validationMethodName, validationCall)));
         nodes.Add(new IfStatement(
             new NotEqual(failure, new Constant(null!)),
             new Block([new Return(new Invoke(new Member(returnType, "Failure"), failure))])));
@@ -1427,7 +1425,7 @@ public sealed partial class MinimalApiGenerator {
             var policyArgs = TryBuildPolicyInvokeArguments(entity, policyName, dependencies);
             var policyCall = new Invoke(new Member(entityVar, policyName), [.. policyArgs]);
             nodes.Add(new Return(new Invoke(new Member(resultType, "Success"),
-                IsAsyncEntityMethod(entity.Name, policyName) ? ConfiguredAwait(policyCall) : policyCall)));
+                AwaitIfAsync(entity.Name, policyName, policyCall))));
             locals.Add(entityVar);
         }
 

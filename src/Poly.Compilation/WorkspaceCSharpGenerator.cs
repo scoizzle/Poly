@@ -1079,7 +1079,7 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine("            if (transactionFailure is not null)");
         sb.AppendLine($"                return DomainResult.Failure(DomainFailure.Constraint(\"Subscription '{EscapeString(hook.SubscriptionId)}' cannot commit atomically with producer domain '{EscapeString(hook.ProducerDomainName)}': it could not join the producer's ambient transaction.\", \"{EscapeString(path)}\"));");
         sb.AppendLine($"            var actions = new {actionsType}({string.Join(", ", actionArguments)});");
-        sb.AppendLine($"            return await actions.{consumerMethod}(aggregateId, version{(hook.CarriedFields.Count == 0 ? "" : ", " + string.Join(", ", hook.CarriedFields.Select((_, index) => SubscriptionHookFacts.CarriedParameterName(index))))}, ct).ConfigureAwait(false);");
+        sb.AppendLine($"            return await actions.{consumerMethod}(aggregateId, version{(hook.CarriedFields.Count == 0 ? "" : ", " + string.Join(", ", hook.CarriedFields.Select((_, index) => SubscriptionHookFacts.CarriedParameterName(index))))}, ct, checkTracked: !ownsDb).ConfigureAwait(false);");
         sb.AppendLine("        }");
         sb.AppendLine("        finally");
         sb.AppendLine("        {");

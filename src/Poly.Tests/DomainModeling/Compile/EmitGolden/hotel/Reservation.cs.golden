@@ -41,7 +41,7 @@ internal class Reservation
     public DateOnly CheckInDate { get; private set; }
     public DateOnly CheckOutDate { get; private set; }
     public Hotel.Folio? Folio { get; private set; }
-    public Hotel.Guest Guest { get; private set; } = null!;
+    internal Hotel.Guest Guest { get; private set; } = null!;
     public Hotel.Room Room { get; private set; } = null!;
     public ReservationStage CurrentStage { get; private set; }
     internal DomainResult<Hotel.Folio> CreateFolio(decimal? balance = default)

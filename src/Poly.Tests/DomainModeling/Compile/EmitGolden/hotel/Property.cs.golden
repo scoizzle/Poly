@@ -32,7 +32,7 @@ internal class Property
     {
         get => this._hallsView ?? (this._hallsView = this._halls.AsReadOnly());
     }
-    public IReadOnlyList<Room> Rooms
+    internal IReadOnlyList<Room> Rooms
     {
         get => this._roomsView ?? (this._roomsView = this._rooms.AsReadOnly());
     }

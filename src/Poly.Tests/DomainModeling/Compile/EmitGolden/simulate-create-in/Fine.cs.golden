@@ -16,7 +16,7 @@ internal class Fine
     }
     public long Amount { get; private set; }
     public string Reason { get; private set; } = default!;
-    public SimulateCreateIn.Patron Patron { get; private set; } = null!;
+    internal SimulateCreateIn.Patron Patron { get; private set; } = null!;
     internal void AttachPatron(SimulateCreateIn.Patron child)
     {
         this.Patron = child;

@@ -45,8 +45,8 @@ internal class Visit
     }
     public string Reason { get; private set; } = default!;
     public VisitState State { get; private set; }
-    public Clinic.Patient Patient { get; private set; } = null!;
-    public Doctor PrimaryDoctor { get; private set; } = null!;
+    internal Clinic.Patient Patient { get; private set; } = null!;
+    internal Doctor PrimaryDoctor { get; private set; } = null!;
     public VisitStage CurrentStage { get; private set; }
     internal void AttachPatient(Clinic.Patient child)
     {

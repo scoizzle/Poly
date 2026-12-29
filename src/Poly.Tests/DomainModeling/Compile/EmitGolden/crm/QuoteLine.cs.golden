@@ -18,8 +18,8 @@ internal class QuoteLine
     }
     public long Qty { get; private set; }
     public decimal UnitPrice { get; private set; }
-    public Crm.Product Product { get; private set; } = null!;
-    public Crm.Quote Quote { get; private set; } = null!;
+    internal Crm.Product Product { get; private set; } = null!;
+    internal Crm.Quote Quote { get; private set; } = null!;
     internal void AttachProduct(Crm.Product child)
     {
         this.Product = child;

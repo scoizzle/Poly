@@ -16,7 +16,7 @@ internal class Course
     }
     public string Code { get; private set; } = default!;
     public string Title { get; private set; } = default!;
-    internal static DomainResult<Course> Create(string code, string title, IStoragePort db)
+    internal static DomainResult<Course> Create(string code, string title)
     {
         if (code == null)
         {
@@ -34,11 +34,6 @@ internal class Course
         {
             return DomainResult<Course>.Failure(DomainFailure.Required("'Title' is required.", "Course.Title"));
         }
-        if (Course.ExistsWithCode(db, code))
-        {
-            return DomainResult<Course>.Failure(DomainFailure.Unique("Unique constraint violated: 'Code' value is already used on another 'Course'.", "Course.Code"));
-        }
         return DomainResult<Course>.Success(new Course(code, title));
     }
-    public static bool ExistsWithCode(IStoragePort db, string code) => db.Exists("University.Course", "Code", code);
 }

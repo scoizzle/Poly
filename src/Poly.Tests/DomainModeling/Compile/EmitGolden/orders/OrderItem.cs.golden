@@ -17,7 +17,7 @@ internal class OrderItem
     }
     public string Sku { get; private set; } = default!;
     public long Qty { get; private set; }
-    public Logistics.Order Order { get; private set; } = null!;
+    internal Logistics.Order Order { get; private set; } = null!;
     internal void AttachOrder(Logistics.Order child)
     {
         this.Order = child;

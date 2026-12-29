@@ -38,8 +38,8 @@ internal class Room
     public bool Occupied { get; private set; }
     public bool Dirty { get; private set; }
     public bool Offline { get; private set; }
-    public Hotel.Property Property { get; private set; } = null!;
-    public Hotel.RoomType RoomType { get; private set; } = null!;
+    internal Hotel.Property Property { get; private set; } = null!;
+    internal Hotel.RoomType RoomType { get; private set; } = null!;
     public IReadOnlyList<Reservation> Stays
     {
         get => this._staysView ?? (this._staysView = this._stays.AsReadOnly());
@@ -120,7 +120,7 @@ internal class Room
         this.Dirty = true;
         return DomainResult.Success();
     }
-    internal static DomainResult<Room> Create(string number, long floor, decimal nightlyRate, long maxOccupancy, Hotel.Property property, Hotel.RoomType roomType, IStoragePort db, bool? occupied = default, bool? dirty = default, bool? offline = default)
+    internal static DomainResult<Room> Create(string number, long floor, decimal nightlyRate, long maxOccupancy, Hotel.Property property, Hotel.RoomType roomType, bool? occupied = default, bool? dirty = default, bool? offline = default)
     {
         if (number == null)
         {
@@ -169,13 +169,8 @@ internal class Room
         {
             return DomainResult<Room>.Failure(DomainFailure.Required("'roomType' is required.", "Room.roomType"));
         }
-        if (Room.ExistsWithNumber(db, number))
-        {
-            return DomainResult<Room>.Failure(DomainFailure.Unique("Unique constraint violated: 'Number' value is already used on another 'Room'.", "Room.Number"));
-        }
         var __created = new Room(number, floor, nightlyRate, maxOccupancy, __occupied, __dirty, __offline, property, roomType);
         property.AttachRooms(__created);
         return DomainResult<Room>.Success(__created);
     }
-    public static bool ExistsWithNumber(IStoragePort db, string number) => db.Exists("Hotel.Room", "Number", number);
 }

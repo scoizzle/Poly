@@ -214,7 +214,7 @@ public sealed partial class DbContextGenerator {
         }
     }
 
-    private static Node BuildRelationshipConfig(Entity entity, StorageNavigation nav, StorageDeleteBehavior onDelete) {
+    private Node BuildRelationshipConfig(Entity entity, StorageNavigation nav, StorageDeleteBehavior onDelete) {
         var entityBuilder = new Invoke(new Member(new TypeReference("modelBuilder"), "Entity")) {
             TypeArguments = [new TypeReference(entity.Name)]
         };
@@ -234,7 +234,7 @@ public sealed partial class DbContextGenerator {
         // A proven scalar FK reuses its existing column as the relationship foreign key, and names the
         // principal key it holds, instead of letting EF add a duplicate shadow FK column. The proof lives
         // in StorageAnalyzer (every create site writes the scalar from the same navigation and no effect
-        // changes either independently); an unproven navigation keeps EF's shadow FK.
+        // changes either independently); an unproven navigation keeps the same shadow FK name EF used.
         if (!nav.IsCollection && nav.ForeignKeyPropertyName is { } foreignKey && nav.PrincipalKeyPropertyName is { } principalKey) {
             // A one-to-one pair is a ReferenceReferenceBuilder, whose HasForeignKey/HasPrincipalKey
             // expression overloads take the dependent/principal type argument; the one-to-many and
@@ -253,23 +253,60 @@ public sealed partial class DbContextGenerator {
                 key = key with { TypeArguments = [new TypeReference(nav.TargetEntityName)] };
             chain = key;
         }
-        // A one-to-one pair names its dependent end; EF cannot pick one (the model does not build without it).
-        else if (!nav.IsCollection && nav.InversePropertyName is not null && !nav.InverseIsCollection) {
-            chain = new Invoke(new Member(chain, "HasForeignKey"), new Constant(nav.PropertyName + "Id")) {
-                TypeArguments = [new TypeReference(entity.Name)]
-            };
+        else {
+            // Every generated entity has one shadow primary key (Id or PolyId); name the shadow FK
+            // explicitly so dropping a navigation later cannot rename the column or the principal key.
+            var keyName = ShadowFkTargetKeyName(nav);
+            var foreignKeyName = ShadowForeignKeyName(entity, nav, keyName);
+            if (!nav.IsCollection && nav.InversePropertyName is not null && !nav.InverseIsCollection) {
+                // A one-to-one pair names its dependent end; EF cannot pick one (the model does not build without it).
+                chain = new Invoke(new Member(chain, "HasForeignKey"), new Constant(foreignKeyName)) {
+                    TypeArguments = [new TypeReference(entity.Name)]
+                };
+                chain = new Invoke(new Member(chain, "HasPrincipalKey"), new Constant(keyName)) {
+                    TypeArguments = [new TypeReference(nav.TargetEntityName)]
+                };
+            }
+            else {
+                chain = new Invoke(new Member(chain, "HasForeignKey"), new Constant(foreignKeyName));
+                chain = new Invoke(new Member(chain, "HasPrincipalKey"), new Constant(keyName));
+            }
         }
 
         Node[] requiredArgs = nav.IsRequired ? [] : [new Constant(false)];
         chain = new Invoke(new Member(chain, "IsRequired"), requiredArgs);
-        return new Invoke(
+        chain = new Invoke(
             new Member(chain, "OnDelete"),
             new Member(new TypeReference("DeleteBehavior"), onDelete.ToString()));
+        if (IsAggregateParentNavigation(nav))
+            chain = new Invoke(new Member(chain, "HasAnnotation"),
+                new Constant("Poly:AggregateParent"), new Constant(true));
+        return chain;
     }
+
+    private static bool IsAggregateParentNavigation(StorageNavigation nav) =>
+        nav.IsCollection
+        || (nav.InversePropertyName is not null && nav.InverseIsCollection);
+
+    private string ShadowFkTargetKeyName(StorageNavigation nav) {
+        var principalName = nav.IsCollection ? nav.Source.Source.TypeName : nav.TargetEntityName;
+        var principalEntity = _entities.FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, principalName, StringComparison.Ordinal));
+        if (principalEntity is null || !_storageLookup.TryGetValue(principalName, out var store))
+            return "PolyId";
+        return ShadowKeyName(principalEntity, store);
+    }
+
+    private static string ShadowForeignKeyName(Entity entity, StorageNavigation nav, string principalKeyName) =>
+        nav.IsCollection
+            // No dependent navigation exists: EF names the shadow FK from the principal entity type.
+            ? entity.Name + principalKeyName
+            : nav.PropertyName + principalKeyName;
 
     /// <summary>The exporter's own rule (<see cref="DomainAccess.NavigationAccess"/>), not a copy of it.</summary>
     private bool IsPrintedInternal(Entity entity, StorageNavigation nav) =>
-        DomainAccess.NavigationAccess(entity, new NamedTypeReference(nav.TargetEntityName), _domain)
+        !nav.IsPublic
+        || DomainAccess.NavigationAccess(entity, new NamedTypeReference(nav.TargetEntityName), _domain)
             == AccessModifier.Internal;
 
     /// <summary>

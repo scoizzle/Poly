@@ -127,6 +127,33 @@ public sealed record RelationshipContractMetadata(
     IReadOnlyList<RelationshipContract> Contracts
 ) : IAnalysisMetadata;
 
+/// <summary>
+/// Authored read/write usage of each navigation, published by <see cref="NavigationReadAnalyzer"/>.
+/// A navigation is public when authored domain logic names it; unread sides stay internal for EF
+/// mapping and generated create/attach plumbing.
+/// </summary>
+public sealed record NavigationPlanMetadata(
+    IReadOnlyList<NavigationPlanEntry> Entries
+) : IAnalysisMetadata {
+    public NavigationPlanEntry? Find(string sourceEntityName, string navigationName) =>
+        Entries.FirstOrDefault(e =>
+            string.Equals(e.SourceEntityName, sourceEntityName, StringComparison.Ordinal)
+            && string.Equals(e.Name, navigationName, StringComparison.Ordinal));
+
+    public bool IsUsed(string sourceEntityName, string navigationName) =>
+        Find(sourceEntityName, navigationName)?.Used ?? true;
+}
+
+/// <param name="Used">Authored domain logic (actions, policies, guards, stage hooks, subscriptions,
+/// entity-reference parameter reads) names this navigation.</param>
+public sealed record NavigationPlanEntry(
+    string Name,
+    string SourceEntityName,
+    string TargetEntityName,
+    RelationshipCardinality Cardinality,
+    bool Used
+);
+
 /// <param name="IsRequired">The navigation is a required to-one (L-15a): a create must bind it, and the
 /// host refuses to unlink it.</param>
 /// <param name="CreateInFilledNavigation">The navigation of the target that <c>create in</c> over this

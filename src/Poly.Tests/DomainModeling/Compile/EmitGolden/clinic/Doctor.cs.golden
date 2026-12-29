@@ -35,7 +35,7 @@ internal class Doctor
         }
         return DomainResult.Success();
     }
-    internal static DomainResult<Doctor> Create(string name, string licenseNo, Clinic.Schedule schedule, IStoragePort db)
+    internal static DomainResult<Doctor> Create(string name, string licenseNo, Clinic.Schedule schedule)
     {
         if (name == null)
         {
@@ -61,11 +61,6 @@ internal class Doctor
         {
             return DomainResult<Doctor>.Failure(DomainFailure.Required("'schedule' is required.", "Doctor.schedule"));
         }
-        if (Doctor.ExistsWithLicenseNo(db, licenseNo))
-        {
-            return DomainResult<Doctor>.Failure(DomainFailure.Unique("Unique constraint violated: 'LicenseNo' value is already used on another 'Doctor'.", "Doctor.LicenseNo"));
-        }
         return DomainResult<Doctor>.Success(new Doctor(name, licenseNo, schedule));
     }
-    public static bool ExistsWithLicenseNo(IStoragePort db, string licenseNo) => db.Exists("Clinic.Doctor", "LicenseNo", licenseNo);
 }

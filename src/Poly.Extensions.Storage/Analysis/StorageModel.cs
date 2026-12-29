@@ -263,6 +263,10 @@ public sealed class StorageNavigation {
         ConfiguresForeignKey = configuresForeignKey;
     }
 
+    /// <summary>True when authored domain logic uses this navigation and visibility allows a public member;
+    /// otherwise the navigation is emitted internal and mapped explicitly for generated plumbing.</summary>
+    public bool IsPublic { get; init; } = true;
+
     /// <summary>The foreign key of the relationship this navigation belongs to is required. It is the published
     /// <c>RelationshipContract.IsRequired</c> of the dependent end's navigation: a collection is never required.</summary>
     public bool IsRequired { get; }

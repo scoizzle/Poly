@@ -37,7 +37,7 @@ internal class Section
     public Term OfferingTerm { get; private set; }
     public long OfferedSeats { get; private set; }
     public long WaitCleared { get; private set; }
-    public University.Course Course { get; private set; } = null!;
+    internal University.Course Course { get; private set; } = null!;
     public University.Instructor? Instructor { get; private set; }
     public IReadOnlyList<Enrollment> Enrollments
     {

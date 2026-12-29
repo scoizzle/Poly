@@ -18,8 +18,8 @@ internal class Line
     }
     public long Qty { get; private set; }
     public decimal UnitPrice { get; private set; }
-    public Crm.Product Product { get; private set; } = null!;
-    public Crm.Opportunity Opportunity { get; private set; } = null!;
+    internal Crm.Product Product { get; private set; } = null!;
+    internal Crm.Opportunity Opportunity { get; private set; } = null!;
     internal void AttachProduct(Crm.Product child)
     {
         this.Product = child;

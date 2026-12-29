@@ -51,8 +51,8 @@ internal class Order
     public decimal Discount { get; private set; }
     public OrderState State { get; private set; }
     public string CancelReason { get; private set; } = default!;
-    public Logistics.Customer Customer { get; private set; } = null!;
-    public IReadOnlyList<OrderItem> Items
+    internal Logistics.Customer Customer { get; private set; } = null!;
+    internal IReadOnlyList<OrderItem> Items
     {
         get => this._itemsView ?? (this._itemsView = this._items.AsReadOnly());
     }

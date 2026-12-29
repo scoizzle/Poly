@@ -209,6 +209,7 @@ public sealed partial class DomainModuleLowering {
         INodeMetadataProvider metadata, List<SubscriptionInfo>? subscriberSubs,
         List<PropertyDefinitionNode> props, List<FieldDefinitionNode> fields,
         List<MethodDefinitionNode> methods) {
+        var navigationPlan = metadata.GetModuleMetadata<NavigationPlanMetadata>();
         // ── Navigation properties (PascalCase; IReadOnlyList for collections) ──
         foreach (var rel in domainRelationships) {
             if (DirectRelationshipFacts.IsCrossDomain(domain, rel))
@@ -221,6 +222,9 @@ public sealed partial class DomainModuleLowering {
             var targetType = new NamedTypeReference(rel.Target.TypeName);
             var pascalName = ToPascalCase(rel.Name);
             var paramName = DomainTypeMapping.ToCamelCase(pascalName);
+            var navigationAccess = navigationPlan is not null && !navigationPlan.IsUsed(entity.Name, rel.Name)
+                ? AccessModifier.Internal
+                : DomainAccess.NavigationAccess(entity, targetType, domain);
 
             if (isMany) {
                 // Collection nav: private field, IEnumerable<T> constructor param,
@@ -251,7 +255,7 @@ public sealed partial class DomainModuleLowering {
                             listType,
                             [new Member(new ThisReference(), fieldName)])),
                     IsReadOnly: true,
-                    AccessModifier: DomainAccess.NavigationAccess(entity, targetType, domain)
+                    AccessModifier: navigationAccess
                 ));
 
                 // Create{Nav} is the typed create-in. A relationship with no create-in
@@ -281,7 +285,7 @@ public sealed partial class DomainModuleLowering {
                         ? new Syntactic.PropertyInitializerDefinitionNode(
                             new Syntactic.NullForgiving(new Syntactic.Constant(null)))
                         : null,
-                    AccessModifier: DomainAccess.NavigationAccess(entity, targetType, domain)
+                    AccessModifier: navigationAccess
                 ));
             }
         }

@@ -26,8 +26,6 @@ builder.Services.ConfigureHttpJsonOptions(options => {
 
 builder.Services.AddDbContext<CrmDbContext>(options => options.UseSqlite("Data Source=crm.db"));
 
-builder.Services.AddScoped<IStoragePort, CrmDbContext>();
-
 builder.Services.AddScoped<ProductActions>();
 
 builder.Services.AddScoped<LeadActions>();
@@ -54,7 +52,7 @@ builder.Services.AddScoped<TicketActions>();
 
 var app = builder.Build();
 
-var schemaId = 2042355458;
+var schemaId = 1508891093;
 
 using (var scope = app.Services.CreateScope())
 {
@@ -62,7 +60,7 @@ using (var scope = app.Services.CreateScope())
     var created = await db.Database.EnsureCreatedAsync();
     if (created)
     {
-        await db.Database.ExecuteSqlRawAsync("PRAGMA user_version = 2042355458");
+        await db.Database.ExecuteSqlRawAsync("PRAGMA user_version = 1508891093");
     }
     else
     {
@@ -1319,12 +1317,12 @@ static async System.Threading.Tasks.Task SeedAsync(CrmDbContext db)
     {
         return;
     }
-    var productResult = Crm.Product.Create("XXXXXXXX", "Sample", 1, db);
+    var productResult = Crm.Product.Create("XXXXXXXX", "Sample", 1);
     if (productResult.IsSuccess)
     {
         db.Add(productResult.Value);
     }
-    var leadResult = Crm.Lead.Create("Sample", "user@test.com", "Sample", db, null);
+    var leadResult = Crm.Lead.Create("Sample", "user@test.com", "Sample", null);
     if (leadResult.IsSuccess)
     {
         db.Add(leadResult.Value);

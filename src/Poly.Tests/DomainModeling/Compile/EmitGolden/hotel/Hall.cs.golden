@@ -35,8 +35,8 @@ internal class Hall
     public bool Occupied { get; private set; }
     public bool Offline { get; private set; }
     public long BusySections { get; private set; }
-    public Hotel.Property Property { get; private set; } = null!;
-    public IReadOnlyList<Section> Sections
+    internal Hotel.Property Property { get; private set; } = null!;
+    internal IReadOnlyList<Section> Sections
     {
         get => this._sectionsView ?? (this._sectionsView = this._sections.AsReadOnly());
     }

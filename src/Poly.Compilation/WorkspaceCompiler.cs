@@ -1,5 +1,3 @@
-using System.Diagnostics;
-
 using Poly.AbstractSyntax.Analysis;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Compile;
@@ -232,20 +230,15 @@ public sealed class WorkspaceCompiler {
             // inputs. Reuse the pass-1 domain, analysis and session, changing only the session's
             // hook options so lowering prints the final hook dispatch without re-parsing,
             // re-loading or re-analyzing the document.
-            // Pass 1 only analyzes, so the domain has no lowered module yet and rebinding the
-            // session that differs only in hook options cannot evict one. If a future pass-1 step
-            // lowers, fail loudly here instead of letting the cache refusal escape as a raw error.
-            if (RuntimeAnalysisCache.TryGetModule(domain, out _))
-                throw new UnreachableException(
-                    $"Domain '{domain.Name}' was lowered during workspace analysis; produce expects an unlowered pass-1 domain.");
+            // Pass 1 only analyzes, so the domain has no lowered module yet and attaching the
+            // hook-only session copy cannot evict one; WithSubscriptionHooks enforces that invariant.
             IReadOnlyList<SubscriptionHook> domainHooks = hooks.Count == 0
                 ? []
                 : [.. hooks.Where(hook =>
                     string.Equals(hook.ProducerDomainName, domain.Name, StringComparison.Ordinal)
                     || string.Equals(hook.ConsumerDomainName, domain.Name, StringComparison.Ordinal))];
             var produceSession = unit.Session!
-                .WithSubscriptionHooks(domainHooks, asyncInterfaces)
-                .BindAnalysis(domain, unit.Analysis!);
+                .WithSubscriptionHooks(domain, domainHooks, asyncInterfaces);
             var produced = PolyCompiler.ProduceParsed(
                 produceSession, domain, unit.Analysis!, node.Source.File,
                 _frontEnd, node.Header!, node.Source.Text);

@@ -181,16 +181,25 @@ public sealed partial class DomainSession {
     }
 
     /// <summary>
-    /// Returns a session with the same language tables, contributions, domain and analysis
-    /// inputs, carrying the workspace's producer-side subscription hooks and async interface
+    /// Returns a session with the same language tables, contributions, domain and cached
+    /// analysis, carrying the workspace's producer-side subscription hooks and async interface
     /// names. The hooks are lowering/emit inputs, not analysis inputs; the same session is
-    /// returned when both sets are unchanged.
+    /// returned when both sets are unchanged. Only the session already bound to
+    /// <paramref name="domain"/> may attach hooks, and it rebinds the same cached analysis.
     /// </summary>
-    internal DomainSession WithSubscriptionHooks(
+    public DomainSession WithSubscriptionHooks(
+        Domain domain,
         IReadOnlyList<SubscriptionHook> hooks,
         IReadOnlySet<string> asyncSubscriptionInterfaces) {
+        ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(hooks);
         ArgumentNullException.ThrowIfNull(asyncSubscriptionInterfaces);
+        var bound = RuntimeAnalysisCache.BoundSession(domain)
+            ?? throw new InvalidOperationException(
+                $"Domain '{domain.Name}' has no bound session; analyze it before attaching subscription hooks.");
+        if (!ReferenceEquals(bound, this))
+            throw new InvalidOperationException(
+                $"Domain '{domain.Name}' is bound to another session; only that session can attach subscription hooks.");
         if (ReferenceEquals(Options.SubscriptionHooks, hooks)
             && ReferenceEquals(Options.AsyncSubscriptionHookInterfaces, asyncSubscriptionInterfaces))
             return this;
@@ -199,23 +208,16 @@ public sealed partial class DomainSession {
             && asyncSubscriptionInterfaces.Count == 0
             && Options.AsyncSubscriptionHookInterfaces.Count == 0)
             return this;
-        return Clone(Domain, Options with {
+        if (RuntimeAnalysisCache.TryGetModule(domain, out _))
+            throw new InvalidOperationException(
+                $"Domain '{domain.Name}' already has a lowered module; subscription hooks must be attached before lowering.");
+        var analysis = RuntimeAnalysisCache.Analysis(domain);
+        var updated = Clone(Domain, Options with {
             SubscriptionHooks = hooks,
             AsyncSubscriptionHookInterfaces = asyncSubscriptionInterfaces,
         });
-    }
-
-    /// <summary>
-    /// Binds an already-computed analysis to <paramref name="domain"/> for this session. A caller
-    /// that changes only lowering/emit inputs (for example <see cref="WithSubscriptionHooks"/>)
-    /// uses this instead of re-analyzing; binding a different session over a lowered module is
-    /// still refused by the runtime cache.
-    /// </summary>
-    internal DomainSession BindAnalysis(Domain domain, AnalysisResult analysis) {
-        ArgumentNullException.ThrowIfNull(domain);
-        ArgumentNullException.ThrowIfNull(analysis);
-        RuntimeAnalysisCache.Bind(domain, this, analysis);
-        return this;
+        RuntimeAnalysisCache.Bind(domain, updated, analysis);
+        return updated;
     }
 
     /// <summary>

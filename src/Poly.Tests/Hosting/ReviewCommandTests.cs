@@ -1649,6 +1649,65 @@ public class ReviewCommandTests {
     }
 
     [Test]
+    public async Task Refs_Solution_TooComplexDocumentReferencingTargetThroughSourceGlobalAlias_IsAGap() {
+        var dir = HostingTestSupport.TempDir();
+        Write(dir, "Lib/Lib.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+            </Project>
+            """);
+        Write(dir, "Lib/Target.cs", "namespace L; public class Target { public static int Value(int x) => x; }");
+        Write(dir, "App/App.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+              <ItemGroup><ProjectReference Include="../Lib/Lib.csproj" /></ItemGroup>
+            </Project>
+            """);
+        Write(dir, "App/Aliases.cs", "global using G = L.Target;");
+        Write(dir, "App/DeepAlias.cs", TooComplexSource("public int Run() => G.Value(1);"));
+        var solution = Write(dir, "Test.slnx", """
+            <Solution><Project Path="Lib/Lib.csproj" /><Project Path="App/App.csproj" /></Solution>
+            """);
+
+        var run = Run(["refs", "L.Target", solution, "--format", "json"]);
+
+        await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err);
+        var json = JsonNode.Parse(run.Out)!;
+        await Assert.That((bool)json["coverage"]!["complete"]!).IsFalse().Because(run.Out);
+        await Assert.That(json["coverage"]!["entries"]!.AsArray().Any(entry =>
+            (string)entry!["code"]! == "too-complex" && (string)entry["file"]! == "App/DeepAlias.cs")).IsTrue().Because(run.Out);
+    }
+
+    [Test]
+    public async Task Refs_Solution_SourceGlobalAliasReferencesAreSearched() {
+        var dir = HostingTestSupport.TempDir();
+        Write(dir, "Lib/Lib.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+            </Project>
+            """);
+        Write(dir, "Lib/Target.cs", "namespace L; public class Target { public static int Value(int x) => x; }");
+        Write(dir, "App/App.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+              <ItemGroup><ProjectReference Include="../Lib/Lib.csproj" /></ItemGroup>
+            </Project>
+            """);
+        Write(dir, "App/Aliases.cs", "global using G = L.Target;");
+        Write(dir, "App/Use.cs", "public class Use { public int Run() => G.Value(1); public G Field = null!; }");
+        var solution = Write(dir, "Test.slnx", """
+            <Solution><Project Path="Lib/Lib.csproj" /><Project Path="App/App.csproj" /></Solution>
+            """);
+
+        var run = Run(["refs", "L.Target", solution, "--format", "json"]);
+
+        await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err);
+        var json = JsonNode.Parse(run.Out)!;
+        await Assert.That(json["references"]!.AsArray().Any(hit =>
+            (string)hit!["file"]! == "Use.cs" && (string)hit["kind"]! == "type")).IsTrue().Because(run.Out);
+    }
+
+    [Test]
     public async Task Refs_Solution_TooComplexDocumentDeclaringQueriedSymbol_RemainsAGapWhenNotFound() {
         var dir = HostingTestSupport.TempDir();
         var solution = ImpactSolution(dir);

@@ -871,17 +871,21 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         if (state.DocumentAliases is not null && state.GlobalAliases is not null)
             return;
         var perDocument = new Dictionary<string, List<(string Alias, string Target)>>(StringComparer.Ordinal);
+        var globalAliases = new List<(string Alias, string Target)>();
         foreach (var document in state.Documents) {
             var aliases = new List<(string Alias, string Target)>();
             foreach (Match match in Regex.Matches(document.Text,
-                @"\busing\s+(?<alias>@?[A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?<target>[^;]+);")) {
+                @"(?<global>\bglobal\s+)?\busing\s+(?<alias>@?[A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?<target>[^;]+);")) {
                 var alias = match.Groups["alias"].Value;
-                aliases.Add((alias.StartsWith('@') ? alias[1..] : alias, match.Groups["target"].Value));
+                var entry = (alias.StartsWith('@') ? alias[1..] : alias, match.Groups["target"].Value);
+                if (match.Groups["global"].Success)
+                    globalAliases.Add(entry);
+                else
+                    aliases.Add(entry);
             }
             if (aliases.Count > 0)
                 perDocument[document.File] = aliases;
         }
-        var globalAliases = new List<(string Alias, string Target)>();
         foreach (Match match in Regex.Matches(state.Settings.GlobalUsings,
             @"\busing\s+(?<alias>@?[A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?<target>[^;]+);")) {
             var alias = match.Groups["alias"].Value;

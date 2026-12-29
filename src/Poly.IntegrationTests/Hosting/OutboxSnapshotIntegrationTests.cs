@@ -232,7 +232,6 @@ public class OutboxSnapshotIntegrationTests {
             private static int Main() {
                 var path = Path.Combine(Path.GetTempPath(), "poly_outbox_" + Guid.NewGuid().ToString("N") + ".sqlite");
                 var options = new DbContextOptionsBuilder<ProducerDbContext>().UseSqlite("Data Source=" + path).Options;
-                var port = new Port();
                 using (var db = new ProducerDbContext(options)) {
                     db.Database.EnsureCreated();
                     db.Database.ExecuteSqlRaw(
@@ -241,7 +240,7 @@ public class OutboxSnapshotIntegrationTests {
                         "AggregateId TEXT NULL, EntitySnapshotJson TEXT NULL)");
                 }
                 using (var db = new ProducerDbContext(options)) {
-                    var entity = Must(Proposal.Create("p1", "seed", port));
+                    var entity = Must(Proposal.Create("p1", "seed"));
                     db.Proposals.Add(entity);
                     db.SaveChanges();
                 }

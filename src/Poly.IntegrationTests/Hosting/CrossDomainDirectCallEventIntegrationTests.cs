@@ -137,15 +137,14 @@ public sealed class CrossDomainDirectCallEventIntegrationTests {
                             ExecuteScript(connection, mcp.Database.GenerateCreateScript());
                     }
 
-                    var port = new Port();
                     using (var db = new BillingDbContext(billingOptions)) {
-                        db.Set<Entitlement>().Add(Must(Entitlement.Create(id: "e1", db: port)));
-                        db.Set<Entitlement>().Add(Must(Entitlement.Create(id: "e2", db: port)));
+                        db.Set<Entitlement>().Add(Must(Entitlement.Create(id: "e1")));
+                        db.Set<Entitlement>().Add(Must(Entitlement.Create(id: "e2")));
                         db.SaveChanges();
                     }
                     using (var db = new McpDbContext(mcpOptions)) {
-                        db.Set<Quota>().Add(Must(Quota.Create(id: "q1", db: port, entitlementId: "e1")));
-                        db.Set<Quota>().Add(Must(Quota.Create(id: "q2", db: port, entitlementId: "e2")));
+                        db.Set<Quota>().Add(Must(Quota.Create(id: "q1", entitlementId: "e1")));
+                        db.Set<Quota>().Add(Must(Quota.Create(id: "q2", entitlementId: "e2")));
                         db.SaveChanges();
                     }
 

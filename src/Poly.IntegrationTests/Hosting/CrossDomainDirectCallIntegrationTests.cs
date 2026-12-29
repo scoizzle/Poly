@@ -362,17 +362,16 @@ public sealed class CrossDomainDirectCallIntegrationTests {
                             ExecuteScript(connection, mcp.Database.GenerateCreateScript());
                     }
 
-                    var port = new Port();
                     using (var db = new LedgerDbContext(ledgerOptions)) {
-                        db.Set<Account>().Add(Must(Account.Create(id: "a1", db: port)));
+                        db.Set<Account>().Add(Must(Account.Create(id: "a1")));
                         db.SaveChanges();
                     }
                     using (var db = new BillingDbContext(billingOptions)) {
-                        db.Set<Entitlement>().Add(Must(Entitlement.Create(id: "e1", title: "hello", limit: 5, accountId: "a1", db: port)));
-                        db.Set<Entitlement>().Add(Must(Entitlement.Create(id: "e2", title: "zero", limit: 0, db: port)));
-                        db.Set<Entitlement>().Add(Must(Entitlement.Create(id: "e3", title: "later", limit: 10, db: port)));
-                        db.Set<Entitlement>().Add(Must(Entitlement.Create(id: "e4", title: "stage", limit: 7, db: port)));
-                        db.Set<Seat>().Add(Must(Seat.Create(org: "o1", num: "n1", db: port)));
+                        db.Set<Entitlement>().Add(Must(Entitlement.Create(id: "e1", title: "hello", limit: 5, accountId: "a1")));
+                        db.Set<Entitlement>().Add(Must(Entitlement.Create(id: "e2", title: "zero", limit: 0)));
+                        db.Set<Entitlement>().Add(Must(Entitlement.Create(id: "e3", title: "later", limit: 10)));
+                        db.Set<Entitlement>().Add(Must(Entitlement.Create(id: "e4", title: "stage", limit: 7)));
+                        db.Set<Seat>().Add(Must(Seat.Create(org: "o1", num: "n1")));
                         db.SaveChanges();
                     }
                     using (var db = new McpDbContext(mcpOptions)) {

@@ -103,7 +103,7 @@ public class UiBackendAnalyzerGateTests {
         await Assert.That(text).DoesNotContain("CaptureActionState");
         await Assert.That(text).DoesNotContain("RestoreActionState");
         await Assert.That(text).DoesNotContain("__succeeded");
-        // #1665: a declared key with an explicit unique constraint emits exactly one synchronous probe.
+        // Save-time uniqueness: root creates emit no create-time probe; the unique index is authority.
         foreach (var (relative, entity) in new[] {
             ("Billing/Tenant.cs", "Tenant"),
             ("Billing/Plan.cs", "Plan"),
@@ -112,7 +112,7 @@ public class UiBackendAnalyzerGateTests {
             var source = codeFiles.Single(file => file.Relative == relative).Text;
             var create = MethodSlice(source, $"public static DomainResult<{entity}> Create(");
             await Assert.That(create).IsNotEmpty().Because(relative);
-            await Assert.That(Regex.Matches(create, @"ExistsWithId\(").Count).IsEqualTo(1).Because(relative);
+            await Assert.That(Regex.Matches(create, @"ExistsWithId\(").Count).IsEqualTo(0).Because(relative);
             await Assert.That(Regex.Matches(create, @"db\.Exists\(").Count).IsEqualTo(0).Because(relative);
         }
         // Plain actions carry no rollback capture wrapper or success flag.

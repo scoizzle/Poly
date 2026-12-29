@@ -444,7 +444,6 @@ public class PolyWorkspaceProcessTests {
                     public bool ExistsKey(string entity, IReadOnlyList<string> properties, IReadOnlyList<string> values) => false;
                 }
                 private static async Task<int> Main() {
-                    var port = new Port();
                     // #1547: a caller seeing only Host resolves one Poly.Runtime type family.
                     if (!DomainResult.Success().IsSuccess) return 1;
 
@@ -455,9 +454,9 @@ public class PolyWorkspaceProcessTests {
                         new DbContextOptionsBuilder<AuthoringDbContext>().UseSqlite("Data Source=:memory:").Options)) {
                         if (context.Model.FindEntityType(typeof(Proposal)) is null) return 13;
                     }
-                    var proposal = Proposal.Create("prop_p1", port);
+                    var proposal = Proposal.Create("prop_p1");
                     if (!proposal.IsSuccess) return 3;
-                    var secondProposal = Proposal.Create("prop_p2", port);
+                    var secondProposal = Proposal.Create("prop_p2");
                     if (!secondProposal.IsSuccess) return 24;
                     var proposalId = proposal.Value!.Id;
                     var secondProposalId = secondProposal.Value!.Id;
@@ -574,7 +573,7 @@ public class PolyWorkspaceProcessTests {
                     try {
                         var providerOptions = new DbContextOptionsBuilder<BillingDbContext>()
                             .UseSqlite("Data Source=" + providerPath).Options;
-                        var entitlement = Entitlement.Create("e1", 10, port);
+                        var entitlement = Entitlement.Create("e1", 10);
                         if (!entitlement.IsSuccess) return 7;
                         using (var seed = new BillingDbContext(providerOptions)) {
                             seed.Database.EnsureCreated();

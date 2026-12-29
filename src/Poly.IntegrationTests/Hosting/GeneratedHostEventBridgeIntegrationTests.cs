@@ -391,8 +391,7 @@ public class GeneratedHostEventBridgeIntegrationTests {
                     var directory = Path.Combine(Path.GetTempPath(), "polyws_chain_" + Guid.NewGuid().ToString("N"));
                     Directory.CreateDirectory(directory);
                     try {
-                        var port = new Port();
-                        var alphaOptions = new DbContextOptionsBuilder<AlphaDbContext>()
+                            var alphaOptions = new DbContextOptionsBuilder<AlphaDbContext>()
                             .UseSqlite("Data Source=" + Path.Combine(directory, "alpha.sqlite")).Options;
                         var betaOptions = new DbContextOptionsBuilder<BetaDbContext>()
                             .UseSqlite("Data Source=" + Path.Combine(directory, "beta.sqlite")).Options;

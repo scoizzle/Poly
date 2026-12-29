@@ -165,7 +165,7 @@ public sealed class ContractEventVersionMappingIntegrationTests {
                         return "missing internal column {{column}}: " + string.Join(",", columns);
                     if (columns.Any(c => c.StartsWith("Proposal_", System.StringComparison.Ordinal)))
                         return "EF renamed a user column: " + string.Join(",", columns);
-                    var created = Proposal.Create("p1", new Port());
+                    var created = Proposal.Create("p1");
                     if (!created.IsSuccess) return "create failed: " + created.ErrorMessage;
                     seed.Set<Proposal>().Add(created.Value!);
                     seed.SaveChanges();
@@ -267,7 +267,7 @@ public sealed class ContractEventVersionMappingIntegrationTests {
                     var options = new DbContextOptionsBuilder<AuthoringDbContext>().UseSqlite(connection).Options;
                     using (var seed = new AuthoringDbContext(options)) {
                         seed.Database.EnsureCreated();
-                        var created = Proposal.Create("p1", new Port());
+                        var created = Proposal.Create("p1");
                         if (!created.IsSuccess) return "create failed: " + created.ErrorMessage;
                         if (!created.Value!.AddNote().IsSuccess) return "add note failed";
                         seed.Set<Proposal>().Add(created.Value);
@@ -361,7 +361,7 @@ public sealed class ContractEventVersionMappingIntegrationTests {
                             while (reader.Read()) columns.Add(reader.GetString(1));
                         if (!columns.Contains("EventVersion"))
                             return "missing EventVersion: " + string.Join(",", columns);
-                        var created = Proposal.Create("p1", new Port());
+                        var created = Proposal.Create("p1");
                         if (!created.IsSuccess) return "create failed";
                         seed.Set<Proposal>().Add(created.Value!);
                         seed.SaveChanges();
@@ -482,7 +482,7 @@ public sealed class ContractEventVersionMappingIntegrationTests {
                     var options = new DbContextOptionsBuilder<AuthoringDbContext>().UseSqlite(connection).Options;
                     using (var seed = new AuthoringDbContext(options)) {
                         seed.Database.EnsureCreated();
-                        var created = Proposal.Create("p1", new Port());
+                        var created = Proposal.Create("p1");
                         if (!created.IsSuccess) return "create failed: " + created.ErrorMessage;
                         seed.Set<Proposal>().Add(created.Value!);
                         seed.SaveChanges();
@@ -495,7 +495,7 @@ public sealed class ContractEventVersionMappingIntegrationTests {
                         if (!check.IsSuccess) return "check failed: " + check.ErrorMessage;
                         var touch = proposal.Touch();
                         if (!touch.IsSuccess) return "touch failed: " + touch.ErrorMessage;
-                        var second = Proposal.Create("p2", new Port());
+                        var second = Proposal.Create("p2");
                         if (!second.IsSuccess) return "second create failed: " + second.ErrorMessage;
                         context.Set<Proposal>().Add(second.Value!);
                         context.SaveChanges();
@@ -621,7 +621,7 @@ public sealed class ContractEventVersionMappingIntegrationTests {
                     var options = new DbContextOptionsBuilder<AuthoringDbContext>().UseSqlite(connection).Options;
                     using (var seed = new AuthoringDbContext(options)) {
                         seed.Database.EnsureCreated();
-                        var created = Proposal.Create("p1", new Port());
+                        var created = Proposal.Create("p1");
                         if (!created.IsSuccess) return "create failed: " + created.ErrorMessage;
                         seed.Set<Proposal>().Add(created.Value!);
                         seed.SaveChanges();

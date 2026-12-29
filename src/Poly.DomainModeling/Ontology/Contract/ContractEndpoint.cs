@@ -9,7 +9,7 @@ public sealed record ContractEndpoint(
     /// <summary>The operation's result type when the producer action returns a value; null for a void action and for events.</summary>
     public DomainTypeReference? ResultType { get; init; }
 
-    /// <summary>The producer action's payload parameter name, kept for generated operation ports.</summary>
+    /// <summary>The producer action's payload parameter name, kept as part of the exported surface identity.</summary>
     public string? ParameterName { get; init; }
     /// <summary>
     /// The action name in the source domain. Equals <see cref="DomainMember.Name"/> unless

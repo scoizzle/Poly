@@ -157,7 +157,7 @@ internal static class ContractBoundaryCheck {
     /// value on every path. Requiredness is implicit: a payload member is required unless it is
     /// marked optional, and the DSL cannot mark one optional.
     /// </summary>
-    // Mirrors ContractSplicePlan.ContainsReturn: a lambda's return belongs to the lambda.
+    // A lambda's return belongs to the lambda.
     private static bool ContainsReturn(Node node) {
         if (node is Return)
             return true;
@@ -184,7 +184,7 @@ internal static class ContractBoundaryCheck {
             return obligations;
         }
 
-        // Lower refuses a return before the final expression (ContractSplicePlan.ValidateShape).
+        // A return before the final expression is unknown.
         for (var i = 0; i < body.Nodes.Count - 1; i++) {
             if (ContainsReturn(body.Nodes[i])) {
                 obligations.Add(new Obligation(

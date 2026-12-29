@@ -198,7 +198,7 @@ public class PipelineTransformationTests {
     }
 
     [Test]
-    public async Task InvokeAction_ContractBound_ErasesAndSucceeds() {
+    public async Task InvokeAction_ContractValuePayload_Succeeds() {
         var (domain, analysis, session) = Evolve("""
             domain Shop
             Order: entity {
@@ -215,8 +215,6 @@ public class PipelineTransformationTests {
               }
               Charge: outbound operation ChargeRequest
             }
-
-            ChargeOrder: bind Stripe Charge to Pay request
             """);
         var exec = ModuleExec.For(domain);
         session.Lower(domain, analysis.RequireClean());

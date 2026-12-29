@@ -23,21 +23,18 @@ P	demo/invoicing/invoicing.poly|policy|Invoice.HasLines|add	err EDIT_NAME_COLLIS
 P	demo/invoicing/invoicing.poly|stage|Invoice.Draft|replace	ok identical=Y delta=0 sha=AF1B6C77152E
 P	demo/invoicing/invoicing.poly|stage|Invoice.Draft|remove	ok identical=- delta=-487 sha=958032734F8E
 P	demo/invoicing/invoicing.poly|stage|Invoice.Draft|add	err EDIT_NAME_COLLISION
-P	demo/live/checkout.poly|entity|Order|replace	ok identical=Y delta=0 sha=8E92DFA3FABA
-P	demo/live/checkout.poly|entity|Order|remove	ok identical=- delta=-106 sha=65E430F8E6AC
+P	demo/live/checkout.poly|entity|Order|replace	ok identical=Y delta=0 sha=4839B6FF7281
+P	demo/live/checkout.poly|entity|Order|remove	ok identical=- delta=-106 sha=9C75C5636487
 P	demo/live/checkout.poly|entity|Order|add	err EDIT_NAME_COLLISION
-P	demo/live/checkout.poly|property|Order.Total|replace	ok identical=Y delta=0 sha=8E92DFA3FABA
-P	demo/live/checkout.poly|property|Order.Total|remove	ok identical=- delta=-16 sha=FB8EAC04E807
+P	demo/live/checkout.poly|property|Order.Total|replace	ok identical=Y delta=0 sha=4839B6FF7281
+P	demo/live/checkout.poly|property|Order.Total|remove	ok identical=- delta=-16 sha=B09FADA6EDBD
 P	demo/live/checkout.poly|property|Order.Total|add	err EDIT_NAME_COLLISION
-P	demo/live/checkout.poly|action|Order.Pay|replace	ok identical=Y delta=0 sha=8E92DFA3FABA
-P	demo/live/checkout.poly|action|Order.Pay|remove	ok identical=- delta=-71 sha=3F3C5ED6BF6F
+P	demo/live/checkout.poly|action|Order.Pay|replace	ok identical=Y delta=0 sha=4839B6FF7281
+P	demo/live/checkout.poly|action|Order.Pay|remove	ok identical=- delta=-71 sha=A093A43A9B91
 P	demo/live/checkout.poly|action|Order.Pay|add	err EDIT_NAME_COLLISION
-P	demo/live/checkout.poly|contract|Stripe|replace	ok identical=Y delta=0 sha=8E92DFA3FABA
-P	demo/live/checkout.poly|contract|Stripe|remove	ok identical=- delta=-150 sha=990C09900D91
+P	demo/live/checkout.poly|contract|Stripe|replace	ok identical=Y delta=0 sha=4839B6FF7281
+P	demo/live/checkout.poly|contract|Stripe|remove	ok identical=- delta=-150 sha=58C2F39968E9
 P	demo/live/checkout.poly|contract|Stripe|add	err EDIT_NAME_COLLISION
-P	demo/live/checkout.poly|bind|ChargeOrder|replace	ok identical=Y delta=0 sha=8E92DFA3FABA
-P	demo/live/checkout.poly|bind|ChargeOrder|remove	ok identical=- delta=-47 sha=A83C073D73ED
-P	demo/live/checkout.poly|bind|ChargeOrder|add	err EDIT_NAME_COLLISION
 P	demo/live/domain.poly|entity|Patron|replace	ok identical=Y delta=0 sha=004D88068EFB
 P	demo/live/domain.poly|entity|Patron|remove	ok identical=- delta=-67 sha=EC694B2754CA
 P	demo/live/domain.poly|entity|Patron|add	err EDIT_NAME_COLLISION
@@ -128,33 +125,30 @@ P	docs/missions/evolve-2026-10-13/disputes.poly|action|Customer.OpenDispute|add	
 P	docs/missions/evolve-2026-10-13/disputes.poly|stage|Dispute.Open|replace	ok identical=Y delta=0 sha=A8B25C8BCDAA
 P	docs/missions/evolve-2026-10-13/disputes.poly|stage|Dispute.Open|remove	ok identical=- delta=-199 sha=9D05ED9ABF2B
 P	docs/missions/evolve-2026-10-13/disputes.poly|stage|Dispute.Open|add	err EDIT_NAME_COLLISION
-P	docs/missions/evolve-2026-10-13/library.poly|uses|uses:storage|replace	ok identical=Y delta=0 sha=EE4FA544BB17
-P	docs/missions/evolve-2026-10-13/library.poly|uses|uses:storage|remove	ok identical=- delta=-13 sha=4866E31ADDB3
+P	docs/missions/evolve-2026-10-13/library.poly|uses|uses:storage|replace	ok identical=Y delta=0 sha=60AAC8586DD3
+P	docs/missions/evolve-2026-10-13/library.poly|uses|uses:storage|remove	ok identical=- delta=-13 sha=82F68A2C76E0
 P	docs/missions/evolve-2026-10-13/library.poly|uses|uses:storage|add	err EDIT_NAME_COLLISION
-P	docs/missions/evolve-2026-10-13/library.poly|contract|Mailer|replace	ok identical=Y delta=0 sha=EE4FA544BB17
-P	docs/missions/evolve-2026-10-13/library.poly|contract|Mailer|remove	ok identical=- delta=-145 sha=7D7C4A437AFF
+P	docs/missions/evolve-2026-10-13/library.poly|contract|Mailer|replace	ok identical=Y delta=0 sha=60AAC8586DD3
+P	docs/missions/evolve-2026-10-13/library.poly|contract|Mailer|remove	ok identical=- delta=-145 sha=315DACFEA67D
 P	docs/missions/evolve-2026-10-13/library.poly|contract|Mailer|add	err EDIT_NAME_COLLISION
-P	docs/missions/evolve-2026-10-13/library.poly|entity|Book|replace	ok identical=Y delta=0 sha=EE4FA544BB17
-P	docs/missions/evolve-2026-10-13/library.poly|entity|Book|remove	ok identical=- delta=-52 sha=726F792C0105
+P	docs/missions/evolve-2026-10-13/library.poly|entity|Book|replace	ok identical=Y delta=0 sha=60AAC8586DD3
+P	docs/missions/evolve-2026-10-13/library.poly|entity|Book|remove	ok identical=- delta=-52 sha=C65A900580C5
 P	docs/missions/evolve-2026-10-13/library.poly|entity|Book|add	err EDIT_NAME_COLLISION
-P	docs/missions/evolve-2026-10-13/library.poly|property|Book.Title|replace	ok identical=Y delta=0 sha=EE4FA544BB17
-P	docs/missions/evolve-2026-10-13/library.poly|property|Book.Title|remove	ok identical=- delta=-14 sha=0D2EAFB92DFF
+P	docs/missions/evolve-2026-10-13/library.poly|property|Book.Title|replace	ok identical=Y delta=0 sha=60AAC8586DD3
+P	docs/missions/evolve-2026-10-13/library.poly|property|Book.Title|remove	ok identical=- delta=-14 sha=68573A767EB0
 P	docs/missions/evolve-2026-10-13/library.poly|property|Book.Title|add	err EDIT_NAME_COLLISION
-P	docs/missions/evolve-2026-10-13/library.poly|navigation|Patron.loans|replace	ok identical=Y delta=0 sha=EE4FA544BB17
-P	docs/missions/evolve-2026-10-13/library.poly|navigation|Patron.loans|remove	ok identical=- delta=-19 sha=603B6289EC9B
+P	docs/missions/evolve-2026-10-13/library.poly|navigation|Patron.loans|replace	ok identical=Y delta=0 sha=60AAC8586DD3
+P	docs/missions/evolve-2026-10-13/library.poly|navigation|Patron.loans|remove	ok identical=- delta=-19 sha=DF5B964E9D5A
 P	docs/missions/evolve-2026-10-13/library.poly|navigation|Patron.loans|add	err EDIT_NAME_COLLISION
-P	docs/missions/evolve-2026-10-13/library.poly|policy|Patron.AtLimit|replace	ok identical=Y delta=0 sha=EE4FA544BB17
-P	docs/missions/evolve-2026-10-13/library.poly|policy|Patron.AtLimit|remove	ok identical=- delta=-39 sha=BD8C8AFF924B
+P	docs/missions/evolve-2026-10-13/library.poly|policy|Patron.AtLimit|replace	ok identical=Y delta=0 sha=60AAC8586DD3
+P	docs/missions/evolve-2026-10-13/library.poly|policy|Patron.AtLimit|remove	ok identical=- delta=-39 sha=06423E75E7D1
 P	docs/missions/evolve-2026-10-13/library.poly|policy|Patron.AtLimit|add	err EDIT_NAME_COLLISION
-P	docs/missions/evolve-2026-10-13/library.poly|action|Patron.CheckOut|replace	ok identical=Y delta=0 sha=EE4FA544BB17
-P	docs/missions/evolve-2026-10-13/library.poly|action|Patron.CheckOut|remove	ok identical=- delta=-125 sha=FC556C16E819
+P	docs/missions/evolve-2026-10-13/library.poly|action|Patron.CheckOut|replace	ok identical=Y delta=0 sha=60AAC8586DD3
+P	docs/missions/evolve-2026-10-13/library.poly|action|Patron.CheckOut|remove	ok identical=- delta=-125 sha=D7D64540500F
 P	docs/missions/evolve-2026-10-13/library.poly|action|Patron.CheckOut|add	err EDIT_NAME_COLLISION
-P	docs/missions/evolve-2026-10-13/library.poly|stage|Loan.Active|replace	ok identical=Y delta=0 sha=EE4FA544BB17
-P	docs/missions/evolve-2026-10-13/library.poly|stage|Loan.Active|remove	ok identical=- delta=-258 sha=2D5E907388C0
+P	docs/missions/evolve-2026-10-13/library.poly|stage|Loan.Active|replace	ok identical=Y delta=0 sha=60AAC8586DD3
+P	docs/missions/evolve-2026-10-13/library.poly|stage|Loan.Active|remove	ok identical=- delta=-258 sha=C8292DD0C6C2
 P	docs/missions/evolve-2026-10-13/library.poly|stage|Loan.Active|add	err EDIT_NAME_COLLISION
-P	docs/missions/evolve-2026-10-13/library.poly|bind|SendNotice|replace	ok identical=Y delta=0 sha=EE4FA544BB17
-P	docs/missions/evolve-2026-10-13/library.poly|bind|SendNotice|remove	ok identical=- delta=-53 sha=0EE764E7106D
-P	docs/missions/evolve-2026-10-13/library.poly|bind|SendNotice|add	err EDIT_NAME_COLLISION
 P	docs/missions/evolve-2026-10-13/saas.poly|uses|uses:temporal|replace	ok identical=Y delta=0 sha=4F48474B68F1
 P	docs/missions/evolve-2026-10-13/saas.poly|uses|uses:temporal|remove	err EDIT_NOT_ADDRESSABLE
 P	docs/missions/evolve-2026-10-13/saas.poly|uses|uses:temporal|add	err EDIT_NAME_COLLISION
@@ -356,36 +350,33 @@ P	docs/missions/evolve-2026-10-14/sessions.poly|policy|Session.IsExpired|add	err
 P	docs/missions/evolve-2026-10-14/sessions.poly|stage|Session.Active|replace	ok identical=Y delta=0 sha=3FA1667B441D
 P	docs/missions/evolve-2026-10-14/sessions.poly|stage|Session.Active|remove	ok identical=- delta=-168 sha=0DF9A31D07F1
 P	docs/missions/evolve-2026-10-14/sessions.poly|stage|Session.Active|add	err EDIT_NAME_COLLISION
-P	docs/probes/dogfood/crm.poly|uses|uses:temporal|replace	ok identical=Y delta=0 sha=995412C38AFC
-P	docs/probes/dogfood/crm.poly|uses|uses:temporal|remove	ok identical=- delta=-14 sha=98CB48BB3EB8
+P	docs/probes/dogfood/crm.poly|uses|uses:temporal|replace	ok identical=Y delta=0 sha=FD7FD1628EA4
+P	docs/probes/dogfood/crm.poly|uses|uses:temporal|remove	ok identical=- delta=-14 sha=0F1B66D8D3C2
 P	docs/probes/dogfood/crm.poly|uses|uses:temporal|add	err EDIT_NAME_COLLISION
-P	docs/probes/dogfood/crm.poly|contract|Billing|replace	ok identical=Y delta=0 sha=995412C38AFC
-P	docs/probes/dogfood/crm.poly|contract|Billing|remove	ok identical=- delta=-152 sha=8ADEA066D71C
+P	docs/probes/dogfood/crm.poly|contract|Billing|replace	ok identical=Y delta=0 sha=FD7FD1628EA4
+P	docs/probes/dogfood/crm.poly|contract|Billing|remove	ok identical=- delta=-152 sha=EBAE893BE1EC
 P	docs/probes/dogfood/crm.poly|contract|Billing|add	err EDIT_NAME_COLLISION
-P	docs/probes/dogfood/crm.poly|enum|Industry|replace	ok identical=Y delta=0 sha=995412C38AFC
-P	docs/probes/dogfood/crm.poly|enum|Industry|remove	ok identical=- delta=-59 sha=DB67514DB3D8
+P	docs/probes/dogfood/crm.poly|enum|Industry|replace	ok identical=Y delta=0 sha=FD7FD1628EA4
+P	docs/probes/dogfood/crm.poly|enum|Industry|remove	ok identical=- delta=-59 sha=4D38309D01FD
 P	docs/probes/dogfood/crm.poly|enum|Industry|add	err EDIT_NAME_COLLISION
-P	docs/probes/dogfood/crm.poly|entity|Site|replace	ok identical=Y delta=0 sha=995412C38AFC
-P	docs/probes/dogfood/crm.poly|entity|Site|remove	ok identical=- delta=-46 sha=9B75ED73018A
+P	docs/probes/dogfood/crm.poly|entity|Site|replace	ok identical=Y delta=0 sha=FD7FD1628EA4
+P	docs/probes/dogfood/crm.poly|entity|Site|remove	ok identical=- delta=-46 sha=9DA217902B46
 P	docs/probes/dogfood/crm.poly|entity|Site|add	err EDIT_NAME_COLLISION
-P	docs/probes/dogfood/crm.poly|property|Site.City|replace	ok identical=Y delta=0 sha=995412C38AFC
-P	docs/probes/dogfood/crm.poly|property|Site.City|remove	ok identical=- delta=-13 sha=392EE1C6BCA8
+P	docs/probes/dogfood/crm.poly|property|Site.City|replace	ok identical=Y delta=0 sha=FD7FD1628EA4
+P	docs/probes/dogfood/crm.poly|property|Site.City|remove	ok identical=- delta=-13 sha=829B3522C76E
 P	docs/probes/dogfood/crm.poly|property|Site.City|add	err EDIT_NAME_COLLISION
-P	docs/probes/dogfood/crm.poly|policy|Lead.HasAccount|replace	ok identical=Y delta=0 sha=995412C38AFC
-P	docs/probes/dogfood/crm.poly|policy|Lead.HasAccount|remove	ok identical=- delta=-40 sha=6F88221B132F
+P	docs/probes/dogfood/crm.poly|policy|Lead.HasAccount|replace	ok identical=Y delta=0 sha=FD7FD1628EA4
+P	docs/probes/dogfood/crm.poly|policy|Lead.HasAccount|remove	ok identical=- delta=-40 sha=2DC257ECC659
 P	docs/probes/dogfood/crm.poly|policy|Lead.HasAccount|add	err EDIT_NAME_COLLISION
-P	docs/probes/dogfood/crm.poly|stage|Lead.New|replace	ok identical=Y delta=0 sha=995412C38AFC
-P	docs/probes/dogfood/crm.poly|stage|Lead.New|remove	ok identical=- delta=-152 sha=C48BF4F6FB88
+P	docs/probes/dogfood/crm.poly|stage|Lead.New|replace	ok identical=Y delta=0 sha=FD7FD1628EA4
+P	docs/probes/dogfood/crm.poly|stage|Lead.New|remove	ok identical=- delta=-152 sha=41CB3B00D745
 P	docs/probes/dogfood/crm.poly|stage|Lead.New|add	err EDIT_NAME_COLLISION
-P	docs/probes/dogfood/crm.poly|action|Lead.New.Convert|replace	ok identical=Y delta=0 sha=995412C38AFC
-P	docs/probes/dogfood/crm.poly|action|Lead.New.Convert|remove	ok identical=- delta=-87 sha=200793D178B8
+P	docs/probes/dogfood/crm.poly|action|Lead.New.Convert|replace	ok identical=Y delta=0 sha=FD7FD1628EA4
+P	docs/probes/dogfood/crm.poly|action|Lead.New.Convert|remove	ok identical=- delta=-87 sha=B6807C2B7A3C
 P	docs/probes/dogfood/crm.poly|action|Lead.New.Convert|add	err EDIT_NAME_COLLISION
-P	docs/probes/dogfood/crm.poly|navigation|Account.hq|replace	ok identical=Y delta=0 sha=995412C38AFC
-P	docs/probes/dogfood/crm.poly|navigation|Account.hq|remove	ok identical=- delta=-26 sha=6C828CF29068
+P	docs/probes/dogfood/crm.poly|navigation|Account.hq|replace	ok identical=Y delta=0 sha=FD7FD1628EA4
+P	docs/probes/dogfood/crm.poly|navigation|Account.hq|remove	ok identical=- delta=-26 sha=35540735271C
 P	docs/probes/dogfood/crm.poly|navigation|Account.hq|add	err EDIT_NAME_COLLISION
-P	docs/probes/dogfood/crm.poly|bind|ChargeDeal|replace	ok identical=Y delta=0 sha=995412C38AFC
-P	docs/probes/dogfood/crm.poly|bind|ChargeDeal|remove	ok identical=- delta=-52 sha=7B2D3E1655D6
-P	docs/probes/dogfood/crm.poly|bind|ChargeDeal|add	err EDIT_NAME_COLLISION
 P	docs/probes/dogfood/entry-transition-in-first-stage.poly|entity|Z|replace	ok identical=Y delta=0 sha=7351AB8A70AB
 P	docs/probes/dogfood/entry-transition-in-first-stage.poly|entity|Z|remove	ok identical=- delta=-88 sha=6C4520113E58
 P	docs/probes/dogfood/entry-transition-in-first-stage.poly|entity|Z|add	err EDIT_NAME_COLLISION
@@ -704,36 +695,33 @@ P	docs/probes/scratch-2026-10-14/gym.poly|stage|Member.Active|add	err EDIT_NAME_
 P	docs/probes/scratch-2026-10-14/gym.poly|action|Member.Active.Enroll|replace	ok identical=Y delta=0 sha=8322D82A92C9
 P	docs/probes/scratch-2026-10-14/gym.poly|action|Member.Active.Enroll|remove	ok identical=- delta=-71 sha=5B0F9B493B5B
 P	docs/probes/scratch-2026-10-14/gym.poly|action|Member.Active.Enroll|add	err EDIT_NAME_COLLISION
-P	docs/probes/scratch-2026-10-14/insurance.poly|uses|uses:temporal|replace	ok identical=Y delta=0 sha=84DB5349D848
-P	docs/probes/scratch-2026-10-14/insurance.poly|uses|uses:temporal|remove	ok identical=- delta=-14 sha=054066901764
+P	docs/probes/scratch-2026-10-14/insurance.poly|uses|uses:temporal|replace	ok identical=Y delta=0 sha=E72FE944150B
+P	docs/probes/scratch-2026-10-14/insurance.poly|uses|uses:temporal|remove	ok identical=- delta=-14 sha=86AB249C1117
 P	docs/probes/scratch-2026-10-14/insurance.poly|uses|uses:temporal|add	err EDIT_NAME_COLLISION
-P	docs/probes/scratch-2026-10-14/insurance.poly|enum|ClaimStatus|replace	ok identical=Y delta=0 sha=84DB5349D848
-P	docs/probes/scratch-2026-10-14/insurance.poly|enum|ClaimStatus|remove	ok identical=- delta=-71 sha=911285E5941C
+P	docs/probes/scratch-2026-10-14/insurance.poly|enum|ClaimStatus|replace	ok identical=Y delta=0 sha=E72FE944150B
+P	docs/probes/scratch-2026-10-14/insurance.poly|enum|ClaimStatus|remove	ok identical=- delta=-71 sha=0123EC97E930
 P	docs/probes/scratch-2026-10-14/insurance.poly|enum|ClaimStatus|add	err EDIT_NAME_COLLISION
-P	docs/probes/scratch-2026-10-14/insurance.poly|contract|Payments|replace	ok identical=Y delta=0 sha=84DB5349D848
-P	docs/probes/scratch-2026-10-14/insurance.poly|contract|Payments|remove	ok identical=- delta=-156 sha=4DCE5EB2F949
+P	docs/probes/scratch-2026-10-14/insurance.poly|contract|Payments|replace	ok identical=Y delta=0 sha=E72FE944150B
+P	docs/probes/scratch-2026-10-14/insurance.poly|contract|Payments|remove	ok identical=- delta=-156 sha=5AE84D5E943F
 P	docs/probes/scratch-2026-10-14/insurance.poly|contract|Payments|add	err EDIT_NAME_COLLISION
-P	docs/probes/scratch-2026-10-14/insurance.poly|entity|Policyholder|replace	ok identical=Y delta=0 sha=84DB5349D848
-P	docs/probes/scratch-2026-10-14/insurance.poly|entity|Policyholder|remove	ok identical=- delta=-394 sha=F9F2A12CAF5E
+P	docs/probes/scratch-2026-10-14/insurance.poly|entity|Policyholder|replace	ok identical=Y delta=0 sha=E72FE944150B
+P	docs/probes/scratch-2026-10-14/insurance.poly|entity|Policyholder|remove	ok identical=- delta=-394 sha=940E38A17BC4
 P	docs/probes/scratch-2026-10-14/insurance.poly|entity|Policyholder|add	err EDIT_NAME_COLLISION
-P	docs/probes/scratch-2026-10-14/insurance.poly|property|Policyholder.Name|replace	ok identical=Y delta=0 sha=84DB5349D848
-P	docs/probes/scratch-2026-10-14/insurance.poly|property|Policyholder.Name|remove	ok identical=- delta=-13 sha=7EF0AE6EBE8D
+P	docs/probes/scratch-2026-10-14/insurance.poly|property|Policyholder.Name|replace	ok identical=Y delta=0 sha=E72FE944150B
+P	docs/probes/scratch-2026-10-14/insurance.poly|property|Policyholder.Name|remove	ok identical=- delta=-13 sha=F5EA7646E248
 P	docs/probes/scratch-2026-10-14/insurance.poly|property|Policyholder.Name|add	err EDIT_NAME_COLLISION
-P	docs/probes/scratch-2026-10-14/insurance.poly|navigation|Policyholder.claims|replace	ok identical=Y delta=0 sha=84DB5349D848
-P	docs/probes/scratch-2026-10-14/insurance.poly|navigation|Policyholder.claims|remove	ok identical=- delta=-32 sha=5E9F6965705D
+P	docs/probes/scratch-2026-10-14/insurance.poly|navigation|Policyholder.claims|replace	ok identical=Y delta=0 sha=E72FE944150B
+P	docs/probes/scratch-2026-10-14/insurance.poly|navigation|Policyholder.claims|remove	ok identical=- delta=-32 sha=AE5477293173
 P	docs/probes/scratch-2026-10-14/insurance.poly|navigation|Policyholder.claims|add	err EDIT_NAME_COLLISION
-P	docs/probes/scratch-2026-10-14/insurance.poly|stage|Policyholder.Active|replace	ok identical=Y delta=0 sha=84DB5349D848
-P	docs/probes/scratch-2026-10-14/insurance.poly|stage|Policyholder.Active|remove	ok identical=- delta=-171 sha=9ABD6D1705FD
+P	docs/probes/scratch-2026-10-14/insurance.poly|stage|Policyholder.Active|replace	ok identical=Y delta=0 sha=E72FE944150B
+P	docs/probes/scratch-2026-10-14/insurance.poly|stage|Policyholder.Active|remove	ok identical=- delta=-171 sha=1BD71BBB21C0
 P	docs/probes/scratch-2026-10-14/insurance.poly|stage|Policyholder.Active|add	err EDIT_NAME_COLLISION
-P	docs/probes/scratch-2026-10-14/insurance.poly|action|Policyholder.Active.File|replace	ok identical=Y delta=0 sha=84DB5349D848
-P	docs/probes/scratch-2026-10-14/insurance.poly|action|Policyholder.Active.File|remove	ok identical=- delta=-149 sha=4AAECEF49160
+P	docs/probes/scratch-2026-10-14/insurance.poly|action|Policyholder.Active.File|replace	ok identical=Y delta=0 sha=E72FE944150B
+P	docs/probes/scratch-2026-10-14/insurance.poly|action|Policyholder.Active.File|remove	ok identical=- delta=-149 sha=C588AD4278B3
 P	docs/probes/scratch-2026-10-14/insurance.poly|action|Policyholder.Active.File|add	err EDIT_NAME_COLLISION
-P	docs/probes/scratch-2026-10-14/insurance.poly|policy|Claim.WithinCoverage|replace	ok identical=Y delta=0 sha=84DB5349D848
-P	docs/probes/scratch-2026-10-14/insurance.poly|policy|Claim.WithinCoverage|remove	ok identical=- delta=-54 sha=EF2EF980F78C
+P	docs/probes/scratch-2026-10-14/insurance.poly|policy|Claim.WithinCoverage|replace	ok identical=Y delta=0 sha=E72FE944150B
+P	docs/probes/scratch-2026-10-14/insurance.poly|policy|Claim.WithinCoverage|remove	ok identical=- delta=-54 sha=D546D7B75F34
 P	docs/probes/scratch-2026-10-14/insurance.poly|policy|Claim.WithinCoverage|add	err EDIT_NAME_COLLISION
-P	docs/probes/scratch-2026-10-14/insurance.poly|bind|PayoutClaim|replace	ok identical=Y delta=0 sha=84DB5349D848
-P	docs/probes/scratch-2026-10-14/insurance.poly|bind|PayoutClaim|remove	ok identical=- delta=-56 sha=678C7D985E1E
-P	docs/probes/scratch-2026-10-14/insurance.poly|bind|PayoutClaim|add	err EDIT_NAME_COLLISION
 P	docs/probes/scratch-2026-10-14/logistics.poly|uses|uses:temporal|replace	ok identical=Y delta=0 sha=FBCB20875106
 P	docs/probes/scratch-2026-10-14/logistics.poly|uses|uses:temporal|remove	ok identical=- delta=-14 sha=CDD094A85273
 P	docs/probes/scratch-2026-10-14/logistics.poly|uses|uses:temporal|add	err EDIT_NAME_COLLISION

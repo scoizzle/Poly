@@ -96,8 +96,9 @@ DecompositionWorkspace: entity key(Id) {
   OnProposalAccepted: action (request: ProposalAcceptedPayload) {
   }
 
-  // Read-only cross-domain query into Limits' ResourceLimits.CheckCaps.
-  CheckLimits: action (request: Number) {
+  // Read-only direct cross-domain call into Limits' ResourceLimits.CheckCaps.
+  CheckLimits: action (request: Number, limits: ResourceLimitsRef) {
+    invoke limits.CheckCaps(entityCount: request)
   }
 
   // DecompositionService.Analyze: reads the Oracle catalog and builds a
@@ -564,10 +565,8 @@ CrossDomainReference: entity key(Id) {
   PublicResolvedNeedsOwner: policy { not (verdict is Public and status is ResolvedPublic) or calleeOwner is not null }
 }
 
-// Cross-domain contract bindings: Authoring proposal events and Limits'
-// read-only resource-cap query. Decomposition keeps its own entities and
-// records only local handles.
+// Cross-domain contract event binding: Authoring proposal events reach this
+// handler. Decomposition's Limits cap query is a direct cross-domain call.
 ObserveProposalAccepted: bind Authoring ProposalAccepted to OnProposalAccepted request
-ReadLimits: bind Limits CheckCaps to CheckLimits request
 
 DraftRecorded: event DraftRecordedPayload on DecompositionRun.PublishDraft

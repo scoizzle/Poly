@@ -201,7 +201,7 @@ public class DomainModelingSurfaceCompletionTests {
                 domain T
                 Item: entity { Name: Text }
                 Stripe: contract external stripe v1 {
-                  Charge: inbound operation Number
+                  Charge: outbound event Number
                 }
                 Bad: bind Stripe Charge to Missing amount
                 """).Parse());

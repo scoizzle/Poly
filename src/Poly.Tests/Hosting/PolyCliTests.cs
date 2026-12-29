@@ -438,7 +438,8 @@ public class PolyCliTests {
           Currency: Text
         }
 
-        public entity Ledger {
+        public entity Ledger key(Id) {
+          Id: Text
           public action Charge (request: ChargeRequest) {
           }
         }
@@ -450,10 +451,11 @@ public class PolyCliTests {
 
         Meter: entity {
           Id: Text
-          Charge: action (request: ChargeRequest) { }
+          ledger: Ledger optional
+          Charge: action (request: ChargeRequest) {
+            invoke ledger.Charge(request: request)
+          }
         }
-
-        Record: bind Billing Charge to Charge request
         """;
 
     [Test]
@@ -521,12 +523,14 @@ public class PolyCliTests {
             }
             Quota: entity {
               Id: Text
+              entitlement: Entitlement optional
               Meter: Meter
               Last: Meter default(Documents)
-              View: action (request: UsageCharge) { }
+              View: action (request: UsageCharge) {
+                invoke entitlement.View(request: request)
+              }
               Ask: action (query: EntitlementQuery) { }
             }
-            View: bind Billing View to View request
             """;
         var dir = HostingTestSupport.TempDir();
         Write(dir, "billing.poly", billing);
@@ -990,13 +994,13 @@ public class PolyCliTests {
 
         Quota: entity {
           Id: Text
+          entitlement: Entitlement optional
           LastLimit: Number default(0)
           Check: action (request: UsageCharge) {
             assign LastLimit to 5
+            invoke entitlement.View(request: request)
           }
         }
-
-        View: bind Billing View to Check request
         """;
 
     [Test]
@@ -1034,7 +1038,9 @@ public class PolyCliTests {
         await Assert.That(contracts).Contains("CrossServiceRelay");
         await Assert.That(contracts).DoesNotContain("OwnedInProcess");
         await Assert.That(contracts).DoesNotContain("OutboxIntent");
-        await Assert.That(host).Contains("BillingOperationsAdapter");
+        await Assert.That(host).DoesNotContain("OperationsAdapter");
+        await Assert.That(integration).Contains("BillingEntitlementAccessAdapter");
+        await Assert.That(integration).DoesNotContain("OperationsAdapter");
         await Assert.That(integration).DoesNotContain("ContractOperations");
         await Assert.That(File.Exists(Path.Combine(outDir, "PolyWorkspace.slnx"))).IsTrue();
         await Assert.That(File.Exists(Path.Combine(outDir, "poly-workspace.manifest"))).IsTrue();
@@ -1071,7 +1077,7 @@ public class PolyCliTests {
               {"op":"create","domain":"authoring","entity":"Proposal","properties":{"Id":"p1"},"as":"p"},
               {"op":"create","domain":"realtime","entity":"DocumentFeed","properties":{"Id":"p1","proposalId":"p1","DocumentId":"doc_1"},"as":"f"},
               {"op":"create","domain":"billing","entity":"Entitlement","properties":{"Id":"e1","Limit":10},"as":"e"},
-              {"op":"create","domain":"mcp","entity":"Quota","properties":{"Id":"q1"},"as":"q"},
+              {"op":"create","domain":"mcp","entity":"Quota","properties":{"Id":"q1","entitlementId":"e1"},"as":"q"},
               {"op":"invoke","domain":"authoring","instanceId":"p","action":"Accept","args":{"request":{"documentId":"doc_1","revision":42}}},
               {"op":"invoke","domain":"mcp","instanceId":"q","action":"Check","args":{"request":{"Meter":"Documents","Quantity":3}}},
               {"op":"get","domain":"realtime","instanceId":"f"}
@@ -1212,12 +1218,13 @@ public class PolyCliTests {
             uses billing
             Wallet: entity {
               Id: Text
+              ledger: Ledger optional
               Last: Text default("")
               Check: action (request: Money) {
                 assign Last to "ok"
+                invoke ledger.Charge(request: request)
               }
             }
-            Charge: bind Billing Charge to Check request
             """;
         var dir = HostingTestSupport.TempDir();
         Write(dir, "billing.poly", billing);
@@ -1232,10 +1239,12 @@ public class PolyCliTests {
         await Assert.That(contracts).Contains("public required decimal Amount");
         await Assert.That(contracts).Contains("public required DateOnly At");
         await Assert.That(contracts).Contains("public required Guid Ref");
-        var host = File.ReadAllText(Path.Combine(outDir, "Host", "WorkspaceHost.cs"));
-        await Assert.That(host).Contains("using Poly.Generated.Billing;");
-        await Assert.That(host).Contains("Money");
-        await Assert.That(host).DoesNotContain("global::Poly.Generated.billing.");
-        await Assert.That(host).DoesNotContain("global::Poly.Generated.mcp.");
+        var aliases = File.ReadAllText(Path.Combine(outDir, "mcp", "GlobalUsings.cs"));
+        await Assert.That(aliases).Contains("global using Money = global::Poly.Generated.Billing.Money;");
+        await Assert.That(aliases).DoesNotContain("global::Poly.Generated.billing.");
+        var integration = File.ReadAllText(Path.Combine(outDir, "Host", "WorkspaceIntegration.cs"));
+        await Assert.That(integration).Contains("BillingLedgerAccessAdapter");
+        await Assert.That(integration).DoesNotContain("global::Poly.Generated.billing.");
+        await Assert.That(integration).DoesNotContain("global::Poly.Generated.mcp.");
     }
 }

@@ -83,8 +83,24 @@ public sealed class InternalDomainProducer {
 
         var endpoints = ProjectEndpoints(source);
         var entityKeys = CollectEntityKeys(source);
-        var entitySurfaces = CollectEntitySurfaces(source);
-        var (types, enums) = CollectSurfaceTypes(source, endpoints, entityKeys, entitySurfaces);
+        var rawEntitySurfaces = CollectEntitySurfaces(source);
+        var (types, enums) = CollectSurfaceTypes(source, endpoints, entityKeys, rawEntitySurfaces);
+        var owned = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var type in types)
+            owned.Add(type.Name);
+        foreach (var enumType in enums)
+            owned.Add(enumType.Name);
+        foreach (var key in entityKeys)
+            owned.Add(key.ReferenceTypeName);
+        bool Owned(string? typeName) =>
+            typeName is null || ContractValueShape.IsBuiltInClrType(typeName) || owned.Contains(typeName);
+        var entitySurfaces = rawEntitySurfaces
+            .Select(surface => surface with {
+                Actions = [.. surface.Actions.Where(action =>
+                    Owned(action.ResultType) && action.Parameters.All(parameter => Owned(parameter.TypeName)))],
+                Fields = [.. surface.Fields.Where(field => Owned(field.TypeName))],
+            })
+            .ToList();
         var entities = source.Types.OfType<Entity>()
             .Where(e => e.Visibility == Visibility.Public)
             .Select(e => e.Name)
@@ -296,7 +312,9 @@ public sealed class InternalDomainProducer {
             }
 
             var fields = DirectRelationshipFacts.GetProperties(source, entity, analysis: null)
-                .Select(p => new ContractEntityField(p.Name, p.Type.TypeName))
+                .Select(p => new ContractEntityField(p.Name, p.Type.TypeName) {
+                    IsOptional = p.Constraints.Any(constraint => constraint is OptionalConstraint),
+                })
                 .ToList();
             var policies = entity.Policies
                 .Where(p => !p.IsInlineGuard)

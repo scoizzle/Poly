@@ -90,8 +90,9 @@ DeploymentProfile: entity key(Id) {
     }
   }
 
-  // Cross-domain Cutover query seam: dispatches Cutover's read-only CheckReady.
-  AskCutover: action (request: Text) {
+  // Cross-domain direct Cutover call: dispatches Cutover's read-only CheckReady.
+  AskCutover: action (request: Text, cutover: CutoverPlanRef) {
+    invoke cutover.CheckReady(sliceNameText: request)
   }
 
   // The gate calls IReadinessProbe once per required issue with its own id; a
@@ -152,5 +153,3 @@ ReadinessDecision: entity key(Id) {
   ReadyOnlyWhenProfileReady: policy { not ready or profile Ready }
   BlockedWhenProfileNotReady: policy { ready or profile NotReady }
 }
-
-CheckCutoverReadiness: bind Cutover CheckReady to AskCutover request

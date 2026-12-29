@@ -686,8 +686,8 @@ public sealed class CrossDomainAccessPlan {
                 return loopContinue;
             }
             case BreakStatement or Constant or Variable or Parameter or ThisReference
-                or NamedTypeReference or TypeReference or Default or TypeDefinitionReference
-                or TypeOf or ParameterReference or ResolvedTypeReference:
+                or NamedTypeReference or TypeReference or OptionalTypeReference or Default
+                or TypeDefinitionReference or TypeOf or ParameterReference or ResolvedTypeReference:
                 return node;
             default:
                 throw new InvalidOperationException(
@@ -747,12 +747,15 @@ public sealed class CrossDomainAccessPlan {
         }
 
         if (classified?.Port is not null)
-            return new Await(updated);
+            return ConfiguredAwait(updated);
         if (classified?.Module is { } target
             && _asyncMethods.Contains(new MethodKey(target.TypeName, target.MethodName)))
-            return new Await(updated);
+            return ConfiguredAwait(updated);
         return updated;
     }
+
+    private static Node ConfiguredAwait(Node awaitable) =>
+        new Await(new Invoke(new Member(awaitable, "ConfigureAwait"), new Constant(false)));
 
     private IfStatement RewriteIf(IfStatement statement, Scope scope) {
         var condition = Rewrite(statement.Condition, scope);

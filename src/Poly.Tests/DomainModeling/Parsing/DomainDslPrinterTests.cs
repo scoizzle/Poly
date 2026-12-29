@@ -254,23 +254,19 @@ public sealed class DomainDslPrinterTests {
               ZReq: value {
                 Amount: Number
               }
-              Charge: outbound operation ZReq
+              Charge: outbound event ZReq
             }
             Alpha: contract internal alpha v1 {
               AReq: value {
                 Amount: Number
               }
-              Charge: outbound operation AReq
+              Charge: outbound event AReq
             }
             Deal: entity {
               Amount: Number
-              Active: stage {
-                PayZ: action (request: ZReq) {
-                  assign Amount to Amount
-                }
-                PayA: action (request: AReq) {
-                  assign Amount to Amount
-                }
+              PayZ: action (request: ZReq) {
+              }
+              PayA: action (request: AReq) {
               }
             }
             ZedBind: bind Zed Charge to PayZ request

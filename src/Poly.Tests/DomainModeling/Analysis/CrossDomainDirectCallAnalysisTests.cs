@@ -294,7 +294,7 @@ public sealed class CrossDomainDirectCallAnalysisTests {
         var result = Compile(("billing.poly", billing), ("mcp.poly", consumer));
         var mcp = Document(result, "mcp.poly");
         await Assert.That(mcp.Succeeded).IsFalse();
-        await Assert.That(mcp.Diagnostics.Any(d => d.Code == DomainModelDiagnosticCodes.ContractOperationNotReadOnly)).IsFalse();
+        await Assert.That(mcp.Diagnostics.Any(d => d.Code == "DMCON021")).IsFalse();
         var operationErrors = mcp.Diagnostics.Where(d =>
             d.Code == DomainModelDiagnosticCodes.ContractOperationBindRemoved && d.IsError).ToList();
         await Assert.That(operationErrors.Count).IsEqualTo(2);

@@ -47,7 +47,6 @@ public sealed class TokenLifetimeTests {
           Qty: Number
           Done: stage { }
         }
-        Bill: bind Pay Charge to Submit request
         """;
 
     private static readonly Type[] HeldOnlyByParseScope = [

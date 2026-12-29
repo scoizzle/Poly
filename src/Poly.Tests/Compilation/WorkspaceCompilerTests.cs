@@ -2,6 +2,7 @@ using Poly.Compilation;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.ContractFill;
 using Poly.DomainModeling.Ontology;
+using Poly.DomainModeling.Ontology.Effects;
 using Poly.DomainModeling.Ontology.Contract;
 using Poly.Extensions.Product;
 
@@ -23,7 +24,8 @@ public sealed class WorkspaceCompilerTests {
           Currency: Text
         }
 
-        public entity Ledger {
+        public entity Ledger key(Id) {
+          Id: Text
           public action Charge (request: ChargeRequest) {
           }
           public action Paint (color: Color) {
@@ -37,10 +39,11 @@ public sealed class WorkspaceCompilerTests {
 
         Meter: entity {
           Id: Text
-          Charge: action (request: ChargeRequest) { }
+          ledger: Ledger optional
+          Charge: action (request: ChargeRequest) {
+            invoke ledger.Charge(request: request)
+          }
         }
-
-        Record: bind Billing Charge to Charge request
         """;
 
     private static WorkspaceCompiler Compiler() =>
@@ -90,10 +93,13 @@ public sealed class WorkspaceCompilerTests {
         await Assert.That(surface.PinKind).IsEqualTo(ContractPinKind.None);
         await Assert.That(surface.PinMatched).IsTrue();
 
-        var bind = analysis.GetMetadata<ContractBindingMetadata>(mcp.ContractBindings.Single())!;
-        await Assert.That(bind.LibraryId).IsEqualTo("billing");
-        await Assert.That(bind.Endpoint).IsEqualTo("Charge");
-        await Assert.That(bind.Status).IsEqualTo(ContractBindingStatus.Bound);
+        var meter = mcp.Types.OfType<Entity>().Single(entity => entity.Name == "Meter");
+        var invoke = meter.Actions.Single(action => action.Name == "Charge")
+            .Effects.OfType<InvokeActionEffect>().Single();
+        var crossDomain = analysis.GetMetadata<CrossDomainInvokeMetadata>(invoke);
+        await Assert.That(crossDomain).IsNotNull();
+        await Assert.That(crossDomain!.Action.Name).IsEqualTo("Charge");
+        await Assert.That(crossDomain.Target.Entity).IsEqualTo("Ledger");
     }
 
     [Test]
@@ -350,8 +356,6 @@ public sealed class WorkspaceCompilerTests {
               Id: Text
               Paint: action (color: Color) { }
             }
-
-            Record: bind Billing Paint to Paint color
             """;
 
         var result = Compile(("billing.poly", BillingWithEnum), ("mcp.poly", McpWithLocalEnum));

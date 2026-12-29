@@ -20,7 +20,6 @@ public sealed partial class DomainModuleLowering {
         IReadOnlySet<string>? postTransitionNotifyStages,
         IReadOnlySet<string>? previousStageNotifyStages,
         Domain domain, INodeMetadataProvider analysis,
-        ContractSplicePlan? splice = null,
         LoweringProvenance? provenance = null,
         IReadOnlyList<ContractEventHook>? contractEventHooks = null,
         QuantifierHelperSink? quantifierHelpers = null,
@@ -45,7 +44,7 @@ public sealed partial class DomainModuleLowering {
                 var (action, source) = items[0];
                 AddActionMethod(entity, action, methods, stageEnumTypeName,
                     postTransitionNotifyStages, previousStageNotifyStages,
-                    source, domain, analysis, splice, provenance: provenance,
+                    source, domain, analysis, provenance: provenance,
                     contractEventHooks: contractEventHooks, quantifierHelpers: quantifierHelpers,
                     targetSubs: targetSubs,
                     statelessHelperGuardFields: carriedFields,
@@ -53,7 +52,7 @@ public sealed partial class DomainModuleLowering {
                 if (internalVariantName is not null) {
                     AddActionMethod(entity, action, methods, stageEnumTypeName,
                         postTransitionNotifyStages, previousStageNotifyStages,
-                        source, domain, analysis, splice, provenance: provenance,
+                        source, domain, analysis, provenance: provenance,
                         contractEventHooks: contractEventHooks, quantifierHelpers: quantifierHelpers,
                         targetSubs: targetSubs,
                         payloadGuardFields: carriedFields,
@@ -64,11 +63,11 @@ public sealed partial class DomainModuleLowering {
             }
 
             AddStageDispatchedActionMethod(entity, items, methods, stageEnumTypeName,
-                postTransitionNotifyStages, previousStageNotifyStages, domain, analysis, splice, provenance,
+                postTransitionNotifyStages, previousStageNotifyStages, domain, analysis, provenance,
                 contractEventHooks, quantifierHelpers, targetSubs);
             if (internalVariantName is not null) {
                 AddStageDispatchedActionMethod(entity, items, methods, stageEnumTypeName,
-                    postTransitionNotifyStages, previousStageNotifyStages, domain, analysis, splice, provenance,
+                    postTransitionNotifyStages, previousStageNotifyStages, domain, analysis, provenance,
                     contractEventHooks, quantifierHelpers, targetSubs,
                     payloadGuardFields: carriedFields,
                     methodNameOverride: internalVariantName,
@@ -88,7 +87,7 @@ public sealed partial class DomainModuleLowering {
         IReadOnlySet<string>? postTransitionNotifyStages,
         IReadOnlySet<string>? previousStageNotifyStages,
         string? sourceStageName, Domain domain,
-        INodeMetadataProvider analysis, ContractSplicePlan? splice = null,
+        INodeMetadataProvider analysis,
         AccessModifier? access = null, LoweringProvenance? provenance = null,
         IReadOnlyList<ContractEventHook>? contractEventHooks = null,
         QuantifierHelperSink? quantifierHelpers = null,
@@ -130,7 +129,7 @@ public sealed partial class DomainModuleLowering {
         var body = BuildFullActionBody(entity, action, stageEnumTypeName,
             postTransitionNotifyStages, previousStageNotifyStages,
             loweringSourceStage: sourceStageName, guardSourceStage: sourceStageName,
-            domain, analysis, isVoid, splice: splice, quantifierHelpers: quantifierHelpers,
+            domain, analysis, isVoid, quantifierHelpers: quantifierHelpers,
             valuePayloadGuardFields: payloadGuardFields, argumentValidation: validationPlan,
             aggregateFacts: factParameters);
         var realizedFacts = new List<ActionAggregateFact>();
@@ -173,7 +172,7 @@ public sealed partial class DomainModuleLowering {
                 helperBody = BuildFullActionBody(entity, action, stageEnumTypeName,
                     postTransitionNotifyStages, previousStageNotifyStages,
                     loweringSourceStage: sourceStageName, guardSourceStage: sourceStageName,
-                    domain, analysis, isVoid, splice: splice, quantifierHelpers: quantifierHelpers,
+                    domain, analysis, isVoid, quantifierHelpers: quantifierHelpers,
                     valuePayloadGuardFields: statelessHelperGuardFields);
             }
             AddScopedActionMethods(methods, helperName, returnType, mappedParameters, helperBody,
@@ -361,7 +360,7 @@ public sealed partial class DomainModuleLowering {
         IReadOnlySet<string>? previousStageNotifyStages,
         string? loweringSourceStage, string? guardSourceStage, Domain domain,
         INodeMetadataProvider analysis, bool isVoid, LocalNames? names = null,
-        ContractSplicePlan? splice = null, Node? methodResultType = null,
+        Node? methodResultType = null,
         QuantifierHelperSink? quantifierHelpers = null,
         IReadOnlySet<string>? valuePayloadGuardFields = null,
         ActionArgumentValidationPlan? argumentValidation = null,
@@ -389,7 +388,6 @@ public sealed partial class DomainModuleLowering {
         IReadOnlySet<string>? postTransitionNotifyStages,
         IReadOnlySet<string>? previousStageNotifyStages,
         Domain domain, INodeMetadataProvider analysis,
-        ContractSplicePlan? splice = null,
         LoweringProvenance? provenance = null,
         IReadOnlyList<ContractEventHook>? contractEventHooks = null,
         QuantifierHelperSink? quantifierHelpers = null,
@@ -454,7 +452,7 @@ public sealed partial class DomainModuleLowering {
                 : entityLevel ?? stageAction ?? variants[0].Action;
             AddActionMethod(entity, chosen, methods,
                 stageEnumTypeName, postTransitionNotifyStages, previousStageNotifyStages,
-                sourceStageName: null, domain, analysis, splice,
+                sourceStageName: null, domain, analysis,
                 access: ActionGroupAccess(domain, variants), provenance: provenance,
                 contractEventHooks: contractEventHooks, quantifierHelpers: quantifierHelpers,
                 targetSubs: targetSubs, payloadGuardFields: payloadGuardFields,
@@ -500,7 +498,7 @@ public sealed partial class DomainModuleLowering {
             var branchBody = BuildFullActionBody(entity, group.Action, stageEnumTypeName,
                 postTransitionNotifyStages, previousStageNotifyStages,
                 loweringSourceStage: group.Stages[0], guardSourceStage: null,
-                domain, analysis, IsVoidAction(group.Action), names, splice, ResultOverride(group.Action),
+                domain, analysis, IsVoidAction(group.Action), names, ResultOverride(group.Action),
                 quantifierHelpers, valuePayloadGuardFields: payloadGuardFields);
             provenance?.AnchorSubtree(
                 branchBody,
@@ -518,7 +516,7 @@ public sealed partial class DomainModuleLowering {
             var tail = BuildFullActionBody(entity, entityLevel, stageEnumTypeName,
                 postTransitionNotifyStages, previousStageNotifyStages,
                 loweringSourceStage: null, guardSourceStage: null,
-                domain, analysis, IsVoidAction(entityLevel), names, splice, ResultOverride(entityLevel),
+                domain, analysis, IsVoidAction(entityLevel), names, ResultOverride(entityLevel),
                 quantifierHelpers, valuePayloadGuardFields: payloadGuardFields);
             provenance?.AnchorNodes(
                 tail.Nodes,

@@ -140,7 +140,10 @@ public static class CrossDomainPorts {
         }
         foreach (var field in surface.Fields) {
             var parameters = KeyParameters(key, domain, metadata);
-            var returnType = ResultOfType(MapType(field.TypeName, domain, metadata));
+            var fieldType = MapType(field.TypeName, domain, metadata);
+            if (field.IsOptional)
+                fieldType = new OptionalTypeReference(fieldType);
+            var returnType = ResultOfType(fieldType);
             methods.Add(new MethodDefinitionNode(
                 FieldMethodName(field.Name),
                 returnType,

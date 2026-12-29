@@ -46,14 +46,14 @@ public sealed class ContractBindScopeTests {
           ChargeRequest: value {
             Amount: Number range(0, 1000)
           }
-          Charge: outbound operation ChargeRequest
-          Refund: outbound operation ChargeRequest
+          Charge: outbound event ChargeRequest
+          Refund: outbound event ChargeRequest
         }
 
         Order: entity {
           Paid: Boolean optional
-          Pay: action (request: ChargeRequest) { assign Paid to true }
-          Pay2: action (request: ChargeRequest) { assign Paid to true }
+          Pay: action (request: ChargeRequest) { }
+          Pay2: action (request: ChargeRequest) { }
         }
 
         B1: bind Billing Charge to Pay request
@@ -73,14 +73,14 @@ public sealed class ContractBindScopeTests {
             Amount: Number range(0, 50)
             Currency: Text length(3, 3)
           }
-          Charge: outbound operation SmallRequest
-          Refund: outbound operation SmallRequest
+          Charge: outbound event SmallRequest
+          Refund: outbound event SmallRequest
         }
 
         Order: entity {
           Total: Number optional
           Paid: Boolean optional
-          Pay2: action (request: SmallRequest) { assign Paid to true }
+          Pay2: action (request: SmallRequest) { }
         }
 
         ChargeOrder: bind Billing Charge to Pay2 request
@@ -129,14 +129,14 @@ public sealed class ContractBindScopeTests {
               ChargeRequest: value {
                 Amount: Number range(0, 1000)
               }
-              Charge: outbound operation ChargeRequest
-              Refund: outbound operation ChargeRequest
+              Charge: outbound event ChargeRequest
+              Refund: outbound event ChargeRequest
             }
 
             Order: entity {
               Paid: Boolean optional
-              Pay: action (request: ChargeRequest) { assign Paid to true }
-              Pay2: action (request: ChargeRequest) { assign Paid to true }
+              Pay: action (request: ChargeRequest) { }
+              Pay2: action (request: ChargeRequest) { }
             }
 
             ChargeOrder: bind Billing Charge to Pay request

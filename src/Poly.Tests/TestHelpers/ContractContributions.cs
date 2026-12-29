@@ -19,7 +19,8 @@ public static class ContractContributions {
         ContractSourceKind kind = ContractSourceKind.InternalDomain,
         string version = "v1",
         string name = "Billing",
-        string source = "billing") =>
+        string source = "billing",
+        ContractEndpointKind endpointKind = ContractEndpointKind.Operation) =>
         new(
             name,
             kind,
@@ -28,12 +29,12 @@ public static class ContractContributions {
             [
                 new ContractEndpoint(
                     "Charge",
-                    ContractEndpointKind.Operation,
+                    endpointKind,
                     ContractEndpointDirection.Outbound,
                     new DomainTypeReference("ChargeRequest")),
                 new ContractEndpoint(
                     "Refund",
-                    ContractEndpointKind.Operation,
+                    endpointKind,
                     ContractEndpointDirection.Outbound,
                     new DomainTypeReference("Number")),
             ]) {
@@ -80,16 +81,28 @@ public static class ContractContributions {
     public static (Domain Domain, DomainSession Session, AnalysisResult Analysis) Evolve(
         string poly,
         params IDomainLibrary[] libraries) {
+        var (domain, session, analysis) = AnalyzeUnchecked(poly, libraries);
+        if (!analysis.HasErrors)
+            return (domain, session, analysis);
+        throw new InvalidOperationException(
+            "Test domain failed to apply: " +
+            string.Join("; ", analysis.Diagnostics.Select(d => d.Message)));
+    }
+
+    /// <summary>Applies and analyzes a document without an analysis gate, so tests can inspect diagnostics.</summary>
+    public static (Domain Domain, DomainSession Session, AnalysisResult Analysis) AnalyzeUnchecked(
+        string poly,
+        params IDomainLibrary[] libraries) {
         var tree = DslSyntaxTree.Parse(poly);
         var session = DomainSession.Create(tree.Uses, SessionOptions.Bare(Catalog(libraries)));
         var changes = new DomainResolver(tree, session).Resolve();
-        var result = new DomainEvolution(TestCatalogs.Core, new Domain("_", [])).ApplyAndAnalyze(changes, session: session);
-        if (!result.Succeeded) {
+        var applied = new DomainEvolution(TestCatalogs.Core, new Domain("_", [])).Apply(changes, session: session);
+        if (!applied.Succeeded) {
             throw new InvalidOperationException(
                 "Test domain failed to apply: " +
-                string.Join("; ", result.Analysis.Diagnostics.Select(d => d.Message)));
+                string.Join("; ", applied.FailureSummary ?? "mutation failed"));
         }
-        return (result.Root!, session, result.Analysis);
+        return (applied.Root, session, session.Analyze(applied.Root));
     }
 
     /// <summary>One library that contributes a surface and, optionally, per-endpoint bodies.</summary>

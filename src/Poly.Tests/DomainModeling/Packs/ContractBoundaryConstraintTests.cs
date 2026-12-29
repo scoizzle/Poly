@@ -29,7 +29,7 @@ public sealed class ContractBoundaryConstraintTests {
             [
                 new ContractEndpoint(
                     "Charge",
-                    ContractEndpointKind.Operation,
+                    ContractEndpointKind.Event,
                     ContractEndpointDirection.Outbound,
                     new DomainTypeReference("ChargeRequest")) {
                     SourceName = "Charge",
@@ -77,7 +77,7 @@ public sealed class ContractBoundaryConstraintTests {
             [
                 new ContractEndpoint(
                     "Charge",
-                    ContractEndpointKind.Operation,
+                    ContractEndpointKind.Event,
                     ContractEndpointDirection.Outbound,
                     new DomainTypeReference("ChargeRequest")) {
                     SourceName = "Charge",
@@ -194,13 +194,16 @@ public sealed class ContractBoundaryConstraintTests {
     /// </summary>
     [Test]
     public async Task EntityScopedPrecondition_RealProducedContract_IsNeverViolated() {
+        var produced = ProduceContract(ProducerDslWithOneRequire);
+        await Assert.That(produced.Endpoints.Single(e => e.Name == "Charge").Preconditions.Count).IsEqualTo(1);
         var (domain, session, analysis) = AnalyzeProducedBind(ProducerDslWithOneRequire);
 
         await Assert.That(WithCode(analysis, "DMCON014")).IsEmpty();
-        await Assert.That(analysis.HasErrors).IsFalse();
+        await OperationBindRemoval.AssertRemoved(analysis.Diagnostics);
         await Assert.That(Boundary(domain, analysis).Precondition)
             .IsEqualTo(ContractBoundaryVerdict.Unknown);
-        await Assert.That(session.Lower(domain, analysis.RequireClean()).Count).IsGreaterThan(0);
+        await Assert.That(() => session.Lower(domain, analysis.RequireClean()))
+            .Throws<InvalidOperationException>();
     }
 
     /// <summary>
@@ -211,14 +214,18 @@ public sealed class ContractBoundaryConstraintTests {
     /// </summary>
     [Test]
     public async Task EntityScopedPreconditions_AreReportedOncePerRequire() {
+        var producedTwo = ProduceContract(ProducerDslWithTwoRequires);
+        await Assert.That(producedTwo.Endpoints.Single(e => e.Name == "Charge").Preconditions.Count).IsEqualTo(2);
         var (_, _, twoRequires) = AnalyzeProducedBind(ProducerDslWithTwoRequires);
-        await Assert.That(twoRequires.HasErrors).IsFalse();
+        await OperationBindRemoval.AssertRemoved(twoRequires.Diagnostics);
         await Assert.That(WithCode(twoRequires, "DMCON014")).IsEmpty();
         await Assert.That(WithCode(twoRequires, "DMCON015").Count).IsEqualTo(2);
 
+        var producedNone = ProduceContract(ProducerDslWithoutRequires);
+        await Assert.That(producedNone.Endpoints.Single(e => e.Name == "Charge").Preconditions).IsEmpty();
         var (_, _, noRequires) = AnalyzeProducedBind(ProducerDslWithoutRequires);
+        await OperationBindRemoval.AssertRemoved(noRequires.Diagnostics);
         await Assert.That(WithCode(noRequires, "DMCON015")).IsEmpty();
-        await Assert.That(noRequires.HasErrors).IsFalse();
     }
 
     private const string ProducerDslWithOneRequire = """
@@ -276,28 +283,32 @@ public sealed class ContractBoundaryConstraintTests {
     /// surface. The caller's payload does not share a property obligation with the export, so
     /// the only diagnostics available are the precondition ones.
     /// </summary>
-    private static (Domain Domain, DomainSession Session, AnalysisResult Analysis) AnalyzeProducedBind(
-        string sourceDsl) {
+    private const string ProducedCallerDsl = """
+        domain Shop
+        uses billing
+
+        SmallRequest: value {
+          Amount: Number range(-5, -1)
+        }
+
+        Order: entity {
+          Pay: action (request: SmallRequest) { }
+        }
+
+        ChargeOrder: bind Billing Charge to Pay request
+        """;
+
+    private static ImportedContract ProduceContract(string sourceDsl) {
         var parsed = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
             .ApplyAndAnalyze(new PolyDslParser(sourceDsl).Parse());
         if (!parsed.Succeeded)
             throw new InvalidOperationException(parsed.FailureSummary ?? "source analysis failed");
-
-        return Analyze("""
-            domain Shop
-            uses billing
-
-            SmallRequest: value {
-              Amount: Number range(-5, -1)
-            }
-
-            Order: entity {
-              Pay: action (request: SmallRequest) { }
-            }
-
-            ChargeOrder: bind Billing Charge to Pay request
-            """, new InternalDomainProducer().Produce(parsed.Root!));
+        return new InternalDomainProducer().Produce(parsed.Root!);
     }
+
+    private static (Domain Domain, DomainSession Session, AnalysisResult Analysis) AnalyzeProducedBind(
+        string sourceDsl) =>
+        Analyze(ProducedCallerDsl, ProduceContract(sourceDsl));
 
     [Test]
     public async Task PreconditionOnAPropertyTheArgumentDoesNotCarry_IsUnknown() {
@@ -783,7 +794,7 @@ public sealed class ContractBoundaryConstraintTests {
             [
                 new ContractEndpoint(
                     "Charge",
-                    ContractEndpointKind.Operation,
+                    ContractEndpointKind.Event,
                     ContractEndpointDirection.Outbound,
                     new DomainTypeReference("ChargeRequest")) {
                     SourceName = "Charge",
@@ -981,7 +992,7 @@ public sealed class ContractBoundaryConstraintTests {
             [
                 new ContractEndpoint(
                     "Charge",
-                    ContractEndpointKind.Operation,
+                    ContractEndpointKind.Event,
                     ContractEndpointDirection.Outbound,
                     new DomainTypeReference("Number")) {
                     SourceName = "Charge",

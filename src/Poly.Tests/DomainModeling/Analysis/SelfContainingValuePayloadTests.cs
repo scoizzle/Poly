@@ -66,8 +66,6 @@ public sealed class SelfContainingValuePayloadTests {
             assign Paid to true
           }
         }
-
-        ChargeOrder: bind Billing Charge to Pay request
         """;
 
     private const string NestedButAcyclic = """

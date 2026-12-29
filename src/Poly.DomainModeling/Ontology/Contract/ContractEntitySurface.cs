@@ -17,7 +17,10 @@ public sealed record ContractEntityAction(
     IReadOnlyList<Policy> Preconditions);
 
 /// <summary>One effective scalar property exported as a readable field of a public producer entity.</summary>
-public sealed record ContractEntityField(string Name, string TypeName);
+public sealed record ContractEntityField(string Name, string TypeName) {
+    /// <summary>True when the producer property is optional; a direct read may yield null.</summary>
+    public bool IsOptional { get; init; }
+}
 
 /// <summary>
 /// The direct-call surface of one public producer entity: public actions, readable fields, and

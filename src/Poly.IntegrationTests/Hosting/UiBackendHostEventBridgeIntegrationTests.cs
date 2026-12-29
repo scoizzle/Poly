@@ -74,6 +74,7 @@ public class UiBackendHostEventBridgeIntegrationTests {
             using Authoring;
             using Cutover;
             using Decomposition;
+            using Limits;
             using Microsoft.EntityFrameworkCore;
             using Parity;
             using Poly.Generated.Contracts;
@@ -132,6 +133,9 @@ public class UiBackendHostEventBridgeIntegrationTests {
                             .UseSqlite("Data Source=" + Path.Combine(directory, "parity.sqlite")).Options;
                         var cutoverOptions = new DbContextOptionsBuilder<CutoverDbContext>()
                             .UseSqlite("Data Source=" + Path.Combine(directory, "cutover.sqlite")).Options;
+                        var limitsAccess = new LimitsResourceLimitsAccessAdapter(
+                            new DbContextOptionsBuilder<LimitsDbContext>()
+                                .UseSqlite("Data Source=" + Path.Combine(directory, "limits.sqlite")).Options);
 
                         foreach (var ensure in new Action[] {
                             () => { using var db = new AuthoringDbContext(authoringOptions); db.Database.EnsureCreated(); },
@@ -248,10 +252,10 @@ public class UiBackendHostEventBridgeIntegrationTests {
                         const string draftDomain = "demo";
                         string runId;
                         using (var db = new DecompositionDbContext(decompositionOptions)) {
-                            var workspace = await new DecompositionWorkspaceActions(db).CreateAsync(CancellationToken.None);
+                            var workspace = await new DecompositionWorkspaceActions(db, limitsAccess).CreateAsync(CancellationToken.None);
                             if (!workspace.IsSuccess)
                                 return Fail("decomposition workspace create failed: " + workspace.ErrorMessage);
-                            var analyzed = await new DecompositionWorkspaceActions(db).AnalyzeAsync(
+                            var analyzed = await new DecompositionWorkspaceActions(db, limitsAccess).AnalyzeAsync(
                                 workspace.Value.Id, draftDomain, 1, CancellationToken.None);
                             if (!analyzed.IsSuccess)
                                 return Fail("decomposition analyze failed: " + analyzed.ErrorMessage);

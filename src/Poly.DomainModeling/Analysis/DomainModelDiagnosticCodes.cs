@@ -272,9 +272,9 @@ internal static class DomainModelDiagnosticCodes {
     public const string ContractBindDuplicateName = "DMCON017";
 
     /// <summary>
-    /// #603: two binds target the same action. Lower splices one endpoint body and silently
-    /// drops the other, so the contributed body that was bound never runs. An error,
-    /// positioned on the second declaration, naming both binds.
+    /// #603: two binds target the same action. An action takes one bind, so the second is
+    /// refused instead of silently dropped. An error, positioned on the second declaration,
+    /// naming both binds.
     /// </summary>
     public const string ContractBindActionAlreadyBound = "DMCON018";
 
@@ -294,12 +294,6 @@ internal static class DomainModelDiagnosticCodes {
     /// the underlying key scalar, never a sibling entity type, navigation, or mutation.
     /// </summary>
     public const string ImportedEntityReadOnlyReference = "DMCON020";
-
-    /// <summary>
-    /// #1518 v1.2: a bind targets a producer operation that mutates state. v1.2 exposes only
-    /// read-only query operations across a sibling contract; mutating commands are v2.
-    /// </summary>
-    public const string ContractOperationNotReadOnly = "DMCON021";
 
     /// <summary>
     /// #1518 v1.3: a contract event declaration names an observable that does not exist on its

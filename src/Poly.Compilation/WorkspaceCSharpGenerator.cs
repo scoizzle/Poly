@@ -398,7 +398,8 @@ public static class WorkspaceCSharpGenerator {
                 var parameterText = string.Join(", ", parameters.Select(parameter =>
                     $"{MapType(parameter.TypeName, surface.Name)} {Escape(parameter.Name)}")
                     .Append("CancellationToken ct = default"));
-                sb.AppendLine($"    Task<DomainResult<{MapType(field.TypeName, surface.Name)}>> {Escape(CrossDomainPorts.FieldAsyncMethodName(field.Name))}({parameterText});");
+                var fieldType = MapType(field.TypeName, surface.Name) + (field.IsOptional ? "?" : "");
+                sb.AppendLine($"    Task<DomainResult<{fieldType}>> {Escape(CrossDomainPorts.FieldAsyncMethodName(field.Name))}({parameterText});");
             }
             foreach (var policy in entitySurface.Policies.OrderBy(p => p, StringComparer.Ordinal)) {
                 var parameters = CrossDomainPorts.MethodParameters(key, []);
@@ -1027,7 +1028,7 @@ public static class WorkspaceCSharpGenerator {
             var declarations = string.Join(", ", keyParameters.Select(p =>
                 $"{ContractTypeName(p.TypeName, owner)} {Escape(p.Name)}")
                 .Append("CancellationToken ct = default"));
-            var fieldType = ContractTypeName(field.TypeName, owner);
+            var fieldType = ContractTypeName(field.TypeName, owner) + (field.IsOptional ? "?" : "");
             var predicate = string.Join(" && ", key.KeyFields.Select(keyField =>
                 $"x.{Escape(DomainTypeMapping.ToPascalCase(keyField.Name))} == {Escape(keyField.Name)}"));
             var propertyName = Escape(DomainTypeMapping.ToPascalCase(field.Name));
@@ -1045,7 +1046,7 @@ public static class WorkspaceCSharpGenerator {
             sb.AppendLine("            .ConfigureAwait(false);");
             sb.AppendLine("        if (row is null)");
             sb.AppendLine($"            return DomainResult<{fieldType}>.Failure(DomainFailure.MissingTarget(\"{EscapeString(surface.Entity)} not found.\", \"{EscapeString(surface.Entity)}.{EscapeString(field.Name)}\"));");
-            sb.AppendLine($"        return DomainResult<{fieldType}>.Success(row.{propertyName}!);");
+            sb.AppendLine($"        return DomainResult<{fieldType}>.Success(row.{propertyName}{(field.IsOptional ? "" : "!")});");
             sb.AppendLine("    }");
         }
         foreach (var policy in surface.Policies.OrderBy(p => p, StringComparer.Ordinal)) {

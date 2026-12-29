@@ -480,7 +480,6 @@ public class EditSpliceTests {
     /// </summary>
     [Test]
     public async Task Edit_RemoveUsesStripe_DependencyLossIsRefusedByTheGate() {
-        // Copy of ContractSpliceLoweringTests' fixture; the original is a private const.
         const string StripeDsl = """
             domain Shop
             uses stripe
@@ -491,8 +490,6 @@ public class EditSpliceTests {
                 assign Total to Total
               }
             }
-
-            ChargeOrder: bind Stripe Charge to Pay request
             """;
         const string WithoutUses = """
             domain Shop
@@ -503,8 +500,6 @@ public class EditSpliceTests {
                 assign Total to Total
               }
             }
-
-            ChargeOrder: bind Stripe Charge to Pay request
             """;
 
         static bool GateAccepts(string poly) {

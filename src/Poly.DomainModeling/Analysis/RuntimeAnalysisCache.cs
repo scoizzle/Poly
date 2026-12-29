@@ -212,7 +212,7 @@ public static class RuntimeAnalysisCache {
                 ReferenceEqualityComparer.Instance);
             var provenance = new LoweringProvenance();
             var module = DomainProgramProjection.ToSyntax(
-                domain, analysis, policyBodies, subscriptionBodies, session.ContractContributions, provenance);
+                domain, analysis, policyBodies, subscriptionBodies, provenance);
             var contributed = ConstraintCompilation.Apply(module, domain, analysis, session.ConstraintCompilers);
             var module2 = contributed.Module;
             if (contributed.ReplacedBodies.Count > 0) {

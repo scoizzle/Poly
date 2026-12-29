@@ -51,7 +51,7 @@ internal static class ContractSurfaceFingerprint {
                 }
             }
             foreach (var field in surface.Fields.OrderBy(f => f.Name, StringComparer.Ordinal))
-                lines.Add($"entityfield|{surface.Entity}|{field.Name}|{field.TypeName}");
+                lines.Add($"entityfield|{surface.Entity}|{field.Name}|{field.TypeName}{(field.IsOptional ? "|optional" : "")}");
             foreach (var policy in surface.Policies.OrderBy(p => p, StringComparer.Ordinal))
                 lines.Add($"entitypolicy|{surface.Entity}|{policy}");
         }

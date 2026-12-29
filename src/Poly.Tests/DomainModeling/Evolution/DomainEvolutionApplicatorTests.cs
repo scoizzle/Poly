@@ -1500,7 +1500,7 @@ public class DomainEvolutionApplicatorTests {
     public async Task Apply_AddContractEndpointChange_AddsEndpoint() {
         var contract = new ImportedContract("CrmContract", ContractSourceKind.ExternalProvider, "crm://api/ticket", "v1", []);
         var start = DomainTestFactory.Create("Test", [], []) with { ImportedContracts = [contract] };
-        var endpoint = new ContractEndpoint("GetTicket", ContractEndpointKind.Operation, ContractEndpointDirection.Inbound, new DomainTypeReference("Number"));
+        var endpoint = new ContractEndpoint("GetTicket", ContractEndpointKind.Event, ContractEndpointDirection.Outbound, new DomainTypeReference("Number"));
         var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([new AddContractEndpointChange("CrmContract", endpoint)]);
         await Assert.That(result.Succeeded).IsTrue();
         var updated = result.Root.ImportedContracts.Single(c => c.Name == "CrmContract");
@@ -1510,7 +1510,7 @@ public class DomainEvolutionApplicatorTests {
 
     [Test]
     public async Task Apply_RemoveContractEndpointChange_RemovesEndpoint() {
-        var endpoint = new ContractEndpoint("GetTicket", ContractEndpointKind.Operation, ContractEndpointDirection.Inbound, new DomainTypeReference("Number"));
+        var endpoint = new ContractEndpoint("GetTicket", ContractEndpointKind.Event, ContractEndpointDirection.Outbound, new DomainTypeReference("Number"));
         var contract = new ImportedContract("CrmContract", ContractSourceKind.ExternalProvider, "crm://api/ticket", "v1", [endpoint]);
         var start = DomainTestFactory.Create("Test", [], []) with { ImportedContracts = [contract] };
         var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([new RemoveContractEndpointChange("CrmContract", "GetTicket")]);
@@ -1522,7 +1522,7 @@ public class DomainEvolutionApplicatorTests {
     [Test]
     public async Task Apply_AddContractBindingChange_AddsBinding() {
         var textPrimitive = new PrimitiveType("Text", PrimitiveSemantics.Text, []);
-        var endpoint = new ContractEndpoint("GetTicket", ContractEndpointKind.Operation, ContractEndpointDirection.Inbound, new DomainTypeReference("Text"));
+        var endpoint = new ContractEndpoint("GetTicket", ContractEndpointKind.Event, ContractEndpointDirection.Outbound, new DomainTypeReference("Text"));
         var contract = new ImportedContract("CrmContract", ContractSourceKind.ExternalProvider, "crm://api", "v1", [endpoint]);
         var action = new Poly.DomainModeling.Ontology.Action("SomeAction", InvocationResult.Void,
             [new Property("input", new DomainTypeReference("Text"), [])], [], []);
@@ -1550,7 +1550,7 @@ public class DomainEvolutionApplicatorTests {
     [Test]
     public async Task Apply_AddContractFieldMapChange_AddsFieldMap() {
         var textPrimitive = new PrimitiveType("Text", PrimitiveSemantics.Text, []);
-        var endpoint = new ContractEndpoint("GetTicket", ContractEndpointKind.Operation, ContractEndpointDirection.Inbound, new DomainTypeReference("Text"));
+        var endpoint = new ContractEndpoint("GetTicket", ContractEndpointKind.Event, ContractEndpointDirection.Outbound, new DomainTypeReference("Text"));
         var contract = new ImportedContract("CrmContract", ContractSourceKind.ExternalProvider, "crm://api", "v1", [endpoint]);
         var action = new Poly.DomainModeling.Ontology.Action("SomeAction", InvocationResult.Void,
             [new Property("input", new DomainTypeReference("Text"), [])], [], []);
@@ -1571,7 +1571,7 @@ public class DomainEvolutionApplicatorTests {
     [Test]
     public async Task Apply_RemoveContractFieldMapChange_RemovesFieldMap() {
         var textPrimitive = new PrimitiveType("Text", PrimitiveSemantics.Text, []);
-        var endpoint = new ContractEndpoint("GetTicket", ContractEndpointKind.Operation, ContractEndpointDirection.Inbound, new DomainTypeReference("Text"));
+        var endpoint = new ContractEndpoint("GetTicket", ContractEndpointKind.Event, ContractEndpointDirection.Outbound, new DomainTypeReference("Text"));
         var contract = new ImportedContract("CrmContract", ContractSourceKind.ExternalProvider, "crm://api", "v1", [endpoint]);
         var action = new Poly.DomainModeling.Ontology.Action("SomeAction", InvocationResult.Void,
             [new Property("input", new DomainTypeReference("Text"), [])], [], []);
@@ -1635,7 +1635,7 @@ public class DomainEvolutionApplicatorTests {
     [Test]
     public async Task Apply_ContractIntegrationAnalyzer_DetectsMissingAction() {
         var textPrimitive = new PrimitiveType("Text", PrimitiveSemantics.Text, []);
-        var endpoint = new ContractEndpoint("GetTicket", ContractEndpointKind.Operation, ContractEndpointDirection.Inbound, new DomainTypeReference("Text"));
+        var endpoint = new ContractEndpoint("GetTicket", ContractEndpointKind.Event, ContractEndpointDirection.Outbound, new DomainTypeReference("Text"));
         var contract = new ImportedContract("CrmContract", ContractSourceKind.ExternalProvider, "crm://api", "v1", [endpoint]);
         var binding = new ContractBinding("MyBinding", "CrmContract", "GetTicket", "NonExistentAction", "input", []);
         var start = DomainTestFactory.Create("Test", [textPrimitive], []) with {
@@ -1650,7 +1650,7 @@ public class DomainEvolutionApplicatorTests {
     [Test]
     public async Task Apply_ContractIntegrationAnalyzer_DetectsMissingParameter() {
         var textPrimitive = new PrimitiveType("Text", PrimitiveSemantics.Text, []);
-        var endpoint = new ContractEndpoint("GetTicket", ContractEndpointKind.Operation, ContractEndpointDirection.Inbound, new DomainTypeReference("Text"));
+        var endpoint = new ContractEndpoint("GetTicket", ContractEndpointKind.Event, ContractEndpointDirection.Outbound, new DomainTypeReference("Text"));
         var contract = new ImportedContract("CrmContract", ContractSourceKind.ExternalProvider, "crm://api", "v1", [endpoint]);
         var action = new Poly.DomainModeling.Ontology.Action("MyAction", InvocationResult.Void,
             [new Property("something", new DomainTypeReference("Text"), [])], [], []);
@@ -1669,7 +1669,7 @@ public class DomainEvolutionApplicatorTests {
     public async Task Apply_ContractIntegrationAnalyzer_DetectsTypeMismatch() {
         var textPrimitive = new PrimitiveType("Text", PrimitiveSemantics.Text, []);
         var ticketDataPrimitive = new PrimitiveType("TicketData", PrimitiveSemantics.Text, []);
-        var endpoint = new ContractEndpoint("GetTicket", ContractEndpointKind.Operation, ContractEndpointDirection.Inbound, new DomainTypeReference("TicketData"));
+        var endpoint = new ContractEndpoint("GetTicket", ContractEndpointKind.Event, ContractEndpointDirection.Outbound, new DomainTypeReference("TicketData"));
         var contract = new ImportedContract("CrmContract", ContractSourceKind.ExternalProvider, "crm://api", "v1", [endpoint]);
         var action = new Poly.DomainModeling.Ontology.Action("MyAction", InvocationResult.Void,
             [new Property("input", new DomainTypeReference("Text"), [])], [], []);
@@ -1687,7 +1687,7 @@ public class DomainEvolutionApplicatorTests {
     [Test]
     public async Task ContractDomainObject_SupportsTreeWalk() {
         var textPrimitive = new PrimitiveType("Text", PrimitiveSemantics.Text, []);
-        var endpoint = new ContractEndpoint("GetTicket", ContractEndpointKind.Operation, ContractEndpointDirection.Inbound, new DomainTypeReference("Text"));
+        var endpoint = new ContractEndpoint("GetTicket", ContractEndpointKind.Event, ContractEndpointDirection.Outbound, new DomainTypeReference("Text"));
         var contract = new ImportedContract("CrmContract", ContractSourceKind.ExternalProvider, "crm://api", "v1", [endpoint]);
         var binding = new ContractBinding("MyBinding", "CrmContract", "GetTicket", "SomeAction", "input", [
             new ContractFieldMap("remoteId", "localId")
@@ -1708,7 +1708,7 @@ public class DomainEvolutionApplicatorTests {
     [Test]
     public async Task Apply_ValidContractIntegration_PassesAnalysis() {
         var textPrimitive = new PrimitiveType("Text", PrimitiveSemantics.Text, []);
-        var endpoint = new ContractEndpoint("GetTicket", ContractEndpointKind.Operation, ContractEndpointDirection.Inbound, new DomainTypeReference("Text"));
+        var endpoint = new ContractEndpoint("GetTicket", ContractEndpointKind.Event, ContractEndpointDirection.Outbound, new DomainTypeReference("Text"));
         var contract = new ImportedContract("CrmContract", ContractSourceKind.ExternalProvider, "crm://api/ticket", "v1", [endpoint]);
         var action = new Poly.DomainModeling.Ontology.Action("MyAction", InvocationResult.Void,
             [new Property("input", new DomainTypeReference("Text"), [])], [], []);

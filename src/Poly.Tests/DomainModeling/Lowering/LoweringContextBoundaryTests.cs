@@ -140,56 +140,46 @@ public class LoweringContextBoundaryTests {
         """;
 
     /// <summary>
-    /// #467: the splice target is the published binding fact. A missing fact refuses naming
-    /// the bind, before the contract-null erase, instead of falling back to the authored name.
+    /// #467: operation <c>bind</c> is removed; analysis reports DMCON029 and lowering refuses
+    /// clean analysis instead of splicing a contributed endpoint body.
     /// </summary>
     [Test]
     public async Task ContractSplice_WhenBindingFactMissing_ThrowsNamingTheBinding() {
-        var (domain, session, analysis) = ContractContributions.Evolve(
+        var (domain, session, analysis) = ContractContributions.AnalyzeUnchecked(
             SpliceVoidDsl, ContractContributions.StripeLibrary());
-        var hidden = new BagOmittedProvider(analysis, typeof(ContractBindingMetadata));
 
-        var thrown = await Assert.That(() => DomainProgramProjection.ToSyntax(
-                domain, hidden, null, null, session.ContractContributions))
+        await OperationBindRemoval.AssertRemoved(analysis.Diagnostics);
+        await Assert.That(() => session.Lower(domain, analysis.RequireClean()))
             .Throws<InvalidOperationException>();
-        await Assert.That(thrown!.Message).Contains("ChargeOrder");
     }
 
     /// <summary>
-    /// #467: a bind whose contract is gone must refuse, not erase the call. A2 shape: a
-    /// hand-built domain with a locally resolvable parameter type and a bind whose contract
-    /// was never imported; analysis records the unresolved fact (DMCON005) and it is hidden
-    /// here, so only the bind remains at lowering time.
+    /// #467: a hand-authored operation bind to an in-solution contract reports DMCON029 and
+    /// lowering refuses instead of erasing the call.
     /// </summary>
     [Test]
     public async Task ContractSplice_WhenFactAndContractMissing_ThrowsInsteadOfErasingTheCall() {
-        var order = new Entity(
-            "Order",
-            Properties: [new Property("Total", new DomainTypeReference("Number"), [])],
-            Actions: [
-                new Poly.DomainModeling.Ontology.Action(
-                    "Pay",
-                    InvocationResult.Void,
-                    [new Property("request", new DomainTypeReference("Number"), [])],
-                    [new AssignEffect(
-                        DomainExpression.Property("Total"),
-                        DomainExpression.Property("Total"))],
-                    []),
-            ],
-            Policies: [], Stages: []);
-        var domain = Poly.DomainModeling.ValidDomain.Create("Shop", [order]) with {
-            ContractBindings = [
-                new Poly.DomainModeling.Ontology.Contract.ContractBinding(
-                    "ChargeOrder", "Stripe", "Charge", "Pay", "request", []),
-            ],
-        };
-        var analysis = TestCatalogs.Analyze(domain);
-        var hidden = new BagOmittedProvider(analysis, typeof(ContractBindingMetadata));
+        const string poly = """
+            domain Shop
 
-        var thrown = await Assert.That(() => DomainProgramProjection.ToSyntax(
-                domain, hidden, null, null, null))
+            Order: entity {
+              Total: Number default(0)
+              Pay: action (request: Number) {
+                assign Total to Total
+              }
+            }
+
+            Stripe: contract internal stripe v1 {
+              Charge: outbound operation Number
+            }
+
+            ChargeOrder: bind Stripe Charge to Pay request
+            """;
+        var (domain, session, analysis) = ContractContributions.AnalyzeUnchecked(poly);
+
+        await OperationBindRemoval.AssertRemoved(analysis.Diagnostics);
+        await Assert.That(() => session.Lower(domain, analysis.RequireClean()))
             .Throws<InvalidOperationException>();
-        await Assert.That(thrown!.Message).Contains("ChargeOrder");
     }
 
     /// <summary>

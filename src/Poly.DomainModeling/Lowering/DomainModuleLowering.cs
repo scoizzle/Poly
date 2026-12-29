@@ -73,7 +73,6 @@ public sealed partial class DomainModuleLowering {
         IReadOnlyDictionary<SubscriptionInfo, string>? handlerNames = null,
         Dictionary<(string Entity, string Policy), Node>? policyBodies = null,
         Dictionary<SubscriptionDispatchPlanEntry, Dictionary<string, Node>>? subscriptionBodies = null,
-        ContractSplicePlan? splice = null,
         LoweringProvenance? provenance = null) {
 
         ArgumentNullException.ThrowIfNull(metadata);
@@ -130,7 +129,7 @@ public sealed partial class DomainModuleLowering {
         // (FieldService WorkOrder.Cancel on Draft/Scheduled/Blocked).
         var quantifierHelpers = new QuantifierHelperSink();
         AddActionMethods(entity, methods, stageEnumTypeName, postTransitionNotifyStages,
-            previousStageNotifyStages, domain, metadata, splice, provenance, contractEventHooks,
+            previousStageNotifyStages, domain, metadata, provenance, contractEventHooks,
             quantifierHelpers, targetSubs);
 
         // ── Policies as bool methods ──────────────────────────────

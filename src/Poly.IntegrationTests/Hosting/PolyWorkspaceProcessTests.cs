@@ -13,7 +13,8 @@ public class PolyWorkspaceProcessTests {
           Amount: Number
         }
 
-        public entity Ledger {
+        public entity Ledger key(Id) {
+          Id: Text
           public action Charge (request: ChargeRequest) {
           }
         }
@@ -25,10 +26,11 @@ public class PolyWorkspaceProcessTests {
 
         Meter: entity {
           Id: Text
-          Charge: action (request: ChargeRequest) { }
+          ledger: Ledger optional
+          Charge: action (request: ChargeRequest) {
+            invoke ledger.Charge(request: request)
+          }
         }
-
-        Record: bind Billing Charge to Charge request
         """;
 
     private static Task<ProcessResult> Poly(params string[] args) =>
@@ -84,12 +86,14 @@ public class PolyWorkspaceProcessTests {
             }
             Quota: entity {
               Id: Text
+              entitlement: Entitlement optional
               Meter: Meter
               Last: Meter default(Documents)
-              View: action (request: UsageCharge) { }
+              View: action (request: UsageCharge) {
+                invoke entitlement.View(request: request)
+              }
               Ask: action (query: EntitlementQuery) { }
             }
-            View: bind Billing View to View request
             """;
         var directory = HostingTestSupport.TempDir();
         await File.WriteAllTextAsync(Path.Combine(directory, "billing.poly"), billing);
@@ -193,13 +197,13 @@ public class PolyWorkspaceProcessTests {
 
         Quota: entity {
           Id: Text
+          entitlement: Entitlement optional
           LastLimit: Number default(0)
           Check: action (request: UsageCharge) {
             assign LastLimit to 5
+            invoke entitlement.View(request: request)
           }
         }
-
-        View: bind Billing View to Check request
         """;
 
     [Test]
@@ -222,8 +226,10 @@ public class PolyWorkspaceProcessTests {
         await Assert.That(host).DoesNotContain("WorkspaceExecutionContext");
         await Assert.That(host).DoesNotContain("AsyncLocal");
         await Assert.That(host).Contains("AuthoringProposalAcceptedEventDispatcher");
-        await Assert.That(host).Contains("BillingOperationsAdapter");
+        await Assert.That(host).DoesNotContain("OperationsAdapter");
         var integration = await File.ReadAllTextAsync(Path.Combine(output, "Host", "WorkspaceIntegration.cs"));
+        await Assert.That(integration).Contains("BillingEntitlementAccessAdapter");
+        await Assert.That(integration).DoesNotContain("OperationsAdapter");
         await Assert.That(integration).Contains("ObserveProposalAcceptedEventHandler");
         await Assert.That(host).DoesNotContain("WorkspaceOutbox");
         await Assert.That(host).DoesNotContain("IOutbox");
@@ -303,13 +309,8 @@ public class PolyWorkspaceProcessTests {
                         Console.Error.WriteLine("missing handler did not fail closed");
                         return 3;
                     }
-                    var operation = new BillingOperationsAdapter(
-                        request => request.Quantity > 0
-                            ? ContractCallResult.Success()
-                            : ContractCallResult.Failure("bad", DomainFailureKind.Constraint));
-                    var opOk = operation.View(new UsageCharge { Meter = Meter.Documents, Quantity = 3 });
-                    if (!opOk.Succeeded) {
-                        Console.Error.WriteLine("operation dispatch failed");
+                    if (typeof(IBillingEntitlementAccess).GetMethod("ViewAsync") is null) {
+                        Console.Error.WriteLine("direct access interface missing");
                         return 4;
                     }
                     try {
@@ -403,8 +404,8 @@ public class PolyWorkspaceProcessTests {
         await Assert.That(solutionBuild.Stdout + solutionBuild.Stderr).DoesNotContain("CS0433");
 
         // #1546/#1545: an external host referencing only Host creates entities, runs a typed
-        // provider operation through Contracts, invokes a bound consumer action through Host,
-        // and propagates a producer action's contract event synchronously to the consumer entity.
+        // direct cross-domain call through the generated access adapter and Host, invokes the
+        // consumer action, and propagates a producer action's contract event synchronously.
         var harness = Path.Combine(directory, "Harness");
         Directory.CreateDirectory(harness);
         await File.WriteAllTextAsync(Path.Combine(harness, "Harness.csproj"), """
@@ -566,25 +567,36 @@ public class PolyWorkspaceProcessTests {
                         if (File.Exists(realtimePath)) File.Delete(realtimePath);
                     }
 
-                    // #1576: the provider adapter targets the producer entity, and a bound consumer
-                    // action calls it through the injected IBillingOperations port.
-                    var entitlement = Entitlement.Create("e1", 10, port);
-                    if (!entitlement.IsSuccess) return 7;
-                    var quota = Quota.Create("q1");
-                    if (!quota.IsSuccess) return 8;
-                    var request = new UsageCharge { Meter = Meter.Documents, Quantity = 3 };
-                    var provider = new BillingOperationsAdapter(entitlement.Value!);
-                    if (!provider.View(request).Succeeded) return 9;
-                    var missingProvider = new BillingOperationsAdapter(
-                        (Func<UsageCharge, Billing.Entitlement?>)(_ => null));
-                    var missingTarget = missingProvider.View(request);
-                    if (missingTarget.Succeeded || missingTarget.ErrorKind != DomainFailureKind.MissingTarget) return 14;
-                    if (!quota.Value.Check(request, provider).IsSuccess) return 10;
-                    if (quota.Value.LastLimit != 5) return 11;
-                    var unwired = Quota.Create("q2");
-                    if (!unwired.IsSuccess) return 18;
-                    var missingHandler = unwired.Value!.Check(request, null);
-                    if (missingHandler.IsSuccess || missingHandler.Error?.Kind != DomainFailureKind.MissingHandler) return 19;
+                    // #1576: direct cross-domain access uses the generated access adapter over the
+                    // producer context; a missing producer row is MissingTarget.
+                    var providerPath = Path.Combine(Path.GetTempPath(), "polyws_billing_" + Guid.NewGuid().ToString("N") + ".sqlite");
+                    try {
+                        var providerOptions = new DbContextOptionsBuilder<BillingDbContext>()
+                            .UseSqlite("Data Source=" + providerPath).Options;
+                        var entitlement = Entitlement.Create("e1", 10, port);
+                        if (!entitlement.IsSuccess) return 7;
+                        using (var seed = new BillingDbContext(providerOptions)) {
+                            seed.Database.EnsureCreated();
+                            seed.Set<Entitlement>().Add(entitlement.Value!);
+                            seed.SaveChanges();
+                        }
+                        var quota = Quota.Create("q1", "e1");
+                        if (!quota.IsSuccess) return 8;
+                        var request = new UsageCharge { Meter = Meter.Documents, Quantity = 3 };
+                        var provider = new BillingEntitlementAccessAdapter(providerOptions);
+                        if (!provider.ViewAsync("e1", request).GetAwaiter().GetResult().IsSuccess) return 9;
+                        var missingTarget = provider.ViewAsync("missing", request).GetAwaiter().GetResult();
+                        if (missingTarget.IsSuccess || missingTarget.Error?.Kind != DomainFailureKind.MissingTarget) return 14;
+                        if (!quota.Value!.Check(request, provider).GetAwaiter().GetResult().IsSuccess) return 10;
+                        if (quota.Value.LastLimit != 5) return 11;
+                        var unwired = Quota.Create("q2", "missing");
+                        if (!unwired.IsSuccess) return 18;
+                        var missingHandler = unwired.Value!.Check(request, provider).GetAwaiter().GetResult();
+                        if (missingHandler.IsSuccess || missingHandler.Error?.Kind != DomainFailureKind.MissingTarget) return 19;
+                    }
+                    finally {
+                        if (File.Exists(providerPath)) File.Delete(providerPath);
+                    }
                     Console.WriteLine("ok");
                     return 0;
                 }
@@ -664,12 +676,13 @@ public class PolyWorkspaceProcessTests {
             uses billing
             Wallet: entity {
               Id: Text
+              ledger: Ledger optional
               Last: Text default("")
               Check: action (request: Money) {
                 assign Last to "ok"
+                invoke ledger.Charge(request: request)
               }
             }
-            Charge: bind Billing Charge to Check request
             """;
         var directory = HostingTestSupport.TempDir();
         await File.WriteAllTextAsync(Path.Combine(directory, "billing.poly"), billing);

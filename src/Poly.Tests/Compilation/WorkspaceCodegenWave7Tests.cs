@@ -212,13 +212,13 @@ public sealed class WorkspaceCodegenWave7Tests {
                             return ContractCallResult.Success();
                         },
                     };
-                    var proposal = Proposal.Create("p1", db: port).Value!;
+                    var proposal = Proposal.Create("p1").Value!;
                     var note = new Note { DocumentId = "doc_1", Revision = 1 };
                     if (!proposal.Accept(note, acceptedDispatcher).IsSuccess) return "accept failed";
                     if (!proposal.Revise(note, revisedDispatcher).IsSuccess) return "revise 1 failed";
                     var secondNote = new Note { DocumentId = "doc_1", Revision = 2 };
                     if (!proposal.Revise(secondNote, revisedDispatcher).IsSuccess) return "revise 2 failed";
-                    var other = Proposal.Create("p2", db: port).Value!;
+                    var other = Proposal.Create("p2").Value!;
                     if (!other.Accept(note, acceptedDispatcher).IsSuccess) return "other accept failed";
                     if (keys.Count != 4) return "wrong key count";
                     if (keys[1] == keys[2]) return "two transitions on one aggregate shared a key";
@@ -304,7 +304,7 @@ public sealed class WorkspaceCodegenWave7Tests {
                     var options = new DbContextOptionsBuilder<AuthoringDbContext>().UseSqlite(connection).Options;
                     using (var seed = new AuthoringDbContext(options)) {
                         seed.Database.EnsureCreated();
-                        var created = Proposal.Create("p1", db: seed);
+                        var created = Proposal.Create("p1");
                         if (!created.IsSuccess) return "create failed";
                         seed.Set<Proposal>().Add(created.Value!);
                         seed.SaveChanges();

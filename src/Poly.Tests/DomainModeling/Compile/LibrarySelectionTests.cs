@@ -346,7 +346,9 @@ public sealed class LibrarySelectionTests {
             "domain Holder\n\nItem: entity {\n  Email: Text unique\n}\n", CompileMode.All, DbmsPack.Generic);
         await Assert.That(dsl.Success).IsTrue();
         var source = string.Join("\n", dsl.Files!.Select(file => file.Source));
-        await Assert.That(source).Contains("ExistsWithEmail");
+        await Assert.That(source).DoesNotContain("ExistsWithEmail");
+        await Assert.That(source).Contains("\"Item.Email\"");
+        await Assert.That(source).Contains("Unique constraint violated: 'Email' value is already used on another 'Item'.");
     }
 
     /// <summary>

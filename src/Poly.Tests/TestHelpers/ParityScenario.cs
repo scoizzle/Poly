@@ -254,7 +254,7 @@ public abstract class ParitySide(
     protected Domain Domain { get; } = domain;
     Entity? _model;
     object? _current;
-    readonly List<object> _roots = [];
+    protected readonly List<object> _roots = [];
 
     /// <summary>The side's name, so a ledger entry validates against the sides that actually ran.</summary>
     public abstract string Name { get; }

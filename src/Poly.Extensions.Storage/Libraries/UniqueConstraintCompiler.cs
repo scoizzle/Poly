@@ -37,9 +37,10 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
 
     bool IConstraintCompiler.NeedsContribution(ConstraintCompileRequest request) {
         ArgumentNullException.ThrowIfNull(request);
-        _ = request.RequireStorage();
-        // Create-time uniqueness is enforced by the database unique index at save (or the
-        // simulator/InMemory commit check); the module emits no create-time Exists probe.
+        var storage = request.RequireStorage();
+        // Keep the domain-qualified entity name assign-time rewriting uses, even though create
+        // emits no probe: the database unique index is the create-time authority.
+        _qualifiedEntities[request.Entity.Name] = Qualify(request.Domain?.Name ?? request.StorageModel?.DomainName, storage.Name);
         return false;
     }
 

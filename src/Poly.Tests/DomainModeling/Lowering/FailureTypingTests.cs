@@ -89,8 +89,10 @@ public class FailureTypingTests {
             """);
 
         const string call = "Poly.Runtime.DomainFailure.Unique(\"Unique constraint violated: 'Sku' value is already used on another 'Widget'.\", \"Widget.Sku\")";
-        await Assert.That(cs).Contains($"return DomainResult<Widget>.Failure({call});");
+        // Assign keeps the typed Unique guard; create leaves uniqueness to the database unique index at save.
         await Assert.That(cs).Contains($"return DomainResult.Failure({call});");
+        await Assert.That(cs).DoesNotContain($"return DomainResult<Widget>.Failure({call});");
+        await Assert.That(cs).DoesNotContain("ExistsWithSku");
     }
 
     [Test]

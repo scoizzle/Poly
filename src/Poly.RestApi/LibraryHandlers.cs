@@ -22,7 +22,7 @@ internal sealed class BookActions
 
     public async Task<DomainResult<Book>> CreateAsync(string title, string author, string isbn, long pages, Genre genre, CancellationToken ct = default)
     {
-        var result = Book.Create(title!, author!, isbn!, pages, genre, _db);
+        var result = Book.Create(title!, author!, isbn!, pages, genre);
         if (!result.IsSuccess)
         {
             return result;
@@ -44,7 +44,7 @@ internal sealed class PatronActions
 
     public async Task<DomainResult<Patron>> CreateAsync(string name, string email, long maxItems, DateOnly? memberSince, PatronStatus? status, long? currentBorrowCount, long? outstandingFines, CancellationToken ct = default)
     {
-        var result = Patron.Create(name!, email!, maxItems, _db, memberSince, status, currentBorrowCount, outstandingFines);
+        var result = Patron.Create(name!, email!, maxItems, memberSince, status, currentBorrowCount, outstandingFines);
         if (!result.IsSuccess)
         {
             return result;
@@ -123,7 +123,7 @@ internal sealed class PatronActions
             return DomainResult.Failure(DomainFailure.MissingTarget("Patron not found.", "Patron.email"));
         }
         var entity = loaded.Entity;
-        var result = entity.__ReinstateWithFacts(loaded.AnyLoans);
+        var result = entity.__ReinstateWithFacts(new PatronReinstateFacts(loaded.AnyLoansStatusIsOverdue));
         if (!result.IsSuccess)
         {
             return result;
@@ -133,7 +133,7 @@ internal sealed class PatronActions
         return (failure == null ? result : DomainResult.Failure(failure));
     }
 
-    private sealed record ReinstateLoad(Patron Entity, bool AnyLoans);
+    private sealed record ReinstateLoad(Patron Entity, bool AnyLoansStatusIsOverdue);
 }
 
 internal sealed class PatronQueries
@@ -312,7 +312,7 @@ internal sealed class PremiumPatronActions
 
     public async Task<DomainResult<PremiumPatron>> CreateAsync(string name, string email, long rewardPoints, bool priorityAccess, PremiumTier? tier, CancellationToken ct = default)
     {
-        var result = PremiumPatron.Create(name!, email!, rewardPoints, priorityAccess, _db, tier);
+        var result = PremiumPatron.Create(name!, email!, rewardPoints, priorityAccess, tier);
         if (!result.IsSuccess)
         {
             return result;
@@ -369,7 +369,9 @@ internal static class LibraryHandlerSupport
 
     private static readonly string[] UniqueIndexes = [];
 
-    internal static Task<DomainFailure?> SaveAsync(DbContext db, string entity, object? key, CancellationToken ct) => PolyRuntimeStorage.SaveAsync(db, entity, key, ct, UniqueColumns, UniqueIndexes);
+    private static readonly string[] MintedColumns = [];
 
-    internal static DomainFailure? Save(DbContext db, string entity, object? key) => PolyRuntimeStorage.Save(db, entity, key, UniqueColumns, UniqueIndexes);
+    internal static Task<DomainFailure?> SaveAsync(DbContext db, string entity, object? key, CancellationToken ct) => PolyRuntimeStorage.SaveAsync(db, entity, key, ct, UniqueColumns, UniqueIndexes, MintedColumns);
+
+    internal static DomainFailure? Save(DbContext db, string entity, object? key) => PolyRuntimeStorage.Save(db, entity, key, UniqueColumns, UniqueIndexes, MintedColumns);
 }

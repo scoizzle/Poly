@@ -103,7 +103,7 @@ public class ContributedMethodTests {
 
     [Test]
     public async Task CreateIn_ContributedParameter_ThreadsThroughCallersOnly() {
-        var (domain, analysis, session) = Compile(Poly, new ProbeLibrary());
+        var (domain, analysis, session) = Compile(Poly, new ProbeUniqueLibrary());
         var module = session.Lower(domain, analysis.RequireClean());
 
         var widget = Method(module, "Widget", "ExistsWithCode");
@@ -275,7 +275,7 @@ public class ContributedMethodTests {
     public async Task MultipleInverseCollectionSubscribers_SameTargetStage_UseDistinctLoopVariables() {
         // Each inverse-collection loop binds its own variable; a shared `__sub` name made the second loop's
         // handler resolve the first loop's element type, silently dropping its contributed parameter.
-        var (domain, analysis, session) = Compile(TwoInverseCollectionSubscribersFixture, new ProbeLibrary());
+        var (domain, analysis, session) = Compile(TwoInverseCollectionSubscribersFixture, new ProbeUniqueLibrary());
         var module = session.Lower(domain, analysis.RequireClean());
 
         var notify = Method(module, "Target", "NotifyClosedSubscribers");
@@ -300,7 +300,7 @@ public class ContributedMethodTests {
 
     [Test]
     public async Task Route_ContributedParameter_IsPassedOnTheActionThatUsesIt() {
-        var (domain, analysis, session) = Compile(Poly, new ProbeLibrary());
+        var (domain, analysis, session) = Compile(Poly, new ProbeUniqueLibrary());
         var storage = analysis.GetMetadata<StorageMappingMetadata>(domain)!.Storage;
         var behavior = BehaviorMetadata.From(domain, analysis);
         var aggregate = analysis.GetMetadata<OwnershipAggregateMetadata>(domain)!.Aggregate;
@@ -320,7 +320,7 @@ public class ContributedMethodTests {
 
     [Test]
     public async Task CreateAndSeed_PassTheSameSuffixAsActionRoutes() {
-        var (domain, analysis, session) = Compile(PolyRootUnique, new ProbeLibrary());
+        var (domain, analysis, session) = Compile(PolyRootUnique, new ProbeUniqueLibrary());
         var storage = analysis.GetMetadata<StorageMappingMetadata>(domain)!.Storage;
         var behavior = BehaviorMetadata.From(domain, analysis);
         var aggregate = analysis.GetMetadata<OwnershipAggregateMetadata>(domain)!.Aggregate;
@@ -349,7 +349,7 @@ public class ContributedMethodTests {
     public async Task Threading_AnActionNamedAdd_BesideACollection_Lowers() {
         // #934: __Restore calls `this._items.Add(item)` on the List field; the field's declared type is not a module
         // type, so the list's Add is not the threaded action Add.
-        var (domain, analysis, session) = Compile(PolyActionNamedAdd, new ProbeLibrary());
+        var (domain, analysis, session) = Compile(PolyActionNamedAdd, new ProbeUniqueLibrary());
         var module = session.Lower(domain, analysis.RequireClean());
 
         await Assert.That(Names(Method(module, "Cart", "Add"))).Contains("db");
@@ -359,7 +359,7 @@ public class ContributedMethodTests {
     public async Task Threading_AnActionNamedClear_BesideACollection_Lowers() {
         // #934's sibling: __Restore clears the list as `((IList)this._items).Clear()`; the cast names the receiver's
         // type, and IList is not a module type.
-        var (domain, analysis, session) = Compile(PolyActionNamedAdd.Replace("Add: action", "Clear: action", StringComparison.Ordinal), new ProbeLibrary());
+        var (domain, analysis, session) = Compile(PolyActionNamedAdd.Replace("Add: action", "Clear: action", StringComparison.Ordinal), new ProbeUniqueLibrary());
         var module = session.Lower(domain, analysis.RequireClean());
 
         await Assert.That(Names(Method(module, "Cart", "Clear"))).Contains("db");
@@ -385,7 +385,7 @@ public class ContributedMethodTests {
 
     [Test]
     public async Task CreateWithOptionalParameters_HostPassesDbBeforeTheFirstDefault() {
-        var (domain, analysis, session) = Compile(PolyRootUniqueWithNav, new ProbeLibrary());
+        var (domain, analysis, session) = Compile(PolyRootUniqueWithNav, new ProbeUniqueLibrary());
         var storage = analysis.GetMetadata<StorageMappingMetadata>(domain)!.Storage;
         var behavior = BehaviorMetadata.From(domain, analysis);
         var aggregate = analysis.GetMetadata<OwnershipAggregateMetadata>(domain)!.Aggregate;
@@ -455,22 +455,20 @@ public class ContributedMethodTests {
     }
 
     [Test]
-    public async Task PersistenceLibrary_RegistersTheProductUniqueCompiler() {
+    public async Task PersistenceLibrary_LeavesUniqueEnforcementToSaveWithoutCreateProbe() {
         var (domain, analysis, session) = Compile(Poly, new NoOpLibrary(), withPersistence: true);
         var module = session.Lower(domain, analysis.RequireClean());
 
         var create = Method(module, "Widget", "Create");
-        await Assert.That(Names(create)).Contains("db");
-        await Assert.That(Calls(create, "ExistsWithCode")).IsTrue();
-
-        var exists = Method(module, "Widget", "ExistsWithCode");
-        await Assert.That(Invokes(exists.Body!).Any(i =>
-            i.Delegate is Member { MemberName: "Exists" })).IsTrue();
+        await Assert.That(Names(create)).DoesNotContain("db");
+        await Assert.That(Calls(create, "ExistsWithCode")).IsFalse();
+        await Assert.That(module.First(t => t.Name == "Widget").Methods!
+            .Any(m => m.Name.StartsWith("ExistsWith", StringComparison.Ordinal))).IsFalse();
     }
 
     [Test]
     public async Task CreateWithOptionalParameters_InsertsDependencyBeforeTheFirstDefault() {
-        var (domain, analysis, session) = Compile(PolyWithDefaults, new ProbeLibrary());
+        var (domain, analysis, session) = Compile(PolyWithDefaults, new ProbeUniqueLibrary());
         var module = session.Lower(domain, analysis.RequireClean());
 
         var create = Wrapper(module, "Widget", "Create");
@@ -534,7 +532,7 @@ public class ContributedMethodTests {
 
     [Test]
     public async Task PrintedConstraints_FollowDeclarationOrder_ThroughStorageCompiler() {
-        var (domain, analysis, session) = Compile(PolyZedAlpha, new NoOpLibrary());
+        var (domain, analysis, session) = Compile(PolyZedAlpha, new ProbeUniqueLibrary());
         var widget = session.Emit(domain, analysis.RequireClean()).Single(f => f.FileName == "Widget.cs").Source;
 
         var zedAt = widget.IndexOf("ExistsWithZed", StringComparison.Ordinal);
@@ -673,9 +671,12 @@ public class ContributedMethodTests {
         foreach (var id in ProductCatalog.AuthoringSeed)
             builder.Load(TestCatalogs.Core.Resolve(id));
         // The storage request facts need the persistence pass. A proof that the
-        // fail-closed error works opts out explicitly.
+        // fail-closed error works opts out explicitly. The probe unique library replaces
+        // the persistence constraint compiler so the two do not both claim UniqueConstraint.
         if (withPersistence)
-            builder.Load(new PersistenceEmitLibrary());
+            builder.Load(library is ProbeUniqueLibrary
+                ? new StorageOnlyPersistenceLibrary()
+                : new PersistenceEmitLibrary());
         builder.Load(library);
         var session = builder.Build();
         var changes = new PolyDslParser(poly, session).Parse();
@@ -765,9 +766,19 @@ public class ContributedMethodTests {
                 request.Entity.Name,
                 _anchor,
                 [statements[0]],
-                [statements[1]],
+                [],
                 [new ImpliedParameter("db", dbType, ThreadToCallers: true)],
                 [exists]);
+        }
+    }
+
+    private sealed class StorageOnlyPersistenceLibrary : IDomainLibrary {
+        public string Id => PersistenceEmitLibrary.LibraryId;
+
+        public void Register(SessionBuilder builder) {
+            _ = builder.StorageTypeMaps;
+            builder.AddAnalyzer(new StoragePass());
+            builder.AddAnalyzer(new PersistenceSurfacePass());
         }
     }
 

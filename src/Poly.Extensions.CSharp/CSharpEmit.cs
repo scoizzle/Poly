@@ -881,7 +881,15 @@ public static class CSharpEmit {
                 Microsoft.EntityFrameworkCore.Metadata.IEntityType type,
                 Microsoft.EntityFrameworkCore.Metadata.IIndex index,
                 string[] uniqueColumns, string[] uniqueIndexes) {
-                var table = type.GetTableName() ?? type.ClrType.Name;
+                var clrName = type.ClrType.Name;
+                var table = type.GetTableName() ?? clrName;
+                bool SameEntity(string path) =>
+                    string.Equals(path, clrName, System.StringComparison.Ordinal)
+                    || path.StartsWith(clrName + ".", System.StringComparison.Ordinal)
+                    || path.EndsWith("." + clrName, System.StringComparison.Ordinal);
+                bool SameTable(string name) =>
+                    string.Equals(name, table, System.StringComparison.Ordinal)
+                    || string.Equals(name, clrName, System.StringComparison.Ordinal);
                 var indexProperties = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.OfType<Microsoft.EntityFrameworkCore.Metadata.IProperty>(index.Properties));
                 var columns = new string[indexProperties.Length];
                 for (var i = 0; i < indexProperties.Length; i++) {
@@ -890,25 +898,29 @@ public static class CSharpEmit {
                     columns[i] = (storeObject is { } store ? property.GetColumnName(store) : null) ?? property.Name;
                 }
                 for (var i = 0; i + 4 < uniqueColumns.Length; i += 5) {
-                    if (!string.Equals(uniqueColumns[i], table, System.StringComparison.Ordinal))
+                    if (!SameEntity(uniqueColumns[i + 3]))
                         continue;
                     if (columns.Length == 1
-                        && (string.Equals(uniqueColumns[i + 1], columns[0], System.StringComparison.Ordinal)
-                            || string.Equals(uniqueColumns[i + 2], columns[0], System.StringComparison.Ordinal)))
+                        && (string.Equals(uniqueColumns[i + 1], columns[0], System.StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(uniqueColumns[i + 2], columns[0], System.StringComparison.OrdinalIgnoreCase)))
                         return DomainFailure.Unique(uniqueColumns[i + 4], uniqueColumns[i + 3]);
                     if (columns.Length > 1
-                        && string.Equals(uniqueColumns[i + 2], System.String.Join(", ", columns), System.StringComparison.Ordinal))
+                        && string.Equals(uniqueColumns[i + 2], string.Join(", ", columns), System.StringComparison.OrdinalIgnoreCase))
                         return DomainFailure.Unique(uniqueColumns[i + 4], uniqueColumns[i + 3]);
                 }
                 for (var i = 0; i + 3 < uniqueIndexes.Length; i += 4) {
-                    if (!string.Equals(uniqueIndexes[i], table, System.StringComparison.Ordinal))
+                    if (!SameEntity(uniqueIndexes[i + 2]) && !SameTable(uniqueIndexes[i]))
                         continue;
                     var keyColumns = uniqueIndexes[i + 1].Split(',');
                     if (keyColumns.Length != columns.Length)
                         continue;
                     var matched = true;
-                    foreach (var column in columns)
-                        if (System.Array.IndexOf(keyColumns, column) < 0) { matched = false; break; }
+                    foreach (var column in columns) {
+                        var found = false;
+                        foreach (var keyColumn in keyColumns)
+                            if (string.Equals(keyColumn, column, System.StringComparison.OrdinalIgnoreCase)) { found = true; break; }
+                        if (!found) { matched = false; break; }
+                    }
                     if (matched)
                         return DomainFailure.Unique(uniqueIndexes[i + 3], uniqueIndexes[i + 2]);
                 }

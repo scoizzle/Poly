@@ -218,8 +218,9 @@ public sealed class WorkspaceCodegenQualityTests {
 
         await Assert.That(page).Contains("public string Title");
         await Assert.That(page).Contains("public string Slug");
-        await Assert.That(page).Contains("ExistsWithSlug(");
+        await Assert.That(page).DoesNotContain("ExistsWithSlug(");
         await Assert.That(page).DoesNotContain("ExistsWithslug");
+        await Assert.That(Source("PagesDbContext.cs")).Contains("b.HasIndex(x => x.Slug).IsUnique()");
         await Assert.That(page).Contains("private IReadOnlyList<Entry>? _entriesView;");
         await Assert.That(page).DoesNotContain("private readonly IReadOnlyList<Entry> _entriesView;");
         await Assert.That(page).Contains("get => this._entriesView ?? (this._entriesView = this._entries.AsReadOnly());");

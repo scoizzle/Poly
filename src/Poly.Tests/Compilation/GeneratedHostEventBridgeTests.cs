@@ -212,14 +212,14 @@ public sealed class GeneratedHostEventBridgeTests {
                     {
                         seed.Database.EnsureCreated();
                         foreach (var id in new[] { "p1", "p2", "p3", "p4" })
-                            seed.Set<DecompositionRun>().Add(Must(DecompositionRun.Create(id, seed)));
+                            seed.Set<DecompositionRun>().Add(Must(DecompositionRun.Create(id)));
                         seed.SaveChanges();
                     }
                     using (var seed = new ConsumerDbContext(consumerOptions))
                     {
                         seed.Database.EnsureCreated();
                         foreach (var id in new[] { "p1", "p2", "p4" })
-                            seed.Set<ProjectionResult>().Add(Must(ProjectionResult.Create(id, seed, runId: id)));
+                            seed.Set<ProjectionResult>().Add(Must(ProjectionResult.Create(id, runId: id)));
                         seed.SaveChanges();
                     }
 
@@ -500,21 +500,21 @@ public sealed class GeneratedHostEventBridgeTests {
                     {
                         seed.Database.EnsureCreated();
                         foreach (var id in new[] { "r1", "r2" })
-                            seed.Set<global::Alpha.Run>().Add(Must(global::Alpha.Run.Create(id, seed)));
+                            seed.Set<global::Alpha.Run>().Add(Must(global::Alpha.Run.Create(id)));
                         seed.SaveChanges();
                     }
                     using (var seed = new BetaDbContext(betaOptions))
                     {
                         seed.Database.EnsureCreated();
                         foreach (var id in new[] { "r1", "r2" })
-                            seed.Set<Mid>().Add(Must(Mid.Create(id, seed, runId: id)));
+                            seed.Set<Mid>().Add(Must(Mid.Create(id, runId: id)));
                         seed.SaveChanges();
                     }
                     using (var seed = new GammaDbContext(gammaOptions))
                     {
                         seed.Database.EnsureCreated();
                         foreach (var id in new[] { "r1", "r2" })
-                            seed.Set<Leaf>().Add(Must(Leaf.Create(id, seed, midId: id)));
+                            seed.Set<Leaf>().Add(Must(Leaf.Create(id, midId: id)));
                         seed.SaveChanges();
                     }
 
@@ -672,7 +672,7 @@ public sealed class GeneratedHostEventBridgeTests {
                     using (var seed = new ProducerDbContext(producerOptions))
                     {
                         seed.Database.EnsureCreated();
-                        seed.Set<global::Producer.Run>().Add(Must(global::Producer.Run.Create("run_abc", seed)));
+                        seed.Set<global::Producer.Run>().Add(Must(global::Producer.Run.Create("run_abc")));
                         seed.SaveChanges();
                     }
 
@@ -789,14 +789,14 @@ public sealed class GeneratedHostEventBridgeTests {
                     using (var seed = new ProducerDbContext(producerOptions))
                     {
                         seed.Database.EnsureCreated();
-                        seed.Set<global::Producer.Run>().Add(Must(global::Producer.Run.Create("run_abc", seed)));
+                        seed.Set<global::Producer.Run>().Add(Must(global::Producer.Run.Create("run_abc")));
                         seed.SaveChanges();
                     }
                     using (var seed = new ConsumerDbContext(consumerOptions))
                     {
                         seed.Database.EnsureCreated();
-                        seed.Set<Item>().Add(Must(Item.Create(id, seed, runId: "run_abc")));
-                        seed.Set<Item>().Add(Must(Item.Create(other, seed, runId: "other")));
+                        seed.Set<Item>().Add(Must(Item.Create(id, runId: "run_abc")));
+                        seed.Set<Item>().Add(Must(Item.Create(other, runId: "other")));
                         seed.SaveChanges();
                     }
                     var handler = new ConsumerObserveEventHandler(consumerOptions);
@@ -903,8 +903,8 @@ public sealed class GeneratedHostEventBridgeTests {
                     using (var seed = new ConsumerDbContext(consumerOptions))
                     {
                         seed.Database.EnsureCreated();
-                        seed.Set<ProjectionResult>().Add(Must(ProjectionResult.Create("p1", seed, runId: "p1")));
-                        seed.Set<ProjectionResult>().Add(Must(ProjectionResult.Create("p9", seed, runId: "other")));
+                        seed.Set<ProjectionResult>().Add(Must(ProjectionResult.Create("p1", runId: "p1")));
+                        seed.Set<ProjectionResult>().Add(Must(ProjectionResult.Create("p9", runId: "other")));
                         seed.SaveChanges();
                     }
 
@@ -1014,8 +1014,8 @@ public sealed class GeneratedHostEventBridgeTests {
                     using (var seed = new ConsumerDbContext(consumerOptions))
                     {
                         seed.Database.EnsureCreated();
-                        seed.Set<ProjectionResult>().Add(Must(ProjectionResult.Create("p1", seed, runId: "p1")));
-                        seed.Set<ProjectionResult>().Add(Must(ProjectionResult.Create("p9", seed, runId: "p9")));
+                        seed.Set<ProjectionResult>().Add(Must(ProjectionResult.Create("p1", runId: "p1")));
+                        seed.Set<ProjectionResult>().Add(Must(ProjectionResult.Create("p9", runId: "p9")));
                         seed.SaveChanges();
                     }
 
@@ -1149,9 +1149,9 @@ public sealed class GeneratedHostEventBridgeTests {
                     using (var seed = new ConsumerDbContext(consumerOptions))
                     {
                         seed.Database.EnsureCreated();
-                        seed.Set<ProjectionResult>().Add(Must(ProjectionResult.Create("p1", seed, runId: "p1")));
-                        seed.Set<ProjectionResult>().Add(Must(ProjectionResult.Create("p2", seed, runId: "p2")));
-                        seed.Set<ProjectionResult>().Add(Must(ProjectionResult.Create("p4", seed, runId: "other")));
+                        seed.Set<ProjectionResult>().Add(Must(ProjectionResult.Create("p1", runId: "p1")));
+                        seed.Set<ProjectionResult>().Add(Must(ProjectionResult.Create("p2", runId: "p2")));
+                        seed.Set<ProjectionResult>().Add(Must(ProjectionResult.Create("p4", runId: "other")));
                         seed.SaveChanges();
                     }
 

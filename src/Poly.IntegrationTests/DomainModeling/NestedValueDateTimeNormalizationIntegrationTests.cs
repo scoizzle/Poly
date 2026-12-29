@@ -189,7 +189,7 @@ public sealed class NestedValueDateTimeNormalizationIntegrationTests {
                 var authoringOptions = new DbContextOptionsBuilder<AuthoringDbContext>().UseSqlite(authoringConnection).Options;
                 using (var db = new AuthoringDbContext(authoringOptions)) {
                     db.Database.EnsureCreated();
-                    var created = Proposal.Create("p1", new Port());
+                    var created = Proposal.Create("p1");
                     if (!created.IsSuccess) return "create:" + created.ErrorMessage;
                     db.Set<Proposal>().Add(created.Value!);
                     db.SaveChanges();

@@ -704,16 +704,16 @@ public class AtomicityParityTests {
         }
         """;
 
-    // Plain generated action: the unique-port probe and first assignment stay in memory when the later range
-    // assignment fails; the caller discards the scoped DbContext/transaction so nothing persists.
+    // Plain generated action: create emits no unique probe, and the assign-time unique-port probe plus first
+    // assignment stay in memory when the later range assignment fails; the caller discards the scoped context.
     [Test]
     public async Task Unique_WhenLaterAssignFails_ReturnsFailure_AndLeavesPlainMutation() {
         var (_, assembly) = Print(UniqueDsl, "AtomicityUnique");
         var port = new RecordingStoragePort();
         var type = assembly.GetType("Tag")!;
-        var tag = Unwrap(ExportedCSharp.InvokeCreate(type, ("code", "old"), ("db", port)));
+        var tag = Unwrap(ExportedCSharp.InvokeCreate(type, ("code", "old")));
         var rename = type.GetMethods(PrintedMembers.Any).Single(m => m.Name == "Rename");
-        await Assert.That(port.ExistsCalls).Contains(("U.Tag", "Code", "old"));
+        await Assert.That(port.ExistsCalls).IsEmpty();
 
         var result = rename.Invoke(tag, [.. rename.GetParameters()
             .Select(p => p.ParameterType.FullName == "Poly.Runtime.IStoragePort"
@@ -727,8 +727,8 @@ public class AtomicityParityTests {
         // The plain action keeps the earlier unique assignment in memory; the caller discards the context.
         await Assert.That(type.GetProperty("Code", PrintedMembers.Any)!.GetValue(tag)).IsEqualTo("new");
         await Assert.That(port.ExistsCalls).Contains(("U.Tag", "Code", "new"));
-        await Assert.That(port.Exists("U.Tag", "Code", "old")).IsFalse();
-        await Assert.That(port.Exists("U.Tag", "Code", "new")).IsFalse();
+        await Assert.That(port.HoldsKey("U.Tag", "Code", "old")).IsFalse();
+        await Assert.That(port.HoldsKey("U.Tag", "Code", "new")).IsFalse();
     }
 
     private static object Unwrap(object result) =>
@@ -867,20 +867,21 @@ public class AtomicityParityTests {
         public void Record(string entity, string property, string value) { }
     }
 
-    // A bare `Create` whose body throws leaves no scope open (the wrapper's `finally` rolls back), and the next bare
-    // `Create` with a good port succeeds and commits.
+    // A bare `Create` whose initial entry fails returns the typed failure without touching the port, and the next
+    // bare `Create` succeeds without probing or recording a unique key.
     [Test]
-    public async Task Create_WhenTheBodyThrows_LeavesNoScopeOpenAndTheNextCreateCommits() {
+    public async Task Create_WhenTheEntryFails_LeavesNoPortProbeAndNextCreateSucceeds() {
         var (_, assembly) = Print(EntryUniqueDsl, "AtomicityCreateThrows");
         var type = assembly.GetType("Kid")!;
 
-        Assert.Throws<TargetInvocationException>(() => ExportedCSharp.InvokeCreate(type, ("code", "k"), ("db", new ThrowingPort())));
+        var failed = ExportedCSharp.InvokeCreate(type, ("code", "k"));
+        await Assert.That((bool)failed.GetType().GetProperty("IsSuccess")!.GetValue(failed)!).IsFalse();
 
         var port = new RecordingStoragePort();
-        var next = ExportedCSharp.InvokeCreate(type, ("code", "ok"), ("cap", 5L), ("db", port));
+        var next = ExportedCSharp.InvokeCreate(type, ("code", "ok"), ("cap", 5L));
         await Assert.That((bool)next.GetType().GetProperty("IsSuccess")!.GetValue(next)!).IsTrue();
-        await Assert.That(port.ExistsCalls).Contains(("EntryUnique.Kid", "Code", "ok"));
-        await Assert.That(port.Exists("EntryUnique.Kid", "Code", "ok")).IsFalse();
+        await Assert.That(port.ExistsCalls).IsEmpty();
+        await Assert.That(port.HoldsKey("EntryUnique.Kid", "Code", "ok")).IsFalse();
     }
 
     // ── a unique key a failed create reserved (X-04) ──────────────────
@@ -907,15 +908,15 @@ public class AtomicityParityTests {
         var port = new RecordingStoragePort();
         var type = assembly.GetType("Kid")!;
 
-        var failed = ExportedCSharp.InvokeCreate(type, ("code", "k"), ("db", port));
-        var succeeded = ExportedCSharp.InvokeCreate(type, ("code", "ok"), ("cap", 5L), ("db", port));
+        var failed = ExportedCSharp.InvokeCreate(type, ("code", "k"));
+        var succeeded = ExportedCSharp.InvokeCreate(type, ("code", "ok"), ("cap", 5L));
 
         await Assert.That((bool)failed.GetType().GetProperty("IsSuccess")!.GetValue(failed)!).IsFalse();
-        await Assert.That(port.Exists("EntryUnique.Kid", "Code", "k")).IsFalse();
+        await Assert.That(port.HoldsKey("EntryUnique.Kid", "Code", "k")).IsFalse();
         await Assert.That((bool)succeeded.GetType().GetProperty("IsSuccess")!.GetValue(succeeded)!).IsTrue();
-        await Assert.That(port.ExistsCalls).Contains(("EntryUnique.Kid", "Code", "ok"));
-        await Assert.That(port.Exists("EntryUnique.Kid", "Code", "ok")).IsFalse()
-            .Because("the printed module probes Exists and leaves unique keys to the host database index");
+        await Assert.That(port.ExistsCalls).IsEmpty()
+            .Because("create emits no probe and leaves unique keys to the host database index");
+        await Assert.That(port.HoldsKey("EntryUnique.Kid", "Code", "ok")).IsFalse();
     }
 
     // ── the factory records what it created (F3, amendment 8) ─────────

@@ -173,7 +173,7 @@ public sealed class AggregateFactProjectionIntegrationTests {
         var submit = Method("SubmitAsync(string id");
         // HasItems (`count items > 0`) only asks for emptiness: an EXISTS, not a COUNT.
         await Assert.That(submit).Contains(".Select(x => new SubmitLoad(x, x.Items.Any(item0 => item0.Weight > 0L), x.Items.Any(), x.Items.Sum(item0 => (long?)item0.Weight) ?? 0L, !x.Items.Any(item0 => item0.Weight < 0L)))");
-        await Assert.That(submit).Contains("var result = entity.__SubmitWithFacts(loaded.AnyItems, loaded.AnyItems2, loaded.ItemsWeightSum, loaded.NoItems);");
+        await Assert.That(submit).Contains("var result = entity.__SubmitWithFacts(new BatchSubmitFacts(loaded.AnyItemsWeight0, loaded.AnyItems, loaded.ItemsWeightSum, loaded.NoItemsWeight0));");
         await Assert.That(submit).DoesNotContain(".Count");
         await Assert.That(submit).DoesNotContain(".Include(");
 

@@ -29,33 +29,33 @@ public class UniqueModuleNamesOnlyStoragePortTests {
         await Assert.That(source).DoesNotContain("PrintedPort");
         await Assert.That(source).DoesNotContain("PrintedCollision");
         await Assert.That(source).DoesNotContain("PrintedRecord");
+        await Assert.That(source).DoesNotContain("ExistsWithCode");
         await Assert.That(source).Contains("db.Exists(\"Lab.Widget\", \"Code\"");
     }
 
     [Test]
-    public async Task Create_WhenPortHasTheKey_FailsThroughPortExists() {
+    public async Task Create_WhenPortHasTheKey_DoesNotProbeAndLeavesUniquenessToSave() {
         var assembly = WhenAnySimulatePrintAgreeTests.CompileGenerated(Lower(Dsl), "UniqueOnlyPortCreate");
         var port = new RecordingPort();
         port.Seed("Lab.Widget", "Code", "A");
 
         var type = assembly.GetType("Widget")!;
-        var result = ExportedCSharp.InvokeCreate(type, ("code", "A"), ("db", port));
+        var result = ExportedCSharp.InvokeCreate(type, ("code", "A"));
 
-        await Assert.That(Success(result)).IsFalse();
-        await Assert.That(Message(result)).Contains("Unique constraint violated");
-        await Assert.That(port.ExistsCalls).Contains(("Lab.Widget", "Code", "A"));
+        await Assert.That(Success(result)).IsTrue();
+        await Assert.That(port.ExistsCalls).IsEmpty();
     }
 
     [Test]
-    public async Task Create_WhenKeyIsFree_ProbesExistsAndDoesNotRecordOnThePort() {
+    public async Task Create_WhenKeyIsFree_DoesNotProbeOrRecordOnThePort() {
         var assembly = WhenAnySimulatePrintAgreeTests.CompileGenerated(Lower(Dsl), "UniqueOnlyPortFree");
         var port = new RecordingPort();
 
         var type = assembly.GetType("Widget")!;
-        var result = ExportedCSharp.InvokeCreate(type, ("code", "A"), ("db", port));
+        var result = ExportedCSharp.InvokeCreate(type, ("code", "A"));
 
         await Assert.That(Success(result)).IsTrue();
-        await Assert.That(port.ExistsCalls).Contains(("Lab.Widget", "Code", "A"));
+        await Assert.That(port.ExistsCalls).IsEmpty();
     }
 
     [Test]
@@ -63,7 +63,7 @@ public class UniqueModuleNamesOnlyStoragePortTests {
         var assembly = WhenAnySimulatePrintAgreeTests.CompileGenerated(Lower(Dsl), "UniqueOnlyPortAssign");
         var port = new RecordingPort();
         var type = assembly.GetType("Widget")!;
-        var widget = ExportedCSharp.CreateEntity(type, ("code", "A"), ("db", port));
+        var widget = ExportedCSharp.CreateEntity(type, ("code", "A"));
         port.Seed("Lab.Widget", "Code", "B");
 
         var relabel = type.GetMethod("Relabel", PrintedMembers.Any)!;

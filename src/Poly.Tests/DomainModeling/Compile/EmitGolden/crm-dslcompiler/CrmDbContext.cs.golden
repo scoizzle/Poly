@@ -221,5 +221,6 @@ internal class CrmDbContext : PolyDbContext
         modelBuilder.Entity<Line>().HasOne(e => e.Opportunity).WithMany(i => i.Lines).HasForeignKey("OpportunityId").HasPrincipalKey("Id").IsRequired().OnDelete(DeleteBehavior.Restrict).HasAnnotation("Poly:AggregateParent", true);
         modelBuilder.Entity<QuoteLine>().HasOne(e => e.Product).WithMany().HasForeignKey("ProductId").HasPrincipalKey("Id").IsRequired().OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<QuoteLine>().HasOne(e => e.Quote).WithMany(i => i.Lines).HasForeignKey("QuoteId").HasPrincipalKey("Id").IsRequired().OnDelete(DeleteBehavior.Restrict).HasAnnotation("Poly:AggregateParent", true);
+
     }
 }

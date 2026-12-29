@@ -60,7 +60,7 @@ public sealed class DeclaredKeyEnforcementTests {
         await Assert.That(outcomes[1].Success).IsTrue();
         await Assert.That(outcomes[2].Success).IsFalse();
         await Assert.That(outcomes[2].FailureKind).IsEqualTo("Unique");
-        await Assert.That(outcomes[2].FailurePath).IsEqualTo("Ledger.Record.Ref");
+        await Assert.That(outcomes[2].FailurePath).IsEqualTo("Ref");
         await Assert.That(outcomes[2].Message)
             .IsEqualTo("Unique constraint violated: 'caller, callee' value is already used on another 'Ref'.");
         await Assert.That(outcomes[3].Success).IsTrue();
@@ -85,48 +85,32 @@ public sealed class DeclaredKeyEnforcementTests {
     }
 
     [Test]
-    public async Task DirectGeneratedCreateAndAction_RefuseDuplicateDeclaredKey() {
-        var generated = PrintedModule(Fixture);
-        var assembly = WhenAnySimulatePrintAgreeTests.CompileGenerated(generated, "DeclaredKeyDirect");
-        var taken = new HashSet<string>(StringComparer.Ordinal);
-        var port = PrintedSupport.NewPort(
-            assembly,
-            (entity, property, value) => taken.Contains("P|" + entity + "|" + property + "|" + value),
-            (entity, properties, values) => taken.Contains(KeyTuple(entity, properties, values)));
+    public async Task DirectGeneratedCreateAndAction_EmitNoRemovedCreateProbes() {
+        var source = PrintedModule(Fixture);
+        await Assert.That(source).DoesNotContain("ExistsWithCaller");
+        await Assert.That(source).DoesNotContain("ExistsKey");
+        await Assert.That(source).DoesNotContain("Exists(");
+        await Assert.That(source).DoesNotContain("ExistsWithId");
+        var assembly = WhenAnySimulatePrintAgreeTests.CompileGenerated(source, "DeclaredKeyDirect");
+        var port = PrintedSupport.NewPort(assembly);
 
-        // Direct generated action call: first key succeeds, a later duplicate fails Unique.
-        var ledger = WhenAnySimulatePrintAgreeTests.CreateEntity(assembly, "Ledger", ("Id", "led_1"), ("db", port));
-        var first = InvokePrinted(ledger, "Record", port,
-            ("callerText", "a"), ("calleeText", "b"));
+        // Create and create-in actions carry no uniqueness probe: the database unique index is
+        // the authority at save (covered by the host parity tests).
+        var ledger = WhenAnySimulatePrintAgreeTests.CreateEntity(assembly, "Ledger", ("Id", "led_1"));
+        var first = InvokePrinted(ledger, "Record", port, ("callerText", "a"), ("calleeText", "b"));
         await Assert.That(Success(first)).IsTrue();
-        taken.Add(KeyTuple("DeclaredKey.Ref", ["caller", "callee"], ["a", "b"]));
-
-        var duplicateAction = InvokePrinted(ledger, "Record", port,
-            ("callerText", "a"), ("calleeText", "b"));
-        await Assert.That(Success(duplicateAction)).IsFalse();
-        await Assert.That(Failure(duplicateAction, "Kind")).IsEqualTo("Unique");
-        await Assert.That(Failure(duplicateAction, "ElementPath")).IsEqualTo("Ledger.Record.Ref");
-        await Assert.That(Failure(duplicateAction, "Message"))
-            .IsEqualTo("Unique constraint violated: 'caller, callee' value is already used on another 'Ref'.");
-
-        var distinctAction = InvokePrinted(ledger, "Record", port,
-            ("callerText", "a"), ("calleeText", "c"));
+        var duplicateAction = InvokePrinted(ledger, "Record", port, ("callerText", "a"), ("calleeText", "b"));
+        await Assert.That(Success(duplicateAction)).IsTrue();
+        var distinctAction = InvokePrinted(ledger, "Record", port, ("callerText", "a"), ("calleeText", "c"));
         await Assert.That(Success(distinctAction)).IsTrue();
 
-        // Direct generated entity Create call refuses the duplicate too.
         var duplicateCreate = InvokePrintedStatic(assembly, "Ref", "Create", port,
             ("caller", "a"), ("callee", "b"));
-        await Assert.That(Success(duplicateCreate)).IsFalse();
-        await Assert.That(Failure(duplicateCreate, "Kind")).IsEqualTo("Unique");
-        await Assert.That(Failure(duplicateCreate, "ElementPath")).IsEqualTo("Ref");
-        await Assert.That(Failure(duplicateCreate, "Message"))
-            .IsEqualTo("Unique constraint violated: 'caller, callee' value is already used on another 'Ref'.");
-
+        await Assert.That(Success(duplicateCreate)).IsTrue();
         var distinctCreate = InvokePrintedStatic(assembly, "Ref", "Create", port,
             ("caller", "x"), ("callee", "y"));
         await Assert.That(Success(distinctCreate)).IsTrue();
     }
-
 
     [Test]
     public async Task CompositeNumberKey_DuplicateCreate_SimulateAndPrintedAgreeAsUnique() {

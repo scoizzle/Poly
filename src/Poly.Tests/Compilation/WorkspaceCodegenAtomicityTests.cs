@@ -429,7 +429,7 @@ public sealed class WorkspaceCodegenAtomicityTests {
                 public static string Run()
                 {
                     var port = new Port();
-                    var document = Must(Document.Create(id: "doc_1", db: port));
+                    var document = Must(Document.Create(id: "doc_1"));
                     var proposal = Must(document.Propose());
                     var payload = new ProposalAcceptedPayload { DocumentId = "doc_1" };
                     var failing = new FailingProposalHandler();
@@ -448,7 +448,7 @@ public sealed class WorkspaceCodegenAtomicityTests {
                     if (failing.Versions.Count != 1 || failing.Versions[0] != 1)
                         return $"failing handler saw wrong event version: {string.Join(",", failing.Versions)}";
 
-                    var freshDocument = Must(Document.Create(id: "doc_2", db: port));
+                    var freshDocument = Must(Document.Create(id: "doc_2"));
                     var freshProposal = Must(freshDocument.Propose());
                     var succeeding = new SucceedingProposalHandler();
                     var accepted = freshProposal.Accept(new ProposalAcceptedPayload { DocumentId = "doc_2" }, succeeding);
@@ -463,25 +463,25 @@ public sealed class WorkspaceCodegenAtomicityTests {
                     if (freshDocument.Revision != 2)
                         return $"successful accept left document revision {freshDocument.Revision}";
 
-                    var missing = Must(Must(Document.Create(id: "doc_3", db: port)).Propose());
+                    var missing = Must(Must(Document.Create(id: "doc_3")).Propose());
                     var unwired = missing.Accept(new ProposalAcceptedPayload { DocumentId = "doc_3" }, null);
                     if (unwired.IsSuccess || unwired.Error?.Kind != DomainFailureKind.MissingHandler)
                         return "unwired accept did not fail MissingHandler";
                     if (!missing.Accepted || missing.CurrentStage != ProposalStage.Accepted)
                         return "unwired accept did not retain plain effects";
 
-                    var feed = Must(DocumentFeed.Create(id: "feed_1", db: port));
+                    var feed = Must(DocumentFeed.Create(id: "feed_1"));
                     var failedJoin = feed.Join(new FailingEntryHandler());
                     if (failedJoin.IsSuccess || failedJoin.Error?.Kind != DomainFailureKind.Constraint)
                         return "failing join handler did not return Constraint failure";
                     if (feed.EntryCount != 1 || feed.Entries.Count != 1)
                         return $"failed join did not retain plain effects: count={feed.EntryCount} entries={feed.Entries.Count}";
-                    var okFeed = Must(DocumentFeed.Create(id: "feed_2", db: port));
+                    var okFeed = Must(DocumentFeed.Create(id: "feed_2"));
                     if (!okFeed.Join(new SucceedingEntryHandler()).IsSuccess
                         || okFeed.EntryCount != 1 || okFeed.Entries.Count != 1)
                         return "fresh join did not succeed";
 
-                    var parity = Must(ParityReport.Create(id: "parity_1", db: port));
+                    var parity = Must(ParityReport.Create(id: "parity_1"));
                     var parityFail = new FailingParityHandler();
                     var failedComplete = parity.Complete(parityFail);
                     if (failedComplete.IsSuccess || failedComplete.Error?.Kind != DomainFailureKind.Constraint)
@@ -490,7 +490,7 @@ public sealed class WorkspaceCodegenAtomicityTests {
                         return "failed parity complete did not retain plain effect";
                     if (parityFail.Versions.Count != 1 || parityFail.Versions[0] != 1)
                         return $"failing parity handler saw wrong version: {string.Join(",", parityFail.Versions)}";
-                    var freshParity = Must(ParityReport.Create(id: "parity_2", db: port));
+                    var freshParity = Must(ParityReport.Create(id: "parity_2"));
                     var paritySuccess = new SucceedingParityHandler();
                     var parityOk = freshParity.Complete(paritySuccess);
                     if (!parityOk.IsSuccess || !freshParity.Completed)
@@ -498,7 +498,7 @@ public sealed class WorkspaceCodegenAtomicityTests {
                     if (paritySuccess.Versions.Count != 1 || paritySuccess.Versions[0] != 1)
                         return "fresh parity complete saw wrong event version";
 
-                    var run = Must(DecompositionRun.Create(id: "decomp_1", db: port));
+                    var run = Must(DecompositionRun.Create(id: "decomp_1"));
                     var draftFail = new FailingDraftHandler();
                     var failedDraft = run.PublishDraft(draftFail);
                     if (failedDraft.IsSuccess || failedDraft.Error?.Kind != DomainFailureKind.Constraint)
@@ -507,7 +507,7 @@ public sealed class WorkspaceCodegenAtomicityTests {
                         return "failed publish did not retain plain effect";
                     if (draftFail.Versions.Count != 1 || draftFail.Versions[0] != 1)
                         return $"failing draft handler saw wrong version: {string.Join(",", draftFail.Versions)}";
-                    var freshRun = Must(DecompositionRun.Create(id: "decomp_2", db: port));
+                    var freshRun = Must(DecompositionRun.Create(id: "decomp_2"));
                     var draftSuccess = new SucceedingDraftHandler();
                     var draftOk = freshRun.PublishDraft(draftSuccess);
                     if (!draftOk.IsSuccess || !freshRun.Published)

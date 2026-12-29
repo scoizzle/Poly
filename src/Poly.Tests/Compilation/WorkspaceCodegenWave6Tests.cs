@@ -579,7 +579,7 @@ public sealed class WorkspaceCodegenWave6ContractTests {
                         return "unwired event handler did not fail closed";
 
                     _ = Must(Entitlement.Create(id: "e1", limit: 4, used: 1, db: port));
-                    var allowed = quota.DelegateUsage(2, new Access()).GetAwaiter().GetResult();
+                    var allowed = quota.DelegateUsageAsync(2, new Access()).GetAwaiter().GetResult();
                     if (!allowed.IsSuccess)
                         return $"threaded access interface failed: {allowed.ErrorMessage}";
                     return "ok";
@@ -593,7 +593,7 @@ public sealed class WorkspaceCodegenWave6ContractTests {
         await Assert.That(mcpHandlers).Contains("public QuotaMeterActions(McpDbContext db, IBillingEntitlementAccess billingEntitlementAccess)");
         await Assert.That(mcpHandlers).Contains("ArgumentNullException.ThrowIfNull(billingEntitlementAccess);");
         await Assert.That(mcpHandlers).Contains("DelegateUsageAsync(");
-        await Assert.That(mcpHandlers).Contains("entity.DelegateUsage(quantity, _billingEntitlementAccess)");
+        await Assert.That(mcpHandlers).Contains("entity.DelegateUsageAsync(quantity, _billingEntitlementAccess, ct)");
         var authoringHandlers = files["Authoring/AuthoringHandlers.cs"];
         await Assert.That(authoringHandlers).Contains("public ProposalActions(AuthoringDbContext db, IAcceptedHandler? acceptedHandler = null)");
         await Assert.That(authoringHandlers).Contains("public async Task<DomainResult> AcceptAsync(");

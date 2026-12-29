@@ -176,6 +176,7 @@ public sealed class WorkspaceCompiler {
 
         var completed = results.Select(result => result!).ToList();
         WorkspaceCSharpGenerator.ReprintAsyncContractEventProducers(completed);
+        WorkspaceCSharpGenerator.ReprintCrossDomainProducerHandlers(completed);
         return new WorkspaceCompileResult(completed);
     }
 

@@ -457,4 +457,64 @@ public sealed class CrossDomainDirectCallRuntimeTests {
         await Assert.That(port.TypeReference).IsTypeOf<NamedTypeReference>();
         await Assert.That(((NamedTypeReference)port.TypeReference!).TypeName).IsEqualTo("IBillingEntitlementAccess");
     }
+    [Test]
+    public async Task KeyFieldReads_RelationshipAndRefParameter_ResolveFromKeyInHand() {
+        const string mcp = """
+            domain Mcp
+            uses billing
+
+            Quota: entity {
+              Id: Text
+              Link: Entitlement optional
+              LinkIdCopy: Text default("")
+              RefIdCopy: Text default("")
+              ReadLinkId: action {
+                assign LinkIdCopy to Link.Id
+                assign LinkIdCopy to Link.Id
+                assign LinkIdCopy to Link.Id
+              }
+              ReadRefId: action (run: EntitlementRef) {
+                assign RefIdCopy to run.Id
+              }
+            }
+            """;
+        var compiled = Compile(("billing.poly", Billing), ("mcp.poly", mcp));
+        await Assert.That(compiled.Succeeded).IsTrue().Because(Diagnostics(compiled));
+        var simulator = new WorkspaceSimulator(compiled);
+        // No producer row exists: the key value in hand still answers key-field reads.
+        var quota = simulator.Create("mcp", "Quota", Props(("Id", "q_key"), ("LinkId", "ghost")));
+        await Assert.That(quota.Succeeded).IsTrue().Because(quota.Message ?? "");
+        var readLink = simulator.Invoke("mcp", quota.InstanceId!, "ReadLinkId");
+        await Assert.That(readLink.Succeeded).IsTrue().Because(readLink.Message ?? "");
+        await Assert.That(Value(simulator, "mcp", quota.InstanceId!, "LinkIdCopy")).IsEqualTo("ghost");
+        var readRef = simulator.Invoke("mcp", quota.InstanceId!, "ReadRefId",
+            new Dictionary<string, object?> { ["run"] = new Dictionary<string, object?> { ["Id"] = "ghost" } });
+        await Assert.That(readRef.Succeeded).IsTrue().Because(readRef.Message ?? "");
+        await Assert.That(Value(simulator, "mcp", quota.InstanceId!, "RefIdCopy")).IsEqualTo("ghost");
+    }
+
+    [Test]
+    public async Task OptionalRelationship_NullKeyFieldRead_FailsMissingTargetWithoutTarget() {
+        const string mcp = """
+            domain Mcp
+            uses billing
+
+            Quota: entity {
+              Id: Text
+              Link: Entitlement optional
+              Copy: Text default("")
+              ReadId: action { assign Copy to Link.Id }
+            }
+            """;
+        var compiled = Compile(("billing.poly", Billing), ("mcp.poly", mcp));
+        await Assert.That(compiled.Succeeded).IsTrue().Because(Diagnostics(compiled));
+        var simulator = new WorkspaceSimulator(compiled);
+        var quota = simulator.Create("mcp", "Quota", Props(("Id", "q_null")));
+        await Assert.That(quota.Succeeded).IsTrue().Because(quota.Message ?? "");
+        var read = simulator.Invoke("mcp", quota.InstanceId!, "ReadId");
+        await Assert.That(read.Succeeded).IsFalse();
+        await Assert.That(read.Failure!.Kind).IsEqualTo(FailureKind.MissingTarget);
+        await Assert.That(read.Failure.ElementPath).Contains("Entitlement");
+    }
+
 }

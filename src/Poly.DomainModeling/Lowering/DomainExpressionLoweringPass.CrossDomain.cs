@@ -10,6 +10,8 @@ namespace Poly.DomainModeling.Lowering;
 // Direct cross-domain member reads (field and policy) through the threaded access port.
 public sealed partial class DomainExpressionLoweringPass {
     private LoweredExpression LowerCrossDomainMemberRead(CrossDomainMemberReadMetadata read) {
+        if (TryLowerCrossDomainKeyFieldRead(read) is { } keyRead)
+            return keyRead;
         var target = read.Target;
         var surface = target.Surface
             ?? throw new InvalidOperationException(
@@ -53,6 +55,59 @@ public sealed partial class DomainExpressionLoweringPass {
                 $"Cross-domain read '{target.Entity}.{memberName}' requires a result-returning or bool-predicate lowering context.");
         }
         return new LoweredExpression(statements, [result], new Member(result, "Value"));
+    }
+
+
+    /// <summary>
+    /// A key field read from an <c>&lt;Entity&gt;Ref</c> parameter or a direct relationship is answered
+    /// from the key value already in hand, with no producer query.
+    /// </summary>
+    private LoweredExpression? TryLowerCrossDomainKeyFieldRead(CrossDomainMemberReadMetadata read) {
+        if (read.Field is not { } field)
+            return null;
+        var target = read.Target;
+        var keyIndex = -1;
+        for (var i = 0; i < target.KeyFields.Count; i++) {
+            if (string.Equals(target.KeyFields[i].Name, field.Name, StringComparison.Ordinal)) {
+                keyIndex = i;
+                break;
+            }
+        }
+        if (keyIndex < 0)
+            return null;
+        var keys = CrossDomainKeyArguments(target);
+        if (keyIndex >= keys.Count)
+            return null;
+        var keyValue = keys[keyIndex];
+        var mayBeNull = target.SourceKind == CrossDomainAccessSourceKind.Relationship
+            && target.DerivedKeyPropertyName is { Length: > 0 } derived
+            && _domain.Types.OfType<Entity>().FirstOrDefault(entity =>
+                    string.Equals(entity.Name, _context.SourceEntityName, StringComparison.Ordinal)) is { } source
+            && DirectRelationshipFacts.TryGetProperty(_domain, source, derived, _analysis, out var keyProperty)
+            && !EntityStructureAnalyzer.IsRequired(keyProperty);
+        if (!mayBeNull)
+            return new LoweredExpression([], [], keyValue);
+        var result = _names.Next("crossKey");
+        var statements = new List<Node> { new Assignment(result, keyValue) };
+        if (_context.ActionResultType is { } resultType) {
+            var callerPath = _context.ActionName is { } actionName
+                ? $"{_context.ActionEntityName ?? _context.SourceEntityName}.{actionName}"
+                : null;
+            var missingPath = CrossDomainPorts.MissingTargetPath(target.Key);
+            var elementPath = callerPath is null ? missingPath : $"{callerPath}.{missingPath}";
+            statements.Add(new IfStatement(
+                new Equal(result, new Constant(null!)),
+                new Block([FailureLowering.Return(resultType, new FailureLowering.Spec(
+                    FailureKind.MissingTarget,
+                    new Constant($"{target.Entity} not found."),
+                    elementPath))])));
+        }
+        else if (_context.BoolPredicateFailsClosed) {
+            statements.Add(new IfStatement(
+                new Equal(result, new Constant(null!)),
+                new Block([new Return(new Constant(false))])));
+        }
+        return new LoweredExpression(statements, [result], result);
     }
 
     private Parameter CrossDomainPortParameter(CrossDomainAccessTarget target) {

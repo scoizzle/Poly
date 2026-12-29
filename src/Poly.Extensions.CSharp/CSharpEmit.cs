@@ -84,7 +84,7 @@ public static class CSharpEmit {
             ["System.Diagnostics.CodeAnalysis", "System.Threading", "System.Threading.Tasks", "Microsoft.EntityFrameworkCore", "Microsoft.EntityFrameworkCore.Storage"],
             "Poly.Runtime", RuntimeSupport.Types, null);
         var runtime = new CSharpWriter(simplifyGenerated: true).Write(unit);
-        return runtime + WorkspaceTransactionSource() + RuntimeStorageSource() + DbContextSource();
+        return runtime + WorkspaceTransactionSource() + RuntimeStorageSource() + CrossDomainReadSource() + DbContextSource();
     }
 
     /// <summary>The shared ambient transaction scope and provider connection matching for workspace hosts.</summary>
@@ -468,6 +468,100 @@ public static class CSharpEmit {
                     this.ChangeTracker.AutoDetectChangesEnabled = autoDetect;
                 }
             }
+        }
+        """;
+
+    /// <summary>
+    /// The per-action ambient cache shared by generated direct cross-domain access adapters: repeated
+    /// reads of one referenced producer entity within one action execution reuse the loaded row or
+    /// policy result, and a mutating call invalidates every enclosing scope.
+    /// </summary>
+    internal static string CrossDomainReadSource() => """
+
+
+        /// <summary>Per-action direct cross-domain read cache; a mutating call invalidates enclosing scopes.</summary>
+        public sealed class CrossDomainReadScope : System.IDisposable
+        {
+            private static readonly System.Threading.AsyncLocal<CrossDomainReadScope?> Current = new();
+            private readonly System.Collections.Generic.Dictionary<string, object?> _values = new(System.StringComparer.Ordinal);
+            private readonly CrossDomainReadScope? _parent;
+            private bool _disposed;
+
+            private CrossDomainReadScope(CrossDomainReadScope? parent) {
+                _parent = parent;
+            }
+
+            public static CrossDomainReadScope Begin() {
+                var scope = new CrossDomainReadScope(Current.Value);
+                Current.Value = scope;
+                return scope;
+            }
+
+            public static bool TryGet(string key, out object? value) {
+                for (var scope = Current.Value; scope is not null; scope = scope._parent) {
+                    lock (scope._values) {
+                        if (scope._values.TryGetValue(key, out value))
+                            return true;
+                    }
+                }
+                value = null;
+                return false;
+            }
+
+            public static void Set(string key, object? value) {
+                var scope = Current.Value;
+                if (scope is null)
+                    return;
+                lock (scope._values)
+                    scope._values[key] = value;
+            }
+
+            public static void Invalidate() {
+                for (var scope = Current.Value; scope is not null; scope = scope._parent) {
+                    lock (scope._values)
+                        scope._values.Clear();
+                }
+            }
+
+            public void Dispose() {
+                if (_disposed)
+                    return;
+                _disposed = true;
+                if (System.Object.ReferenceEquals(Current.Value, this))
+                    Current.Value = _parent;
+            }
+        }
+
+        /// <summary>Cache helpers for generated direct cross-domain access adapters.</summary>
+        public static class CrossDomainReadCache
+        {
+            public static CrossDomainReadScope BeginScope() => CrossDomainReadScope.Begin();
+
+            public static string CacheKey(string scope, params object?[] parts) {
+                var builder = new System.Text.StringBuilder(scope);
+                foreach (var part in parts) {
+                    if (part is null) {
+                        builder.Append("|null");
+                        continue;
+                    }
+                    var text = System.Convert.ToString(part, System.Globalization.CultureInfo.InvariantCulture) ?? "";
+                    builder.Append('|').Append(text.Length).Append(':').Append(text);
+                }
+                return builder.ToString();
+            }
+
+            public static bool TryGet<T>(string key, out T? value) where T : class {
+                if (CrossDomainReadScope.TryGet(key, out var raw)) {
+                    value = raw as T;
+                    return true;
+                }
+                value = null;
+                return false;
+            }
+
+            public static void Set(string key, object? value) => CrossDomainReadScope.Set(key, value);
+
+            public static void Invalidate() => CrossDomainReadScope.Invalidate();
         }
         """;
 
@@ -878,7 +972,8 @@ public static class DomainSessionEmitExtensions {
         this DomainSession session,
         Domain domain,
         CleanAnalysis analysis,
-        IReadOnlySet<string> asyncEventHandlerInterfaces) {
+        IReadOnlySet<string> asyncEventHandlerInterfaces,
+        IReadOnlySet<string>? neededCompositePolicyMethods = null) {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(analysis);
@@ -892,11 +987,13 @@ public static class DomainSessionEmitExtensions {
         var writer = attempt.Writer;
         var catalog = attempt.Catalog;
         catalog.AsyncContractEventHandlers = asyncEventHandlerInterfaces;
+        catalog.NeededCompositePolicyMethods = neededCompositePolicyMethods;
         // Files come in registration order: entities in domain order, then the scaffolding.
         // Snapshot first: registering a file appends to the catalog being enumerated.
         var entityTrees = catalog.Artifacts.Where(a => a.Descriptor.Id.Type == EntityType).ToList();
         var accessPlan = CrossDomainAccessPlan.Create(
-            domain, [.. entityTrees.SelectMany(TypesOf)], asyncEventHandlerInterfaces);
+            domain, [.. entityTrees.SelectMany(TypesOf)], asyncEventHandlerInterfaces,
+            session.Compile(domain, analysis).VmAnalysis);
         foreach (var tree in entityTrees) {
             var entityName = tree.Descriptor.Id.Segments[^1];
             // Host top-level statements are global Program, so an entity of that name keeps its
@@ -929,7 +1026,7 @@ public static class DomainSessionEmitExtensions {
         catalog.Register(runtimeTree);
         var runtimeSource = writer.Write(runtimeUnit);
         if (needsEfRuntime)
-            runtimeSource += CSharpEmit.WorkspaceTransactionSource() + CSharpEmit.RuntimeStorageSource() + CSharpEmit.DbContextSource();
+            runtimeSource += CSharpEmit.WorkspaceTransactionSource() + CSharpEmit.RuntimeStorageSource() + CSharpEmit.CrossDomainReadSource() + CSharpEmit.DbContextSource();
         files.Add(("Poly.Runtime.cs", runtimeSource));
         catalog.Register(ContributedFile.Create(
             domain, "Poly.Runtime.cs", runtimeSource, EmitProducer, [runtimeTree.Descriptor.Id]));
@@ -967,7 +1064,9 @@ public static class DomainSessionEmitExtensions {
         var catalog = attempt.Catalog;
         var accessPlan = CrossDomainAccessPlan.Create(
             domain,
-            [.. catalog.Artifacts.Where(static a => a.Descriptor.Id.Type == EntityType).SelectMany(TypesOf)]);
+            [.. catalog.Artifacts.Where(static a => a.Descriptor.Id.Type == EntityType).SelectMany(TypesOf)],
+            new HashSet<string>(StringComparer.Ordinal),
+            session.Compile(domain, analysis).VmAnalysis);
         var types = catalog.Artifacts
             .Where(static a => a.Descriptor.Id.Type is EntityType or ScaffoldingType)
             .SelectMany(TypesOf)
@@ -998,7 +1097,9 @@ public static class DomainSessionEmitExtensions {
         var catalog = attempt.Catalog;
         var accessPlan = CrossDomainAccessPlan.Create(
             domain,
-            [.. catalog.Artifacts.Where(static a => a.Descriptor.Id.Type == EntityType).SelectMany(TypesOf)]);
+            [.. catalog.Artifacts.Where(static a => a.Descriptor.Id.Type == EntityType).SelectMany(TypesOf)],
+            new HashSet<string>(StringComparer.Ordinal),
+            session.Compile(domain, analysis).VmAnalysis);
         var types = catalog.Artifacts
             .Where(static a => a.Descriptor.Id.Type is EntityType or ScaffoldingType)
             .SelectMany(TypesOf)
@@ -1038,7 +1139,9 @@ public static class DomainSessionEmitExtensions {
             return new EmitRefusal(errors) { Catalog = catalog };
         var accessPlan = CrossDomainAccessPlan.Create(
             domain,
-            [.. catalog.Artifacts.Where(static a => a.Descriptor.Id.Type == EntityType).SelectMany(TypesOf)]);
+            [.. catalog.Artifacts.Where(static a => a.Descriptor.Id.Type == EntityType).SelectMany(TypesOf)],
+            new HashSet<string>(StringComparer.Ordinal),
+            session.Compile(domain, analysis).VmAnalysis);
         var types = catalog.Artifacts
             .Where(static a => a.Descriptor.Id.Type is EntityType or ScaffoldingType)
             .SelectMany(TypesOf)
@@ -1452,7 +1555,8 @@ public static class DomainSessionEmitExtensions {
         var accessPlan = CrossDomainAccessPlan.Create(
             domain,
             [.. catalog.Artifacts.Where(artifact => artifact.Descriptor.Id.Type == ScaffoldingType).SelectMany(TypesOf)],
-            asyncEventHandlerInterfaces);
+            asyncEventHandlerInterfaces,
+            compiled.VmAnalysis);
         var types = TypesOf(scaffolding)
             .Where(type => !excludedTypeNames.Contains(type.Name))
             .Select(accessPlan.TransformType)

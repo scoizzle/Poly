@@ -58,6 +58,12 @@ public static class CrossDomainPorts {
         return candidate;
     }
 
+    /// <summary>The Async-suffixed name of a generated async module method.</summary>
+    public static string AsyncName(string methodName) {
+        ArgumentException.ThrowIfNullOrEmpty(methodName);
+        return methodName.EndsWith("Async", StringComparison.Ordinal) ? methodName : methodName + "Async";
+    }
+
     public static string ActionMethodName(string actionName) {
         ArgumentException.ThrowIfNullOrEmpty(actionName);
         return actionName;

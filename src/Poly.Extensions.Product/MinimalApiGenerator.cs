@@ -84,7 +84,10 @@ public sealed partial class MinimalApiGenerator {
         _crossDomainPlan ??= CrossDomainAccessPlan.Create(
             _domain,
             _catalog?.AllTypes() ?? [],
-            _catalog?.AsyncContractEventHandlers ?? new HashSet<string>(StringComparer.Ordinal));
+            _catalog?.AsyncContractEventHandlers ?? new HashSet<string>(StringComparer.Ordinal),
+            _catalog is null
+                ? Poly.DomainModeling.Compile.DomainSession.AnalyzeModule([], CSharpTypeSystem.Shared)
+                : RuntimeAnalysisCache.Session(_domain).Compile(_domain, _analysis.RequireClean()).VmAnalysis);
 
     private bool IsAsyncEntityMethod(string entityName, string methodName) =>
         CrossDomainPlan.IsAsync(entityName, methodName);
@@ -92,8 +95,30 @@ public sealed partial class MinimalApiGenerator {
     private bool MayMutateAcrossDomain(string entityName, string methodName) =>
         CrossDomainPlan.ActionMayMutateAcrossDomain(entityName, methodName);
 
-    private Node AwaitIfAsync(string entityName, string methodName, Node call) =>
-        IsAsyncEntityMethod(entityName, methodName) ? ConfiguredAwait(call) : call;
+    private string GeneratedEntityMethodName(string entityName, string methodName) =>
+        IsAsyncEntityMethod(entityName, methodName)
+            ? CrossDomainAccessPlan.AsyncName(methodName)
+            : methodName;
+
+    private Node CrossDomainReadScope(Node body) =>
+        CrossDomainPlan.HasCrossDomainCalls
+            ? new UsingStatement(
+                new Invoke(new Member(
+                    new NamedTypeReference("CrossDomainReadCache", "Poly.Runtime"), "BeginScope")),
+                body)
+            : body;
+
+    private Node EntityInvocation(
+        string entityName, string methodName, Node target, IReadOnlyList<Node> arguments, Node? ct) {
+        var isAsync = IsAsyncEntityMethod(entityName, methodName);
+        List<Node> callArguments = [.. arguments];
+        if (isAsync && ct is not null)
+            callArguments.Add(ct);
+        var call = new Invoke(
+            new Member(target, isAsync ? CrossDomainAccessPlan.AsyncName(methodName) : methodName),
+            [.. callArguments]);
+        return isAsync ? ConfiguredAwait(call) : call;
+    }
 
     private ApiRoute RouteFor(ApiRouteKind kind, Entity entity, string? action = null) =>
         Routes.FirstOrDefault(route => route.Kind == kind

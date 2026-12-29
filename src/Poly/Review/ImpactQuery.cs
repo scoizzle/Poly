@@ -223,19 +223,21 @@ internal sealed class ImpactQueries {
 
         var directories = new List<WatchedDirectory>();
         var seenDirectories = new HashSet<string>(StringComparer.Ordinal);
+        var traversedDirectories = new HashSet<string>(StringComparer.Ordinal);
         void WatchDirectories(string root) {
             var pending = new Stack<string>();
             if (Directory.Exists(root))
                 pending.Push(Path.GetFullPath(root));
             while (pending.TryPop(out var current)) {
-                if (!seenDirectories.Add(current))
+                if (!traversedDirectories.Add(current))
                     continue;
                 DirectoryInfo info;
                 try {
                     info = new DirectoryInfo(current);
                     if (!info.Exists)
                         continue;
-                    directories.Add(new(current, info.LastWriteTimeUtc.Ticks));
+                    if (seenDirectories.Add(current))
+                        directories.Add(new(current, info.LastWriteTimeUtc.Ticks));
                 }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) {
                     continue;
@@ -255,10 +257,18 @@ internal sealed class ImpactQueries {
                 }
             }
         }
+        void WatchDirectorySnapshot(ProjectGraphDirectory directory) {
+            if (seenDirectories.Add(directory.Path))
+                directories.Add(new WatchedDirectory(directory.Path, directory.Ticks));
+        }
         if (Directory.Exists(full))
             WatchDirectories(full);
         else if (File.Exists(full))
             WatchDirectories(Path.GetDirectoryName(full)!);
+        foreach (var reference in resolvedReferences) {
+            if (Directory.Exists(reference))
+                WatchDirectories(reference);
+        }
 
         var graph = await ProjectGraphLoader.LoadAsync(full, cancellationToken,
             allowProjectEvaluation: _allowProjectEvaluation,
@@ -377,6 +387,8 @@ internal sealed class ImpactQueries {
         foreach (var node in graph.Nodes) {
             foreach (var buildFile in node.BuildFiles)
                 WatchSnapshot(buildFile);
+            foreach (var buildDirectory in node.BuildDirectories)
+                WatchDirectorySnapshot(buildDirectory);
             WatchFile(node.FullPath);
         }
         foreach (var project in projects) {
@@ -626,6 +638,8 @@ internal sealed class ImpactQueries {
         foreach (var node in graph.Nodes.OrderBy(static node => node.RelativePath, StringComparer.Ordinal)) {
             foreach (var buildFile in node.BuildFiles.OrderBy(static file => file.Path, StringComparer.Ordinal))
                 text.Append("  build ").Append(buildFile.Path).Append(' ').Append(buildFile.Length).Append(':').Append(buildFile.Ticks).Append('\n');
+            foreach (var buildDirectory in node.BuildDirectories.OrderBy(static directory => directory.Path, StringComparer.Ordinal))
+                text.Append("  builddir ").Append(buildDirectory.Path).Append(' ').Append(buildDirectory.Ticks).Append('\n');
         }
         foreach (var reference in references.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)) {
             text.Append("ext ").Append(reference).Append(' ');

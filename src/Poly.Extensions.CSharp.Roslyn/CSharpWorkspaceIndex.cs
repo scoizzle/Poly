@@ -60,7 +60,7 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
     private readonly Dictionary<string, CSharpReferenceAnswer> _searchCache = new(StringComparer.Ordinal);
     private readonly Queue<string> _searchCacheOrder = new();
     private readonly object _cacheGate = new();
-    private IReadOnlyList<ISymbol>? _metadataSymbols;
+    private readonly Dictionary<string, IReadOnlyList<ISymbol>> _metadataSymbolsByProject = new(StringComparer.Ordinal);
     private HashSet<string>? _metadataNames;
     private bool _metadataNamesUnavailable;
 
@@ -317,8 +317,9 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
                     cancellationToken.ThrowIfCancellationRequested();
                     switch (node) {
                         case AttributeSyntax attribute:
-                            if (model.GetSymbolInfo(attribute, cancellationToken).Symbol is IMethodSymbol attributeConstructor
-                                && (MatchesTarget(attributeConstructor, identity)
+                            if (BoundSymbols(model.GetSymbolInfo(attribute, cancellationToken))
+                                .OfType<IMethodSymbol>()
+                                .Any(attributeConstructor => MatchesTarget(attributeConstructor, identity)
                                     || target is INamedTypeSymbol attributeType
                                     && SymbolEqualityComparer.Default.Equals(attributeConstructor.ContainingType, attributeType)))
                                 AddWorkspaceHit(hitList, attribute.Name.GetLocation(), "call", attribute.Name.ToString(),
@@ -326,8 +327,7 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
                             break;
                         case SimpleNameSyntax name when name.Parent is not AttributeSyntax && documentNames.Contains(name.Identifier.ValueText):
                             var info = model.GetSymbolInfo(name, cancellationToken);
-                            var found = info.Symbol;
-                            if (found is null || !MatchesTarget(found, identity))
+                            if (!BoundSymbols(info).Any(found => MatchesTarget(found, identity)))
                                 break;
                             var kind = IsCallSiteFor(name, target) ? "call"
                                 : target is ITypeSymbol or INamespaceSymbol ? "type"
@@ -336,51 +336,51 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
                                 Enclosing(model, name.GetLocation()), projectName);
                             break;
                         case ObjectCreationExpressionSyntax creation when target is IMethodSymbol { MethodKind: MethodKind.Constructor }:
-                            if (model.GetSymbolInfo(creation, cancellationToken).Symbol is IMethodSymbol creationConstructor
-                                && MatchesTarget(creationConstructor, identity))
+                            if (BoundSymbols(model.GetSymbolInfo(creation, cancellationToken))
+                                .OfType<IMethodSymbol>().Any(creationConstructor => MatchesTarget(creationConstructor, identity)))
                                 AddWorkspaceHit(hitList, creation.Type.GetLocation(), "call", creation.Type.ToString(),
                                     Enclosing(model, creation.Type.GetLocation()), projectName);
                             break;
                         case ImplicitObjectCreationExpressionSyntax implicitCreation when target is IMethodSymbol { MethodKind: MethodKind.Constructor }:
-                            if (model.GetSymbolInfo(implicitCreation, cancellationToken).Symbol is IMethodSymbol implicitConstructor
-                                && MatchesTarget(implicitConstructor, identity))
+                            if (BoundSymbols(model.GetSymbolInfo(implicitCreation, cancellationToken))
+                                .OfType<IMethodSymbol>().Any(implicitConstructor => MatchesTarget(implicitConstructor, identity)))
                                 AddWorkspaceHit(hitList, implicitCreation.NewKeyword.GetLocation(), "call", "new()",
                                     Enclosing(model, implicitCreation.NewKeyword.GetLocation()), projectName);
                             break;
                         case ConstructorInitializerSyntax initializer when target is IMethodSymbol { MethodKind: MethodKind.Constructor }:
-                            if (model.GetSymbolInfo(initializer, cancellationToken).Symbol is IMethodSymbol initializerConstructor
-                                && MatchesTarget(initializerConstructor, identity))
+                            if (BoundSymbols(model.GetSymbolInfo(initializer, cancellationToken))
+                                .OfType<IMethodSymbol>().Any(initializerConstructor => MatchesTarget(initializerConstructor, identity)))
                                 AddWorkspaceHit(hitList, initializer.ThisOrBaseKeyword.GetLocation(), "call",
                                     initializer.ThisOrBaseKeyword.ValueText,
                                     Enclosing(model, initializer.ThisOrBaseKeyword.GetLocation()), projectName);
                             break;
                         case ElementAccessExpressionSyntax element when target is IPropertySymbol { Parameters.IsEmpty: false }:
-                            if (model.GetSymbolInfo(element, cancellationToken).Symbol is IPropertySymbol indexer
-                                && MatchesTarget(indexer, identity))
+                            if (BoundSymbols(model.GetSymbolInfo(element, cancellationToken))
+                                .OfType<IPropertySymbol>().Any(indexer => MatchesTarget(indexer, identity)))
                                 AddWorkspaceHit(hitList, element.ArgumentList.GetLocation(), "call", "[]",
                                     Enclosing(model, element.ArgumentList.GetLocation()), projectName);
                             break;
                         case BinaryExpressionSyntax binary when target is IMethodSymbol { MethodKind: MethodKind.UserDefinedOperator }:
-                            if (model.GetSymbolInfo(binary, cancellationToken).Symbol is IMethodSymbol binaryOperator
-                                && MatchesTarget(binaryOperator, identity))
+                            if (BoundSymbols(model.GetSymbolInfo(binary, cancellationToken))
+                                .OfType<IMethodSymbol>().Any(binaryOperator => MatchesTarget(binaryOperator, identity)))
                                 AddWorkspaceHit(hitList, binary.OperatorToken.GetLocation(), "call", binary.OperatorToken.Text,
                                     Enclosing(model, binary.OperatorToken.GetLocation()), projectName);
                             break;
                         case PrefixUnaryExpressionSyntax prefix when target is IMethodSymbol { MethodKind: MethodKind.UserDefinedOperator }:
-                            if (model.GetSymbolInfo(prefix, cancellationToken).Symbol is IMethodSymbol unaryOperator
-                                && MatchesTarget(unaryOperator, identity))
+                            if (BoundSymbols(model.GetSymbolInfo(prefix, cancellationToken))
+                                .OfType<IMethodSymbol>().Any(unaryOperator => MatchesTarget(unaryOperator, identity)))
                                 AddWorkspaceHit(hitList, prefix.OperatorToken.GetLocation(), "call", prefix.OperatorToken.Text,
                                     Enclosing(model, prefix.OperatorToken.GetLocation()), projectName);
                             break;
                         case PostfixUnaryExpressionSyntax postfix when target is IMethodSymbol { MethodKind: MethodKind.UserDefinedOperator }:
-                            if (model.GetSymbolInfo(postfix, cancellationToken).Symbol is IMethodSymbol postfixOperator
-                                && MatchesTarget(postfixOperator, identity))
+                            if (BoundSymbols(model.GetSymbolInfo(postfix, cancellationToken))
+                                .OfType<IMethodSymbol>().Any(postfixOperator => MatchesTarget(postfixOperator, identity)))
                                 AddWorkspaceHit(hitList, postfix.OperatorToken.GetLocation(), "call", postfix.OperatorToken.Text,
                                     Enclosing(model, postfix.OperatorToken.GetLocation()), projectName);
                             break;
                         case CastExpressionSyntax cast when target is IMethodSymbol { MethodKind: MethodKind.Conversion }:
-                            if (model.GetSymbolInfo(cast, cancellationToken).Symbol is IMethodSymbol conversion
-                                && MatchesTarget(conversion, identity))
+                            if (BoundSymbols(model.GetSymbolInfo(cast, cancellationToken))
+                                .OfType<IMethodSymbol>().Any(conversion => MatchesTarget(conversion, identity)))
                                 AddWorkspaceHit(hitList, cast.Type.GetLocation(), "call", cast.Type.ToString(),
                                     Enclosing(model, cast.Type.GetLocation()), projectName);
                             break;
@@ -422,6 +422,9 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
 
         static bool IsCallSiteFor(SimpleNameSyntax name, ISymbol target) =>
             CSharpReviewQueries.IsCallSite(name, target);
+
+        static IEnumerable<ISymbol> BoundSymbols(SymbolInfo info) =>
+            info.Symbol is { } symbol ? info.CandidateSymbols.Prepend(symbol) : info.CandidateSymbols;
     }
 
     private static List<string> DeclarationTokens(string query) {
@@ -440,6 +443,8 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         if (ContainsAnyToken(text, tokens))
             return true;
         var segment = query.Contains('.') ? query[(query.LastIndexOf('.') + 1)..] : query;
+        if (segment is "ctor" or "cctor")
+            return true;
         if ((segment.Equals("Item", StringComparison.Ordinal) || query.Contains("this[", StringComparison.OrdinalIgnoreCase))
             && text.Contains("this[", StringComparison.Ordinal))
             return true;
@@ -523,6 +528,7 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
                 }
             }
         }
+        CSharpReviewQueries.PreferSynthesizedProperties(matches, matchedProjects);
         IReadOnlyList<string> candidates = [];
         if (matches.Count == 0 && query.Contains('.')) {
             var pool = new List<ISymbol>();
@@ -576,11 +582,15 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
             if (!_metadataNamesUnavailable && !lookupNames.Any(_metadataNames!.Contains))
                 return ([], null);
         }
-        EnsureMetadataSymbols(cancellationToken);
-        var matches = _metadataSymbols!
-            .Where(symbol => CSharpReviewQueries.MayMatch(symbol, query) && CSharpReviewQueries.Matches(symbol, query))
-            .GroupBy(SymbolIdentity, StringComparer.Ordinal).Select(static group => group.First()).ToList();
-        return (matches, null);
+        foreach (var project in _projects) {
+            var symbols = EnsureMetadataSymbols(project, cancellationToken);
+            var matches = symbols
+                .Where(symbol => CSharpReviewQueries.MayMatch(symbol, query) && CSharpReviewQueries.Matches(symbol, query))
+                .GroupBy(SymbolIdentity, StringComparer.Ordinal).Select(static group => group.First()).ToList();
+            if (matches.Count > 0)
+                return (matches, null);
+        }
+        return ([], null);
     }
 
     private static List<string> MetadataLookupNames(string query) =>
@@ -648,10 +658,10 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         _metadataNames = names;
     }
 
-    private void EnsureMetadataSymbols(CancellationToken cancellationToken) {
-        if (_metadataSymbols is not null)
-            return;
-        var references = _states.Values.SelectMany(static state => state.ExternalReferences).Distinct().ToList();
+    private IReadOnlyList<ISymbol> EnsureMetadataSymbols(CSharpWorkspaceProject project, CancellationToken cancellationToken) {
+        if (_metadataSymbolsByProject.TryGetValue(project.Name, out var existing))
+            return existing;
+        var references = _states[project.Name].ExternalReferences.Distinct().ToList();
         var compilation = CSharpCompilation.Create("__ImpactMetadata", [], references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var seen = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
@@ -661,7 +671,8 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
             if (compilation.GetAssemblyOrModuleSymbol(reference) is IAssemblySymbol assembly)
                 CSharpReviewQueries.CollectMetadataSymbols(assembly.GlobalNamespace, seen, symbols);
         }
-        _metadataSymbols = symbols;
+        _metadataSymbolsByProject[project.Name] = symbols;
+        return symbols;
     }
 
     private enum AccessKind { Private, Internal, Protected, ProtectedOrInternal, Public }
@@ -718,11 +729,19 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
     }
 
     private bool DerivesFrom(CSharpWorkspaceProject project, ISymbol target, CancellationToken cancellationToken) {
-        var type = (target as INamedTypeSymbol ?? target.ContainingType)?.OriginalDefinition;
-        if (type is null)
+        var requiredTypes = new List<INamedTypeSymbol>();
+        for (ISymbol? current = target; current is not null and not INamespaceSymbol; current = current.ContainingSymbol) {
+            if (current.DeclaredAccessibility is not (Accessibility.Protected or Accessibility.ProtectedOrInternal or Accessibility.ProtectedAndInternal))
+                continue;
+            var container = current is INamedTypeSymbol type ? type.ContainingType : current.ContainingType;
+            if (container is not null
+                && !requiredTypes.Any(existing => SymbolEqualityComparer.Default.Equals(existing, container.OriginalDefinition)))
+                requiredTypes.Add(container.OriginalDefinition);
+        }
+        if (requiredTypes.Count == 0)
             return false;
         var compilation = GetCompilation(project.Name, cancellationToken);
-        return DerivesInNamespace(compilation.Assembly.GlobalNamespace, type, cancellationToken);
+        return requiredTypes.Any(requiredType => DerivesInNamespace(compilation.Assembly.GlobalNamespace, requiredType, cancellationToken));
 
         static bool DerivesInNamespace(INamespaceSymbol ns, INamedTypeSymbol targetType, CancellationToken token) {
             token.ThrowIfCancellationRequested();

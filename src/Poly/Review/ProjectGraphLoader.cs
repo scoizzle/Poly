@@ -8,6 +8,8 @@ namespace Poly.Hosting.Review;
 
 internal sealed record ProjectGraphFile(string Path, long Length, long Ticks);
 
+internal sealed record ProjectGraphDirectory(string Path, long Ticks);
+
 internal sealed record ProjectGraphNode(
     string FullPath,
     string RelativePath,
@@ -22,6 +24,7 @@ internal sealed record ProjectGraphNode(
     bool NeedsEvaluation,
     bool EvaluationAllowed,
     IReadOnlyList<ProjectGraphFile> BuildFiles,
+    IReadOnlyList<ProjectGraphDirectory> BuildDirectories,
     bool SettingsComplete);
 
 internal sealed record ProjectGraphEdge(string From, string To, bool Exists);
@@ -88,7 +91,7 @@ internal static class ProjectGraphLoader {
             .Select(project => cache.TryGetValue(project, out var node)
                 ? node with { RelativePath = Relative(root, node.FullPath) }
                 : new ProjectGraphNode(project, Relative(root, project), Path.GetFileNameWithoutExtension(project), false,
-                    [], [], false, new Dictionary<string, string>(), [], [], false, allowProjectEvaluation, [], true))
+                    [], [], false, new Dictionary<string, string>(), [], [], false, allowProjectEvaluation, [], [], true))
             .OrderBy(node => node.RelativePath, StringComparer.Ordinal)
             .ToList();
         var edges = nodes
@@ -119,12 +122,30 @@ internal static class ProjectGraphLoader {
                     continue;
                 if (allowedPath is not null && !allowedPath(current)) {
                     cache[current] = new ProjectGraphNode(current, Relative(root, current), Path.GetFileNameWithoutExtension(current),
-                        false, [], [], false, new Dictionary<string, string>(), [], [], false, allowProjectEvaluation, [], true);
+                        false, [], [], false, new Dictionary<string, string>(), [], [], false, allowProjectEvaluation, [], [], true);
                     continue;
                 }
                 var exists = File.Exists(current);
                 if (exists)
                     Stamp(current);
+                var directories = new Dictionary<string, ProjectGraphDirectory>(StringComparer.Ordinal);
+                ProjectGraphDirectory StampDirectory(string directory) {
+                    var fullDirectory = Path.GetFullPath(directory);
+                    if (directories.TryGetValue(fullDirectory, out var recorded))
+                        return recorded;
+                    DirectoryInfo info;
+                    try {
+                        info = new DirectoryInfo(fullDirectory);
+                        recorded = new ProjectGraphDirectory(fullDirectory, info.Exists ? info.LastWriteTimeUtc.Ticks : -1L);
+                    }
+                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) {
+                        recorded = new ProjectGraphDirectory(fullDirectory, -1L);
+                    }
+                    directories[fullDirectory] = recorded;
+                    return recorded;
+                }
+                if (exists)
+                    StampDirectory(Path.GetDirectoryName(current)!);
                 var needsEvaluation = exists && NeedsMSBuildEvaluation(current);
                 IReadOnlyList<string> references = [];
                 if (exists && !needsEvaluation)
@@ -134,12 +155,13 @@ internal static class ProjectGraphLoader {
                 else if (exists)
                     references = ReadProjectReferences(current);
                 var details = exists
-                    ? ReadProjectDetails(current, references, needsEvaluation, allowProjectEvaluation, Stamp, allowedPath)
+                    ? ReadProjectDetails(current, references, needsEvaluation, allowProjectEvaluation, Stamp, StampDirectory, allowedPath)
                     : Details.Empty;
                 cache[current] = new(
                     current, Relative(root, current), Path.GetFileNameWithoutExtension(current), exists, references,
                     details.Documents, details.IsTest, details.Options, details.ExternalReferences,
-                    details.InternalsVisibleTo, needsEvaluation, allowProjectEvaluation, details.BuildFiles, details.SettingsComplete);
+                    details.InternalsVisibleTo, needsEvaluation, allowProjectEvaluation, details.BuildFiles,
+                    directories.Values.ToList(), details.SettingsComplete);
                 foreach (var reference in references)
                     pending.Enqueue(reference);
             }
@@ -159,7 +181,7 @@ internal static class ProjectGraphLoader {
 
     private static Details ReadProjectDetails(
         string projectPath, IReadOnlyList<string> references, bool needsEvaluation, bool allowProjectEvaluation,
-        Func<string, ProjectGraphFile> stamp, Func<string, bool>? allowedPath) {
+        Func<string, ProjectGraphFile> stamp, Func<string, ProjectGraphDirectory> stampDirectory, Func<string, bool>? allowedPath) {
         XDocument document;
         try {
             document = LoadXml(projectPath);
@@ -168,7 +190,8 @@ internal static class ProjectGraphLoader {
             return Details.Empty with { BuildFiles = [stamp(Path.GetFullPath(projectPath))] };
         }
         var directory = Path.GetDirectoryName(projectPath)!;
-        var settings = ReadReachabilitySettings(projectPath, stamp, allowedPath);
+        RecordDirectoryTree(directory, stampDirectory);
+        var settings = ReadReachabilitySettings(projectPath, stamp, stampDirectory, allowedPath);
         string Property(string name) => document.Descendants()
             .Where(element => element.Name.LocalName == name && element.Parent?.Name.LocalName == "PropertyGroup")
             .FirstOrDefault(element => !HasCondition(element))?.Value.Trim() ?? "";
@@ -228,9 +251,9 @@ internal static class ProjectGraphLoader {
             var include = item.Attribute("Include")?.Value;
             var remove = item.Attribute("Remove")?.Value ?? item.Attribute("Exclude")?.Value;
             if (!string.IsNullOrWhiteSpace(include) && !ContainsVariable(include!))
-                docs.AddRange(ExpandCompilePattern(directory, include!, allowMissing: true));
+                docs.AddRange(ExpandCompilePattern(directory, include!, allowMissing: true, stampDirectory));
             if (!string.IsNullOrWhiteSpace(remove))
-                removes.AddRange(ExpandCompilePattern(directory, remove!, allowMissing: false));
+                removes.AddRange(ExpandCompilePattern(directory, remove!, allowMissing: false, stampDirectory));
         }
         var removed = removes.ToHashSet(StringComparer.Ordinal);
         var compile = docs.Where(path => !removed.Contains(path)).Distinct(StringComparer.Ordinal)
@@ -259,13 +282,37 @@ internal static class ProjectGraphLoader {
         bool Complete);
 
     private static ReachabilitySettings ReadReachabilitySettings(
-        string projectPath, Func<string, ProjectGraphFile> stamp, Func<string, bool>? allowedPath) {
-        var reader = new BuildSettingsReader(Path.GetFullPath(projectPath), stamp, allowedPath);
+        string projectPath, Func<string, ProjectGraphFile> stamp, Func<string, ProjectGraphDirectory> stampDirectory,
+        Func<string, bool>? allowedPath) {
+        var reader = new BuildSettingsReader(Path.GetFullPath(projectPath), stamp, stampDirectory, allowedPath);
         return reader.Read();
     }
 
+    private static void RecordDirectoryTree(string root, Func<string, ProjectGraphDirectory> stampDirectory) {
+        var pending = new Stack<string>();
+        if (Directory.Exists(root))
+            pending.Push(Path.GetFullPath(root));
+        while (pending.TryPop(out var current)) {
+            stampDirectory(current);
+            IEnumerable<string> entries;
+            try {
+                entries = Directory.EnumerateDirectories(current);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) {
+                continue;
+            }
+            foreach (var entry in entries) {
+                var name = Path.GetFileName(entry);
+                if (name is "bin" or "obj" or "node_modules" || name.StartsWith('.'))
+                    continue;
+                pending.Push(entry);
+            }
+        }
+    }
+
     private sealed class BuildSettingsReader(
-        string projectPath, Func<string, ProjectGraphFile> stamp, Func<string, bool>? allowedPath) {
+        string projectPath, Func<string, ProjectGraphFile> stamp, Func<string, ProjectGraphDirectory> stampDirectory,
+        Func<string, bool>? allowedPath) {
         private readonly string _projectPath = projectPath;
         private readonly string _projectDirectory = Path.GetDirectoryName(projectPath)!;
         private readonly Dictionary<string, string> _properties = new(StringComparer.OrdinalIgnoreCase);
@@ -273,6 +320,8 @@ internal static class ProjectGraphLoader {
         private readonly Dictionary<string, ProjectGraphFile> _files = new(StringComparer.Ordinal);
         private readonly List<string> _internalsVisibleTo = [];
         private string? _assemblyName;
+        private string _currentFile = "";
+        private string _currentFullPath = "";
         private bool _complete = true;
 
         internal ReachabilitySettings Read() {
@@ -286,9 +335,12 @@ internal static class ProjectGraphLoader {
             return new(_assemblyName, _internalsVisibleTo, [.. _files.Values], _complete);
         }
 
-        private static string? FindUpward(string directory, string name) {
+        private string? FindUpward(string directory, string name) {
             for (var current = new DirectoryInfo(directory); current is not null; current = current.Parent) {
+                stampDirectory(current.FullName);
                 var candidate = Path.Combine(current.FullName, name);
+                if (!_files.ContainsKey(candidate) && (allowedPath is null || allowedPath(candidate)))
+                    _files[candidate] = stamp(candidate);
                 if (File.Exists(candidate))
                     return candidate;
             }
@@ -328,8 +380,18 @@ internal static class ProjectGraphLoader {
             if (document.Descendants().Any(static element => element.Attributes().Any(static attribute => attribute.Name.LocalName == "Condition")))
                 _complete = false;
             _active.Add(full);
-            ProcessChildren(document.Root, Path.GetDirectoryName(full)!);
-            _active.Remove(full);
+            var previousFile = _currentFile;
+            var previousFullPath = _currentFullPath;
+            _currentFile = Path.GetFileName(full);
+            _currentFullPath = full;
+            try {
+                ProcessChildren(document.Root, Path.GetDirectoryName(full)!);
+            }
+            finally {
+                _currentFile = previousFile;
+                _currentFullPath = previousFullPath;
+                _active.Remove(full);
+            }
         }
 
         private void ProcessChildren(XElement? container, string fileDirectory) {
@@ -478,9 +540,16 @@ internal static class ProjectGraphLoader {
                 value = fileDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
                 return true;
             }
-            if (string.Equals(name, "MSBuildThisFile", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(name, "MSBuildThisFileName", StringComparison.OrdinalIgnoreCase)) {
-                value = "";
+            if (string.Equals(name, "MSBuildThisFile", StringComparison.OrdinalIgnoreCase)) {
+                value = _currentFile;
+                return true;
+            }
+            if (string.Equals(name, "MSBuildThisFileName", StringComparison.OrdinalIgnoreCase)) {
+                value = Path.GetFileNameWithoutExtension(_currentFile);
+                return true;
+            }
+            if (string.Equals(name, "MSBuildThisFileFullPath", StringComparison.OrdinalIgnoreCase)) {
+                value = _currentFullPath;
                 return true;
             }
             return _properties.TryGetValue(name, out value!);
@@ -520,7 +589,8 @@ internal static class ProjectGraphLoader {
         }
     }
 
-    private static IEnumerable<string> ExpandCompilePattern(string directory, string pattern, bool allowMissing) {
+    private static IEnumerable<string> ExpandCompilePattern(
+        string directory, string pattern, bool allowMissing, Func<string, ProjectGraphDirectory> stampDirectory) {
         foreach (var raw in pattern.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) {
             var normalized = Unify(raw)
                 .Replace("$(MSBuildThisFileDirectory)", directory + Path.DirectorySeparatorChar, StringComparison.Ordinal)
@@ -539,6 +609,7 @@ internal static class ProjectGraphLoader {
                 : Path.GetFullPath(directory);
             if (!Directory.Exists(baseDirectory))
                 continue;
+            RecordDirectoryTree(baseDirectory, stampDirectory);
             var regex = new System.Text.RegularExpressions.Regex(
                 "^" + System.Text.RegularExpressions.Regex.Escape(Path.GetFullPath(Path.Combine(directory, normalized)))
                     .Replace("\\*", ".*").Replace("\\?", ".") + "$",

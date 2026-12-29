@@ -234,4 +234,42 @@ public class PolyImpactToolTests {
         await Assert.That(answer.Status).IsEqualTo("resolved");
     }
 
+    [Test]
+    public async Task WorkspaceCache_InvalidatesWhenAncestorDirectoryBuildPropsAppears() {
+        var root = HostingTestSupport.TempDir();
+        Write(root, "sub/Lib/Lib.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+            </Project>
+            """);
+        Write(root, "sub/Lib/Widget.cs", """
+            namespace L;
+            public class Widget {
+                internal int InternalValue() => 1;
+            }
+            """);
+        Write(root, "sub/App/App.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+              <ItemGroup><ProjectReference Include="../Lib/Lib.csproj" /></ItemGroup>
+            </Project>
+            """);
+        Write(root, "sub/App/Use.cs", "public class Use { }");
+        Write(root, "sub/Test.slnx", """
+            <Solution><Project Path="Lib/Lib.csproj" /><Project Path="App/App.csproj" /></Solution>
+            """);
+        var tool = new ImpactTool(new ImpactQueries(false, new CodeRoot(root)));
+
+        var first = await Answer(tool, "L.Widget.InternalValue", "sub/Test.slnx");
+        await Assert.That(first["dependentProjects"]!.AsArray().Count).IsEqualTo(0).Because(first.ToJsonString());
+
+        Write(root, "Directory.Build.props", """
+            <Project><ItemGroup><InternalsVisibleTo Include="App" /></ItemGroup></Project>
+            """);
+        var second = await Answer(tool, "L.Widget.InternalValue", "sub/Test.slnx");
+
+        await Assert.That(second["dependentProjects"]!.AsArray().Select(item => (string)item!).ToList())
+            .IsEquivalentTo(new[] { "App/App.csproj" }).Because(second.ToJsonString());
+    }
+
 }

@@ -453,6 +453,7 @@ public static partial class CSharpReviewQueries {
         }
         // A parameter's minimally qualified form can end with its default value, so parameters are always compared in full.
         var matches = candidates.Where(symbol => (symbol is IParameterSymbol || MayMatch(symbol, query)) && Matches(symbol, query)).ToList();
+        PreferSynthesizedProperties(matches);
         List<ISymbol>? metadataCandidates = null;
         if (matches.Count == 0) {
             var metadataSeen = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
@@ -565,7 +566,8 @@ public static partial class CSharpReviewQueries {
             if (MayMatchName(declared, query))
                 return true;
             return node switch {
-                ConstructorDeclarationSyntax => query.Contains(".ctor", StringComparison.Ordinal),
+                ConstructorDeclarationSyntax => query.Contains(".ctor", StringComparison.Ordinal)
+                    || query.Contains(".cctor", StringComparison.Ordinal),
                 DestructorDeclarationSyntax => query.Contains('~') || query.Contains("Finalize", StringComparison.Ordinal),
                 _ => false,
             };
@@ -581,14 +583,51 @@ public static partial class CSharpReviewQueries {
 
     internal static IEnumerable<ISymbol?> DeclaredSymbols(SyntaxNode node, SemanticModel model, CancellationToken cancellationToken) {
         switch (node) {
+            case ParameterSyntax parameter:
+                var parameterSymbol = model.GetDeclaredSymbol(node, cancellationToken);
+                yield return parameterSymbol;
+                if (SynthesizedRecordProperty(parameterSymbol) is { } property)
+                    yield return property;
+                yield break;
             case BaseTypeDeclarationSyntax or DelegateDeclarationSyntax or MethodDeclarationSyntax
                 or ConstructorDeclarationSyntax or DestructorDeclarationSyntax or PropertyDeclarationSyntax
                 or IndexerDeclarationSyntax or EventDeclarationSyntax or OperatorDeclarationSyntax
                 or ConversionOperatorDeclarationSyntax or EnumMemberDeclarationSyntax or LocalFunctionStatementSyntax
-                or ParameterSyntax or VariableDeclaratorSyntax or SingleVariableDesignationSyntax
+                or VariableDeclaratorSyntax or SingleVariableDesignationSyntax
                 or ForEachStatementSyntax:
                 yield return model.GetDeclaredSymbol(node, cancellationToken);
-                break;
+                yield break;
+        }
+
+        static ISymbol? SynthesizedRecordProperty(ISymbol? symbol) {
+            if (symbol is not IParameterSymbol parameter)
+                return null;
+            var owner = parameter.ContainingSymbol switch {
+                INamedTypeSymbol type => type,
+                IMethodSymbol method => method.ContainingType,
+                _ => parameter.ContainingType,
+            };
+            if (owner is not { IsRecord: true })
+                return null;
+            return owner.GetMembers(parameter.Name).OfType<IPropertySymbol>().FirstOrDefault();
+        }
+    }
+
+    /// <summary>A qualified record positional member resolves to the synthesized property, not its constructor parameter.</summary>
+    internal static void PreferSynthesizedProperties(List<ISymbol> matches, List<string>? aligned = null) {
+        if (!matches.Any(static symbol => symbol is IPropertySymbol))
+            return;
+        for (var index = matches.Count - 1; index >= 0; index--) {
+            if (matches[index] is not IParameterSymbol parameter)
+                continue;
+            var shadowed = matches.Any(other => other is IPropertySymbol property
+                && string.Equals(property.Name, parameter.Name, StringComparison.Ordinal)
+                && SymbolEqualityComparer.Default.Equals(property.ContainingType,
+                    parameter.ContainingSymbol is IMethodSymbol method ? method.ContainingType : parameter.ContainingType));
+            if (!shadowed)
+                continue;
+            matches.RemoveAt(index);
+            aligned?.RemoveAt(index);
         }
     }
 

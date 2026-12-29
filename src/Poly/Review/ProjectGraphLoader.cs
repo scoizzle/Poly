@@ -6,6 +6,8 @@ using Poly.Hosting.Conversions;
 
 namespace Poly.Hosting.Review;
 
+internal sealed record ProjectGraphFile(string Path, long Length, long Ticks);
+
 internal sealed record ProjectGraphNode(
     string FullPath,
     string RelativePath,
@@ -18,7 +20,9 @@ internal sealed record ProjectGraphNode(
     IReadOnlyList<string> ExternalReferences,
     IReadOnlyList<string> InternalsVisibleTo,
     bool NeedsEvaluation,
-    bool EvaluationAllowed);
+    bool EvaluationAllowed,
+    IReadOnlyList<ProjectGraphFile> BuildFiles,
+    bool SettingsComplete);
 
 internal sealed record ProjectGraphEdge(string From, string To, bool Exists);
 
@@ -43,6 +47,15 @@ internal static class ProjectGraphLoader {
         var full = Path.GetFullPath(path);
         var root = Directory.Exists(full) ? full : Path.GetDirectoryName(full)!;
         var cache = new Dictionary<string, ProjectGraphNode>(StringComparer.Ordinal);
+        var stamps = new Dictionary<string, ProjectGraphFile>(StringComparer.Ordinal);
+        ProjectGraphFile Stamp(string file) {
+            if (stamps.TryGetValue(file, out var existing))
+                return existing;
+            var info = new FileInfo(file);
+            var stamp = info.Exists ? new ProjectGraphFile(file, info.Length, info.LastWriteTimeUtc.Ticks) : new ProjectGraphFile(file, -1, -1);
+            stamps[file] = stamp;
+            return stamp;
+        }
         var listed = new List<string>();
         var isProject = File.Exists(full) && full.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase);
 
@@ -50,6 +63,7 @@ internal static class ProjectGraphLoader {
             listed.AddRange(EnumerateProjects(full));
         }
         else if (full.EndsWith(".slnx", StringComparison.OrdinalIgnoreCase)) {
+            Stamp(full);
             foreach (var project in ParseSolution(full))
                 listed.Add(project);
         }
@@ -74,7 +88,7 @@ internal static class ProjectGraphLoader {
             .Select(project => cache.TryGetValue(project, out var node)
                 ? node with { RelativePath = Relative(root, node.FullPath) }
                 : new ProjectGraphNode(project, Relative(root, project), Path.GetFileNameWithoutExtension(project), false,
-                    [], [], false, new Dictionary<string, string>(), [], [], false, allowProjectEvaluation))
+                    [], [], false, new Dictionary<string, string>(), [], [], false, allowProjectEvaluation, [], true))
             .OrderBy(node => node.RelativePath, StringComparer.Ordinal)
             .ToList();
         var edges = nodes
@@ -105,10 +119,12 @@ internal static class ProjectGraphLoader {
                     continue;
                 if (allowedPath is not null && !allowedPath(current)) {
                     cache[current] = new ProjectGraphNode(current, Relative(root, current), Path.GetFileNameWithoutExtension(current),
-                        false, [], [], false, new Dictionary<string, string>(), [], [], false, allowProjectEvaluation);
+                        false, [], [], false, new Dictionary<string, string>(), [], [], false, allowProjectEvaluation, [], true);
                     continue;
                 }
                 var exists = File.Exists(current);
+                if (exists)
+                    Stamp(current);
                 var needsEvaluation = exists && NeedsMSBuildEvaluation(current);
                 IReadOnlyList<string> references = [];
                 if (exists && !needsEvaluation)
@@ -117,11 +133,13 @@ internal static class ProjectGraphLoader {
                     references = await ProjectEvaluation.ProjectReferencesAsync(current, token);
                 else if (exists)
                     references = ReadProjectReferences(current);
-                var details = exists ? ReadProjectDetails(current, references, needsEvaluation, allowProjectEvaluation) : Details.Empty;
+                var details = exists
+                    ? ReadProjectDetails(current, references, needsEvaluation, allowProjectEvaluation, Stamp, allowedPath)
+                    : Details.Empty;
                 cache[current] = new(
                     current, Relative(root, current), Path.GetFileNameWithoutExtension(current), exists, references,
                     details.Documents, details.IsTest, details.Options, details.ExternalReferences,
-                    details.InternalsVisibleTo, needsEvaluation, allowProjectEvaluation);
+                    details.InternalsVisibleTo, needsEvaluation, allowProjectEvaluation, details.BuildFiles, details.SettingsComplete);
                 foreach (var reference in references)
                     pending.Enqueue(reference);
             }
@@ -133,20 +151,24 @@ internal static class ProjectGraphLoader {
         bool IsTest,
         IReadOnlyDictionary<string, string> Options,
         IReadOnlyList<string> ExternalReferences,
-        IReadOnlyList<string> InternalsVisibleTo) {
-        internal static Details Empty { get; } = new([], false, new Dictionary<string, string>(), [], []);
+        IReadOnlyList<string> InternalsVisibleTo,
+        IReadOnlyList<ProjectGraphFile> BuildFiles,
+        bool SettingsComplete) {
+        internal static Details Empty { get; } = new([], false, new Dictionary<string, string>(), [], [], [], false);
     }
 
     private static Details ReadProjectDetails(
-        string projectPath, IReadOnlyList<string> references, bool needsEvaluation, bool allowProjectEvaluation) {
+        string projectPath, IReadOnlyList<string> references, bool needsEvaluation, bool allowProjectEvaluation,
+        Func<string, ProjectGraphFile> stamp, Func<string, bool>? allowedPath) {
         XDocument document;
         try {
             document = LoadXml(projectPath);
         }
         catch (PackageInputException) {
-            return Details.Empty;
+            return Details.Empty with { BuildFiles = [stamp(Path.GetFullPath(projectPath))] };
         }
         var directory = Path.GetDirectoryName(projectPath)!;
+        var settings = ReadReachabilitySettings(projectPath, stamp, allowedPath);
         string Property(string name) => document.Descendants()
             .Where(element => element.Name.LocalName == name && element.Parent?.Name.LocalName == "PropertyGroup")
             .FirstOrDefault(element => !HasCondition(element))?.Value.Trim() ?? "";
@@ -164,7 +186,7 @@ internal static class ProjectGraphLoader {
         AddOption("DefineConstants", ContainsVariable(Property("DefineConstants")) ? null : Property("DefineConstants"));
         AddOption("Nullable", Property("Nullable"));
         AddOption("RootNamespace", Property("RootNamespace"));
-        AddOption("AssemblyName", Property("AssemblyName"));
+        AddOption("AssemblyName", settings.AssemblyName ?? Property("AssemblyName"));
         var outputType = Property("OutputType").ToLowerInvariant();
         if (outputType is "exe" or "winexe")
             AddOption("OutputKind", "exe");
@@ -186,20 +208,7 @@ internal static class ProjectGraphLoader {
             .Concat(usings).DistinctBy(static text => text.Split('=')[0]));
         AddOption("GlobalUsings", globalUsings);
 
-        var internalsVisibleTo = new List<string>();
-        foreach (var item in document.Descendants().Where(static element => element.Name.LocalName == "InternalsVisibleTo")) {
-            var include = item.Attribute("Include")?.Value;
-            if (!string.IsNullOrWhiteSpace(include))
-                internalsVisibleTo.Add(include!.Split(',')[0].Trim());
-        }
-        foreach (var item in document.Descendants().Where(static element => element.Name.LocalName == "AssemblyAttribute")) {
-            if (!string.Equals(item.Attribute("Include")?.Value, "System.Runtime.CompilerServices.InternalsVisibleToAttribute", StringComparison.Ordinal))
-                continue;
-            var parameter = item.Elements().FirstOrDefault(static element => element.Name.LocalName == "_Parameter1")?.Value
-                ?? item.Attribute("_Parameter1")?.Value;
-            if (!string.IsNullOrWhiteSpace(parameter))
-                internalsVisibleTo.Add(parameter!.Split(',')[0].Trim());
-        }
+        var internalsVisibleTo = settings.InternalsVisibleTo;
 
         var external = new List<string>();
         foreach (var reference in document.Descendants().Where(static element => element.Name.LocalName == "Reference")) {
@@ -240,7 +249,242 @@ internal static class ProjectGraphLoader {
                     || package.StartsWith("MSTest", StringComparison.OrdinalIgnoreCase)
                     || package.StartsWith("Microsoft.NET.Test.Sdk", StringComparison.OrdinalIgnoreCase));
         return new Details(compile, isTest, options, external,
-            internalsVisibleTo.Distinct(StringComparer.Ordinal).ToList());
+            internalsVisibleTo.Distinct(StringComparer.Ordinal).ToList(), settings.Files, settings.Complete);
+    }
+
+    private sealed record ReachabilitySettings(
+        string? AssemblyName,
+        IReadOnlyList<string> InternalsVisibleTo,
+        IReadOnlyList<ProjectGraphFile> Files,
+        bool Complete);
+
+    private static ReachabilitySettings ReadReachabilitySettings(
+        string projectPath, Func<string, ProjectGraphFile> stamp, Func<string, bool>? allowedPath) {
+        var reader = new BuildSettingsReader(Path.GetFullPath(projectPath), stamp, allowedPath);
+        return reader.Read();
+    }
+
+    private sealed class BuildSettingsReader(
+        string projectPath, Func<string, ProjectGraphFile> stamp, Func<string, bool>? allowedPath) {
+        private readonly string _projectPath = projectPath;
+        private readonly string _projectDirectory = Path.GetDirectoryName(projectPath)!;
+        private readonly Dictionary<string, string> _properties = new(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> _active = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, ProjectGraphFile> _files = new(StringComparer.Ordinal);
+        private readonly List<string> _internalsVisibleTo = [];
+        private string? _assemblyName;
+        private bool _complete = true;
+
+        internal ReachabilitySettings Read() {
+            var props = FindUpward(_projectDirectory, "Directory.Build.props");
+            if (props is not null)
+                ProcessFile(props);
+            ProcessFile(_projectPath);
+            var targets = FindUpward(_projectDirectory, "Directory.Build.targets");
+            if (targets is not null)
+                ProcessFile(targets);
+            return new(_assemblyName, _internalsVisibleTo, [.. _files.Values], _complete);
+        }
+
+        private static string? FindUpward(string directory, string name) {
+            for (var current = new DirectoryInfo(directory); current is not null; current = current.Parent) {
+                var candidate = Path.Combine(current.FullName, name);
+                if (File.Exists(candidate))
+                    return candidate;
+            }
+            return null;
+        }
+
+        private void ProcessFile(string path) {
+            var full = Path.GetFullPath(path);
+            if (!_files.ContainsKey(full)) {
+                if (allowedPath is not null && !allowedPath(full))
+                    _complete = false;
+                else
+                    _files[full] = stamp(full);
+            }
+            if (allowedPath is not null && !allowedPath(full))
+                return;
+            if (_active.Contains(full)) {
+                _complete = false;
+                return;
+            }
+            if (_files.TryGetValue(full, out var recorded) && recorded.Length < 0) {
+                _complete = false;
+                return;
+            }
+            if (_active.Count > 32) {
+                _complete = false;
+                return;
+            }
+            XDocument document;
+            try {
+                document = LoadXml(full);
+            }
+            catch (PackageInputException) {
+                _complete = false;
+                return;
+            }
+            if (document.Descendants().Any(static element => element.Attributes().Any(static attribute => attribute.Name.LocalName == "Condition")))
+                _complete = false;
+            _active.Add(full);
+            ProcessChildren(document.Root, Path.GetDirectoryName(full)!);
+            _active.Remove(full);
+        }
+
+        private void ProcessChildren(XElement? container, string fileDirectory) {
+            if (container is null)
+                return;
+            foreach (var element in container.Elements()) {
+                switch (element.Name.LocalName) {
+                    case "PropertyGroup":
+                        if (HasCondition(element))
+                            continue;
+                        foreach (var property in element.Elements()) {
+                            if (HasCondition(property))
+                                continue;
+                            var name = property.Name.LocalName;
+                            if (!TryExpand(property.Value.Trim(), fileDirectory, out var value)) {
+                                _complete = false;
+                                if (string.Equals(name, "AssemblyName", StringComparison.OrdinalIgnoreCase))
+                                    _assemblyName = null;
+                                continue;
+                            }
+                            _properties[name] = value;
+                            if (string.Equals(name, "AssemblyName", StringComparison.OrdinalIgnoreCase))
+                                _assemblyName = value;
+                        }
+                        break;
+                    case "ItemGroup":
+                        if (HasCondition(element))
+                            continue;
+                        foreach (var item in element.Elements()) {
+                            if (HasCondition(item))
+                                continue;
+                            ProcessItem(item, fileDirectory);
+                        }
+                        break;
+                    case "Import":
+                        if (HasCondition(element))
+                            break;
+                        ProcessImport(element, fileDirectory);
+                        break;
+                    case "ImportGroup":
+                        if (HasCondition(element))
+                            break;
+                        ProcessChildren(element, fileDirectory);
+                        break;
+                    case "Choose":
+                        _complete = false;
+                        break;
+                }
+            }
+        }
+
+        private void ProcessImport(XElement element, string fileDirectory) {
+            var project = element.Attribute("Project")?.Value;
+            if (string.IsNullOrWhiteSpace(project)
+                || !TryExpand(project!, fileDirectory, out var expanded)
+                || expanded.Contains('*') || expanded.Contains('?') || expanded.Contains(';')) {
+                _complete = false;
+                return;
+            }
+            ProcessFile(Path.GetFullPath(Path.Combine(fileDirectory, Unify(expanded))));
+        }
+
+        private void ProcessItem(XElement item, string fileDirectory) {
+            switch (item.Name.LocalName) {
+                case "InternalsVisibleTo":
+                    if (item.Attribute("Remove") is not null || item.Attribute("Update") is not null
+                        || item.Attribute("Exclude") is not null) {
+                        _complete = false;
+                        return;
+                    }
+                    AddInternalsVisibleTo(item.Attribute("Include")?.Value, fileDirectory);
+                    break;
+                case "AssemblyAttribute":
+                    var include = item.Attribute("Include")?.Value;
+                    if (string.IsNullOrWhiteSpace(include))
+                        return;
+                    if (!TryExpand(include!, fileDirectory, out var attributeName)) {
+                        _complete = false;
+                        return;
+                    }
+                    if (!string.Equals(attributeName.Trim(), "System.Runtime.CompilerServices.InternalsVisibleToAttribute", StringComparison.Ordinal))
+                        return;
+                    var parameter = item.Elements().FirstOrDefault(static child => child.Name.LocalName == "_Parameter1")?.Value
+                        ?? item.Attribute("_Parameter1")?.Value;
+                    AddInternalsVisibleTo(parameter, fileDirectory);
+                    break;
+            }
+        }
+
+        private void AddInternalsVisibleTo(string? value, string fileDirectory) {
+            if (string.IsNullOrWhiteSpace(value))
+                return;
+            if (!TryExpand(value!, fileDirectory, out var expanded)) {
+                _complete = false;
+                return;
+            }
+            foreach (var entry in expanded.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) {
+                var friend = entry.Split(',')[0].Trim();
+                if (friend.Length > 0)
+                    _internalsVisibleTo.Add(friend);
+            }
+        }
+
+        private static bool HasCondition(XElement element) =>
+            element.Attributes().Any(static attribute => attribute.Name.LocalName == "Condition");
+
+        private bool TryExpand(string raw, string fileDirectory, out string value) {
+            var current = raw;
+            for (var pass = 0; pass < 16 && current.Contains("$(", StringComparison.Ordinal); pass++) {
+                var replaced = false;
+                current = System.Text.RegularExpressions.Regex.Replace(current, @"\$\(([^()]+)\)", match => {
+                    var name = match.Groups[1].Value.Trim();
+                    if (TryGetProperty(name, fileDirectory, out var known)) {
+                        replaced = true;
+                        return known;
+                    }
+                    return match.Value;
+                });
+                if (!replaced)
+                    break;
+            }
+            value = current.Trim();
+            return !value.Contains("$(", StringComparison.Ordinal)
+                && !value.Contains("@(", StringComparison.Ordinal)
+                && !value.Contains("%(", StringComparison.Ordinal);
+        }
+
+        private bool TryGetProperty(string name, string fileDirectory, out string value) {
+            if (string.Equals(name, "MSBuildProjectDirectory", StringComparison.OrdinalIgnoreCase)) {
+                value = _projectDirectory;
+                return true;
+            }
+            if (string.Equals(name, "MSBuildProjectFullPath", StringComparison.OrdinalIgnoreCase)) {
+                value = _projectPath;
+                return true;
+            }
+            if (string.Equals(name, "MSBuildProjectFile", StringComparison.OrdinalIgnoreCase)) {
+                value = Path.GetFileName(_projectPath);
+                return true;
+            }
+            if (string.Equals(name, "MSBuildProjectName", StringComparison.OrdinalIgnoreCase)) {
+                value = Path.GetFileNameWithoutExtension(_projectPath);
+                return true;
+            }
+            if (string.Equals(name, "MSBuildThisFileDirectory", StringComparison.OrdinalIgnoreCase)) {
+                value = fileDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                return true;
+            }
+            if (string.Equals(name, "MSBuildThisFile", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(name, "MSBuildThisFileName", StringComparison.OrdinalIgnoreCase)) {
+                value = "";
+                return true;
+            }
+            return _properties.TryGetValue(name, out value!);
+        }
     }
 
     private static bool ContainsVariable(string value) => value.Contains("$(") || value.Contains("@(") || value.Contains("%(");

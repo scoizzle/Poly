@@ -442,7 +442,7 @@ public static partial class CSharpReviewQueries {
             var model = compilation.GetSemanticModel(tree);
             foreach (var node in tree.GetRoot(cancellationToken).DescendantNodes()) {
                 // A declaration's symbol binds its whole body: skip a declaration whose name cannot match.
-                if ((DeclaredName(node) ?? DeclarationSyntaxName(node)) is { } declared && !MayMatchName(declared, query))
+                if (!MayNodeMatch(node, query))
                     continue;
                 var symbols = DeclaredSymbols(node, model, cancellationToken);
                 foreach (var symbol in symbols) {
@@ -550,6 +550,35 @@ public static partial class CSharpReviewQueries {
         return target.Name;
     }
 
+    internal static bool MayDeclareNode(SyntaxNode node) => node is BaseTypeDeclarationSyntax or DelegateDeclarationSyntax
+        or MethodDeclarationSyntax or ConstructorDeclarationSyntax or DestructorDeclarationSyntax
+        or PropertyDeclarationSyntax or IndexerDeclarationSyntax or EventDeclarationSyntax
+        or OperatorDeclarationSyntax or ConversionOperatorDeclarationSyntax or EnumMemberDeclarationSyntax
+        or LocalFunctionStatementSyntax or ParameterSyntax or VariableDeclaratorSyntax
+        or SingleVariableDesignationSyntax or ForEachStatementSyntax;
+
+    /// <summary>A syntax-only necessary condition for a declaration node to declare a symbol matching <paramref name="query"/>.</summary>
+    internal static bool MayNodeMatch(SyntaxNode node, string query) {
+        if (!MayDeclareNode(node))
+            return false;
+        if ((DeclaredName(node) ?? DeclarationSyntaxName(node)) is { } declared) {
+            if (MayMatchName(declared, query))
+                return true;
+            return node switch {
+                ConstructorDeclarationSyntax => query.Contains(".ctor", StringComparison.Ordinal),
+                DestructorDeclarationSyntax => query.Contains('~') || query.Contains("Finalize", StringComparison.Ordinal),
+                _ => false,
+            };
+        }
+        return node switch {
+            IndexerDeclarationSyntax => true,
+            OperatorDeclarationSyntax or ConversionOperatorDeclarationSyntax => true,
+            ParameterSyntax parameter
+                when query.Contains('=') || MayMatchName(parameter.Identifier.ValueText, query) => true,
+            _ => false,
+        };
+    }
+
     internal static IEnumerable<ISymbol?> DeclaredSymbols(SyntaxNode node, SemanticModel model, CancellationToken cancellationToken) {
         switch (node) {
             case BaseTypeDeclarationSyntax or DelegateDeclarationSyntax or MethodDeclarationSyntax
@@ -644,6 +673,8 @@ public static partial class CSharpReviewQueries {
         symbol is ITypeSymbol { SpecialType: not SpecialType.None }
         || symbol.Name.Contains('.')
         || MayMatchName(symbol.Name, query)
+        || (symbol.MetadataName.Length > 0 && !string.Equals(symbol.MetadataName, symbol.Name, StringComparison.Ordinal)
+            && MayMatchName(symbol.MetadataName, query))
         || symbol is IMethodSymbol { MethodKind: MethodKind.Constructor, ContainingType: { } owner } && MayMatchName(owner.Name, query);
 
     /// <summary>
@@ -709,8 +740,16 @@ public static partial class CSharpReviewQueries {
             symbol.ToDisplayString(SymbolDisplayFormat.CSharpShortErrorMessageFormat),
             symbol.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat),
         };
-        if (symbol.ContainingType is { } type)
+        if (symbol.ContainingType is { } type) {
             forms.Add($"{type.Name}.{symbol.Name}");
+            if (symbol.MetadataName.Length > 0 && !string.Equals(symbol.MetadataName, symbol.Name, StringComparison.Ordinal)) {
+                forms.Add(symbol.MetadataName);
+                forms.Add($"{type.Name}.{symbol.MetadataName}");
+                forms.Add($"{type.ToDisplayString(TypeDisplay)}.{symbol.MetadataName}");
+                if (symbol.ContainingNamespace is { IsGlobalNamespace: false } metadataNamespace)
+                    forms.Add($"{metadataNamespace.ToDisplayString()}.{type.Name}.{symbol.MetadataName}");
+            }
+        }
         if (symbol is IMethodSymbol { MethodKind: MethodKind.Constructor } constructor && constructor.ContainingType is { } owner) {
             forms.Add(owner.Name);
             forms.Add($"{owner.Name}.{owner.Name}");

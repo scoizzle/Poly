@@ -61,8 +61,8 @@ internal sealed record ImpactResult(
 /// <summary>
 /// The impact query behind <c>poly refs</c> and <c>poly_impact</c>: a package (file or loose directory) uses the
 /// existing Roslyn package request; a solution, project or directory of projects loads the shared project graph and a
-/// cached per-project workspace index, searches only projects that can depend on the declaring project, and reports
-/// declarations, grouped references, callers, tests, dependent projects and coverage.
+/// cached per-project workspace index, searches the declaring project's full dependent closure, and reports
+/// declarations, grouped references, callers, tests, accessibility-filtered dependent projects and coverage.
 /// </summary>
 internal sealed class ImpactQueries {
     private readonly bool _allowProjectEvaluation;
@@ -125,26 +125,64 @@ internal sealed class ImpactQueries {
     private sealed record WatchedFile(string Path, long Length, long Ticks);
     private sealed record WatchedDirectory(string Path, long Ticks);
 
-    private sealed record CachedWorkspace(
-        string Fingerprint,
-        CSharpWorkspaceIndex Index,
-        ProjectGraph Graph,
-        IReadOnlyList<CoverageLedgerEntry> HostCoverage,
-        IReadOnlyList<WatchedFile> Files,
-        IReadOnlyList<WatchedDirectory> Directories) {
+    private sealed class CachedWorkspace(
+        string fingerprint,
+        CSharpWorkspaceIndex index,
+        ProjectGraph graph,
+        IReadOnlyList<CoverageLedgerEntry> hostCoverage,
+        IReadOnlyList<WatchedFile> files,
+        IReadOnlyList<WatchedDirectory> directories) {
+        private readonly object _leaseGate = new();
+        private int _leases = 1;
+        private bool _retired;
+
+        internal string Fingerprint { get; } = fingerprint;
+        internal CSharpWorkspaceIndex Index { get; } = index;
+        internal ProjectGraph Graph { get; } = graph;
+        internal IReadOnlyList<CoverageLedgerEntry> HostCoverage { get; } = hostCoverage;
+
         internal bool Unchanged() {
-            foreach (var file in Files) {
+            foreach (var file in files) {
                 var info = new FileInfo(file.Path);
                 var (length, ticks) = info.Exists ? (info.Length, info.LastWriteTimeUtc.Ticks) : (-1L, -1L);
                 if (length != file.Length || ticks != file.Ticks)
                     return false;
             }
-            foreach (var directory in Directories) {
+            foreach (var directory in directories) {
                 var info = new DirectoryInfo(directory.Path);
                 if (!info.Exists || info.LastWriteTimeUtc.Ticks != directory.Ticks)
                     return false;
             }
             return true;
+        }
+
+        internal bool TryAcquire() {
+            lock (_leaseGate) {
+                if (_retired || _leases <= 0)
+                    return false;
+                _leases++;
+                return true;
+            }
+        }
+
+        internal void Retire() {
+            lock (_leaseGate) {
+                if (_retired)
+                    return;
+                _retired = true;
+                ReleaseCore();
+            }
+        }
+
+        internal void Release() {
+            lock (_leaseGate)
+                ReleaseCore();
+        }
+
+        private void ReleaseCore() {
+            if (--_leases != 0)
+                return;
+            Index.Dispose();
         }
     }
 
@@ -154,213 +192,255 @@ internal sealed class ImpactQueries {
             string.Join(';', request.Defines), string.Join(';', resolvedReferences));
         CachedWorkspace? cached = null;
         lock (_gate) {
-            if (_cache.TryGetValue(scopeKey, out cached) && !cached.Unchanged()) {
-                cached.Index.Dispose();
-                _cache.Remove(scopeKey);
-                cached = null;
+            if (_cache.TryGetValue(scopeKey, out var existing)) {
+                if (existing.Unchanged() && existing.TryAcquire())
+                    cached = existing;
+                else {
+                    _cache.Remove(scopeKey);
+                    existing.Retire();
+                }
             }
         }
-        if (cached is null) {
-            var graph = await ProjectGraphLoader.LoadAsync(full, cancellationToken,
-                allowProjectEvaluation: _allowProjectEvaluation,
-                allowedPath: _root is null ? null : path => {
-                    try {
-                        _root.Resolve(path);
-                        return true;
-                    }
-                    catch (PackageInputException) {
-                        return false;
-                    }
-                });
-            var hostCoverage = new List<CoverageLedgerEntry>();
-            var nodes = new Dictionary<string, ProjectGraphNode>(StringComparer.Ordinal);
-            foreach (var node in graph.Nodes) {
-                nodes[node.RelativePath] = node;
-                if (!node.Exists) {
-                    var outside = _root is not null && !Allowed(node.FullPath);
-                    hostCoverage.Add(new CoverageLedgerEntry(CoverageEntryKind.ReferenceUnresolved, node.RelativePath,
-                        outside ? "outside-root" : "not-found"));
-                }
-                else if (node.NeedsEvaluation && !_allowProjectEvaluation && _root is not null) {
-                    hostCoverage.Add(new CoverageLedgerEntry(CoverageEntryKind.ConstructNotWalked, "project-evaluation",
-                        "not-allowed", node.RelativePath));
-                }
+        if (cached is not null) {
+            try {
+                return SearchWorkspace(request, cached, cancellationToken);
             }
-            foreach (var edge in graph.Missing) {
-                if (!nodes.TryGetValue(edge.To, out var missingNode) || missingNode.Exists)
-                    hostCoverage.Add(new CoverageLedgerEntry(CoverageEntryKind.ReferenceUnresolved, edge.To, "not-found"));
+            finally {
+                cached.Release();
             }
+        }
 
-            var userReferencePaths = new List<string>();
-            foreach (var reference in resolvedReferences) {
-                if (!Directory.Exists(reference)) {
-                    userReferencePaths.Add(reference);
+        var files = new List<WatchedFile>();
+        var seenFiles = new HashSet<string>(StringComparer.Ordinal);
+        void WatchFile(string path) {
+            if (!seenFiles.Add(path))
+                return;
+            var info = new FileInfo(path);
+            files.Add(info.Exists ? new(path, info.Length, info.LastWriteTimeUtc.Ticks) : new(path, -1, -1));
+        }
+        if (File.Exists(full))
+            WatchFile(full);
+
+        var directories = new List<WatchedDirectory>();
+        var seenDirectories = new HashSet<string>(StringComparer.Ordinal);
+        void WatchDirectories(string root) {
+            var pending = new Stack<string>();
+            if (Directory.Exists(root))
+                pending.Push(Path.GetFullPath(root));
+            while (pending.TryPop(out var current)) {
+                if (!seenDirectories.Add(current))
+                    continue;
+                DirectoryInfo info;
+                try {
+                    info = new DirectoryInfo(current);
+                    if (!info.Exists)
+                        continue;
+                    directories.Add(new(current, info.LastWriteTimeUtc.Ticks));
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) {
                     continue;
                 }
-                foreach (var file in Directory.EnumerateFiles(reference, "*.dll", SearchOption.TopDirectoryOnly).Order(StringComparer.Ordinal)) {
-                    if (!IsManaged(file))
-                        continue;
-                    if (_root is null) {
-                        userReferencePaths.Add(file);
-                        continue;
-                    }
-                    try {
-                        userReferencePaths.Add(_root.Resolve(file));
-                    }
-                    catch (PackageInputException) {
-                        hostCoverage.Add(new CoverageLedgerEntry(CoverageEntryKind.ReferenceUnresolved, Path.GetFileName(file), "outside-root"));
-                    }
+                IEnumerable<string> entries;
+                try {
+                    entries = Directory.EnumerateDirectories(current);
                 }
-            }
-                var referencePaths = RuntimeAssemblies().Concat(userReferencePaths).ToList();
-            if (request.Framework is not null)
-                hostCoverage.Add(new CoverageLedgerEntry(CoverageEntryKind.ConstructNotWalked, "framework", "not-evaluated"));
-            var projects = new List<CSharpWorkspaceProject>();
-            var watchedExtraFiles = new List<string>();
-            foreach (var node in graph.Nodes) {
-                if (!node.Exists || (_root is not null && !Allowed(node.FullPath)))
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) {
                     continue;
-                var external = referencePaths.ToList();
-                foreach (var rawReference in node.ExternalReferences) {
-                    if (_root is null) {
-                        external.Add(rawReference);
-                        watchedExtraFiles.Add(rawReference);
+                }
+                foreach (var entry in entries) {
+                    var name = Path.GetFileName(entry);
+                    if (name is "bin" or "obj" or "node_modules" || name.StartsWith('.'))
                         continue;
-                    }
-                    try {
-                        var resolved = _root.Resolve(rawReference);
-                        external.Add(resolved);
-                        watchedExtraFiles.Add(resolved);
-                    }
-                    catch (PackageInputException) {
-                        hostCoverage.Add(new CoverageLedgerEntry(CoverageEntryKind.ReferenceUnresolved,
-                            Path.GetFileName(rawReference), "outside-root"));
-                    }
+                    pending.Push(entry);
                 }
-                external = external.Distinct(StringComparer.Ordinal).ToList();
-                var documents = new List<CSharpWorkspaceDocument>();
-                foreach (var document in node.CompileDocuments) {
-                    var relative = Path.GetRelativePath(graph.Root, document).Replace('\\', '/');
-                    if (_root is not null && !Allowed(document)) {
-                        hostCoverage.Add(new CoverageLedgerEntry(CoverageEntryKind.Excluded, "document", "outside-root", relative));
-                        continue;
-                    }
-                    documents.Add(new(relative, document));
-                }
-                var options = new Dictionary<string, string>(node.Options, StringComparer.Ordinal);
-                if (request.LangVersion is not null)
-                    options["LangVersion"] = request.LangVersion;
-                if (request.Defines.Count > 0) {
-                    var existing = options.TryGetValue("DefineConstants", out var value) && !string.IsNullOrWhiteSpace(value)
-                        ? value.Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) : [];
-                    options["DefineConstants"] = string.Join(';', existing.Concat(request.Defines).Distinct(StringComparer.Ordinal));
-                }
-                projects.Add(new(
-                    node.RelativePath,
-                    node.FullPath,
-                    documents,
-                    external,
-                    node.ReferencePaths
-                        .Select(reference => Path.GetRelativePath(graph.Root, reference).Replace('\\', '/'))
-                        .Where(nodes.ContainsKey)
-                        .ToList(),
-                    options) {
-                    InternalsVisibleTo = node.InternalsVisibleTo,
-                });
             }
-                var fingerprint = Fingerprint(graph, projects, referencePaths);
-            CSharpWorkspaceIndex index;
-            lock (_gate) {
-                if (_cache.TryGetValue(scopeKey, out var existing) && existing.Fingerprint == fingerprint)
-                    index = existing.Index;
+        }
+        if (Directory.Exists(full))
+            WatchDirectories(full);
+        else if (File.Exists(full))
+            WatchDirectories(Path.GetDirectoryName(full)!);
+
+        var graph = await ProjectGraphLoader.LoadAsync(full, cancellationToken,
+            allowProjectEvaluation: _allowProjectEvaluation,
+            allowedPath: _root is null ? null : path => {
+                try {
+                    _root.Resolve(path);
+                    return true;
+                }
+                catch (PackageInputException) {
+                    return false;
+                }
+            });
+        var hostCoverage = new List<CoverageLedgerEntry>();
+        var nodes = new Dictionary<string, ProjectGraphNode>(StringComparer.Ordinal);
+        foreach (var node in graph.Nodes) {
+            nodes[node.RelativePath] = node;
+            if (!node.Exists) {
+                var outside = _root is not null && !Allowed(node.FullPath);
+                hostCoverage.Add(new CoverageLedgerEntry(CoverageEntryKind.ReferenceUnresolved, node.RelativePath,
+                    outside ? "outside-root" : "not-found"));
+            }
+            else if (node.NeedsEvaluation && !_allowProjectEvaluation && _root is not null) {
+                hostCoverage.Add(new CoverageLedgerEntry(CoverageEntryKind.ConstructNotWalked, "project-evaluation",
+                    "not-allowed", node.RelativePath));
+            }
+        }
+        foreach (var edge in graph.Missing) {
+            if (!nodes.TryGetValue(edge.To, out var missingNode) || missingNode.Exists)
+                hostCoverage.Add(new CoverageLedgerEntry(CoverageEntryKind.ReferenceUnresolved, edge.To, "not-found"));
+        }
+
+        var userReferencePaths = new List<string>();
+        foreach (var reference in resolvedReferences) {
+            if (!Directory.Exists(reference)) {
+                userReferencePaths.Add(reference);
+                continue;
+            }
+            foreach (var file in Directory.EnumerateFiles(reference, "*.dll", SearchOption.TopDirectoryOnly).Order(StringComparer.Ordinal)) {
+                if (!IsManaged(file))
+                    continue;
+                if (_root is null) {
+                    userReferencePaths.Add(file);
+                    continue;
+                }
+                try {
+                    userReferencePaths.Add(_root.Resolve(file));
+                }
+                catch (PackageInputException) {
+                    hostCoverage.Add(new CoverageLedgerEntry(CoverageEntryKind.ReferenceUnresolved, Path.GetFileName(file), "outside-root"));
+                }
+            }
+        }
+        var referencePaths = RuntimeAssemblies().Concat(userReferencePaths).ToList();
+        if (request.Framework is not null)
+            hostCoverage.Add(new CoverageLedgerEntry(CoverageEntryKind.ConstructNotWalked, "framework", "not-evaluated"));
+        var projects = new List<CSharpWorkspaceProject>();
+        var watchedExtraFiles = new List<string>();
+        foreach (var node in graph.Nodes) {
+            if (!node.Exists || (_root is not null && !Allowed(node.FullPath)))
+                continue;
+            var external = referencePaths.ToList();
+            foreach (var rawReference in node.ExternalReferences) {
+                if (_root is null) {
+                    external.Add(rawReference);
+                    watchedExtraFiles.Add(rawReference);
+                    continue;
+                }
+                try {
+                    var resolved = _root.Resolve(rawReference);
+                    external.Add(resolved);
+                    watchedExtraFiles.Add(resolved);
+                }
+                catch (PackageInputException) {
+                    hostCoverage.Add(new CoverageLedgerEntry(CoverageEntryKind.ReferenceUnresolved,
+                        Path.GetFileName(rawReference), "outside-root"));
+                }
+            }
+            external = external.Distinct(StringComparer.Ordinal).ToList();
+            var documents = new List<CSharpWorkspaceDocument>();
+            foreach (var document in node.CompileDocuments) {
+                var relative = Path.GetRelativePath(graph.Root, document).Replace('\\', '/');
+                if (_root is not null && !Allowed(document)) {
+                    hostCoverage.Add(new CoverageLedgerEntry(CoverageEntryKind.Excluded, "document", "outside-root", relative));
+                    continue;
+                }
+                documents.Add(new(relative, document));
+            }
+            var options = new Dictionary<string, string>(node.Options, StringComparer.Ordinal);
+            if (request.LangVersion is not null)
+                options["LangVersion"] = request.LangVersion;
+            if (request.Defines.Count > 0) {
+                var existing = options.TryGetValue("DefineConstants", out var value) && !string.IsNullOrWhiteSpace(value)
+                    ? value.Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) : [];
+                options["DefineConstants"] = string.Join(';', existing.Concat(request.Defines).Distinct(StringComparer.Ordinal));
+            }
+            projects.Add(new(
+                node.RelativePath,
+                node.FullPath,
+                documents,
+                external,
+                node.ReferencePaths
+                    .Select(reference => Path.GetRelativePath(graph.Root, reference).Replace('\\', '/'))
+                    .Where(nodes.ContainsKey)
+                    .ToList(),
+                options) {
+                InternalsVisibleTo = node.InternalsVisibleTo,
+                AccessibilityUncertain = !node.SettingsComplete,
+            });
+        }
+
+        void WatchSnapshot(ProjectGraphFile file) {
+            if (!seenFiles.Add(file.Path))
+                return;
+            files.Add(new WatchedFile(file.Path, file.Length, file.Ticks));
+        }
+        foreach (var node in graph.Nodes) {
+            foreach (var buildFile in node.BuildFiles)
+                WatchSnapshot(buildFile);
+            WatchFile(node.FullPath);
+        }
+        foreach (var project in projects) {
+            WatchFile(project.File);
+            foreach (var document in project.Documents)
+                WatchFile(document.FullPath);
+        }
+        foreach (var path in resolvedReferences)
+            WatchFile(path);
+        foreach (var path in userReferencePaths)
+            WatchFile(path);
+        foreach (var path in watchedExtraFiles)
+            WatchFile(path);
+        WatchDirectories(graph.Root);
+        foreach (var node in graph.Nodes) {
+            if (node.Exists)
+                WatchDirectories(Path.GetDirectoryName(node.FullPath)!);
+        }
+        foreach (var reference in resolvedReferences) {
+            if (Directory.Exists(reference))
+                WatchDirectories(reference);
+        }
+
+        var fingerprint = Fingerprint(graph, projects, referencePaths);
+        var index = new CSharpWorkspaceIndex(projects, cancellationToken);
+        var candidate = new CachedWorkspace(fingerprint, index, graph, hostCoverage, files, directories);
+        CachedWorkspace selected;
+        lock (_gate) {
+            if (_cache.TryGetValue(scopeKey, out var existing)) {
+                if (existing.Fingerprint == fingerprint && existing.Unchanged() && existing.TryAcquire()) {
+                    candidate.Retire();
+                    selected = existing;
+                }
                 else {
-                    if (existing is not null) {
-                        existing.Index.Dispose();
-                        _cache.Remove(scopeKey);
-                    }
-                    while (_cache.Count >= 4) {
-                        var oldest = _cache.Keys.First();
-                        _cache[oldest].Index.Dispose();
-                        _cache.Remove(oldest);
-                    }
-                    index = new CSharpWorkspaceIndex(projects, cancellationToken);
+                    _cache.Remove(scopeKey);
+                    existing.Retire();
+                    selected = StoreWorkspace(scopeKey, candidate);
                 }
             }
-            var files = new List<WatchedFile>();
-            var seenFiles = new HashSet<string>(StringComparer.Ordinal);
-            void WatchFile(string path) {
-                if (!seenFiles.Add(path))
-                    return;
-                var info = new FileInfo(path);
-                files.Add(info.Exists ? new(path, info.Length, info.LastWriteTimeUtc.Ticks) : new(path, -1, -1));
+            else {
+                selected = StoreWorkspace(scopeKey, candidate);
             }
-            foreach (var project in projects) {
-                WatchFile(project.File);
-                foreach (var document in project.Documents)
-                    WatchFile(document.FullPath);
+        }
+        try {
+            return SearchWorkspace(request, selected, cancellationToken);
+        }
+        finally {
+            selected.Release();
+        }
+
+        CachedWorkspace StoreWorkspace(string key, CachedWorkspace workspace) {
+            while (_cache.Count >= 4) {
+                var oldest = _cache.Keys.First();
+                var evicted = _cache[oldest];
+                _cache.Remove(oldest);
+                evicted.Retire();
             }
-            foreach (var node in graph.Nodes)
-                WatchFile(node.FullPath);
-            foreach (var path in resolvedReferences)
-                WatchFile(path);
-            foreach (var path in userReferencePaths)
-                WatchFile(path);
-            foreach (var path in watchedExtraFiles)
-                WatchFile(path);
-            if (File.Exists(full))
-                WatchFile(full);
-            var directories = new List<WatchedDirectory>();
-            var seenDirectories = new HashSet<string>(StringComparer.Ordinal);
-            void WatchDirectories(string root) {
-                var pending = new Stack<string>();
-                if (Directory.Exists(root))
-                    pending.Push(Path.GetFullPath(root));
-                while (pending.TryPop(out var current)) {
-                    if (!seenDirectories.Add(current))
-                        continue;
-                    DirectoryInfo info;
-                    try {
-                        info = new DirectoryInfo(current);
-                        if (!info.Exists)
-                            continue;
-                        directories.Add(new(current, info.LastWriteTimeUtc.Ticks));
-                    }
-                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) {
-                        continue;
-                    }
-                    IEnumerable<string> entries;
-                    try {
-                        entries = Directory.EnumerateDirectories(current);
-                    }
-                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) {
-                        continue;
-                    }
-                    foreach (var entry in entries) {
-                        var name = Path.GetFileName(entry);
-                        if (name is "bin" or "obj" or "node_modules" || name.StartsWith('.'))
-                            continue;
-                        pending.Push(entry);
-                    }
-                }
-            }
-            WatchDirectories(graph.Root);
-            foreach (var node in graph.Nodes) {
-                if (node.Exists)
-                    WatchDirectories(Path.GetDirectoryName(node.FullPath)!);
-            }
-            if (Directory.Exists(full))
-                WatchDirectories(full);
-            foreach (var reference in resolvedReferences) {
-                if (Directory.Exists(reference))
-                    WatchDirectories(reference);
-            }
-            lock (_gate) {
-                _cache[scopeKey] = new(fingerprint, index, graph, hostCoverage, files, directories);
-            }
-            cached = new(fingerprint, index, graph, hostCoverage, files, directories);
-            }
-        else {
-                    }
+            _cache[key] = workspace;
+            workspace.TryAcquire();
+            return workspace;
+        }
+    }
+
+    private ImpactResult SearchWorkspace(ImpactQueryRequest request, CachedWorkspace cached, CancellationToken cancellationToken) {
         var activeGraph = cached.Graph;
         var activeNodes = activeGraph.Nodes.ToDictionary(static node => node.RelativePath, StringComparer.Ordinal);
         var activeCoverage = cached.HostCoverage;
@@ -534,10 +614,18 @@ internal sealed class ImpactQueries {
                 text.Append("  option ").Append(key.Key).Append('=').Append(key.Value).Append('\n');
             foreach (var reference in project.ProjectReferences.Order(StringComparer.Ordinal))
                 text.Append("  ref ").Append(reference).Append('\n');
+            foreach (var friend in project.InternalsVisibleTo.Order(StringComparer.Ordinal))
+                text.Append("  friend ").Append(friend).Append('\n');
+            if (project.AccessibilityUncertain)
+                text.Append("  accessibility-uncertain\n");
             foreach (var document in project.Documents.OrderBy(static document => document.File, StringComparer.Ordinal)) {
                 text.Append("  doc ").Append(document.File).Append(' ');
                 Stat(text, document.FullPath);
             }
+        }
+        foreach (var node in graph.Nodes.OrderBy(static node => node.RelativePath, StringComparer.Ordinal)) {
+            foreach (var buildFile in node.BuildFiles.OrderBy(static file => file.Path, StringComparer.Ordinal))
+                text.Append("  build ").Append(buildFile.Path).Append(' ').Append(buildFile.Length).Append(':').Append(buildFile.Ticks).Append('\n');
         }
         foreach (var reference in references.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)) {
             text.Append("ext ").Append(reference).Append(' ');

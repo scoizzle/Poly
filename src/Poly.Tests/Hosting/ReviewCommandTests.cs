@@ -1184,4 +1184,326 @@ public class ReviewCommandTests {
             (string)hit!["project"]! == "App/App.csproj" && (string)hit["kind"]! == "call")).IsTrue().Because(friendRun.Out);
     }
 
+    [Test]
+    public async Task Refs_Solution_PrivateProtectedIsReachableFromFriendAssemblies() {
+        var dir = HostingTestSupport.TempDir();
+        Write(dir, "Lib/Lib.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+              <ItemGroup><InternalsVisibleTo Include="App" /></ItemGroup>
+            </Project>
+            """);
+        Write(dir, "Lib/Widget.cs", """
+            namespace L;
+            public class Widget {
+                private protected int PrivateProtectedValue() => 1;
+                public int Use() => PrivateProtectedValue();
+            }
+            """);
+        Write(dir, "App/App.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+              <ItemGroup><ProjectReference Include="../Lib/Lib.csproj" /></ItemGroup>
+            </Project>
+            """);
+        Write(dir, "App/Use.cs", """
+            using L;
+            public class Use : Widget {
+                public int Run() => PrivateProtectedValue();
+            }
+            """);
+        Write(dir, "Other/Other.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+              <ItemGroup><ProjectReference Include="../Lib/Lib.csproj" /></ItemGroup>
+            </Project>
+            """);
+        Write(dir, "Other/Other.cs", "using L; public class OtherUse { public int Run() => new Widget().Use(); }");
+        var solution = Write(dir, "Test.slnx", """
+            <Solution>
+              <Project Path="Lib/Lib.csproj" />
+              <Project Path="App/App.csproj" />
+              <Project Path="Other/Other.csproj" />
+            </Solution>
+            """);
+
+        var run = Run(["refs", "L.Widget.PrivateProtectedValue", solution, "--format", "json"]);
+
+        await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err);
+        var json = JsonNode.Parse(run.Out)!;
+        await Assert.That(json["dependentProjects"]!.AsArray().Select(item => (string)item!).ToList())
+            .IsEquivalentTo(new[] { "App/App.csproj" }).Because(run.Out);
+        await Assert.That(json["references"]!.AsArray().Any(hit =>
+            (string)hit!["project"]! == "App/App.csproj" && (string)hit["kind"]! == "call")).IsTrue().Because(run.Out);
+    }
+
+    [Test]
+    public async Task Refs_Solution_ProtectedMemberOfInternalTypeIsInternal() {
+        var dir = HostingTestSupport.TempDir();
+        Write(dir, "Lib/Lib.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+            </Project>
+            """);
+        Write(dir, "Lib/Widget.cs", """
+            namespace L;
+            internal class Widget {
+                protected int ProtectedValue() => 1;
+                public int Use() => ProtectedValue();
+            }
+            """);
+        Write(dir, "App/App.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+              <ItemGroup><ProjectReference Include="../Lib/Lib.csproj" /></ItemGroup>
+            </Project>
+            """);
+        Write(dir, "App/Use.cs", """
+            public class Widget { }
+            public class Use : Widget { }
+            """);
+        var solution = Write(dir, "Test.slnx", """
+            <Solution><Project Path="Lib/Lib.csproj" /><Project Path="App/App.csproj" /></Solution>
+            """);
+
+        var nonFriend = Run(["refs", "L.Widget.ProtectedValue", solution, "--format", "json"]);
+        await Assert.That(nonFriend.Exit).IsEqualTo(0).Because(nonFriend.Err);
+        await Assert.That(JsonNode.Parse(nonFriend.Out)!["dependentProjects"]!.AsArray().Count).IsEqualTo(0).Because(nonFriend.Out);
+
+        var friendDir = HostingTestSupport.TempDir();
+        Write(friendDir, "Lib/Lib.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+              <ItemGroup><InternalsVisibleTo Include="App" /></ItemGroup>
+            </Project>
+            """);
+        Write(friendDir, "Lib/Widget.cs", """
+            namespace L;
+            internal class Widget {
+                protected int ProtectedValue() => 1;
+                public int Use() => ProtectedValue();
+            }
+            """);
+        Write(friendDir, "App/App.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+              <ItemGroup><ProjectReference Include="../Lib/Lib.csproj" /></ItemGroup>
+            </Project>
+            """);
+        Write(friendDir, "App/Use.cs", """
+            using L;
+            public class Use : Widget {
+                public int Run() => ProtectedValue();
+            }
+            """);
+        var friendSolution = Write(friendDir, "Test.slnx", """
+            <Solution><Project Path="Lib/Lib.csproj" /><Project Path="App/App.csproj" /></Solution>
+            """);
+        var friend = Run(["refs", "L.Widget.ProtectedValue", friendSolution, "--format", "json"]);
+        await Assert.That(friend.Exit).IsEqualTo(0).Because(friend.Err);
+        var friendJson = JsonNode.Parse(friend.Out)!;
+        await Assert.That(friendJson["dependentProjects"]!.AsArray().Select(item => (string)item!).ToList())
+            .IsEquivalentTo(new[] { "App/App.csproj" }).Because(friend.Out);
+        await Assert.That(friendJson["references"]!.AsArray().Any(hit =>
+            (string)hit!["project"]! == "App/App.csproj" && (string)hit["kind"]! == "call")).IsTrue().Because(friend.Out);
+    }
+
+    [Test]
+    public async Task Refs_Solution_ProtectedDerivationFollowsIndirectInheritanceAndAliases() {
+        var dir = HostingTestSupport.TempDir();
+        Write(dir, "Lib/Lib.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+            </Project>
+            """);
+        Write(dir, "Lib/Widget.cs", """
+            namespace L;
+            public class Base {
+                protected int Value() => 1;
+                public int Use() => Value();
+            }
+            public class Middle : Base { }
+            """);
+        Write(dir, "App/App.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+              <ItemGroup><ProjectReference Include="../Lib/Lib.csproj" /></ItemGroup>
+            </Project>
+            """);
+        Write(dir, "App/Use.cs", """
+            using B = L.Base;
+            public class Deep : L.Middle {
+                public int Run() => Value();
+            }
+            public class AliasUse : B {
+                public int Run() => Value();
+            }
+            """);
+        var solution = Write(dir, "Test.slnx", """
+            <Solution><Project Path="Lib/Lib.csproj" /><Project Path="App/App.csproj" /></Solution>
+            """);
+
+        var run = Run(["refs", "L.Base.Value", solution, "--format", "json"]);
+
+        await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err);
+        var json = JsonNode.Parse(run.Out)!;
+        await Assert.That(json["dependentProjects"]!.AsArray().Select(item => (string)item!).ToList())
+            .IsEquivalentTo(new[] { "App/App.csproj" }).Because(run.Out);
+        await Assert.That(json["references"]!.AsArray().Count(hit =>
+            (string)hit!["project"]! == "App/App.csproj" && (string)hit["kind"]! == "call")).IsEqualTo(2).Because(run.Out);
+    }
+
+    [Test]
+    public async Task Refs_Solution_SettingsFromPropsTargetsAndImportedFilesDriveReachability() {
+        foreach (var kind in (string[])["props", "targets", "import"]) {
+            var dir = HostingTestSupport.TempDir();
+            var settings = """
+                <Project>
+                  <PropertyGroup><AssemblyName>CustomLib</AssemblyName></PropertyGroup>
+                  <ItemGroup><InternalsVisibleTo Include="CustomApp" /></ItemGroup>
+                </Project>
+                """;
+            var import = "";
+            if (kind == "props") {
+                Write(dir, "Lib/Directory.Build.props", settings);
+            }
+            else if (kind == "targets") {
+                Write(dir, "Lib/Directory.Build.targets", settings);
+            }
+            else {
+                Write(dir, "Lib/Shared.props", settings);
+                import = """<Import Project="Shared.props" />""";
+            }
+            Write(dir, "Lib/Lib.csproj", $"""
+                <Project Sdk="Microsoft.NET.Sdk">
+                  {import}
+                  <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+                </Project>
+                """);
+            Write(dir, "Lib/Widget.cs", """
+                namespace L;
+                public class Widget {
+                    internal int InternalValue() => 1;
+                    public int Use() => InternalValue();
+                }
+                """);
+            Write(dir, "App/App.csproj", """
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup><TargetFramework>net11.0</TargetFramework><AssemblyName>CustomApp</AssemblyName></PropertyGroup>
+                  <ItemGroup><ProjectReference Include="../Lib/Lib.csproj" /></ItemGroup>
+                </Project>
+                """);
+            Write(dir, "App/Use.cs", "using L; public class Use { public int Run(Widget w) => w.InternalValue(); }");
+            var solution = Write(dir, "Test.slnx", """
+                <Solution><Project Path="Lib/Lib.csproj" /><Project Path="App/App.csproj" /></Solution>
+                """);
+
+            var run = Run(["refs", "L.Widget.InternalValue", solution, "--format", "json"]);
+
+            await Assert.That(run.Exit).IsEqualTo(0).Because($"{kind}: {run.Err}");
+            var json = JsonNode.Parse(run.Out)!;
+            await Assert.That(json["dependentProjects"]!.AsArray().Select(item => (string)item!).ToList())
+                .IsEquivalentTo(new[] { "App/App.csproj" }).Because($"{kind}: {run.Out}");
+            await Assert.That(json["references"]!.AsArray().Any(hit =>
+                (string)hit!["project"]! == "App/App.csproj" && (string)hit["kind"]! == "call")).IsTrue().Because($"{kind}: {run.Out}");
+        }
+    }
+
+    [Test]
+    public async Task Refs_Solution_UnreadableProjectSettingsFallBackToFullClosure() {
+        var dir = HostingTestSupport.TempDir();
+        Write(dir, "Lib/Lib.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <Import Project="Missing.props" />
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+            </Project>
+            """);
+        Write(dir, "Lib/Widget.cs", """
+            namespace L;
+            public class Widget {
+                internal int InternalValue() => 1;
+            }
+            """);
+        Write(dir, "App/App.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+              <ItemGroup><ProjectReference Include="../Lib/Lib.csproj" /></ItemGroup>
+            </Project>
+            """);
+        Write(dir, "App/Use.cs", "public class Use { }");
+        var solution = Write(dir, "Test.slnx", """
+            <Solution><Project Path="Lib/Lib.csproj" /><Project Path="App/App.csproj" /></Solution>
+            """);
+
+        var run = Run(["refs", "L.Widget.InternalValue", solution, "--format", "json"]);
+
+        await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err);
+        var json = JsonNode.Parse(run.Out)!;
+        await Assert.That(json["dependentProjects"]!.AsArray().Select(item => (string)item!).ToList())
+            .IsEquivalentTo(new[] { "App/App.csproj" }).Because(run.Out);
+    }
+
+    [Test]
+    public async Task Refs_Solution_MetadataPrefilterAcceptsGenericQualifiedAndSignatureForms() {
+        var dir = HostingTestSupport.TempDir();
+        Write(dir, "Lib/Lib.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+            </Project>
+            """);
+        Write(dir, "Lib/Target.cs", "namespace Lib; public class Target { public static int Value() => 1; }");
+        var solution = Write(dir, "Test.slnx", """
+            <Solution><Project Path="Lib/Lib.csproj" /></Solution>
+            """);
+
+        foreach (var query in (string[])["System.Collections.Generic.List", "System.Console.Out", "System.Math.Max(int, int)"]) {
+            var run = Run(["refs", query, solution, "--format", "json"]);
+            await Assert.That(run.Exit).IsEqualTo(0).Because($"{query}: {run.Err}");
+            await Assert.That((string)JsonNode.Parse(run.Out)!["status"]!).IsEqualTo("resolved").Because($"{query}: {run.Out}");
+        }
+    }
+
+    [Test]
+    public async Task Refs_Solution_SourceDeclarationsAreFoundForEveryMayDeclareKind() {
+        var dir = HostingTestSupport.TempDir();
+        Write(dir, "Lib/Lib.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+            </Project>
+            """);
+        Write(dir, "Lib/Box.cs", """
+            namespace L;
+            public class Box {
+                public Box(int value) { }
+                ~Box() { }
+                public int this[int index] => index;
+                public static Box operator +(Box left, Box right) => left;
+                public void Run() {
+                    foreach (var item in new[] { 1 }) {
+                        var (designated, other) = (item, 2);
+                        int sum = designated + other;
+                    }
+                }
+            }
+            """);
+        var solution = Write(dir, "Test.slnx", """
+            <Solution><Project Path="Lib/Lib.csproj" /></Solution>
+            """);
+
+        foreach (var (query, expectedKind) in ((string, string)[]) [
+            ("L.Box.Box(int)", "Method"),
+            ("L.Box.~Box()", "Method"),
+            ("L.Box.Item", "Property"),
+            ("L.Box.op_Addition", "Method"),
+            ("item", "Local"),
+            ("designated", "Local"),
+        ]) {
+            var run = Run(["refs", query, solution, "--format", "json"]);
+            await Assert.That(run.Exit).IsEqualTo(0).Because($"{query}: {run.Err}");
+            var json = JsonNode.Parse(run.Out)!;
+            await Assert.That((string)json["status"]!).IsEqualTo("resolved").Because($"{query}: {run.Out}");
+            await Assert.That((string)json["symbolKind"]!).IsEqualTo(expectedKind).Because($"{query}: {run.Out}");
+        }
+    }
+
 }

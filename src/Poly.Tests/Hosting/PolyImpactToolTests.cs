@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 
+using Poly.Extensions.CSharp.Roslyn;
 using Poly.Hosting.Conversions;
 using Poly.Hosting.Review;
 using Poly.Mcp;
@@ -216,6 +217,21 @@ public class PolyImpactToolTests {
 
         await Assert.That(answer["references"]!.AsArray().Any(hit =>
             (string)hit!["file"]! == "GlobalAlias.cs" && (string)hit["kind"]! == "type")).IsTrue().Because(answer.ToJsonString());
+    }
+
+    [Test]
+    public async Task MetadataNamePrefilterReadFailureFallsBackToFullLookup() {
+        var dir = HostingTestSupport.TempDir();
+        var copy = Path.Combine(dir, "Copied.dll");
+        File.Copy(typeof(CSharpWorkspaceIndex).Assembly.Location, copy);
+        var project = new CSharpWorkspaceProject("P", Path.Combine(dir, "P.csproj"), [], [copy], [],
+            new Dictionary<string, string>());
+        using var index = new CSharpWorkspaceIndex([project]);
+        File.WriteAllBytes(copy, [0, 1, 2, 3]);
+
+        var answer = index.Search("Poly.Extensions.CSharp.Roslyn.CSharpReferenceAnswer");
+
+        await Assert.That(answer.Status).IsEqualTo("resolved");
     }
 
 }

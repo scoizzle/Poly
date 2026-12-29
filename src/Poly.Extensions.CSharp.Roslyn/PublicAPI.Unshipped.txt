@@ -148,3 +148,5 @@ Poly.Extensions.CSharp.Roslyn.AmbiguousSymbolException.Query.get -> string!
 Poly.Extensions.CSharp.Roslyn.AmbiguousSymbolException.AmbiguousSymbolException(string! query, System.Collections.Generic.IReadOnlyList<string!>! candidates) -> void
 Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceProject.InternalsVisibleTo.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceProject.InternalsVisibleTo.init -> void
+Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceProject.AccessibilityUncertain.get -> bool
+Poly.Extensions.CSharp.Roslyn.CSharpWorkspaceProject.AccessibilityUncertain.init -> void

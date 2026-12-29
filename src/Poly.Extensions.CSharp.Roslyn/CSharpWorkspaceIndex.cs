@@ -38,6 +38,9 @@ public sealed record CSharpWorkspaceProject(
     IReadOnlyDictionary<string, string> Options) {
     /// <summary>Assembly names granted internal access by the project file's InternalsVisibleTo items.</summary>
     public IReadOnlyList<string> InternalsVisibleTo { get; init; } = [];
+
+    /// <summary>True when the project's accessibility-relevant settings could not be read completely.</summary>
+    public bool AccessibilityUncertain { get; init; }
 }
 
 /// <summary>
@@ -53,10 +56,13 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
     private readonly List<CoverageLedgerEntry> _coverage = [];
     private readonly Dictionary<string, List<string>> _dependents = new(StringComparer.Ordinal);
     private readonly HashSet<string> _compiling = [];
+    private const int SearchCacheLimit = 64;
     private readonly Dictionary<string, CSharpReferenceAnswer> _searchCache = new(StringComparer.Ordinal);
+    private readonly Queue<string> _searchCacheOrder = new();
     private readonly object _cacheGate = new();
     private IReadOnlyList<ISymbol>? _metadataSymbols;
     private HashSet<string>? _metadataNames;
+    private bool _metadataNamesUnavailable;
 
     private sealed record RawDocument(string File, string Text);
 
@@ -169,8 +175,10 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         }
         state.TreeByFile[document.File] = tree;
         state.ParsedTrees.Add(tree);
-        lock (_cacheGate)
+        lock (_cacheGate) {
             _searchCache.Clear();
+            _searchCacheOrder.Clear();
+        }
         return true;
     }
 
@@ -202,8 +210,14 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
                 return cached;
         }
         var answer = ExecutionStack.RunOnParseStack(() => SearchCore(query, cancellationToken));
-        lock (_cacheGate)
-            _searchCache[query] = answer;
+        lock (_cacheGate) {
+            if (!_searchCache.ContainsKey(query)) {
+                while (_searchCache.Count >= SearchCacheLimit && _searchCacheOrder.TryDequeue(out var oldest))
+                    _searchCache.Remove(oldest);
+                _searchCache[query] = answer;
+                _searchCacheOrder.Enqueue(query);
+            }
+        }
         return answer;
     }
 
@@ -251,7 +265,7 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
 
         var searchable = declaringProject is null || metadataTarget
             ? _projects.Select(static project => project.Name).ToList()
-            : ReachableProjects(target, declaringProject, cancellationToken);
+            : DependentClosure(declaringProject);
         var hitList = new ConcurrentBag<CSharpReferenceHit>();
         if (target.DeclaringSyntaxReferences.IsEmpty) {
             hitList.Add(new(BuildMetadataFileName(target), 0, 0, 0, 0, "declaration (metadata)", target.Name, null) {
@@ -383,13 +397,23 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
             .ThenBy(static hit => hit.Column)
             .ThenBy(static hit => hit.Kind, StringComparer.Ordinal)
             .ToList();
+        IReadOnlyList<string> accessibleDependents = declaringProject is null || metadataTarget
+            ? []
+            : AccessibleDependentProjects(target, declaringProject, cancellationToken);
+        var hitProjects = ordered
+            .Select(static hit => hit.Project)
+            .Where(project => project is not null && !string.Equals(project, declaringProject, StringComparison.Ordinal))
+            .Select(static project => project!)
+            .ToHashSet(StringComparer.Ordinal);
+        var dependentProjects = accessibleDependents.Concat(hitProjects)
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)
+            .ToList();
         return new CSharpReferenceAnswer(query, target.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat),
             target.Kind.ToString(), ordered) {
             Status = "resolved",
             DeclaringProject = declaringProject,
-            DependentProjects = declaringProject is null || metadataTarget ? [] : searchable
-                .Where(name => !string.Equals(name, declaringProject, StringComparison.Ordinal))
-                .Order(StringComparer.Ordinal).ToList(),
+            DependentProjects = dependentProjects,
             Coverage = Coverage(),
         };
 
@@ -401,8 +425,7 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
     }
 
     private static List<string> DeclarationTokens(string query) {
-        var segment = query.Contains('.') ? query[(query.LastIndexOf('.') + 1)..] : query;
-        var tokens = Regex.Matches(segment, "[A-Za-z_][A-Za-z0-9_]*")
+        var tokens = Regex.Matches(query, "[A-Za-z_][A-Za-z0-9_]*")
             .Select(static match => match.Value)
             .Where(static token => !_keywords.Contains(token))
             .Distinct(StringComparer.Ordinal)
@@ -411,6 +434,22 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
             tokens = [.. Regex.Matches(query, "[A-Za-z_][A-Za-z0-9_]*").Select(static match => match.Value)
                 .Distinct(StringComparer.Ordinal)];
         return tokens;
+    }
+
+    private static bool DocumentMayDeclare(string text, string query, IReadOnlyList<string> tokens) {
+        if (ContainsAnyToken(text, tokens))
+            return true;
+        var segment = query.Contains('.') ? query[(query.LastIndexOf('.') + 1)..] : query;
+        if ((segment.Equals("Item", StringComparison.Ordinal) || query.Contains("this[", StringComparison.OrdinalIgnoreCase))
+            && text.Contains("this[", StringComparison.Ordinal))
+            return true;
+        if ((segment.StartsWith("op_", StringComparison.Ordinal) || query.Contains("operator", StringComparison.OrdinalIgnoreCase)
+            || query.Contains("implicit", StringComparison.OrdinalIgnoreCase) || query.Contains("explicit", StringComparison.OrdinalIgnoreCase))
+            && text.Contains("operator", StringComparison.Ordinal))
+            return true;
+        if ((query.Contains('~') || segment.Equals("Finalize", StringComparison.Ordinal)) && text.Contains('~'))
+            return true;
+        return false;
     }
 
     private static bool ContainsAnyToken(string text, IReadOnlyList<string> tokens) {
@@ -434,35 +473,11 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
 
     private static bool HasCandidateDeclaration(SyntaxTree tree, string query, CancellationToken cancellationToken) {
         foreach (var node in tree.GetRoot(cancellationToken).DescendantNodes()) {
-            if (!MayDeclare(node))
-                continue;
-            if ((CSharpReviewQueries.DeclaredName(node) ?? CSharpReviewQueries.DeclarationSyntaxName(node)) is { } declared) {
-                if (CSharpReviewQueries.MayMatchName(declared, query))
-                    return true;
-                continue;
-            }
-            switch (node) {
-                case IndexerDeclarationSyntax when query.Contains("this", StringComparison.OrdinalIgnoreCase):
-                    return true;
-                case OperatorDeclarationSyntax or ConversionOperatorDeclarationSyntax
-                    when query.Contains("operator", StringComparison.OrdinalIgnoreCase)
-                        || query.Contains("implicit", StringComparison.OrdinalIgnoreCase)
-                        || query.Contains("explicit", StringComparison.OrdinalIgnoreCase):
-                    return true;
-                case ParameterSyntax parameter
-                    when query.Contains('=') || CSharpReviewQueries.MayMatchName(parameter.Identifier.ValueText, query):
-                    return true;
-            }
+            if (CSharpReviewQueries.MayNodeMatch(node, query))
+                return true;
         }
         return false;
     }
-
-    private static bool MayDeclare(SyntaxNode node) => node is BaseTypeDeclarationSyntax or DelegateDeclarationSyntax
-        or MethodDeclarationSyntax or ConstructorDeclarationSyntax or DestructorDeclarationSyntax
-        or PropertyDeclarationSyntax or IndexerDeclarationSyntax or EventDeclarationSyntax
-        or OperatorDeclarationSyntax or ConversionOperatorDeclarationSyntax or EnumMemberDeclarationSyntax
-        or LocalFunctionStatementSyntax or ParameterSyntax or VariableDeclaratorSyntax
-        or SingleVariableDesignationSyntax or ForEachStatementSyntax;
 
     private (List<ISymbol> Matches, List<string> Projects, IReadOnlyList<string> Candidates) ResolveSourceSymbol(
         string query, CancellationToken cancellationToken) {
@@ -473,7 +488,7 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         foreach (var project in _projects) {
             cancellationToken.ThrowIfCancellationRequested();
             var state = _states[project.Name];
-            var matchingDocs = state.Documents.Where(document => ContainsAnyToken(document.Text, tokens)).ToList();
+            var matchingDocs = state.Documents.Where(document => DocumentMayDeclare(document.Text, query, tokens)).ToList();
             if (matchingDocs.Count == 0)
                 continue;
             var candidateTrees = new List<SyntaxTree>();
@@ -494,10 +509,7 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
                     continue;
                 SemanticModel? model = null;
                 foreach (var node in tree.GetRoot(cancellationToken).DescendantNodes()) {
-                    if ((CSharpReviewQueries.DeclaredName(node) ?? CSharpReviewQueries.DeclarationSyntaxName(node)) is { } declared
-                        && !CSharpReviewQueries.MayMatchName(declared, query))
-                        continue;
-                    if (!MayDeclare(node))
+                    if (!CSharpReviewQueries.MayNodeMatch(node, query))
                         continue;
                     foreach (var symbol in CSharpReviewQueries.DeclaredSymbols(node, model ??= compilation.GetSemanticModel(tree), cancellationToken)) {
                         if (symbol is null || !CSharpReviewQueries.Matches(symbol, query))
@@ -530,7 +542,7 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
                 foreach (var tree in trees) {
                     var model = compilation.GetSemanticModel(tree);
                     foreach (var node in tree.GetRoot(cancellationToken).DescendantNodes()) {
-                        if (!MayDeclare(node))
+                        if (!CSharpReviewQueries.MayDeclareNode(node))
                             continue;
                         foreach (var symbol in CSharpReviewQueries.DeclaredSymbols(node, model, cancellationToken)) {
                             if (symbol is not null && poolSeen.Add(SymbolIdentity(symbol)))
@@ -561,7 +573,7 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         var lookupNames = MetadataLookupNames(query);
         if (lookupNames.Count > 0) {
             EnsureMetadataNames(cancellationToken);
-            if (!lookupNames.Any(_metadataNames!.Contains))
+            if (!_metadataNamesUnavailable && !lookupNames.Any(_metadataNames!.Contains))
                 return ([], null);
         }
         EnsureMetadataSymbols(cancellationToken);
@@ -571,18 +583,33 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         return (matches, null);
     }
 
-    private static List<string> MetadataLookupNames(string query) {
-        var segment = query.Contains('.') ? query[(query.LastIndexOf('.') + 1)..] : query;
-        return [.. Regex.Matches(segment, "[A-Za-z_][A-Za-z0-9_]*")
+    private static List<string> MetadataLookupNames(string query) =>
+        [.. Regex.Matches(query, "[A-Za-z_][A-Za-z0-9_]*")
             .Select(static match => match.Value)
             .Where(static token => !_keywords.Contains(token))
             .Distinct(StringComparer.Ordinal)];
+
+    private static void AddMetadataName(HashSet<string> names, string raw) {
+        if (raw.Length == 0)
+            return;
+        names.Add(raw);
+        var tick = raw.IndexOf('`');
+        if (tick > 0)
+            names.Add(raw[..tick]);
+        if (raw.Contains('.', StringComparison.Ordinal)) {
+            foreach (var part in raw.Split('.', StringSplitOptions.RemoveEmptyEntries)) {
+                names.Add(part);
+                var partTick = part.IndexOf('`');
+                if (partTick > 0)
+                    names.Add(part[..partTick]);
+            }
+        }
     }
 
     private void EnsureMetadataNames(CancellationToken cancellationToken) {
         if (_metadataNames is not null)
             return;
-        var names = new HashSet<string>(StringComparer.Ordinal);
+        var names = new HashSet<string>(StringComparer.Ordinal) { "dynamic", "nint", "nuint", "var" };
         foreach (var (path, reference) in _referenceByPath) {
             if (reference is null)
                 continue;
@@ -590,27 +617,32 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
             try {
                 using var stream = File.OpenRead(path);
                 using var pe = new PEReader(stream);
-                if (!pe.HasMetadata)
+                if (!pe.HasMetadata) {
+                    _metadataNamesUnavailable = true;
                     continue;
+                }
                 var reader = pe.GetMetadataReader();
                 foreach (var handle in reader.TypeDefinitions) {
                     var definition = reader.GetTypeDefinition(handle);
-                    names.Add(reader.GetString(definition.Name));
+                    AddMetadataName(names, reader.GetString(definition.Name));
                     var ns = reader.GetString(definition.Namespace);
-                    if (ns.Length > 0)
-                        names.Add(ns[(ns.LastIndexOf('.') + 1)..]);
+                    if (ns.Length > 0) {
+                        foreach (var segment in ns.Split('.', StringSplitOptions.RemoveEmptyEntries))
+                            names.Add(segment);
+                    }
                 }
                 foreach (var handle in reader.MethodDefinitions)
-                    names.Add(reader.GetString(reader.GetMethodDefinition(handle).Name));
+                    AddMetadataName(names, reader.GetString(reader.GetMethodDefinition(handle).Name));
                 foreach (var handle in reader.FieldDefinitions)
-                    names.Add(reader.GetString(reader.GetFieldDefinition(handle).Name));
+                    AddMetadataName(names, reader.GetString(reader.GetFieldDefinition(handle).Name));
                 foreach (var handle in reader.PropertyDefinitions)
-                    names.Add(reader.GetString(reader.GetPropertyDefinition(handle).Name));
+                    AddMetadataName(names, reader.GetString(reader.GetPropertyDefinition(handle).Name));
                 foreach (var handle in reader.EventDefinitions)
-                    names.Add(reader.GetString(reader.GetEventDefinition(handle).Name));
+                    AddMetadataName(names, reader.GetString(reader.GetEventDefinition(handle).Name));
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
                 or BadImageFormatException or InvalidOperationException or ArgumentException) {
+                _metadataNamesUnavailable = true;
             }
         }
         _metadataNames = names;
@@ -632,84 +664,94 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         _metadataSymbols = symbols;
     }
 
-    private enum AccessKind { Public, Internal, Protected, ProtectedOrInternal, Private }
+    private enum AccessKind { Private, Internal, Protected, ProtectedOrInternal, Public }
 
-    private List<string> ReachableProjects(ISymbol target, string declaringProject, CancellationToken cancellationToken) {
+    private List<string> AccessibleDependentProjects(ISymbol target, string declaringProject, CancellationToken cancellationToken) {
         var dependents = DependentClosure(declaringProject)
             .Where(name => !string.Equals(name, declaringProject, StringComparison.Ordinal)).ToList();
         var access = EffectiveAccessibility(target);
         if (access == AccessKind.Public)
-            return [declaringProject, .. dependents];
+            return dependents;
         if (access == AccessKind.Private)
-            return [declaringProject];
+            return [];
+        if (_byName[declaringProject].AccessibilityUncertain
+            || dependents.Any(name => _byName[name].AccessibilityUncertain))
+            return dependents;
         var friendNames = new HashSet<string>(_byName[declaringProject].InternalsVisibleTo, StringComparer.OrdinalIgnoreCase);
-        if (GetCompilation(declaringProject, cancellationToken).Assembly.GetAttributes()
-            .Where(static attribute => attribute.AttributeClass?.ToDisplayString() == "System.Runtime.CompilerServices.InternalsVisibleToAttribute")
-            .Select(static attribute => attribute.ConstructorArguments.FirstOrDefault().Value)
-            .OfType<string>()
-            .Select(static value => value.Split(',')[0].Trim()) is { } sourceFriends) {
-            foreach (var friend in sourceFriends)
-                friendNames.Add(friend);
-        }
+        foreach (var friend in SourceFriendAssemblies(declaringProject, cancellationToken))
+            friendNames.Add(friend);
         var friendProjects = dependents
             .Where(name => friendNames.Contains(AssemblyName(_byName[name]))).ToList();
         if (access == AccessKind.Internal)
-            return [declaringProject, .. friendProjects];
+            return friendProjects;
         var derived = dependents.Where(name => DerivesFrom(_byName[name], target, cancellationToken)).ToList();
-        var reachable = access == AccessKind.ProtectedOrInternal
-            ? friendProjects.Concat(derived).Distinct(StringComparer.Ordinal).ToHashSet(StringComparer.Ordinal)
-            : derived.ToHashSet(StringComparer.Ordinal);
-        return [declaringProject, .. dependents.Where(reachable.Contains)];
+        if (access == AccessKind.Protected)
+            return derived;
+        return dependents.Where(name => friendProjects.Contains(name) || derived.Contains(name)).ToList();
     }
 
+    private IEnumerable<string> SourceFriendAssemblies(string declaringProject, CancellationToken cancellationToken) =>
+        GetCompilation(declaringProject, cancellationToken).Assembly.GetAttributes()
+            .Where(static attribute => attribute.AttributeClass?.ToDisplayString() == "System.Runtime.CompilerServices.InternalsVisibleToAttribute")
+            .Select(static attribute => attribute.ConstructorArguments.FirstOrDefault().Value)
+            .OfType<string>()
+            .Select(static value => value.Split(',')[0].Trim());
+
     private static AccessKind EffectiveAccessibility(ISymbol target) {
-        var hasInternal = false;
-        var hasProtected = false;
+        if (target is ILocalSymbol or IParameterSymbol or IRangeVariableSymbol or ITypeParameterSymbol or ILabelSymbol
+            or IMethodSymbol { MethodKind: MethodKind.LocalFunction or MethodKind.AnonymousFunction })
+            return AccessKind.Private;
+        var rank = AccessKind.Public;
         for (ISymbol? current = target; current is not null and not INamespaceSymbol; current = current.ContainingSymbol) {
-            switch (current.DeclaredAccessibility) {
-                case Accessibility.Private:
-                case Accessibility.ProtectedAndInternal:
-                    return AccessKind.Private;
-                case Accessibility.Internal:
-                    hasInternal = true;
-                    break;
-                case Accessibility.Protected:
-                    hasProtected = true;
-                    break;
-                case Accessibility.ProtectedOrInternal:
-                    hasInternal = true;
-                    hasProtected = true;
-                    break;
-            }
+            var next = current.DeclaredAccessibility switch {
+                Accessibility.Private => AccessKind.Private,
+                Accessibility.ProtectedAndInternal => AccessKind.Internal,
+                Accessibility.Internal => AccessKind.Internal,
+                Accessibility.Protected => AccessKind.Protected,
+                Accessibility.ProtectedOrInternal => AccessKind.ProtectedOrInternal,
+                _ => AccessKind.Public,
+            };
+            if (next < rank)
+                rank = next;
         }
-        return hasInternal && hasProtected ? AccessKind.ProtectedOrInternal
-            : hasInternal ? AccessKind.Internal
-            : hasProtected ? AccessKind.Protected
-            : AccessKind.Public;
+        return rank;
     }
 
     private bool DerivesFrom(CSharpWorkspaceProject project, ISymbol target, CancellationToken cancellationToken) {
-        var type = target as INamedTypeSymbol ?? target.ContainingType;
+        var type = (target as INamedTypeSymbol ?? target.ContainingType)?.OriginalDefinition;
         if (type is null)
             return false;
-        var state = _states[project.Name];
-        var name = type.Name;
-        foreach (var document in state.Documents) {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (!document.Text.Contains(name, StringComparison.Ordinal))
-                continue;
-            var tree = CSharpSyntaxTree.ParseText(SourceText.From(document.Text), state.Settings.Parse, document.File, cancellationToken: cancellationToken);
-            foreach (var declaration in tree.GetRoot(cancellationToken).DescendantNodes().OfType<TypeDeclarationSyntax>()) {
-                if (declaration.BaseList is not { } bases)
-                    continue;
-                foreach (var baseType in bases.Types) {
-                    var identifier = baseType.Type.DescendantNodesAndSelf().OfType<SimpleNameSyntax>().LastOrDefault();
-                    if (identifier is not null && string.Equals(identifier.Identifier.ValueText, name, StringComparison.Ordinal))
-                        return true;
-                }
+        var compilation = GetCompilation(project.Name, cancellationToken);
+        return DerivesInNamespace(compilation.Assembly.GlobalNamespace, type, cancellationToken);
+
+        static bool DerivesInNamespace(INamespaceSymbol ns, INamedTypeSymbol targetType, CancellationToken token) {
+            token.ThrowIfCancellationRequested();
+            foreach (var type in ns.GetTypeMembers()) {
+                if (DerivesFromType(type, targetType, token))
+                    return true;
             }
+            foreach (var child in ns.GetNamespaceMembers()) {
+                if (DerivesInNamespace(child, targetType, token))
+                    return true;
+            }
+            return false;
         }
-        return false;
+
+        static bool DerivesFromType(INamedTypeSymbol type, INamedTypeSymbol targetType, CancellationToken token) {
+            token.ThrowIfCancellationRequested();
+            for (var candidate = type; candidate is not null; candidate = candidate.BaseType) {
+                if (candidate.BaseType is not null && SymbolEqualityComparer.Default.Equals(candidate.BaseType.OriginalDefinition, targetType))
+                    return true;
+                if (targetType.TypeKind == TypeKind.Interface
+                    && candidate.AllInterfaces.Any(@interface => SymbolEqualityComparer.Default.Equals(@interface.OriginalDefinition, targetType)))
+                    return true;
+            }
+            foreach (var nested in type.GetTypeMembers()) {
+                if (DerivesFromType(nested, targetType, token))
+                    return true;
+            }
+            return false;
+        }
     }
 
     private List<string> DependentClosure(string declaringProject) {

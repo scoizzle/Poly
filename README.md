@@ -144,8 +144,8 @@ each its own compilation unit; with no path and piped stdin, stdin is one docume
   `InternalsVisibleTo` friends and derived projects for protected members), and a coverage ledger for anything
   unresolved; an ambiguous name returns its candidates instead of guessing. Text output is compact (`file:line`,
   kind, enclosing member and the trimmed source line); `--format json` carries full detail and signatures. It
-  reads only projects that can depend on the declaring project, prefilters files by text before binding, and
-  `--format json` carries the full structured answer. The MCP tool `poly_impact` exposes the same query behind
+  searches the full dependent closure of the declaring project (accessibility only filters `dependentProjects`),
+  prefilters files by text before binding, and includes any project that has a hit. The MCP tool `poly_impact` exposes the same query behind
   `poly mcp --code-root` and is meant to be used instead of grep/rg for symbol lookup, callers, tests and
   impact; `poly graph` shows the project-reference graph it uses for dependent projects.
 - **Install:** from the repo root, pack the local tool and install only that package; a

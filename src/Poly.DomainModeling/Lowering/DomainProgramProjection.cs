@@ -45,7 +45,6 @@ public static class DomainProgramProjection {
         INodeMetadataProvider metadata,
         Dictionary<(string Entity, string Policy), Node>? policyBodies,
         Dictionary<SubscriptionDispatchPlanEntry, Dictionary<string, Node>>? subscriptionBodies,
-        IReadOnlyList<ContractContribution>? contractContributions = null,
         LoweringProvenance? provenance = null) {
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(metadata);
@@ -57,7 +56,6 @@ public static class DomainProgramProjection {
         var entities = domain.Types.OfType<Entity>().ToList();
         var entityLookup = entities.ToDictionary(e => e.Name, StringComparer.Ordinal);
         var result = new List<TypeDefinitionNode>();
-        var splice = new ContractSplicePlan(contractContributions);
 
         // ── Collect all subscriptions ─────────────────────────────
         var subscriptionsByTarget = new Dictionary<string, List<DomainModuleLowering.SubscriptionInfo>>(
@@ -134,15 +132,19 @@ public static class DomainProgramProjection {
             }
         }
 
-        // ── Build contract event handler and operation port interfaces ──
+        // ── Build contract event handler and cross-domain access interfaces ──
         if (DomainAccess.WorkspaceDomainApi(domain)) {
             foreach (var declaration in domain.ContractEvents
                 .OrderBy(eventDeclaration => eventDeclaration.Name, StringComparer.Ordinal)) {
                 result.Add(DomainModuleLowering.BuildContractEventHandlerInterface(domain, metadata, declaration));
             }
             foreach (var contract in domain.ImportedContracts.OrderBy(candidate => candidate.Name, StringComparer.Ordinal)) {
-                if (contract.Endpoints.Any(endpoint => endpoint.Kind == ContractEndpointKind.Operation))
-                    result.Add(DomainModuleLowering.BuildContractOperationInterface(contract));
+                foreach (var surface in contract.EntitySurfaces.OrderBy(candidate => candidate.Entity, StringComparer.Ordinal)) {
+                    if (!contract.EntityKeys.Any(key =>
+                            string.Equals(key.Entity, surface.Entity, StringComparison.Ordinal)))
+                        continue;
+                    result.Add(CrossDomainPorts.BuildInterface(contract, surface, domain, metadata));
+                }
             }
         }
 
@@ -155,7 +157,7 @@ public static class DomainProgramProjection {
             result.AddRange(DomainModuleLowering.BuildTypeDefsForEntity(
                 entity, domain, domainRelationships, entityLookup, metadata,
                 targetSubs, subscriberSubs, handlerNames,
-                policyBodies, subscriptionBodies, splice, provenance));
+                policyBodies, subscriptionBodies, provenance));
         }
 
         return result;

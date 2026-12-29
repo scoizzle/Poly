@@ -90,5 +90,3 @@ Fine: entity {
   Amount: Number range(0, )
   Reason: Text
 }
-
-SendNotice: bind Mailer Send to NotifyPatron message

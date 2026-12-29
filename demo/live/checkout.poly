@@ -7,7 +7,7 @@ Order: entity {
   }
 }
 
-// Surface-only sibling: Lower erases the bind and Pay still runs.
+// Contract value types stay legal as action parameters.
 Stripe: contract internal stripe v1 {
   ChargeRequest: value {
     Amount: Number
@@ -15,5 +15,3 @@ Stripe: contract internal stripe v1 {
   }
   Charge: outbound operation ChargeRequest
 }
-
-ChargeOrder: bind Stripe Charge to Pay request

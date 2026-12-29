@@ -247,12 +247,10 @@ public class ParityTests {
           }
           Charge: outbound operation ChargeRequest
         }
-
-        ChargeOrder: bind Stripe Charge to Pay request
         """;
 
     [Test]
-    public async Task Invoke_WhenSiblingContractEndpoint_ErasesAndSucceeds() {
+    public async Task Invoke_WhenSiblingContractValueParameter_Succeeds() {
         var outcomes = await ParityScenario.FromDsl(SiblingContractDsl, "ParitySiblingContract")
             .AssertAgree(side => {
                 side.Create("Order");

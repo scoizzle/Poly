@@ -1,0 +1,33 @@
+using Poly.DomainModeling.Ontology;
+
+namespace Poly.DomainModeling.Ontology.Contract;
+
+/// <summary>One parameter of a public producer entity action exported on the direct-call surface.</summary>
+public sealed record ContractActionParameter(string Name, string TypeName);
+
+/// <summary>
+/// One public producer entity action exported on the direct-call surface. Parameters, result,
+/// read-only classification, and precondition policies are the surface meaning.
+/// </summary>
+public sealed record ContractEntityAction(
+    string Name,
+    IReadOnlyList<ContractActionParameter> Parameters,
+    string? ResultType,
+    bool IsReadOnly,
+    IReadOnlyList<Policy> Preconditions);
+
+/// <summary>One effective scalar property exported as a readable field of a public producer entity.</summary>
+public sealed record ContractEntityField(string Name, string TypeName) {
+    /// <summary>True when the producer property is optional; a direct read may yield null.</summary>
+    public bool IsOptional { get; init; }
+}
+
+/// <summary>
+/// The direct-call surface of one public producer entity: public actions, readable fields, and
+/// entity-level policy names. Not nodes, so not in <see cref="ImportedContract.Children"/>.
+/// </summary>
+public sealed record ContractEntitySurface(
+    string Entity,
+    IReadOnlyList<ContractEntityAction> Actions,
+    IReadOnlyList<ContractEntityField> Fields,
+    IReadOnlyList<string> Policies);

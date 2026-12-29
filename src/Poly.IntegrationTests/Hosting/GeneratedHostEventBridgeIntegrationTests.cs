@@ -549,10 +549,11 @@ public class GeneratedHostEventBridgeIntegrationTests {
             assign Done to true
             invoke Check(quantity: 1)
           }
-          Check: action (quantity: Number) { }
+          Check: action (quantity: Number) {
+            invoke account.CheckUsage(quantity: quantity)
+          }
         }
         Observe: bind Provider SignalPublished to OnP request
-        CallUsage: bind Provider CheckUsage to Check quantity
         """;
 
     [Test]
@@ -579,11 +580,6 @@ public class GeneratedHostEventBridgeIntegrationTests {
             using Provider;
 
             internal static class Program {
-                private sealed class Port : IStoragePort {
-                    public bool Exists(string entity, string property, string value) => false;
-                    public bool ExistsKey(string entity, System.Collections.Generic.IReadOnlyList<string> properties, System.Collections.Generic.IReadOnlyList<string> values) => false;
-                }
-
                 private static T Must<T>(DomainResult<T> result) =>
                     result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
 
@@ -608,7 +604,8 @@ public class GeneratedHostEventBridgeIntegrationTests {
                                 || accountIds.Distinct(StringComparer.Ordinal).Count() != 2)
                                 return Fail("seeded provider account ids were not independently prefixed");
                         }
-                        var itemAccountIds = new[] { accountIds[0], accountIds[0], accountIds[1] };
+                        const string missingAccount = "acct_missing";
+                        var itemAccountIds = new[] { accountIds[0], accountIds[0], accountIds[1], missingAccount };
                         List<string> itemIds;
                         using (var seed = new ConsumerPortDbContext(consumerOptions)) {
                             seed.Database.EnsureCreated();
@@ -623,44 +620,36 @@ public class GeneratedHostEventBridgeIntegrationTests {
                                 || items.Select(item => item.Id).Distinct(StringComparer.Ordinal).Count() != items.Count)
                                 return Fail("seeded consumer item ids were not independently prefixed");
                         }
-                        Account account;
-                        using (var lookup = new ProviderDbContext(providerOptions))
-                            account = lookup.Set<Account>().Single(candidate => candidate.Id == accountIds[0]);
-                        var operations = new ProviderOperationsAdapter(account);
+                        var access = new ProviderAccountAccessAdapter(providerOptions);
                         var bridge = new ConsumerPortObserveEventHandler(
                             consumerOptions,
-                            db => new ItemActions(db, operations));
-                        var dispatcher = new ProviderSignalPublishedEventDispatcher {
-                            ConsumerPortObserveHandler = bridge.Handle,
-                        };
-                        using (var providerDb = new ProviderDbContext(providerOptions)) {
-                            var actions = new AccountActions(providerDb, dispatcher);
-                            var published = await actions.PublishAsync(accountIds[0], new Signal { Id = accountIds[0] }, CancellationToken.None);
-                            if (!published.IsSuccess)
-                                return Fail("operation-port publish failed: " + published.ErrorMessage);
-                        }
+                            db => new ItemActions(db, access));
+                        var delivered = await bridge.HandleAsync(new EventEnvelope<Signal>(
+                            "e1", "provider", "SignalPublished", "k1", new Signal { Id = accountIds[0] }, accountIds[0]));
+                        if (!delivered.Succeeded)
+                            return Fail("direct-call event bridge failed: " + delivered.ErrorMessage);
                         using (var consumerDb = new ConsumerPortDbContext(consumerOptions)) {
                             var items = consumerDb.Set<Item>().ToList();
                             if (items.Count != itemAccountIds.Length
                                 || !items.Select(item => item.Id).OrderBy(id => id, StringComparer.Ordinal).SequenceEqual(itemIds, StringComparer.Ordinal))
-                                return Fail("operation-port dispatch changed consumer row count or ids");
+                                return Fail("direct-call dispatch changed consumer row count or ids");
                             foreach (var item in items) {
                                 var related = item.AccountId == accountIds[0];
                                 if (item.Done != related)
-                                    return Fail($"operation-port consumer {item.Id} Done={item.Done}; expected {related}");
+                                    return Fail($"direct-call consumer {item.Id} Done={item.Done}; expected {related}");
                             }
                         }
-                        var unwired = new ConsumerPortObserveEventHandler(consumerOptions);
-                        var failed = unwired.Handle(new EventEnvelope<Signal>(
-                            "e1", "provider", "SignalPublished", "k1", new Signal { Id = accountIds[1] }, accountIds[1]));
-                        if (failed.Succeeded || failed.ErrorKind != DomainFailureKind.MissingHandler)
-                            return Fail("missing operation port did not fail MissingHandler");
+                        var missing = await bridge.HandleAsync(new EventEnvelope<Signal>(
+                            "e2", "provider", "SignalPublished", "k2", new Signal { Id = missingAccount }, missingAccount));
+                        if (missing.Succeeded || missing.ErrorKind != DomainFailureKind.MissingTarget)
+                            return Fail("missing direct-call target did not fail MissingTarget");
                         using (var consumerDb = new ConsumerPortDbContext(consumerOptions)) {
                             var items = consumerDb.Set<Item>().ToList();
                             if (items.Count != itemAccountIds.Length
                                 || items.Count(item => item.Done) != 2
-                                || items.Any(item => item.AccountId == accountIds[1] && item.Done))
-                                return Fail("missing operation port persisted consumer state");
+                                || items.Any(item => item.AccountId == accountIds[1] && item.Done)
+                                || items.Any(item => item.AccountId == missingAccount && item.Done))
+                                return Fail("missing direct-call target persisted consumer state");
                         }
                         Console.WriteLine("ok");
                         return 0;

@@ -94,7 +94,7 @@ AuditOutcome: enum {
 // Cross-domain seam to Billing's usage meters. Billing owns Meter,
 // UsageLedger, Entitlement, UsageEvent and PeriodQuota; Mcp imports Meter,
 // carries EntitlementRef on its quota opening action, and dispatches quota
-// checks through Billing's read-only CheckUsage operation.
+// checks through Billing's public CheckUsage action directly.
 // One row of the nine-tool catalog. Tool schemas are closed objects and never
 // accept a caller-supplied tenant argument; Simulate is declared but not
 // implemented.
@@ -322,16 +322,12 @@ QuotaMeter: entity key(Id) {
     assign used to used + quantity
   }
 
-  // Cross-domain reference: the gate enforces metered usage through Billing's
-  // read-only CheckUsage query rather than owning a second usage ledger.
-  DelegateUsage: action (quantity: Number) {
+  // Cross-domain direct call: the gate enforces metered usage through Billing's
+  // read-only CheckUsage action rather than owning a second usage ledger.
+  DelegateUsage: action (quantity: Number, entitlement: EntitlementRef) {
+    invoke entitlement.CheckUsage(quantity: quantity)
   }
 }
-
-// Mcp's usage calls bind to Billing's read-only CheckUsage endpoint; Billing
-// keeps ownership of the ledger and entitlement entities. Mutating ledger
-// charging stays service-only until Poly binds mutating producer operations.
-RecordMeterUsage: bind Billing CheckUsage to DelegateUsage quantity
 
 // InMemoryAuditLog sink: thread-safe bounded log; capacity defaults to 10000
 // and the oldest entry is dropped when full. Entries are only written for

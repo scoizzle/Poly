@@ -4,7 +4,7 @@ uses persistence
 
 ClaimStatus: enum { Filed, UnderReview, Approved, Rejected, Settled }
 
-// Surface-only sibling: Lower erases the bind and the local action still runs.
+// Contract value types stay legal as action parameters.
 Payments: contract internal paygate v1 {
   PayoutRequest: value {
     Amount: Number
@@ -94,5 +94,3 @@ Document: entity {
   claim: Claim
   Attached: stage { }
 }
-
-PayoutClaim: bind Payments Disburse to Disburse request

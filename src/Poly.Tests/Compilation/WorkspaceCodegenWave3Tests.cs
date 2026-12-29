@@ -38,51 +38,6 @@ public sealed class WorkspaceCodegenWave3Tests {
         RecordMeterUsage: bind Billing CheckUsage to DelegateUsage quantity
         """;
 
-    private const string Cutover = """
-        domain Cutover
-
-        public entity CutoverPlan key(Id) {
-          Id: Text
-          Ready: Boolean
-          IsReady: policy { Ready }
-          public action CheckReady (sliceNameText: Text) require IsReady { }
-        }
-        """;
-
-    private const string Deployment = """
-        domain Deployment
-        uses cutover
-
-        DeploymentProfile: entity {
-          Id: Text
-          AskCutover: action (request: Text) { }
-        }
-
-        CheckCutoverReadiness: bind Cutover CheckReady to AskCutover request
-        """;
-
-    private const string Limits = """
-        domain Limits
-
-        public entity ResourceLimits key(Id) {
-          Id: Text
-          MaxEntities: Number
-          public action CheckCaps (entityCount: Number) require entityCount <= MaxEntities { }
-        }
-        """;
-
-    private const string Decomposition = """
-        domain Decomposition
-        uses limits
-
-        DecompositionWorkspace: entity {
-          Id: Text
-          CheckLimits: action (request: Number) { }
-        }
-
-        ReadLimits: bind Limits CheckCaps to CheckLimits request
-        """;
-
     private const string AuthoringEvent = """
         domain Authoring
 
@@ -184,102 +139,17 @@ public sealed class WorkspaceCodegenWave3Tests {
     }
 
     [Test]
-    public async Task BoundOperations_InvokeRealProvider_PropagateFailure_AndFailClosedWhenUnwired() {
-        var compiled = Compile(
-            ("billing.poly", Billing),
-            ("mcp.poly", Mcp),
-            ("cutover.poly", Cutover),
-            ("deployment.poly", Deployment),
-            ("limits.poly", Limits),
-            ("decomposition.poly", Decomposition));
-        const string probe = """
-            using System;
-            using Billing;
-            using Cutover;
-            using Deployment;
-            using Decomposition;
-            using Limits;
-            using Mcp;
-            using Poly.Generated.Contracts;
-            using Poly.Generated.Host;
-            using Poly.Runtime;
-
-            namespace Wave3Probe;
-            public static class Probe
-            {
-                private sealed class Port : IStoragePort
-                {
-                    public bool Exists(string entity, string property, string value) => false;
-                    public bool ExistsKey(string entity, System.Collections.Generic.IReadOnlyList<string> properties, System.Collections.Generic.IReadOnlyList<string> values) => false;
-                }
-
-                private static T Must<T>(DomainResult<T> result) =>
-                    result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
-
-                public static string Run()
-                {
-                    var port = new Port();
-                    var quota = Must(QuotaMeter.Create(id: "q1"));
-                    var missing = quota.DelegateUsage(1, null);
-                    if (missing.IsSuccess || missing.Error?.Kind != DomainFailureKind.MissingHandler)
-                        return "unwired quota did not fail MissingHandler";
-
-                    var invalid = Entitlement.Create(id: "e_bad", limit: 5, used: 8, db: port);
-                    if (invalid.IsSuccess || invalid.Error?.Kind != DomainFailureKind.Policy
-                        || invalid.Error?.Guard != "WithinLimit")
-                        return "invalid Entitlement.Create was not refused by WithinLimit";
-                    var deniedQuota = Must(QuotaMeter.Create(id: "q2"));
-                    var deniedEntitlement = Must(Entitlement.Create(id: "e1", limit: 5, used: 5, db: port));
-                    typeof(Entitlement).GetProperty("Used")!.GetSetMethod(true)!.Invoke(deniedEntitlement, new object[] { 8L });
-                    var denied = deniedQuota.DelegateUsage(1, new BillingOperationsAdapter(deniedEntitlement));
-                    if (denied.IsSuccess || denied.Error?.Kind != DomainFailureKind.Policy
-                        || denied.Error?.ElementPath != "Entitlement.CheckUsage")
-                        return $"provider denial wrong: {denied.Error?.Kind} {denied.Error?.ElementPath}";
-
-                    var allowedQuota = Must(QuotaMeter.Create(id: "q3"));
-                    var allowed = allowedQuota.DelegateUsage(2, new BillingOperationsAdapter(
-                        Must(Entitlement.Create(id: "e2", limit: 10, used: 1, db: port))));
-                    if (!allowed.IsSuccess)
-                        return $"provider success lost: {allowed.ErrorMessage}";
-
-                    var missingTarget = new BillingOperationsAdapter(
-                        (Func<long, Entitlement?>)(_ => null)).CheckUsage(1);
-                    if (missingTarget.Succeeded || missingTarget.ErrorKind != DomainFailureKind.MissingTarget)
-                        return "missing provider target was not MissingTarget";
-
-                    var profile = Must(DeploymentProfile.Create(id: "d1"));
-                    var plan = Must(CutoverPlan.Create(id: "c1", ready: false, db: port));
-                    var cutover = profile.AskCutover("slice", new CutoverOperationsAdapter(plan));
-                    if (cutover.IsSuccess || cutover.Error?.Kind != DomainFailureKind.Policy
-                        || cutover.Error?.ElementPath != "CutoverPlan.CheckReady")
-                        return $"cutover denial wrong: {cutover.Error?.Kind} {cutover.Error?.ElementPath}";
-
-                    var workspace = Must(DecompositionWorkspace.Create(id: "w1"));
-                    var limits = new LimitsOperationsAdapter(
-                        Must(ResourceLimits.Create(id: "l1", maxEntities: 2, db: port)));
-                    var caps = workspace.CheckLimits(5, limits);
-                    if (caps.IsSuccess || caps.Error?.Kind != DomainFailureKind.Policy
-                        || caps.Error?.ElementPath != "ResourceLimits.CheckCaps")
-                        return $"limits denial wrong: {caps.Error?.Kind} {caps.Error?.ElementPath}";
-                    var fits = workspace.CheckLimits(2, limits);
-                    if (!fits.IsSuccess)
-                        return $"limits success lost: {fits.ErrorMessage}";
-                    return "ok";
-                }
-            }
-            """;
-        var (assembly, files) = CompileWorkspaceAssembly(compiled, probe);
-        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
-
-        // The generated consumer calls the injected provider port, not a Success() stub.
-        var quotaMeter = files["Mcp/QuotaMeter.cs"];
-        await Assert.That(quotaMeter).DoesNotContain("BillingOperations { get; set; }");
-        await Assert.That(quotaMeter).Contains("IBillingOperations? billingOperations");
-        await Assert.That(quotaMeter).Contains("__operations.CheckUsage(quantity)");
-        await Assert.That(quotaMeter).Contains("DomainFailure.MissingHandler(");
-        await Assert.That(quotaMeter).Contains("OperationContractResults.ToDomainFailure(");
-        await Assert.That(files["Host/WorkspaceIntegration.cs"]).DoesNotContain("ContractOperations");
-        await Assert.That(files["Host/WorkspaceIntegration.cs"]).Contains("global::Billing.Entitlement target");
+    public async Task OperationBind_IsRemoved_WithDmcon029Diagnostic() {
+        var result = Workspace().Compile([
+            new WorkspaceDocument("billing.poly", Billing),
+            new WorkspaceDocument("mcp.poly", Mcp),
+        ]);
+        await Assert.That(result.Succeeded).IsFalse();
+        var mcp = result.Documents.Single(document => Path.GetFileName(document.File) == "mcp.poly");
+        var diagnostic = mcp.Diagnostics.Single(candidate =>
+            candidate.Code == "DMCON029" && candidate.IsError);
+        await Assert.That(diagnostic.Message).Contains("removed");
+        await Assert.That(diagnostic.Message).Contains("invoke");
     }
 
     [Test]

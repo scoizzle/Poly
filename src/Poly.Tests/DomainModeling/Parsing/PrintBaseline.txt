@@ -84,7 +84,7 @@ Payment: entity {
   Amount: Decimal range(0.01, 1000000)
   invoice: one Invoice
 }
-##### poly/demo/live/checkout.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	BD26229A
+##### poly/demo/live/checkout.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	733006F4
 domain Checkout
 
 Order: entity {
@@ -101,8 +101,6 @@ Stripe: contract internal stripe v1 {
   }
   Charge: outbound operation ChargeRequest
 }
-
-ChargeOrder: bind Stripe Charge to Pay request
 ##### poly/demo/live/domain.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	CA368694
 domain Live
 
@@ -114,7 +112,7 @@ Patron: entity {
 ##### poly/docs/missions/evolve-2026-10-13/billing.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=none	uses=[temporal]+implicit	Core:analysis-failed:DMEFF011+DMLIB001 | Product:analysis-failed:DMEFF011+DMLIB001	E3B0C442
 ##### poly/docs/missions/evolve-2026-10-13/claims.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=none	uses=[temporal]+implicit	Core:analysis-failed:DMEFF011+DMLIB001 | Product:analysis-failed:DMEFF011+DMLIB001	E3B0C442
 ##### poly/docs/missions/evolve-2026-10-13/disputes.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=none	uses=[temporal]+implicit	Core:analysis-failed:DMSTR006 | Product:analysis-failed:DMSTR006	E3B0C442
-##### poly/docs/missions/evolve-2026-10-13/library.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Product	uses=[storage,persistence,temporal,http]+implicit	printed	79C16EB9
+##### poly/docs/missions/evolve-2026-10-13/library.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Product	uses=[storage,persistence,temporal,http]+implicit	printed	1F6BB807
 domain Library
 uses storage
 uses persistence
@@ -204,8 +202,6 @@ Mailer: contract internal mailer v1 {
   }
   Send: outbound operation Message
 }
-
-SendNotice: bind Mailer Send to NotifyPatron message
 ##### poly/docs/missions/evolve-2026-10-13/saas.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[temporal]+implicit	printed	D02B75AB
 domain Saas
 
@@ -471,7 +467,7 @@ Note: entity {
 }
 ##### poly/docs/missions/evolve-2026-10-14/ratelimit.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=none	uses=[temporal]+implicit	Core:analysis-failed:DMLIB001 | Product:analysis-failed:DMLIB001	E3B0C442
 ##### poly/docs/missions/evolve-2026-10-14/sessions.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=none	uses=[temporal]+implicit	Core:analysis-failed:DMLIB001 | Product:analysis-failed:DMLIB001	E3B0C442
-##### poly/docs/probes/dogfood/crm.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[temporal,persistence]+implicit	printed	B56C7DC0
+##### poly/docs/probes/dogfood/crm.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[temporal,persistence]+implicit	printed	2478D9C6
 domain Crm
 uses persistence
 
@@ -778,8 +774,6 @@ Billing: contract internal billing v1 {
   }
   Charge: outbound operation ChargeRequest
 }
-
-ChargeDeal: bind Billing Charge to Capture request
 ##### poly/docs/probes/dogfood/entry-transition-in-first-stage.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	31C4E97D
 domain Entry
 
@@ -2001,7 +1995,7 @@ Booking: entity {
   Dropped: stage {
   }
 }
-##### poly/docs/probes/scratch-2026-10-14/insurance.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[temporal,persistence]+implicit	printed	A1E5DB42
+##### poly/docs/probes/scratch-2026-10-14/insurance.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[temporal,persistence]+implicit	printed	274357AF
 domain Insurance
 uses persistence
 
@@ -2104,8 +2098,6 @@ Payments: contract internal paygate v1 {
   }
   Disburse: outbound operation PayoutRequest
 }
-
-PayoutClaim: bind Payments Disburse to Disburse request
 ##### poly/docs/probes/scratch-2026-10-14/logistics.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Product	uses=[temporal,http,persistence]+implicit	printed	4F7C53C2
 domain Logistics
 uses http

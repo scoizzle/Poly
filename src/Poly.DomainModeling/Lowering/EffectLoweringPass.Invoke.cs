@@ -19,6 +19,8 @@ public sealed partial class EffectLoweringPass {
     /// <c>DomainResult&lt;T&gt;</c>. OneToMany fan-out uses the for-each lowering.
     /// </summary>
     protected override Node InvokeAction(InvokeActionEffect i) {
+        if (_analysis.GetMetadata<CrossDomainInvokeMetadata>(i) is { } crossDomain)
+            return LowerCrossDomainInvoke(crossDomain, i);
         var loweredArgs = i.ParameterBindings
             .Select(binding => _expressionPass.LowerExpression(binding.Expression, Subject))
             .ToList();
@@ -71,6 +73,70 @@ public sealed partial class EffectLoweringPass {
         return LoweredExpression.Before(loweredArgs,
             WrapInvokeResult(new Invoke(new Member(Subject, i.ActionName), [.. args])));
     }
+    /// <summary>
+    /// Lowers one validated cross-domain <c>invoke</c> to a synchronous port call on the threaded
+    /// access interface. The callee failure travels through the port result with its kind, path,
+    /// and guard and is rewrapped as the caller's result before later effects run.
+    /// </summary>
+    private Node LowerCrossDomainInvoke(CrossDomainInvokeMetadata metadata, InvokeActionEffect effect) {
+        var target = metadata.Target;
+        var surface = target.Surface
+            ?? throw new InvalidOperationException(
+                $"Cross-domain invoke on entity '{target.Entity}' has no exported entity surface.");
+        var reserved = new HashSet<string>(StringComparer.Ordinal) { "db" };
+        if (_context.ActionParameterNames is not null)
+            reserved.UnionWith(_context.ActionParameterNames);
+        var portName = CrossDomainPorts.ParameterName(target.Contract, surface, reserved);
+        var port = new Parameter(
+            portName,
+            new NamedTypeReference(CrossDomainPorts.InterfaceName(target.Contract, surface)));
+        var keyArguments = CrossDomainKeyArguments(target);
+
+        var bindings = new Dictionary<string, DomainExpression>(StringComparer.Ordinal);
+        foreach (var binding in effect.ParameterBindings)
+            bindings[binding.PropertyName] = binding.Expression;
+        var loweredArguments = new List<LoweredExpression>();
+        var actionArguments = new List<Node>();
+        foreach (var parameter in metadata.Action.Parameters) {
+            if (!bindings.TryGetValue(parameter.Name, out var expression))
+                throw new InvalidOperationException(
+                    $"Cross-domain invoke '{target.Entity}.{metadata.Action.Name}' is missing argument '{parameter.Name}'.");
+            var lowered = _expressionPass.LowerExpression(expression, Subject);
+            loweredArguments.Add(lowered);
+            actionArguments.Add(lowered.Value);
+        }
+
+        var resultVar = _names.Next("invoke");
+        var call = new Invoke(
+            new Member(port, CrossDomainPorts.ActionMethodName(metadata.Action.Name)),
+            [.. keyArguments, .. actionArguments]);
+        var body = new Block([
+            new Assignment(resultVar, call),
+            new IfStatement(
+                new Poly.AbstractSyntax.Nodes.Not(new Member(resultVar, "IsSuccess")),
+                new Block([ReturnCallerFailureFrom(resultVar)])),
+        ], [resultVar]);
+        return LoweredExpression.Before(loweredArguments, body);
+    }
+
+    private IReadOnlyList<Node> CrossDomainKeyArguments(CrossDomainAccessTarget target) {
+        if (target.SourceKind == CrossDomainAccessSourceKind.Relationship) {
+            if (target.DerivedKeyPropertyName is not { Length: > 0 } derived)
+                throw new InvalidOperationException(
+                    $"Cross-domain relationship target '{target.Entity}' has no single derived key property.");
+            return [new Member(Subject, derived)];
+        }
+        if (target.SourceKind == CrossDomainAccessSourceKind.RefParameter) {
+            var name = target.RefParameterName
+                ?? throw new InvalidOperationException(
+                    $"Cross-domain reference target '{target.Entity}' has no parameter name.");
+            var parameter = new Parameter(name);
+            return [.. target.KeyFields.Select(field => (Node)new Member(parameter, field.Name))];
+        }
+        throw new InvalidOperationException(
+            $"Cross-domain access source kind '{target.SourceKind}' is not supported.");
+    }
+
     private Node WrapInvokeResult(Invoke invokeCall) {
         var resultVar = _names.Next("invoke");
         return new Block([

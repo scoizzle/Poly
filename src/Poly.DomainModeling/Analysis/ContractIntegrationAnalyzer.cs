@@ -16,7 +16,8 @@ namespace Poly.DomainModeling.Analysis;
 /// Writes two facts the rest of the pipeline reads: <see cref="ContractSurfaceMetadata"/> on
 /// each contract (the resolved surface, its fingerprint, and the pin outcome) and
 /// <see cref="ContractBindingMetadata"/> on each bind (the resolved endpoint identity and
-/// status). Lower splices or erases the recorded identity; it does not resolve again.
+/// status). Operation binds are refused as removed (<c>DMCON029</c>); event binds keep this
+/// recorded identity for delivery.
 /// </summary>
 internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
     public const string Id = "DomainContractIntegrationAnalyzer";
@@ -519,9 +520,8 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
     /// <summary>
     /// #602, #603: the bind scope. A bind name is a domain-level name, so it must be unique:
     /// diagnostics and binding facts are keyed by it, and the printer emits a duplicate twice.
-    /// Lower splices one endpoint body per bound action, so a second bind on that action is
-    /// dropped without a word. Both refusals are errors positioned on the second declaration,
-    /// naming the first, so the lowered module never disagrees with what the author wrote.
+    /// An action takes one bind, so a second bind on that action is refused instead of being
+    /// dropped. Both refusals are errors positioned on the second declaration, naming the first.
     /// </summary>
     private static void ValidateBindScope(AnalysisContext context, Domain domain) {
         var names = new Dictionary<string, ContractBinding>(StringComparer.Ordinal);
@@ -541,7 +541,7 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
             if (actions.TryGetValue(binding.ActionName, out var boundFirst)) {
                 context.ReportError(
                     binding,
-                    $"Action '{binding.ActionName}' is bound twice: '{boundFirst.Name}' ({DescribeBinding(boundFirst)}, declared first) and '{binding.Name}' ({DescribeBinding(binding)}). Lower splices one endpoint body and drops the other; remove or retarget one bind.",
+                    $"Action '{binding.ActionName}' is bound twice: '{boundFirst.Name}' ({DescribeBinding(boundFirst)}, declared first) and '{binding.Name}' ({DescribeBinding(binding)}). An action takes one bind; remove or retarget one bind.",
                     DomainModelDiagnosticCodes.ContractBindActionAlreadyBound);
             }
             else {
@@ -605,7 +605,7 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
 
         // One bind covers every variant of the name (entity-level and each stage). If those
         // variants disagree on a parameter's name or type, there is no single signature to
-        // bind; first-wins would splice a body whose payload the other stage never accepted.
+        // bind; first-wins would bind a payload the other stage never accepted.
         if (DisagreeingSignatures(actionVariants) is { } signatures) {
             RecordBinding(context, binding, contract, ContractBindingStatus.Unresolved, endpoint: null);
             context.ReportError(
@@ -667,11 +667,11 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
                 DomainModelDiagnosticCodes.ContractIntegration);
         }
 
-        if (classified.Endpoint is { Kind: ContractEndpointKind.Operation, IsReadOnlyQuery: false } mutating) {
+        if (classified.Endpoint is { Kind: ContractEndpointKind.Operation } operation) {
             context.ReportError(
                 binding,
-                $"Contract binding '{binding.Name}' targets operation '{mutating.Name}' on contract '{contract.Name}', which mutates producer state. The v1.2 cross-domain surface is read-only: bind a read-only query operation (one with no mutating effects); mutating sync commands are not supported yet.",
-                DomainModelDiagnosticCodes.ContractOperationNotReadOnly);
+                $"Contract binding '{binding.Name}' targets operation '{operation.Name}' on contract '{contract.Name}'. Operation `bind` has been removed: declare a cross-domain relationship to the imported public keyed entity (or accept the target as an <Entity>Ref action parameter) and invoke or read directly — e.g. `invoke run.{operation.SourceName ?? operation.Name}(...)`, `run.Field`, `run.Policy`.",
+                DomainModelDiagnosticCodes.ContractOperationBindRemoved);
         }
 
         foreach (var map in binding.FieldMaps) {

@@ -6,6 +6,7 @@ using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax;
 using Poly.DomainModeling.Ontology.Effects;
 using Poly.DomainModeling.Ontology.Constraints;
+using Poly.DomainModeling.Ontology.Contract;
 
 namespace Poly.DomainModeling.Analysis;
 
@@ -513,7 +514,7 @@ internal sealed partial class EffectAnalyzer : INodeAnalyzer {
                     ValidateInvokeCallee(context, e, binderTargetEntity, dispatchStage: null);
                 return null;
             }
-            ValidateInvokeAction(context, e, entity, domain, currentStage);
+            ValidateInvokeAction(context, e, action, entity, domain, currentStage);
             return null;
         }
 
@@ -1044,7 +1045,7 @@ internal sealed partial class EffectAnalyzer : INodeAnalyzer {
         if (DirectRelationshipFacts.IsCrossDomain(domain, relationship)) {
             context.ReportError(
                 reportNode,
-                $"{formName} cannot iterate cross-domain direct relationship '{entity.Name}.{relationshipName}' to imported entity '{relationship.Target.TypeName}'. Cross-domain entities are read-only references: query through a bound operation instead.",
+                $"{formName} cannot iterate cross-domain direct relationship '{entity.Name}.{relationshipName}' to imported entity '{relationship.Target.TypeName}'. Cross-domain entities are read-only references: invoke or read the public member directly instead (e.g. 'invoke {relationshipName}.Action', '{relationshipName}.Field', '{relationshipName}.Policy').",
                 DomainModelDiagnosticCodes.ImportedEntityReadOnlyReference);
             return null;
         }
@@ -1228,11 +1229,14 @@ internal sealed partial class EffectAnalyzer : INodeAnalyzer {
     }
 
     private static void ValidateInvokeAction(
-        AnalysisContext context, InvokeActionEffect iae, Entity entity, Domain domain,
+        AnalysisContext context, InvokeActionEffect iae, Action? callerAction, Entity entity, Domain domain,
         string? currentStage) {
         // Fail-closed policy: reject ambiguous/unanalyzed shapes now; relax only when
         // analyzers can prove the edge case is safe (see guide + effect-surface plan).
         var hasRel = iae.TargetRelationship is not null;
+        var parameterTypes = callerAction is not null && callerAction.Parameters.Count > 0
+            ? callerAction.Parameters.ToDictionary(p => p.Name, p => p.Type.TypeName, StringComparer.Ordinal)
+            : null;
 
         // ── Resolve target entity (self or relationship target; source-side only) ──
         Entity targetEntity;
@@ -1243,7 +1247,21 @@ internal sealed partial class EffectAnalyzer : INodeAnalyzer {
             if (!TryResolveRelationship(context, domain, entity.Name, iae.TargetRelationship!, iae, out var relationship)) {
                 return;
             }
-            if (relationship is null) {
+            if (relationship is not null) {
+                var crossStatus = CrossDomainAccess.ResolveRoot(
+                    domain, entity, parameterTypes, iae.TargetRelationship!, out var crossTarget, out var crossError);
+                if (crossStatus is CrossDomainRootStatus.Resolved or CrossDomainRootStatus.UnsupportedImportedTarget) {
+                    HandleCrossDomainInvoke(context, iae, crossTarget, crossError, crossStatus);
+                    return;
+                }
+            }
+            else {
+                var crossStatus = CrossDomainAccess.ResolveRoot(
+                    domain, entity, parameterTypes, iae.TargetRelationship!, out var crossTarget, out var crossError);
+                if (crossStatus is CrossDomainRootStatus.Resolved or CrossDomainRootStatus.UnsupportedImportedTarget) {
+                    HandleCrossDomainInvoke(context, iae, crossTarget, crossError, crossStatus);
+                    return;
+                }
                 // Reverse-side detection: the name exists on a different source entity,
                 // so this is a wrong-direction invoke, not an unknown relationship.
                 var relLookup = ResolveRelationshipLookup(context, domain);
@@ -1261,16 +1279,10 @@ internal sealed partial class EffectAnalyzer : INodeAnalyzer {
                 }
                 context.ReportError(
                     iae,
-                    $"InvokeAction effect references relationship '{iae.TargetRelationship}' which does not exist on domain.",
+                    crossStatus == CrossDomainRootStatus.Missing && crossError is not null
+                        ? crossError
+                        : $"InvokeAction effect references relationship '{iae.TargetRelationship}' which does not exist on domain.",
                     DomainModelDiagnosticCodes.EffectBinding);
-                return;
-            }
-
-            if (DirectRelationshipFacts.IsCrossDomain(domain, relationship)) {
-                context.ReportError(
-                    iae,
-                    $"InvokeAction cannot traverse cross-domain direct relationship '{entity.Name}.{iae.TargetRelationship}' to imported entity '{relationship.Target.TypeName}'. Cross-domain entities are read-only references: invoke through a bound operation instead.",
-                    DomainModelDiagnosticCodes.ImportedEntityReadOnlyReference);
                 return;
             }
 
@@ -1338,6 +1350,70 @@ internal sealed partial class EffectAnalyzer : INodeAnalyzer {
         }
 
         ValidateInvokeCallee(context, iae, targetEntity, iae.TargetRelationship is null ? currentStage : null);
+    }
+
+    private static void HandleCrossDomainInvoke(
+        AnalysisContext context,
+        InvokeActionEffect iae,
+        CrossDomainAccessTarget? target,
+        string? error,
+        CrossDomainRootStatus status) {
+        if (status != CrossDomainRootStatus.Resolved || target is null) {
+            context.ReportError(
+                iae,
+                error ?? "Cross-domain invoke target could not be resolved.",
+                DomainModelDiagnosticCodes.CrossDomainAccess);
+            return;
+        }
+        if (!CrossDomainAccess.TryResolvePublicAction(target, iae.ActionName, out var action, out var actionError)) {
+            context.ReportError(iae, actionError!, DomainModelDiagnosticCodes.CrossDomainAccess);
+            return;
+        }
+        context.SetMetadata(iae, new CrossDomainInvokeMetadata(target, action));
+        ValidateCrossDomainInvokeCallee(context, iae, action);
+    }
+
+    private static void ValidateCrossDomainInvokeCallee(
+        AnalysisContext context,
+        InvokeActionEffect iae,
+        ContractEntityAction targetAction) {
+        if (targetAction.ResultType is not null) {
+            context.ReportError(
+                iae,
+                $"InvokeAction effect references action '{targetAction.Name}' which declares a return type " +
+                $"('{targetAction.ResultType}'). Invoking an entity-returning action " +
+                "as an effect is not supported — the created instance would be discarded.",
+                DomainModelDiagnosticCodes.EffectInvokeShape);
+        }
+
+        foreach (var binding in iae.ParameterBindings) {
+            if (!targetAction.Parameters.Any(p => string.Equals(p.Name, binding.PropertyName, StringComparison.Ordinal))) {
+                context.ReportError(
+                    binding,
+                    $"InvokeAction effect binding references unknown parameter '{binding.PropertyName}' on action '{targetAction.Name}'.",
+                    DomainModelDiagnosticCodes.EffectBinding);
+            }
+        }
+
+        foreach (var parameter in targetAction.Parameters) {
+            if (!iae.ParameterBindings.Any(binding =>
+                    string.Equals(binding.PropertyName, parameter.Name, StringComparison.Ordinal))) {
+                context.ReportError(
+                    iae,
+                    $"InvokeAction '{iae.ActionName}' is missing required parameter binding '{parameter.Name}'.",
+                    DomainModelDiagnosticCodes.EffectBinding);
+            }
+        }
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var binding in iae.ParameterBindings) {
+            if (!seen.Add(binding.PropertyName)) {
+                context.ReportError(
+                    binding,
+                    $"InvokeAction effect has duplicate parameter binding '{binding.PropertyName}'.",
+                    DomainModelDiagnosticCodes.EffectBinding);
+            }
+        }
     }
 
     /// <summary>

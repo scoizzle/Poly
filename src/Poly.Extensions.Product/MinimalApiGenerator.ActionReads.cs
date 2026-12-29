@@ -250,6 +250,8 @@ public sealed partial class MinimalApiGenerator {
         }
 
         private void ScanExpression(Entity scope, DomainExpression expression, ScanContext ctx) {
+            if (_gen._analysis.GetMetadata<CrossDomainMemberReadMetadata>(expression) is not null)
+                return;
             if (_decidedNodes is not null && _decidedNodes.Contains(expression))
                 return;
             if (_ignoringGuardTerms && _ignoredGuardNodes is not null && _ignoredGuardNodes.Contains(expression))
@@ -392,6 +394,8 @@ public sealed partial class MinimalApiGenerator {
                     case InvokeActionEffect invoke:
                         foreach (var binding in invoke.ParameterBindings)
                             ScanExpression(entity, binding.Expression, ctx);
+                        if (_gen._analysis.GetMetadata<CrossDomainInvokeMetadata>(invoke) is not null)
+                            break;
                         if (invoke.TargetRelationship is null) {
                             ScanInvokedAction(entity, ctx.Entity, invoke.ActionName, ctx);
                         }
@@ -879,6 +883,8 @@ public sealed partial class MinimalApiGenerator {
                     : expressionDepth;
             case InvokeActionEffect { TargetRelationship: null } sameEntityInvoke:
                 return Math.Max(expressionDepth, ActionDepth(entityName, sameEntityInvoke.ActionName));
+            case InvokeActionEffect crossDomainInvoke when _analysis.GetMetadata<CrossDomainInvokeMetadata>(crossDomainInvoke) is not null:
+                return expressionDepth;
             case InvokeActionEffect binderInvoke when binderInvoke.TargetRelationship is not null
                 && binders is not null
                 && binders.TryGetValue(binderInvoke.TargetRelationship, out var binderTarget):

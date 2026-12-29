@@ -29,6 +29,7 @@ public sealed partial class MinimalApiGenerator {
     private readonly CatalogIndex? _catalog;
     private readonly AnalysisResult _analysis;
     private readonly Lazy<IReadOnlyList<ApiRoute>> _routes;
+    private CrossDomainAccessPlan? _crossDomainPlan;
 
     private readonly string? _vendor;
 
@@ -78,6 +79,21 @@ public sealed partial class MinimalApiGenerator {
     }
 
     internal IReadOnlyList<ApiRoute> Routes => _routes.Value;
+
+    private CrossDomainAccessPlan CrossDomainPlan =>
+        _crossDomainPlan ??= CrossDomainAccessPlan.Create(
+            _domain,
+            _catalog?.AllTypes() ?? [],
+            _catalog?.AsyncContractEventHandlers ?? new HashSet<string>(StringComparer.Ordinal));
+
+    private bool IsAsyncEntityMethod(string entityName, string methodName) =>
+        CrossDomainPlan.IsAsync(entityName, methodName);
+
+    private bool MayMutateAcrossDomain(string entityName, string methodName) =>
+        CrossDomainPlan.ActionMayMutateAcrossDomain(entityName, methodName);
+
+    private Node AwaitIfAsync(string entityName, string methodName, Node call) =>
+        IsAsyncEntityMethod(entityName, methodName) ? ConfiguredAwait(call) : call;
 
     private ApiRoute RouteFor(ApiRouteKind kind, Entity entity, string? action = null) =>
         Routes.FirstOrDefault(route => route.Kind == kind

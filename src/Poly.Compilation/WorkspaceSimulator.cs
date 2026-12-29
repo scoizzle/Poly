@@ -84,10 +84,10 @@ public sealed record WorkspaceSimStep(
 /// handler its own domain run; dispatch stops at the first failed handler and rolls the whole step
 /// back atomically (producer and handler mutations alike). <see cref="WorkspaceDeliveryMode.DeferredExternalRelay"/> is the
 /// explicit external/cross-service relay simulation: events wait in the deferred relay queue
-/// until <see cref="Drain"/>. A bind targeting a read-only operation endpoint dispatches to the
-/// producer domain's executor on the same simulator before the consumer local body runs; a
-/// producer failure is returned with its original kind, path and guard.
-/// </summary>
+/// until <see cref="Drain"/>. A direct cross-domain action invoke, field read, or policy read
+/// lowered to a threaded access port dispatches to the producer domain's executor on the same
+/// simulator; a producer failure is returned with its original kind, path and guard, and a failed
+/// step rolls back every domain.</summary>
 public sealed class WorkspaceSimulator {
     private readonly IReadOnlyList<DomainState> _domains;
     private readonly Dictionary<string, DomainState> _byId;
@@ -129,6 +129,7 @@ public sealed class WorkspaceSimulator {
 
     private readonly List<WorkspaceEvent> _recorded = [];
     private readonly List<WorkspaceDeliveryTrace> _deliveries = [];
+    private readonly List<WorkspaceEvent> _pendingCrossDomainEvents = [];
 
     /// <summary>Every delivery attempted so far, in delivery order.</summary>
     public IReadOnlyList<WorkspaceDeliveryTrace> Deliveries => _deliveries;
@@ -208,10 +209,10 @@ public sealed class WorkspaceSimulator {
     }
 
     /// <summary>
-    /// Invokes one action on one domain instance. A bound read-only operation endpoint is
-    /// dispatched to the producer domain first (with field maps applied), then the local body
-    /// runs; a producer failure returns without running the local body. Observed event contracts
-    /// are delivered in the caller's execution context before the step returns in the default
+    /// Invokes one action on one domain instance. Direct cross-domain access ports reach producer
+    /// domains through this simulator's shared instances; a failed action or handler restores every
+    /// domain and the recorded traces to the pre-step snapshot. Observed event contracts are
+    /// delivered in the caller's execution context before the step returns in the default
     /// synchronous mode; explicit deferred external-relay mode holds them for <see cref="Drain"/>.
     /// </summary>
     public WorkspaceSimStep Invoke(
@@ -220,11 +221,13 @@ public sealed class WorkspaceSimulator {
             return StepFailure("invoke", domain, instanceId,
                 new ModuleFailure(FailureKind.Argument, $"Domain '{domain}' is not in the workspace.", null, null),
                 $"Domain '{domain}' is not in the workspace.");
-        if (DeliveryMode != WorkspaceDeliveryMode.Synchronous || _dispatchQueue is not null)
-            return InvokeCore(state, instanceId, actionName, args, triggerEvents: true);
         var snapshot = CaptureWorkspace();
         var step = InvokeCore(state, instanceId, actionName, args, triggerEvents: true);
-        if (!step.Succeeded)
+        if (!step.Succeeded) {
+            RestoreWorkspace(snapshot);
+            return step;
+        }
+        if (DeliveryMode != WorkspaceDeliveryMode.Synchronous || _dispatchQueue is not null)
             return step;
         if (step.Events.Count == 0)
             return step;
@@ -525,34 +528,25 @@ public sealed class WorkspaceSimulator {
             : new Dictionary<string, object?>(args, StringComparer.Ordinal);
         var stageBefore = StageOf(state.Domain, target);
 
-        // Sync read-only operation bind: dispatch producer first; producer failure translates
-        // without losing kind/path/guard and skips the consumer local body.
-        if (FindOperationBinding(state, actionName) is { } operation) {
-            var dispatched = DispatchOperation(state, operation, declaredArgs, out var producerEvents);
-            if (dispatched is { } failure)
-                return StepFailure("invoke", state.Id, instanceId, failure, failure.Message);
-            var local = RunLocalAction(state, target, actionName, declaredArgs);
-            if (!local.Succeeded)
-                return StepFailure("invoke", state.Id, instanceId, local.Failure, local.Error ?? "Action failed.");
-            state.Revision++;
-            if (ActionDispatchesContractEvent(state, target, actionName))
-                state.AdvanceVersion(target.Id);
-            var events = triggerEvents
-                ? RecordEvents(producerEvents.Concat(ObserveEvents(state, target, actionName, declaredArgs, stageBefore)), queueEvents)
-                : [];
-            return new WorkspaceSimStep("invoke", true, state.Id, target.Id, null,
-                $"Action '{actionName}' succeeded on '{target.EntityName}'.",
-                events, [], local.Instance);
+        var crossBefore = _pendingCrossDomainEvents.Count;
+        ModuleOutcome outcome;
+        try {
+            outcome = RunLocalAction(state, target, actionName, declaredArgs);
         }
-
-        var outcome = RunLocalAction(state, target, actionName, declaredArgs);
+        catch {
+            _pendingCrossDomainEvents.RemoveRange(crossBefore, _pendingCrossDomainEvents.Count - crossBefore);
+            throw;
+        }
+        var crossEvents = _pendingCrossDomainEvents.GetRange(
+            crossBefore, _pendingCrossDomainEvents.Count - crossBefore);
+        _pendingCrossDomainEvents.RemoveRange(crossBefore, _pendingCrossDomainEvents.Count - crossBefore);
         if (!outcome.Succeeded)
             return StepFailure("invoke", state.Id, instanceId, outcome.Failure, outcome.Error ?? "Action failed.");
         state.Revision++;
         if (ActionDispatchesContractEvent(state, target, actionName))
             state.AdvanceVersion(target.Id);
         var observed = triggerEvents
-            ? RecordEvents(ObserveEvents(state, target, actionName, declaredArgs, stageBefore), queueEvents)
+            ? RecordEvents(crossEvents.Concat(ObserveEvents(state, target, actionName, declaredArgs, stageBefore)), queueEvents)
             : [];
         return new WorkspaceSimStep("invoke", true, state.Id, target.Id, null,
             $"Action '{actionName}' succeeded on '{target.EntityName}'.",
@@ -570,7 +564,8 @@ public sealed class WorkspaceSimulator {
     private ModuleOutcome RunLocalAction(
         DomainState state, ModuleInstance target, string actionName, IReadOnlyDictionary<string, object?> args) {
         try {
-            return state.Executor.Invoke(target, actionName, args);
+            var callArgs = WithCrossDomainPorts(state, target.EntityName, actionName, args);
+            return state.Executor.Invoke(target, actionName, callArgs);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException) {
             return new ModuleOutcome(false,
@@ -578,15 +573,6 @@ public sealed class WorkspaceSimulator {
                 null, []);
         }
     }
-
-    private sealed record OperationBindingInfo(
-        DomainState Consumer,
-        ContractBinding Binding,
-        DomainState Producer,
-        ContractEndpoint Endpoint,
-        Action ProducerAction,
-        string ProducerParameterName,
-        IReadOnlyDictionary<string, string> FieldMap);
 
     private sealed record EventDeliveryPlan(
         DomainState Consumer,
@@ -596,142 +582,239 @@ public sealed class WorkspaceSimulator {
         IReadOnlyDictionary<string, object?> Payload,
         string OwnerEntity);
 
-    private OperationBindingInfo? FindOperationBinding(DomainState consumer, string actionName) {
-        foreach (var binding in consumer.Domain.ContractBindings) {
-            if (!string.Equals(binding.ActionName, actionName, StringComparison.Ordinal))
-                continue;
-            var fact = consumer.Analysis.GetMetadata<ContractBindingMetadata>(binding);
-            if (fact is null || fact.Status != ContractBindingStatus.Bound
-                || fact.EndpointKind != ContractEndpointKind.Operation || fact.Endpoint is null)
-                continue;
-            var contract = consumer.Domain.ImportedContracts.FirstOrDefault(candidate =>
-                string.Equals(candidate.Name, binding.ContractName, StringComparison.Ordinal));
-            var endpoint = contract?.Endpoints.FirstOrDefault(candidate =>
-                string.Equals(candidate.Name, fact.Endpoint, StringComparison.Ordinal));
-            if (contract is null || endpoint is null)
-                continue;
-            var producerId = (contract.UsesId ?? contract.SourceIdentifier).ToLowerInvariant();
-            var producer = FindDomain(producerId)
-                ?? FindDomain(contract.SourceIdentifier.ToLowerInvariant());
-            if (producer is null)
-                continue;
-            var sourceActionName = endpoint.SourceName ?? endpoint.Name;
-            var producerAction = producer.Domain.Types.OfType<Entity>()
-                .SelectMany(entity => entity.Actions.Concat(entity.Stages.SelectMany(stage => stage.Actions)))
-                .FirstOrDefault(action => string.Equals(action.Name, sourceActionName, StringComparison.Ordinal)
-                    && (endpoint.TargetEntity is null
-                        || producer.Domain.Types.OfType<Entity>().Any(entity =>
-                            string.Equals(entity.Name, endpoint.TargetEntity, StringComparison.Ordinal)
-                            && (entity.Actions.Contains(action)
-                                || entity.Stages.Any(stage => stage.Actions.Contains(action))))));
-            if (producerAction is null || producerAction.Parameters.Count != 1)
-                continue;
-            var fieldMap = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var map in binding.FieldMaps) {
-                // Remote is the producer payload field; local is the consumer payload field.
-                fieldMap[map.LocalFieldName] = map.RemoteFieldName;
-            }
-            return new OperationBindingInfo(
-                consumer, binding, producer, endpoint, producerAction,
-                producerAction.Parameters[0].Name, fieldMap);
-        }
-        return null;
-    }
-
     private DomainState? FindDomain(string id) =>
         _byId.TryGetValue(id, out var state) ? state : null;
 
-    private ModuleFailure? DispatchOperation(
-        DomainState consumer,
-        OperationBindingInfo info,
-        IReadOnlyDictionary<string, object?> localArgs,
-        out IReadOnlyList<WorkspaceEvent> producerEvents) {
-        producerEvents = [];
-        var producer = info.Producer;
-        var localParameter = info.Binding.LocalParameterName;
-        var payload = LookupArgument(localArgs, localParameter) ?? FindSoleParameterValue(localArgs);
-        var mapped = MapPayload(payload, info.FieldMap);
-        var targetEntityName = info.Endpoint.TargetEntity;
-        if (targetEntityName is null) {
-            // Derive the owning entity of the exported action.
-            var entity = producer.Domain.Types.OfType<Entity>().FirstOrDefault(candidate =>
-                candidate.Actions.Contains(info.ProducerAction)
-                || candidate.Stages.Any(stage => stage.Actions.Contains(info.ProducerAction)));
-            targetEntityName = entity?.Name;
+    private sealed class CrossDomainPort {
+        private readonly WorkspaceSimulator _simulator;
+        private readonly DomainState _caller;
+        private readonly ImportedContract _contract;
+        private readonly ContractEntitySurface _surface;
+
+        public CrossDomainPort(
+            WorkspaceSimulator simulator,
+            DomainState caller,
+            ImportedContract contract,
+            ContractEntitySurface surface) {
+            _simulator = simulator;
+            _caller = caller;
+            _contract = contract;
+            _surface = surface;
         }
-        if (targetEntityName is null)
-            return new ModuleFailure(FailureKind.Argument,
-                $"Contract operation '{info.Endpoint.Name}' has no producer entity to dispatch to.", null, null);
-        var entityType = producer.Domain.Types.OfType<Entity>().FirstOrDefault(candidate =>
-            string.Equals(candidate.Name, targetEntityName, StringComparison.Ordinal));
-        if (entityType is null)
-            return new ModuleFailure(FailureKind.Argument,
-                $"Producer entity '{targetEntityName}' for operation '{info.Endpoint.Name}' was not found.", null, null);
-        if (!producer.HasExecutor)
-            return new ModuleFailure(FailureKind.Argument,
-                $"Producer domain '{producer.Domain.Name}' has no instances for operation '{info.Endpoint.Name}'.",
-                $"{targetEntityName}.{info.ProducerAction.Name}", null);
-        var target = ResolveProducerTarget(producer, entityType, mapped);
-        if (target is null)
-            return new ModuleFailure(FailureKind.Argument,
-                $"No '{entityType.Name}' instance in domain '{producer.Domain.Name}' can receive operation '{info.Endpoint.Name}'.",
-                $"{targetEntityName}.{info.ProducerAction.Name}", null);
-        var producerArgs = new Dictionary<string, object?>(StringComparer.Ordinal) {
-            [info.ProducerParameterName] = mapped,
-        };
-        var stageBefore = StageOf(producer.Domain, target);
-        var outcome = RunLocalAction(producer, target, info.ProducerAction.Name, producerArgs);
-        if (!outcome.Succeeded)
-            return outcome.Failure ?? new ModuleFailure(FailureKind.Constraint,
-                outcome.Error ?? "Producer operation failed.", $"{targetEntityName}.{info.ProducerAction.Name}", null);
-        producer.Revision++;
-        if (DomainModuleLowering.ActionDispatchesContractEventHook(
-            producer.Domain, entityType, info.ProducerAction.Name))
-            producer.AdvanceVersion(target.Id);
-        producerEvents = ObserveEvents(producer, target, info.ProducerAction.Name, producerArgs, stageBefore);
+
+        public object? InvokeNamed(string methodName, object?[] args) {
+            var arguments = args ?? [];
+            foreach (var action in _surface.Actions) {
+                if (string.Equals(CrossDomainPorts.ActionMethodName(action.Name), methodName, StringComparison.Ordinal))
+                    return _simulator.InvokeCrossDomainAction(_caller, _contract, _surface, action, arguments);
+            }
+            foreach (var field in _surface.Fields) {
+                if (string.Equals(CrossDomainPorts.FieldMethodName(field.Name), methodName, StringComparison.Ordinal))
+                    return _simulator.InvokeCrossDomainField(_caller, _contract, _surface, field, arguments);
+            }
+            foreach (var policy in _surface.Policies) {
+                if (string.Equals(CrossDomainPorts.PolicyMethodName(policy), methodName, StringComparison.Ordinal))
+                    return _simulator.InvokeCrossDomainPolicy(_caller, _contract, _surface, policy, arguments);
+            }
+            return CrossDomainFailure(
+                FailureKind.MissingHandler,
+                $"Cross-domain interface '{CrossDomainPorts.InterfaceName(_contract, _surface)}' has no method '{methodName}'.",
+                null,
+                null);
+        }
+    }
+
+    private IReadOnlyDictionary<string, object?> WithCrossDomainPorts(
+        DomainState state, string entityName, string actionName, IReadOnlyDictionary<string, object?> args) {
+        var extras = state.Executor.ExtraParameters(entityName, actionName);
+        if (extras.Count == 0)
+            return args;
+        Dictionary<string, object?>? copy = null;
+        foreach (var extra in extras) {
+            if (PortInterfaceName(extra.TypeReference) is not { } interfaceName)
+                continue;
+            if (FindCrossDomainInterface(state.Domain, interfaceName) is not { } target)
+                continue;
+            if (args.ContainsKey(extra.Name))
+                continue;
+            copy ??= new Dictionary<string, object?>(args, StringComparer.Ordinal);
+            copy[extra.Name] = new CrossDomainPort(this, state, target.Contract, target.Surface);
+        }
+        return copy ?? args;
+    }
+
+    private static string? PortInterfaceName(Poly.AbstractSyntax.Node? typeReference) => typeReference switch {
+        Poly.AbstractSyntax.Nodes.NamedTypeReference named => named.TypeName,
+        Poly.AbstractSyntax.Nodes.OptionalTypeReference optional => PortInterfaceName(optional.InnerType),
+        _ => null,
+    };
+
+    private static (ImportedContract Contract, ContractEntitySurface Surface)? FindCrossDomainInterface(
+        Domain domain, string interfaceName) {
+        foreach (var contract in domain.ImportedContracts) {
+            foreach (var surface in contract.EntitySurfaces) {
+                if (string.Equals(CrossDomainPorts.InterfaceName(contract, surface), interfaceName, StringComparison.Ordinal))
+                    return (contract, surface);
+            }
+        }
         return null;
     }
 
-    private static ModuleInstance? ResolveProducerTarget(
-        DomainState producer, Entity entityType, object? payload) {
-        var instances = producer.Executor.Instances
-            .Where(instance => string.Equals(instance.EntityName, entityType.Name, StringComparison.Ordinal))
-            .ToList();
-        if (instances.Count == 0)
-            return null;
-        IEnumerable<KeyValuePair<string, object?>>? payloadFields = payload switch {
-            IReadOnlyDictionary<string, object?> readOnly => readOnly,
-            IDictionary<string, object?> mutable => mutable,
-            _ => null,
-        };
-        if (entityType.KeyProperties.Count > 0 && payloadFields is not null) {
-            var carriesWholeKey = entityType.KeyProperties.All(key =>
-                TryGetIgnoreCase(payloadFields, key, out _));
-            if (carriesWholeKey) {
-                var match = instances.FirstOrDefault(instance =>
-                    entityType.KeyProperties.All(key =>
-                        TryGetIgnoreCase(payloadFields, key, out var expected)
-                        && TryGetIgnoreCase(instance.Bag, key, out var actual)
-                        && string.Equals(Convert.ToString(expected, CultureInfo.InvariantCulture),
-                            Convert.ToString(actual, CultureInfo.InvariantCulture), StringComparison.Ordinal)));
-                return match;
-            }
+    private object? InvokeCrossDomainAction(
+        DomainState caller,
+        ImportedContract contract,
+        ContractEntitySurface surface,
+        ContractEntityAction action,
+        object?[] args) {
+        if (ResolveCrossDomainProducer(contract) is not { } producer)
+            return CrossDomainFailure(
+                FailureKind.MissingTarget,
+                $"Producer domain for contract '{contract.Name}' is not in the workspace.",
+                $"{surface.Entity}.{action.Name}",
+                null);
+        var keyFields = CrossDomainKeyFields(contract, surface);
+        var path = $"{surface.Entity}.{action.Name}";
+        if (ResolveCrossDomainInstance(producer, surface, keyFields, args) is not { } instance)
+            return CrossDomainFailure(FailureKind.MissingTarget, $"{surface.Entity} not found.",
+                CrossDomainMissingTargetPath(contract, surface), null);
+        var actionArgs = new Dictionary<string, object?>(StringComparer.Ordinal);
+        for (var i = 0; i < action.Parameters.Count; i++) {
+            var index = keyFields.Count + i;
+            actionArgs[action.Parameters[i].Name] = index < args.Length ? args[index] : null;
         }
-        return instances.Count == 1 ? instances[0] : null;
+        var stageBefore = StageOf(producer.Domain, instance);
+        var outcome = RunLocalAction(producer, instance, action.Name, actionArgs);
+        if (!outcome.Succeeded) {
+            var failure = outcome.Failure ?? new ModuleFailure(
+                FailureKind.Constraint,
+                outcome.Error ?? "Cross-domain action failed.",
+                path,
+                null);
+            return CrossDomainFailure(failure.Kind, failure.Message, failure.ElementPath ?? path, failure.Guard);
+        }
+        producer.Revision++;
+        if (ActionDispatchesContractEvent(producer, instance, action.Name))
+            producer.AdvanceVersion(instance.Id);
+        foreach (var observed in ObserveEvents(producer, instance, action.Name, actionArgs, stageBefore))
+            _pendingCrossDomainEvents.Add(observed);
+        return action.ResultType is null
+            ? CrossDomainSuccess()
+            : CrossDomainSuccess(outcome.Instance?.Bag);
     }
 
-    private static object? MapPayload(object? payload, IReadOnlyDictionary<string, string> fieldMap) {
-        if (fieldMap.Count == 0)
-            return payload;
-        if (payload is not IReadOnlyDictionary<string, object?> source)
-            return payload;
-        var mapped = new Dictionary<string, object?>(source, StringComparer.Ordinal);
-        foreach (var (local, remote) in fieldMap) {
-            if (mapped.Remove(local, out var value))
-                mapped[remote] = value;
-        }
-        return mapped;
+    private object? InvokeCrossDomainField(
+        DomainState caller,
+        ImportedContract contract,
+        ContractEntitySurface surface,
+        ContractEntityField field,
+        object?[] args) {
+        if (ResolveCrossDomainProducer(contract) is not { } producer)
+            return CrossDomainFailure(
+                FailureKind.MissingTarget,
+                $"Producer domain for contract '{contract.Name}' is not in the workspace.",
+                $"{surface.Entity}.{field.Name}",
+                null);
+        var keyFields = CrossDomainKeyFields(contract, surface);
+        if (ResolveCrossDomainInstance(producer, surface, keyFields, args) is not { } instance)
+            return CrossDomainFailure(FailureKind.MissingTarget, $"{surface.Entity} not found.",
+                CrossDomainMissingTargetPath(contract, surface), null);
+        object? value;
+        if (!instance.Bag.TryGetValue(field.Name, out value)
+            && !TryGetIgnoreCase(instance.Bag, field.Name, out value))
+            value = null;
+        return CrossDomainSuccess(value);
     }
+
+    private object? InvokeCrossDomainPolicy(
+        DomainState caller,
+        ImportedContract contract,
+        ContractEntitySurface surface,
+        string policy,
+        object?[] args) {
+        if (ResolveCrossDomainProducer(contract) is not { } producer)
+            return CrossDomainFailure(
+                FailureKind.MissingTarget,
+                $"Producer domain for contract '{contract.Name}' is not in the workspace.",
+                $"{surface.Entity}.{policy}",
+                null);
+        var keyFields = CrossDomainKeyFields(contract, surface);
+        if (ResolveCrossDomainInstance(producer, surface, keyFields, args) is not { } instance)
+            return CrossDomainFailure(FailureKind.MissingTarget, $"{surface.Entity} not found.",
+                CrossDomainMissingTargetPath(contract, surface), null);
+        return producer.Executor.TryEvaluatePolicy(instance, policy) switch {
+            PolicyEvaluated evaluated => CrossDomainSuccess(evaluated.Value),
+            PolicyRefused refused => CrossDomainFailure(FailureKind.Constraint, refused.Message,
+                CrossDomainMissingTargetPath(contract, surface), null),
+        };
+    }
+
+    private DomainState? ResolveCrossDomainProducer(ImportedContract contract) {
+        var id = (contract.UsesId ?? contract.SourceIdentifier).ToLowerInvariant();
+        return FindDomain(id) ?? FindDomain(contract.SourceIdentifier.ToLowerInvariant());
+    }
+
+    private static IReadOnlyList<ContractKeyField> CrossDomainKeyFields(
+        ImportedContract contract, ContractEntitySurface surface) =>
+        contract.EntityKeys.FirstOrDefault(candidate =>
+            string.Equals(candidate.Entity, surface.Entity, StringComparison.Ordinal))?.KeyFields ?? [];
+
+    private static string CrossDomainMissingTargetPath(ImportedContract contract, ContractEntitySurface surface) =>
+        contract.EntityKeys.FirstOrDefault(candidate =>
+            string.Equals(candidate.Entity, surface.Entity, StringComparison.Ordinal)) is { } key
+            ? CrossDomainPorts.MissingTargetPath(key)
+            : surface.Entity;
+
+    private static ModuleInstance? ResolveCrossDomainInstance(
+        DomainState producer,
+        ContractEntitySurface surface,
+        IReadOnlyList<ContractKeyField> keyFields,
+        object?[] args) {
+        if (!producer.HasExecutor)
+            return null;
+        foreach (var instance in producer.Executor.Instances) {
+            if (!string.Equals(instance.EntityName, surface.Entity, StringComparison.Ordinal))
+                continue;
+            var matches = true;
+            for (var i = 0; i < keyFields.Count && matches; i++) {
+                var expected = i < args.Length ? args[i] : null;
+                if (!instance.Bag.TryGetValue(keyFields[i].Name, out var actual)
+                    || !CrossDomainKeyEquals(expected, actual))
+                    matches = false;
+            }
+            if (matches)
+                return instance;
+        }
+        return null;
+    }
+
+    private static bool CrossDomainKeyEquals(object? expected, object? actual) {
+        if (expected is null || actual is null)
+            return expected is null && actual is null;
+        if (Equals(expected, actual))
+            return true;
+        return string.Equals(
+            Convert.ToString(expected, CultureInfo.InvariantCulture),
+            Convert.ToString(actual, CultureInfo.InvariantCulture),
+            StringComparison.Ordinal);
+    }
+
+    private static Dictionary<string, object?> CrossDomainSuccess(object? value = null) {
+        var bag = new Dictionary<string, object?>(StringComparer.Ordinal) { ["Error"] = null };
+        if (value is not null)
+            bag["_value"] = value;
+        return bag;
+    }
+
+    private static Dictionary<string, object?> CrossDomainFailure(
+        FailureKind kind, string message, string? elementPath, string? guard) =>
+        new(StringComparer.Ordinal) {
+            ["Error"] = new Dictionary<string, object?>(StringComparer.Ordinal) {
+                ["Kind"] = kind.ToString(),
+                ["Message"] = message,
+                ["ElementPath"] = elementPath,
+                ["Guard"] = guard,
+            },
+        };
 
     private IReadOnlyList<WorkspaceEvent> ObserveEvents(
         DomainState producer,
@@ -870,12 +953,6 @@ public sealed class WorkspaceSimulator {
         }
         return MissingValue.Instance;
     }
-
-    private static object? LookupArgument(IReadOnlyDictionary<string, object?> args, string name) =>
-        TryGetIgnoreCase(args, name, out var value) ? value : null;
-
-    private static object? FindSoleParameterValue(IReadOnlyDictionary<string, object?> args) =>
-        args.Count == 1 ? args.Values.First() : args;
 
     private static bool TryGetIgnoreCase(
         IEnumerable<KeyValuePair<string, object?>> values, string name, out object? value) {
@@ -1165,7 +1242,8 @@ public sealed class WorkspaceSimulator {
     private ModuleOutcome InvokeStatelessAction(
         DomainState state, string entityName, string actionName, IReadOnlyDictionary<string, object?> args) {
         try {
-            return state.Executor.InvokeStateless(entityName, actionName, args);
+            var callArgs = WithCrossDomainPorts(state, entityName, actionName, args);
+            return state.Executor.InvokeStateless(entityName, actionName, callArgs);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException) {
             return new ModuleOutcome(false,

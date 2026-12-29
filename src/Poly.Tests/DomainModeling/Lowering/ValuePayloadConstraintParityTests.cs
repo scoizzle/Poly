@@ -70,8 +70,6 @@ public sealed class ValuePayloadConstraintParityTests {
             assign Paid to true
           }
         }
-
-        ChargeOrder: bind Billing Charge to Pay request
         """;
 
     static Dictionary<string, object?> Payload(long amount = 10, string currency = "EUR",

@@ -145,7 +145,7 @@ public sealed class StoredValueTypePropertyTests {
 
     [Test]
     public async Task ContractValueType_AsPayloadAndBoundParameter_StaysLegal() {
-        // crm.poly declares `ChargeRequest: value` inside a contract and binds it to an
+        // crm.poly declares `ChargeRequest: value` inside a contract and uses it as an
         // action parameter. That stays legal — only stored entity properties are rejected.
         var poly = File.ReadAllText(Path.Combine(GoldenDomains.RepoRoot, "docs/probes/dogfood/crm.poly"));
         var analysis = Analyze(poly);

@@ -6,9 +6,8 @@ using static Poly.Tests.TestHelpers.ContractContributions;
 namespace Poly.Tests.DomainModeling.Packs;
 
 /// <summary>
-/// #421: Lower splices a contributed endpoint body at its bind, erases a surface-only
-/// sibling bind, and fails closed for an external endpoint with no body. No
-/// <c>{Contract}Adapters</c> type is emitted.
+/// #421: operation <c>bind</c> has been removed and reports <c>DMCON029</c> pointing at the
+/// direct cross-domain form. A contributed body is never spliced, and no adapter is emitted.
 /// </summary>
 public sealed class ContractSpliceTests {
     private const string SiblingDsl = """
@@ -52,41 +51,18 @@ public sealed class ContractSpliceTests {
                 ["Charge"] = TraceBody("Stripe.Charge"),
             });
 
-    private static string Generated(string poly, ContractLibrary library, out DomainSession session) {
-        var (domain, evolvedSession, analysis) = Evolve(poly, library);
-        session = evolvedSession;
-        session.Lower(domain, analysis.RequireClean());
-        return new CSharpGenerator().Generate(session.Lower(domain, analysis.RequireClean()));
-    }
-
     [Test]
     public async Task Bind_SurfaceOnlySibling_ErasesAdapterAndRunsLocalAction() {
-        var (domain, session, analysis) = Evolve(SiblingDsl, Billing());
+        var (_, _, analysis) = AnalyzeUnchecked(SiblingDsl, Billing());
 
-        var module = session.Lower(domain, analysis.RequireClean());
-        var cs = new CSharpGenerator().Generate(module);
-
-        await Assert.That(cs.Contains("BillingAdapters", StringComparison.Ordinal)).IsFalse();
-        await Assert.That(cs.Contains("adapterResult", StringComparison.Ordinal)).IsFalse();
-        await Assert.That(module.Any(t => t.Name == "ChargeRequest")).IsTrue();
-
-        var exec = ModuleExec.For(domain);
-        var order = exec.Create("Order", new Dictionary<string, object?>()).Instance!;
-        var result = exec.Invoke(order, "Pay", new Dictionary<string, object?> {
-            ["request"] = new Dictionary<string, object?> { ["Amount"] = 10L },
-        });
-
-        await Assert.That(result.Succeeded).IsTrue();
-        await Assert.That(ModuleReads.Stage(order)).IsEqualTo("Done");
+        await OperationBindRemoval.AssertRemoved(analysis.Diagnostics);
     }
 
     [Test]
     public async Task Bind_ContributedBody_SplicesAtTheBind() {
-        var cs = Generated(ExternalDsl, Stripe(), out _);
+        var (_, _, analysis) = AnalyzeUnchecked(ExternalDsl, Stripe());
 
-        await Assert.That(cs.Contains("StripeAdapters", StringComparison.Ordinal)).IsFalse();
-        await Assert.That(cs.Contains("Contract endpoint 'Stripe.Charge' request:", StringComparison.Ordinal)).IsTrue();
-        await Assert.That(cs.Contains("if (!__adapterResult.IsSuccess)", StringComparison.Ordinal)).IsTrue();
+        await OperationBindRemoval.AssertRemoved(analysis.Diagnostics);
     }
 
     [Test]
@@ -105,11 +81,9 @@ public sealed class ContractSpliceTests {
 
             ChargeOrder: bind Stripe Charge to Pay request
             """;
-        var (domain, session, analysis) = Evolve(poly);
+        var (_, _, analysis) = AnalyzeUnchecked(poly);
 
-        var ex = Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis.RequireClean()));
-        await Assert.That(ex.Message.Contains("Stripe", StringComparison.Ordinal)).IsTrue();
-        await Assert.That(ex.Message.Contains("Charge", StringComparison.Ordinal)).IsTrue();
+        await OperationBindRemoval.AssertRemoved(analysis.Diagnostics);
     }
 
     [Test]
@@ -119,10 +93,9 @@ public sealed class ContractSpliceTests {
                 new Invoke(new Member(new NamedTypeReference("DomainResult"), "Success"), []),
             ]),
         };
-        var (domain, session, analysis) = Evolve(ExternalDsl, Stripe(bodies: bodies));
+        var (_, _, analysis) = AnalyzeUnchecked(ExternalDsl, Stripe(bodies: bodies));
 
-        var ex = Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis.RequireClean()));
-        await Assert.That(ex.Message.Contains("must end in", StringComparison.Ordinal)).IsTrue();
+        await OperationBindRemoval.AssertRemoved(analysis.Diagnostics);
     }
 
     [Test]
@@ -135,10 +108,9 @@ public sealed class ContractSpliceTests {
                 new Return(new Invoke(new Member(new NamedTypeReference("DomainResult"), "Success"), [])),
             ]),
         };
-        var (domain, session, analysis) = Evolve(ExternalDsl, Stripe(bodies: bodies));
+        var (_, _, analysis) = AnalyzeUnchecked(ExternalDsl, Stripe(bodies: bodies));
 
-        var ex = Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis.RequireClean()));
-        await Assert.That(ex.Message.Contains("returns before", StringComparison.Ordinal)).IsTrue();
+        await OperationBindRemoval.AssertRemoved(analysis.Diagnostics);
     }
 
     [Test]
@@ -153,13 +125,11 @@ public sealed class ContractSpliceTests {
                 ],
                 [new Variable("amount")]),
         };
-        var (domain, session, analysis) = Evolve(ExternalDsl, Stripe(bodies: bodies));
+        var (domain, session, analysis) = AnalyzeUnchecked(ExternalDsl, Stripe(bodies: bodies));
 
-        var module = session.Lower(domain, analysis.RequireClean());
-        var cs = new CSharpGenerator().Generate(module);
-
-        await Assert.That(cs.Contains("amount", StringComparison.Ordinal)).IsTrue();
-        await Assert.That(cs.Contains("StripeAdapters", StringComparison.Ordinal)).IsFalse();
+        await OperationBindRemoval.AssertRemoved(analysis.Diagnostics);
+        await Assert.That(() => session.Lower(domain, analysis.RequireClean()))
+            .Throws<InvalidOperationException>();
     }
 
     [Test]
@@ -182,10 +152,9 @@ public sealed class ContractSpliceTests {
             ChargeOrder: bind Stripe Charge to Pay request
             RefundOrder: bind Stripe Charge to Refund request
             """;
-        var (domain, session, analysis) = Evolve(poly, Stripe(bodies: bodies));
+        var (_, _, analysis) = AnalyzeUnchecked(poly, Stripe(bodies: bodies));
 
-        var ex = Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis.RequireClean()));
-        await Assert.That(ex.Message.Contains("fresh", StringComparison.OrdinalIgnoreCase)).IsTrue();
+        await OperationBindRemoval.AssertRemoved(analysis.Diagnostics, count: 2);
     }
 
     [Test]
@@ -202,26 +171,17 @@ public sealed class ContractSpliceTests {
             ChargeOrder: bind Stripe Charge to Pay request
             RefundOrder: bind Stripe Charge to Refund request
             """;
-        var (domain, session, analysis) = Evolve(poly, Stripe());
+        var (_, _, analysis) = AnalyzeUnchecked(poly, Stripe());
 
-        var files = session.Emit(domain, analysis.RequireClean());
-        var order = files.Single(f => f.FileName == "Order.cs").Source;
-        await Assert.That(order.Split("Contract endpoint 'Stripe.Charge' request:").Length - 1).IsEqualTo(2);
-        await Assert.That(order.Contains("StripeAdapters", StringComparison.Ordinal)).IsFalse();
-
-        var exec = ModuleExec.For(domain);
-        var instance = exec.Create("Order", new Dictionary<string, object?>()).Instance!;
-        var request = new Dictionary<string, object?> { ["Amount"] = 10L };
-        await Assert.That(exec.Invoke(instance, "Pay", new Dictionary<string, object?> { ["request"] = request }).Succeeded).IsTrue();
-        await Assert.That(exec.Invoke(instance, "Refund", new Dictionary<string, object?> { ["request"] = request }).Succeeded).IsTrue();
+        await OperationBindRemoval.AssertRemoved(analysis.Diagnostics, count: 2);
     }
 
     [Test]
     public async Task Bind_KeepsAclValueType() {
-        var (domain, session, analysis) = Evolve(SiblingDsl, Billing());
-        var module = session.Lower(domain, analysis.RequireClean());
+        var (domain, _, analysis) = AnalyzeUnchecked(SiblingDsl, Billing());
 
-        await Assert.That(module.Any(t => t.Name == "ChargeRequest")).IsTrue();
+        await OperationBindRemoval.AssertRemoved(analysis.Diagnostics);
+        await Assert.That(domain.ImportedContracts.Single().Types.Any(t => t.Name == "ChargeRequest")).IsTrue();
     }
 
     [Test]
@@ -231,10 +191,9 @@ public sealed class ContractSpliceTests {
                 [new Return(new Invoke(new Member(new NamedTypeReference("DomainResult"), "Success"), []))],
                 [new Variable("request")]),
         };
-        var (domain, session, analysis) = Evolve(ExternalDsl, Stripe(bodies: bodies));
+        var (_, _, analysis) = AnalyzeUnchecked(ExternalDsl, Stripe(bodies: bodies));
 
-        var ex = Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis.RequireClean()));
-        await Assert.That(ex.Message.Contains("collides", StringComparison.Ordinal)).IsTrue();
+        await OperationBindRemoval.AssertRemoved(analysis.Diagnostics);
     }
 
     [Test]
@@ -242,10 +201,11 @@ public sealed class ContractSpliceTests {
         var bodies = new Dictionary<string, Func<Block>>(StringComparer.Ordinal) {
             ["Charge"] = () => new Block([new Return(new Constant(1))]),
         };
-        var (domain, session, analysis) = Evolve(ExternalDsl, Stripe(bodies: bodies));
+        var (domain, session, analysis) = AnalyzeUnchecked(ExternalDsl, Stripe(bodies: bodies));
 
-        Assert.Throws<InvalidOperationException>(() => session.Emit(domain, analysis.RequireClean()));
-        await Task.CompletedTask;
+        await OperationBindRemoval.AssertRemoved(analysis.Diagnostics);
+        await Assert.That(() => session.Emit(domain, analysis.RequireClean()))
+            .Throws<InvalidOperationException>();
     }
 
     [Test]
@@ -260,10 +220,8 @@ public sealed class ContractSpliceTests {
 
             ChargeOrder: bind Stripe Charge to Pay payload
             """;
-        var (domain, session, analysis) = Evolve(poly, Stripe());
+        var (_, _, analysis) = AnalyzeUnchecked(poly, Stripe());
 
-        var ex = Assert.Throws<InvalidOperationException>(() => session.Lower(domain, analysis.RequireClean()));
-        await Assert.That(ex.Message.Contains("must name its payload parameter 'request'", StringComparison.Ordinal)).IsTrue();
+        await OperationBindRemoval.AssertRemoved(analysis.Diagnostics);
     }
-
 }

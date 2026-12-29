@@ -15,6 +15,7 @@ using Poly.AbstractSyntax;
 using Poly.DomainModeling.Meaning;
 using Poly.DomainModeling.Ontology.Effects;
 using Poly.DomainModeling.Ontology.Constraints;
+using Poly.DomainModeling.Ontology.Contract;
 
 namespace Poly.DomainModeling.Analysis;
 
@@ -345,7 +346,8 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
                 break;
             case InvokeActionEffect invoke:
                 CheckInvokeArgumentTypes(context, callerEntityName, invoke.TargetRelationship,
-                    binderName: null, invoke.ActionName, invoke.ParameterBindings, props, parameters, enumTypes);
+                    binderName: null, invoke.ActionName, invoke.ParameterBindings, props, parameters, enumTypes,
+                    invokeEffect: invoke);
                 break;
             case ForEachEffect fe:
                 // The body is checked in the caller's scope. The `where` clause is
@@ -387,9 +389,11 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
         IReadOnlyList<PropertyBinding> bindings,
         Dictionary<string, string> callerProps,
         Dictionary<string, string>? parameters,
-        Dictionary<string, EnumType> enumTypes) {
+        Dictionary<string, EnumType> enumTypes,
+        InvokeActionEffect? invokeEffect = null) {
         if (bindings.Count == 0) return;
-        var calleeParams = ResolveActionParameterTypes(context, callerEntityName, relationshipName, actionName);
+        var calleeParams = ResolveActionParameterTypes(
+            context, callerEntityName, relationshipName, actionName, parameters, invokeEffect);
         if (calleeParams is null) return; // unresolvable callee — other passes report shape errors
         // A binder-rooted argument (for lines as line invoke line.Mark(amount: line Qty + 1)) reads the binder as
         // the iterated relationship's target entity.
@@ -432,9 +436,31 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
         AnalysisContext context,
         string callerEntityName,
         string? relationshipName,
-        string actionName) {
+        string actionName,
+        Dictionary<string, string>? parameters,
+        InvokeActionEffect? invokeEffect = null) {
         var lookup = context.GetTypeLookup();
         if (lookup?.Domain is not { } domain) return null;
+
+        if (invokeEffect is not null
+            && context.GetMetadata<CrossDomainInvokeMetadata>(invokeEffect) is { } crossDomain) {
+            return crossDomain.Action.Parameters.Count > 0
+                ? crossDomain.Action.Parameters.ToDictionary(p => p.Name, p => p.TypeName, StringComparer.Ordinal)
+                : null;
+        }
+
+        if (relationshipName is not null) {
+            var caller = domain.Types.OfType<Entity>().FirstOrDefault(entity =>
+                string.Equals(entity.Name, callerEntityName, StringComparison.Ordinal));
+            if (caller is not null
+                && CrossDomainAccess.ResolveRoot(domain, caller, parameters, relationshipName,
+                    out var target, out _) == CrossDomainRootStatus.Resolved
+                && CrossDomainAccess.TryResolvePublicAction(target, actionName, out var crossAction, out _)) {
+                return crossAction.Parameters.Count > 0
+                    ? crossAction.Parameters.ToDictionary(p => p.Name, p => p.TypeName, StringComparer.Ordinal)
+                    : null;
+            }
+        }
 
         var calleeEntityName = ResolveCalleeEntityName(context, callerEntityName, relationshipName);
         if (calleeEntityName is null) return null;
@@ -547,6 +573,153 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
         return entity.Properties;
     }
 
+    // ── Cross-domain direct member access ──────────────────────
+
+    private static string? MemberAccessRootName(DomainExpression expression) => expression switch {
+        PropertyAccess property => property.Name,
+        ParameterAccess parameter => parameter.Name,
+        MemberAccess member => MemberAccessRootName(member.Target),
+        _ => null,
+    };
+
+    private static bool IsLocalScopeShadow(
+        Dictionary<string, string>? props, Dictionary<string, string>? parameters, string rootName) {
+        if (props is EntityScope scope && scope.Binders.ContainsKey(rootName))
+            return true;
+        return props?.ContainsKey(rootName) == true && parameters?.ContainsKey(rootName) != true;
+    }
+
+    private static CrossDomainRootStatus ResolveCrossDomainRoot(
+        AnalysisContext context,
+        Dictionary<string, string>? props,
+        Dictionary<string, string>? parameters,
+        string rootName,
+        out CrossDomainAccessTarget? target,
+        out string? error) {
+        target = null;
+        error = null;
+        if (context.GetTypeLookup()?.Domain is not { } domain || props is not EntityScope scope)
+            return CrossDomainRootStatus.NotCrossDomain;
+        if (IsLocalScopeShadow(props, parameters, rootName))
+            return CrossDomainRootStatus.NotCrossDomain;
+        var status = CrossDomainAccess.ResolveRoot(domain, scope.Entity, parameters, rootName, out var resolved, out error);
+        if (status is CrossDomainRootStatus.Resolved or CrossDomainRootStatus.UnsupportedImportedTarget)
+            target = resolved;
+        return status;
+    }
+
+    private static CrossDomainRootStatus ResolveCrossDomainMemberAccessRoot(
+        AnalysisContext context,
+        MemberAccess member,
+        Dictionary<string, string>? props,
+        Dictionary<string, string>? parameters,
+        out CrossDomainAccessTarget? target,
+        out bool direct,
+        out string? error) {
+        target = null;
+        direct = false;
+        error = null;
+        var rootName = MemberAccessRootName(member);
+        if (rootName is null)
+            return CrossDomainRootStatus.NotCrossDomain;
+        direct = member.Target is PropertyAccess or ParameterAccess;
+        return ResolveCrossDomainRoot(context, props, parameters, rootName, out target, out error);
+    }
+
+    private bool TryHandleCrossDomainMemberAccess(
+        AnalysisContext context,
+        MemberAccess member,
+        Dictionary<string, string>? props,
+        Dictionary<string, string>? parameters,
+        Dictionary<string, EnumType> enumTypes,
+        bool reportErrors,
+        out ExprType type) {
+        type = ExprType.Unresolved;
+        var status = ResolveCrossDomainMemberAccessRoot(
+            context, member, props, parameters, out var target, out var direct, out var error);
+        if (status is not (CrossDomainRootStatus.Resolved or CrossDomainRootStatus.UnsupportedImportedTarget))
+            return false;
+        if (status == CrossDomainRootStatus.UnsupportedImportedTarget) {
+            if (reportErrors) ReportCrossDomainOnce(context, member, error!);
+            return true;
+        }
+        if (!direct) {
+            if (reportErrors)
+                ReportCrossDomainOnce(context, member,
+                    "Cross-domain access supports only one direct field or policy read; nested member access is not supported. Use a single 'rel.Field' or 'rel.Policy' read or invoke an action.");
+            return true;
+        }
+        if (!CrossDomainAccess.TryResolveMemberRead(target!, member.MemberName, out var field, out var policy, out var readError)) {
+            if (reportErrors) ReportCrossDomainOnce(context, member, readError!);
+            return true;
+        }
+        type = CompleteCrossDomainMemberRead(context, member, target!, field, policy, enumTypes);
+        return true;
+    }
+
+    private static CrossDomainRootStatus ResolveCrossDomainNavigationRoot(
+        AnalysisContext context,
+        RelationshipNavigation navigation,
+        Dictionary<string, string>? props,
+        Dictionary<string, string>? parameters,
+        out CrossDomainAccessTarget? target,
+        out string? error) =>
+        ResolveCrossDomainRoot(context, props, parameters, navigation.RelationshipName, out target, out error);
+
+    private bool TryHandleCrossDomainNavigation(
+        AnalysisContext context,
+        RelationshipNavigation navigation,
+        Dictionary<string, string>? props,
+        Dictionary<string, string>? parameters,
+        Dictionary<string, EnumType> enumTypes,
+        bool reportErrors,
+        out ExprType type) {
+        type = ExprType.Unresolved;
+        var status = ResolveCrossDomainNavigationRoot(
+            context, navigation, props, parameters, out var target, out var error);
+        if (status is not (CrossDomainRootStatus.Resolved or CrossDomainRootStatus.UnsupportedImportedTarget))
+            return false;
+        if (status == CrossDomainRootStatus.UnsupportedImportedTarget) {
+            if (reportErrors) ReportCrossDomainOnce(context, navigation, error!);
+            return true;
+        }
+        if (navigation.TargetProperty is not PropertyAccess leaf) {
+            if (reportErrors)
+                ReportCrossDomainOnce(context, navigation,
+                    $"Cross-domain access '{navigation.RelationshipName}' supports only one direct field or policy read; nested hops are not supported. Use 'rel.Field' or 'rel.Policy'.");
+            return true;
+        }
+        if (!CrossDomainAccess.TryResolveMemberRead(target!, leaf.Name, out var field, out var policy, out var readError)) {
+            if (reportErrors) ReportCrossDomainOnce(context, navigation, readError!);
+            return true;
+        }
+        type = CompleteCrossDomainMemberRead(context, navigation, target!, field, policy, enumTypes);
+        return true;
+    }
+
+    private static ExprType CompleteCrossDomainMemberRead(
+        AnalysisContext context,
+        Node node,
+        CrossDomainAccessTarget target,
+        ContractEntityField? field,
+        string? policy,
+        Dictionary<string, EnumType> enumTypes) {
+        var type = field is not null
+            ? ResolveName(context, field.TypeName, enumTypes)
+            : BooleanFamily;
+        context.SetMetadata(node, new CrossDomainMemberReadMetadata(target, field, policy));
+        if (type.IsResolved)
+            context.SetMetadata(node, new TypedExpressionMetadata(type));
+        return type;
+    }
+
+    private static void ReportCrossDomainOnce(AnalysisContext context, Node node, string message) {
+        if (context.Diagnostics.Any(diagnostic =>
+                diagnostic.Severity == DiagnosticSeverity.Error && ReferenceEquals(diagnostic.Node, node)))
+            return;
+        context.ReportError(node, message, DomainModelDiagnosticCodes.CrossDomainAccess);
+    }
+
     // ── Expressions ─────────────────────────────────────────────
 
     private void WalkExpression(
@@ -563,6 +736,9 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
                 _meaning.Checks.TryCheck(context, expr, CheckScope(context, expr, props, parameters, enumTypes));
                 return;
             case MemberAccess ma: {
+                if (TryHandleCrossDomainMemberAccess(
+                        context, ma, props, parameters, enumTypes, reportErrors: true, out _))
+                    return;
                 var targetType = InferType(context, ma.Target, props, parameters, enumTypes);
                 if (FindValueType(context, targetType.DomainName) is { } valueType
                     && !valueType.Properties.Any(candidate =>
@@ -650,6 +826,9 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
                 CheckCallArguments(context, call, props, parameters, enumTypes);
                 return;
             case RelationshipNavigation navigation:
+                if (TryHandleCrossDomainNavigation(
+                        context, navigation, props, parameters, enumTypes, reportErrors: true, out _))
+                    return;
                 RejectEndpointCallsInBody(context, expr);
                 CheckNavigationCondition(context, navigation, props, parameters, enumTypes);
                 return;

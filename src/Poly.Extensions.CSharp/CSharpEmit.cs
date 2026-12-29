@@ -577,25 +577,52 @@ public static class CSharpEmit {
             public static void JoinAmbientTransaction(Microsoft.EntityFrameworkCore.DbContext db) {
                 System.ArgumentNullException.ThrowIfNull(db);
                 if (WorkspaceTransactionScope.CurrentTransaction is { } ambient)
-                    EnlistAmbientTransaction(db, ambient);
+                    _ = TryEnlistAmbientTransaction(db, ambient);
             }
 
-            private static void EnlistAmbientTransaction(
+            /// <summary>
+            /// The atomicity guard for a direct cross-domain mutation: when a caller transaction is
+            /// ambient, the producer context must join it before any write, so a later caller failure
+            /// rolls back both sides. Returns a typed failure when the producer cannot join (different
+            /// storage target/provider or a conflicting transaction) and never mutates first. Outside
+            /// an ambient transaction the caller entry point starts and owns the shared transaction.
+            /// </summary>
+            public static DomainFailure? RequireAmbientTransaction(
+                Microsoft.EntityFrameworkCore.DbContext db,
+                string elementPath) {
+                System.ArgumentNullException.ThrowIfNull(db);
+                if (WorkspaceTransactionScope.CurrentTransaction is not { } ambient)
+                    return null;
+                if (TryEnlistAmbientTransaction(db, ambient))
+                    return null;
+                return DomainFailure.Constraint(
+                    "Direct cross-domain mutation cannot join the caller's transaction because the producer uses a different storage target or transaction; the mutation was not applied.",
+                    elementPath);
+            }
+
+            private static bool TryEnlistAmbientTransaction(
                 Microsoft.EntityFrameworkCore.DbContext db,
                 System.Data.Common.DbTransaction ambient) {
-                if (db.Database.CurrentTransaction != null)
-                    return;
+                if (db.Database.CurrentTransaction is { } current)
+                    return System.Object.ReferenceEquals(current.GetDbTransaction(), ambient);
                 if (ambient.Connection is not { } sharedConnection)
-                    return;
+                    return false;
                 var connection = Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.GetDbConnection(db.Database);
                 var canJoin = db is PolyDbContext shared
                     ? shared.CanJoinSharedTransaction(ambient)
                     : System.Object.ReferenceEquals(connection, sharedConnection);
                 if (!canJoin)
-                    return;
+                    return false;
                 if (!System.Object.ReferenceEquals(connection, sharedConnection))
                     db.Database.SetDbConnection(sharedConnection, false);
                 db.Database.UseTransaction(ambient);
+                return true;
+            }
+
+            private static void EnlistAmbientTransaction(
+                Microsoft.EntityFrameworkCore.DbContext db,
+                System.Data.Common.DbTransaction ambient) {
+                _ = TryEnlistAmbientTransaction(db, ambient);
             }
 
             private static TResult RunEventTransactionCore<TResult>(
@@ -808,6 +835,9 @@ public static class DomainSessionEmitExtensions {
     private const string EntityType = "entity";
     private const string ScaffoldingType = "scaffolding";
 
+    private static readonly IReadOnlySet<string> EmptyAsyncEventHandlerInterfaces =
+        new HashSet<string>(StringComparer.Ordinal);
+
     /// <summary>
     /// Entity-module C# files from the lowered module, then each new
     /// <see cref="ContributedFile"/> from <see cref="DomainSession.Artifacts"/>. The writer consumes
@@ -834,10 +864,25 @@ public static class DomainSessionEmitExtensions {
     /// returns no files. No gate reads the session's last catalog.
     /// </summary>
     public static EmitResult EmitToCatalog(
-        this DomainSession session, Domain domain, CleanAnalysis analysis) {
+        this DomainSession session, Domain domain, CleanAnalysis analysis) =>
+        EmitToCatalog(session, domain, analysis, EmptyAsyncEventHandlerInterfaces);
+
+    /// <summary>
+    /// Like <see cref="EmitToCatalog(DomainSession, Domain, CleanAnalysis)"/>, but marks the named
+    /// contract-event handler interfaces as async so their producer dispatches await
+    /// <c>HandleAsync</c>. Workspace compilation supplies the interfaces whose subscriber action
+    /// needs an async host (a direct cross-domain call); ordinary synchronous events keep the
+    /// unchanged synchronous dispatch.
+    /// </summary>
+    public static EmitResult EmitToCatalog(
+        this DomainSession session,
+        Domain domain,
+        CleanAnalysis analysis,
+        IReadOnlySet<string> asyncEventHandlerInterfaces) {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(analysis);
+        ArgumentNullException.ThrowIfNull(asyncEventHandlerInterfaces);
         session.RequireCoreLoaded();
         var ns = CSharpEmit.CSharpNamespace(domain);
         var files = new List<(string FileName, string Source)>();
@@ -846,15 +891,17 @@ public static class DomainSessionEmitExtensions {
             return new EmitResult([], attempt.Catalog, attempt.Errors);
         var writer = attempt.Writer;
         var catalog = attempt.Catalog;
-        var operationBinds = OperationBindPrinting.Create(domain);
+        catalog.AsyncContractEventHandlers = asyncEventHandlerInterfaces;
         // Files come in registration order: entities in domain order, then the scaffolding.
         // Snapshot first: registering a file appends to the catalog being enumerated.
         var entityTrees = catalog.Artifacts.Where(a => a.Descriptor.Id.Type == EntityType).ToList();
+        var accessPlan = CrossDomainAccessPlan.Create(
+            domain, [.. entityTrees.SelectMany(TypesOf)], asyncEventHandlerInterfaces);
         foreach (var tree in entityTrees) {
             var entityName = tree.Descriptor.Id.Segments[^1];
             // Host top-level statements are global Program, so an entity of that name keeps its
             // class name but lands in Program.Entity.cs: the file name is deduped against the host Program.cs.
-            var printed = PrintTypes(TypesOf(tree)).Select(operationBinds.Transform).ToList();
+            var printed = TypesOf(tree).Select(accessPlan.TransformType).Select(PrintType).ToList();
             AddPrintedFile(
                 catalog,
                 domain,
@@ -863,10 +910,8 @@ public static class DomainSessionEmitExtensions {
                 writer.Write(Unit(ns, printed)),
                 tree);
         }
-        if (operationBinds.HasBindings)
-            files.Add(("OperationContractResults.cs", operationBinds.HelperSource(ns)));
         var scaffolding = catalog.Find(ArtifactId.Create([domain.Name], ScaffoldingType))!;
-        var scaffoldingTypes = TypesOf(scaffolding);
+        var scaffoldingTypes = TypesOf(scaffolding).Select(accessPlan.TransformType).ToList();
         // An empty types file is the nullable header alone (R-03 / O-R2(a)): no banner, no namespace.
         var scaffoldingSource = scaffoldingTypes.Count == 0
             ? writer.Write(scaffoldingTypes)
@@ -920,9 +965,13 @@ public static class DomainSessionEmitExtensions {
             throw new InvalidOperationException(
                 attempt.Errors.Count > 0 ? attempt.Errors[0] : "VM analysis reported errors.");
         var catalog = attempt.Catalog;
+        var accessPlan = CrossDomainAccessPlan.Create(
+            domain,
+            [.. catalog.Artifacts.Where(static a => a.Descriptor.Id.Type == EntityType).SelectMany(TypesOf)]);
         var types = catalog.Artifacts
             .Where(static a => a.Descriptor.Id.Type is EntityType or ScaffoldingType)
             .SelectMany(TypesOf)
+            .Select(accessPlan.TransformType)
             .Select(PrintType)
             .ToList();
         var source = attempt.Writer.WriteBlockUnit(
@@ -947,9 +996,13 @@ public static class DomainSessionEmitExtensions {
         if (attempt.Writer is null)
             return new EmitRefusal(attempt.Errors) { Catalog = attempt.Catalog };
         var catalog = attempt.Catalog;
+        var accessPlan = CrossDomainAccessPlan.Create(
+            domain,
+            [.. catalog.Artifacts.Where(static a => a.Descriptor.Id.Type == EntityType).SelectMany(TypesOf)]);
         var types = catalog.Artifacts
             .Where(static a => a.Descriptor.Id.Type is EntityType or ScaffoldingType)
             .SelectMany(TypesOf)
+            .Select(accessPlan.TransformType)
             .Select(PrintType)
             .ToList();
         var source = attempt.Writer.WriteBlockUnit(
@@ -983,9 +1036,13 @@ public static class DomainSessionEmitExtensions {
             .ToList();
         if (errors.Count > 0)
             return new EmitRefusal(errors) { Catalog = catalog };
+        var accessPlan = CrossDomainAccessPlan.Create(
+            domain,
+            [.. catalog.Artifacts.Where(static a => a.Descriptor.Id.Type == EntityType).SelectMany(TypesOf)]);
         var types = catalog.Artifacts
             .Where(static a => a.Descriptor.Id.Type is EntityType or ScaffoldingType)
             .SelectMany(TypesOf)
+            .Select(accessPlan.TransformType)
             .Select(PrintType)
             .ToList();
         var source = new CSharpWriter(compiled.VmAnalysis, MemberNameMap(domain), ns, CSharpEmit.DomainTypeNames(domain))
@@ -997,11 +1054,6 @@ public static class DomainSessionEmitExtensions {
     private sealed record LowerAttempt(CSharpWriter? Writer, ArtifactCatalog Catalog, IReadOnlyList<string> Errors) {
         public bool Refused => Writer is null;
     }
-
-    /// <summary>Prints cached collection navigation views as the read-only view the C# surface promises,
-    /// while the VM module keeps the copy constructor it can compile.</summary>
-    private static IReadOnlyList<TypeDefinitionNode> PrintTypes(IReadOnlyList<TypeDefinitionNode> types) =>
-        types.Select(PrintType).ToList();
 
     internal static TypeDefinitionNode PrintType(TypeDefinitionNode type) =>
         PruneDeadPrivateMethods(RewriteUnwiredContractEventHandlers(
@@ -1370,20 +1422,40 @@ public static class DomainSessionEmitExtensions {
         Domain domain,
         AnalysisResult analysis,
         ArtifactCatalog catalog,
-        IReadOnlySet<string> excludedTypeNames) {
+        IReadOnlySet<string> excludedTypeNames) =>
+        PrintScaffoldingWithout(session, domain, analysis, catalog, excludedTypeNames, EmptyAsyncEventHandlerInterfaces);
+
+    /// <summary>
+    /// Like <see cref="PrintScaffoldingWithout(DomainSession, Domain, AnalysisResult, ArtifactCatalog, IReadOnlySet{string})"/>,
+    /// preserving the async contract-event handler interfaces printed for a workspace whose event
+    /// subscriber carries a direct cross-domain call.
+    /// </summary>
+    public static string PrintScaffoldingWithout(
+        this DomainSession session,
+        Domain domain,
+        AnalysisResult analysis,
+        ArtifactCatalog catalog,
+        IReadOnlySet<string> excludedTypeNames,
+        IReadOnlySet<string> asyncEventHandlerInterfaces) {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(analysis);
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(excludedTypeNames);
+        ArgumentNullException.ThrowIfNull(asyncEventHandlerInterfaces);
         session.RequireCoreLoaded();
         var ns = CSharpEmit.CSharpNamespace(domain);
         var compiled = session.Compile(domain, analysis.RequireClean());
         var scaffolding = catalog.Find(ArtifactId.Create([domain.Name], ScaffoldingType))
             ?? throw new InvalidOperationException(
                 $"Domain '{domain.Name}' has no scaffolding artifact to print.");
+        var accessPlan = CrossDomainAccessPlan.Create(
+            domain,
+            [.. catalog.Artifacts.Where(artifact => artifact.Descriptor.Id.Type == ScaffoldingType).SelectMany(TypesOf)],
+            asyncEventHandlerInterfaces);
         var types = TypesOf(scaffolding)
             .Where(type => !excludedTypeNames.Contains(type.Name))
+            .Select(accessPlan.TransformType)
             .ToList();
         var typeNames = CSharpEmit.DomainTypeNames(domain);
         if (types.Count == 0)

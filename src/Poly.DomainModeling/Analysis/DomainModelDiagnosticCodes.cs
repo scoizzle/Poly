@@ -272,9 +272,9 @@ internal static class DomainModelDiagnosticCodes {
     public const string ContractBindDuplicateName = "DMCON017";
 
     /// <summary>
-    /// #603: two binds target the same action. Lower splices one endpoint body and silently
-    /// drops the other, so the contributed body that was bound never runs. An error,
-    /// positioned on the second declaration, naming both binds.
+    /// #603: two binds target the same action. An action takes one bind, so the second is
+    /// refused instead of silently dropped. An error, positioned on the second declaration,
+    /// naming both binds.
     /// </summary>
     public const string ContractBindActionAlreadyBound = "DMCON018";
 
@@ -294,12 +294,6 @@ internal static class DomainModelDiagnosticCodes {
     /// the underlying key scalar, never a sibling entity type, navigation, or mutation.
     /// </summary>
     public const string ImportedEntityReadOnlyReference = "DMCON020";
-
-    /// <summary>
-    /// #1518 v1.2: a bind targets a producer operation that mutates state. v1.2 exposes only
-    /// read-only query operations across a sibling contract; mutating commands are v2.
-    /// </summary>
-    public const string ContractOperationNotReadOnly = "DMCON021";
 
     /// <summary>
     /// #1518 v1.3: a contract event declaration names an observable that does not exist on its
@@ -345,6 +339,20 @@ internal static class DomainModelDiagnosticCodes {
     /// property name. Fail closed.
     /// </summary>
     public const string ContractEventReceiverBinding = "DMCON027";
+
+    /// <summary>
+    /// Direct cross-domain access through a relationship or <c>&lt;Entity&gt;Ref</c> parameter
+    /// names a root, action, field, or policy the imported entity's surface does not export, or
+    /// uses an unsupported shape (a nested hop beyond one member read).
+    /// </summary>
+    public const string CrossDomainAccess = "DMCON028";
+
+    /// <summary>
+    /// Cross-domain operation <c>bind</c> declarations were removed; use a direct relationship or
+    /// <c>&lt;Entity&gt;Ref</c> action parameter and invoke/read the imported public surface directly.
+    /// Event <c>bind</c> declarations remain accepted.
+    /// </summary>
+    public const string ContractOperationBindRemoved = "DMCON029";
 
     /// <summary>
     /// #684 C-05: a constraint no loaded library compiles. <c>unique</c> is the one

@@ -304,11 +304,13 @@ rather than calling that name a relationship).
 ### Contracts (used sub-domains)
 
 A contract is a **used sub-domain**: source + version + **value types** (the ACL you own)
-+ endpoints. Bind attaches a parent action to an endpoint. No `import` keyword — an
-OpenAPI pack will emit this same IR later. No generated client.
++ endpoints. Contract events are attached to parent handler actions with `bind`; an
+operation endpoint is never bound — cross-domain operation calls are direct (see
+**Direct cross-domain calls** below). No `import` keyword — an OpenAPI pack will emit
+this same IR later. No generated client.
 
 Value types declared **inside** the contract belong to that sub-domain. Action
-parameters at the bind seam may use those types. **Stored entity properties may not.**
+parameters may use those types. **Stored entity properties may not.**
 
 <!-- poly-verify: skip:drift:DMEFF001 owner:M-02 -->
 ```poly
@@ -325,30 +327,26 @@ Order: entity {
     assign Total to Total
   }
 }
-
-ChargeOrder: bind Billing Charge to Pay request
 ```
 
-This is the surface-only **sibling** case: the bind compiles away and `Pay` still runs.
-An external provider is a library: `uses stripe` contributes the surface and the
-endpoint body. A hand-authored `external` contract has no body, so a bind to it fails
-Lower rather than guessing an implementation.
+The `Billing` block above is a contract surface; `Pay` takes its payload value type
+`ChargeRequest` as an ordinary action parameter. A hand-authored `external` contract
+has no implementation body, and an `internal` contract is filled from a sibling domain
+by the `InternalDomain` producer (`uses <sibling>`).
 
 `external` / `internal`, `inbound` / `outbound`, `operation` / `event`. Analysis fails
 closed if the contract, endpoint, action, or parameter is missing, if the parameter
 type the payload cannot accept, if a payload type is unknown, or if two contracts
-(or the parent domain) share a value-type name. A bind may name the original action
-instead of a suffixed exported endpoint; see §11.
+(or the parent domain) share a value-type name.
 
 A bind name is a global name: a second bind with the same name is `DMCON017` on the
-second declaration, naming the first. Lower splices one endpoint body per bound
-action, so an action takes one bind: a second bind to the same action is `DMCON018`
-on the second declaration, naming both; the other body would never run. Both are
-errors, and both fail closed.
+second declaration, naming the first. An action takes one bind: a second bind to the
+same action is `DMCON018` on the second declaration, naming both. Both are errors, and
+both fail closed.
 
 The `InternalDomain` producer fills a `contract internal`'s value types, enums, entity surface
-and endpoints from another loaded domain; it contributes no implementation body. A surface-only
-in-solution bind therefore compiles away. A sibling contract carries **public enums** and each public
+and endpoints from another loaded domain; it contributes no implementation body. A sibling
+contract carries **public enums** and each public
 entity's `key(...)` schema (names and types) as key-based `<Entity>Ref` payload types; consumers may
 use an `<Entity>Ref` in a value-type payload or action parameter, and store the underlying key scalar
 when persistence needs it. Naming the sibling entity itself as a stored property, value-type field,
@@ -369,10 +367,45 @@ stored column, and may be referenced by expressions, policies, guards, actions a
 normal property; it is analysis metadata/derived property, not printed by the DSL printer. The navigation
 lowers to no foreign-typed CLR property or storage column; storage creates a non-unique index on the
 derived column for subscriber lookup unless an existing usable index already leads with it (e.g.
-`key(runId)` or a scoped unique index).
-A public action with no mutating effects exports as a read-only query operation; a bind to a mutating
-producer operation is refused (`DMCON021`). Sibling entities are never merged
+`key(runId)` or a scoped unique index). Sibling entities are never merged
 into the consumer's `Domain.Types` or generated `DbContext`.
+
+**Direct cross-domain calls.** An imported public entity must declare `key(...)` to be a
+direct-call target. Both roots reach its exported surface:
+
+- **Direct relationship**: `Link: ImportedEntity` or `Link: ImportedEntity optional` on
+  the caller entity (the derived key property above is the stored link).
+- **Ref parameter**: an action parameter typed with the key-based reference payload, e.g.
+  `Run: action (run: ImportedEntityRef) { ... }`.
+
+Through either root the consumer calls the imported public entity directly:
+
+- **Invoke** a public action: `invoke Link.PublicAction(param: expr)` or
+  `invoke run.PublicAction(param: expr)`. The producer action must be marked
+  `public action`; an unmarked action is refused.
+- **Read** a public field, with dot or path-prefix syntax: `assign X to Link.Field`,
+  `assign X to Link Field`, `assign X to run.Field`, `assign X to run Field`.
+- **Read** an entity-level public policy as a condition: `if (Link.Policy) { ... }`,
+  `if (Link Policy) { ... }`, `if (run.Policy) { ... }`.
+
+Members are single-hop (no nested traversal through an imported entity) and only public
+actions, public properties and entity-level policies are readable. A missing root,
+non-public action, missing field/policy, wrong argument type or unsupported shape is
+`DMCON028`. Value payloads are validated at the producer action boundary on both hosts.
+
+Both read-only and **mutating** public actions are callable. The workspace simulator
+invokes the producer domain's lowered action and translates its failure kind, element
+path and guard (a missing target row is `MissingTarget`); a failed direct call rolls
+back every participating domain. Generated workspaces thread async access ports
+(`I<Owner><Entity>Access`) and expose adapters on the Host; when consumer and producer
+share the same storage target the generated handler enrols in one shared transaction and
+rolls back all domains on failure. A contract-event subscriber action that makes a direct
+cross-domain call prints async, so its producer event interface gains `HandleAsync` and the
+producer dispatch awaits it; events with only synchronous subscribers keep the existing
+synchronous `Handle` dispatch unchanged. Operation `bind`
+(`Name: bind Contract OperationEndpoint to Action param`) was removed: analysis reports
+`DMCON029` and its message points at this direct form. Event `bind` remains supported as
+described next.
 
 A contract-surface event is declared beside the entities, not inside an action body:
 `ProposalAccepted: event ProposalAcceptedPayload on Proposal.Accepted` (stage entry) or
@@ -434,18 +467,8 @@ abstract contract + `TransactionalOutboxBoundary` exists only for external/async
 derived `AppendCore` appends a `TransactionalOutboxRecord` to the producer's active storage
 transaction/unit of work, and an async relay delivers it after commit.
 
-A `bind` attaches the parent action to the endpoint. A library loaded by `uses` may
-contribute the endpoint's implementation AST; Lower **splices** it at the bind: the
-body's leading statements run, its final `return <DomainResult>;` becomes the call
-outcome, and `if (!adapterResult.IsSuccess)` returns the failure. The body reads its
-payload as the `Parameter("request")` node — there is no `Variable("request")` alias —
-so the bound action's parameter must be named `request`. No `{Contract}Adapters` type or
-adapter invoke is emitted.
-
-A **surface-only in-solution** contract (`InternalDomain`, no body) compiles the call
-away: no adapter, no invoke, and the local action still runs. An **external** contract
-(`ExternalProvider`) with no contributed body fails Lower — and MCP simulate — naming
-the contract and endpoint; it is never erased.
+A surface-only in-solution contract contributes no implementation body; an external contract
+without a contributor fails closed rather than guessing an implementation.
 
 ## 3. Entities and Properties
 
@@ -2210,23 +2233,21 @@ written to a temp file and returned as `{path, bytes, sha256}`; `inline: true` r
 
 A library may contribute a contract surface from `Register`. `uses <id>` loads the export
 package registered under that id; Load never compiles a sibling `.poly`. The surface lands
-on the domain as an imported contract, so `bind` resolves unchanged. A caller at a package
-boundary pins the surface in source (`uses billing 2024-11-20`); the pin is the public
-surface only, never the implementation. The pin is the contiguous same-line token run after
-the id, so `2024-11-20`, `v1`, and `1.2.3` each read as one value. A 64-lowercase-hex pin is
-the machine **fingerprint**: it is compared to the loaded surface's `Fingerprint`; any other
-pin is compared to the package `Version`. Either is exact — a mismatch is `DMCON010` and
-Lower refuses. Within one workspace the pin is optional: no pin is not an error, and
-analysis records the resolved fingerprint in the bind's facts.
+on the domain as an imported contract, so direct cross-domain relationships and event
+`bind`s resolve against it. A caller at a package boundary pins the surface in source
+(`uses billing 2024-11-20`); the pin is the public surface only, never the implementation.
+The pin is the contiguous same-line token run after the id, so `2024-11-20`, `v1`, and
+`1.2.3` each read as one value. A 64-lowercase-hex pin is the machine **fingerprint**: it
+is compared to the loaded surface's `Fingerprint`; any other pin is compared to the package
+`Version`. Either is exact — a mismatch is `DMCON010` and Lower refuses. Within one
+workspace the pin is optional: no pin is not an error, and analysis records the resolved
+fingerprint on the surface facts.
 
-A bind may name the exported endpoint (`Charge__Money`) or the original action (`Charge`).
-When the original name matches several exported endpoints, analysis keeps the endpoints
-whose payload type accepts the bound parameter (the same type, or a narrower value type with
-the same property shape and inside constraints). If one payload is more constrained than the
-others it wins and `DMCON011` names the choice; candidates that are not comparable are
-`DMCON012` with no guess. A name no endpoint carries is `DMCON013`. A bind covers every
-stage variant of the action: all variants must share one parameter list (name and type), or
-the bind fails closed rather than splicing into a stage that never accepted that payload.
+An event `bind` names an exported event endpoint; a name no endpoint carries is
+`DMCON013`. A bind covers every stage variant of its handler action: all variants must
+share one parameter list (name and type), or the bind fails closed. Operation endpoints
+are not bound: use a direct relationship or `<Entity>Ref` parameter (§2), and `DMCON029`
+reports the removed operation-bind form.
 
 A hand-written `Name: contract ...` block beside a seeded surface fails closed, as does a
 second block with the same name. A version on an id whose library contributed no surface
@@ -2237,29 +2258,17 @@ A contribution also declares the host targets its implementation is for. `uses p
 the POSIX header (`Open`, `Read`, `Write`, `Close`) and declares `posix`; the set is not on the
 contract and not in the fingerprint, so another target's package keeps the pin.
 
-**Boundary constraints.** At a bind, analysis checks the caller's argument against the
-endpoint's public payload property constraints. The caller must be at least as constrained as
-the endpoint. A proof is silent. A caller whose values are disjoint from an obligation is
-`DMCON014` and Lower refuses. Anything the constraint merge cannot decide — a caller wider
-than the obligation, or a constraint kind with no merge rule — is `DMCON015`, a warning that
-does not block Lower — for a `range`, `length` or `equals` obligation. A `required`, `pattern`
-or `default` obligation with no same-kind caller constraint keeps the ordinary incompatible
-refusal (`DMCON001`).
-
-Two limits keep the check from claiming more than it knows. First, a `require` precondition is
-written against the **entity** the exported action came from, so it constrains entity state,
-not the argument: a bare property access in one is never decided from the caller's payload and
-is reported `DMCON015` rather than `DMCON014`, even when the entity and the payload share a
-property name. Only a precondition that names the bound parameter of a primitive payload is
-decidable. Second, `Empty` from the constraint merge is a real disjointness proof only for
-`range`, `length` and `equals`; a `pattern` or `default` mismatch keeps the ordinary
-incompatible refusal (`DMCON001`) instead of being reported as disjoint. A contributed
-body is walked on the postcondition half: a write outside a declared `range`, `length`, `pattern`
-or numeric `equals`, or a null into a required payload member, is `DMCON014` and Lower refuses; a
-write the walk cannot decide, or a payload handed to a call (including in the final `return` or a
-local assignment), is one `DMCON015` and the domain still lowers. A body that does not end in a
-`return`, or whose factory throws, is also `unknown`. A surface-only contribution is silent. The note is not part of the surface fingerprint, and it never clears a
-pin mismatch (`DMCON010`).
+**Direct-call and event-bind validation.** A direct relationship must name an imported
+public keyed entity; an owned or collection navigation to an imported entity, or naming the
+sibling entity as a stored property/value field/quantifier, is `DMCON020`, and a declared
+property colliding with the derived key is `DMCON027`. Direct access validates the root,
+public action, public field/entity policy, argument types and single-hop member shape
+(`DMCON028`); value payload constraints are checked at the producer action boundary on
+both hosts. Event binds validate payload acceptance (`DMCON001`), endpoint ambiguity
+(`DMCON012`), the missing endpoint (`DMCON013`) and the stateful receiver relationship
+(`DMCON026`/`DMCON027`). A `require` precondition is written against the producer entity,
+so it constrains entity state rather than a payload argument. The pin mismatch `DMCON010`
+is never cleared by a note.
 
 ### Functions
 
@@ -2622,9 +2631,9 @@ JSON object. An unknown kind, a missing field, or an unknown enum value fails cl
 - `contract_endpoint`: `{"contractName":"Stripe","name":"Charge","payloadType":"Number"}`.
   Optional `kind` (`Operation`, the default, or `Event`) and `direction` (`Inbound`, the
   default, or `Outbound`).
-- `contract_binding`: `{"name":"ChargeOrder","contractName":"Stripe","endpointName":"Charge","actionName":"Pay","parameter":"amount"}`.
-  `parameter` names the action's parameter that the binding fills. It may also be spelled
-  `localParameterName`.
+- `contract_binding`: `{"name":"ObserveAccepted","contractName":"Authoring","endpointName":"ProposalAccepted","actionName":"Accepted","parameter":"request"}`.
+  `parameter` names the action's parameter that the event binding fills. It may also be
+  spelled `localParameterName`. An operation endpoint binding is refused with `DMCON029`.
 
 `remove` payloads (identity fields only):
 
@@ -2882,10 +2891,10 @@ event's producer key through the handler's single direct relationship (zero matc
 successful no-op, never falling back to another entity or row; unlinked rows whose optional derived
 key is null are never matched). Ordering,
 event ids and idempotency keys are deterministic (executor-created instance ids remain process-local
-GUIDs). A bind to a read-only operation endpoint dispatches to the
-producer domain's lowered action on the same simulator, translating producer failure kind, path and
-guard without running the consumer local body; a successful producer call then runs the consumer
-body.
+GUIDs). A direct cross-domain `invoke` dispatches to the producer domain's lowered action on the
+same simulator, translating producer failure kind, path and guard (a missing target is
+`MissingTarget`); a successful producer call then continues the consumer body. Mutating calls
+already performed by the caller action roll back with the producer on failure.
 
 An `instanceId`, `sourceInstanceId` or `targetInstanceId` takes a 32-hex instance id from an earlier
 step, or the `as` alias an earlier `create` or `invoke` gave that instance:

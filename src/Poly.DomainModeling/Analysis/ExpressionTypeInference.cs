@@ -133,6 +133,12 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
     private ExprType InferMemberAccess(
         AnalysisContext context, MemberAccess member,
         Dictionary<string, string>? props, Dictionary<string, string>? parameters, Dictionary<string, EnumType> enumTypes) {
+        if (context.GetMetadata<CrossDomainMemberReadMetadata>(member) is { } crossRead)
+            return crossRead.Field is { } readField
+                ? ResolveName(context, readField.TypeName, enumTypes)
+                : BooleanFamily;
+        if (TryHandleCrossDomainMemberAccess(context, member, props, parameters, enumTypes, reportErrors: false, out var crossType))
+            return crossType;
         var targetType = InferType(context, member.Target, props, parameters, enumTypes);
         if (FindValueType(context, targetType.DomainName) is not { } valueType)
             return ExprType.Unresolved;
@@ -335,9 +341,17 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
 
     private static bool IsNavigationToCondition(
         AnalysisContext context, RelationshipNavigation navigation,
-        Dictionary<string, string>? props, Dictionary<string, string>? parameters) =>
-        IsCondition(navigation.TargetProperty, context)
-        || PathLeafPolicy(context, navigation, props, parameters, out _) is not null;
+        Dictionary<string, string>? props, Dictionary<string, string>? parameters) {
+        if (IsCondition(navigation.TargetProperty, context)
+            || PathLeafPolicy(context, navigation, props, parameters, out _) is not null)
+            return true;
+        return ResolveCrossDomainNavigationRoot(context, navigation, props, parameters,
+                out var target, out _) == CrossDomainRootStatus.Resolved
+            && navigation.TargetProperty is PropertyAccess leaf
+            && target!.Surface is { } surface
+            && surface.Policies.Contains(leaf.Name, StringComparer.Ordinal)
+            && !surface.Fields.Any(field => string.Equals(field.Name, leaf.Name, StringComparison.Ordinal));
+    }
 
     /// <summary>The target entity and policy a path-prefix expression resolves to, or null. A property of the leaf's
     /// name wins (the duplicate structural error owns a property/policy clash); otherwise the target entity's policy
@@ -475,6 +489,12 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
     private ExprType InferNavigation(
         AnalysisContext context, RelationshipNavigation navigation,
         Dictionary<string, string>? props, Dictionary<string, string>? parameters, Dictionary<string, EnumType> enumTypes) {
+        if (context.GetMetadata<CrossDomainMemberReadMetadata>(navigation) is { } crossRead)
+            return crossRead.Field is { } readField
+                ? ResolveName(context, readField.TypeName, enumTypes)
+                : BooleanFamily;
+        if (TryHandleCrossDomainNavigation(context, navigation, props, parameters, enumTypes, reportErrors: false, out var crossType))
+            return crossType;
         var (target, _) = ResolveNavigationRoot(context, navigation, props, parameters);
         var hop = navigation.TargetProperty;
         while (EntityNamed(context, target) is { } current) {

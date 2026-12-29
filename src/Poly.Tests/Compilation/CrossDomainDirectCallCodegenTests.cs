@@ -1,0 +1,200 @@
+using Poly.Compilation;
+using Poly.Extensions.Product;
+using Poly.Tests.Hosting;
+using Poly.Tests.TestHelpers;
+
+namespace Poly.Tests.Compilation;
+
+/// <summary>
+/// Direct cross-domain access prints async C# in domains, Contracts, handlers and the generated Host:
+/// the VM module stays synchronous, the generated host awaits access interface calls, joins shared
+/// transactions for mutating calls, and introduces no blocking bridges.
+/// </summary>
+public sealed class CrossDomainDirectCallCodegenTests {
+    private const string Billing = """
+        domain Billing
+        uses sqlite
+
+        public enum Meter { Documents, Writes }
+
+        public value UsageCharge {
+          Meter: Meter
+          Quantity: Number
+        }
+
+        public entity Entitlement key(Id) {
+          Id: Text
+          Limit: Number default(0)
+          Title: Text default("")
+          Positive: policy { Limit > 0 }
+          public action View (request: UsageCharge) { }
+          public action Bump { assign Limit to Limit + 1 }
+        }
+        """;
+
+    private const string Mcp = """
+        domain Mcp
+        uses sqlite
+        uses billing
+
+        Quota: entity {
+          Id: Text
+          entitlement: Entitlement optional
+          Last: Text default("")
+          LimitCopy: Number default(0)
+          Flag: Boolean default(false)
+          LinkPositive: policy { entitlement.Limit > 0 }
+          ReadLimit: action {
+            assign Last to entitlement.Title
+            assign LimitCopy to entitlement.Limit
+            if (entitlement.Positive) { assign Flag to true }
+          }
+          Guard: action require LinkPositive { assign Flag to true }
+          Mutate: action {
+            invoke entitlement.Bump
+          }
+        }
+        """;
+
+    private static WorkspaceCompileResult Compile() =>
+        HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)
+            .Compile([
+                new WorkspaceDocument("billing.poly", Billing),
+                new WorkspaceDocument("mcp.poly", Mcp),
+            ]);
+
+    private static CompileResult Document(WorkspaceCompileResult result, string name) =>
+        result.Documents.Single(document => Path.GetFileName(document.File) == name);
+
+    [Test]
+    public async Task DirectCrossDomain_ContractsDomainsHandlersAndHost_AreAsync_NoBlockingBridges() {
+        var compiled = Compile();
+        await Assert.That(compiled.Succeeded).IsTrue().Because(
+            string.Join("; ", compiled.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
+        var plan = WorkspaceCSharpGenerator.Plan(compiled.Documents);
+
+        var billingContract = plan.Files.Single(file => file.RelativePath == "Contracts/Billing.cs").Text;
+        await Assert.That(billingContract).Contains("public interface IBillingEntitlementAccess");
+        await Assert.That(billingContract).Contains(
+            "Task<DomainResult> ViewAsync(string Id, UsageCharge request, CancellationToken ct = default);");
+        await Assert.That(billingContract).Contains(
+            "Task<DomainResult> BumpAsync(string Id, CancellationToken ct = default);");
+        await Assert.That(billingContract).Contains(
+            "Task<DomainResult<long>> ReadLimitAsync(string Id, CancellationToken ct = default);");
+        await Assert.That(billingContract).Contains(
+            "Task<DomainResult<bool>> CheckPositiveAsync(string Id, CancellationToken ct = default);");
+
+        var quota = Document(compiled, "mcp.poly").Files.Single(file => file.FileName == "Quota.cs").Source;
+        await Assert.That(quota).Contains("public async Task<DomainResult> ReadLimit(");
+        await Assert.That(quota).Contains(
+            "await billingEntitlementAccess.ReadTitleAsync(this.EntitlementId!)");
+        await Assert.That(quota).Contains(
+            "await billingEntitlementAccess.CheckPositiveAsync(this.EntitlementId!)");
+        await Assert.That(quota).Contains("public async Task<DomainResult> Mutate(");
+        await Assert.That(quota).Contains("await billingEntitlementAccess.BumpAsync(this.EntitlementId!)");
+        await Assert.That(quota).Contains("public async Task<bool> LinkPositive(");
+        await Assert.That(quota).DoesNotContain("__BindOperation_");
+
+        var handlers = Document(compiled, "mcp.poly").Files.Single(file => file.FileName == "McpHandlers.cs").Source;
+        await Assert.That(handlers).Contains(
+            "public QuotaActions(McpDbContext db, IBillingEntitlementAccess billingEntitlementAccess)");
+        await Assert.That(handlers).Contains("ArgumentNullException.ThrowIfNull(billingEntitlementAccess);");
+        await Assert.That(handlers).Contains("PolyRuntimeStorage.JoinAmbientTransaction(_db);");
+        await Assert.That(handlers).Contains("PolyRuntimeStorage.RunEventTransactionAsync(_db, async () =>");
+        await Assert.That(handlers).Contains("await entity.Mutate(_billingEntitlementAccess).ConfigureAwait(false);");
+        await Assert.That(handlers).Contains("await entity.LinkPositive(_billingEntitlementAccess).ConfigureAwait(false)");
+
+        var integration = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceIntegration.cs").Text;
+        await Assert.That(integration).Contains(
+            "public sealed class BillingEntitlementAccessAdapter : global::Poly.Generated.Billing.IBillingEntitlementAccess");
+        await Assert.That(integration).Contains("PolyRuntimeStorage.JoinAmbientTransaction(db);");
+        await Assert.That(integration).Contains("PolyRuntimeStorage.RequireAmbientTransaction(db, \"Entitlement.Bump\");");
+        await Assert.That(integration).Contains(
+            "PolyRuntimeStorage.RunEventTransactionAsync(db, async () => await actions.BumpAsync(Id, ct).ConfigureAwait(false), ct)");
+        await Assert.That(integration).Contains(
+            "public async Task<DomainResult<string>> ReadTitleAsync(string Id, CancellationToken ct = default)");
+        await Assert.That(integration).Contains(".Select(x => new { x.Title })");
+        await Assert.That(integration).Contains(".SingleOrDefaultAsync(ct)");
+        await Assert.That(integration).Contains("return await queries.PositiveAsync(Id, ct).ConfigureAwait(false);");
+        await Assert.That(integration).DoesNotContain("OperationsAdapter");
+
+        var host = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceHost.cs").Text;
+        await Assert.That(host).DoesNotContain("OperationsAdapter");
+        await Assert.That(host).DoesNotContain("GetAwaiter().GetResult()");
+
+        var generatedSources = plan.Files.Select(file => file.Text)
+            .Concat(compiled.Documents.SelectMany(document => document.Files.Select(file => file.Source)))
+            .ToList();
+        foreach (var source in generatedSources) {
+            await Assert.That(source).DoesNotContain("GetAwaiter().GetResult()");
+            await Assert.That(source).DoesNotContain("__BindOperation_");
+            await Assert.That(source).DoesNotContain("OperationContractResults");
+            await Assert.That(source).DoesNotContain("OperationsAdapter");
+        }
+
+        // The generated workspace compiles with warnings as errors.
+        var directory = HostingTestSupport.TempDir();
+        var aliasesByDomain = WorkspaceCSharpGenerator.ContractAliasesByDomain(compiled.Documents);
+        var mergedAliases = new Dictionary<string, string>(StringComparer.Ordinal);
+        var files = new List<(string FileName, string Source)>();
+        foreach (var unit in compiled.Documents) {
+            var domainName = unit.DomainName!;
+            var aliases = aliasesByDomain[domainName];
+            foreach (var (name, target) in aliases)
+                mergedAliases.TryAdd(name, target);
+            var output = ProjectOutput.Plan(unit, directory, workspace: new WorkspaceDomainProjection(
+                ["../Poly.Runtime/Poly.Runtime.csproj", "../Contracts/Contracts.csproj"],
+                aliases.Keys.ToHashSet(StringComparer.Ordinal), aliases)) switch {
+                ProjectOutput planned => planned,
+                ProjectOutputRefusal refusal => throw new InvalidOperationException(refusal.Message),
+                _ => throw new InvalidOperationException("Unexpected output plan."),
+            };
+            output.Write();
+            foreach (var path in output.WrittenFiles.Where(file =>
+                file.EndsWith(".cs", StringComparison.Ordinal)
+                && !string.Equals(Path.GetFileName(file), "GlobalUsings.cs", StringComparison.Ordinal)))
+                files.Add(($"{domainName}/{Path.GetFileName(path)}", File.ReadAllText(path)));
+        }
+        if (mergedAliases.Count > 0)
+            files.Add(("GlobalUsings.cs", WorkspaceCSharpGenerator.ContractAliasSource(mergedAliases)));
+        var workspace = WorkspaceOutput.Plan(compiled.Documents, directory) switch {
+            WorkspaceOutput planned => planned,
+            WorkspaceOutputRefusal refusal => throw new InvalidOperationException(refusal.Message),
+            _ => throw new InvalidOperationException("Unexpected workspace plan."),
+        };
+        workspace.Write();
+        foreach (var path in workspace.WrittenFiles.Where(file => file.EndsWith(".cs", StringComparison.Ordinal)))
+            files.Add((Path.GetRelativePath(directory, path), File.ReadAllText(path)));
+        var errors = ExportedCSharp.CompileWithWarningsAsErrors("CrossDomainDirectCallWorkspace", files);
+        await Assert.That(errors).IsEmpty().Because(string.Join("\n", errors.Select(error => error.ToString())));
+    }
+
+    [Test]
+    public async Task HttpHost_DirectCrossDomainAccess_KeepsAccessDependencyOptionalAndFailsClosedUnwired() {
+        const string httpMcp = """
+            domain Mcp
+            uses sqlite
+            uses http
+            uses billing
+
+            Quota: entity {
+              Id: Text
+              entitlement: Entitlement optional
+              Mutate: action { invoke entitlement.Bump }
+            }
+            """;
+        var compiled = HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)
+            .Compile([
+                new WorkspaceDocument("billing.poly", Billing),
+                new WorkspaceDocument("mcp.poly", httpMcp),
+            ]);
+        await Assert.That(compiled.Succeeded).IsTrue().Because(
+            string.Join("; ", compiled.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
+        var handlers = Document(compiled, "mcp.poly").Files
+            .Single(file => file.FileName == "McpHandlers.cs").Source;
+        await Assert.That(handlers).Contains(
+            "public QuotaActions(McpDbContext db, IBillingEntitlementAccess? billingEntitlementAccess = null)");
+        await Assert.That(handlers).DoesNotContain("ArgumentNullException.ThrowIfNull(billingEntitlementAccess);");
+        await Assert.That(handlers).Contains("No IBillingEntitlementAccess is wired for Quota.Mutate.");
+    }
+}

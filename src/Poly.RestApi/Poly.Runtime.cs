@@ -535,25 +535,52 @@ public static class PolyRuntimeStorage
     public static void JoinAmbientTransaction(Microsoft.EntityFrameworkCore.DbContext db) {
         System.ArgumentNullException.ThrowIfNull(db);
         if (WorkspaceTransactionScope.CurrentTransaction is { } ambient)
-            EnlistAmbientTransaction(db, ambient);
+            _ = TryEnlistAmbientTransaction(db, ambient);
     }
 
-    private static void EnlistAmbientTransaction(
+    /// <summary>
+    /// The atomicity guard for a direct cross-domain mutation: when a caller transaction is
+    /// ambient, the producer context must join it before any write, so a later caller failure
+    /// rolls back both sides. Returns a typed failure when the producer cannot join (different
+    /// storage target/provider or a conflicting transaction) and never mutates first. Outside
+    /// an ambient transaction the caller entry point starts and owns the shared transaction.
+    /// </summary>
+    public static DomainFailure? RequireAmbientTransaction(
+        Microsoft.EntityFrameworkCore.DbContext db,
+        string elementPath) {
+        System.ArgumentNullException.ThrowIfNull(db);
+        if (WorkspaceTransactionScope.CurrentTransaction is not { } ambient)
+            return null;
+        if (TryEnlistAmbientTransaction(db, ambient))
+            return null;
+        return DomainFailure.Constraint(
+            "Direct cross-domain mutation cannot join the caller's transaction because the producer uses a different storage target or transaction; the mutation was not applied.",
+            elementPath);
+    }
+
+    private static bool TryEnlistAmbientTransaction(
         Microsoft.EntityFrameworkCore.DbContext db,
         System.Data.Common.DbTransaction ambient) {
-        if (db.Database.CurrentTransaction != null)
-            return;
+        if (db.Database.CurrentTransaction is { } current)
+            return System.Object.ReferenceEquals(current.GetDbTransaction(), ambient);
         if (ambient.Connection is not { } sharedConnection)
-            return;
+            return false;
         var connection = Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.GetDbConnection(db.Database);
         var canJoin = db is PolyDbContext shared
             ? shared.CanJoinSharedTransaction(ambient)
             : System.Object.ReferenceEquals(connection, sharedConnection);
         if (!canJoin)
-            return;
+            return false;
         if (!System.Object.ReferenceEquals(connection, sharedConnection))
             db.Database.SetDbConnection(sharedConnection, false);
         db.Database.UseTransaction(ambient);
+        return true;
+    }
+
+    private static void EnlistAmbientTransaction(
+        Microsoft.EntityFrameworkCore.DbContext db,
+        System.Data.Common.DbTransaction ambient) {
+        _ = TryEnlistAmbientTransaction(db, ambient);
     }
 
     private static TResult RunEventTransactionCore<TResult>(

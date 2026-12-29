@@ -36,10 +36,11 @@ public sealed partial class MinimalApiGenerator {
             if (Refusal is not null)
                 return null;
             var policies = PolicyNamesOf(entity);
-            if (policies.Count > 0)
+            if (policies.Count > 0) {
                 types.Add(BuildQueriesType(entity, policies, dbContextName));
-            if (Refusal is not null)
-                return null;
+                if (Refusal is not null)
+                    return null;
+            }
         }
         if (types.Count == 0)
             return null;
@@ -262,7 +263,10 @@ public sealed partial class MinimalApiGenerator {
 
         var store = GetStorageEntity(entity);
         var key = RouteKeyFor(store);
-        var sharesTransaction = DomainModuleLowering.ActionDispatchesContractEventHook(_domain, entity, action.Name);
+        var internalActionMethodName = InternalEventFacts.EntityActionMethodName(action.Name);
+        var crossMutates = MayMutateAcrossDomain(entity.Name, internalActionMethodName);
+        var sharesTransaction = DomainModuleLowering.ActionDispatchesContractEventHook(_domain, entity, action.Name)
+            || crossMutates;
         // A pure scalar-assign stateful event action has no row-dependent guards, no stage transition,
         // no created/linked graph and no event hook, so the relational host can apply it as one set-based
         // UPDATE instead of loading every related row to change a flag. The statement only writes the
@@ -322,16 +326,16 @@ public sealed partial class MinimalApiGenerator {
         var entityVariable = new Variable("entity");
         var resultVariable = new Variable("result");
         var loopBody = new Block([
-            new Assignment(resultVariable, new Invoke(
-                new Member(entityVariable, InternalEventFacts.EntityActionMethodName(action.Name)),
-                [.. invokeArgs])),
+            new Assignment(resultVariable, AwaitIfAsync(entity.Name, internalActionMethodName, new Invoke(
+                new Member(entityVariable, internalActionMethodName),
+                [.. invokeArgs]))),
             new IfStatement(
                 new Poly.AbstractSyntax.Nodes.Not(new Member(resultVariable, "IsSuccess")),
                 new Block([new Return(resultVariable)])),
         ], [resultVariable]);
         actionNodes.Add(new ForEachLoop(entityVariable, entities, loopBody));
 
-        if (!IsActionReadOnly(entity, action)) {
+        if (!IsActionReadOnly(entity, action) || crossMutates) {
             var failure = new Variable("failure") {
                 DeclaredType = new OptionalTypeReference(new NamedTypeReference("DomainFailure", "Poly.Runtime")),
             };
@@ -408,6 +412,25 @@ public sealed partial class MinimalApiGenerator {
                 entity, definition, _domain, _analysis, returnType, carriedFields));
         }
 
+        var syncActionMethodName = InternalEventFacts.EntityActionMethodName(action.Name);
+        if (IsAsyncEntityMethod(entity.Name, syncActionMethodName)) {
+            var asyncFailure = new Invoke(new Member(returnType, "Failure"),
+                new Invoke(new Member(new NamedTypeReference("DomainFailure", "Poly.Runtime"), "Constraint"),
+                    new Constant($"Event action '{entity.Name}.{action.Name}' is asynchronous; use the async event handler."),
+                    new Constant($"{entity.Name}.{action.Name}")));
+            var unsupported = new MethodDefinitionNode(
+                $"__Event{DomainTypeMapping.ToPascalCase(action.Name)}",
+                returnType,
+                parameters,
+                new Block([new Return(asyncFailure)]));
+            return unsupported with {
+                Attributes = [
+                    new AttributeNode(
+                        "System.Diagnostics.CodeAnalysis.SuppressMessage(\"Style\", \"IDE0060:Remove unused parameter\", Justification = \"Generated synchronous event entry refuses an async cross-domain action; HandleAsync runs it.\")",
+                        [])
+                ],
+            };
+        }
         var store = GetStorageEntity(entity);
         var key = RouteKeyFor(store);
         var sharesTransaction = DomainModuleLowering.ActionDispatchesContractEventHook(_domain, entity, action.Name);
@@ -748,6 +771,16 @@ public sealed partial class MinimalApiGenerator {
                     return null;
             }
         }
+        var compositeKey = DeclaredCompositeKey(entity);
+        if (compositeKey is { Count: > 1 }) {
+            foreach (var action in actions) {
+                if (BuildActionHandlerMethod(entity, action, dbContextName, dependencies, compositeKey,
+                        $"{DomainTypeMapping.ToPascalCase(action.Name)}ByKeyAsync") is { } keyMethod)
+                    methods.Add(keyMethod);
+                if (Refusal is not null)
+                    return null;
+            }
+        }
         if (methods.Count == 0)
             return null;
         var type = HandlerType($"{entity.Name}Actions", dbContextName, methods, dependencies.Values.ToList());
@@ -756,9 +789,16 @@ public sealed partial class MinimalApiGenerator {
 
     private TypeDefinitionNode BuildQueriesType(Entity entity, IReadOnlyList<string> policies, string dbContextName) {
         var methods = new List<MethodDefinitionNode>();
+        var dependencies = QueryDependenciesOf(entity, policies);
         foreach (var policy in policies)
-            methods.Add(BuildPolicyQueryMethod(entity, policy));
-        return HandlerType($"{entity.Name}Queries", dbContextName, methods);
+            methods.Add(BuildPolicyQueryMethod(entity, policy, dependencies));
+        var compositeKey = DeclaredCompositeKey(entity);
+        if (compositeKey is { Count: > 1 }) {
+            foreach (var policy in policies)
+                methods.Add(BuildPolicyQueryMethod(entity, policy, dependencies, compositeKey,
+                    $"{DomainTypeMapping.ToPascalCase(policy)}ByKeyAsync"));
+        }
+        return HandlerType($"{entity.Name}Queries", dbContextName, methods, dependencies.Values.ToList());
     }
 
     private TypeDefinitionNode HandlerType(string name, string dbContextName, List<MethodDefinitionNode> methods,
@@ -771,10 +811,20 @@ public sealed partial class MinimalApiGenerator {
         var fields = new List<FieldDefinitionNode> {
             new("_db", dbType, IsReadOnly: true, AccessModifier: Poly.Introspection.AccessModifier.Private),
         };
-        foreach (var dependency in dependencies ?? []) {
-            var type = new OptionalTypeReference(new NamedTypeReference(dependency.InterfaceName));
-            var parameter = new Parameter(dependency.ParameterName, type, new Constant(null!));
+        foreach (var dependency in (dependencies ?? [])
+            .OrderBy(dependency => dependency.Required ? 0 : 1)) {
+            Node type = dependency.Required
+                ? new NamedTypeReference(dependency.InterfaceName)
+                : new OptionalTypeReference(new NamedTypeReference(dependency.InterfaceName));
+            var parameter = dependency.Required
+                ? new Parameter(dependency.ParameterName, type)
+                : new Parameter(dependency.ParameterName, type, new Constant(null!));
             parameters.Add(parameter);
+            if (dependency.Required) {
+                body.Add(new Invoke(
+                    new Member(new NamedTypeReference("ArgumentNullException"), "ThrowIfNull"),
+                    new Variable(dependency.ParameterName)));
+            }
             body.Add(new Assignment(new Variable(dependency.FieldName), parameter));
             fields.Add(new FieldDefinitionNode(dependency.FieldName, type, IsReadOnly: true,
                 AccessModifier: Poly.Introspection.AccessModifier.Private));
@@ -884,8 +934,8 @@ public sealed partial class MinimalApiGenerator {
         }
         nodes.AddRange(RestoreSubscribersCall(MovesOfCreate(entity), new Variable("ct")));
         nodes.AddRange([
-            new Assignment(resultVar, new Invoke(
-                new Member(new NamedTypeReference(entity.Name), "Create"), [.. callArgs])),
+            new Assignment(resultVar, AwaitIfAsync(entity.Name, "Create", new Invoke(
+                new Member(new NamedTypeReference(entity.Name), "Create"), [.. callArgs]))),
             new IfStatement(
                 new Poly.AbstractSyntax.Nodes.Not(new Member(resultVar, "IsSuccess")),
                 new Block([new Return(resultVar)])),
@@ -1007,7 +1057,7 @@ public sealed partial class MinimalApiGenerator {
             new Variable("ct")));
     }
 
-    private static void AddArgumentValidationCall(
+    private void AddArgumentValidationCall(
         List<Node> nodes, List<Node> locals, ISet<string> takenNames, Node returnType, Entity entity,
         Poly.DomainModeling.Ontology.Action action, IReadOnlyDictionary<string, string> entityRefKeyParameters,
         ActionArgumentValidationPlan plan, bool entry, bool client, bool referencesResolved,
@@ -1027,16 +1077,21 @@ public sealed partial class MinimalApiGenerator {
         var localName = FreshLocal(takenNames, "validationFailure");
         var failure = new Variable(localName);
         locals.Add(failure);
-        nodes.Add(new Assignment(failure, new Invoke(
-            new Member(new NamedTypeReference(entity.Name), ActionArgumentValidation.MethodName(action.Name)),
-            [.. arguments])));
+        var validationMethodName = ActionArgumentValidation.MethodName(action.Name);
+        var validationCall = new Invoke(
+            new Member(new NamedTypeReference(entity.Name), validationMethodName),
+            [.. arguments]);
+        nodes.Add(new Assignment(failure, IsAsyncEntityMethod(entity.Name, validationMethodName)
+            ? ConfiguredAwait(validationCall)
+            : validationCall));
         nodes.Add(new IfStatement(
             new NotEqual(failure, new Constant(null!)),
             new Block([new Return(new Invoke(new Member(returnType, "Failure"), failure))])));
     }
 
     private MethodDefinitionNode? BuildActionHandlerMethod(Entity entity, BehaviorAction action, string dbContextName,
-        IReadOnlyDictionary<string, ContractDependency> dependencies) {
+        IReadOnlyDictionary<string, ContractDependency> dependencies,
+        IReadOnlyList<Property>? declaredKey = null, string? methodNameOverride = null) {
         var detachedReturn = PlanDetachedCreateReturn(entity, action);
         if (Refusal is not null)
             return null;
@@ -1045,12 +1100,29 @@ public sealed partial class MinimalApiGenerator {
         var takenNames = new HashSet<string>(StringComparer.Ordinal) { "ct" };
         foreach (var actionParameter in action.Parameters)
             takenNames.Add(actionParameter.Name);
-        var keyParamName = key.Name;
-        while (!takenNames.Add(keyParamName))
-            keyParamName += "Key";
-        var parameters = new List<Parameter> {
-            new(keyParamName, ClrTypeNode(key.ClrType)),
-        };
+        var keySpecs = new List<(string ParamName, Node Type, Property? Property)>();
+        if (declaredKey is { Count: > 0 }) {
+            foreach (var keyProperty in declaredKey) {
+                var baseName = DomainTypeMapping.ToCamelCase(keyProperty.Name);
+                var paramName = baseName;
+                var suffix = 2;
+                while (!takenNames.Add(paramName))
+                    paramName = baseName + suffix++;
+                keySpecs.Add((paramName, ClrTypeNode(ClrTypeName(_domain, keyProperty.Type.TypeName)), keyProperty));
+            }
+        }
+        else {
+            var keyParamName = key.Name;
+            while (!takenNames.Add(keyParamName))
+                keyParamName += "Key";
+            keySpecs.Add((keyParamName, ClrTypeNode(key.ClrType), key.Property));
+        }
+        var keyParamNames = keySpecs.Select(spec => spec.ParamName).ToList();
+        var missingPath = declaredKey is { Count: > 0 }
+            ? $"{entity.Name}.{DomainTypeMapping.ToCamelCase(declaredKey[0].Name)}"
+            : $"{entity.Name}.{key.Name}";
+        var keyParam = new Variable(keyParamNames[0]);
+        List<Parameter> parameters = [.. keySpecs.Select(spec => new Parameter(spec.ParamName, spec.Type))];
         var actionParamNodes = new List<Parameter>();
         var entityRefParameters = new List<EntityRefHandlerParameter>();
         var entityRefKeyParameters = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -1086,7 +1158,7 @@ public sealed partial class MinimalApiGenerator {
             : new NamedTypeReference("DomainResult", "Poly.Runtime",
                 TypeArguments: [HandlerParameterType(action.ResultTypeName)]);
         var taskType = new NamedTypeReference(TaskTypeName, TypeArguments: [returnType]);
-        var handlerMethodName = $"{DomainTypeMapping.ToPascalCase(action.Name)}Async";
+        var handlerMethodName = methodNameOverride ?? $"{DomainTypeMapping.ToPascalCase(action.Name)}Async";
         MethodDefinitionNode DefineHandler(Block body) {
             var method = new MethodDefinitionNode(
                 handlerMethodName,
@@ -1109,8 +1181,17 @@ public sealed partial class MinimalApiGenerator {
 
         var locals = new List<Node>();
         var nodes = new List<Node>();
+        foreach (var dependency in dependencies.Values.Where(NeedsAccessNullGuard)) {
+            nodes.Add(new IfStatement(
+                new Equal(new Variable(dependency.FieldName), new Constant(null!)),
+                new Block([FailureReturn(returnType, "MissingHandler",
+                    new Constant($"No {dependency.InterfaceName} is wired for {entity.Name}.{action.Name}."),
+                    new Constant($"{entity.Name}.{action.Name}"))])));
+        }
         var entityVar = new Variable("entity");
-        var sharesTransaction = DomainModuleLowering.ActionDispatchesContractEventHook(_domain, entity, action.Name);
+        var crossMutates = MayMutateAcrossDomain(entity.Name, action.Name);
+        var sharesTransaction = DomainModuleLowering.ActionDispatchesContractEventHook(_domain, entity, action.Name)
+            || crossMutates;
         var actionNodes = new List<Node>();
         var actionLocals = new List<Node>();
         MethodDefinitionNode FinishAction() {
@@ -1140,7 +1221,7 @@ public sealed partial class MinimalApiGenerator {
             ? new HashSet<string>(StringComparer.Ordinal)
             : ActionArgumentValidation.ParameterNames(entity, actionDefinition, _domain, _analysis, validationPlan)
                 .ToHashSet(StringComparer.Ordinal);
-        var factPlan = PlanHandlerFacts(entity, action, [keyParamName]);
+        var factPlan = PlanHandlerFacts(entity, action, keyParamNames);
         var (guardCollections, reads) = PlanActionReads(factPlan);
         var thisReads = reads.Roots.FirstOrDefault(root => root.Name == "this")?.Children ?? [];
         // A body that loads every collection a fact reads gets nothing from a subquery: the entity method computes
@@ -1154,7 +1235,7 @@ public sealed partial class MinimalApiGenerator {
         if (guardCollections is not null || factPlan is not null)
             _handlersNeedLinq = true;
         (GuardCollectionPlan? Guards, ActionReads Reads) PlanActionReads(HandlerFactPlan? facts) {
-            var guards = FindGuardCollectionPlan(entity, action, [keyParamName], facts?.Decided);
+            var guards = FindGuardCollectionPlan(entity, action, keyParamNames, facts?.Decided);
             return (guards, guards is not null || facts is not null
                 ? ReadsOf(entity, action, guards?.IgnoredNodes, guards?.IgnoredEffectConditionNodes, facts?.Decided)
                 : ReadsOf(entity, action));
@@ -1178,8 +1259,9 @@ public sealed partial class MinimalApiGenerator {
                 normalizedGuardDateTimes.Add(normalized);
         var query = BuildLoadedQuery(DbMember(Pluralizer.Pluralize(entity.Name)), entity.Name, thisReads, guardIncludes,
             noTracking: IsReadOnlyBehaviorAction(entity, action));
-        var keyParam = new Variable(keyParamName);
-        var routePredicate = RouteKeyPredicate(entity, store, key, new Variable("x"), keyParam);
+        Node routePredicate = declaredKey is { Count: > 0 }
+            ? DeclaredKeyPredicate(declaredKey, keySpecs.Select(spec => (spec.ParamName, spec.Type, spec.Property!)).ToList(), new Variable("x"))
+            : RouteKeyPredicate(entity, store, key, new Variable("x"), new Variable(keyParamNames[0]));
         Node BuildEntityLoad() =>
             ConfiguredAwait(new Invoke(
                 new Member(query, "SingleOrDefaultAsync"),
@@ -1255,7 +1337,7 @@ public sealed partial class MinimalApiGenerator {
                 new Equal(loadedVar, new Constant(null!)),
                 new Block([FailureReturn(returnType, "MissingTarget",
                     new Constant($"{entity.Name} not found."),
-                    new Constant($"{entity.Name}.{key.Name}"))])));
+                    new Constant(missingPath))])));
             locals.Add(entityVar);
             nodes.Add(new Assignment(entityVar, new Member(loadedVar, "Entity")));
         }
@@ -1266,7 +1348,7 @@ public sealed partial class MinimalApiGenerator {
                 new Equal(entityVar, new Constant(null!)),
                 new Block([FailureReturn(returnType, "MissingTarget",
                     new Constant($"{entity.Name} not found."),
-                    new Constant($"{entity.Name}.{key.Name}"))])));
+                    new Constant(missingPath))])));
         }
         var restoreCall = RestoreSubscribersCall(MovesOfAction(entity, action.Name), new Variable("ct")).ToList();
         if (sharesTransaction)
@@ -1284,9 +1366,10 @@ public sealed partial class MinimalApiGenerator {
             actionLocals.Add(resultVar);
         else
             locals.Add(resultVar);
-        actionNodes.Add(new Assignment(resultVar, new Invoke(
-            new Member(entityVar, factPlan is not null ? factPlan.FactsMethod.Name : action.Name), [.. invokeArgs])));
-        if (IsActionReadOnly(entity, action)) {
+        var entityMethodName = factPlan is not null ? factPlan.FactsMethod.Name : action.Name;
+        actionNodes.Add(new Assignment(resultVar, AwaitIfAsync(entity.Name, entityMethodName, new Invoke(
+            new Member(entityVar, entityMethodName), [.. invokeArgs]))));
+        if (IsActionReadOnly(entity, action) && !crossMutates) {
             actionNodes.Add(new Return(resultVar));
             return FinishAction();
         }
@@ -1740,36 +1823,70 @@ public sealed partial class MinimalApiGenerator {
                 CollectReferencedVariables(child, names);
     }
 
-    private MethodDefinitionNode BuildPolicyQueryMethod(Entity entity, string policyName) {
+    private MethodDefinitionNode BuildPolicyQueryMethod(
+        Entity entity, string policyName, IReadOnlyDictionary<string, ContractDependency> dependencies,
+        IReadOnlyList<Property>? declaredKey = null, string? methodNameOverride = null) {
         var store = GetStorageEntity(entity);
         var key = RouteKeyFor(store);
-        var parameters = new List<Parameter> {
-            new(key.Name, ClrTypeNode(key.ClrType)),
+        var takenNames = new HashSet<string>(StringComparer.Ordinal) { "ct" };
+        var keySpecs = new List<(string ParamName, Node Type, Property? Property)>();
+        if (declaredKey is { Count: > 0 }) {
+            foreach (var keyProperty in declaredKey) {
+                var baseName = DomainTypeMapping.ToCamelCase(keyProperty.Name);
+                var paramName = baseName;
+                var suffix = 2;
+                while (!takenNames.Add(paramName))
+                    paramName = baseName + suffix++;
+                keySpecs.Add((paramName, ClrTypeNode(ClrTypeName(_domain, keyProperty.Type.TypeName)), keyProperty));
+            }
+        }
+        else {
+            var keyParamName = key.Name;
+            while (!takenNames.Add(keyParamName))
+                keyParamName += "Key";
+            keySpecs.Add((keyParamName, ClrTypeNode(key.ClrType), key.Property));
+        }
+        var keyParamNames = keySpecs.Select(spec => spec.ParamName).ToList();
+        var missingPath = declaredKey is { Count: > 0 }
+            ? $"{entity.Name}.{DomainTypeMapping.ToCamelCase(declaredKey[0].Name)}"
+            : $"{entity.Name}.{key.Name}";
+        List<Parameter> parameters = [
+            .. keySpecs.Select(spec => new Parameter(spec.ParamName, spec.Type)),
             CancellationTokenParameter(),
-        };
+        ];
         var ct = new Variable("ct");
-        var keyParam = new Variable(key.Name);
         var resultType = new NamedTypeReference("DomainResult", "Poly.Runtime",
             TypeArguments: [TypeReference.To(typeof(bool))]);
         var missing = new Invoke(new Member(resultType, "Failure"),
             FailureReturnExpression("MissingTarget",
                 new Constant($"{entity.Name} not found."),
-                new Constant($"{entity.Name}.{key.Name}")));
+                new Constant(missingPath)));
         var policy = entity.Policies
             .Concat(entity.Stages.SelectMany(stage => stage.Policies))
             .FirstOrDefault(candidate => string.Equals(candidate.Name, policyName, StringComparison.Ordinal));
 
         var nodes = new List<Node>();
         var locals = new List<Node>();
+        foreach (var dependency in dependencies.Values.Where(NeedsAccessNullGuard)) {
+            nodes.Add(new IfStatement(
+                new Equal(new Variable(dependency.FieldName), new Constant(null!)),
+                new Block([new Return(new Invoke(new Member(resultType, "Failure"),
+                    FailureReturnExpression("MissingHandler",
+                        new Constant($"No {dependency.InterfaceName} is wired for {entity.Name}.{policyName}."),
+                        new Constant($"{entity.Name}.{policyName}"))))])));
+        }
         var x = new Variable("x");
+        Node BuildKeyPredicate(Node row) => declaredKey is { Count: > 0 }
+            ? DeclaredKeyPredicate(declaredKey, keySpecs.Select(spec => (spec.ParamName, spec.Type, spec.Property!)).ToList(), row)
+            : RouteKeyPredicate(entity, store, key, row, new Variable(keyParamNames[0]));
         var predicate = policy is null ? null : TryTranslatePolicyPredicate(entity, x, policy.Expression);
-        if (predicate is not null) {
+        if (predicate is not null && !IsAsyncEntityMethod(entity.Name, policyName)) {
             _handlersNeedLinq = true;
             // One no-tracking scalar query answers both existence and the policy value: null means no
             // aggregate (MissingTarget), true/false its SQL-evaluated value. No tracked graph is loaded.
             Node query = new Invoke(new Member(DbMember(Pluralizer.Pluralize(entity.Name)), "AsNoTracking"));
             query = new Invoke(new Member(query, "Where"),
-                new Lambda([new Parameter("x")], RouteKeyPredicate(entity, store, key, x, keyParam)));
+                new Lambda([new Parameter("x")], BuildKeyPredicate(x)));
             query = new Invoke(new Member(query, "Select"),
                 new Lambda([new Parameter("x")],
                     new TypeCast(predicate, new OptionalTypeReference(TypeReference.To(typeof(bool))))));
@@ -1798,7 +1915,7 @@ public sealed partial class MinimalApiGenerator {
                     policy is not null ? DomainElementPath.Resolve(_domain, policy) : DomainElementPath.Resolve(_domain, entity),
                     policy?.Location ?? entity.Location ?? _domain.Location);
                 return new MethodDefinitionNode(
-                    $"{DomainTypeMapping.ToPascalCase(policyName)}Async",
+                    methodNameOverride ?? $"{DomainTypeMapping.ToPascalCase(policyName)}Async",
                     new NamedTypeReference(TaskTypeName, TypeArguments: [resultType]),
                     parameters,
                     new Block([new Return(missing)]),
@@ -1811,21 +1928,22 @@ public sealed partial class MinimalApiGenerator {
             var load = new Await(new Invoke(
                 new Member(new Invoke(
                     new Member(query, "SingleOrDefaultAsync"),
-                    new Lambda([new Parameter("x")],
-                        RouteKeyPredicate(entity, store, key, new Variable("x"), keyParam)),
+                    new Lambda([new Parameter("x")], BuildKeyPredicate(new Variable("x"))),
                     ct), "ConfigureAwait"),
                 new Constant(false)));
             nodes.Add(new Assignment(entityVar, load));
             nodes.Add(new IfStatement(
                 new Equal(entityVar, new Constant(null!)),
                 new Block([new Return(missing)])));
+            var policyArgs = TryBuildPolicyInvokeArguments(entity, policyName, dependencies);
+            var policyCall = new Invoke(new Member(entityVar, policyName), [.. policyArgs]);
             nodes.Add(new Return(new Invoke(new Member(resultType, "Success"),
-                new Invoke(new Member(entityVar, policyName)))));
+                IsAsyncEntityMethod(entity.Name, policyName) ? ConfiguredAwait(policyCall) : policyCall)));
             locals.Add(entityVar);
         }
 
         return new MethodDefinitionNode(
-            $"{DomainTypeMapping.ToPascalCase(policyName)}Async",
+            methodNameOverride ?? $"{DomainTypeMapping.ToPascalCase(policyName)}Async",
             new NamedTypeReference(TaskTypeName, TypeArguments: [resultType]),
             parameters,
             new Block(nodes, locals),
@@ -1908,16 +2026,51 @@ public sealed partial class MinimalApiGenerator {
             new Variable("ct")));
     }
 
-    private sealed record ContractDependency(string InterfaceName, string ParameterName, string FieldName);
+    private sealed record ContractDependency(string InterfaceName, string ParameterName, string FieldName, bool Required);
 
-    private IReadOnlyDictionary<string, ContractDependency> ContractDependenciesOf(Entity entity, IReadOnlyList<BehaviorAction> actions) {
+    private bool NeedsAccessNullGuard(ContractDependency dependency) =>
+        !dependency.Required && CrossDomainPlan.IsAccessInterface(dependency.InterfaceName);
+
+    private static Node DeclaredKeyPredicate(
+        IReadOnlyList<Property> keyProperties, IReadOnlyList<(string ParamName, Node Type, Property Property)> specs, Node row) {
+        Node? predicate = null;
+        for (var i = 0; i < keyProperties.Count; i++) {
+            var equal = new Equal(new Member(row, keyProperties[i].Name), new Variable(specs[i].ParamName));
+            predicate = predicate is null ? equal : new Poly.AbstractSyntax.Nodes.And(predicate, equal);
+        }
+        return predicate!;
+    }
+
+    private static IReadOnlyList<Property>? DeclaredCompositeKey(Entity entity) {
+        if (entity.KeyProperties.Count <= 1)
+            return null;
+        return entity.KeyProperties.Select(name => entity.Properties.FirstOrDefault(property =>
+            string.Equals(property.Name, name, StringComparison.Ordinal))).ToList() is var properties
+            && properties.All(property => property is not null)
+                ? properties.Select(property => property!).ToList()
+                : null;
+    }
+
+    private IReadOnlyDictionary<string, ContractDependency> ContractDependenciesOf(Entity entity, IReadOnlyList<BehaviorAction> actions) =>
+        CollectContractDependencies(
+            entity,
+            actions.Select(action => (
+                action.Name,
+                (IReadOnlySet<string>)action.Parameters.Select(parameter => parameter.Name).ToHashSet(StringComparer.Ordinal))));
+
+    private IReadOnlyDictionary<string, ContractDependency> QueryDependenciesOf(Entity entity, IReadOnlyList<string> policies) =>
+        CollectContractDependencies(
+            entity,
+            policies.Select(policy => (policy, (IReadOnlySet<string>)new HashSet<string>(StringComparer.Ordinal))));
+
+    private IReadOnlyDictionary<string, ContractDependency> CollectContractDependencies(
+        Entity entity, IEnumerable<(string MethodName, IReadOnlySet<string> Authored)> calls) {
         var result = new Dictionary<string, ContractDependency>(StringComparer.Ordinal);
         var usedNames = new HashSet<string>(StringComparer.Ordinal) { "db", "_db" };
-        void Add(string actionName, IReadOnlyList<BehaviorParameter> actionParameters) {
-            var module = ModuleMethod(entity, actionName);
+        foreach (var (methodName, authored) in calls) {
+            var module = ModuleMethod(entity, methodName);
             if (module?.Parameters is not { Count: > 0 } parameters)
-                return;
-            var authored = actionParameters.Select(parameter => parameter.Name).ToHashSet(StringComparer.Ordinal);
+                continue;
             foreach (var parameter in parameters) {
                 if (authored.Contains(parameter.Name)
                     || string.Equals(parameter.Name, "db", StringComparison.Ordinal)
@@ -1925,7 +2078,7 @@ public sealed partial class MinimalApiGenerator {
                     continue;
                 if (ContractInterfaceName(parameter.TypeReference) is not { } interfaceName
                     || !IsContractInterface(interfaceName)) {
-                    RefuseUnsupportedHandlerParameter(entity, actionName, parameter.Name);
+                    RefuseUnsupportedHandlerParameter(entity, methodName, parameter.Name);
                     continue;
                 }
                 if (result.ContainsKey(interfaceName))
@@ -1934,12 +2087,37 @@ public sealed partial class MinimalApiGenerator {
                 var suffix = 2;
                 while (!usedNames.Add(parameterName))
                     parameterName = parameter.Name + suffix++;
-                result[interfaceName] = new ContractDependency(interfaceName, parameterName, "_" + parameterName);
+                result[interfaceName] = new ContractDependency(
+                    interfaceName, parameterName, "_" + parameterName,
+                    CrossDomainPlan.IsAccessInterface(interfaceName)
+                    && _analysis.GetMetadata<Poly.Extensions.Http.HttpSurfaceMetadata>(_domain) is null);
             }
         }
-        foreach (var action in actions)
-            Add(action.Name, action.Parameters);
         return result;
+    }
+
+    private List<Node> TryBuildPolicyInvokeArguments(
+        Entity entity, string policyName, IReadOnlyDictionary<string, ContractDependency> dependencies) {
+        var module = ModuleMethod(entity, policyName);
+        if (module?.Parameters is not { Count: > 0 } parameters)
+            return [];
+        var arguments = new List<Node>();
+        foreach (var parameter in parameters) {
+            if (string.Equals(parameter.Name, "db", StringComparison.Ordinal)
+                || IsStoragePortType(parameter.TypeReference)) {
+                arguments.Add(Db);
+                continue;
+            }
+            if (ContractInterfaceName(parameter.TypeReference) is { } interfaceName
+                && IsContractInterface(interfaceName)
+                && dependencies.TryGetValue(interfaceName, out var dependency)) {
+                arguments.Add(new Variable(dependency.FieldName));
+                continue;
+            }
+            RefuseUnsupportedHandlerParameter(entity, policyName, parameter.Name);
+            return [];
+        }
+        return arguments;
     }
 
     private static string? ContractInterfaceName(Node? type) => type switch {
@@ -1950,8 +2128,7 @@ public sealed partial class MinimalApiGenerator {
     };
 
     private bool IsContractInterface(string name) =>
-        _domain.ImportedContracts.Any(contract =>
-            string.Equals($"I{contract.Name}Operations", name, StringComparison.Ordinal))
+        CrossDomainPlan.IsAccessInterface(name)
         || _domain.ContractEvents.Any(declaration =>
             string.Equals($"I{declaration.Name}Handler", name, StringComparison.Ordinal));
 
@@ -2354,6 +2531,10 @@ public sealed partial class MinimalApiGenerator {
                     var invokeTarget = RelationshipTarget(entity.Name, forEachInvoke.RelationshipName);
                     if (invokeTarget is null
                         || ActionMutates(invokeTarget, forEachInvoke.ActionName, binders, visiting))
+                        return true;
+                    break;
+                case InvokeActionEffect invoke when _analysis.GetMetadata<CrossDomainInvokeMetadata>(invoke) is { } cross:
+                    if (!cross.Action.IsReadOnly)
                         return true;
                     break;
                 case InvokeActionEffect invoke:

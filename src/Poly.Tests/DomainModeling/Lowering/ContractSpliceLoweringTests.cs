@@ -1,15 +1,12 @@
-using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Analysis;
-using Poly.Extensions.CSharp;
 
 using static Poly.Tests.TestHelpers.ContractContributions;
 
 namespace Poly.Tests.DomainModeling.Lowering;
 
 /// <summary>
-/// #421: a bind to a library endpoint with a contributed body splices that body into the
-/// bound action — the trace and the success come from the library, not an emitter arm.
-/// The same domain must agree between the VM module and the printed C#.
+/// #421: operation <c>bind</c> is removed; a contributed body is never spliced into the bound
+/// action. Every form reports <c>DMCON029</c> pointing at direct cross-domain calls.
 /// </summary>
 public sealed class ContractSpliceLoweringTests {
     private const string VoidDsl = """
@@ -45,63 +42,18 @@ public sealed class ContractSpliceLoweringTests {
 
     [Test]
     public async Task ContributedBody_VoidAction_SplicesOnSimulateAndPrintedCsharp() {
-        var (domain, session, analysis) = Evolve(VoidDsl, StripeLibrary());
-        var module = session.Lower(domain, analysis.RequireClean());
+        var (_, _, analysis) = AnalyzeUnchecked(VoidDsl, StripeLibrary());
 
-        var exec = ModuleExec.For(domain);
-        var order = exec.Create("Order", new Dictionary<string, object?>()).Instance!;
-        var request = new Dictionary<string, object?> { ["Amount"] = 10L };
-        var sim = exec.Invoke(order, "Pay", new Dictionary<string, object?> { ["request"] = request });
-        await Assert.That(sim.Succeeded).IsTrue();
-
-        var cs = new CSharpGenerator().Generate(module);
-        await Assert.That(cs).Contains("System.Diagnostics.Debug.WriteLine");
-        await Assert.That(cs.Contains("StripeAdapters", StringComparison.Ordinal)).IsFalse();
-        await Assert.That(cs.Contains("has no in-process adapter", StringComparison.Ordinal)).IsFalse();
-        var asm = ExportedCSharp.CompileAndLoad(cs);
-        var printed = ExportedCSharp.CreateEntity(asm, "Order");
-        var reqType = asm.GetType("ChargeRequest")
-            ?? throw new InvalidOperationException("ChargeRequest missing");
-        var req = Activator.CreateInstance(reqType)!;
-        reqType.GetProperty("Amount", PrintedMembers.Any)!.SetValue(req, 10L);
-        var pay = printed.GetType().GetMethod("Pay", PrintedMembers.Any)
-            ?? throw new InvalidOperationException("Pay missing");
-        var printedResult = pay.Invoke(printed, [req])
-            ?? throw new InvalidOperationException("Pay returned null");
-        await Assert.That((bool)printedResult.GetType().GetProperty("IsSuccess", PrintedMembers.Any)!.GetValue(printedResult)!).IsTrue();
+        await OperationBindRemoval.AssertRemoved(analysis.Diagnostics);
     }
 
     [Test]
     public async Task ContributedBody_TypedAction_KeepsTheTypedFailureGuard() {
-        var (domain, session, analysis) = Evolve(TypedDsl, StripeLibrary());
-        var module = session.Lower(domain, analysis.RequireClean());
+        var (_, _, analysis) = AnalyzeUnchecked(TypedDsl, StripeLibrary());
 
-        var exec = ModuleExec.For(domain);
-        var order = exec.Create("Order", new Dictionary<string, object?>()).Instance!;
-        var request = new Dictionary<string, object?> { ["Amount"] = 10L };
-        var sim = exec.Invoke(order, "Pay", new Dictionary<string, object?> { ["request"] = request });
-        await Assert.That(sim.Succeeded).IsTrue();
-
-        var cs = new CSharpGenerator().Generate(module);
-        await Assert.That(cs).Contains("System.Diagnostics.Debug.WriteLine");
-        await Assert.That(cs).Contains("var __adapterResult = DomainResult.Success();");
-        await Assert.That(cs).Contains("if (!__adapterResult.IsSuccess)");
-        await Assert.That(cs).Contains(
-            "return DomainResult<Line>.Failure(__adapterResult.Error!.At(\"Order.Pay\"))");
-        await Assert.That(cs.Contains("StripeAdapters", StringComparison.Ordinal)).IsFalse();
-
-        var asm = ExportedCSharp.CompileAndLoad(cs);
-        var printed = ExportedCSharp.CreateEntity(asm, "Order");
-        var reqType = asm.GetType("ChargeRequest")
-            ?? throw new InvalidOperationException("ChargeRequest missing");
-        var req = Activator.CreateInstance(reqType)!;
-        reqType.GetProperty("Amount", PrintedMembers.Any)!.SetValue(req, 10L);
-        var pay = printed.GetType().GetMethod("Pay", PrintedMembers.Any)
-            ?? throw new InvalidOperationException("Pay missing");
-        var printedResult = pay.Invoke(printed, [req])
-            ?? throw new InvalidOperationException("Pay returned null");
-        await Assert.That((bool)printedResult.GetType().GetProperty("IsSuccess", PrintedMembers.Any)!.GetValue(printedResult)!).IsTrue();
+        await OperationBindRemoval.AssertRemoved(analysis.Diagnostics);
     }
+
     [Test]
     public async Task ContributedBody_FailureExpression_AgreesOnSimulateAndPrintedCsharp() {
         var bodies = new Dictionary<string, Func<Poly.AbstractSyntax.Nodes.Block>>(StringComparer.Ordinal) {
@@ -118,42 +70,8 @@ public sealed class ContractSpliceLoweringTests {
             BillingSurface(Poly.DomainModeling.Ontology.Contract.ContractSourceKind.ExternalProvider,
                 name: "Stripe", source: "stripe"),
             bodies);
-        var (domain, session, analysis) = Evolve(VoidDsl, library);
-        var module = session.Lower(domain, analysis.RequireClean());
+        var (_, _, analysis) = AnalyzeUnchecked(VoidDsl, library);
 
-        var exec = ModuleExec.For(domain);
-        var order = exec.Create("Order", new Dictionary<string, object?>()).Instance!;
-        var sim = exec.Invoke(order, "Pay", new Dictionary<string, object?> {
-            ["request"] = new Dictionary<string, object?> { ["Amount"] = 10L },
-        });
-        await Assert.That(sim.Succeeded).IsFalse();
-        await Assert.That(sim.Error).IsEqualTo("declined");
-        await Assert.That(sim.Failure!.Kind).IsEqualTo(FailureKind.Constraint);
-        await Assert.That(sim.Failure.ElementPath).IsEqualTo("Order.Pay");
-        await Assert.That(sim.Failure.Message).IsEqualTo("declined");
-        await Assert.That(sim.Failure.Guard).IsNull();
-
-        var cs = new CSharpGenerator().Generate(module);
-        var asm = ExportedCSharp.CompileAndLoad(cs);
-        var printed = ExportedCSharp.CreateEntity(asm, "Order");
-        var reqType = asm.GetType("ChargeRequest")
-            ?? throw new InvalidOperationException("ChargeRequest missing");
-        var req = Activator.CreateInstance(reqType)!;
-        reqType.GetProperty("Amount", PrintedMembers.Any)!.SetValue(req, 10L);
-        var pay = printed.GetType().GetMethod("Pay", PrintedMembers.Any)
-            ?? throw new InvalidOperationException("Pay missing");
-        var printedResult = pay.Invoke(printed, [req])
-            ?? throw new InvalidOperationException("Pay returned null");
-        await Assert.That((bool)printedResult.GetType().GetProperty("IsSuccess", PrintedMembers.Any)!.GetValue(printedResult)!).IsFalse();
-        await Assert.That((string?)printedResult.GetType().GetProperty("ErrorMessage", PrintedMembers.Any)!.GetValue(printedResult))
-            .IsEqualTo("declined");
-        var printedFailure = printedResult.GetType().GetProperty("Error", PrintedMembers.Any)!.GetValue(printedResult)!;
-        var failureType = printedFailure.GetType();
-        await Assert.That(Enum.Parse<FailureKind>(failureType.GetProperty("Kind")!.GetValue(printedFailure)!.ToString()!))
-            .IsEqualTo(FailureKind.Constraint);
-        await Assert.That(failureType.GetProperty("ElementPath")!.GetValue(printedFailure)).IsEqualTo("Order.Pay");
-        await Assert.That(failureType.GetProperty("Message")!.GetValue(printedFailure)).IsEqualTo("declined");
-        await Assert.That(failureType.GetProperty("Guard")!.GetValue(printedFailure)).IsNull();
+        await OperationBindRemoval.AssertRemoved(analysis.Diagnostics);
     }
-
 }

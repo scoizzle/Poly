@@ -22,6 +22,14 @@ public sealed class ArtifactCatalog {
     /// </summary>
     public DomainSession? Session { get; private set; }
 
+    /// <summary>
+    /// Contract-event handler interfaces whose producer dispatch is being printed async for this
+    /// emission. Host contributors consult it so their generated action wrappers await the same
+    /// entity methods the printer made async.
+    /// </summary>
+    public IReadOnlySet<string> AsyncContractEventHandlers { get; set; } =
+        new HashSet<string>(StringComparer.Ordinal);
+
     internal void AttachTo(DomainSession session) {
         ArgumentNullException.ThrowIfNull(session);
         if (Session is not null && !ReferenceEquals(Session, session))

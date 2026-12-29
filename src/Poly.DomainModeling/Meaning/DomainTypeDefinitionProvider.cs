@@ -32,6 +32,12 @@ internal sealed class DomainTypeDefinitionProvider : IQualifiedNameSource, IType
         _system = system;
         foreach (var type in domain.Types)
             _types.TryAdd(type.Name, type);
+        foreach (var contract in domain.ImportedContracts) {
+            foreach (var type in contract.Types)
+                _types.TryAdd(type.Name, type);
+            foreach (var enumType in contract.Enums)
+                _types.TryAdd(enumType.Name, enumType);
+        }
     }
 
     /// <summary>What the domain declared <paramref name="name"/> as, when it is one of the domain's own declarations

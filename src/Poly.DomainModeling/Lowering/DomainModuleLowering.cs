@@ -73,7 +73,6 @@ public sealed partial class DomainModuleLowering {
         IReadOnlyDictionary<SubscriptionInfo, string>? handlerNames = null,
         Dictionary<(string Entity, string Policy), Node>? policyBodies = null,
         Dictionary<SubscriptionDispatchPlanEntry, Dictionary<string, Node>>? subscriptionBodies = null,
-        ContractSplicePlan? splice = null,
         LoweringProvenance? provenance = null) {
 
         ArgumentNullException.ThrowIfNull(metadata);
@@ -130,9 +129,8 @@ public sealed partial class DomainModuleLowering {
         // (FieldService WorkOrder.Cancel on Draft/Scheduled/Blocked).
         var quantifierHelpers = new QuantifierHelperSink();
         AddActionMethods(entity, methods, stageEnumTypeName, postTransitionNotifyStages,
-            previousStageNotifyStages, domain, metadata, splice, provenance, contractEventHooks,
+            previousStageNotifyStages, domain, metadata, provenance, contractEventHooks,
             quantifierHelpers, targetSubs);
-        AddOperationBindMethods(entity, domain, metadata, methods);
 
         // ── Policies as bool methods ──────────────────────────────
         AddPolicyMethods(entity, domain, metadata, methods, policyBodies, provenance, quantifierHelpers);
@@ -202,6 +200,8 @@ public sealed partial class DomainModuleLowering {
 
     private static bool IsInfallibleExpression(
         DomainExpression expression, Domain domain, INodeMetadataProvider analysis, HashSet<Policy> visiting) {
+        if (analysis.GetMetadata<CrossDomainMemberReadMetadata>(expression) is not null)
+            return false;
         if (expression is Poly.DomainModeling.Ontology.Add
             or Poly.DomainModeling.Ontology.Subtract
             or Poly.DomainModeling.Ontology.Multiply

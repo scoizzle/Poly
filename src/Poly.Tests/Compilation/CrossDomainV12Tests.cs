@@ -246,8 +246,6 @@ public sealed class CrossDomainV12Tests {
                 assign Counter to Counter + 1
               }
             }
-
-            Reserve: bind Billing Record to Reserve charge
             """;
 
         var result = Compile(("billing.poly", billing), ("mcp.poly", mcp));
@@ -351,7 +349,6 @@ public sealed class CrossDomainV12Tests {
                 assign Verdict to Diverge
               }
             }
-            Record: bind Billing Record to Record report
             """;
 
         var result = Compile(("billing.poly", billing), ("cutover.poly", cutover));
@@ -730,7 +727,7 @@ public sealed class CrossDomainV12Tests {
     }
 
     [Test]
-    public async Task Consumer_BindingMutatingProducerOperation_IsRefusedAsNotReadOnly() {
+    public async Task Consumer_BindingProducerOperation_IsOperationBindRemoved() {
         const string billing = """
             domain Billing
             public value UsageCharge {
@@ -762,10 +759,12 @@ public sealed class CrossDomainV12Tests {
         var result = Compile(("billing.poly", billing), ("mcp.poly", consumer));
         var mcp = File(result, "mcp.poly");
         await Assert.That(mcp.Succeeded).IsFalse();
-        await Assert.That(mcp.Diagnostics.Any(d =>
-            d.Code == "DMCON021" && d.IsError && d.Message.Contains("Record"))).IsTrue();
-        await Assert.That(mcp.Diagnostics.Any(d =>
-            d.Code == "DMCON021" && d.Message.Contains("Read"))).IsFalse();
+        await Assert.That(mcp.Diagnostics.Any(d => d.Code == "DMCON021")).IsFalse();
+        var removed = mcp.Diagnostics.Where(d =>
+            d.Code == DomainModelDiagnosticCodes.ContractOperationBindRemoved && d.IsError).ToList();
+        await Assert.That(removed.Count).IsEqualTo(2);
+        await Assert.That(removed.Any(d => d.Message.Contains("Record"))).IsTrue();
+        await Assert.That(removed.Any(d => d.Message.Contains("Read"))).IsTrue();
     }
 
     [Test]

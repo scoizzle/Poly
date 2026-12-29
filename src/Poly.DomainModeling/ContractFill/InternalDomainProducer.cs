@@ -28,7 +28,8 @@ namespace Poly.DomainModeling.ContractFill;
 /// <c>Name__PayloadType</c> suffix and the original name kept as
 /// <see cref="ContractEndpoint.SourceName"/>. An entity action and same-named stage actions
 /// are one action; the group is public when any occurrence is. A v1 endpoint has exactly one
-/// payload parameter, so a public zero/multi-parameter action fails closed.</description></item>
+/// payload parameter, so a public zero/multi-parameter action is skipped from the endpoint list
+/// and still exported on <see cref="ImportedContract.EntitySurfaces"/> for direct calls.</description></item>
 /// <item><description>Value types and enums are exported when a public signature reaches them,
 /// transitively through exported value-type properties. An internal referenced type is skipped;
 /// <c>DMCON002</c> already refuses that domain at <c>Lower</c>. This producer is not a gate: it
@@ -64,6 +65,7 @@ public sealed class InternalDomainProducer {
             Enums = MergeUniqueBy(declared.Enums, produced.Enums, static e => e.Name),
             Entities = MergeUniqueBy(declared.Entities, produced.Entities, static n => n),
             EntityKeys = MergeUniqueBy(declared.EntityKeys, produced.EntityKeys, static k => k.Entity),
+            EntitySurfaces = MergeUniqueBy(declared.EntitySurfaces, produced.EntitySurfaces, static s => s.Entity),
             Endpoints = MergeUniqueBy(declared.Endpoints, produced.Endpoints, static e => e.Name)
         };
     }
@@ -81,7 +83,24 @@ public sealed class InternalDomainProducer {
 
         var endpoints = ProjectEndpoints(source);
         var entityKeys = CollectEntityKeys(source);
-        var (types, enums) = CollectSurfaceTypes(source, endpoints, entityKeys);
+        var rawEntitySurfaces = CollectEntitySurfaces(source);
+        var (types, enums) = CollectSurfaceTypes(source, endpoints, entityKeys, rawEntitySurfaces);
+        var owned = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var type in types)
+            owned.Add(type.Name);
+        foreach (var enumType in enums)
+            owned.Add(enumType.Name);
+        foreach (var key in entityKeys)
+            owned.Add(key.ReferenceTypeName);
+        bool Owned(string? typeName) =>
+            typeName is null || ContractValueShape.IsBuiltInClrType(typeName) || owned.Contains(typeName);
+        var entitySurfaces = rawEntitySurfaces
+            .Select(surface => surface with {
+                Actions = [.. surface.Actions.Where(action =>
+                    Owned(action.ResultType) && action.Parameters.All(parameter => Owned(parameter.TypeName)))],
+                Fields = [.. surface.Fields.Where(field => Owned(field.TypeName))],
+            })
+            .ToList();
         var entities = source.Types.OfType<Entity>()
             .Where(e => e.Visibility == Visibility.Public)
             .Select(e => e.Name)
@@ -97,7 +116,8 @@ public sealed class InternalDomainProducer {
             Types = types,
             Enums = enums,
             Entities = entities,
-            EntityKeys = entityKeys
+            EntityKeys = entityKeys,
+            EntitySurfaces = entitySurfaces
         };
     }
 
@@ -127,13 +147,10 @@ public sealed class InternalDomainProducer {
                 var representative = group.FirstOrDefault(o => o.Stage is null)?.Action
                     ?? publicOccurrences[0].Action;
 
-                if (representative.Parameters.Count != 1) {
-                    throw new InvalidOperationException(
-                        $"Cannot project action '{representative.Name}' on entity '{entity.Name}' " +
-                        $"as a v1 endpoint: it has {representative.Parameters.Count} parameters. " +
-                        "v1 projects only entry-shaped actions with exactly one request payload; " +
-                        "instance-targeted bind is a later slice.");
-                }
+                // v1 endpoints are entry-shaped: zero/multi-parameter public actions are still
+                // exported on EntitySurfaces for direct calls but are skipped from the endpoint list.
+                if (representative.Parameters.Count != 1)
+                    continue;
 
                 var payloadType = representative.Parameters[0].Type.TypeName;
                 var name = exportedNameCounts[representative.Name] == 1
@@ -154,7 +171,7 @@ public sealed class InternalDomainProducer {
                     new DomainTypeReference(payloadType)) {
                     SourceName = representative.Name,
                     Preconditions = preconditions,
-                    IsReadOnlyQuery = ReadOnlyEffectClassifier.IsReadOnly(representative.Effects),
+                    IsReadOnlyQuery = publicOccurrences.All(o => ReadOnlyEffectClassifier.IsReadOnly(o.Action.Effects)),
                     TargetEntity = entity.Name,
                     ParameterName = representative.Parameters[0].Name,
                     ResultType = representative.Result.Members.Count > 0
@@ -258,6 +275,58 @@ public sealed class InternalDomainProducer {
             .Concat(action.Policies.Where(PolicyNegation.IsMarker));
 
     /// <summary>
+    /// Direct-call surface of every public entity: its public action groups (same representative
+    /// rule as endpoints, including zero/multi-parameter actions), effective scalar fields, and
+    /// entity-level policy names.
+    /// </summary>
+    private static IReadOnlyList<ContractEntitySurface> CollectEntitySurfaces(Domain source) {
+        var surfaces = new List<ContractEntitySurface>();
+        foreach (var entity in source.Types.OfType<Entity>()
+            .Where(e => e.Visibility == Visibility.Public)
+            .OrderBy(e => e.Name, StringComparer.Ordinal)) {
+            var actions = new List<ContractEntityAction>();
+            foreach (var group in ActionGroups(entity)
+                .Where(group => group.Any(o => o.Action.Visibility == Visibility.Public))) {
+                var publicOccurrences = group
+                    .Where(o => o.Action.Visibility == Visibility.Public)
+                    .ToList();
+                var representative = group.FirstOrDefault(o => o.Stage is null)?.Action
+                    ?? publicOccurrences[0].Action;
+                var preconditions = publicOccurrences
+                    .SelectMany(o => ExportPreconditions(o.Action, entity, o.Stage))
+                    .GroupBy(p => (p.Name, Expression: StructuralExpressionPrinter.PrintExpression(p.Expression)))
+                    .Select(g => g.First())
+                    .OrderBy(p => p.Name, StringComparer.Ordinal)
+                    .ThenBy(p => StructuralExpressionPrinter.PrintExpression(p.Expression), StringComparer.Ordinal)
+                    .ToList();
+                actions.Add(new ContractEntityAction(
+                    representative.Name,
+                    representative.Parameters
+                        .Select(p => new ContractActionParameter(p.Name, p.Type.TypeName))
+                        .ToList(),
+                    representative.Result.Members.Count > 0
+                        ? representative.Result.Members[0].Type.TypeName
+                        : null,
+                    publicOccurrences.All(o => ReadOnlyEffectClassifier.IsReadOnly(o.Action.Effects)),
+                    preconditions));
+            }
+
+            var fields = DirectRelationshipFacts.GetProperties(source, entity, analysis: null)
+                .Select(p => new ContractEntityField(p.Name, p.Type.TypeName) {
+                    IsOptional = p.Constraints.Any(constraint => constraint is OptionalConstraint),
+                })
+                .ToList();
+            var policies = entity.Policies
+                .Where(p => !p.IsInlineGuard)
+                .Select(p => p.Name)
+                .OrderBy(n => n, StringComparer.Ordinal)
+                .ToList();
+            surfaces.Add(new ContractEntitySurface(entity.Name, actions, fields, policies));
+        }
+        return surfaces;
+    }
+
+    /// <summary>
     /// Key schemas of the public entities that declare <c>key(...)</c>. A keyless public entity
     /// stays in <see cref="ImportedContract.Entities"/> by name only and exposes no
     /// <c>&lt;Entity&gt;Ref</c> payload type: a key-based reference with no key is refused.
@@ -294,7 +363,8 @@ public sealed class InternalDomainProducer {
     private static (IReadOnlyList<ValueType> Types, IReadOnlyList<EnumType> Enums) CollectSurfaceTypes(
         Domain source,
         IReadOnlyList<ContractEndpoint> endpoints,
-        IReadOnlyList<ContractEntityKey> entityKeys) {
+        IReadOnlyList<ContractEntityKey> entityKeys,
+        IReadOnlyList<ContractEntitySurface> entitySurfaces) {
         var publicValueTypes = source.Types.OfType<ValueType>()
             .Where(t => t.Visibility == Visibility.Public)
             .ToDictionary(t => t.Name, StringComparer.Ordinal);
@@ -311,7 +381,12 @@ public sealed class InternalDomainProducer {
         }
         var pending = new Queue<string>(endpoints.Select(e => e.PayloadType.TypeName)
             .Concat(endpoints.Where(e => e.ResultType is not null).Select(e => e.ResultType!.TypeName))
-            .Concat(entityKeys.SelectMany(entityKey => entityKey.KeyFields.Select(field => field.TypeName))));
+            .Concat(entityKeys.SelectMany(entityKey => entityKey.KeyFields.Select(field => field.TypeName)))
+            .Concat(entitySurfaces.SelectMany(surface =>
+                surface.Fields.Select(field => field.TypeName)
+                    .Concat(surface.Actions.SelectMany(action =>
+                        action.Parameters.Select(parameter => parameter.TypeName)
+                            .Concat(action.ResultType is not null ? [action.ResultType] : []))))));
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
         while (pending.Count > 0) {

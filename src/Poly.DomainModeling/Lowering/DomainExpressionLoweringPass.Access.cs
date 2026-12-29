@@ -56,6 +56,8 @@ public sealed partial class DomainExpressionLoweringPass {
             _parameters.TryGetValue(p.Name, out var param) ? param : new Parameter(p.Name));
 
     protected override LoweredExpression MemberAccess(MemberAccess m) {
+        if (_analysis.GetMetadata<CrossDomainMemberReadMetadata>(m) is { } crossDomain)
+            return LowerCrossDomainMemberRead(crossDomain);
         var target = Route(m.Target);
         return new LoweredExpression(
             target.Statements,

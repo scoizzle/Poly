@@ -227,8 +227,8 @@ internal sealed class DomainCatalogPass : INodeAnalyzer {
         if (!lookup.Types.TryGetValue(typeReference.TypeName, out var type)) {
             if (FindImportedEntity(lookup.Domain, typeReference.TypeName) is { } imported) {
                 var hint = imported.Key is { KeyFields.Count: > 0 } key
-                    ? $"use '{key.ReferenceTypeName}' in a payload or action parameter, store the underlying key scalar, and query through a bound operation"
-                    : "it has no key schema, so no reference payload type is exported; store its key scalar and query through a bound operation";
+                    ? $"use '{key.ReferenceTypeName}' in a payload or action parameter, store the underlying key scalar, and access the imported entity directly (invoke rel.Action(...) or read rel.Field / rel.Policy through a cross-domain relationship or the reference parameter)"
+                    : "it has no key schema, so no reference payload type is exported; store its key scalar and access the imported entity directly through a cross-domain relationship or reference parameter";
                 context.ReportError(
                     reportNode,
                     $"{usage} names imported entity '{typeReference.TypeName}' from contract '{imported.Contract}' " +

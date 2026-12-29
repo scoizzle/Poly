@@ -174,7 +174,9 @@ public sealed class WorkspaceCompiler {
             results[node.Index] = unit;
         }
 
-        return new WorkspaceCompileResult([.. results.Select(result => result!)]);
+        var completed = results.Select(result => result!).ToList();
+        WorkspaceCSharpGenerator.ReprintAsyncContractEventProducers(completed);
+        return new WorkspaceCompileResult(completed);
     }
 
     private WorkspaceCompileResult TargetFailure(IReadOnlyList<WorkspaceDocument> documents, string message) {

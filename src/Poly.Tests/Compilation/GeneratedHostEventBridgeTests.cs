@@ -598,103 +598,18 @@ public sealed class GeneratedHostEventBridgeTests {
     }
 
     [Test]
-    public async Task HostEventBridge_OperationPortDependency_IsSuppliedByActionsFactory_AndMissingFailsClosed() {
-        var compiled = Compile(("provider.poly", PortProvider), ("consumer.poly", PortConsumer));
-        var plan = WorkspaceCSharpGenerator.Plan(compiled.Documents);
-        var integration = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceIntegration.cs").Text;
-        await Assert.That(integration).Contains(
-            "Func<global::Consumer.ConsumerDbContext, global::Consumer.ItemActions> actionsFactory");
-
-        const string probe = """
-            using System;
-            using System.Linq;
-            using System.Threading;
-            using Consumer;
-            using Microsoft.Data.Sqlite;
-            using Microsoft.EntityFrameworkCore;
-            using Poly.Generated.Contracts;
-            using Poly.Generated.Host;
-            using Poly.Generated.Provider;
-            using Poly.Runtime;
-            using Provider;
-
-            namespace EventBridgeProbe;
-            public static class Probe
-            {
-                private sealed class Port : IStoragePort
-                {
-                    public bool Exists(string entity, string property, string value) => false;
-                    public bool ExistsKey(string entity, System.Collections.Generic.IReadOnlyList<string> properties, System.Collections.Generic.IReadOnlyList<string> values) => false;
-                }
-
-                private static T Must<T>(DomainResult<T> result) =>
-                    result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
-
-                public static string Run()
-                {
-                    var port = new Port();
-                    using var providerConnection = new SqliteConnection("Data Source=:memory:");
-                    providerConnection.Open();
-                    var providerOptions = new DbContextOptionsBuilder<ProviderDbContext>().UseSqlite(providerConnection).Options;
-                    using var consumerConnection = new SqliteConnection("Data Source=:memory:");
-                    consumerConnection.Open();
-                    var consumerOptions = new DbContextOptionsBuilder<ConsumerDbContext>().UseSqlite(consumerConnection).Options;
-
-                    Account account;
-                    using (var seed = new ProviderDbContext(providerOptions))
-                    {
-                        seed.Database.EnsureCreated();
-                        account = Must(Account.Create("a1", seed));
-                        seed.Set<Account>().Add(account);
-                        seed.SaveChanges();
-                    }
-                    using (var seed = new ConsumerDbContext(consumerOptions))
-                    {
-                        seed.Database.EnsureCreated();
-                        foreach (var id in new[] { "a1", "a2" })
-                            seed.Set<Item>().Add(Must(Item.Create(id, seed, accountId: id)));
-                        seed.SaveChanges();
-                    }
-
-                    var operations = new ProviderOperationsAdapter(account);
-                    var bridge = new ConsumerObserveEventHandler(
-                        consumerOptions,
-                        db => new ItemActions(db, operations));
-                    var dispatcher = new ProviderSignalPublishedEventDispatcher
-                    {
-                        ConsumerObserveHandler = bridge.Handle,
-                    };
-                    using (var providerDb = new ProviderDbContext(providerOptions))
-                    {
-                        var actions = new AccountActions(providerDb, dispatcher);
-                        var published = actions.PublishAsync("a1", new Signal { Id = "a1" }, CancellationToken.None).GetAwaiter().GetResult();
-                        if (!published.IsSuccess)
-                            return "operation-port publish failed: " + published.ErrorMessage;
-                    }
-                    using (var consumerDb = new ConsumerDbContext(consumerOptions))
-                    {
-                        var item = consumerDb.Set<Item>().Single(entity => entity.Id == "a1");
-                        if (!item.Done)
-                            return "operation-port consumer state was not persisted";
-                    }
-
-                    var unwired = new ConsumerObserveEventHandler(consumerOptions);
-                    var envelope = new EventEnvelope<Signal>(
-                        "e1", "provider", "SignalPublished", "k1", new Signal { Id = "a2" }, "a2");
-                    var failed = unwired.Handle(envelope);
-                    if (failed.Succeeded || failed.ErrorKind != DomainFailureKind.MissingHandler)
-                        return $"missing operation port did not fail MissingHandler: {failed.ErrorKind}";
-                    using (var consumerDb = new ConsumerDbContext(consumerOptions))
-                    {
-                        if (consumerDb.Set<Item>().Single(entity => entity.Id == "a2").Done)
-                            return "missing operation port persisted consumer state";
-                    }
-                    return "ok";
-                }
-            }
-            """;
-        var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
-        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+    public async Task OperationBindInConsumer_IsRemoved_WithDmcon029Diagnostic() {
+        var compiled = HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)
+            .Compile([
+                new WorkspaceDocument("provider.poly", PortProvider),
+                new WorkspaceDocument("consumer.poly", PortConsumer),
+            ]);
+        await Assert.That(compiled.Succeeded).IsFalse();
+        var consumer = compiled.Documents.Single(document => Path.GetFileName(document.File) == "consumer.poly");
+        var diagnostic = consumer.Diagnostics.Single(candidate =>
+            candidate.Code == "DMCON029" && candidate.IsError);
+        await Assert.That(diagnostic.Message).Contains("removed");
+        await Assert.That(diagnostic.Message).Contains("invoke");
     }
 
     [Test]

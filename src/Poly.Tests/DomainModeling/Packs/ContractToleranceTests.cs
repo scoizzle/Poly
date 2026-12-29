@@ -40,7 +40,7 @@ public sealed class ContractToleranceTests {
         new(code, path, ids.Length == 0 ? ProvenanceIds : ids);
 
     private static IDomainLibrary Billing(ImportedContract? surface = null) =>
-        new ContractLibrary("billing", surface ?? BillingSurface());
+        new ContractLibrary("billing", surface ?? BillingSurface(endpointKind: ContractEndpointKind.Event));
 
     private static (Domain Domain, DomainSession Session, AnalysisResult Analysis) Analyze(
         string poly,
@@ -77,7 +77,7 @@ public sealed class ContractToleranceTests {
             "v1",
             endpoints.Select(endpoint => new ContractEndpoint(
                 endpoint.Name,
-                ContractEndpointKind.Operation,
+                ContractEndpointKind.Event,
                 ContractEndpointDirection.Outbound,
                 new DomainTypeReference(endpoint.Payload)) {
                 SourceName = endpoint.Source,
@@ -342,15 +342,9 @@ public sealed class ContractToleranceTests {
 
     [Test]
     public async Task NonBoundBindingFact_RefusesInTheSplice_WithoutTheDomainFact() {
-        var (domain, _, analysis) = Analyze(MissingEndpointDsl, Billing());
-        var binding = domain.ContractBindings.Single();
-        await Assert.That(analysis.GetMetadata<ContractBindingMetadata>(binding)!.Status)
-            .IsEqualTo(ContractBindingStatus.NotOnSurface);
-        await Assert.That(analysis.GetMetadata<ContractToleranceMetadata>(domain) is null).IsTrue();
+        var (domain, _, analysis) = Analyze(CleanBindDsl, Billing(BillingSurface()));
 
-        var refused = Assert.Throws<InvalidOperationException>(
-            () => DomainProgramProjection.ToSyntax(
-                domain, (INodeMetadataProvider)analysis, policyBodies: null, subscriptionBodies: null));
-        await Assert.That(refused.Message).Contains("NotOnSurface");
+        await OperationBindRemoval.AssertRemoved(analysis.Diagnostics);
+        await Assert.That(analysis.GetMetadata<ContractToleranceMetadata>(domain) is null).IsTrue();
     }
 }

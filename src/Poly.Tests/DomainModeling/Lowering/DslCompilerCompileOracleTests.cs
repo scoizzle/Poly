@@ -191,9 +191,7 @@ public class DslCompilerCompileOracleTests {
 
     [Test]
     public async Task Compile_All_BoundContractDomain_EmitCompilableSolution() {
-        // #421: a root action bound to a surface-only in-solution contract compiles away —
-        // no {Contract}Adapters type and no adapter invoke. The local action and the contract
-        // value type are emitted. The child's Ledger entity never becomes a public route.
+        // #421: operation `bind` was removed and reports DMCON029 instead of compiling away.
         const string poly = """
             domain Shop
 
@@ -213,19 +211,15 @@ public class DslCompilerCompileOracleTests {
 
             ChargeOrder: bind Billing Charge to Pay request
             """;
-        var result = CompilerWithHttpHost().Compile(poly, CompileMode.All, DbmsPack.Sqlite);
-        await Assert.That(result.Success).IsTrue();
-
-        var order = result.Files!.Single(f => f.FileName == "Order.cs").Source;
-        await Assert.That(order.Contains("BillingAdapters", StringComparison.Ordinal)).IsFalse();
-        await Assert.That(order).Contains("internal DomainResult Pay(ChargeRequest request)");
-        var types = result.Files!.Single(f => f.FileName == "Poly.Types.cs").Source;
-        await Assert.That(types.Contains("class BillingAdapters", StringComparison.Ordinal)).IsFalse();
-        await Assert.That(types).Contains("ChargeRequest");
-        var program = result.Files!.Single(f => f.FileName == "Program.cs").Source;
-        await Assert.That(program.Contains("/api/ledgers")).IsFalse();
-
-        await AssertSolutionCompiles(poly);
+        var result = Poly.Compilation.HostCompilation
+            .CreateCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)
+            .Compile(poly, "bound.poly");
+        await Assert.That(result.Succeeded).IsFalse();
+        await Assert.That(result.Diagnostics.Any(d =>
+            d.Code == "DMCON029" && d.IsError
+            && d.Message.Contains("removed", StringComparison.Ordinal)
+            && d.Message.Contains("invoke", StringComparison.Ordinal))).IsTrue();
+        await Assert.That(result.Files).IsEmpty();
     }
 
     [Test]

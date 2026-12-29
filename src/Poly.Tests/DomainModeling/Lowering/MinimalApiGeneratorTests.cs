@@ -542,45 +542,37 @@ public partial class MinimalApiGeneratorTests {
         await Assert.That(program.Contains("/api/ledgers")).IsFalse();
     }
 
-    /// <summary>Parent Shop domain whose root Order.Pay is bound to the produced Billing.Charge
-    /// endpoint (pack-3c-3). Built after the contract fill so the action can reference the contract
-    /// value type; Pay carries no local effects.</summary>
-    private static Domain ParentWithBillingBind() {
-        var baseParent = ParseDomain("""
-            domain Shop
-            Order: entity {
-              Number: Text unique
-            }
-            Billing: contract internal billing v1 {}
-            """);
-        var filled = new DomainSuite([BillingSource(), baseParent])
-            .FillInternalContracts(baseParent);
-        var result = new DomainEvolution(TestCatalogs.Core, filled).Evolve()
-            .AddActionWithParameters("Order", "Pay",
-                new Property("request", new DomainTypeReference("ChargeRequest"), []))
-            .AddContractBinding("ChargeOrder", "Billing", "Charge", "Pay", "request")
-            .Apply();
-        if (!result.Succeeded) throw new InvalidOperationException("Domain evolution failed");
-        return result.Root!;
-    }
     [Test]
     public async Task Compile_All_BoundActionHandler_CallsThroughBinding() {
-        // #421: the API handler still routes the bound root action. The surface-only
-        // sibling bind erases the call, so the handler calls the local action with no
-        // adapter invoke and the binding is not dropped from the graph.
-        var filled = new DomainSuite([BillingSource(), ParentWithBillingBind()])
-            .FillInternalContracts(ParentWithBillingBind());
-        var poly = new DomainDslPrinter().Print(filled);
+        // #421: operation `bind` was removed; a bound handler reports DMCON029 instead of routing.
+        const string poly = """
+            domain Shop
 
-        var result = CompilerWithHttpHost().Compile(poly, CompileMode.All, DbmsPack.Sqlite);
-        await Assert.That(result.Success).IsTrue();
+            Order: entity {
+              Number: Text unique
+              Pay: action (request: ChargeRequest) {
+              }
+            }
 
-        var program = result.Files!.Single(f => f.FileName == "Program.cs").Source;
-        await Assert.That(program.Contains("/api/orders/{number}/pay")).IsTrue();
+            Billing: contract internal billing v1 {
+              ChargeRequest: value {
+                Amount: Number
+                Currency: Text
+              }
+              Charge: outbound operation ChargeRequest
+            }
 
-        var order = result.Files!.Single(f => f.FileName == "Order.cs").Source;
-        await Assert.That(order.Contains("BillingAdapters", StringComparison.Ordinal)).IsFalse();
-        await Assert.That(order).Contains("internal DomainResult Pay(ChargeRequest request)");
+            ChargeOrder: bind Billing Charge to Pay request
+            """;
+        var result = Poly.Compilation.HostCompilation
+            .CreateCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)
+            .Compile(poly, "bound.poly");
+        await Assert.That(result.Succeeded).IsFalse();
+        await Assert.That(result.Diagnostics.Any(d =>
+            d.Code == "DMCON029" && d.IsError
+            && d.Message.Contains("removed", StringComparison.Ordinal)
+            && d.Message.Contains("invoke", StringComparison.Ordinal))).IsTrue();
+        await Assert.That(result.Files).IsEmpty();
     }
 
     [Test]

@@ -159,9 +159,9 @@ public class DslOutlineTests {
     public async Task Outline_BindEndsBeforeAFunctionOrMarkedEntity() {
         const string text = """
             domain Shop
-            ChargeOrder: bind Billing Charge to Pay request
+            ChargeOrder: bind Billing ProposalAccepted to Pay request
             function Fee(amount: Number): Number = amount * 2
-            Refund: bind Billing Refund to Undo request
+            Refund: bind Billing ProposalRevised to Undo request
             public entity Order { Total: Number }
             """;
         var outline = DslOutline.Build(text);

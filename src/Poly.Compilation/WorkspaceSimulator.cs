@@ -114,7 +114,7 @@ public sealed record WorkspaceSimStep(
 public sealed class WorkspaceSimulator {
     private readonly IReadOnlyList<DomainState> _domains;
     private readonly Dictionary<string, DomainState> _byId;
-    private Dictionary<(string ProducerDomain, string ProducerEntity), List<(DomainState Consumer, SubscriptionPlanEntry Entry)>>?
+    private Dictionary<(string ProducerDomain, string ProducerEntity), List<SubscriptionPlanEntry>>?
         _subscriptionEntriesByProducer;
     private readonly Queue<WorkspaceSubscriptionFact> _externalSubscriptionRelayQueue = new();
     private Queue<WorkspaceSubscriptionFact>? _factDispatchQueue;
@@ -1095,7 +1095,7 @@ public sealed class WorkspaceSimulator {
         if (!SubscriptionEntriesByProducer.TryGetValue(
                 (producer.Domain.Name, target.EntityName), out var candidates))
             return (facts, null);
-        foreach (var (_, entry) in candidates) {
+        foreach (var entry in candidates) {
             if (!fires(entry))
                 continue;
             var hasKey = TryResolveSubscriptionProducerKey(producer.Domain, target, out var key);
@@ -1148,12 +1148,12 @@ public sealed class WorkspaceSimulator {
     /// order, so each producer stage entry resolves its fired subscriptions without rescanning every
     /// consumer domain's plan. Same-domain stage observables stay on entity lowering's in-process path.
     /// </summary>
-    private Dictionary<(string ProducerDomain, string ProducerEntity), List<(DomainState Consumer, SubscriptionPlanEntry Entry)>>
+    private Dictionary<(string ProducerDomain, string ProducerEntity), List<SubscriptionPlanEntry>>
         SubscriptionEntriesByProducer {
         get {
             if (_subscriptionEntriesByProducer is { } cached)
                 return cached;
-            var built = new Dictionary<(string, string), List<(DomainState, SubscriptionPlanEntry)>>();
+            var built = new Dictionary<(string, string), List<SubscriptionPlanEntry>>();
             foreach (var consumer in _domains) {
                 foreach (var entry in consumer.SubscriptionPlanEntries) {
                     if (string.Equals(entry.ConsumerDomainName, entry.ProducerDomainName, StringComparison.Ordinal))
@@ -1161,7 +1161,7 @@ public sealed class WorkspaceSimulator {
                     var key = (entry.ProducerDomainName, entry.ProducerEntityName);
                     if (!built.TryGetValue(key, out var list))
                         built[key] = list = [];
-                    list.Add((consumer, entry));
+                    list.Add(entry);
                 }
             }
             return _subscriptionEntriesByProducer = built;
@@ -1784,9 +1784,13 @@ public sealed class WorkspaceSimulator {
         public IReadOnlyList<SubscriptionPlanEntry> SubscriptionPlanEntries => _planEntries ??= BuildPlanEntries();
 
         public SubscriptionPlanEntry? FindPlanEntry(string subscriptionId) {
-            _planEntriesById ??= SubscriptionPlanEntries.ToDictionary(
-                entry => entry.SubscriptionId, StringComparer.Ordinal);
-            return _planEntriesById.TryGetValue(subscriptionId, out var entry) ? entry : null;
+            if (_planEntriesById is null) {
+                var byId = new Dictionary<string, SubscriptionPlanEntry>(StringComparer.Ordinal);
+                foreach (var entry in SubscriptionPlanEntries)
+                    byId.TryAdd(entry.SubscriptionId, entry);
+                _planEntriesById = byId;
+            }
+            return _planEntriesById.TryGetValue(subscriptionId, out var found) ? found : null;
         }
 
         private IReadOnlyList<SubscriptionPlanEntry> BuildPlanEntries() {

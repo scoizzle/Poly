@@ -186,7 +186,7 @@ public sealed partial class DomainSession {
     /// names. The hooks are lowering/emit inputs, not analysis inputs; the same session is
     /// returned when both sets are unchanged.
     /// </summary>
-    public DomainSession WithSubscriptionHooks(
+    internal DomainSession WithSubscriptionHooks(
         IReadOnlyList<SubscriptionHook> hooks,
         IReadOnlySet<string> asyncSubscriptionInterfaces) {
         ArgumentNullException.ThrowIfNull(hooks);
@@ -211,7 +211,7 @@ public sealed partial class DomainSession {
     /// uses this instead of re-analyzing; binding a different session over a lowered module is
     /// still refused by the runtime cache.
     /// </summary>
-    public DomainSession BindAnalysis(Domain domain, AnalysisResult analysis) {
+    internal DomainSession BindAnalysis(Domain domain, AnalysisResult analysis) {
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(analysis);
         RuntimeAnalysisCache.Bind(domain, this, analysis);

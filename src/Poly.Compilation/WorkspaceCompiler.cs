@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 using Poly.AbstractSyntax.Analysis;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Compile;
@@ -136,7 +138,6 @@ public sealed class WorkspaceCompiler {
                 continue;
             }
 
-            node.CompileCatalog = workspaceCatalog;
             var options = _options with { Catalog = workspaceCatalog };
             var compiler = new PolyCompiler(workspaceCatalog, options, _frontEnd);
             var unit = compiler.AnalyzeParsed(node.ParsedHeader!.Value, node.Source.Text, node.Source.File, cancel, target);
@@ -231,8 +232,19 @@ public sealed class WorkspaceCompiler {
             // inputs. Reuse the pass-1 domain, analysis and session, changing only the session's
             // hook options so lowering prints the final hook dispatch without re-parsing,
             // re-loading or re-analyzing the document.
+            // Pass 1 only analyzes, so the domain has no lowered module yet and rebinding the
+            // session that differs only in hook options cannot evict one. If a future pass-1 step
+            // lowers, fail loudly here instead of letting the cache refusal escape as a raw error.
+            if (RuntimeAnalysisCache.TryGetModule(domain, out _))
+                throw new UnreachableException(
+                    $"Domain '{domain.Name}' was lowered during workspace analysis; produce expects an unlowered pass-1 domain.");
+            IReadOnlyList<SubscriptionHook> domainHooks = hooks.Count == 0
+                ? []
+                : [.. hooks.Where(hook =>
+                    string.Equals(hook.ProducerDomainName, domain.Name, StringComparison.Ordinal)
+                    || string.Equals(hook.ConsumerDomainName, domain.Name, StringComparison.Ordinal))];
             var produceSession = unit.Session!
-                .WithSubscriptionHooks(hooks, asyncInterfaces)
+                .WithSubscriptionHooks(domainHooks, asyncInterfaces)
                 .BindAnalysis(domain, unit.Analysis!);
             var produced = PolyCompiler.ProduceParsed(
                 produceSession, domain, unit.Analysis!, node.Source.File,
@@ -669,7 +681,6 @@ public sealed class WorkspaceCompiler {
         public bool Invalid { get; set; }
         public List<CompileDiagnostic> GraphDiagnostics { get; } = [];
         public List<string> SiblingUses { get; } = [];
-        public LibraryCatalog? CompileCatalog { get; set; }
     }
 
     private sealed class SiblingDomainLibrary(string id, ImportedContract surface) : IDomainLibrary {

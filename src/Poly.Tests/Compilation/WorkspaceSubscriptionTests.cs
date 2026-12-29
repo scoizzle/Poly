@@ -2153,6 +2153,7 @@ public sealed class WorkspaceSubscriptionTests {
         await Assert.That(Poly.DomainModeling.Analysis.SubscriptionHookFacts.HandlerParameterName(hook))
             .IsEqualTo("trackerRunPublishedSubscriber");
     }
+
     [Test]
     public async Task Compile_ReusedAnalysis_IsBoundToTheComposedSubscriptionHookSession() {
         var compiled = Compile();

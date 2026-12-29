@@ -245,7 +245,6 @@ directly — no side tables or handler dispatching:
 | `ThrowStatement` | `Expression.Throw(...)` |
 | `UsingStatement` | Lowered to try/finally with dispose |
 
-
 ---
 
 ## Secondary backends

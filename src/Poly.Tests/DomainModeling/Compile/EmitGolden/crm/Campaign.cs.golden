@@ -29,16 +29,10 @@ internal class Campaign
         get => this._membersView ?? (this._membersView = this._members.AsReadOnly());
     }
     public CampaignStage CurrentStage { get; private set; }
-    internal DomainResult<CampaignMember> CreateMembers(Contact contact)
+    internal DomainResult<CampaignMember> CreateMembers(Contact contact) => CampaignMember.Create(contact, this);
+    internal void AttachMembers(CampaignMember child)
     {
-        var __campaignMemberResult = CampaignMember.Create(contact, this);
-        if (!__campaignMemberResult.IsSuccess)
-        {
-            return DomainResult<CampaignMember>.Failure(__campaignMemberResult.Error!);
-        }
-        var __campaignMember = __campaignMemberResult.Value;
-        this._members.Add(__campaignMember);
-        return __campaignMemberResult;
+        this._members.Add(child);
     }
     internal static DomainFailure? __ValidateEnroll(object? who)
     {

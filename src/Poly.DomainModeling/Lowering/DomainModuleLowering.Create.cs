@@ -160,12 +160,12 @@ public sealed partial class DomainModuleLowering {
             && filledSlotPresent
             && wiredInverse is not null
             && string.Equals(wiredInverse.Name, rel.Name, StringComparison.Ordinal)
-            && IsNavigationUsed(metadata, entity, wiredInverse);
+            && IsNavigationEmitted(metadata, entity, wiredInverse);
 
         var hasPostCreateWiring = false;
         if (!createWiredThisCollection) {
-            hasPostCreateWiring = true;
             if (fieldName is not null) {
+                hasPostCreateWiring = true;
                 bodyNodes.Add(new Invoke(
                     new Member(
                         new Member(new ThisReference(), fieldName), "Add"),
@@ -173,7 +173,8 @@ public sealed partial class DomainModuleLowering {
                 // A collection create-in over a two-collection (many-to-many) pair wires the child's
                 // inverse collection too, so notify-time resolution and EF see the same graph (#1556/#560).
                 var inverseCollection = FindInverseCollectionInfo(targetEntity, entity.Name, rel).Unique;
-                if (inverseCollection is not null && IsNavigationUsed(metadata, targetEntity, inverseCollection)) {
+                if (inverseCollection is not null && IsNavigationEmitted(metadata, targetEntity, inverseCollection)) {
+                    hasPostCreateWiring = true;
                     var attachCall = new Invoke(
                         new Member(local, $"Attach{ToPascalCase(inverseCollection.Name)}"),
                         [new ThisReference()]);
@@ -192,6 +193,7 @@ public sealed partial class DomainModuleLowering {
             }
             else {
                 if (!relIsCollection && sourceNavEmitted) {
+                    hasPostCreateWiring = true;
                     bodyNodes.Add(new Assignment(
                         new Member(new ThisReference(), pascalName),
                         local));
@@ -201,7 +203,8 @@ public sealed partial class DomainModuleLowering {
                 // (e.g. local.AttachItems(this)); ambiguous/no pair is a no-op. The attach returns a
                 // result (an owned part may name another owner, #585), so a refusal fails the create-in.
                 var inverse = FindInverseCollectionInfo(targetEntity, entity.Name, rel).Unique;
-                if (inverse is not null && IsNavigationUsed(metadata, targetEntity, inverse)) {
+                if (inverse is not null && IsNavigationEmitted(metadata, targetEntity, inverse)) {
+                    hasPostCreateWiring = true;
                     var attachCall = new Invoke(
                         new Member(local, $"Attach{ToPascalCase(inverse.Name)}"),
                         [new ThisReference()]);
@@ -226,6 +229,7 @@ public sealed partial class DomainModuleLowering {
                         && string.Equals(i.Relationship.Name, rel.Name, StringComparison.Ordinal))
                     .GroupBy(s => s.StageName)
                     .Select(g => g.First())) {
+                    hasPostCreateWiring = true;
                     bodyNodes.Add(new Invoke(
                         new Member(
                             local,
@@ -935,7 +939,7 @@ public sealed partial class DomainModuleLowering {
                 ? CreateInWiring.Inverse(entity, navRel, peerEntity)
                 : null;
 
-            if (inverse is null || peerEntity is null || !IsNavigationUsed(metadata, peerEntity, inverse))
+            if (inverse is null || peerEntity is null || !IsNavigationEmitted(metadata, peerEntity, inverse))
                 continue;
 
             var needsNullGuard = navParam.Kind == CreateSlotKind.Optional;
@@ -1005,7 +1009,7 @@ public sealed partial class DomainModuleLowering {
             // collection of a many-to-many, and each side is linked where the caller links it.
             var childInverse = CreateInWiring.Inverse(entity, collectionNav, elementEntity);
             if (childInverse is null || CreateInWiring.IsCollection(childInverse)
-                || !IsNavigationUsed(metadata, elementEntity, childInverse))
+                || !IsNavigationEmitted(metadata, elementEntity, childInverse))
                 continue;
 
             var child = new Variable("__child");

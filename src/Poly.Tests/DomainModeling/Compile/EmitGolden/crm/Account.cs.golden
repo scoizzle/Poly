@@ -69,16 +69,10 @@ internal class Account
     {
         this.Hq = child;
     }
-    internal DomainResult<Contact> CreateContacts(string name, string email)
+    internal DomainResult<Contact> CreateContacts(string name, string email) => Contact.Create(name, email, this);
+    internal void AttachContacts(Contact child)
     {
-        var __contactResult = Contact.Create(name, email, this);
-        if (!__contactResult.IsSuccess)
-        {
-            return DomainResult<Contact>.Failure(__contactResult.Error!);
-        }
-        var __contact = __contactResult.Value;
-        this._contacts.Add(__contact);
-        return __contactResult;
+        this._contacts.Add(child);
     }
     internal DomainResult<Opportunity> CreateOpportunities(string title, decimal amount, DateOnly? closeBy = default, Contact? contact = default)
     {

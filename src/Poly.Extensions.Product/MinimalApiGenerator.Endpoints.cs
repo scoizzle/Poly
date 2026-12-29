@@ -277,7 +277,7 @@ public sealed partial class MinimalApiGenerator {
             ?? FindRelationship(parentEntity, pascalRel)
             ?? throw new InvalidOperationException(
                 $"Child endpoint for '{entity.Name}' could not find relationship '{relNameRaw}' on '{parentEntity.Name}'.");
-        var publicNavigation = IsPublicNavigation(parentEntity, parentRelationship);
+        var publicNavigation = IsEmittedNavigation(parentEntity, parentRelationship);
         if (isCollection) {
             Node childSource = publicNavigation
                 ? new Member(parentRow, pascalRel)

@@ -60,6 +60,8 @@ internal class Contact
         {
             return DomainResult<Contact>.Failure(DomainFailure.Required("'account' is required.", "Contact.account"));
         }
-        return DomainResult<Contact>.Success(new Contact(name, email));
+        var __created = new Contact(name, email);
+        account.AttachContacts(__created);
+        return DomainResult<Contact>.Success(__created);
     }
 }

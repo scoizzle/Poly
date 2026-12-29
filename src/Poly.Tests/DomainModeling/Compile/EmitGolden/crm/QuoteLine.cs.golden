@@ -44,6 +44,8 @@ internal class QuoteLine
         {
             return DomainResult<QuoteLine>.Failure(DomainFailure.Required("'quote' is required.", "QuoteLine.quote"));
         }
-        return DomainResult<QuoteLine>.Success(new QuoteLine(qty, unitPrice, product));
+        var __created = new QuoteLine(qty, unitPrice, product);
+        quote.AttachLines(__created);
+        return DomainResult<QuoteLine>.Success(__created);
     }
 }

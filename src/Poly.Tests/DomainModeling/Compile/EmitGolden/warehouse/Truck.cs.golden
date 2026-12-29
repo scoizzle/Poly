@@ -101,6 +101,8 @@ internal class Truck
         {
             return DomainResult<Truck>.Failure(DomainFailure.Required("'warehouse' is required.", "Truck.warehouse"));
         }
-        return DomainResult<Truck>.Success(new Truck(vin, maxLoad, __currentLoad, __status));
+        var __created = new Truck(vin, maxLoad, __currentLoad, __status);
+        warehouse.AttachTrucks(__created);
+        return DomainResult<Truck>.Success(__created);
     }
 }

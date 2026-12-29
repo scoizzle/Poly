@@ -33,16 +33,10 @@ internal class Quote
         get => this._linesView ?? (this._linesView = this._lines.AsReadOnly());
     }
     public QuoteStage CurrentStage { get; private set; }
-    internal DomainResult<QuoteLine> CreateLines(long qty, decimal unitPrice, Product product)
+    internal DomainResult<QuoteLine> CreateLines(long qty, decimal unitPrice, Product product) => QuoteLine.Create(qty, unitPrice, product, this);
+    internal void AttachLines(QuoteLine child)
     {
-        var __quoteLineResult = QuoteLine.Create(qty, unitPrice, product, this);
-        if (!__quoteLineResult.IsSuccess)
-        {
-            return DomainResult<QuoteLine>.Failure(__quoteLineResult.Error!);
-        }
-        var __quoteLine = __quoteLineResult.Value;
-        this._lines.Add(__quoteLine);
-        return __quoteLineResult;
+        this._lines.Add(child);
     }
     internal static DomainFailure? __ValidateAddLine(object? sku)
     {
@@ -137,6 +131,8 @@ internal class Quote
         {
             return DomainResult<Quote>.Failure(DomainFailure.Required("'opportunity' is required.", "Quote.opportunity"));
         }
-        return DomainResult<Quote>.Success(new Quote(title, amount));
+        var __created = new Quote(title, amount);
+        opportunity.AttachQuotes(__created);
+        return DomainResult<Quote>.Success(__created);
     }
 }

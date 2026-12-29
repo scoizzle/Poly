@@ -71,16 +71,10 @@ internal class Opportunity
     {
         this._lines.Add(child);
     }
-    internal DomainResult<Quote> CreateQuotes(string title, decimal amount)
+    internal DomainResult<Quote> CreateQuotes(string title, decimal amount) => Quote.Create(title, amount, this);
+    internal void AttachQuotes(Quote child)
     {
-        var __quoteResult = Quote.Create(title, amount, this);
-        if (!__quoteResult.IsSuccess)
-        {
-            return DomainResult<Quote>.Failure(__quoteResult.Error!);
-        }
-        var __quote = __quoteResult.Value;
-        this._quotes.Add(__quote);
-        return __quoteResult;
+        this._quotes.Add(child);
     }
     internal DomainResult CompleteOpenWork()
     {

@@ -185,22 +185,6 @@ public sealed class ActionRollbackEmissionTests {
         }
         """;
 
-    private const string Events = """
-        domain Events
-
-        public value CheckedPayload { completed: Boolean }
-
-        public entity Report key(Id) {
-          Id: Text unique prefixed("report_")
-          completed: Boolean default(false)
-
-          public action Check () { }
-          public action Complete () require not completed { assign completed to true }
-        }
-
-        Checked: event CheckedPayload on Report.Complete
-        """;
-
     private const string RollbackSelection = """
         domain RollbackSelection
 
@@ -615,59 +599,6 @@ public sealed class ActionRollbackEmissionTests {
         await Assert.That(bag).DoesNotContain("__BodyOf");
         await Assert.That(bag).DoesNotContain("ActionState");
 
-        var eventsCompiled = Compile(("events.poly", Events));
-        const string eventsProbe = """
-            using System;
-            using System.Collections.Generic;
-            using Events;
-            using Poly.Runtime;
-
-            namespace RollbackProbe;
-            public static class Probe {
-                private sealed class Port : IStoragePort {
-                    public bool Exists(string entity, string property, string value) => false;
-                    public bool ExistsKey(string entity, System.Collections.Generic.IReadOnlyList<string> properties, System.Collections.Generic.IReadOnlyList<string> values) => false;
-                }
-                private sealed class Handler : ICheckedHandler {
-                    public List<long> Versions = new();
-                    public DomainResult Handle(string aggregateId, long version, bool completed) {
-                        Versions.Add(version);
-                        return DomainResult.Success();
-                    }
-                }
-                private static T Must<T>(DomainResult<T> result) =>
-                    result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
-                public static string Run() {
-                    var report = Must(Report.Create());
-                    if (!report.Check().IsSuccess)
-                        return "read-only check failed";
-                    var handler = new Handler();
-                    var completed = report.Complete(handler);
-                    if (!completed.IsSuccess)
-                        return "complete failed: " + completed.ErrorMessage;
-                    if (handler.Versions.Count != 1 || handler.Versions[0] != 1)
-                        return "read-only action bumped event version: " + string.Join(",", handler.Versions);
-                    return "ok";
-                }
-            }
-            """;
-        var (eventsAssembly, eventFiles) = CompileWorkspaceAssembly(eventsCompiled, eventsProbe);
-        await Assert.That(RunProbe(eventsAssembly)).IsEqualTo("ok");
-        var reportSource = eventFiles["Events/Report.cs"];
-        var check = MethodSlice(reportSource, "public DomainResult Check(");
-        await Assert.That(check).DoesNotContain("CaptureActionState");
-        await Assert.That(check).DoesNotContain("_eventVersion");
-        await Assert.That(check).DoesNotContain("__BodyOfCheck");
-        await Assert.That(reportSource).DoesNotContain("CaptureActionState");
-        await Assert.That(reportSource).DoesNotContain("RestoreActionState");
-        await Assert.That(reportSource).DoesNotContain("ActionState");
-        await Assert.That(reportSource).DoesNotContain("__succeeded");
-        await Assert.That(eventFiles["Events/Poly.Types.cs"]).DoesNotContain("ActionState");
-        var handlerFile = eventFiles.FirstOrDefault(file =>
-            file.Key.StartsWith("Events/", StringComparison.Ordinal) && file.Value.Contains("CheckAsync", StringComparison.Ordinal));
-        await Assert.That(handlerFile.Key).IsNotNull();
-        var checkHandler = MethodSlice(handlerFile.Value, "CheckAsync");
-        await Assert.That(checkHandler).DoesNotContain("SaveChanges");
     }
 
     [Test]

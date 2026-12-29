@@ -53,37 +53,11 @@ public sealed partial class DomainDslPrinter {
             _sb.Append(ep.Name);
             _sb.Append(": ");
             _sb.Append(ep.Direction == ContractEndpointDirection.Inbound ? "inbound" : "outbound");
-            _sb.Append(' ');
-            _sb.Append(ep.Kind == ContractEndpointKind.Operation ? "operation" : "event");
-            _sb.Append(' ');
+            _sb.Append(" operation ");
             _sb.Append(ep.PayloadType.TypeName);
             _sb.AppendLine();
         }
         _sb.AppendLine("}");
-    }
-
-    private void PrintContractEvent(ContractEventDeclaration declaration) {
-        _sb.Append(declaration.Name);
-        _sb.Append(": event ");
-        _sb.Append(declaration.PayloadTypeName);
-        _sb.Append(" on ");
-        _sb.Append(declaration.EntityName);
-        _sb.Append('.');
-        _sb.Append(declaration.ObservableName);
-        _sb.AppendLine();
-    }
-
-    private void PrintBinding(ContractBinding binding) {
-        _sb.Append(binding.Name);
-        _sb.Append(": bind ");
-        _sb.Append(binding.ContractName);
-        _sb.Append(' ');
-        _sb.Append(binding.EndpointName);
-        _sb.Append(" to ");
-        _sb.Append(binding.ActionName);
-        _sb.Append(' ');
-        _sb.Append(binding.LocalParameterName);
-        _sb.AppendLine();
     }
 
     private void PrintSubscription(StageSubscription sub, string indent) {

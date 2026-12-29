@@ -653,7 +653,8 @@ public sealed partial class DomainModuleLowering {
         List<SubscriptionInfo>? subscriberSubs,
         List<MethodDefinitionNode> methods,
         LoweringProvenance? provenance = null,
-        bool actionStateFactory = false) {
+        bool actionStateFactory = false,
+        IReadOnlyList<SubscriptionHook>? subscriptionHooks = null) {
         var entityPath = LoweringSourceLocations.Path(domain, entity);
         var entityLocation = LoweringSourceLocations.Own(entity);
         // ── Private constructor + public static Create factory ─────
@@ -878,6 +879,16 @@ public sealed partial class DomainModuleLowering {
                 IsInfalliblePolicy(entity, policy, domain, metadata)));
         }
 
+        // Creating an entity in a subscribed initial stage fires the create-time subscription hook
+        // after the new row is valid and still in its initial stage, with version 0.
+        var createHooks = subscriptionHooks is null ? [] : SubscriptionHooksForCreate(subscriptionHooks, entity);
+        if (createHooks.Count > 0) {
+            var createDispatch = BuildCreateSubscriptionDispatch(
+                domain, entity, createHooks, createdLocal, createResultType, stageEnumTypeName, metadata, methods);
+            createSuccessNodes.AddRange(createDispatch.Success);
+            createLocals.AddRange(createDispatch.Locals);
+        }
+
         // InitializeSubscriptions registers the new instance in its peers' registries, so it runs after the entry
         // (a failed entry must leave no registry entry in a peer) and after all state, including collections passed
         // from data-store materialization, is set.
@@ -1047,7 +1058,7 @@ public sealed partial class DomainModuleLowering {
             && ActionStateFactoryNeeded(entity, domain)) {
             _ = AddCreateFactory(entity, domain, metadata, esm, stageEnumTypeName,
                 postTransitionNotifyStages, previousStageNotifyStages, subscriberSubs, methods,
-                provenance, actionStateFactory: true);
+                provenance, actionStateFactory: true, subscriptionHooks: subscriptionHooks);
         }
 
         return ctors;

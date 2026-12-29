@@ -30,45 +30,6 @@ public sealed class NestedValueDateTimeNormalizationIntegrationTests {
         }
         """;
 
-    private const string Authoring = """
-        domain Authoring
-        uses temporal
-        uses sqlite
-
-        public value Stamp { at: DateTime }
-        public value ProposalAcceptedPayload { detail: Stamp documentId: Text }
-        public entity Proposal key(Id) {
-          Id: Text
-          published: Boolean default(false)
-          Open: stage {
-            public action Accept (request: ProposalAcceptedPayload) {
-              assign published to true
-              transition to Accepted
-            }
-          }
-          Accepted: stage { }
-        }
-        ProposalAccepted: event ProposalAcceptedPayload on Proposal.Accepted
-        """;
-
-    private const string Realtime = """
-        domain Realtime
-        uses temporal
-        uses sqlite
-        uses authoring
-        DocumentFeed: entity key(Id) {
-          Id: Text unique prefixed("feed_")
-          proposal: Proposal optional
-          storedAt: DateTime
-          documentId: Text default("")
-          Accept: action (request: ProposalAcceptedPayload) {
-            assign storedAt to request.detail.at
-            assign documentId to request.documentId
-          }
-        }
-        ObserveProposalAccepted: bind Authoring ProposalAccepted to Accept request
-        """;
-
     private static readonly DateTime WholeSecondUtc = new(2026, 12, 4, 12, 0, 0, DateTimeKind.Utc);
 
     private static DateTime Normalize(DateTime value) => value.Kind switch {
@@ -110,6 +71,176 @@ public sealed class NestedValueDateTimeNormalizationIntegrationTests {
         await Assert.That(printedOutcomes[2].Success).IsTrue().Because($"Local nested member must compare as its UTC instant: {printedOutcomes[2].Message}");
         await Assert.That(printedOutcomes[3].Success).IsTrue().Because($"Unspecified nested member must compare as its UTC instant: {printedOutcomes[3].Message}");
         await Assert.That(printedOutcomes[4].Success).IsTrue().Because($"Record equality must normalize nested DateTime leaves: {printedOutcomes[4].Message}");
+    }
+
+    [Test]
+    [Arguments(DateTimeKind.Local)]
+    [Arguments(DateTimeKind.Unspecified)]
+    public async Task NestedDateTime_SubscriptionCarriedField_NormalizesThroughHostSimulatorAndEfReload(DateTimeKind kind) {
+        const string producer = """
+            domain Producer
+            uses sqlite
+
+            public entity Run key(Id) {
+              Id: Text
+              At: DateTime
+              Draft: stage {
+                public action Touch { transition to Touched }
+              }
+              Touched: stage { }
+            }
+            """;
+        const string consumer = """
+            domain Consumer
+            uses sqlite
+            uses producer
+
+            Tracker: entity key(Id) {
+              Id: Text
+              run: Run optional
+              SeenAt: DateTime
+              when run Touched as r { assign SeenAt to r At }
+            }
+            """;
+        var compiled = Workspace().Compile([
+            new WorkspaceDocument("producer.poly", producer),
+            new WorkspaceDocument("consumer.poly", consumer),
+        ]);
+        await Assert.That(compiled.Succeeded).IsTrue().Because(
+            string.Join("; ", compiled.Diagnostics.Select(diagnostic => $"{diagnostic.Code}: {diagnostic.Message}")));
+
+        var input = kind == DateTimeKind.Local
+            ? DateTime.SpecifyKind(WholeSecondUtc.ToLocalTime(), DateTimeKind.Local)
+            : DateTime.SpecifyKind(WholeSecondUtc, DateTimeKind.Unspecified);
+        var expected = Normalize(input);
+
+        var simulator = new WorkspaceSimulator(compiled);
+        var simRun = simulator.Create("producer", "Run", new Dictionary<string, object?> {
+            ["Id"] = "r1",
+            ["At"] = input,
+        });
+        var simTracker = simulator.Create("consumer", "Tracker", new Dictionary<string, object?> {
+            ["Id"] = "t1",
+            ["runId"] = "r1",
+            ["SeenAt"] = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+        });
+        await Assert.That(simRun.Succeeded && simTracker.Succeeded).IsTrue()
+            .Because($"{simRun.Message} | {simTracker.Message}");
+        var simTouch = simulator.Invoke("producer", simRun.InstanceId!, "Touch");
+        await Assert.That(simTouch.Succeeded).IsTrue().Because(simTouch.Message ?? "");
+        var simSeen = simulator.FindInstance("consumer", simTracker.InstanceId!)!.Properties["SeenAt"];
+        var simDate = simSeen as DateTime? ?? throw new InvalidOperationException(
+            $"seenAt was {simSeen?.GetType().Name ?? "null"}");
+        await Assert.That(simDate.Ticks).IsEqualTo(expected.Ticks);
+        await Assert.That(simDate.Kind).IsEqualTo(DateTimeKind.Utc);
+
+        const string probe = """
+            using System;
+            using System.Linq;
+            using System.Reflection;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Microsoft.Data.Sqlite;
+            using Microsoft.EntityFrameworkCore;
+            using Microsoft.EntityFrameworkCore.Storage;
+            using Consumer;
+
+            namespace SubscriptionTemporalProbe;
+            public static class Probe
+            {
+                private static object Construct(Type type, object primary, params object[] deps)
+                {
+                    foreach (var ctor in type.GetConstructors().OrderByDescending(c => c.GetParameters().Length))
+                    {
+                        var parameters = ctor.GetParameters();
+                        var args = new object?[parameters.Length];
+                        var ok = true;
+                        for (var index = 0; index < parameters.Length; index++)
+                        {
+                            var parameter = parameters[index];
+                            if (parameter.ParameterType.IsInstanceOfType(primary))
+                            {
+                                args[index] = primary;
+                                continue;
+                            }
+                            var dependency = deps.FirstOrDefault(candidate => parameter.ParameterType.IsInstanceOfType(candidate));
+                            if (dependency is not null)
+                            {
+                                args[index] = dependency;
+                                continue;
+                            }
+                            if (parameter.HasDefaultValue)
+                            {
+                                args[index] = parameter.DefaultValue;
+                                continue;
+                            }
+                            ok = false;
+                            break;
+                        }
+                        if (ok)
+                            return ctor.Invoke(args);
+                    }
+                    throw new InvalidOperationException("No usable constructor for " + type.FullName);
+                }
+
+                public static async Task<string> Run(DateTime input)
+                {
+                    using var connection = new SqliteConnection("Data Source=:memory:");
+                    connection.Open();
+                    var consumerOptions = new DbContextOptionsBuilder<ConsumerDbContext>().UseSqlite(connection).Options;
+                    using (var setup = new ConsumerDbContext(consumerOptions))
+                        setup.Database.EnsureCreated();
+                    using (var seed = new ConsumerDbContext(consumerOptions))
+                    {
+                        var create = typeof(TrackerActions).GetMethods().Single(method => method.Name == "CreateAsync");
+                        var createArgs = create.GetParameters().Select(parameter => parameter.Name switch
+                        {
+                            "id" => (object)"t1",
+                            "seenAt" => new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+                            "runId" => "r1",
+                            _ => parameter.HasDefaultValue ? parameter.DefaultValue : throw new InvalidOperationException("No value for " + parameter.Name),
+                        }).ToArray();
+                        var task = (Task)create.Invoke(new TrackerActions(seed), createArgs)!;
+                        await task.ConfigureAwait(false);
+                        var tracker = task.GetType().GetProperty("Result")!.GetValue(task)!;
+                        var success = (bool)tracker.GetType().GetProperty("IsSuccess")!.GetValue(tracker)!;
+                        if (!success) return "seed failed: " + tracker.GetType().GetProperty("ErrorMessage")?.GetValue(tracker);
+                    }
+
+                    var assembly = typeof(Tracker).Assembly;
+                    var adapterType = assembly.GetTypes().Single(type =>
+                        type.Namespace == "Poly.Generated.Host"
+                        && type.Name.EndsWith("SubscriberAdapter", StringComparison.Ordinal));
+                    var adapter = Construct(adapterType, consumerOptions);
+                    var handle = adapterType.GetMethods().Single(method =>
+                        method.Name == "HandleAsync" && method.GetParameters().Length >= 4);
+                    using (var db = new ConsumerDbContext(consumerOptions))
+                    {
+                        using var transaction = db.Database.BeginTransaction();
+                        using var scope = Poly.Runtime.WorkspaceTransactionScope.Enter(transaction.GetDbTransaction());
+                        using var dbScope = Poly.Runtime.WorkspaceDbContextScope.Enter(db);
+                        var result = await (Task<Poly.Runtime.DomainResult>)handle.Invoke(
+                            adapter, new object?[] { "r1", 1L, input, CancellationToken.None })!;
+                        if (!result.IsSuccess)
+                            return "handle failed: " + result.Error?.Kind + " " + result.ErrorMessage;
+                        transaction.Commit();
+                    }
+                    using (var verify = new ConsumerDbContext(consumerOptions))
+                    {
+                        var row = verify.Trackers.Single();
+                        if (row.SeenAt.Kind != DateTimeKind.Utc)
+                            return "kind=" + row.SeenAt.Kind;
+                        return row.SeenAt.Ticks.ToString() + "|" + row.SeenAt.Kind;
+                    }
+                }
+            }
+            """;
+        var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
+        var run = assembly.GetType("SubscriptionTemporalProbe.Probe")!
+            .GetMethod("Run", BindingFlags.Public | BindingFlags.Static)!;
+        var task = (Task<string>)run.Invoke(null, [input])!;
+        var actual = await task;
+        await Assert.That(actual).IsEqualTo($"{expected.Ticks}|{DateTimeKind.Utc}");
     }
 
     private static WorkspaceCompiler Workspace() =>
@@ -161,155 +292,5 @@ public sealed class NestedValueDateTimeNormalizationIntegrationTests {
             .GroupBy(file => file.FileName, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.Last().Source, StringComparer.Ordinal);
         return (assembly, texts);
-    }
-
-    private const string ProbeSource = """
-        using System;
-        using System.Collections.Generic;
-        using System.Linq;
-        using Authoring;
-        using Microsoft.Data.Sqlite;
-        using Microsoft.EntityFrameworkCore;
-        using Poly.Generated.Authoring;
-        using Poly.Generated.Contracts;
-        using Poly.Generated.Host;
-        using Poly.Runtime;
-        using Realtime;
-
-        namespace NestedTemporalProbe;
-        public static class Probe {
-            private sealed class Port : IStoragePort {
-                public bool Exists(string entity, string property, string value) => false;
-                public bool ExistsKey(string entity, IReadOnlyList<string> properties, IReadOnlyList<string> values) => false;
-            }
-
-            public static string Run(DateTime input) {
-                using var authoringConnection = new SqliteConnection("Data Source=:memory:");
-                authoringConnection.Open();
-                var authoringOptions = new DbContextOptionsBuilder<AuthoringDbContext>().UseSqlite(authoringConnection).Options;
-                using (var db = new AuthoringDbContext(authoringOptions)) {
-                    db.Database.EnsureCreated();
-                    var created = Proposal.Create("p1", new Port());
-                    if (!created.IsSuccess) return "create:" + created.ErrorMessage;
-                    db.Set<Proposal>().Add(created.Value!);
-                    db.SaveChanges();
-                }
-
-                using var realtimeConnection = new SqliteConnection("Data Source=:memory:");
-                realtimeConnection.Open();
-                var realtimeOptions = new DbContextOptionsBuilder<RealtimeDbContext>().UseSqlite(realtimeConnection).Options;
-                using (var db = new RealtimeDbContext(realtimeOptions)) {
-                    db.Database.EnsureCreated();
-                    var feed = DocumentFeed.Create(new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc), "p1");
-                    if (!feed.IsSuccess) return "feed:" + feed.ErrorMessage;
-                    db.Set<DocumentFeed>().Add(feed.Value!);
-                    db.SaveChanges();
-                }
-
-                var handler = new RealtimeObserveProposalAcceptedEventHandler(realtimeOptions);
-                using (var db = new AuthoringDbContext(authoringOptions)) {
-                    var proposal = db.Set<Proposal>().Single(p => p.Id == "p1");
-                    var request = new ProposalAcceptedPayload { Detail = new Stamp { At = input }, DocumentId = "doc_action" };
-                    var result = proposal.Accept(request, handler);
-                    if (!result.IsSuccess) return "accept:" + result.ErrorMessage;
-                }
-
-                DateTime? seen = null;
-                var dispatcher = new AuthoringProposalAcceptedEventDispatcher {
-                    RealtimeObserveProposalAcceptedHandler = envelope => {
-                        seen = envelope.Payload.Detail.At;
-                        return ContractCallResult.Success();
-                    },
-                };
-                var dispatch = dispatcher.Handle("p1", 1, new Stamp { At = input }, "doc_dispatch");
-                if (!dispatch.IsSuccess) return "dispatch:" + dispatch.ErrorMessage;
-
-                using (var db = new RealtimeDbContext(realtimeOptions)) {
-                    var feed = DocumentFeed.Create(new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc), "p2");
-                    if (!feed.IsSuccess) return "feed2:" + feed.ErrorMessage;
-                    db.Set<DocumentFeed>().Add(feed.Value!);
-                    db.SaveChanges();
-                }
-                var envelope = new EventEnvelope<ProposalAcceptedPayload>(
-                    "k", "authoring", "ProposalAccepted", "k",
-                    new ProposalAcceptedPayload { Detail = new Stamp { At = input }, DocumentId = "doc_envelope" },
-                    "p2");
-                var envelopeHandler = new RealtimeObserveProposalAcceptedEventHandler(realtimeOptions);
-                var envelopeResult = envelopeHandler.Handle(envelope);
-                if (!envelopeResult.Succeeded) return "envelope:" + envelopeResult.ErrorMessage;
-
-                using (var db = new RealtimeDbContext(realtimeOptions)) {
-                    var first = db.Set<DocumentFeed>().Single(f => f.ProposalId == "p1");
-                    var second = db.Set<DocumentFeed>().Single(f => f.ProposalId == "p2");
-                    if (seen is null) return "missing-seen";
-                    return string.Join("|",
-                        first.StoredAt.Ticks.ToString(), first.StoredAt.Kind.ToString(), first.DocumentId,
-                        second.StoredAt.Ticks.ToString(), second.StoredAt.Kind.ToString(), second.DocumentId,
-                        seen.Value.Ticks.ToString(), seen.Value.Kind.ToString());
-                }
-            }
-        }
-        """;
-
-    [Test]
-    [Arguments(DateTimeKind.Local)]
-    [Arguments(DateTimeKind.Unspecified)]
-    public async Task NestedDateTime_EventPayloadAndHostBridges_NormalizeThroughEfSqliteReload(DateTimeKind kind) {
-        var compiled = Workspace().Compile([
-            new WorkspaceDocument("authoring.poly", Authoring),
-            new WorkspaceDocument("realtime.poly", Realtime),
-        ]);
-        await Assert.That(compiled.Succeeded).IsTrue().Because(
-            string.Join("; ", compiled.Diagnostics.Select(diagnostic => $"{diagnostic.Code}: {diagnostic.Message}")));
-        var plan = WorkspaceCSharpGenerator.Plan(compiled.Documents);
-        var integration = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceIntegration.cs").Text;
-        await Assert.That(integration).Contains("Detail = detail with { At = DateTimeInstant.ToUtc(detail.At) }");
-        await Assert.That(integration).Contains("Detail = envelope.Payload.Detail with { At = DateTimeInstant.ToUtc(envelope.Payload.Detail.At) }");
-        var (assembly, files) = CompileWorkspaceAssembly(compiled, ProbeSource);
-        await Assert.That(files["Authoring/Proposal.cs"])
-            .Contains("request.Detail with { At = DateTimeInstant.ToUtc(request.Detail.At) }");
-        var run = assembly.GetType("NestedTemporalProbe.Probe")!.GetMethod("Run", BindingFlags.Public | BindingFlags.Static)!;
-        var input = kind == DateTimeKind.Local
-            ? DateTime.SpecifyKind(WholeSecondUtc.ToLocalTime(), DateTimeKind.Local)
-            : DateTime.SpecifyKind(WholeSecondUtc, DateTimeKind.Unspecified);
-        var actual = (string)run.Invoke(null, [input])!;
-        var expected = Normalize(input);
-        var expectedValue = $"{expected.Ticks}|{DateTimeKind.Utc}";
-        await Assert.That(actual).IsEqualTo(string.Join("|",
-            expectedValue, "doc_action",
-            expectedValue, "doc_envelope",
-            expectedValue));
-    }
-
-    [Test]
-    public async Task NestedDateTime_SimulatorEventPropagation_StoresTheUtcInstant() {
-        var compiled = Workspace().Compile([
-            new WorkspaceDocument("authoring.poly", Authoring),
-            new WorkspaceDocument("realtime.poly", Realtime),
-        ]);
-        await Assert.That(compiled.Succeeded).IsTrue().Because(
-            string.Join("; ", compiled.Diagnostics.Select(diagnostic => $"{diagnostic.Code}: {diagnostic.Message}")));
-        var simulator = new WorkspaceSimulator(compiled);
-        var proposal = simulator.Create("authoring", "Proposal", new Dictionary<string, object?> { ["Id"] = "p1" });
-        var feed = simulator.Create("realtime", "DocumentFeed", new Dictionary<string, object?> {
-            ["storedAt"] = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
-            ["proposalId"] = "p1",
-        });
-        await Assert.That(proposal.Succeeded && feed.Succeeded).IsTrue().Because($"{proposal.Message} {feed.Message}");
-
-        var input = DateTime.SpecifyKind(WholeSecondUtc.ToLocalTime(), DateTimeKind.Local);
-        var accept = simulator.Invoke("authoring", proposal.InstanceId!, "Accept", new Dictionary<string, object?> {
-            ["request"] = new Dictionary<string, object?> {
-                ["detail"] = new Dictionary<string, object?> { ["at"] = input },
-                ["documentId"] = "doc_sim",
-            },
-        });
-        await Assert.That(accept.Succeeded).IsTrue().Because(accept.Message ?? "");
-        var stored = simulator.FindInstance("realtime", feed.InstanceId!)!.Properties["storedAt"];
-        var storedDate = stored as DateTime? ?? throw new InvalidOperationException($"storedAt was {stored?.GetType().Name ?? "null"}");
-        var expected = Normalize(input);
-        await Assert.That(storedDate.Ticks).IsEqualTo(expected.Ticks);
-        await Assert.That(storedDate.Kind).IsEqualTo(DateTimeKind.Utc);
-        await Assert.That(simulator.FindInstance("realtime", feed.InstanceId!)!.Properties["documentId"]).IsEqualTo("doc_sim");
     }
 }

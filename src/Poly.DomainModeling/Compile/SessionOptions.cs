@@ -1,3 +1,5 @@
+using Poly.DomainModeling.Analysis;
+
 namespace Poly.DomainModeling.Compile;
 
 /// <summary>
@@ -43,6 +45,20 @@ public sealed record SessionOptions(
     /// still controls only what is exported onto <c>Contracts</c>.
     /// </summary>
     public bool WorkspaceDomainApi { get; init; }
+
+    /// <summary>
+    /// Producer-side subscription hooks for this workspace compilation, composed after analysis.
+    /// Lowering dispatches every hook whose producer domain and entity match the lowered entity.
+    /// </summary>
+    public IReadOnlyList<SubscriptionHook> SubscriptionHooks { get; init; } = [];
+
+    /// <summary>
+    /// Subscription hook interface names whose producer dispatch is printed async because a bound
+    /// subscriber runs through an async host adapter. Emit uses these in the same pass as
+    /// <see cref="SubscriptionHooks"/>, so no second producer reprint is needed.
+    /// </summary>
+    public IReadOnlySet<string> AsyncSubscriptionHookInterfaces { get; init; } =
+        new HashSet<string>(StringComparer.Ordinal);
 
     /// <summary>
     /// Libraries the host loaded outside the document's <c>uses</c>. They join the selection

@@ -1127,6 +1127,9 @@ public sealed record AddImportedContractChange(
     /// <summary>Direct-call surface per public producer entity on the imported surface.</summary>
     public IReadOnlyList<ContractEntitySurface> EntitySurfaces { get; init; } = [];
 
+    /// <summary>Producer storage vendor deployment fact carried from the seeded surface; not part of its fingerprint.</summary>
+    public string? StoreVendor { get; init; }
+
     /// <summary>Public entity names on the seeded surface. Surface metadata only; never merged into the caller.</summary>
     public IReadOnlyList<string> Entities { get; init; } = [];
 
@@ -1138,6 +1141,7 @@ public sealed record AddImportedContractChange(
             Entities = Entities,
             EntityKeys = EntityKeys,
             EntitySurfaces = EntitySurfaces,
+            StoreVendor = StoreVendor,
         };
         context.ImportedContracts.Add(contract);
         context.ModifiedNodes.Add(contract);
@@ -1156,7 +1160,6 @@ public sealed record RemoveImportedContractChange(
             context.RequireTarget(false, $"Contract '{Name}' not found — nothing to remove");
             return;
         }
-        context.ContractBindings.RemoveAll(b => string.Equals(b.ContractName, Name, StringComparison.Ordinal));
     }
 
     internal override string GetDescription() => $"Remove imported contract '{Name}'";
@@ -1233,100 +1236,6 @@ public sealed record RemoveContractEndpointChange(
     }
 
     internal override string GetDescription() => $"Remove endpoint '{EndpointName}' from contract '{ContractName}'";
-}
-
-public sealed record AddContractBindingChange(
-    string Name,
-    string ContractName,
-    string EndpointName,
-    string ActionName,
-    string LocalParameterName
-) : DomainChange {
-    internal override void ApplyTo(DomainMutationContext context) {
-        var binding = new ContractBinding(Name, ContractName, EndpointName, ActionName, LocalParameterName, []);
-        context.ContractBindings.Add(binding);
-        context.ModifiedNodes.Add(binding);
-    }
-
-    internal override string GetDescription() => $"Add contract binding '{Name}' ({ContractName}/{EndpointName} -> {ActionName}.{LocalParameterName})";
-}
-
-public sealed record RemoveContractBindingChange(
-    string Name
-) : DomainChange {
-    internal override void ApplyTo(DomainMutationContext context) {
-        RemoveAllWithGuard(context, context.ContractBindings,
-            b => string.Equals(b.Name, Name, StringComparison.Ordinal),
-            $"Contract binding '{Name}' not found — nothing to remove");
-    }
-
-    internal override string GetDescription() => $"Remove contract binding '{Name}'";
-}
-
-public sealed record AddContractEventDeclarationChange(
-    string Name,
-    string PayloadTypeName,
-    string EntityName,
-    string ObservableName
-) : DomainChange {
-    internal override void ApplyTo(DomainMutationContext context) {
-        var declaration = new ContractEventDeclaration(Name, PayloadTypeName, EntityName, ObservableName);
-        context.ContractEvents.Add(declaration);
-        context.ModifiedNodes.Add(declaration);
-    }
-
-    internal override string GetDescription() =>
-        $"Add contract event '{Name}' (payload {PayloadTypeName}) observed on {EntityName}.{ObservableName}";
-}
-
-public sealed record RemoveContractEventDeclarationChange(
-    string Name
-) : DomainChange {
-    internal override void ApplyTo(DomainMutationContext context) {
-        RemoveAllWithGuard(context, context.ContractEvents,
-            declaration => string.Equals(declaration.Name, Name, StringComparison.Ordinal),
-            $"Contract event '{Name}' not found — nothing to remove");
-    }
-
-    internal override string GetDescription() => $"Remove contract event '{Name}'";
-}
-
-public sealed record AddContractFieldMapChange(
-    string BindingName,
-    ContractFieldMap FieldMap
-) : DomainChange {
-    internal override void ApplyTo(DomainMutationContext context) {
-        context.UpdateContractBinding(BindingName, binding => binding with {
-            FieldMaps = binding.FieldMaps.Append(FieldMap).ToList()
-        }, $"Contract binding '{BindingName}' not found — cannot add field map");
-    }
-
-    internal override string GetDescription() =>
-        $"Add field map '{FieldMap.RemoteFieldName}'->'{FieldMap.LocalFieldName}' to binding '{BindingName}'";
-}
-
-public sealed record RemoveContractFieldMapChange(
-    string BindingName,
-    string RemoteFieldName
-) : DomainChange {
-    internal override void ApplyTo(DomainMutationContext context) {
-        var binding = context.ContractBindings.FirstOrDefault(b =>
-            string.Equals(b.Name, BindingName, StringComparison.Ordinal));
-        if (binding is null || !binding.FieldMaps.Any(fm =>
-                string.Equals(fm.RemoteFieldName, RemoteFieldName, StringComparison.Ordinal))) {
-            context.RequireTarget(false,
-                $"Field map '{RemoteFieldName}' not found on contract binding '{BindingName}' — nothing to remove");
-            return;
-        }
-        context.UpdateContractBinding(BindingName, current => current with {
-            FieldMaps = current.FieldMaps
-                .Where(fm => !string.Equals(fm.RemoteFieldName, RemoteFieldName, StringComparison.Ordinal))
-                .ToList()
-        }, $"Contract binding '{BindingName}' not found — cannot remove field map");
-    }
-
-    internal override string GetDescription() =>
-        $"Remove field map '{RemoteFieldName}' from binding '{BindingName}'";
 }
 
 /// <summary>

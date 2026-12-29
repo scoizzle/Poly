@@ -97,7 +97,7 @@ public sealed class EditSpliceBaselineTests {
         var kinds = rows.Select(r => r.Key.Split('|')[1]).Distinct().ToList();
 
         await Assert.That(rows.Count).IsGreaterThan(800);
-        foreach (var kind in new[] { "uses", "entity", "enum", "value", "contract", "bind", "property", "navigation", "stage", "action", "policy" })
+        foreach (var kind in new[] { "uses", "entity", "enum", "value", "contract", "property", "navigation", "stage", "action", "policy" })
             await Assert.That(kinds).Contains(kind);
         foreach (var op in new[] { "replace", "remove", "add" })
             await Assert.That(rows.Count(r => r.Key.EndsWith("|" + op, StringComparison.Ordinal))).IsGreaterThan(100);
@@ -185,8 +185,8 @@ public sealed class EditSpliceBaselineTests {
 
     [Test]
     public async Task Reindent_AHangingIndentDeclarationAtTheTopLevel_IsIdentical() =>
-        // A top-level `function` has no outline node yet (OutlineParityTests, class top-level-function, G-29), so the hanging top-level node is a bind.
-        await AssertIdentical("domain A\nB: bind C E to Go\n    p\n", "B");
+        // A top-level `function` has no outline node yet (OutlineParityTests, class top-level-function, G-29), so the hanging top-level node is a contract.
+        await AssertIdentical("domain A\nC: contract external src v1\n    { }\n", "C");
 
     [Test]
     public async Task Reindent_AHangingIndentMemberNestedInAnEntity_IsIdentical() =>

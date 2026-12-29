@@ -13,13 +13,6 @@ uses persistence
 //   src/Poly.Platform.Ui/ViewModels/{EditorViewModel,ProposalReviewViewModel,HistoryViewModel}.cs
 //   docs/adr/0004-tenant-project-document-hierarchy.md (Project is proposed, not shipped)
 
-public value ProposalAcceptedPayload {
-  Id: Text
-  baseRevision: Number
-  reviewerDisplayName: Text
-  at: DateTime
-}
-
 Tenant: entity key(Id) {
   Id: Text unique prefixed("ten_")
   Name: Text
@@ -189,6 +182,8 @@ public entity Document key(Id) {
   // Accepting an open proposal at head moves head exactly once and appends its
   // operation to the revision log. Stale siblings are projected Superseded by
   // the service; Poly cannot transition sibling entities from a numeric compare.
+  // Document's own Accepted-stage subscription (declared by the same domain) updates
+  // the revision log; no other domain subscribes to Proposal.Accepted.
   when proposals Accepted as p {
     assign revision to revision + 1
     assign updatedAt to Now
@@ -580,4 +575,3 @@ ReferenceTransition: entity key(Id) {
   reference: BlockedReference
 }
 
-ProposalAccepted: event ProposalAcceptedPayload on Proposal.Accepted

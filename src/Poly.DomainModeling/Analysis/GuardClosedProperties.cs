@@ -98,9 +98,6 @@ internal static class GuardClosedProperties {
                 Walk(subscription.Effects);
         }
 
-        if (domain.ContractBindings.Any(binding => actionNames.Contains(binding.ActionName)))
-            entityWide ??= "an action is bound to an imported contract (library-contributed body is opaque)";
-
         // Fixpoint (least): a property joins `closed` once every writer is covered, where a property copy is
         // covered only when its source is already in `closed` and the source's constraints imply this
         // property's. `closed` only grows and is bounded by the property count, so the loop runs at most

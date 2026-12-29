@@ -73,12 +73,13 @@ public sealed partial class DomainResolver {
                     typeWord.Line, typeWord.Col);
             }
         }
-        return Error($"Expected 'entity', 'enum', 'value', 'contract', 'function', or 'bind' definition, got '{Shown(Current)}'");
+        return Error($"Expected 'entity', 'enum', 'value', 'contract', or 'function' definition, got '{Shown(Current)}'");
     }
 
     /// <summary>
-    /// Top-level <c>Name: value|contract|bind</c> — words stay identifiers so
+    /// Top-level <c>Name: value|contract</c> — words stay identifiers so
     /// <c>action (value: Text)</c> does not collide with a reserved keyword.
+    /// Removed <c>bind</c> and <c>event</c> declarations get a clear positioned error.
     /// </summary>
     private bool TryParseNamedTopLevel(List<DomainChange> changes) {
         if (Current.Kind != TokenKind.Identifier || !PeekIs(TokenKind.Colon))
@@ -94,31 +95,22 @@ public sealed partial class DomainResolver {
                 ParseContract(changes);
                 return true;
             case "bind":
-                ParseBind(changes);
-                return true;
+                throw GrammarError.Error(
+                    "Top-level 'bind' declarations are removed. Cross-domain operations are direct calls: " +
+                    "declare a direct relationship to the imported public keyed entity and invoke or read it " +
+                    "(for example 'invoke run.Action(...)'), or accept an <Entity>Ref action parameter; " +
+                    "subscriptions are declared by the consuming entity via " +
+                    "'when <relationship> <Stage> [as peer] { ... }'.",
+                    Current.Line, Current.Col);
             case "event":
-                ParseContractEvent(changes);
-                return true;
+                throw GrammarError.Error(
+                    "Top-level 'event' declarations are removed. Producers never declare events; " +
+                    "declare a subscription on the consuming entity via " +
+                    "'when <relationship> <Stage> [as peer] { ... }'.",
+                    Current.Line, Current.Col);
             default:
                 return false;
         }
-    }
-
-    /// <summary>
-    /// #1518 v1.3: <c>Name: event PayloadType on Entity.Stage|Action</c>. A producer
-    /// contract-surface declaration observed from a public action completion or stage entry;
-    /// no effect is added to any action body.
-    /// </summary>
-    private void ParseContractEvent(List<DomainChange> changes) {
-        var name = ExpectIdentifier(TokenKind.Identifier, "event name");
-        Expect(TokenKind.Colon);
-        ExpectWord("event");
-        var payloadType = ParseTypeName();
-        ExpectWord("on");
-        var entityName = ExpectIdentifier(TokenKind.Identifier, "observable entity");
-        Expect(TokenKind.Dot);
-        var observableName = ExpectIdentifier(TokenKind.Identifier, "observable stage or action");
-        changes.Add(new AddContractEventDeclarationChange(name, payloadType, entityName, observableName));
     }
 
     /// <summary>
@@ -377,18 +369,19 @@ public sealed partial class DomainResolver {
                 throw Error($"Expected 'inbound' or 'outbound' on endpoint '{endpointName}'");
             }
 
-            ContractEndpointKind kind;
-            if (Current.Kind == TokenKind.Identifier && Current.TextEquals("operation")) {
-                Advance();
-                kind = ContractEndpointKind.Operation;
+            if (Current.Kind == TokenKind.Identifier && Current.TextEquals("event")) {
+                throw GrammarError.Error(
+                    $"Contract endpoint '{endpointName}' is 'event': event contract endpoints are removed. " +
+                    "Contract blocks accept only 'inbound operation' or 'outbound operation'; " +
+                    "declare subscriptions on the consuming entity via " +
+                    "'when <relationship> <Stage> [as peer] { ... }'.",
+                    Current.Line, Current.Col);
             }
-            else if (Current.Kind == TokenKind.Identifier && Current.TextEquals("event")) {
-                Advance();
-                kind = ContractEndpointKind.Event;
+            if (Current.Kind != TokenKind.Identifier || !Current.TextEquals("operation")) {
+                throw Error($"Expected 'operation' on endpoint '{endpointName}'");
             }
-            else {
-                throw Error($"Expected 'operation' or 'event' on endpoint '{endpointName}'");
-            }
+            Advance();
+            var kind = ContractEndpointKind.Operation;
 
             string payloadType;
             if (IsPrimitiveType(Current.Kind)) {
@@ -404,21 +397,6 @@ public sealed partial class DomainResolver {
         }
 
         Expect(TokenKind.RBrace);
-    }
-
-    /// <summary>
-    /// <c>Name: bind Contract Endpoint to Action param</c>
-    /// </summary>
-    private void ParseBind(List<DomainChange> changes) {
-        var name = ExpectIdentifier(TokenKind.Identifier, "binding name");
-        Expect(TokenKind.Colon);
-        ExpectWord("bind");
-        var contractName = ExpectIdentifier(TokenKind.Identifier, "contract name");
-        var endpointName = ExpectIdentifier(TokenKind.Identifier, "endpoint name");
-        Expect(TokenKind.To);
-        var actionName = ExpectIdentifier(TokenKind.Identifier, "action name");
-        var paramName = ExpectIdentifier(TokenKind.Identifier, "action parameter");
-        changes.Add(new AddContractBindingChange(name, contractName, endpointName, actionName, paramName));
     }
 
     private void ExpectWord(string word) {

@@ -41,7 +41,6 @@ public class DogfoodAuthoringDslFixesTests {
           when proposals Accepted as p {
             if (p payloadKind is Replace) {
               create in revisions {
-                proposal: p
                 kind: p payloadKind
                 isReplace: p payloadKind is Replace
               }
@@ -70,7 +69,6 @@ public class DogfoodAuthoringDslFixesTests {
         }
 
         Revision: entity {
-          proposal: Proposal
           kind: OperationKind
           isReplace: Boolean
           document: Document
@@ -135,26 +133,30 @@ public class DogfoodAuthoringDslFixesTests {
     // ── Bug 2: peer binder as navigation initializer / inside if ───────
 
     [Test]
-    public async Task Subscription_PeerBinderAsNavigationInitializer_InsideIf_LowersAndRuns() {
-        var (domain, _, exec) = EvolvedDomain.Executable(AuthoringDomain);
-        var document = exec.Create("Document", new Dictionary<string, object?> { ["Id"] = "d1" }).Instance!;
-        var proposalResult = exec.Invoke(document, "Propose", new Dictionary<string, object?> {
-            ["proposalId"] = "p1",
-            ["baseRevision"] = 1L,
-            ["payloadKind"] = "Replace",
-        });
-        await Assert.That(proposalResult.Succeeded).IsTrue();
-        var proposal = proposalResult.Instance!;
-        exec.Link("proposals", document, proposal);
-
-        var accept = exec.Invoke(proposal, "Accept");
-        await Assert.That(accept.Succeeded).IsTrue();
-
-        var revisions = ModuleReads.Related(exec, "revisions", document)
-            .Where(r => r.EntityName == "Revision")
-            .ToList();
-        await Assert.That(revisions.Count).IsEqualTo(1);
-        await Assert.That((bool)revisions[0].Bag["isReplace"]!).IsTrue();
+    public async Task Subscription_PeerBinderAsWholeEntity_IsRefusedWithClearDiagnostic() {
+        const string poly = """
+            domain WholePeer
+            Target: entity {
+              Id: Text
+              Open: stage {
+                Accept: action { transition to Accepted }
+              }
+              Accepted: stage { }
+            }
+            Watcher: entity {
+              target: Target optional
+              Link: action (request: Target) { }
+              when target Accepted as p {
+                invoke Link(request: p)
+              }
+            }
+            """;
+        var applied = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
+            .ApplyAndAnalyze(new PolyDslParser(poly).Parse());
+        await Assert.That(applied.Analysis.Diagnostics.Any(d =>
+            d.Code == DomainModelDiagnosticCodes.SubscriptionEffectBinding
+            && d.Severity == DiagnosticSeverity.Error
+            && d.Message.Contains("whole entity"))).IsTrue();
     }
 
     // ── Bug 3: peer enum comparison in subscription effect ────────────

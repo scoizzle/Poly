@@ -944,7 +944,7 @@ public class McpSmokeTests {
         var shapes = McpTestTools.Dsl.GetDslGuide("12");
         var shapesBody = shapes.Data!.GetType().GetProperty("guide")!.GetValue(shapes.Data) as string;
         await Assert.That(shapesBody).StartsWith("## 12.");
-        foreach (var field in new[] { "entityName", "typeName", "cardinality", "stageName", "actionName", "propertyName", "expression", "parameter" })
+        foreach (var field in new[] { "entityName", "typeName", "cardinality", "stageName", "actionName", "propertyName", "expression" })
             await Assert.That(shapesBody).Contains($"\"{field}\"");
 
         // G′′.4: Anti-pattern guards — guide must not teach lab constructs

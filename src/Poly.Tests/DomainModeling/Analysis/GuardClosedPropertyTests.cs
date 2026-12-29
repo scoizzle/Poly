@@ -224,19 +224,6 @@ public class GuardClosedPropertyTests {
     }
 
     [Test]
-    public async Task ContractBoundAction_BlocksEveryPropertyOfTheEntity() {
-        var (entity, domain) = Build(
-            [Prop("Qty", "Int", Range(0, 10))],
-            [Act("Pay")]);
-        domain = domain with { ContractBindings = [new ContractBinding("PayBinding", "Gateway", "Charge", "Pay", "request", [])] };
-
-        var result = GuardClosedProperties.Compute(entity, domain);
-
-        await Assert.That(result.Closed.Count).IsEqualTo(0);
-        await Assert.That(result.Blockers["Qty"]).Contains("imported contract");
-    }
-
-    [Test]
     public async Task FirstStageEntryAssign_IsProvenAsAnAssign_NotACreateArgument() {
         var open = new Stage("Open", [], [], [], [Assign("Qty", DomainExpression.Literal(5L))]);
         var result = Compute([Prop("Qty", "Int", Range(1, 10))], null, [open]);

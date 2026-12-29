@@ -125,63 +125,6 @@ public class LoweringContextBoundaryTests {
         await Assert.That(thrown!.Message).Contains("Widget");
     }
 
-    const string SpliceVoidDsl = """
-        domain Shop
-        uses stripe
-
-        Order: entity {
-          Total: Number default(0)
-          Pay: action (request: ChargeRequest) {
-            assign Total to Total
-          }
-        }
-
-        ChargeOrder: bind Stripe Charge to Pay request
-        """;
-
-    /// <summary>
-    /// #467: operation <c>bind</c> is removed; analysis reports DMCON029 and lowering refuses
-    /// clean analysis instead of splicing a contributed endpoint body.
-    /// </summary>
-    [Test]
-    public async Task ContractSplice_WhenBindingFactMissing_ThrowsNamingTheBinding() {
-        var (domain, session, analysis) = ContractContributions.AnalyzeUnchecked(
-            SpliceVoidDsl, ContractContributions.StripeLibrary());
-
-        await OperationBindRemoval.AssertRemoved(analysis.Diagnostics);
-        await Assert.That(() => session.Lower(domain, analysis.RequireClean()))
-            .Throws<InvalidOperationException>();
-    }
-
-    /// <summary>
-    /// #467: a hand-authored operation bind to an in-solution contract reports DMCON029 and
-    /// lowering refuses instead of erasing the call.
-    /// </summary>
-    [Test]
-    public async Task ContractSplice_WhenFactAndContractMissing_ThrowsInsteadOfErasingTheCall() {
-        const string poly = """
-            domain Shop
-
-            Order: entity {
-              Total: Number default(0)
-              Pay: action (request: Number) {
-                assign Total to Total
-              }
-            }
-
-            Stripe: contract internal stripe v1 {
-              Charge: outbound operation Number
-            }
-
-            ChargeOrder: bind Stripe Charge to Pay request
-            """;
-        var (domain, session, analysis) = ContractContributions.AnalyzeUnchecked(poly);
-
-        await OperationBindRemoval.AssertRemoved(analysis.Diagnostics);
-        await Assert.That(() => session.Lower(domain, analysis.RequireClean()))
-            .Throws<InvalidOperationException>();
-    }
-
     /// <summary>
     /// CHARACTERIZATION (green before and after): unique reads the declared constraint, not the
     /// storage bag. A later slice must not "simplify" the path to a false when storage is absent.

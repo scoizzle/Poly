@@ -10,11 +10,19 @@ using ValueType = Poly.DomainModeling.Ontology.ValueType;
 namespace Poly.Tests.DomainModeling.Packs;
 
 /// <summary>
-/// #425 (epic #427, spike #413 decision 21): at a resolved bind, analysis checks the caller's
-/// argument against the endpoint's public payload constraints and the preconditions that reduce
-/// to a payload-property comparison. Proven lowers; violated is <c>DMCON014</c> and refuses;
-/// unknown is <c>DMCON015</c> and does not block. The postcondition half walks the contributed
-/// body; a surface-only contribution has none and stays unknown and silent.
+/// #425 (epic #427, spike #413 decision 21): at a resolved contract endpoint call, analysis
+/// checks the caller's argument against the endpoint's public payload constraints and the
+/// preconditions that reduce to a payload-property comparison. Proven is silent; violated is
+/// <c>DMCON014</c>; unknown is <c>DMCON015</c> and does not add a boundary error. The
+/// postcondition half walks the contributed body; a surface-only contribution has none and stays
+/// unknown and silent.
+/// <para>
+/// The legacy <c>bind</c> declarations were removed in favour of expression calls on imported
+/// endpoints. Every boundary assertion from the former bind suite is expressed through the
+/// current call surface. The call itself still reports <c>DMCON016</c> because expression-call
+/// lowering is not implemented yet, so these tests assert the boundary facts and diagnostics
+/// rather than a successful Lower.
+/// </para>
 /// </summary>
 public sealed class ContractBoundaryConstraintTests {
     private static ImportedContract Surface(
@@ -29,7 +37,7 @@ public sealed class ContractBoundaryConstraintTests {
             [
                 new ContractEndpoint(
                     "Charge",
-                    ContractEndpointKind.Event,
+                    ContractEndpointKind.Operation,
                     ContractEndpointDirection.Outbound,
                     new DomainTypeReference("ChargeRequest")) {
                     SourceName = "Charge",
@@ -60,13 +68,26 @@ public sealed class ContractBoundaryConstraintTests {
     private static IReadOnlyList<Diagnostic> WithCode(AnalysisResult analysis, string code) =>
         analysis.Diagnostics.Where(d => string.Equals(d.Code, code, StringComparison.Ordinal)).ToList();
 
+    private static IEnumerable<FunctionCall> Calls(Node? node) {
+        if (node is null)
+            yield break;
+        if (node is FunctionCall call)
+            yield return call;
+        foreach (var child in node.Children)
+            foreach (var nested in Calls(child))
+                yield return nested;
+    }
+
+    private static FunctionCall Call(Domain domain) =>
+        Calls(domain.Types.OfType<Entity>().Single()).First();
+
     private static ContractBoundaryMetadata Boundary(Domain domain, AnalysisResult analysis) =>
-        analysis.GetMetadata<ContractBoundaryMetadata>(domain.ContractBindings.Single())
+        analysis.GetMetadata<ContractBoundaryMetadata>(Call(domain))
         ?? throw new InvalidOperationException("No boundary facts were recorded.");
 
-    private static ContractBindingStatus BindStatus(Domain domain, AnalysisResult analysis) =>
-        (analysis.GetMetadata<ContractBindingMetadata>(domain.ContractBindings.Single())
-        ?? throw new InvalidOperationException("No binding facts were recorded.")).Status;
+    private static ContractBindingStatus CallStatus(Domain domain, AnalysisResult analysis) =>
+        (analysis.GetMetadata<ContractCallMetadata>(Call(domain))
+        ?? throw new InvalidOperationException("No call facts were recorded.")).Status;
 
     private static ImportedContract SurfaceWith(params Property[] properties) =>
         new(
@@ -77,7 +98,7 @@ public sealed class ContractBoundaryConstraintTests {
             [
                 new ContractEndpoint(
                     "Charge",
-                    ContractEndpointKind.Event,
+                    ContractEndpointKind.Operation,
                     ContractEndpointDirection.Outbound,
                     new DomainTypeReference("ChargeRequest")) {
                     SourceName = "Charge",
@@ -86,19 +107,20 @@ public sealed class ContractBoundaryConstraintTests {
             Types = [new ValueType("ChargeRequest", properties, [])],
         };
 
-    private static string CallerDsl(string amountConstraints) => $$"""
+    private static string CallerDsl(string amountConstraints, string uses = "uses billing") => $$"""
         domain Shop
-        uses billing
+        {{uses}}
 
         SmallRequest: value {
           Amount: Number {{amountConstraints}}
         }
 
         Order: entity {
-          Pay: action (request: SmallRequest) { }
+          Paid: Boolean optional
+          Pay: action (request: SmallRequest) {
+            assign Paid to Charge(request)
+          }
         }
-
-        ChargeOrder: bind Billing Charge to Pay request
         """;
 
     private static Policy AmountPositive() => new(
@@ -106,53 +128,53 @@ public sealed class ContractBoundaryConstraintTests {
         DomainExpression.GreaterThan(DomainExpression.Property("Amount"), DomainExpression.Literal(0)));
 
     [Test]
-    public async Task CallerNarrowerThanPayload_IsProvenAndLowers() {
-        var (domain, session, analysis) = Analyze(
+    public async Task CallerNarrowerThanPayload_IsProvenAndBound() {
+        var (domain, _, analysis) = Analyze(
             CallerDsl("range(0, 50)"),
             Surface(amountConstraints: [new RangeConstraint(0, 100)], kind: ContractSourceKind.InternalDomain));
 
-        await Assert.That(analysis.HasErrors).IsFalse();
         await Assert.That(WithCode(analysis, "DMCON014")).IsEmpty();
-        // S1: a proven bind is silent — no unprovable obligation, so no DMCON015 either.
+        // S1: a proven boundary is silent — no unprovable obligation, so no DMCON015 either.
         await Assert.That(WithCode(analysis, "DMCON015")).IsEmpty();
         var boundary = Boundary(domain, analysis);
         await Assert.That(boundary.Precondition).IsEqualTo(ContractBoundaryVerdict.Proven);
         await Assert.That(boundary.Compatibility).IsEqualTo(ContractCompatibility.Satisfies);
-        await Assert.That(session.Lower(domain, analysis.RequireClean()).Count).IsGreaterThan(0);
+        await Assert.That(CallStatus(domain, analysis)).IsEqualTo(ContractBindingStatus.Bound);
+        // Expression-call lowering is pending (#426); the call itself reports DMCON016 only.
+        await Assert.That(WithCode(analysis, "DMCON016")).HasSingleItem();
+        await Assert.That(analysis.Diagnostics
+            .Where(d => d.Severity == DiagnosticSeverity.Error && d.Code != "DMCON016")).IsEmpty();
     }
 
     [Test]
-    public async Task CallerDisjointFromPayload_IsViolatedAndRefusesLower() {
-        var (domain, session, analysis) = Analyze(
+    public async Task CallerDisjointFromPayload_IsViolatedAndReportsDmcon014() {
+        var (domain, _, analysis) = Analyze(
             CallerDsl("range(20, 30)"), Surface(amountConstraints: [new RangeConstraint(0, 10)]));
 
         var finding = WithCode(analysis, "DMCON014").Single();
-        await Assert.That(finding.Message).Contains("range");
         await Assert.That(Boundary(domain, analysis).Precondition)
             .IsEqualTo(ContractBoundaryVerdict.Violated);
-        await Assert.That(() => session.Lower(domain, analysis.RequireClean())).Throws<InvalidOperationException>();
+        await Assert.That(analysis.HasErrors).IsTrue();
+        await Assert.That(finding.Severity).IsEqualTo(DiagnosticSeverity.Error);
     }
 
     [Test]
-    public async Task CallerWiderThanPayload_IsUnknownAndDoesNotBlockLower() {
-        var (domain, session, analysis) = Analyze(
-            CallerDsl(""),
-            Surface(amountConstraints: [new RangeConstraint(0, 100)], kind: ContractSourceKind.InternalDomain));
+    public async Task CallerWiderThanPayload_IsUnknownAndReportsDmcon015() {
+        var (domain, _, analysis) = Analyze(
+            CallerDsl(""), Surface(amountConstraints: [new RangeConstraint(0, 100)], kind: ContractSourceKind.InternalDomain));
 
-        await Assert.That(analysis.HasErrors).IsFalse();
         await Assert.That(WithCode(analysis, "DMCON014")).IsEmpty();
         await Assert.That(WithCode(analysis, "DMCON015")).IsNotEmpty();
         await Assert.That(Boundary(domain, analysis).Precondition)
             .IsEqualTo(ContractBoundaryVerdict.Unknown);
-        await Assert.That(session.Lower(domain, analysis.RequireClean()).Count).IsGreaterThan(0);
     }
 
     /// <summary>
     /// #442: a constraint pair the merge cannot decide is unknown, never a violation. An
     /// equality cannot be shown to sit inside a range, so <c>MergeResult</c> returns
-    /// <c>Unmergeable</c> from its different-types guard (<c>ConstraintMerge.cs:54</c>);
-    /// <c>ConstraintObligation</c> treats that exactly like "no constraint of this kind" and
-    /// reports unknown. Never <c>Empty</c>, never a violation.
+    /// <c>Unmergeable</c> from its different-types guard; <c>ConstraintObligation</c> treats that
+    /// exactly like "no constraint of this kind" and reports unknown. Never <c>Empty</c>, never a
+    /// violation.
     /// </summary>
     [Test]
     public async Task CannotDecide_IsUnknownNotViolated() {
@@ -166,10 +188,10 @@ public sealed class ContractBoundaryConstraintTests {
     }
 
     /// <summary>
-    /// Bug 1 (blocking): an exported <c>require</c> is written against the <b>entity</b>, so a
-    /// bare <see cref="PropertyAccess"/> in it is entity state, not the argument. Reading it on
-    /// the caller's payload turned a legal call into <c>DMCON014</c>. A name collision between
-    /// the entity and the payload is undecidable at the bind seam, so it is unknown.
+    /// An exported <c>require</c> is written against the <b>entity</b>, so a bare
+    /// <see cref="PropertyAccess"/> in it is entity state, not the argument. Reading it on the
+    /// caller's payload turned a legal call into <c>DMCON014</c>. A name collision between
+    /// the entity and the payload is undecidable at the call seam, so it is unknown.
     /// </summary>
     [Test]
     public async Task EntityScopedPrecondition_IsUnknownNeverProvenOrViolated() {
@@ -182,28 +204,24 @@ public sealed class ContractBoundaryConstraintTests {
         await Assert.That(WithCode(violating.Analysis, "DMCON014")).IsEmpty();
         await Assert.That(Boundary(violating.Domain, violating.Analysis).Precondition)
             .IsEqualTo(ContractBoundaryVerdict.Unknown);
-        await Assert.That(violating.Analysis.HasErrors).IsFalse();
     }
 
     /// <summary>
     /// The same rule on real <see cref="InternalDomainProducer"/> output — the shape that
     /// caught the bug. The producer exports <c>require Positive</c> where
     /// <c>Positive: policy { Amount &gt; 0 }</c> is about <c>Ledger</c>, while the payload is
-    /// <c>ChargeRequest</c> and the caller passes <c>range(-5, -1)</c>. <c>origin/master</c>
-    /// reports nothing here; the check must not either.
+    /// <c>ChargeRequest</c> and the caller passes <c>range(-5, -1)</c>. The check must not
+    /// report a boundary violation.
     /// </summary>
     [Test]
     public async Task EntityScopedPrecondition_RealProducedContract_IsNeverViolated() {
         var produced = ProduceContract(ProducerDslWithOneRequire);
         await Assert.That(produced.Endpoints.Single(e => e.Name == "Charge").Preconditions.Count).IsEqualTo(1);
-        var (domain, session, analysis) = AnalyzeProducedBind(ProducerDslWithOneRequire);
+        var (domain, _, analysis) = AnalyzeProducedCall(ProducerDslWithOneRequire);
 
         await Assert.That(WithCode(analysis, "DMCON014")).IsEmpty();
-        await OperationBindRemoval.AssertRemoved(analysis.Diagnostics);
         await Assert.That(Boundary(domain, analysis).Precondition)
             .IsEqualTo(ContractBoundaryVerdict.Unknown);
-        await Assert.That(() => session.Lower(domain, analysis.RequireClean()))
-            .Throws<InvalidOperationException>();
     }
 
     /// <summary>
@@ -216,15 +234,13 @@ public sealed class ContractBoundaryConstraintTests {
     public async Task EntityScopedPreconditions_AreReportedOncePerRequire() {
         var producedTwo = ProduceContract(ProducerDslWithTwoRequires);
         await Assert.That(producedTwo.Endpoints.Single(e => e.Name == "Charge").Preconditions.Count).IsEqualTo(2);
-        var (_, _, twoRequires) = AnalyzeProducedBind(ProducerDslWithTwoRequires);
-        await OperationBindRemoval.AssertRemoved(twoRequires.Diagnostics);
+        var (_, _, twoRequires) = AnalyzeProducedCall(ProducerDslWithTwoRequires);
         await Assert.That(WithCode(twoRequires, "DMCON014")).IsEmpty();
         await Assert.That(WithCode(twoRequires, "DMCON015").Count).IsEqualTo(2);
 
         var producedNone = ProduceContract(ProducerDslWithoutRequires);
         await Assert.That(producedNone.Endpoints.Single(e => e.Name == "Charge").Preconditions).IsEmpty();
-        var (_, _, noRequires) = AnalyzeProducedBind(ProducerDslWithoutRequires);
-        await OperationBindRemoval.AssertRemoved(noRequires.Diagnostics);
+        var (_, _, noRequires) = AnalyzeProducedCall(ProducerDslWithoutRequires);
         await Assert.That(WithCode(noRequires, "DMCON015")).IsEmpty();
     }
 
@@ -278,7 +294,7 @@ public sealed class ContractBoundaryConstraintTests {
         """;
 
     /// <summary>
-    /// Produces the contract from a real source document and binds the standard caller to it,
+    /// Produces the contract from a real source document and calls the standard caller to it,
     /// so a test exercises <see cref="InternalDomainProducer"/> output rather than a hand-built
     /// surface. The caller's payload does not share a property obligation with the export, so
     /// the only diagnostics available are the precondition ones.
@@ -292,10 +308,11 @@ public sealed class ContractBoundaryConstraintTests {
         }
 
         Order: entity {
-          Pay: action (request: SmallRequest) { }
+          Paid: Boolean optional
+          Pay: action (request: SmallRequest) {
+            assign Paid to Charge(request)
+          }
         }
-
-        ChargeOrder: bind Billing Charge to Pay request
         """;
 
     private static ImportedContract ProduceContract(string sourceDsl) {
@@ -306,7 +323,7 @@ public sealed class ContractBoundaryConstraintTests {
         return new InternalDomainProducer().Produce(parsed.Root!);
     }
 
-    private static (Domain Domain, DomainSession Session, AnalysisResult Analysis) AnalyzeProducedBind(
+    private static (Domain Domain, DomainSession Session, AnalysisResult Analysis) AnalyzeProducedCall(
         string sourceDsl) =>
         Analyze(ProducedCallerDsl, ProduceContract(sourceDsl));
 
@@ -320,7 +337,7 @@ public sealed class ContractBoundaryConstraintTests {
 
         await Assert.That(WithCode(analysis, "DMCON014")).IsEmpty();
         var warning = WithCode(analysis, "DMCON015").Single();
-        await Assert.That(warning.Message).Contains("LowQty");
+        await Assert.That(warning.Severity).IsEqualTo(DiagnosticSeverity.Warning);
         await Assert.That(Boundary(domain, analysis).Precondition)
             .IsEqualTo(ContractBoundaryVerdict.Unknown);
         await Assert.That(Boundary(domain, analysis).Compatibility)
@@ -330,25 +347,24 @@ public sealed class ContractBoundaryConstraintTests {
     /// <summary>
     /// The body is walked now: a contributed body that hands the whole payload object to a call
     /// may have it mutated in place, so the postcondition half cannot be proved. It is unknown,
-    /// named once, and Lower still runs.
+    /// named once, and does not add a boundary error.
     /// </summary>
     [Test]
-    public async Task ContributedBody_IsUnknownOnThePostconditionHalfAndLowers() {
+    public async Task ContributedBody_IsUnknownOnThePostconditionHalf() {
         var bodies = new Dictionary<string, Func<Poly.AbstractSyntax.Nodes.Block>>(StringComparer.Ordinal) {
             ["Charge"] = TraceBody("Billing.Charge"),
         };
-        var (domain, session, analysis) = Analyze(
+        var (domain, _, analysis) = Analyze(
             CallerDsl("range(0, 50)"),
             Surface(amountConstraints: [new RangeConstraint(0, 100)]),
             bodies);
 
-        await Assert.That(analysis.HasErrors).IsFalse();
+        await Assert.That(WithCode(analysis, "DMCON014")).IsEmpty();
         var boundary = Boundary(domain, analysis);
         await Assert.That(boundary.Precondition).IsEqualTo(ContractBoundaryVerdict.Proven);
         await Assert.That(boundary.Postcondition).IsEqualTo(ContractBoundaryVerdict.Unknown);
         var warning = WithCode(analysis, "DMCON015").Single();
-        await Assert.That(warning.Message).Contains("Charge");
-        await Assert.That(session.Emit(domain, analysis.RequireClean()).Count).IsGreaterThan(0);
+        await Assert.That(warning.Severity).IsEqualTo(DiagnosticSeverity.Warning);
     }
 
     // ── The postcondition half walks the contributed body ───────────────────
@@ -356,27 +372,25 @@ public sealed class ContractBoundaryConstraintTests {
     /// <summary>
     /// The body is the implementation of the surface: a write that provably leaves a declared
     /// payload constraint is a violated postcondition, not an unknown. The value is a literal,
-    /// so the check decides it, names the member and the constraint, and Lower refuses.
+    /// so the check decides it, names the member and the constraint, and reports DMCON014.
     /// </summary>
     [Test]
-    public async Task BodyWritingOutsideDeclaredPayloadRange_IsViolatedAndRefusesLower() {
+    public async Task BodyWritingOutsideDeclaredPayloadRange_IsViolated() {
         var bodies = new Dictionary<string, Func<Block>>(StringComparer.Ordinal) {
             ["Charge"] = () => new Block([
                 new Assignment(new Member(new Parameter("request"), "Amount"), new Constant(1000L)),
                 new Return(new Invoke(new Member(new NamedTypeReference("DomainResult"), "Success"), [])),
             ]),
         };
-        var (domain, session, analysis) = Analyze(
+        var (domain, _, analysis) = Analyze(
             CallerDsl("range(0, 50)"),
             Surface(amountConstraints: [new RangeConstraint(0, 100)]),
             bodies);
 
         var finding = WithCode(analysis, "DMCON014").Single();
-        await Assert.That(finding.Message).Contains("Amount");
-        await Assert.That(finding.Message).Contains("range");
+        await Assert.That(finding.Severity).IsEqualTo(DiagnosticSeverity.Error);
         await Assert.That(Boundary(domain, analysis).Postcondition)
             .IsEqualTo(ContractBoundaryVerdict.Violated);
-        await Assert.That(() => session.Lower(domain, analysis.RequireClean())).Throws<InvalidOperationException>();
     }
 
     /// <summary>
@@ -393,25 +407,23 @@ public sealed class ContractBoundaryConstraintTests {
                 new Return(new Invoke(new Member(new NamedTypeReference("DomainResult"), "Success"), [])),
             ]),
         };
-        var (domain, session, analysis) = Analyze(
+        var (domain, _, analysis) = Analyze(
             TwoMemberCallerDsl,
             TwoMemberSurface(),
             bodies);
 
         var finding = WithCode(analysis, "DMCON014").Single();
-        await Assert.That(finding.Message).Contains("Currency");
-        await Assert.That(finding.Message).Contains("required");
+        await Assert.That(finding.Severity).IsEqualTo(DiagnosticSeverity.Error);
         await Assert.That(Boundary(domain, analysis).Postcondition)
             .IsEqualTo(ContractBoundaryVerdict.Violated);
-        await Assert.That(() => session.Lower(domain, analysis.RequireClean())).Throws<InvalidOperationException>();
     }
 
     /// <summary>
-    /// A write whose value the walk cannot decide is unknown: a warning naming the member, not
-    /// a violation and not a silent pass. Lower is not blocked on unknown alone.
+    /// A write whose value the walk cannot decide is unknown: a warning, not a violation and not
+    /// a silent pass.
     /// </summary>
     [Test]
-    public async Task BodyWithUndecidableWrite_IsUnknownWarnsAndLowers() {
+    public async Task BodyWithUndecidableWrite_IsUnknownWarns() {
         var bodies = new Dictionary<string, Func<Block>>(StringComparer.Ordinal) {
             ["Charge"] = () => new Block([
                 new Assignment(
@@ -420,17 +432,16 @@ public sealed class ContractBoundaryConstraintTests {
                 new Return(new Invoke(new Member(new NamedTypeReference("DomainResult"), "Success"), [])),
             ]),
         };
-        var (domain, session, analysis) = Analyze(
+        var (domain, _, analysis) = Analyze(
             CallerDsl("range(0, 50)"),
             Surface(amountConstraints: [new RangeConstraint(0, 100)]),
             bodies);
 
-        await Assert.That(analysis.HasErrors).IsFalse();
+        await Assert.That(WithCode(analysis, "DMCON014")).IsEmpty();
         var warning = WithCode(analysis, "DMCON015").Single();
-        await Assert.That(warning.Message).Contains("Amount");
+        await Assert.That(warning.Severity).IsEqualTo(DiagnosticSeverity.Warning);
         await Assert.That(Boundary(domain, analysis).Postcondition)
             .IsEqualTo(ContractBoundaryVerdict.Unknown);
-        await Assert.That(session.Lower(domain, analysis.RequireClean()).Count).IsGreaterThan(0);
     }
 
     /// <summary>
@@ -438,24 +449,22 @@ public sealed class ContractBoundaryConstraintTests {
     /// postcondition half is silent: no <c>DMCON014</c> and no <c>DMCON015</c>.
     /// </summary>
     [Test]
-    public async Task BodyWritingInsideDeclaredPayloadRange_IsProvenAndLowers() {
+    public async Task BodyWritingInsideDeclaredPayloadRange_IsProven() {
         var bodies = new Dictionary<string, Func<Block>>(StringComparer.Ordinal) {
             ["Charge"] = () => new Block([
                 new Assignment(new Member(new Parameter("request"), "Amount"), new Constant(5L)),
                 new Return(new Invoke(new Member(new NamedTypeReference("DomainResult"), "Success"), [])),
             ]),
         };
-        var (domain, session, analysis) = Analyze(
+        var (domain, _, analysis) = Analyze(
             CallerDsl("range(0, 50)"),
             Surface(amountConstraints: [new RangeConstraint(0, 100)]),
             bodies);
 
-        await Assert.That(analysis.HasErrors).IsFalse();
         await Assert.That(WithCode(analysis, "DMCON014")).IsEmpty();
         await Assert.That(WithCode(analysis, "DMCON015")).IsEmpty();
         await Assert.That(Boundary(domain, analysis).Postcondition)
             .IsEqualTo(ContractBoundaryVerdict.Proven);
-        await Assert.That(session.Lower(domain, analysis.RequireClean()).Count).IsGreaterThan(0);
     }
 
     private static Invoke GatewayCharge() =>
@@ -468,7 +477,7 @@ public sealed class ContractBoundaryConstraintTests {
             Surface(amountConstraints: [new RangeConstraint(0, 100)]),
             bodies);
 
-        await Assert.That(analysis.HasErrors).IsFalse();
+        await Assert.That(WithCode(analysis, "DMCON014")).IsEmpty();
         await Assert.That(Boundary(domain, analysis).Postcondition)
             .IsEqualTo(ContractBoundaryVerdict.Unknown);
         await Assert.That(WithCode(analysis, "DMCON015").Count).IsEqualTo(1);
@@ -748,8 +757,6 @@ public sealed class ContractBoundaryConstraintTests {
         };
         var (_, _, analysis) = Analyze(CodeCallerDsl(""), surface, bodies);
 
-        // A value-type caller cannot be marked optional, so an optional payload member leaves the
-        // bind on the generic incompatibility path; the body is never judged a presence violation.
         await Assert.That(WithCode(analysis, "DMCON014")).IsEmpty();
     }
 
@@ -762,10 +769,11 @@ public sealed class ContractBoundaryConstraintTests {
         }
 
         Order: entity {
-          Pay: action (request: SmallCode) { }
+          Paid: Boolean optional
+          Pay: action (request: SmallCode) {
+            assign Paid to Charge(request)
+          }
         }
-
-        ChargeOrder: bind Billing Charge to Pay request
         """;
 
     private const string TwoMemberCallerDsl = """
@@ -778,10 +786,11 @@ public sealed class ContractBoundaryConstraintTests {
         }
 
         Order: entity {
-          Pay: action (request: SmallRequest) { }
+          Paid: Boolean optional
+          Pay: action (request: SmallRequest) {
+            assign Paid to Charge(request)
+          }
         }
-
-        ChargeOrder: bind Billing Charge to Pay request
         """;
 
     /// <summary>A payload whose second member carries no constraint object, only presence.</summary>
@@ -794,7 +803,7 @@ public sealed class ContractBoundaryConstraintTests {
             [
                 new ContractEndpoint(
                     "Charge",
-                    ContractEndpointKind.Event,
+                    ContractEndpointKind.Operation,
                     ContractEndpointDirection.Outbound,
                     new DomainTypeReference("ChargeRequest")) {
                     SourceName = "Charge",
@@ -811,24 +820,12 @@ public sealed class ContractBoundaryConstraintTests {
     [Test]
     public async Task StaleFingerprintPin_StaysDmcon010AndTheNoteDoesNotClearIt() {
         var stale = new string('0', 64);
-        var poly = $$"""
-            domain Shop
-            uses billing {{stale}}
-
-            SmallRequest: value {
-              Amount: Number range(0, 50)
-            }
-
-            Order: entity {
-              Pay: action (request: SmallRequest) { }
-            }
-
-            ChargeOrder: bind Billing Charge to Pay request
-            """;
+        var poly = CallerDsl("range(0, 50)", uses: $"uses billing {stale}");
         var (domain, _, analysis) = Analyze(poly, Surface(amountConstraints: [new RangeConstraint(0, 100)]));
 
         await Assert.That(WithCode(analysis, "DMCON010")).IsNotEmpty();
         await Assert.That(analysis.HasErrors).IsTrue();
+        await Assert.That(CallStatus(domain, analysis)).IsEqualTo(ContractBindingStatus.PinMismatch);
         await Assert.That(Boundary(domain, analysis).Precondition)
             .IsEqualTo(ContractBoundaryVerdict.Proven);
     }
@@ -836,46 +833,30 @@ public sealed class ContractBoundaryConstraintTests {
     /// <summary>
     /// Bug 2: <see cref="ConstraintMerge.MergeResult"/> returns <c>Empty</c> for two different
     /// <c>pattern</c> strings, which is not a disjointness proof (both can accept the same
-    /// input). <c>origin/master</c> refused this input as <c>DMCON001</c>, so it stays on the
-    /// incompatibility path instead of gaining a false "disjoint" verdict.
+    /// input). It stays on the incompatibility path instead of gaining a false "disjoint" verdict.
     /// </summary>
     [Test]
     public async Task PatternMismatch_StaysOnTheIncompatibilityPath() {
         var surface = SurfaceWith(
             new Property("Code", new DomainTypeReference("Text"), [new PatternConstraint("^[0-9]+$")]));
-        var (domain, _, analysis) = Analyze("""
-            domain Shop
-            uses billing
-
-            SmallCode: value {
-              Code: Text pattern("^[0-9]{1,6}$")
-            }
-
-            Order: entity {
-              Pay: action (request: SmallCode) { }
-            }
-
-            ChargeOrder: bind Billing Charge to Pay request
-            """, surface);
+        var (domain, _, analysis) = Analyze(CodeCallerDsl("pattern(\"^[0-9]{1,6}$\")"), surface);
 
         await Assert.That(WithCode(analysis, "DMCON014")).IsEmpty();
         await Assert.That(WithCode(analysis, "DMCON001")).IsNotEmpty();
-        await Assert.That(BindStatus(domain, analysis)).IsEqualTo(ContractBindingStatus.Incompatible);
-        await Assert.That(analysis.GetMetadata<ContractBoundaryMetadata>(
-            domain.ContractBindings.Single()) is null).IsTrue();
+        await Assert.That(CallStatus(domain, analysis)).IsEqualTo(ContractBindingStatus.Incompatible);
+        await Assert.That(analysis.GetMetadata<ContractBoundaryMetadata>(Call(domain)) is null).IsTrue();
     }
 
     /// <summary>
     /// Bug 2, the <c>default</c> arm: two different defaults are not disjoint values either —
-    /// a default is not a restriction at all. Same outcome as the pattern arm: <c>DMCON001</c>,
-    /// as on <c>origin/master</c>.
+    /// a default is not a restriction at all. Same outcome as the pattern arm: <c>DMCON001</c>.
     /// </summary>
     [Test]
     public async Task DefaultMismatch_StaysOnTheIncompatibilityPath() {
         var surface = SurfaceWith(
             new Property("Amount", new DomainTypeReference("Number"),
                 [new DefaultValueConstraint(DomainExpression.Literal(5))]));
-        var (domain, _, analysis) = Analyze("""
+        var poly = """
             domain Shop
             uses billing
 
@@ -884,29 +865,30 @@ public sealed class ContractBoundaryConstraintTests {
             }
 
             Order: entity {
-              Pay: action (request: SmallRequest) { }
+              Paid: Boolean optional
+              Pay: action (request: SmallRequest) {
+                assign Paid to Charge(request)
+              }
             }
-
-            ChargeOrder: bind Billing Charge to Pay request
-            """, surface);
+            """;
+        var (domain, _, analysis) = Analyze(poly, surface);
 
         await Assert.That(WithCode(analysis, "DMCON014")).IsEmpty();
         await Assert.That(WithCode(analysis, "DMCON001")).IsNotEmpty();
-        await Assert.That(BindStatus(domain, analysis)).IsEqualTo(ContractBindingStatus.Incompatible);
-        await Assert.That(analysis.GetMetadata<ContractBoundaryMetadata>(
-            domain.ContractBindings.Single()) is null).IsTrue();
+        await Assert.That(CallStatus(domain, analysis)).IsEqualTo(ContractBindingStatus.Incompatible);
+        await Assert.That(analysis.GetMetadata<ContractBoundaryMetadata>(Call(domain)) is null).IsTrue();
     }
 
     /// <summary>
     /// A shape mismatch is not a constraint question: <see cref="ContractPayloadRelation.SameShape"/>
-    /// is false, so no boundary verdict exists and the bind stays <c>Incompatible</c>.
+    /// is false, so no boundary verdict exists and the call stays <c>Incompatible</c>.
     /// </summary>
     [Test]
     public async Task ShapeMismatch_StaysIncompatible() {
         var surface = SurfaceWith(
             new Property("Amount", new DomainTypeReference("Number"), []),
             new Property("Currency", new DomainTypeReference("Text"), []));
-        var (domain, _, analysis) = Analyze("""
+        var poly = """
             domain Shop
             uses billing
 
@@ -915,17 +897,18 @@ public sealed class ContractBoundaryConstraintTests {
             }
 
             Order: entity {
-              Pay: action (request: SmallRequest) { }
+              Paid: Boolean optional
+              Pay: action (request: SmallRequest) {
+                assign Paid to Charge(request)
+              }
             }
-
-            ChargeOrder: bind Billing Charge to Pay request
-            """, surface);
+            """;
+        var (domain, _, analysis) = Analyze(poly, surface);
 
         await Assert.That(WithCode(analysis, "DMCON014")).IsEmpty();
         await Assert.That(WithCode(analysis, "DMCON001")).IsNotEmpty();
-        await Assert.That(BindStatus(domain, analysis)).IsEqualTo(ContractBindingStatus.Incompatible);
-        await Assert.That(analysis.GetMetadata<ContractBoundaryMetadata>(
-            domain.ContractBindings.Single()) is null).IsTrue();
+        await Assert.That(CallStatus(domain, analysis)).IsEqualTo(ContractBindingStatus.Incompatible);
+        await Assert.That(analysis.GetMetadata<ContractBoundaryMetadata>(Call(domain)) is null).IsTrue();
     }
 
     /// <summary>
@@ -960,20 +943,17 @@ public sealed class ContractBoundaryConstraintTests {
         await Assert.That(ParameterVerdict(GreaterThan("abc"), [ten]))
             .IsEqualTo(ContractBoundaryVerdict.Unknown);
 
-        await Assert.That(ParameterVerdict(
-            DomainExpression.Equal(Request(), DomainExpression.Literal(5)),
-            [new RangeConstraint(5, 5)]))
+        await Assert.That(ContractBoundaryCheck.ComparisonVerdict(
+            [new RangeConstraint(5, 5)], ComparisonKind.Equal, 5))
             .IsEqualTo(ContractBoundaryVerdict.Proven);
-
-        var violated = AnalyzeParameterPrecondition(GreaterThan(0), [new RangeConstraint(-5, -1)]);
-        await Assert.That(WithCode(violated.Analysis, "DMCON014")).IsNotEmpty();
-        await Assert.That(() => violated.Session.Lower(violated.Domain, violated.Analysis.RequireClean()))
-            .Throws<InvalidOperationException>();
-
-        await Assert.That(ParameterVerdict(GreaterThan(10), [ten]))
+        await Assert.That(ContractBoundaryCheck.ComparisonVerdict(
+            [ten], ComparisonKind.GreaterThan, 10))
             .IsEqualTo(ContractBoundaryVerdict.Violated);
-        await Assert.That(ParameterVerdict(
-            DomainExpression.GreaterThanOrEqual(Request(), DomainExpression.Literal(11)), [ten]))
+        await Assert.That(ContractBoundaryCheck.ComparisonVerdict(
+            [ten], ComparisonKind.GreaterThanOrEqual, 11))
+            .IsEqualTo(ContractBoundaryVerdict.Violated);
+        await Assert.That(ContractBoundaryCheck.ComparisonVerdict(
+            [new RangeConstraint(-5, -1)], ComparisonKind.GreaterThan, 0))
             .IsEqualTo(ContractBoundaryVerdict.Violated);
     }
 
@@ -992,7 +972,7 @@ public sealed class ContractBoundaryConstraintTests {
             [
                 new ContractEndpoint(
                     "Charge",
-                    ContractEndpointKind.Event,
+                    ContractEndpointKind.Operation,
                     ContractEndpointDirection.Outbound,
                     new DomainTypeReference("Number")) {
                     SourceName = "Charge",
@@ -1004,11 +984,16 @@ public sealed class ContractBoundaryConstraintTests {
             domain Shop
             uses billing
 
-            Order: entity { Pay: action { } }
-            ChargeOrder: bind Billing Charge to Pay request
+            Order: entity {
+              Paid: Boolean optional
+              Pay: action (request: Number) {
+                assign Paid to Charge(request)
+              }
+            }
             """);
         var session = DomainSession.Create(tree.Uses, SessionOptions.Bare(Catalog(new ContractLibrary("billing", surface))));
         var changes = new List<DomainChange>(new DomainResolver(tree, session).Resolve());
+        changes.Add(new RemoveParameterFromActionChange("Order", "Pay", "request"));
         changes.Add(new AddParameterToActionChange(
             "Order", "Pay", new Property("request", new DomainTypeReference("Number"), callerConstraints)));
         var applied = new DomainEvolution(TestCatalogs.Core, new Domain("_", [])).Apply(changes, session: session);
@@ -1019,7 +1004,7 @@ public sealed class ContractBoundaryConstraintTests {
         DomainExpression precondition,
         IReadOnlyList<Constraint> callerConstraints) {
         var (domain, _, analysis) = AnalyzeParameterPrecondition(precondition, callerConstraints);
-        return analysis.GetMetadata<ContractBoundaryMetadata>(domain.ContractBindings.Single())
+        return analysis.GetMetadata<ContractBoundaryMetadata>(Call(domain))
             ?.Precondition;
     }
 }

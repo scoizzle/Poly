@@ -53,7 +53,7 @@ internal enum SkipReason {
 /// </summary>
 public sealed class RoundTripMatrixTests {
     /// <summary>Ratchet on the skips. Raising it is a visible edit; the skips are listed in <see cref="Skips"/>.</summary>
-    internal const int MaxSkips = 13;
+    internal const int MaxSkips = 11;
 
     /// <summary>Ratchet on the expected-failure cells. It can only go down; G-36 deletes the table and asserts it empty.</summary>
     internal const int MaxExpectedFailureCells = 119;
@@ -192,8 +192,6 @@ public sealed class RoundTripMatrixTests {
         ["Effect.CompositeEffect"] = SkipReason.Flattened,
         ["Constraint.RequiredConstraint"] = SkipReason.AnalysisOnly,
         ["Constraint.RelationalConstraint"] = SkipReason.AnalysisOnly,
-        ["ContractEventObservableKind.Action"] = SkipReason.AnalysisOnly,
-        ["ContractEventObservableKind.Stage"] = SkipReason.AnalysisOnly,
     };
 
     /// <summary>Every member the DSL can have a cell for: enum members, effect kinds, constraint kinds and annotation keywords.</summary>
@@ -280,7 +278,7 @@ public sealed class RoundTripMatrixTests {
     [Test]
     public async Task Matrix_IsLarge_AndEveryDimensionHasCells() {
         var cells = RoundTripMatrixCells.All;
-        await Assert.That(cells.Count).IsEqualTo(332);
+        await Assert.That(cells.Count).IsEqualTo(329);
         var expected = new Dictionary<string, int> {
             ["nav"] = 16,
             ["keyword-target"] = 200,
@@ -298,7 +296,7 @@ public sealed class RoundTripMatrixTests {
             ["entity"] = 1,
             ["primitive"] = 10,
             ["declaration"] = 4,
-            ["contract"] = 7,
+            ["contract"] = 4,
             ["expression"] = 7,
             ["builtin"] = 1,
             ["duration"] = 8,

@@ -760,11 +760,11 @@ public sealed class CrossDomainV12Tests {
         var mcp = File(result, "mcp.poly");
         await Assert.That(mcp.Succeeded).IsFalse();
         await Assert.That(mcp.Diagnostics.Any(d => d.Code == "DMCON021")).IsFalse();
-        var removed = mcp.Diagnostics.Where(d =>
-            d.Code == DomainModelDiagnosticCodes.ContractOperationBindRemoved && d.IsError).ToList();
-        await Assert.That(removed.Count).IsEqualTo(2);
-        await Assert.That(removed.Any(d => d.Message.Contains("Record"))).IsTrue();
-        await Assert.That(removed.Any(d => d.Message.Contains("Read"))).IsTrue();
+        var removed = mcp.Diagnostics.Where(d => d.IsError).ToList();
+        await Assert.That(removed.Count).IsEqualTo(1);
+        await Assert.That(removed[0].Message).Contains("bind");
+        await Assert.That(removed[0].Message).Contains("removed");
+        await Assert.That(removed[0].Message).Contains("invoke");
     }
 
     [Test]

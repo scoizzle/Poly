@@ -87,11 +87,11 @@ public sealed class CrossDomainDirectCallCodegenTests {
         var quota = Document(compiled, "mcp.poly").Files.Single(file => file.FileName == "Quota.cs").Source;
         await Assert.That(quota).Contains("public async Task<DomainResult> ReadLimit(");
         await Assert.That(quota).Contains(
-            "await billingEntitlementAccess.ReadTitleAsync(this.EntitlementId!)");
+            "await billingEntitlementAccess.ReadTitleAsync(this.EntitlementId!, ct)");
         await Assert.That(quota).Contains(
-            "await billingEntitlementAccess.CheckPositiveAsync(this.EntitlementId!)");
+            "await billingEntitlementAccess.CheckPositiveAsync(this.EntitlementId!, ct)");
         await Assert.That(quota).Contains("public async Task<DomainResult> Mutate(");
-        await Assert.That(quota).Contains("await billingEntitlementAccess.BumpAsync(this.EntitlementId!)");
+        await Assert.That(quota).Contains("await billingEntitlementAccess.BumpAsync(this.EntitlementId!, ct)");
         await Assert.That(quota).Contains("public async Task<bool> LinkPositive(");
         await Assert.That(quota).DoesNotContain("__BindOperation_");
 
@@ -100,9 +100,9 @@ public sealed class CrossDomainDirectCallCodegenTests {
             "public QuotaActions(McpDbContext db, IBillingEntitlementAccess billingEntitlementAccess)");
         await Assert.That(handlers).Contains("ArgumentNullException.ThrowIfNull(billingEntitlementAccess);");
         await Assert.That(handlers).Contains("PolyRuntimeStorage.JoinAmbientTransaction(_db);");
-        await Assert.That(handlers).Contains("PolyRuntimeStorage.RunEventTransactionAsync(_db, async () =>");
-        await Assert.That(handlers).Contains("await entity.Mutate(_billingEntitlementAccess).ConfigureAwait(false);");
-        await Assert.That(handlers).Contains("await entity.LinkPositive(_billingEntitlementAccess).ConfigureAwait(false)");
+        await Assert.That(handlers).Contains("PolyRuntimeStorage.RunCommitGroupTransactionAsync(_db, async () =>");
+        await Assert.That(handlers).Contains("await entity.Mutate(_billingEntitlementAccess, ct).ConfigureAwait(false);");
+        await Assert.That(handlers).Contains("await entity.LinkPositive(_billingEntitlementAccess, ct).ConfigureAwait(false)");
 
         var integration = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceIntegration.cs").Text;
         await Assert.That(integration).Contains(
@@ -110,7 +110,7 @@ public sealed class CrossDomainDirectCallCodegenTests {
         await Assert.That(integration).Contains("PolyRuntimeStorage.JoinAmbientTransaction(db);");
         await Assert.That(integration).Contains("PolyRuntimeStorage.RequireAmbientTransaction(db, \"Entitlement.Bump\");");
         await Assert.That(integration).Contains(
-            "PolyRuntimeStorage.RunEventTransactionAsync(db, async () => await actions.BumpAsync(Id, ct).ConfigureAwait(false), ct)");
+            "PolyRuntimeStorage.RunCommitGroupTransactionAsync(db, async () => await actions.BumpAsync(Id, ct).ConfigureAwait(false), ct)");
         await Assert.That(integration).Contains(
             "public async Task<DomainResult<string>> ReadTitleAsync(string Id, CancellationToken ct = default)");
         await Assert.That(integration).Contains(".Select(x => new { x.Title })");

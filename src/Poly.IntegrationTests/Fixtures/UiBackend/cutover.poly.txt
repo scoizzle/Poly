@@ -10,10 +10,11 @@ uses persistence
 //
 // Bounded-context seam: ParityReport, ParityRow and ParityObservation live in
 // parity.poly; ParityVerdict is imported from that owning domain through
-// `uses parity`, and Cutover consumes ParityCompleted while carrying
-// ParityReportRef on row mapping. The cutover plan itself owns only rows,
-// slices, statements, problems and the not-evaluated inventory. Evidence rows
-// and slice membership are derived from the parity report by the service.
+// `uses parity`, and Cutover confirms container proof by directly invoking
+// ParityReport.CheckContainerReady while carrying ParityReportRef on row
+// mapping. The cutover plan itself owns only rows, slices, statements, problems
+// and the not-evaluated inventory. Evidence rows and slice membership are
+// derived from the parity report by the service.
 
 CutoverStatus: enum {
   Ready,
@@ -49,8 +50,8 @@ CutoverProblemKind: enum {
 public entity CutoverPlan key(Id) {
   Id: Text unique prefixed("cutover_")
   documentRevision: Text default("")
-  report: ParityReport optional
   parityLinked: Boolean default(false)
+  containerVerified: Boolean default(false)
 
   rows: many CutoverRow
   slices: many CutoverSlice
@@ -61,18 +62,28 @@ public entity CutoverPlan key(Id) {
   // CutoverPlan.IsComplete: true only when the plan has no problems.
   IsComplete: policy { count problems == 0 }
   ParityReady: policy { parityLinked }
+  ReadyRequiresContainerProof: policy { not containerVerified or parityLinked }
 
-  // Cross-domain Parity event/query seams: a CutoverPlan holds a direct
-  // relationship to its ParityReport whose derived stored key is reportId. Row
-  // mapping requires the Parity completion event, and CheckReady is a read-only
-  // query for Deployment.
-  OnParityCompleted: action (request: ParityCompletedPayload) {
+  // Cross-domain Parity direct call: ConfirmContainer invokes the completed
+  // ParityReport's CheckContainerReady and records parity link and container
+  // proof. CheckReady is a read-only query for Deployment.
+  ConfirmContainer: action (subjectText: Text, parityReport: ParityReportRef)
+    require not parityLinked
+    require not containerVerified
+    require Length(subjectText) > 0
+    require Length(subjectText) <= 1024
+  {
+    invoke parityReport.CheckContainerReady(subjectText: subjectText)
     assign parityLinked to true
+    assign containerVerified to true
   }
 
   public action CheckReady (sliceNameText: Text)
     require parityLinked
+    require containerVerified
     require Length(sliceNameText) > 0
+    require Length(sliceNameText) <= 256
+    require count slices > 0
   {
   }
 
@@ -130,6 +141,7 @@ public entity CutoverPlan key(Id) {
   // plan has zero problems.
   EvaluateSlice: action (sliceNameText: Text) -> CutoverSlice
     require parityLinked
+    require containerVerified
     require Length(sliceNameText) > 0
     require Length(sliceNameText) <= 256
     require none slices where name == sliceNameText
@@ -244,4 +256,3 @@ CutoverNotEvaluated: entity key(Id) {
   plan: CutoverPlan
 }
 
-ObserveParityCompleted: bind Parity ParityCompleted to OnParityCompleted request

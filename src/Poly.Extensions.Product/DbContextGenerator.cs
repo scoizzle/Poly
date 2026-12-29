@@ -34,6 +34,8 @@ public sealed partial class DbContextGenerator {
     private readonly StorageDialect _dialect;
     private readonly Dictionary<string, StorageEntity> _storageLookup;
     private readonly bool _implementsStoragePort;
+    private readonly bool _includeOutbox;
+    private readonly bool _includeInbox;
     private readonly string _versionProperty;
     private readonly HashSet<string> _subscriberNames;
     private readonly Dictionary<string, List<SubscriptionWatcher>> _watchersByTarget;
@@ -51,8 +53,10 @@ public sealed partial class DbContextGenerator {
         string? TrackedFieldName);
 
     public DbContextGenerator(Domain domain, StorageModel storageModel,
-        bool implementsStoragePort = false) {
+        bool implementsStoragePort = false, bool includeOutbox = false, bool includeInbox = false) {
         _implementsStoragePort = implementsStoragePort;
+        _includeOutbox = includeOutbox;
+        _includeInbox = includeInbox;
         _domain = domain;
         _entities = domain.Types.OfType<Entity>().ToList();
         _contextName = $"{domain.Name}DbContext";
@@ -70,15 +74,17 @@ public sealed partial class DbContextGenerator {
                     ?? throw new InvalidOperationException(
                         $"Subscription '{subscriber.Name}.{subscription.RelationshipName}' names a navigation the subscriber does not declare.");
                 if (!entitiesByName.TryGetValue(navigation.Target.TypeName, out var target))
-                    throw new InvalidOperationException(
-                        $"Subscription '{subscriber.Name}.{navigation.Name}' targets '{navigation.Target.TypeName}', "
-                        + $"which is not an entity in domain '{domain.Name}'; a cross-library subscription cannot be restored by this DbContext.");
+                    continue;
                 var key = (subscriber.Name, navigation.Name, target.Name);
                 if (!groups.TryGetValue(key, out var group)) {
                     group = (subscriber, target, navigation, []);
                     groups[key] = group;
                 }
                 foreach (var stage in subscription.StageNames) {
+                    // Stage subscriptions may still name a refused action in an errored model; the
+                    // stage registry restores only real stages on the target.
+                    if (!target.Stages.Any(candidate => string.Equals(candidate.Name, stage, StringComparison.Ordinal)))
+                        continue;
                     if (!group.Stages.Contains(stage, StringComparer.Ordinal))
                         group.Stages.Add(stage);
                 }
@@ -169,6 +175,28 @@ public sealed partial class DbContextGenerator {
             entityConfigMethods.Add(BuildEntityConfig(entity));
         }
 
+        if (_includeOutbox) {
+            var outboxSet = new Invoke(new TypeReference("Set")) {
+                TypeArguments = [new TypeReference(SubscriptionOutboxFacts.EntityName)]
+            };
+            props.Add(new PropertyDefinitionNode(
+                SubscriptionOutboxFacts.DbSetName,
+                new NamedTypeReference("DbSet",
+                    TypeArguments: [new NamedTypeReference(SubscriptionOutboxFacts.EntityName)]),
+                Getter: new PropertyGetterDefinitionNode(Body: outboxSet)));
+        }
+
+        if (_includeInbox) {
+            var inboxSet = new Invoke(new TypeReference("Set")) {
+                TypeArguments = [new TypeReference(SubscriptionOutboxFacts.InboxEntityName)]
+            };
+            props.Add(new PropertyDefinitionNode(
+                SubscriptionOutboxFacts.InboxDbSetName,
+                new NamedTypeReference("DbSet",
+                    TypeArguments: [new NamedTypeReference(SubscriptionOutboxFacts.InboxEntityName)]),
+                Getter: new PropertyGetterDefinitionNode(Body: inboxSet)));
+        }
+
         if (implementsUnitOfWork) {
             props.Add(new PropertyDefinitionNode(
                 "IsActive",
@@ -178,6 +206,11 @@ public sealed partial class DbContextGenerator {
                         new Member(new Member(new ThisReference(), "Database"), "CurrentTransaction"),
                         new LogicalPattern(LogicalPatternKind.Not, new ConstantPattern(new Constant(null!)))))));
         }
+
+        if (_includeOutbox)
+            entityConfigMethods.Add(BuildOutboxConfig());
+        if (_includeInbox)
+            entityConfigMethods.Add(BuildInboxConfig());
 
         // Relationships come after every entity block: each one needs both ends' keys, declared above.
         entityConfigMethods.AddRange(BuildRelationshipConfigs());

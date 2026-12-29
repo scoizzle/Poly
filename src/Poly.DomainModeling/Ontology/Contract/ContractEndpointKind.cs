@@ -1,8 +1,7 @@
 namespace Poly.DomainModeling.Ontology.Contract;
 
 public enum ContractEndpointKind {
-    Operation,
-    Event
+    Operation
 }
 
 public enum ContractEndpointDirection {

@@ -108,8 +108,6 @@ public sealed class ExportRoundTripOrderTests {
             .IsEqualTo(string.Join(",", model1.Functions.Select(f => f.Name)));
         await Assert.That(string.Join(",", model2.ImportedContracts.Select(c => c.Name)))
             .IsEqualTo(string.Join(",", model1.ImportedContracts.Select(c => c.Name)));
-        await Assert.That(string.Join(",", model2.ContractBindings.Select(b => b.Name)))
-            .IsEqualTo(string.Join(",", model1.ContractBindings.Select(b => b.Name)));
         // The printer drops `temporal` and Load re-supplies it; that loss is G-18's documented non-goal.
         await Assert.That(string.Join(",", model2.Extensions.Where(e => e != LibraryCatalog.TemporalId)))
             .IsEqualTo(string.Join(",", model1.Extensions.Where(e => e != LibraryCatalog.TemporalId)));

@@ -39,8 +39,9 @@ public sealed partial class DomainModuleLowering {
     private static List<Node> StagePolicyGuards(
         Action? action, Entity entity, string? policyStageName, string? stageEnumTypeName,
         Node subject, Func<Stage, string>? messageSuffix, Node resultType, Func<FailureLowering.Spec, Node> failureReturn,
-        Domain domain, INodeMetadataProvider analysis, Func<Policy, LoweredExpression?>? inlinePolicy = null) {
-        var name = action?.Name ?? "Create";
+        Domain domain, INodeMetadataProvider analysis, Func<Policy, LoweredExpression?>? inlinePolicy = null,
+        string? actionNameOverride = null) {
+        var name = action?.Name ?? actionNameOverride ?? "Create";
         var checks = new List<Node>();
         bool Emitted(Policy policy) {
             if (action is not null && PolicyGuardFacts.SuppressesStageGate(action, policy))

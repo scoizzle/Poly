@@ -1,18 +1,16 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
-using Poly.DomainModeling.Ontology.Contract;
 
 using Action = Poly.DomainModeling.Ontology.Action;
 
 namespace Poly.DomainModeling.Lowering;
 
 /// <summary>
-/// The generator-side rule for a consumer event-handler action that never touches its receiver:
-/// an entity-level action with an empty effect list and only inline payload guards (no named
-/// policy, stage gate, automatic transition, contract-event hook, or operation bind). Such an
-/// action lowers to a receiver-free static invoker on the entity (in a workspace domain), so the
-/// generated Host bridge and the workspace simulator can run its payload validation without
-/// loading a target row, while the normal key-addressed instance method stays unchanged.
+/// The generator-side rule for a receiver-independent action: an entity-level action with an
+/// empty effect list and only inline payload guards (no named policy, stage gate, automatic
+/// transition, or subscription hook). Such an action lowers to a receiver-free static invoker on
+/// the entity (in a workspace domain), while the normal key-addressed instance method stays
+/// unchanged.
 /// </summary>
 public static class StatelessActionFacts {
     /// <summary>True when <paramref name="action"/> is a receiver-independent payload-validation action.</summary>
@@ -31,24 +29,13 @@ public static class StatelessActionFacts {
             return false;
         if (EffectHelpers.HasAutomaticTransitions(entity))
             return false;
-        if (DomainModuleLowering.ActionDispatchesContractEventHook(domain, entity, action.Name))
+        if (DomainModuleLowering.ActionDispatchesSubscriptionHook(domain, entity, action.Name))
             return false;
         var entityNames = domain.Types.OfType<Entity>()
             .Select(candidate => candidate.Name)
             .ToHashSet(StringComparer.Ordinal);
         foreach (var parameter in action.Parameters) {
             if (entityNames.Contains(parameter.Type.TypeName))
-                return false;
-        }
-        foreach (var binding in domain.ContractBindings) {
-            if (!string.Equals(binding.ActionName, action.Name, StringComparison.Ordinal))
-                continue;
-            var contract = domain.ImportedContracts.FirstOrDefault(candidate =>
-                string.Equals(candidate.Name, binding.ContractName, StringComparison.Ordinal));
-            var endpoint = contract?.Endpoints.FirstOrDefault(candidate =>
-                string.Equals(candidate.Name, binding.EndpointName, StringComparison.Ordinal)
-                || string.Equals(candidate.SourceName ?? candidate.Name, binding.EndpointName, StringComparison.Ordinal));
-            if (endpoint is null || endpoint.Kind != ContractEndpointKind.Event)
                 return false;
         }
         var parameters = action.Parameters

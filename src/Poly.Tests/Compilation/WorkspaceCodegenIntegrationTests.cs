@@ -42,46 +42,6 @@ public sealed class WorkspaceCodegenIntegrationTests {
         }
         """;
 
-    private const string Authoring = """
-        domain Authoring
-
-        public value ProposalAcceptedPayload {
-          documentId: Text
-          revision: Number
-        }
-
-        public entity Proposal key(Id) {
-          Id: Text
-          Revision: Number default(0)
-          Open: stage {
-            public action Accept (request: ProposalAcceptedPayload) {
-              transition to Accepted
-            }
-          }
-          Accepted: stage { }
-        }
-
-        ProposalAccepted: event ProposalAcceptedPayload on Proposal.Accepted
-        """;
-
-    private const string Realtime = """
-        domain Realtime
-        uses sqlite
-        uses authoring
-
-        DocumentFeed: entity {
-          Id: Text
-          proposal: Proposal optional
-          Revision: Number default(0)
-          DocumentId: Text default("")
-          Accepted: action (request: ProposalAcceptedPayload) {
-            assign Revision to 7
-          }
-        }
-
-        ObserveProposalAccepted: bind Authoring ProposalAccepted to Accepted request
-        """;
-
     private static WorkspaceCompiler Workspace() =>
         HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds);
 
@@ -135,8 +95,6 @@ public sealed class WorkspaceCodegenIntegrationTests {
         var compiled = Workspace().Compile([
             new WorkspaceDocument("billing.poly", workspaceSourceBilling),
             new WorkspaceDocument("mcp.poly", Mcp),
-            new WorkspaceDocument("authoring.poly", Authoring),
-            new WorkspaceDocument("realtime.poly", Realtime),
         ]);
         await Assert.That(compiled.Succeeded).IsTrue().Because(
             string.Join("; ", compiled.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
@@ -163,105 +121,14 @@ public sealed class WorkspaceCodegenIntegrationTests {
 
         var host = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceHost.cs").Text;
         await Assert.That(host).DoesNotContain("OperationsAdapter");
-        await Assert.That(host).Contains("public sealed partial class AuthoringProposalAcceptedEventDispatcher");
+        await Assert.That(host).DoesNotContain("EventDispatcher");
         var integration = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceIntegration.cs").Text;
         await Assert.That(integration).DoesNotContain("BillingContractOperations");
         await Assert.That(integration).Contains("public sealed class BillingEntitlementAccessAdapter : global::Poly.Generated.Billing.IBillingEntitlementAccess");
         await Assert.That(integration).Contains("public BillingEntitlementAccessAdapter(Func<global::Billing.BillingDbContext> dbContextFactory)");
         await Assert.That(integration).Contains("PolyRuntimeStorage.JoinAmbientTransaction(db);");
         await Assert.That(integration).DoesNotContain("OperationsAdapter");
-        await Assert.That(integration).Contains("public RealtimeObserveProposalAcceptedEventHandler(Func<global::Realtime.RealtimeDbContext> dbContextFactory)");
         await Assert.That(integration).DoesNotContain("AttachTo(");
-        await Assert.That(integration).Contains("global::Authoring.IProposalAcceptedHandler");
-        await Assert.That(integration).Contains("Handle(string aggregateId, long version, string documentId, long revision)");
-
-        var authoring = Document(compiled, "authoring.poly");
-        await Assert.That(authoring.Files.Single(file => file.FileName == "Poly.Types.cs").Source)
-            .Contains("public interface IProposalAcceptedHandler");
-        var proposal = authoring.Files.Single(file => file.FileName == "Proposal.cs").Source;
-        await Assert.That(proposal).DoesNotContain("ProposalAcceptedHandler { get; set; }");
-        await Assert.That(proposal).Contains("IProposalAcceptedHandler? proposalAcceptedHandler");
-        await Assert.That(proposal).Contains("proposalAcceptedHandler.Handle(this.Id, this._eventVersion, request.DocumentId, request.Revision)");
-    }
-
-    [Test]
-    public async Task WorkspaceCompile_EventPayloadFieldWithoutSource_IsPositionedFailClosedDiagnostic() {
-        const string authoring = """
-            domain Authoring
-            public value ProposalAcceptedPayload {
-              documentId: Text
-              revision: Number
-            }
-            public entity Proposal key(Id) {
-              Id: Text
-              public action FastTrack (note: Text) { }
-            }
-            ProposalAccepted: event ProposalAcceptedPayload on Proposal.FastTrack
-            """;
-        var compiled = Workspace().Compile([new WorkspaceDocument("authoring.poly", authoring)]);
-        var document = Document(compiled, "authoring.poly");
-        await Assert.That(document.Succeeded).IsFalse();
-        var diagnostic = document.Diagnostics.Single(candidate =>
-            candidate.Code == "DMCON023" && candidate.IsError);
-        await Assert.That(diagnostic.Placed).IsTrue();
-        await Assert.That(diagnostic.Line).IsGreaterThan(1);
-        await Assert.That(diagnostic.Message).Contains("ProposalAccepted");
-        await Assert.That(diagnostic.Message).Contains("documentId");
-        await Assert.That(diagnostic.Message).Contains("FastTrack");
-    }
-
-    [Test]
-    public async Task WorkspaceCompile_PrimitiveEventParametersAndStageDispatchedVariant_SourcePayloadAndDispatch() {
-        const string authoring = """
-            domain Authoring
-            public value ProposalAcceptedPayload {
-              documentId: Text
-              revision: Number
-            }
-            public entity Proposal initial(Open) key(Id) {
-              Id: Text
-              Open: stage {
-                public action FastTrack (documentId: Text, revision: Number) {
-                  transition to Accepted
-                }
-              }
-              Accepted: stage { }
-            }
-            ProposalAccepted: event ProposalAcceptedPayload on Proposal.Accepted
-            """;
-        var primitive = Workspace().Compile([new WorkspaceDocument("authoring.poly", authoring)]);
-        await Assert.That(primitive.Succeeded).IsTrue().Because(
-            string.Join("; ", primitive.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
-        var primitiveProposal = Document(primitive, "authoring.poly")
-            .Files.Single(file => file.FileName == "Proposal.cs").Source;
-        await Assert.That(primitiveProposal).Contains("proposalAcceptedHandler.Handle(this.Id, this._eventVersion, documentId, revision)");
-
-        const string staged = """
-            domain Authoring
-            public value PingPayload {
-              Tag: Text
-            }
-            public entity Proposal initial(Open) key(Id) {
-              Id: Text
-              Tag: Text default("x")
-              Draft: stage {
-                public action Push (tag: Text) { }
-              }
-              Open: stage {
-                public action Push (tag: Text) {
-                  transition to Done
-                }
-              }
-              Done: stage { }
-            }
-            Ping: event PingPayload on Proposal.Done
-            """;
-        var dispatched = Workspace().Compile([new WorkspaceDocument("authoring.poly", staged)]);
-        await Assert.That(dispatched.Succeeded).IsTrue().Because(
-            string.Join("; ", dispatched.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
-        var stagedProposal = Document(dispatched, "authoring.poly")
-            .Files.Single(file => file.FileName == "Proposal.cs").Source;
-        await Assert.That(stagedProposal).Contains("pingHandler.Handle(this.Id, this._eventVersion, tag)");
     }
 
     [Test]

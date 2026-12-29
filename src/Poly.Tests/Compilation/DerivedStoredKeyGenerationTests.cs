@@ -21,15 +21,13 @@ public sealed class DerivedStoredKeyGenerationTests {
         domain Producer
         uses sqlite
 
-        public value FiredPayload { note: Text }
-
         public entity Run key(Id) {
           Id: Text unique prefixed("run_")
-          fired: Boolean default(false)
-          public action Fire (note: Text) { assign fired to true }
+          Draft: stage {
+            public action Fire (note: Text) { transition to Fired }
+          }
+          Fired: stage { }
         }
-
-        Fired: event FiredPayload on Run.Fire
         """;
 
     private const string Consumer = """
@@ -50,12 +48,10 @@ public sealed class DerivedStoredKeyGenerationTests {
           Mirror: action () {
             assign label to runId
           }
-          OnFired: action (request: FiredPayload) {
+          when run Fired {
             assign fired to true
           }
         }
-
-        ObserveFired: bind Producer Fired to OnFired request
         """;
 
     private static WorkspaceCompileResult Compile() {
@@ -140,14 +136,14 @@ public sealed class DerivedStoredKeyGenerationTests {
         var entity = files["Consumer/Projection.cs"];
 
         await Assert.That(entity).Contains("public string RunId { get; private set; } = default!;");
-        await Assert.That(entity).Contains("Create(string runId)");
+        await Assert.That(entity).Contains("Create(string runId, bool? fired = default)");
         await Assert.That(entity).Contains("DomainFailure.Required(\"'runId' is required.\", \"Projection.runId\")");
         await Assert.That(entity).DoesNotContain("Producer.Run");
         await Assert.That(entity).DoesNotContain("public Run ");
         await Assert.That(entity).DoesNotContain("Run? Run");
         await Assert.That(entity).DoesNotContain("Run Run");
         await Assert.That(entity).Contains("this.RunId == \"blocked\"");
-        await Assert.That(entity).Contains("this.Label = __assignValue0;");
+        await Assert.That(entity).Contains("public DomainResult Update(string label)");
     }
 
     [Test]
@@ -172,7 +168,7 @@ public sealed class DerivedStoredKeyGenerationTests {
         await Assert.That(program).Contains("public ProjectionReadDto(string v0, string v1, string v2, bool v3)");
         await Assert.That(program).Contains("public string RunId { get; }");
         await Assert.That(program).Contains("[Required]\n    public string? RunId { get; init; }");
-        await Assert.That(program).Contains("actions.CreateAsync(dto.RunId!)");
+        await Assert.That(program).Contains("actions.CreateAsync(dto.RunId!, dto.Fired)");
         await Assert.That(program).Contains("new ProjectionReadDto(__row.Id, __row.RunId, __row.Label, __row.Fired)");
         await Assert.That(http).Contains("\"runId\": \"sample\"");
     }
@@ -223,8 +219,7 @@ public sealed class DerivedStoredKeyGenerationTests {
         var files = Files();
         var handlers = files["Consumer/ConsumerHandlers.cs"];
 
-        await Assert.That(handlers).Contains("_db.Projections.Where(x => x.RunId == aggregateId)");
-        await Assert.That(handlers).Contains("EF.Functions.Collate(x.RunId, \"BINARY\") != \"\"");
+        await Assert.That(handlers).Contains("x.RunId == aggregateId");
         await Assert.That(handlers).DoesNotContain("_db.Projections.Where(x => x.Run == aggregateId)");
     }
 

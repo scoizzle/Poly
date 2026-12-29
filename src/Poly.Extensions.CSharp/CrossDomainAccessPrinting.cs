@@ -1,5 +1,6 @@
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Contract;
@@ -24,7 +25,7 @@ public sealed class CrossDomainAccessPlan {
     private readonly Dictionary<string, Dictionary<string, PropertyShape>> _properties;
     private readonly HashSet<MethodKey> _asyncMethods;
     private readonly HashSet<MethodKey> _mutatingMethods;
-    private readonly IReadOnlySet<string> _asyncEventHandlerInterfaces;
+    private readonly IReadOnlySet<string> _asyncSubscriptionInterfaces;
 
     private CrossDomainAccessPlan(
         Dictionary<string, Dictionary<string, PortBinding>> portMethods,
@@ -33,14 +34,14 @@ public sealed class CrossDomainAccessPlan {
         Dictionary<string, Dictionary<string, PropertyShape>> properties,
         HashSet<MethodKey> asyncMethods,
         HashSet<MethodKey> mutatingMethods,
-        IReadOnlySet<string> asyncEventHandlerInterfaces) {
+        IReadOnlySet<string> asyncSubscriptionInterfaces) {
         _portMethods = portMethods;
         _types = types;
         _methodsByType = methodsByType;
         _properties = properties;
         _asyncMethods = asyncMethods;
         _mutatingMethods = mutatingMethods;
-        _asyncEventHandlerInterfaces = asyncEventHandlerInterfaces;
+        _asyncSubscriptionInterfaces = asyncSubscriptionInterfaces;
     }
 
     /// <summary>Builds the plan for one domain and every module type definition lowered for it.</summary>
@@ -48,17 +49,17 @@ public sealed class CrossDomainAccessPlan {
         Create(domain, moduleTypes, new HashSet<string>(StringComparer.Ordinal));
 
     /// <summary>
-    /// Builds the plan, treating each named contract-event handler interface as async: its producer's
-    /// dispatch awaits <c>HandleAsync</c>, and the interface gains that method. Interfaces not named
-    /// keep the existing synchronous <c>Handle</c> dispatch.
+    /// Builds the plan, treating every subscription hook interface as async: its producer's
+    /// dispatch awaits <c>HandleAsync</c> with the caller cancellation token, and the interface
+    /// exposes only that async method.
     /// </summary>
     public static CrossDomainAccessPlan Create(
         Domain domain,
         IReadOnlyList<TypeDefinitionNode> moduleTypes,
-        IReadOnlySet<string> asyncEventHandlerInterfaces) {
+        IReadOnlySet<string> asyncSubscriptionInterfaces) {
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(moduleTypes);
-        ArgumentNullException.ThrowIfNull(asyncEventHandlerInterfaces);
+        ArgumentNullException.ThrowIfNull(asyncSubscriptionInterfaces);
 
         var portMethods = new Dictionary<string, Dictionary<string, PortBinding>>(StringComparer.Ordinal);
         foreach (var contract in domain.ImportedContracts) {
@@ -110,6 +111,12 @@ public sealed class CrossDomainAccessPlan {
             properties[type.Name] = propertyMap;
         }
 
+        bool IsHookInterface(string name) =>
+            asyncSubscriptionInterfaces.Contains(name)
+            || (types.TryGetValue(name, out var hookType)
+                && (hookType.Methods ?? []).Any(method =>
+                    string.Equals(method.Name, SubscriptionHookFacts.HandlerMethodName, StringComparison.Ordinal)));
+
         var edges = new Dictionary<MethodKey, HashSet<MethodKey>>();
         var directAsync = new HashSet<MethodKey>();
         var directMutation = new HashSet<MethodKey>();
@@ -125,9 +132,9 @@ public sealed class CrossDomainAccessPlan {
                 Traverse(method.Body, scope, (node, currentScope) => {
                     if (node is not Invoke invoke)
                         return;
-                    if (invoke.Delegate is Member { MemberName: "Handle", Value: Parameter eventPort }
+                    if (invoke.Delegate is Member { MemberName: SubscriptionHookFacts.HandlerMethodName, Value: Parameter eventPort }
                         && ModuleTypeName(eventPort.TypeReference) is { } eventInterface
-                        && asyncEventHandlerInterfaces.Contains(eventInterface)) {
+                        && IsHookInterface(eventInterface)) {
                         portHit = true;
                     }
                     if (Classify(invoke, currentScope, portMethods, types, methodsByType, properties) is { } classified) {
@@ -152,7 +159,7 @@ public sealed class CrossDomainAccessPlan {
         var asyncMethods = Fixpoint(directAsync, edges);
         var mutatingMethods = Fixpoint(directMutation, edges);
         return new CrossDomainAccessPlan(
-            portMethods, types, methodsByType, properties, asyncMethods, mutatingMethods, asyncEventHandlerInterfaces);
+            portMethods, types, methodsByType, properties, asyncMethods, mutatingMethods, asyncSubscriptionInterfaces);
     }
 
     private static HashSet<MethodKey> Fixpoint(HashSet<MethodKey> seed, Dictionary<MethodKey, HashSet<MethodKey>> edges) {
@@ -230,24 +237,28 @@ public sealed class CrossDomainAccessPlan {
             return changed ? type with { Methods = rewrittenInterface } : type;
         }
         if (type.Form == TypeDeclarationForm.Interface
-            && _asyncEventHandlerInterfaces.Contains(type.Name)
-            && type.Methods is { Count: > 0 } handlerMethods) {
-            var rewrittenHandlers = new List<MethodDefinitionNode>(handlerMethods);
-            var added = false;
-            foreach (var method in handlerMethods) {
-                if (!string.Equals(method.Name, "Handle", StringComparison.Ordinal)
-                    || rewrittenHandlers.Any(candidate => string.Equals(candidate.Name, "HandleAsync", StringComparison.Ordinal)))
+            && (type.Methods ?? []).Any(method =>
+                string.Equals(method.Name, SubscriptionHookFacts.HandlerMethodName, StringComparison.Ordinal)
+                || string.Equals(method.Name, "Handle", StringComparison.Ordinal))) {
+            var rewrittenHandlers = new List<MethodDefinitionNode>(type.Methods!.Count);
+            var changed = false;
+            foreach (var method in type.Methods!) {
+                if (!string.Equals(method.Name, SubscriptionHookFacts.HandlerMethodName, StringComparison.Ordinal)
+                    && !string.Equals(method.Name, "Handle", StringComparison.Ordinal)) {
+                    rewrittenHandlers.Add(method);
                     continue;
-                var parameters = new List<Parameter>(method.Parameters ?? []) {
-                    new("ct", new NamedTypeReference("CancellationToken"), new Default()),
-                };
-                rewrittenHandlers.Add(new MethodDefinitionNode(
-                    "HandleAsync",
-                    WrapTask(method.ReturnType),
-                    Parameters: parameters));
-                added = true;
+                }
+                var methodParameters = new List<Parameter>(method.Parameters ?? []);
+                if (!methodParameters.Any(parameter => string.Equals(parameter.Name, "ct", StringComparison.Ordinal)))
+                    methodParameters.Add(new Parameter("ct", new NamedTypeReference("CancellationToken"), new Default()));
+                rewrittenHandlers.Add(method with {
+                    Name = SubscriptionHookFacts.HandlerMethodName,
+                    ReturnType = WrapTask(method.ReturnType),
+                    Parameters = methodParameters,
+                });
+                changed = true;
             }
-            if (added)
+            if (changed)
                 return type with { Methods = rewrittenHandlers };
         }
         if (type.Methods is not { Count: > 0 } methods)
@@ -257,9 +268,24 @@ public sealed class CrossDomainAccessPlan {
         foreach (var method in methods) {
             var key = new MethodKey(type.Name, method.Name);
             var isAsync = _asyncMethods.Contains(key);
+            IReadOnlyList<Parameter>? parameters = method.Parameters;
+            string? cancellationTokenName = null;
+            if (isAsync) {
+                var list = new List<Parameter>(method.Parameters ?? []);
+                cancellationTokenName = "ct";
+                var usedNames = list.Select(parameter => parameter.Name).ToHashSet(StringComparer.Ordinal);
+                for (var suffix = 2; usedNames.Contains(cancellationTokenName); suffix++)
+                    cancellationTokenName = "ct" + suffix;
+                list.Add(new Parameter(cancellationTokenName, new NamedTypeReference("CancellationToken"), new Default()));
+                parameters = list;
+            }
             if (method.Body is null) {
                 if (isAsync) {
-                    rewritten.Add(method with { ReturnType = WrapTask(method.ReturnType), IsAsync = true });
+                    rewritten.Add(method with {
+                        Parameters = parameters,
+                        ReturnType = WrapTask(method.ReturnType),
+                        IsAsync = true,
+                    });
                     typeChanged = true;
                 }
                 else {
@@ -268,6 +294,7 @@ public sealed class CrossDomainAccessPlan {
                 continue;
             }
             var scope = InitialScope(type.Name, method);
+            scope.CancellationTokenName = cancellationTokenName;
             var body = Rewrite(method.Body, scope);
             if (!isAsync && ReferenceEquals(body, method.Body)) {
                 rewritten.Add(method);
@@ -276,6 +303,7 @@ public sealed class CrossDomainAccessPlan {
             typeChanged = true;
             rewritten.Add(method with {
                 Body = body,
+                Parameters = parameters,
                 IsAsync = isAsync || method.IsAsync,
                 ReturnType = isAsync ? WrapTask(method.ReturnType) : method.ReturnType,
             });
@@ -316,9 +344,10 @@ public sealed class CrossDomainAccessPlan {
     private sealed class Scope {
         public Scope(string currentType) => CurrentType = currentType;
         public string CurrentType { get; }
+        public string? CancellationTokenName { get; set; }
         public Dictionary<string, string> Variables { get; } = new(StringComparer.Ordinal);
         public Scope Clone() {
-            var copy = new Scope(CurrentType);
+            var copy = new Scope(CurrentType) { CancellationTokenName = CancellationTokenName };
             foreach (var (name, type) in Variables)
                 copy.Variables[name] = type;
             return copy;
@@ -736,6 +765,13 @@ public sealed class CrossDomainAccessPlan {
         }
     }
 
+    private bool IsAsyncSubscriptionInterface(string name) =>
+        _asyncSubscriptionInterfaces.Contains(name)
+        || (_types.TryGetValue(name, out var hookType)
+            && (hookType.Methods ?? []).Any(method =>
+                string.Equals(method.Name, SubscriptionHookFacts.HandlerMethodName, StringComparison.Ordinal)
+                || string.Equals(method.Name, "Handle", StringComparison.Ordinal)));
+
     private Node RewriteInvoke(Invoke invoke, Scope scope) {
         ClassifiedInvoke? classified = null;
         if (invoke.Delegate is Member member) {
@@ -756,26 +792,35 @@ public sealed class CrossDomainAccessPlan {
         }
 
         var delegateNode = Rewrite(invoke.Delegate, scope);
-        var eventHook = invoke.Delegate is Member { MemberName: "Handle" } eventMember
+        var eventHook = invoke.Delegate is Member { MemberName: SubscriptionHookFacts.HandlerMethodName } eventMember
             && ResolveType(eventMember.Value, scope, _types, _properties) is { } eventType
-            && _asyncEventHandlerInterfaces.Contains(eventType);
+            && IsAsyncSubscriptionInterface(eventType);
         if (classified?.Port is { } portBinding && delegateNode is Member portMember) {
             delegateNode = new Member(portMember.Value, portBinding.AsyncName);
         }
         else if (eventHook && delegateNode is Member eventMemberNode) {
-            delegateNode = new Member(eventMemberNode.Value, "HandleAsync");
+            delegateNode = new Member(eventMemberNode.Value, SubscriptionHookFacts.HandlerMethodName);
         }
-        var arguments = new Node[invoke.Arguments.Length];
+        var arguments = new List<Node>(invoke.Arguments.Length + 1);
         var argumentsSame = true;
-        for (var i = 0; i < arguments.Length; i++) {
-            arguments[i] = Rewrite(invoke.Arguments[i], scope);
+        for (var i = 0; i < invoke.Arguments.Length; i++) {
+            var argument = Rewrite(invoke.Arguments[i], scope);
             if (classified?.Port is { } keyedBinding
                 && i < keyedBinding.NullableKeyArguments.Count
                 && keyedBinding.NullableKeyArguments[i]
-                && arguments[i] is not NullForgiving) {
-                arguments[i] = new NullForgiving(arguments[i]);
+                && argument is not NullForgiving) {
+                argument = new NullForgiving(argument);
             }
-            argumentsSame &= ReferenceEquals(arguments[i], invoke.Arguments[i]);
+            arguments.Add(argument);
+            argumentsSame &= ReferenceEquals(argument, invoke.Arguments[i]);
+        }
+        var awaitsAsyncCallee = classified?.Port is not null
+            || eventHook
+            || (classified?.Module is { } asyncTarget
+                && _asyncMethods.Contains(new MethodKey(asyncTarget.TypeName, asyncTarget.MethodName)));
+        if (awaitsAsyncCallee) {
+            arguments.Add(new Variable(scope.CancellationTokenName ?? "ct"));
+            argumentsSame = false;
         }
         var typeArguments = invoke.TypeArguments;
         List<Node>? rewrittenTypeArguments = null;
@@ -788,7 +833,7 @@ public sealed class CrossDomainAccessPlan {
         }
         var updated = invoke;
         if (!ReferenceEquals(delegateNode, invoke.Delegate) || !argumentsSame || rewrittenTypeArguments is not null) {
-            updated = new Invoke(delegateNode, arguments);
+            updated = new Invoke(delegateNode, [.. arguments]);
             if (rewrittenTypeArguments is not null || typeArguments.Count > 0)
                 updated = updated with { TypeArguments = rewrittenTypeArguments ?? typeArguments };
         }

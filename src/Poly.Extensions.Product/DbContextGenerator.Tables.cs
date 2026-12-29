@@ -95,24 +95,25 @@ public sealed partial class DbContextGenerator {
         var concurrencyToken = new Invoke(new Member(versionColumn, "IsConcurrencyToken"));
         bodyNodes.Add(new Invoke(new Member(concurrencyToken, "HasDefaultValue"), new Constant(0L)));
 
-        // A workspace entity that produces contract events keeps its per-transition event version
-        // in the private field the lowered action increments. Map that field to a real column so
-        // the version survives DbContext reloads (and matches WorkspaceSimulator's per-invocation
-        // version); otherwise every reload restarts at 0 and reuses idempotency keys.
-        if (EntityProducesContractEvents(entity)) {
-            var eventVersionField = ContractEventVersionNames.FieldName(entity);
-            var eventVersionColumn = ContractEventVersionNames.ColumnName(TakenColumnNames(entity, store));
-            var eventVersion = new Invoke(
+        // A workspace entity that publishes subscription hooks keeps its per-transition
+        // subscription version in the private field the lowered action increments. Map that field
+        // to a real column so the version survives DbContext reloads (and matches the workspace
+        // simulator's per-invocation version); otherwise every reload restarts at 0 and reuses
+        // idempotency keys.
+        if (EntityProducesSubscriptionVersion(entity)) {
+            var subscriptionVersionField = SubscriptionVersionNames.FieldName(entity);
+            var subscriptionVersionColumn = SubscriptionVersionNames.ColumnName(TakenColumnNames(entity, store));
+            var subscriptionVersion = new Invoke(
                 new Member(bParam, "Property"),
-                new Constant(eventVersionField)) {
+                new Constant(subscriptionVersionField)) {
                 TypeArguments = [TypeReference.To(typeof(long))]
             };
-            var mappedEventVersion = new Invoke(
-                new Member(eventVersion, "HasColumnName"),
-                new Constant(eventVersionColumn));
+            var mappedSubscriptionVersion = new Invoke(
+                new Member(subscriptionVersion, "HasColumnName"),
+                new Constant(subscriptionVersionColumn));
             bodyNodes.Add(new Invoke(
-                new Member(mappedEventVersion, "HasField"),
-                new Constant(eventVersionField)));
+                new Member(mappedSubscriptionVersion, "HasField"),
+                new Constant(subscriptionVersionField)));
         }
 
         // Column configurations
@@ -409,11 +410,8 @@ public sealed partial class DbContextGenerator {
         }
     }
 
-    private bool EntityProducesContractEvents(Entity entity) =>
-        DomainAccess.WorkspaceDomainApi(_domain)
-        && _domain.ContractEvents.Any(declaration =>
-            string.Equals(declaration.EntityName, entity.Name, StringComparison.Ordinal)
-            && ContractEventDeclaration.Resolve(_domain, declaration) is not null);
+    private bool EntityProducesSubscriptionVersion(Entity entity) =>
+        Poly.DomainModeling.Lowering.DomainModuleLowering.EntityHasSubscriptionHooks(_domain, entity);
 
     /// <summary>The shadow key's EF property name, shared with the create route's <c>Location</c> (#589).</summary>
     internal static string ShadowKeyName(Entity entity, StorageEntity store) {

@@ -2,7 +2,6 @@
 
 #nullable enable
 
-using System;
 using Poly.Runtime;
 
 namespace University;
@@ -66,7 +65,11 @@ internal class WaitOffer
     }
     internal DomainResult NotifyOfferedSubscribers()
     {
-        var __depth = this.EnterNotifyCascade("Offered");
+        var __depth = this.EnterNotifyCascade();
+        if (__depth < 0)
+        {
+            return DomainResult.Failure(DomainFailure.Cascade("Subscription cascade on entity 'WaitOffer' exceeded max depth (16) while notifying 'Offered'; subscription cycle limit reached.", "University/WaitOffer/Offered"));
+        }
         try
         {
             if (this.Section is { } __subscriber0)
@@ -86,7 +89,11 @@ internal class WaitOffer
     }
     internal DomainResult NotifyCancelledSubscribers(WaitOfferStage? __previousStage)
     {
-        var __depth = this.EnterNotifyCascade("Cancelled");
+        var __depth = this.EnterNotifyCascade();
+        if (__depth < 0)
+        {
+            return DomainResult.Failure(DomainFailure.Cascade("Subscription cascade on entity 'WaitOffer' exceeded max depth (16) while notifying 'Cancelled'; subscription cycle limit reached.", "University/WaitOffer/Cancelled"));
+        }
         try
         {
             if (this.Section is { } __subscriber0)
@@ -118,11 +125,11 @@ internal class WaitOffer
         section.AttachWaitlist(__created);
         return DomainResult<WaitOffer>.Success(__created);
     }
-    private int EnterNotifyCascade(string stageName)
+    private int EnterNotifyCascade()
     {
         if (this._notifyDepth >= 16)
         {
-            throw new InvalidOperationException(string.Concat("Subscription cascade on entity 'WaitOffer' exceeded max depth (16) while notifying '", stageName, "'."));
+            return -1;
         }
         this._notifyDepth++;
         return this._notifyDepth - 1;

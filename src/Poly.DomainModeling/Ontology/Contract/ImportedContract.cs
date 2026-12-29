@@ -53,6 +53,14 @@ public sealed record ImportedContract(
     public IReadOnlyList<EnumType> Enums { get; init; } = [];
 
     /// <summary>
+    /// The producer domain's concrete storage vendor id (<c>sqlite</c>, <c>sqlserver</c>,
+    /// <c>mysql</c>, …) when it uses one, or <c>null</c> for provider-neutral persistence or an
+    /// external provider. This is a deployment fact, not part of <see cref="Fingerprint"/>:
+    /// it decides whether a subscription commit group can join one producer transaction.
+    /// </summary>
+    public string? StoreVendor { get; init; }
+
+    /// <summary>
     /// SHA-256 of the surface and only the surface (spike #413 §3): endpoints, payloads,
     /// public entity names, enum members, public property constraints, public action
     /// preconditions, and the reserved <c>accepts</c> component. Computed, never stored, so

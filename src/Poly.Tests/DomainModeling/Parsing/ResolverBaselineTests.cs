@@ -345,7 +345,7 @@ public sealed class ResolverBaselineTests {
         yield return ("TopLevel.rejection.expected", "mis-unknown-word", "R", Doc("X: widget { }"));
         yield return ("TopLevel.rejection.expected", "mis-eof", "R", "domain A\nX:");
         yield return ("TopLevel.named.kind", "value", "R", Doc("V: value { A: Text B: Number range(0, 9) }"));
-        yield return ("TopLevel.named.kind", "contract", "R", Contract("external src v1", "E: inbound event Text"));
+        yield return ("TopLevel.named.kind", "contract", "R", Contract("external src v1", "E: inbound operation Text"));
         yield return ("TopLevel.named.kind", "bind", "R", Doc("B: bind C E to Go p"));
         yield return ("TopLevel.named.kind", "case", "R", Doc("V: Value { A: Text }"));
         yield return ("TopLevel.named.kind", "str", "R", Doc("V: \"value\" { A: Text }"));
@@ -390,8 +390,8 @@ public sealed class ResolverBaselineTests {
         yield return ("TopLevel.contract.external", "ok", "R", Contract("external src v1", "E: inbound operation Text"));
         yield return ("TopLevel.contract.external", "case", "R", Contract("External src v1", "E: inbound operation Text"));
         yield return ("TopLevel.contract.external", "str", "R", Contract("\"external\" src v1", "E: inbound operation Text"));
-        yield return ("TopLevel.contract.internal", "ok", "R", Contract("internal billing v2", "E: outbound event Number"));
-        yield return ("TopLevel.contract.internal", "mis-number", "R", Contract("5 billing v2", "E: outbound event Number"));
+        yield return ("TopLevel.contract.internal", "ok", "R", Contract("internal billing v2", "E: outbound operation Number"));
+        yield return ("TopLevel.contract.internal", "mis-number", "R", Contract("5 billing v2", "E: outbound operation Number"));
         yield return ("TopLevel.contract.source-string", "ok", "R", Contract("external \"https://x.example/a\\\"b\" \"2024-11-20\"", "E: inbound operation Text"));
         yield return ("TopLevel.contract.source-string", "mis-number", "R", Contract("external 5 v1", "E: inbound operation Text"));
         yield return ("TopLevel.contract.version-string", "ok", "R", Contract("external src \"v\\\\1\"", "E: inbound operation Text"));
@@ -402,17 +402,18 @@ public sealed class ResolverBaselineTests {
         yield return ("TopLevel.contract.inbound", "ok", "R", Contract("external src v1", "E: inbound operation Text"));
         yield return ("TopLevel.contract.inbound", "case", "R", Contract("external src v1", "E: Inbound operation Text"));
         yield return ("TopLevel.contract.inbound", "str", "R", Contract("external src v1", "E: \"inbound\" operation Text"));
-        yield return ("TopLevel.contract.outbound", "ok", "R", Contract("external src v1", "E: outbound event Text"));
-        yield return ("TopLevel.contract.outbound", "str", "R", Contract("external src v1", "E: \"outbound\" event Text"));
+        yield return ("TopLevel.contract.outbound", "ok", "R", Contract("external src v1", "E: outbound operation Text"));
+        yield return ("TopLevel.contract.outbound", "str", "R", Contract("external src v1", "E: \"outbound\" operation Text"));
         yield return ("TopLevel.contract.operation", "ok", "R", Contract("external src v1", "E: inbound operation Boolean"));
         yield return ("TopLevel.contract.operation", "str", "R", Contract("external src v1", "E: inbound \"operation\" Text"));
         yield return ("TopLevel.contract.event", "ok", "R", Contract("external src v1", "E: inbound event P"));
         yield return ("TopLevel.contract.event", "case", "R", Contract("external src v1", "E: inbound Event Text"));
         yield return ("TopLevel.contract.event", "str", "R", Contract("external src v1", "E: inbound \"event\" Text"));
-        yield return ("TopLevel.contract.payload-primitive", "ok", "R", Contract("external src v1", "E: inbound event Number"));
-        yield return ("TopLevel.contract.payload-primitive", "mis-string", "R", Contract("external src v1", "E: inbound event \"Text\""));
-        yield return ("TopLevel.contract.payload-primitive", "duplicate", "R", Contract("external src v1", "E: inbound event Text") + "C: contract external src v1 { }\n");
+        yield return ("TopLevel.contract.payload-primitive", "ok", "R", Contract("external src v1", "E: inbound operation Number"));
+        yield return ("TopLevel.contract.payload-primitive", "mis-string", "R", Contract("external src v1", "E: inbound operation \"Text\""));
+        yield return ("TopLevel.contract.payload-primitive", "duplicate", "R", Contract("external src v1", "E: inbound operation Text") + "C: contract external src v1 { }\n");
         yield return ("TopLevel.word.check", "bind", "R", Doc("B: bind C E to Go p"));
+        yield return ("TopLevel.word.check", "event", "R", Doc("B: event C on Go"));
         yield return ("TopLevel.word.error", "attempt", "R", Doc("V: value"));
 
         // Types
@@ -551,7 +552,7 @@ public sealed class ResolverBaselineTests {
         ("entities", "domain A\nuses temporal\nS: enum { A iri(\"http://e.org/a\"), B }\nX: entity iri(\"http://e.org/x\") key(Code) {\n  Code: Text length(3, 5) pattern(\"^a\\\"b$\")\n  N: Number range(-5, 10) default(1.5)\n  Number: Text\n  St: S\n  Due: Date optional label(\"due\")\n  Kids: many Y via parent\n}\nY: entity {\n  parent: X\n}\n"),
         ("stages", "domain A\nX: entity initial(Draft) {\n  Kids: many Y\n  Draft: stage require P {\n    entry { assign N to 2 }\n    when any Kids Done { transition to Done }\n    Go: action { transition to Done }\n  }\n  Done: stage { }\n  N: Number\n  P: policy { N > 1 }\n}\nY: entity {\n  Done: stage { }\n}\n"),
         ("effects", "domain A\nX: entity {\n  N: Number\n  Kids: many Y\n  Go: action (n: Number) {\n    if (n > 1) { assign N to n } else { create in Kids { Q: 1 } }\n    for k in Kids where Q > 0 { link Kids to k }\n    for Kids as k where k Ok invoke k.Pay(q: 2)\n    create Y { Q: \"a\\\"b\" }\n    invoke Done\n  }\n  Done: action { }\n}\nY: entity {\n  Q: Number\n  Ok: policy { Q > 0 }\n  Pay: action (q: Number) { }\n}\n"),
-        ("toplevel", "domain A\nfunction Twice(a: Number): Number = a * 2\nV: value { A: Text B: Number }\npublic value W { C: Boolean }\nC: contract external \"src\" v1 {\n  P: value { A: Text }\n  E: inbound operation P\n  F: outbound event Text\n}\npublic entity X {\n  Go: action (p: P) { }\n  public action Run { }\n}\nB: bind C E to Go p\n"),
+        ("toplevel", "domain A\nfunction Twice(a: Number): Number = a * 2\nV: value { A: Text B: Number }\npublic value W { C: Boolean }\nC: contract external \"src\" v1 {\n  P: value { A: Text }\n  E: inbound operation P\n  F: outbound operation Text\n}\npublic entity X {\n  Go: action (p: P) { }\n  public action Run { }\n}\n"),
         ("expressions", "domain A\nuses temporal\nX: entity {\n  Due: Date\n  Kids: many Y\n  Late: policy { Now - 3 Days > Due and count Kids > 2 }\n  Big: policy { sum Kids Q >= 10 or any Kids where Q > 1 }\n  M: policy { match { Kids exists -> true, else -> false } }\n}\nY: entity {\n  Q: Number\n}\n"),
     ];
 

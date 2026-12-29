@@ -67,8 +67,6 @@ public class DomainChangeFailClosedTests {
         typeof(AddEnumTypeChange),
         typeof(AddFunctionChange),
         typeof(AddImportedContractChange),
-        typeof(AddContractBindingChange),
-        typeof(AddContractEventDeclarationChange),
     ];
 
     private static IReadOnlyList<(string Name, DomainChange Change)> MissingChildTargetChanges() {
@@ -107,7 +105,6 @@ public class DomainChangeFailClosedTests {
         var endpoint = new ContractEndpoint(
             "Missing", ContractEndpointKind.Operation, ContractEndpointDirection.Inbound, type);
         var valueType = new Poly.DomainModeling.Ontology.ValueType("Missing", [], []);
-        var fieldMap = new ContractFieldMap("Missing", "Missing");
 
         return [
             ("SetEntityKeyChange", new SetEntityKeyChange(missing, ["X"])),
@@ -166,14 +163,10 @@ public class DomainChangeFailClosedTests {
             ("AddContractEndpointChange", new AddContractEndpointChange(missing, endpoint)),
             ("AddContractValueTypeChange", new AddContractValueTypeChange(missing, valueType)),
             ("RemoveContractEndpointChange", new RemoveContractEndpointChange(missing, "Missing")),
-            ("RemoveContractBindingChange", new RemoveContractBindingChange(missing)),
-            ("AddContractFieldMapChange", new AddContractFieldMapChange(missing, fieldMap)),
-            ("RemoveContractFieldMapChange", new RemoveContractFieldMapChange(missing, "Missing")),
             ("AddStageSubscriptionChange", new AddStageSubscriptionChange(missing, "Missing", subscription)),
             ("RemoveStageSubscriptionChange", new RemoveStageSubscriptionChange(missing, "Missing", subscription)),
             ("AddEntitySubscriptionChange", new AddEntitySubscriptionChange(missing, subscription)),
             ("SetEntityMemberOrderChange", new SetEntityMemberOrderChange(missing, [])),
-            ("RemoveContractEventDeclarationChange", new RemoveContractEventDeclarationChange(missing)),
         ];
     }
 }

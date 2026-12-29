@@ -91,7 +91,7 @@ public static class CSharpEmit {
     internal static string WorkspaceTransactionSource() => """
 
 
-            /// <summary>Ambient storage transaction shared by synchronous cross-domain event propagation.</summary>
+            /// <summary>Ambient storage transaction shared by subscriber and direct-call cross-domain propagation.</summary>
             public sealed class WorkspaceTransactionScope : System.IDisposable
             {
                 private static readonly System.Threading.AsyncLocal<System.Data.Common.DbTransaction?> Current = new();
@@ -117,6 +117,152 @@ public static class CSharpEmit {
                     var scope = new WorkspaceTransactionScope(Current.Value);
                     Current.Value = transaction;
                     return scope;
+                }
+
+                public void Dispose() {
+                    if (_disposed)
+                        return;
+                    _disposed = true;
+                    Current.Value = _previous;
+                }
+            }
+
+            /// <summary>
+            /// Ambient outbox delivery hop for one execution flow: top-level producer actions see -1
+            /// and write hop 0; an outbox delivery enters the row's hop so nested boundary hooks write
+            /// the next hop. Disposing restores the previous hop.
+            /// </summary>
+            public sealed class WorkspaceOutboxHopScope : System.IDisposable
+            {
+                private static readonly System.Threading.AsyncLocal<int?> Current = new();
+                private readonly int? _previous;
+                private bool _disposed;
+
+                private WorkspaceOutboxHopScope(int? previous) {
+                    _previous = previous;
+                }
+
+                /// <summary>The current delivery hop, or -1 outside a delivery (a top-level hook writes hop 0).</summary>
+                public static int CurrentHop => Current.Value ?? -1;
+
+                /// <summary>Enters <paramref name="hop"/> for nested boundary hooks; disposing restores the previous hop.</summary>
+                public static WorkspaceOutboxHopScope Enter(int hop) {
+                    var scope = new WorkspaceOutboxHopScope(Current.Value);
+                    Current.Value = hop;
+                    return scope;
+                }
+
+                public void Dispose() {
+                    if (_disposed)
+                        return;
+                    _disposed = true;
+                    Current.Value = _previous;
+                }
+            }
+
+            /// <summary>
+            /// Ambient per-group subscription guard: counts receiver occurrences per (subscriptionId, receiverKey)
+            /// and coalesces duplicate deliveries of the same (subscriptionId, producerKey, version, receiverKey)
+            /// fact within one synchronous subscription group.
+            /// </summary>
+            public sealed class WorkspaceSubscriptionGroup : System.IDisposable
+            {
+                private sealed class State
+                {
+                    public System.Collections.Generic.Dictionary<(string SubscriptionId, string ReceiverKey), int> Counts { get; } = new();
+                    public System.Collections.Generic.HashSet<string> Delivered { get; } = new(System.StringComparer.Ordinal);
+                }
+
+                private static readonly System.Threading.AsyncLocal<State?> Current = new();
+                private readonly State _state;
+                private readonly bool _owner;
+                private bool _disposed;
+
+                private WorkspaceSubscriptionGroup(State state, bool owner) {
+                    _state = state;
+                    _owner = owner;
+                }
+
+                /// <summary>Enters the active subscription group, or starts a new one for this execution flow.</summary>
+                public static WorkspaceSubscriptionGroup Enter() {
+                    if (Current.Value is { } active)
+                        return new WorkspaceSubscriptionGroup(active, false);
+                    var state = new State();
+                    Current.Value = state;
+                    return new WorkspaceSubscriptionGroup(state, true);
+                }
+
+                /// <summary>Records one receiver occurrence; returns a Cascade failure once the cycle limit is exceeded.</summary>
+                public DomainFailure? TryEnter(string subscriptionId, string receiverKey, int limit, string? elementPath = null) {
+                    System.ArgumentNullException.ThrowIfNull(subscriptionId);
+                    System.ArgumentNullException.ThrowIfNull(receiverKey);
+                    var key = (subscriptionId, receiverKey);
+                    _state.Counts.TryGetValue(key, out var count);
+                    count++;
+                    _state.Counts[key] = count;
+                    if (count > limit)
+                        return DomainFailure.Cascade(
+                            $"subscription cycle limit {limit} exceeded for subscription '{subscriptionId}' on receiver '{receiverKey}'.",
+                            elementPath);
+                    return null;
+                }
+
+                /// <summary>Marks a delivered fact; returns false when the same fact was already delivered in this group.</summary>
+                public bool TryRecordDelivery(string subscriptionId, string producerKey, long version, string receiverKey) {
+                    System.ArgumentNullException.ThrowIfNull(subscriptionId);
+                    System.ArgumentNullException.ThrowIfNull(producerKey);
+                    System.ArgumentNullException.ThrowIfNull(receiverKey);
+                    return _state.Delivered.Add(KeyCodec.Canonical(subscriptionId, producerKey, version, receiverKey));
+                }
+
+                public void Dispose() {
+                    if (_disposed || !_owner)
+                        return;
+                    _disposed = true;
+                    Current.Value = null;
+                }
+            }
+
+            /// <summary>
+            /// Ambient active DbContexts shared by nested subscription delivery in one execution flow.
+            /// A nested same-domain subscription reuses the active producer context so it sees uncommitted
+            /// changes and tracking state; disposal remains with the creator.
+            /// </summary>
+            public sealed class WorkspaceDbContextScope : System.IDisposable
+            {
+                private static readonly System.Threading.AsyncLocal<System.Collections.Generic.List<Microsoft.EntityFrameworkCore.DbContext>?> Current = new();
+                private readonly System.Collections.Generic.List<Microsoft.EntityFrameworkCore.DbContext>? _previous;
+                private bool _disposed;
+
+                private WorkspaceDbContextScope(System.Collections.Generic.List<Microsoft.EntityFrameworkCore.DbContext>? previous) {
+                    _previous = previous;
+                }
+
+                /// <summary>The active DbContexts in this execution flow, oldest first.</summary>
+                public static System.Collections.Generic.IReadOnlyList<Microsoft.EntityFrameworkCore.DbContext> Active =>
+                    Current.Value is { } active ? active : System.Array.Empty<Microsoft.EntityFrameworkCore.DbContext>();
+
+                /// <summary>The most recently active context of type <typeparamref name="T"/>, or null.</summary>
+                public static T? TryGet<T>() where T : Microsoft.EntityFrameworkCore.DbContext {
+                    if (Current.Value is not { } active)
+                        return null;
+                    for (var index = active.Count - 1; index >= 0; index--)
+                        if (active[index] is T match)
+                            return match;
+                    return null;
+                }
+
+                /// <summary>Adds <paramref name="db"/> to the ambient active contexts; disposing restores the previous set.</summary>
+                public static WorkspaceDbContextScope Enter(Microsoft.EntityFrameworkCore.DbContext db) {
+                    System.ArgumentNullException.ThrowIfNull(db);
+                    var previous = Current.Value;
+                    var next = previous is null
+                        ? new System.Collections.Generic.List<Microsoft.EntityFrameworkCore.DbContext>()
+                        : new System.Collections.Generic.List<Microsoft.EntityFrameworkCore.DbContext>(previous);
+                    if (!next.Exists(candidate => System.Object.ReferenceEquals(candidate, db)))
+                        next.Add(db);
+                    Current.Value = next;
+                    return new WorkspaceDbContextScope(previous);
                 }
 
                 public void Dispose() {
@@ -551,33 +697,60 @@ public static class CSharpEmit {
                 throw ex;
             }
 
-            public static async System.Threading.Tasks.Task<DomainResult> RunEventTransactionAsync(
+            public static async System.Threading.Tasks.Task<DomainResult> RunCommitGroupTransactionAsync(
                 Microsoft.EntityFrameworkCore.DbContext db,
                 System.Func<System.Threading.Tasks.Task<DomainResult>> body,
                 System.Threading.CancellationToken ct) =>
-                await RunEventTransactionCoreAsync(db, body, ct).ConfigureAwait(false);
+                await RunCommitGroupTransactionCoreAsync(db, body, ct).ConfigureAwait(false);
 
-            public static async System.Threading.Tasks.Task<DomainResult<T>> RunEventTransactionAsync<T>(
+            public static async System.Threading.Tasks.Task<DomainResult<T>> RunCommitGroupTransactionAsync<T>(
                 Microsoft.EntityFrameworkCore.DbContext db,
                 System.Func<System.Threading.Tasks.Task<DomainResult<T>>> body,
                 System.Threading.CancellationToken ct) =>
-                await RunEventTransactionCoreAsync(db, body, ct).ConfigureAwait(false);
+                await RunCommitGroupTransactionCoreAsync(db, body, ct).ConfigureAwait(false);
 
-            public static DomainResult RunEventTransaction(
+            public static DomainResult RunCommitGroupTransaction(
                 Microsoft.EntityFrameworkCore.DbContext db,
                 System.Func<DomainResult> body) =>
-                RunEventTransactionCore(db, body);
+                RunCommitGroupTransactionCore(db, body);
 
-            public static DomainResult<T> RunEventTransaction<T>(
+            public static DomainResult<T> RunCommitGroupTransaction<T>(
                 Microsoft.EntityFrameworkCore.DbContext db,
                 System.Func<DomainResult<T>> body) =>
-                RunEventTransactionCore(db, body);
+                RunCommitGroupTransactionCore(db, body);
 
             /// <summary>Enlists <paramref name="db"/> in the ambient workspace transaction, when one is active and joinable, before the handler's first load.</summary>
             public static void JoinAmbientTransaction(Microsoft.EntityFrameworkCore.DbContext db) {
                 System.ArgumentNullException.ThrowIfNull(db);
                 if (WorkspaceTransactionScope.CurrentTransaction is { } ambient)
                     _ = TryEnlistAmbientTransaction(db, ambient);
+            }
+
+            /// <summary>
+            /// Saves pending changes on every active ambient DbContext inside the current transaction so a
+            /// cross-domain subscriber opening a fresh context for the same database sees producer writes.
+            /// </summary>
+            public static async System.Threading.Tasks.Task<DomainFailure?> FlushAmbientContextsAsync(System.Threading.CancellationToken ct) {
+                foreach (var context in WorkspaceDbContextScope.Active) {
+                    if (!context.ChangeTracker.HasChanges())
+                        continue;
+                    try {
+                        await context.SaveChangesAsync(ct).ConfigureAwait(false);
+                    }
+                    catch (Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException) {
+                        context.ChangeTracker.Clear();
+                        return DomainFailure.Conflict("Concurrency conflict while flushing the active workspace context before subscription dispatch; retry it.");
+                    }
+                    catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) {
+                        context.ChangeTracker.Clear();
+                        return DomainFailure.Constraint("Saving the active workspace context before subscription dispatch failed: " + (ex.InnerException?.Message ?? ex.Message));
+                    }
+                    catch (System.Exception) {
+                        context.ChangeTracker.Clear();
+                        throw;
+                    }
+                }
+                return null;
             }
 
             /// <summary>
@@ -625,26 +798,30 @@ public static class CSharpEmit {
                 _ = TryEnlistAmbientTransaction(db, ambient);
             }
 
-            private static TResult RunEventTransactionCore<TResult>(
+            private static TResult RunCommitGroupTransactionCore<TResult>(
                 Microsoft.EntityFrameworkCore.DbContext db,
                 System.Func<TResult> body) where TResult : IDomainResult {
                 var ambient = WorkspaceTransactionScope.CurrentTransaction;
                 if (ambient != null) {
                     EnlistAmbientTransaction(db, ambient);
+                    using var contextScope = WorkspaceDbContextScope.Enter(db);
                     return body();
                 }
                 var callerTransaction = db.Database.CurrentTransaction;
                 if (callerTransaction != null) {
-                    using (var callerScope = WorkspaceTransactionScope.Enter(callerTransaction.GetDbTransaction())) {
+                    using (var callerScope = WorkspaceTransactionScope.Enter(callerTransaction.GetDbTransaction()))
+                    using (var contextScope = WorkspaceDbContextScope.Enter(db)) {
                         return body();
                     }
                 }
                 var transaction = db.Database.BeginTransaction();
                 var scope = WorkspaceTransactionScope.Enter(transaction.GetDbTransaction());
                 try {
+                    using var contextScope = WorkspaceDbContextScope.Enter(db);
                     var result = body();
                     if (!result.IsSuccess) {
                         RollbackSharedTransaction(transaction);
+                        db.ChangeTracker.Clear();
                         return result;
                     }
                     transaction.Commit();
@@ -652,6 +829,7 @@ public static class CSharpEmit {
                 }
                 catch {
                     RollbackSharedTransaction(transaction);
+                    db.ChangeTracker.Clear();
                     throw;
                 }
                 finally {
@@ -669,27 +847,31 @@ public static class CSharpEmit {
                 }
             }
 
-            private static async System.Threading.Tasks.Task<TResult> RunEventTransactionCoreAsync<TResult>(
+            private static async System.Threading.Tasks.Task<TResult> RunCommitGroupTransactionCoreAsync<TResult>(
                 Microsoft.EntityFrameworkCore.DbContext db,
                 System.Func<System.Threading.Tasks.Task<TResult>> body,
                 System.Threading.CancellationToken ct) where TResult : IDomainResult {
                 var ambient = WorkspaceTransactionScope.CurrentTransaction;
                 if (ambient != null) {
                     EnlistAmbientTransaction(db, ambient);
+                    using var contextScope = WorkspaceDbContextScope.Enter(db);
                     return await body().ConfigureAwait(false);
                 }
                 var callerTransaction = db.Database.CurrentTransaction;
                 if (callerTransaction != null) {
-                    using (var callerScope = WorkspaceTransactionScope.Enter(callerTransaction.GetDbTransaction())) {
+                    using (var callerScope = WorkspaceTransactionScope.Enter(callerTransaction.GetDbTransaction()))
+                    using (var contextScope = WorkspaceDbContextScope.Enter(db)) {
                         return await body().ConfigureAwait(false);
                     }
                 }
                 var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
                 var scope = WorkspaceTransactionScope.Enter(transaction.GetDbTransaction());
                 try {
+                    using var contextScope = WorkspaceDbContextScope.Enter(db);
                     var result = await body().ConfigureAwait(false);
                     if (!result.IsSuccess) {
                         await RollbackSharedTransactionAsync(transaction).ConfigureAwait(false);
+                        db.ChangeTracker.Clear();
                         return result;
                     }
                     await transaction.CommitAsync(ct).ConfigureAwait(false);
@@ -697,6 +879,7 @@ public static class CSharpEmit {
                 }
                 catch {
                     await RollbackSharedTransactionAsync(transaction).ConfigureAwait(false);
+                    db.ChangeTracker.Clear();
                     throw;
                 }
                 finally {
@@ -705,14 +888,19 @@ public static class CSharpEmit {
                 }
             }
 
-            private static async System.Threading.Tasks.Task RollbackSharedTransactionAsync(
+            public static async System.Threading.Tasks.Task RollbackQuietlyAsync(
                 Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction) {
+                System.ArgumentNullException.ThrowIfNull(transaction);
                 try {
                     await transaction.RollbackAsync(System.Threading.CancellationToken.None).ConfigureAwait(false);
                 }
                 catch (System.Exception) {
                 }
             }
+
+            private static async System.Threading.Tasks.Task RollbackSharedTransactionAsync(
+                Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction) =>
+                await RollbackQuietlyAsync(transaction).ConfigureAwait(false);
 
             private static DomainFailure? UniqueFailure(
                 Microsoft.EntityFrameworkCore.DbUpdateException ex,
@@ -835,7 +1023,7 @@ public static class DomainSessionEmitExtensions {
     private const string EntityType = "entity";
     private const string ScaffoldingType = "scaffolding";
 
-    private static readonly IReadOnlySet<string> EmptyAsyncEventHandlerInterfaces =
+    private static readonly IReadOnlySet<string> EmptyAsyncSubscriptionInterfaces =
         new HashSet<string>(StringComparer.Ordinal);
 
     /// <summary>
@@ -865,24 +1053,23 @@ public static class DomainSessionEmitExtensions {
     /// </summary>
     public static EmitResult EmitToCatalog(
         this DomainSession session, Domain domain, CleanAnalysis analysis) =>
-        EmitToCatalog(session, domain, analysis, EmptyAsyncEventHandlerInterfaces);
+        EmitToCatalog(session, domain, analysis, EmptyAsyncSubscriptionInterfaces);
 
     /// <summary>
     /// Like <see cref="EmitToCatalog(DomainSession, Domain, CleanAnalysis)"/>, but marks the named
-    /// contract-event handler interfaces as async so their producer dispatches await
-    /// <c>HandleAsync</c>. Workspace compilation supplies the interfaces whose subscriber action
-    /// needs an async host (a direct cross-domain call); ordinary synchronous events keep the
-    /// unchanged synchronous dispatch.
+    /// subscription hook interfaces as async so their producer dispatches await
+    /// <c>HandleAsync</c>. Workspace compilation supplies the subscription hook interfaces that
+    /// run through async host adapters.
     /// </summary>
     public static EmitResult EmitToCatalog(
         this DomainSession session,
         Domain domain,
         CleanAnalysis analysis,
-        IReadOnlySet<string> asyncEventHandlerInterfaces) {
+        IReadOnlySet<string> asyncSubscriptionInterfaces) {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(analysis);
-        ArgumentNullException.ThrowIfNull(asyncEventHandlerInterfaces);
+        ArgumentNullException.ThrowIfNull(asyncSubscriptionInterfaces);
         session.RequireCoreLoaded();
         var ns = CSharpEmit.CSharpNamespace(domain);
         var files = new List<(string FileName, string Source)>();
@@ -891,12 +1078,16 @@ public static class DomainSessionEmitExtensions {
             return new EmitResult([], attempt.Catalog, attempt.Errors);
         var writer = attempt.Writer;
         var catalog = attempt.Catalog;
-        catalog.AsyncContractEventHandlers = asyncEventHandlerInterfaces;
+        catalog.AsyncSubscriptionHookInterfaces = asyncSubscriptionInterfaces;
         // Files come in registration order: entities in domain order, then the scaffolding.
         // Snapshot first: registering a file appends to the catalog being enumerated.
         var entityTrees = catalog.Artifacts.Where(a => a.Descriptor.Id.Type == EntityType).ToList();
         var accessPlan = CrossDomainAccessPlan.Create(
-            domain, [.. entityTrees.SelectMany(TypesOf)], asyncEventHandlerInterfaces);
+            domain,
+            [.. catalog.Artifacts
+                .Where(a => a.Descriptor.Id.Type is EntityType or ScaffoldingType)
+                .SelectMany(TypesOf)],
+            asyncSubscriptionInterfaces);
         foreach (var tree in entityTrees) {
             var entityName = tree.Descriptor.Id.Segments[^1];
             // Host top-level statements are global Program, so an entity of that name keeps its
@@ -967,7 +1158,9 @@ public static class DomainSessionEmitExtensions {
         var catalog = attempt.Catalog;
         var accessPlan = CrossDomainAccessPlan.Create(
             domain,
-            [.. catalog.Artifacts.Where(static a => a.Descriptor.Id.Type == EntityType).SelectMany(TypesOf)]);
+            [.. catalog.Artifacts
+                .Where(static a => a.Descriptor.Id.Type is EntityType or ScaffoldingType)
+                .SelectMany(TypesOf)]);
         var types = catalog.Artifacts
             .Where(static a => a.Descriptor.Id.Type is EntityType or ScaffoldingType)
             .SelectMany(TypesOf)
@@ -998,7 +1191,9 @@ public static class DomainSessionEmitExtensions {
         var catalog = attempt.Catalog;
         var accessPlan = CrossDomainAccessPlan.Create(
             domain,
-            [.. catalog.Artifacts.Where(static a => a.Descriptor.Id.Type == EntityType).SelectMany(TypesOf)]);
+            [.. catalog.Artifacts
+                .Where(static a => a.Descriptor.Id.Type is EntityType or ScaffoldingType)
+                .SelectMany(TypesOf)]);
         var types = catalog.Artifacts
             .Where(static a => a.Descriptor.Id.Type is EntityType or ScaffoldingType)
             .SelectMany(TypesOf)
@@ -1038,7 +1233,9 @@ public static class DomainSessionEmitExtensions {
             return new EmitRefusal(errors) { Catalog = catalog };
         var accessPlan = CrossDomainAccessPlan.Create(
             domain,
-            [.. catalog.Artifacts.Where(static a => a.Descriptor.Id.Type == EntityType).SelectMany(TypesOf)]);
+            [.. catalog.Artifacts
+                .Where(static a => a.Descriptor.Id.Type is EntityType or ScaffoldingType)
+                .SelectMany(TypesOf)]);
         var types = catalog.Artifacts
             .Where(static a => a.Descriptor.Id.Type is EntityType or ScaffoldingType)
             .SelectMany(TypesOf)
@@ -1056,16 +1253,16 @@ public static class DomainSessionEmitExtensions {
     }
 
     internal static TypeDefinitionNode PrintType(TypeDefinitionNode type) =>
-        PruneDeadPrivateMethods(RewriteUnwiredContractEventHandlers(
+        PruneDeadPrivateMethods(RewriteUnwiredSubscriptionHandlers(
             RewriteQuantifierHelpers(PrintTypeCore(type))));
 
-    /// <summary>#1599: the lowered placeholder for an unwired workspace contract event handler returns success
-    /// so the simulator host can dispatch the event itself; the printed C# replaces it with the fail-closed
+    /// <summary>#1599: the lowered placeholder for an unwired workspace subscription handler returns success
+    /// so the simulator host can dispatch the subscription itself; the printed C# replaces it with the fail-closed
     /// <c>DomainFailure.MissingHandler</c> return (the action wrapper's <c>finally</c> rolls the scope back).</summary>
-    private static TypeDefinitionNode RewriteUnwiredContractEventHandlers(TypeDefinitionNode type) {
+    private static TypeDefinitionNode RewriteUnwiredSubscriptionHandlers(TypeDefinitionNode type) {
         if (type.Methods is not { Count: > 0 } methods)
             return type;
-        const string prefix = "__UnwiredContractEventHandler_";
+        const string prefix = "__UnwiredSubscriptionHandler_";
         var changed = false;
         var rewritten = new List<MethodDefinitionNode>(methods.Count);
         foreach (var method in methods) {
@@ -1078,7 +1275,7 @@ public static class DomainSessionEmitExtensions {
             var path = $"{type.Name}.{actionName}";
             var missing = new Invoke(
                 new Member(new TypeReference("Poly.Runtime.DomainFailure"), "MissingHandler"),
-                new Constant($"No contract event handler is wired for {path}."),
+                new Constant($"No subscription handler is wired for {path}."),
                 new Constant(path));
             var failure = new Invoke(new Member(method.ReturnType, "Failure"), missing);
             rewritten.Add(method with { Body = new Block([new Return(failure)]) });
@@ -1423,12 +1620,12 @@ public static class DomainSessionEmitExtensions {
         AnalysisResult analysis,
         ArtifactCatalog catalog,
         IReadOnlySet<string> excludedTypeNames) =>
-        PrintScaffoldingWithout(session, domain, analysis, catalog, excludedTypeNames, EmptyAsyncEventHandlerInterfaces);
+        PrintScaffoldingWithout(session, domain, analysis, catalog, excludedTypeNames, EmptyAsyncSubscriptionInterfaces);
 
     /// <summary>
     /// Like <see cref="PrintScaffoldingWithout(DomainSession, Domain, AnalysisResult, ArtifactCatalog, IReadOnlySet{string})"/>,
-    /// preserving the async contract-event handler interfaces printed for a workspace whose event
-    /// subscriber carries a direct cross-domain call.
+    /// preserving the async subscription hook interfaces printed for a workspace whose subscription
+    /// handler runs through async host adapters.
     /// </summary>
     public static string PrintScaffoldingWithout(
         this DomainSession session,
@@ -1436,13 +1633,13 @@ public static class DomainSessionEmitExtensions {
         AnalysisResult analysis,
         ArtifactCatalog catalog,
         IReadOnlySet<string> excludedTypeNames,
-        IReadOnlySet<string> asyncEventHandlerInterfaces) {
+        IReadOnlySet<string> asyncSubscriptionInterfaces) {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(analysis);
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(excludedTypeNames);
-        ArgumentNullException.ThrowIfNull(asyncEventHandlerInterfaces);
+        ArgumentNullException.ThrowIfNull(asyncSubscriptionInterfaces);
         session.RequireCoreLoaded();
         var ns = CSharpEmit.CSharpNamespace(domain);
         var compiled = session.Compile(domain, analysis.RequireClean());
@@ -1451,8 +1648,10 @@ public static class DomainSessionEmitExtensions {
                 $"Domain '{domain.Name}' has no scaffolding artifact to print.");
         var accessPlan = CrossDomainAccessPlan.Create(
             domain,
-            [.. catalog.Artifacts.Where(artifact => artifact.Descriptor.Id.Type == ScaffoldingType).SelectMany(TypesOf)],
-            asyncEventHandlerInterfaces);
+            [.. catalog.Artifacts
+                .Where(artifact => artifact.Descriptor.Id.Type is EntityType or ScaffoldingType)
+                .SelectMany(TypesOf)],
+            asyncSubscriptionInterfaces);
         var types = TypesOf(scaffolding)
             .Where(type => !excludedTypeNames.Contains(type.Name))
             .Select(accessPlan.TransformType)

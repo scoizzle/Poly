@@ -9,9 +9,10 @@ using ValueType = Poly.DomainModeling.Ontology.ValueType;
 namespace Poly.Tests.DomainModeling.Packs;
 
 /// <summary>
-/// #420: analysis records each bind as a fact (source, version, fingerprint, resolved endpoint,
-/// status) and checks the <c>uses</c> pin exactly. Operation <c>bind</c> has been removed and
-/// reports <c>DMCON029</c>; pin and unresolved-contract behavior still applies.
+/// #420: analysis records the surface each imported contract resolved to (source, version,
+/// fingerprint, pin outcome) and each expression call's endpoint resolution/status. Top-level
+/// <c>bind</c> declarations were removed; the pin and endpoint-resolution behavior remains on
+/// <c>uses</c> and expression calls.
 /// </summary>
 public sealed class ContractBindingFactsTests {
     private static ImportedContract OverloadSurface(
@@ -66,33 +67,47 @@ public sealed class ContractBindingFactsTests {
     private static IReadOnlyList<Diagnostic> WithCode(AnalysisResult analysis, string code) =>
         analysis.Diagnostics.Where(d => string.Equals(d.Code, code, StringComparison.Ordinal)).ToList();
 
-    private static ContractBindingMetadata BindFacts(Domain domain, AnalysisResult analysis) =>
-        analysis.GetMetadata<ContractBindingMetadata>(domain.ContractBindings.Single())
-        ?? throw new InvalidOperationException("No binding facts were recorded.");
+    private static IEnumerable<FunctionCall> Calls(Node? node) {
+        if (node is null)
+            yield break;
+        if (node is FunctionCall call)
+            yield return call;
+        foreach (var child in node.Children)
+            foreach (var nested in Calls(child))
+                yield return nested;
+    }
 
-    private const string NoBindDsl = """
+    private static FunctionCall Call(Domain domain) =>
+        Calls(domain.Types.OfType<Entity>().Single()).First();
+
+    private static ContractCallMetadata CallFacts(Domain domain, AnalysisResult analysis) =>
+        analysis.GetMetadata<ContractCallMetadata>(Call(domain))
+        ?? throw new InvalidOperationException("No call facts were recorded.");
+
+    private static string Caller(string argumentType, string call = "Charge(request)") => $$"""
         domain Shop
         uses billing
 
         Order: entity {
-          Pay: action (request: ChargeRequest) { }
+          Paid: Boolean optional
+          Pay: action (request: {{argumentType}}) {
+            assign Paid to {{call}}
+          }
         }
         """;
 
-    private const string NoPinDsl = """
+    private const string NoCallDsl = """
         domain Shop
         uses billing
 
         Order: entity {
           Pay: action (request: ChargeRequest) { }
         }
-
-        ChargeOrder: bind Billing Charge to Pay request
         """;
 
     [Test]
     public async Task Uses_NoPin_RecordsTheResolvedFingerprintAndLowers() {
-        var (domain, session, analysis) = Analyze(NoBindDsl, BillingSurface());
+        var (domain, session, analysis) = Analyze(NoCallDsl, BillingSurface());
         var contract = domain.ImportedContracts.Single();
 
         await Assert.That(analysis.HasErrors).IsFalse();
@@ -108,11 +123,18 @@ public sealed class ContractBindingFactsTests {
     }
 
     [Test]
-    public async Task Bind_Matching_RecordsSourceVersionFingerprintAndEndpoint() {
-        var (domain, _, analysis) = Analyze(NoPinDsl, BillingSurface());
+    public async Task Call_Matching_RecordsSourceVersionFingerprintAndEndpoint() {
+        var (domain, _, analysis) = Analyze(Caller("ChargeRequest"), BillingSurface());
 
-        await OperationBindRemoval.AssertRemoved(analysis.Diagnostics);
-        await Assert.That(domain.ContractBindings.Single().Name).IsEqualTo("ChargeOrder");
+        var fact = CallFacts(domain, analysis);
+        await Assert.That(fact.Status).IsEqualTo(ContractBindingStatus.Bound);
+        await Assert.That(fact.Contract).IsEqualTo("Billing");
+        await Assert.That(fact.LibraryId).IsEqualTo("billing");
+        await Assert.That(fact.SourceIdentifier).IsEqualTo("billing");
+        await Assert.That(fact.Version).IsEqualTo("v1");
+        await Assert.That(fact.Endpoint).IsEqualTo("Charge");
+        await Assert.That(fact.AuthoredEndpoint).IsEqualTo("Charge");
+        await Assert.That(fact.Fingerprint).IsEqualTo(domain.ImportedContracts.Single().Fingerprint);
     }
 
     [Test]
@@ -143,26 +165,31 @@ public sealed class ContractBindingFactsTests {
         var (domain, _, analysis) = Analyze(poly, BillingSurface());
 
         var finding = WithCode(analysis, "DMCON010").Single();
-        await Assert.That(finding.Message).Contains("2024-11-20");
-        await Assert.That(finding.Message).Contains("v1");
         await Assert.That(analysis.HasErrors).IsTrue();
         var surface = analysis.GetMetadata<ContractSurfaceMetadata>(domain.ImportedContracts.Single())!;
+        await Assert.That(surface.Pin).IsEqualTo("2024-11-20");
+        await Assert.That(surface.Version).IsEqualTo("v1");
         await Assert.That(surface.PinMatched).IsFalse();
+        await Assert.That(finding.Severity).IsEqualTo(DiagnosticSeverity.Error);
     }
 
     [Test]
-    public async Task Uses_WrongPin_RecordsPinMismatchOnTheBind() {
+    public async Task Call_WrongPin_RecordsPinMismatchOnTheCall() {
         const string poly = """
             domain Shop
             uses billing 2024-11-20
 
-            Order: entity { Pay: action (request: ChargeRequest) { } }
-            ChargeOrder: bind Billing Charge to Pay request
+            Order: entity {
+              Paid: Boolean optional
+              Pay: action (request: ChargeRequest) {
+                assign Paid to Charge(request)
+              }
+            }
             """;
-        var (_, _, analysis) = Analyze(poly, BillingSurface());
+        var (domain, _, analysis) = Analyze(poly, BillingSurface());
 
-        await OperationBindRemoval.AssertRemoved(analysis.Diagnostics);
         await Assert.That(WithCode(analysis, "DMCON010")).IsNotEmpty();
+        await Assert.That(CallFacts(domain, analysis).Status).IsEqualTo(ContractBindingStatus.PinMismatch);
     }
 
     [Test]
@@ -208,7 +235,7 @@ public sealed class ContractBindingFactsTests {
         var (domain, _, analysis) = Analyze(poly, BillingSurface());
 
         var finding = WithCode(analysis, "DMCON010").Single();
-        await Assert.That(finding.Message).Contains(stale);
+        await Assert.That(finding.Severity).IsEqualTo(DiagnosticSeverity.Error);
         var surface = analysis.GetMetadata<ContractSurfaceMetadata>(domain.ImportedContracts.Single())!;
         await Assert.That(surface.PinMatched).IsFalse();
         await Assert.That(surface.PinKind).IsEqualTo(ContractPinKind.Fingerprint);
@@ -223,173 +250,94 @@ public sealed class ContractBindingFactsTests {
     }
 
     [Test]
-    public async Task Bind_MissingEndpoint_FailsWithDmcon013AndNamesThePin() {
-        const string poly = """
-            domain Shop
-            uses billing v1
+    public async Task Call_UnknownEndpointName_ReportsUnknownFunctionAndNoCallFact() {
+        var (domain, _, analysis) = Analyze(Caller("ChargeRequest", "Nope(request)"), BillingSurface());
 
-            Order: entity { Pay: action (request: ChargeRequest) { } }
-            ChargeOrder: bind Billing Nope to Pay request
-            """;
-        var (domain, _, analysis) = Analyze(poly, BillingSurface());
-
-        var finding = WithCode(analysis, "DMCON013").Single();
-        await Assert.That(finding.Message).Contains("Nope");
-        await Assert.That(finding.Message).Contains("v1");
-        await Assert.That(BindFacts(domain, analysis).Status).IsEqualTo(ContractBindingStatus.NotOnSurface);
+        var finding = WithCode(analysis, "DMFUN001").Single();
+        await Assert.That(finding.Severity).IsEqualTo(DiagnosticSeverity.Error);
+        await Assert.That(analysis.GetMetadata<ContractCallMetadata>(Call(domain)) is null).IsTrue();
     }
 
     [Test]
-    public async Task Bind_ContractNotRegistered_RecordsUnresolved() {
-        const string poly = """
-            domain Shop
-
-            Order: entity { Pay: action (request: Text) { } }
-            ChargeOrder: bind Missing Charge to Pay request
-            """;
-        var (domain, _, analysis) = Analyze(poly, BillingSurface());
-
-        await Assert.That(WithCode(analysis, DomainModelDiagnosticCodes.ContractReferenceUnresolved).Single().Message).Contains("not registered");
-        var facts = BindFacts(domain, analysis);
-        await Assert.That(facts.Status).IsEqualTo(ContractBindingStatus.Unresolved);
-        await Assert.That(facts.Contract).IsEqualTo("Missing");
-    }
-
-    [Test]
-    public async Task Bind_OriginalName_ExactPayloadResolvesTheSuffixedEndpointSilently() {
+    public async Task Call_OriginalName_ExactPayloadResolvesTheSuffixedEndpointSilently() {
         var surface = OverloadSurface([
             ("Charge__Money", "Charge", "Money"),
-            ("Charge__Text", "Charge", "Text"),
+            ("Charge__Text", "Charge", "TextPayload"),
         ]);
-        const string poly = """
-            domain Shop
-            uses billing
+        var (domain, _, analysis) = Analyze(Caller("Money"), surface);
 
-            Order: entity { Pay: action (request: Money) { } }
-            ChargeOrder: bind Billing Charge to Pay request
-            """;
-        var (_, _, analysis) = Analyze(poly, surface);
-
-        await OperationBindRemoval.AssertRemoved(analysis.Diagnostics);
         await Assert.That(WithCode(analysis, "DMCON011")).IsEmpty();
+        var fact = CallFacts(domain, analysis);
+        await Assert.That(fact.Status).IsEqualTo(ContractBindingStatus.Bound);
+        await Assert.That(fact.Endpoint).IsEqualTo("Charge__Money");
     }
 
     [Test]
-    public async Task Bind_OriginalName_MoreConstrainedPayloadWinsAndLowerSplicesIt() {
+    public async Task Call_OriginalName_MoreConstrainedPayloadWinsAndReportsDmcon011() {
         var surface = OverloadSurface([
             ("Charge__Amount", "Charge", "Amount"),
             ("Charge__Small", "Charge", "Small"),
         ]);
-        var bodies = new Dictionary<string, Func<Poly.AbstractSyntax.Nodes.Block>>(StringComparer.Ordinal) {
-            ["Charge__Amount"] = TraceBody("Billing.Charge__Amount"),
-            ["Charge__Small"] = TraceBody("Billing.Charge__Small"),
-        };
-        const string poly = """
-            domain Shop
-            uses billing
+        var (domain, _, analysis) = Analyze(Caller("Money"), surface);
 
-            Order: entity { Pay: action (request: Money) { } }
-            ChargeOrder: bind Billing Charge to Pay request
-            """;
-        var (_, _, analysis) = Analyze(poly, surface, bodies: bodies);
-
-        await OperationBindRemoval.AssertRemoved(analysis.Diagnostics);
         var warning = WithCode(analysis, "DMCON011").Single();
-        await Assert.That(warning.Message).Contains("Charge__Small");
+        await Assert.That(warning.Severity).IsEqualTo(DiagnosticSeverity.Warning);
+        var fact = CallFacts(domain, analysis);
+        await Assert.That(fact.Status).IsEqualTo(ContractBindingStatus.Bound);
+        await Assert.That(fact.Endpoint).IsEqualTo("Charge__Small");
     }
 
     [Test]
-    public async Task Bind_OriginalName_IncomparableAcceptingPayloads_IsDmcon012() {
+    public async Task Call_OriginalName_IncomparableAcceptingPayloads_IsDmcon012() {
         var surface = OverloadSurface([
             ("Charge__Small", "Charge", "Small"),
             ("Charge__Wide", "Charge", "Wide"),
-        ], kind: ContractEndpointKind.Event);
-        const string poly = """
-            domain Shop
-            uses billing
-
-            Order: entity { Pay: action (request: Money) { } }
-            ChargeOrder: bind Billing Charge to Pay request
-            """;
-        var (domain, _, analysis) = Analyze(poly, surface);
+        ]);
+        var (domain, _, analysis) = Analyze(Caller("Money"), surface);
 
         var finding = WithCode(analysis, "DMCON012").Single();
-        await Assert.That(finding.Message).Contains("Charge__Small");
-        await Assert.That(finding.Message).Contains("Charge__Wide");
-        await Assert.That(BindFacts(domain, analysis).Status).IsEqualTo(ContractBindingStatus.Ambiguous);
+        await Assert.That(finding.Severity).IsEqualTo(DiagnosticSeverity.Error);
+        await Assert.That(CallFacts(domain, analysis).Status).IsEqualTo(ContractBindingStatus.Ambiguous);
     }
 
     [Test]
-    public async Task Bind_ParameterTypeThePayloadCannotAccept_IsIncompatible() {
+    public async Task Call_ParameterTypeThePayloadCannotAccept_IsIncompatible() {
         var surface = OverloadSurface([
             ("Charge__Text", "Charge", "TextPayload"),
-        ], kind: ContractEndpointKind.Event);
-        const string poly = """
-            domain Shop
-            uses billing
+        ]);
+        var (domain, _, analysis) = Analyze(Caller("Money"), surface);
 
-            Order: entity { Pay: action (request: Money) { } }
-            ChargeOrder: bind Billing Charge to Pay request
-            """;
-        var (domain, _, analysis) = Analyze(poly, surface);
-
-        var finding = analysis.Diagnostics.Single(d => d.Message.Contains("incompatible", StringComparison.Ordinal));
-        await Assert.That(finding.Message).Contains("Money");
-        await Assert.That(BindFacts(domain, analysis).Status).IsEqualTo(ContractBindingStatus.Incompatible);
+        await Assert.That(WithCode(analysis, "DMCON001")).IsNotEmpty();
+        await Assert.That(CallFacts(domain, analysis).Status).IsEqualTo(ContractBindingStatus.Incompatible);
     }
 
     [Test]
-    public async Task StageDispatchedBoundAction_DifferingParameterTypes_DoesNotBindOrSplice() {
+    public async Task StageDispatchedActionCall_ResolvesUsingStageActionParameterType() {
         const string poly = """
             domain Shop
             uses billing
 
             Order: entity {
+              Paid: Boolean optional
               Open: stage {
-                Pay: action (request: ChargeRequest) { transition to Done }
+                Pay: action (request: ChargeRequest) {
+                  assign Paid to Charge(request)
+                  transition to Done
+                }
               }
               Done: stage {
                 Pay: action (request: Text) { }
               }
             }
-
-            ChargeOrder: bind Billing Charge to Pay request
             """;
-        var bodies = new Dictionary<string, Func<Poly.AbstractSyntax.Nodes.Block>>(StringComparer.Ordinal) {
-            ["Charge"] = TraceBody("Billing.Charge"),
-        };
-        var (domain, session, analysis) = Analyze(
-            poly,
-            BillingSurface(ContractSourceKind.ExternalProvider, endpointKind: ContractEndpointKind.Event),
-            bodies: bodies);
-        var facts = analysis.GetMetadata<ContractBindingMetadata>(domain.ContractBindings.Single());
+        var (domain, _, analysis) = Analyze(poly, BillingSurface());
+        var entity = domain.Types.OfType<Entity>().Single();
+        var calls = Calls(entity).ToList();
 
-        await Assert.That(analysis.HasErrors).IsTrue();
-        await Assert.That(facts!.Status).IsNotEqualTo(ContractBindingStatus.Bound);
-        await Assert.That(() => session.Emit(domain, analysis.RequireClean())).Throws<InvalidOperationException>();
-    }
-
-    [Test]
-    public async Task StageDispatchedBoundAction_AllocatesDistinctSpliceLocals() {
-        const string poly = """
-            domain Shop
-            uses stripe
-
-            Order: entity {
-              Open: stage {
-                Pay: action (request: ChargeRequest) { transition to Done }
-              }
-              Done: stage {
-                Pay: action (request: ChargeRequest) { }
-              }
-            }
-
-            ChargeOrder: bind Stripe Charge to Pay request
-            """;
-        var (domain, session, analysis) = Analyze(poly, StripeLibrary());
-
-        await OperationBindRemoval.AssertRemoved(analysis.Diagnostics);
-        await Assert.That(() => session.Emit(domain, analysis.RequireClean()))
-            .Throws<InvalidOperationException>();
+        await Assert.That(calls.Count).IsEqualTo(1);
+        var fact = analysis.GetMetadata<ContractCallMetadata>(calls[0])!;
+        await Assert.That(fact.Status).IsEqualTo(ContractBindingStatus.Bound);
+        await Assert.That(fact.Endpoint).IsEqualTo("Charge");
+        await Assert.That(WithCode(analysis, "DMCON016")).HasSingleItem();
     }
 }

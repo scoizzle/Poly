@@ -266,7 +266,7 @@ public static class ActionAggregateFacts {
 
         public IReadOnlyList<ActionAggregateFact> Plan() {
             if (!IsUniqueDefinition(entity, action)
-                || DomainModuleLowering.ActionDispatchesContractEventHook(domain, entity, action.Name)
+                || DomainModuleLowering.ActionDispatchesSubscriptionHook(domain, entity, action.Name)
                 || (DomainAccess.WorkspaceDomainApi(domain) && StatelessActionFacts.IsStateless(domain, entity, action))
                 || HasSelfTypedCollection(entity))
                 return [];

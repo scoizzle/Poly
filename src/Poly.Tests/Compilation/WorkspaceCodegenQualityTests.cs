@@ -58,37 +58,6 @@ public sealed class WorkspaceCodegenQualityTests {
         }
         """;
 
-    private const string Authoring = """
-        domain Authoring
-
-        public value ProposalAcceptedPayload {
-          documentId: Text
-          revision: Number
-        }
-
-        public entity Proposal key(Id) {
-          Id: Text
-          Open: stage {
-            public action Accept (request: ProposalAcceptedPayload) { transition to Accepted }
-          }
-          Accepted: stage { }
-        }
-
-        ProposalAccepted: event ProposalAcceptedPayload on Proposal.Accepted
-        """;
-
-    private const string Realtime = """
-        domain Realtime
-        uses authoring
-
-        DocumentFeed: entity {
-          Id: Text
-          Accepted: action (request: ProposalAcceptedPayload) { }
-        }
-
-        ObserveProposalAccepted: bind Authoring ProposalAccepted to Accepted request
-        """;
-
     private const string Reporting = """
         domain Reporting
         uses billing
@@ -154,18 +123,6 @@ public sealed class WorkspaceCodegenQualityTests {
         await Assert.That(integration).DoesNotContain("OperationsAdapter");
         await Assert.That(integration).DoesNotContain("Mcp");
         await Assert.That(integration).DoesNotContain("Limits");
-
-        // Event-only imports do not generate operation adapters; the dispatcher requires its context and handlers.
-        var eventCompiled = Compile(("authoring.poly", Authoring), ("realtime.poly", Realtime));
-        await Assert.That(eventCompiled.Succeeded).IsTrue().Because(
-            string.Join("; ", eventCompiled.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
-        var eventPlan = WorkspaceCSharpGenerator.Plan(eventCompiled.Documents);
-        var eventHost = eventPlan.Files.Single(file => file.RelativePath == "Host/WorkspaceHost.cs").Text;
-        await Assert.That(eventHost).Contains("AuthoringProposalAcceptedEventDispatcher");
-        await Assert.That(eventHost).DoesNotContain("OperationAdapter");
-        await Assert.That(eventHost).DoesNotContain("WorkspaceExecutionContext");
-        await Assert.That(eventHost).Contains("public required Func<EventEnvelope<ProposalAcceptedPayload>, ContractCallResult> RealtimeObserveProposalAcceptedHandler");
-        await Assert.That(eventHost).DoesNotContain("ExecutionContext { get; init; } =");
     }
 
     [Test]

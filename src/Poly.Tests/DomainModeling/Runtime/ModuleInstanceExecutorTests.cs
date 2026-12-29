@@ -1056,7 +1056,7 @@ public sealed class ModuleInstanceExecutorTests {
     }
 
     [Test]
-    public async Task Invoke_NotifyCascade_ExceedsMaxDepth_ThrowsTheModuleMessage() {
+    public async Task Invoke_NotifyCascade_ExceedsMaxDepth_ReturnsCascadeFailure() {
         var executor = ExecutorFor("""
             domain Cycle
             A: entity {
@@ -1078,11 +1078,13 @@ public sealed class ModuleInstanceExecutorTests {
         executor.Link("seesB", a, b);
         executor.Link("seesA", b, a);
 
-        var thrown = await Assert.That(() => executor.Invoke(a, "Go"))
-            .Throws<InvalidOperationException>();
+        var outcome = executor.Invoke(a, "Go");
 
-        await Assert.That(thrown!.Message).Contains("Subscription cascade");
-        await Assert.That(thrown.Message).Contains("16");
+        await Assert.That(outcome.Succeeded).IsFalse();
+        await Assert.That(outcome.Failure!.Kind).IsEqualTo(FailureKind.Cascade);
+        await Assert.That(outcome.Failure.Message).Contains("Subscription cascade");
+        await Assert.That(outcome.Failure.Message).Contains("16");
+        await Assert.That(outcome.Failure.Message).Contains("subscription cycle limit");
         await Assert.That(Stage(a)).IsEqualTo("Draft");
         await Assert.That(Stage(b)).IsEqualTo("Draft");
     }

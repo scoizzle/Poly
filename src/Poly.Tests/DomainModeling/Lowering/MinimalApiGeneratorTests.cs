@@ -543,8 +543,8 @@ public partial class MinimalApiGeneratorTests {
     }
 
     [Test]
-    public async Task Compile_All_BoundActionHandler_CallsThroughBinding() {
-        // #421: operation `bind` was removed; a bound handler reports DMCON029 instead of routing.
+    public async Task Compile_All_BoundActionHandler_IsRefusedAtParse() {
+        // Top-level `bind` was removed; the parser reports DSL0001 instead of routing.
         const string poly = """
             domain Shop
 
@@ -569,9 +569,10 @@ public partial class MinimalApiGeneratorTests {
             .Compile(poly, "bound.poly");
         await Assert.That(result.Succeeded).IsFalse();
         await Assert.That(result.Diagnostics.Any(d =>
-            d.Code == "DMCON029" && d.IsError
+            d.Code == "DSL0001" && d.IsError
+            && d.Message.Contains("bind", StringComparison.Ordinal)
             && d.Message.Contains("removed", StringComparison.Ordinal)
-            && d.Message.Contains("invoke", StringComparison.Ordinal))).IsTrue();
+            && d.Message.Contains("when", StringComparison.Ordinal))).IsTrue();
         await Assert.That(result.Files).IsEmpty();
     }
 
@@ -1421,47 +1422,6 @@ public partial class MinimalApiGeneratorTests {
         var runtime = Poly.Extensions.CSharp.CSharpEmit.RuntimeSource();
         await Assert.That(CountOf(runtime, "public static class PolyRuntimeStorage")).IsEqualTo(1);
         await Assert.That(CountOf(runtime, "await db.SaveChangesAsync(ct)")).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task Handlers_ContractActionResolvesInterfaceFromConstructorDi() {
-        const string poly = """
-            domain Contracts
-
-            public value PingPayload {
-              id: Text
-            }
-
-            public entity Pinged key(Id) {
-              Id: Text unique prefixed("p_")
-              Open: stage {
-                public action Announce (request: PingPayload) { }
-                public action Check { }
-              }
-              Done: stage { }
-            }
-
-            Announced: event PingPayload on Pinged.Announce
-            """;
-        var compiled = HostCompilation.CreateWorkspaceCompiler(
-            ProductCatalog.Catalog, ProductCatalog.ImplicitIds)
-            .Compile([new WorkspaceDocument("contracts.poly", poly)]);
-        await Assert.That(compiled.Succeeded).IsTrue().Because(
-            string.Join("; ", compiled.Diagnostics.Select(diagnostic => $"{diagnostic.Code}: {diagnostic.Message}")));
-        var unit = compiled.Documents.Single();
-        var handlers = unit.Files.Single(file => file.FileName == "ContractsHandlers.cs").Source;
-
-        await Assert.That(handlers).Contains("public PingedActions(ContractsDbContext db, IAnnouncedHandler? announcedHandler = null)");
-        await Assert.That(handlers).Contains("private readonly IAnnouncedHandler? _announcedHandler;");
-        await Assert.That(handlers).Contains("entity.Announce(request, _announcedHandler)");
-        await Assert.That(handlers).Contains("public async Task<DomainResult> AnnounceAsync(");
-        // The action-observable contract event increments the version, so it is a write.
-        var announceStart = handlers.IndexOf("public async Task<DomainResult> AnnounceAsync(", StringComparison.Ordinal);
-        var announceEnd = handlers.IndexOf("\n    }\n", announceStart, StringComparison.Ordinal);
-        await Assert.That(handlers[announceStart..announceEnd]).Contains("SaveAsync");
-        var checkStart = handlers.IndexOf("public async Task<DomainResult> CheckAsync(", StringComparison.Ordinal);
-        var checkEnd = handlers.IndexOf("\n    }\n", checkStart, StringComparison.Ordinal);
-        await Assert.That(handlers[checkStart..checkEnd]).DoesNotContain("SaveAsync");
     }
 
 }

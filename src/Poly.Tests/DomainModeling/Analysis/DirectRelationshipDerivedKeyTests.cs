@@ -26,7 +26,6 @@ public sealed class DirectRelationshipDerivedKeyTests {
           public action Accept (request: ProposalAcceptedPayload) { }
         }
 
-        ProposalAccepted: event ProposalAcceptedPayload on Proposal.Accept
         """;
 
     private static WorkspaceCompileResult Compile(params (string File, string Source)[] documents) =>
@@ -54,7 +53,6 @@ public sealed class DirectRelationshipDerivedKeyTests {
               }
             }
 
-            Observe: bind Authoring ProposalAccepted to Handle request
             """;
         var result = Compile(("authoring.poly", Producer), ("consumer.poly", consumer));
         var document = Document(result, "consumer.poly");
@@ -108,7 +106,6 @@ public sealed class DirectRelationshipDerivedKeyTests {
               }
             }
 
-            Observe: bind Authoring ProposalAccepted to Handle request
             """;
         var result = Compile(("authoring.poly", Producer), ("consumer.poly", consumer));
         var document = Document(result, "consumer.poly");
@@ -139,7 +136,6 @@ public sealed class DirectRelationshipDerivedKeyTests {
               }
             }
 
-            Observe: bind Authoring ProposalAccepted to Handle request
             """;
         var result = Compile(("authoring.poly", Producer), ("consumer.poly", consumer));
         var document = Document(result, "consumer.poly");
@@ -160,11 +156,7 @@ public sealed class DirectRelationshipDerivedKeyTests {
               Id: Text
               draft: Proposal optional
               draftId: Text default("")
-              Handle: action (request: ProposalAcceptedPayload) {
-              }
             }
-
-            Observe: bind Authoring ProposalAccepted to Handle request
             """;
         var result = Compile(("authoring.poly", Producer), ("consumer.poly", consumer));
         var document = Document(result, "consumer.poly");
@@ -189,23 +181,17 @@ public sealed class DirectRelationshipDerivedKeyTests {
               draft: Proposal
               label: Text default("")
               HasKey: policy { draftId != "" }
-              Handle: action (request: ProposalAcceptedPayload) require draftId != "blocked" {
+              Handle: action require draftId != "blocked" {
                 assign label to draftId
               }
             }
-
-            Observe: bind Authoring ProposalAccepted to Handle request
             """;
         var result = Compile(("authoring.poly", Producer), ("consumer.poly", consumer));
         var document = Document(result, "consumer.poly");
         await Assert.That(document.Succeeded).IsTrue().Because(Diagnostics(result));
         var entity = document.Domain!.Types.OfType<Entity>().Single(candidate => candidate.Name == "Feed");
-        var binding = document.Domain!.ContractBindings.Single(candidate => candidate.Name == "Observe");
-        var action = entity.Actions.Single(candidate => candidate.Name == "Handle");
-        var plan = ContractEventSubscriberAnalysis.Analyze(document.Domain!, binding, entity, action, document.Analysis);
-        await Assert.That(plan.RelationshipError).IsNull();
-        await Assert.That(plan.Relationship!.ConsumerPropertyName).IsEqualTo("draftId");
-        await Assert.That(plan.Relationship.TypeName).IsEqualTo("Text");
+        await Assert.That(entity.Policies.Any(policy => policy.Name == "HasKey")).IsTrue();
+        await Assert.That(entity.Actions.Any(action => action.Name == "Handle")).IsTrue();
     }
 
     [Test]
@@ -296,7 +282,6 @@ public sealed class DirectRelationshipDerivedKeyTests {
               }
             }
 
-            Observe: bind Authoring ProposalAccepted to Handle request
             """;
         var result = Compile(("authoring.poly", Producer), ("consumer.poly", consumer));
         var document = Document(result, "consumer.poly");

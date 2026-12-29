@@ -24,6 +24,7 @@ namespace Poly.DomainModeling.Lowering;
 public sealed partial class DomainExpressionLoweringPass : DomainExpressionDispatch<LoweredExpression> {
     private readonly LoweringContext _context;
     private readonly IReadOnlyDictionary<string, Node> _parameters;
+    private readonly IReadOnlyDictionary<string, IReadOnlyDictionary<string, Node>>? _peerFieldParameters;
     private readonly HashSet<string>? _actionParameterNames;
     private readonly Func<string, string>? _navigationNameResolver;
     private readonly Func<string, bool>? _isCollectionNavigation;
@@ -60,6 +61,7 @@ public sealed partial class DomainExpressionLoweringPass : DomainExpressionDispa
         _context = context with { Names = context.Names ?? new LocalNames(), PathMetadataOverrides = _pathMetadataOverrides };
         _names = _context.Names!;
         _parameters = context.Parameters ?? new Dictionary<string, Node>();
+        _peerFieldParameters = context.PeerFieldParameters;
         _actionParameterNames = context.ActionParameterNames;
         _navigationNameResolver = context.NavigationNameResolver;
         _isCollectionNavigation = context.IsCollectionNavigation;
@@ -86,6 +88,40 @@ public sealed partial class DomainExpressionLoweringPass : DomainExpressionDispa
         _pathMetadataOverrides.TryGetValue(node, out var inherited)
             ? inherited
             : _analysis.GetMetadata<PathRootMetadata>(node);
+
+    /// <summary>
+    /// Resolves a subscriber-only peer field read (<c>binder field</c> or <c>binder.field</c>) to its
+    /// carried scalar parameter node. Null when the expression is not a peer field read in this context.
+    /// </summary>
+    internal bool TryResolvePeerField(DomainExpression expression, out Node value) {
+        value = null!;
+        if (_peerFieldParameters is null)
+            return false;
+        if (expression is RelationshipNavigation navigation
+            && navigation.TargetProperty is PropertyAccess leaf
+            && _peerFieldParameters.TryGetValue(navigation.RelationshipName, out var navigationFields)
+            && navigationFields.TryGetValue(leaf.Name, out var navigationValue)) {
+            value = navigationValue;
+            return true;
+        }
+        if (expression is MemberAccess member) {
+            var root = PeerBindingRoot(member.Target);
+            if (root is not null
+                && _peerFieldParameters.TryGetValue(root, out var memberFields)
+                && memberFields.TryGetValue(member.MemberName, out var memberValue)) {
+                value = memberValue;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static string? PeerBindingRoot(DomainExpression expression) => expression switch {
+        PropertyAccess property => property.Name,
+        ParameterAccess parameter => parameter.Name,
+        MemberAccess member => PeerBindingRoot(member.Target),
+        _ => null,
+    };
 
     /// <summary>The bound parameter node a stamped path root names; fail closed when no binding exists.</summary>
     private Node ParameterSubject(string name) {
@@ -151,7 +187,10 @@ public sealed partial class DomainExpressionLoweringPass : DomainExpressionDispa
     /// presence only for a value that can be absent (<c>!= null</c> over a non-nullable value is CS0472, always true).
     /// <paramref name="binderEntity"/> names the entity a <c>for</c> binder iterates; an unknown one counts as absent.
     /// </summary>
-    internal bool MayBeAbsent(DomainExpression value, Func<string, string?>? binderEntity = null) => value switch {
+    internal bool MayBeAbsent(DomainExpression value, Func<string, string?>? binderEntity = null) {
+        if (TryResolvePeerField(value, out _))
+            return false;
+        return value switch {
         Literal { Value: null } => true,
         PropertyAccess property => !_parameters.ContainsKey(property.Name)
             && _actionParameterNames?.Contains(property.Name) != true
@@ -164,7 +203,8 @@ public sealed partial class DomainExpressionLoweringPass : DomainExpressionDispa
             or Ontology.Negate =>
                 value.Children.OfType<DomainExpression>().Any(operand => MayBeAbsent(operand, binderEntity)),
         _ => false,
-    };
+        };
+    }
 
     private bool NavigationReadMayBeAbsent(RelationshipNavigation navigation, Func<string, string?>? binderEntity) {
         var meta = PathMetadata(navigation);

@@ -370,8 +370,8 @@ public class AtomicityParityTests {
         await Assert.That(printed[^1].GraphAfter!).DoesNotContain("_notifyDepth");
     }
 
-    // A thrown failure: the subscription cascade overflows its depth guard and throws on both hosts. The throw unwinds
-    // through every wrapper's finally, so the whole cascade is rolled back (the cascade-overflow seed, #599).
+    // A typed failure: the subscription cascade overflows its depth guard and returns a Cascade failure on both hosts.
+    // The failure unwinds through every wrapper's finally, so the whole cascade is rolled back (the cascade-overflow seed, #599).
     private const string OverflowDsl = """
         domain Cycle
 
@@ -396,7 +396,7 @@ public class AtomicityParityTests {
         """;
 
     [Test]
-    public async Task CascadeOverflow_WhenTheDepthGuardThrows_RollsTheWholeCascadeBack() {
+    public async Task CascadeOverflow_WhenTheDepthGuardExceeds_RollsTheWholeCascadeBack() {
         var (simulate, printed) = await AssertRollsBack(OverflowDsl, "AtomicityOverflow", (side, fail) => {
             var left = side.Create("Left", ("Name", "L"));
             var right = side.Create("Right", ("Name", "R"));
@@ -408,8 +408,10 @@ public class AtomicityParityTests {
         });
 
         foreach (var outcome in new[] { simulate[^1], printed[^1] }) {
-            await Assert.That(outcome.ExceptionType).IsEqualTo("InvalidOperationException");
+            await Assert.That(outcome.ExceptionType).IsNull();
+            await Assert.That(outcome.FailureKind).IsEqualTo("Cascade");
             await Assert.That(outcome.Message!).Contains("exceeded max depth");
+            await Assert.That(outcome.Message!).Contains("subscription cycle limit");
         }
     }
 

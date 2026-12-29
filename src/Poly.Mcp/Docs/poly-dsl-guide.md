@@ -304,10 +304,10 @@ rather than calling that name a relationship).
 ### Contracts (used sub-domains)
 
 A contract is a **used sub-domain**: source + version + **value types** (the ACL you own)
-+ endpoints. Contract events are attached to parent handler actions with `bind`; an
-operation endpoint is never bound — cross-domain operation calls are direct (see
-**Direct cross-domain calls** below). No `import` keyword — an OpenAPI pack will emit
-this same IR later. No generated client.
++ **operation endpoints**. Cross-domain operation calls are direct (see **Direct
+cross-domain calls** below); subscriptions are declared by the consuming entity (see
+**Subscriptions** below). No `import` keyword — an OpenAPI pack will emit this same IR
+later. No generated client.
 
 Value types declared **inside** the contract belong to that sub-domain. Action
 parameters may use those types. **Stored entity properties may not.**
@@ -334,15 +334,12 @@ The `Billing` block above is a contract surface; `Pay` takes its payload value t
 has no implementation body, and an `internal` contract is filled from a sibling domain
 by the `InternalDomain` producer (`uses <sibling>`).
 
-`external` / `internal`, `inbound` / `outbound`, `operation` / `event`. Analysis fails
-closed if the contract, endpoint, action, or parameter is missing, if the parameter
-type the payload cannot accept, if a payload type is unknown, or if two contracts
-(or the parent domain) share a value-type name.
-
-A bind name is a global name: a second bind with the same name is `DMCON017` on the
-second declaration, naming the first. An action takes one bind: a second bind to the
-same action is `DMCON018` on the second declaration, naming both. Both are errors, and
-both fail closed.
+`external` / `internal`, `inbound` / `outbound`, and `operation` endpoints only. The
+parser removes contract `event` endpoints with a positioned `DSL0001` error; declare a
+subscription on the consuming entity instead. Analysis fails closed if the contract,
+endpoint, action, or parameter is missing, if the parameter type the payload cannot
+accept, if a payload type is unknown, or if two contracts (or the parent domain) share a
+value-type name.
 
 The `InternalDomain` producer fills a `contract internal`'s value types, enums, entity surface
 and endpoints from another loaded domain; it contributes no implementation body. A sibling
@@ -399,73 +396,123 @@ path and guard (a missing target row is `MissingTarget`); a failed direct call r
 back every participating domain. Generated workspaces thread async access ports
 (`I<Owner><Entity>Access`) and expose adapters on the Host; when consumer and producer
 share the same storage target the generated handler enrols in one shared transaction and
-rolls back all domains on failure. A contract-event subscriber action that makes a direct
-cross-domain call prints async, so its producer event interface gains `HandleAsync` and the
-producer dispatch awaits it; events with only synchronous subscribers keep the existing
-synchronous `Handle` dispatch unchanged. Operation `bind`
-(`Name: bind Contract OperationEndpoint to Action param`) was removed: analysis reports
-`DMCON029` and its message points at this direct form. Event `bind` remains supported as
-described next.
+rolls back all domains on failure. A subscription consumer effect that makes a direct
+cross-domain call prints async, and every subscription hook interface exposes only the
+async `Task<DomainResult> HandleAsync(string aggregateId, long version, ..., CancellationToken ct = default)`
+method, which the producer dispatch awaits with the caller's cancellation token. Top-level `bind`
+declarations and the operation/event endpoint binding surface were removed: the parser
+reports a positioned `DSL0001` error pointing at direct calls (`invoke`/reads) or
+subscriptions (`when`).
 
-A contract-surface event is declared beside the entities, not inside an action body:
-`ProposalAccepted: event ProposalAcceptedPayload on Proposal.Accepted` (stage entry) or
-`UsageRecorded: event UsageRecordedPayload on Ledger.RecordKeyedUsage` (action completion).
-It is validated in the shared `ContractIntegrationAnalyzer` pass: the observable must resolve to one
-public action or stage of a public entity (`DMCON022`), the payload must be a public closed value
-type whose fields are primitives, enums or public value types — never another domain's entity
-(`DMCON023`), and the event name shares the exported endpoint namespace with public actions
-(`DMCON024`). It projects to the producer's existing `ImportedContract` surface as a
-`ContractEndpoint(Event, Outbound)` with its observable metadata covered by
-`ContractSurfaceFingerprint`; no `publish` effect is added to any action or stage and there is no
-domain event bus. A consumer binds a local handler action with the existing `bind`
-(`ObserveProposalAccepted: bind Authoring ProposalAccepted to Accepted request`); the handler's
-parameter type must accept the event payload, and the binding fact records endpoint kind `Event`.
-A `bind` has no trailing receiver clause: the superseded `where <Property> == <param>.<Field>` and
-`broadcast` trailing words are no longer parsed; a bind is always
-`Name: bind Contract Endpoint to Action param`. Receiver selection is subscription-driven and
-explicit in the model. A **stateless** handler (empty body, only inline payload guards) needs no
-receiver declaration and runs its payload validation without loading a row. A **stateful** handler
-(any action with effects) must have exactly one direct relationship on its entity to the event's
-producer entity from the bound contract: the singular non-owned navigation to that imported public
-keyed entity, from which Poly derives the stored key field (`<relationshipName><KeyFieldName>`). The
-shared `ContractEventSubscriberAnalysis` resolves the plan's `Relationship` and derived key property
-from that navigation only (never by name, aggregate id, inline `require`, or default all-instances);
-a stateful handler with no such relationship is refused as `DMCON026` positioned on the bind, while an
-ambiguous relationship (more than one targeting the producer) or a malformed one (owned/collection
-nav, a producer key with more than one field or a non-`Text`/`String` key, or a declared property
-colliding with the derived key name) is refused as `DMCON027` (positioned on the relationship and/or
-bind). Cross-domain direct relationships are validated globally with the same rules; owned or
-collection navigations to imported entities remain `DMCON020`. A bind whose action name exists on more
-than one entity is refused instead of guessing the receiver (`#1678`). Consumer hydration filters the
-derived stored key column against the producer event's aggregate key: only related rows of the
-subscriber entity are loaded and updated (multiple rows are supported), and subscribers with an
-optional direct relationship ignore unlinked rows whose derived key is null; zero related rows is a
-successful no-op. Delivery is
-host-mediated synchronous in-context dispatch by default: a producer completion immediately
-dispatches the event (identity = producer domain + event + producer key + revision) to each bound
-handler in the consumer domain, inside the caller's execution context, with its own guards.
-Dispatchers and adapters call their handlers directly in that caller's context: they have no
-ambient execution context of their own, no `AsyncLocal` of their own, and no rollback delegate;
-the one `AsyncLocal` is `Poly.Runtime.WorkspaceTransactionScope`, used only for shared-transaction
-enlistment. Handlers run in deterministic consumer/binding order, and delivery is fail-fast: the
-first failed handler stops later and nested deliveries. A generated host threads contract-event
-hooks into the producer action before the caller saves, so a null or failing handler returns a
-failure and the caller discards its scoped DbContext; the producer is never persisted, and a
-failing consumer handler commits nothing for that dispatch. Domains that share a database/target
-share one transaction: the workspace `Poly.Runtime` emits `WorkspaceTransactionScope` (an
-`AsyncLocal<DbTransaction?>`) and `WorkspaceTransactionDatabase`; a same-target consumer
-DbContext enlists with `UseTransaction` (or switches onto the shared connection with
-`SetDbConnection` when `CanJoinSharedTransaction` detects the same canonicalized SQLite
-`Data Source` path or SQL Server server/database). The bridge never commits or disposes the shared
-transaction; the caller owns commit/rollback. Consumer domains on a different database, target or
-provider keep independent saves, so cross-database fan-out is not atomic. The simulator restores
-every domain state on a failed handler. Owned in-process domains do not use an in-memory outbox
-queue. An explicit `TransactionalOutbox`
-abstract contract + `TransactionalOutboxBoundary` exists only for external/async boundaries
-(third-party APIs or cross-service relays): its base constructor admits only those boundary kinds,
-`AppendInTransaction` is non-overridable and runs the active-storage-transaction guard before the
-derived `AppendCore` appends a `TransactionalOutboxRecord` to the producer's active storage
-transaction/unit of work, and an async relay delivers it after commit.
+Subscriptions are the only cross-entity and cross-domain observable surface. A consuming
+entity declares `when <relationship> <Stage> [as peer] { ... }` (see section 7);
+producers never declare or name events. Top-level `event` declarations, `bind`
+declarations, contract `event` endpoints, event envelopes/dispatchers and the old
+outbox-snapshot helpers are removed; each reports a positioned parser error or no longer
+exists in the generated output.
+
+`SubscriptionPlanEntry` facts (resolved by `SubscriptionPlanFacts` and
+`SubscriptionAnalyzer` in `src/Poly.DomainModeling/Analysis`) record the subscriber
+relationship, resolved stage observable, quantifier, peer binder, carried
+fields and cycle backstop. Subscriptions observe stage entry only; an action name is
+refused with a positioned `DMSS015` diagnostic suggesting a lifecycle stage the action can
+transition into (e.g. `when run Publish` suggests modeling a `Published` stage and writing
+`when run Published`). A cross-domain subscription relationship must be a singular,
+non-owned direct relationship to an imported public keyed entity; the derived receiver key
+is stored (`<relationshipName><KeyFieldName>`, e.g. `runId`) and a malformed relationship,
+unknown stage name (`DMSS009`) or action name (`DMSS015`) fails closed. `WorkspaceCompiler`
+composes `SubscriptionHook` descriptors and passes them through
+`SessionOptions.SubscriptionHooks`; producer lowering emits one async hook interface per
+subscription named from its identity components, e.g.
+`IProjectionResultRunPublishedSubscriber` with only
+`Task<DomainResult> HandleAsync(string aggregateId, long version, ..., CancellationToken ct = default)`,
+and threads an optional handler parameter (`projectionResultRunPublishedSubscriber`)
+through producer actions that transition into the subscribed stage. Generated workspace Host `ProjectionResultRunPublishedSubscriberAdapter`s
+implement only `HandleAsync` and call the consumer's generated
+`ApplyProjectionResultRunPublishedAsync` method (backed by the entity's
+`ApplyProjectionResultRunPublished`) inside the producer's ambient transaction, enlisting a same-target consumer `DbContext`
+through `PolyRuntimeStorage.RequireAmbientTransaction` and failing closed with
+`DomainFailure.Constraint` when the target/provider cannot join (`WorkspaceTransactionScope`
+carries the ambient transaction; the workspace `Poly.Runtime` emits
+`WorkspaceTransactionDatabase` and the generated `DbContext` override
+`CanJoinSharedTransaction` for the provider-aware SQLite/SQL Server target check).
+A required subscription relationship rejects an empty producer key at the producer action
+before hook dispatch; an empty producer key never matches a receiver row, so an optional
+relationship with no receiver is a zero-receiver no-op even when a receiver column is empty.
+Subscription version
+fields/columns use `_subscriptionVersion` / `SubscriptionVersion`, with deterministic
+suffixes (`_subscriptionVersion2`, `SubscriptionVersion2`, ...) when a user member or
+column collides.
+
+The simulator observes the same subscriber plan: a producer stage entry (including a
+stage transition performed by an action, or the initial stage on create) records
+`WorkspaceSubscriptionFact`s and dispatches subscription deliveries
+immediately in deterministic depth-first consumer order by default, with fail-fast atomic
+rollback of producer and consumers. `WorkspaceDeliveryMode.DeferredExternalRelay` (CLI
+`--defer`, `poly_simulate` `autoDeliver: false`) holds facts in an external-relay queue
+until an explicit `drain` step, with idempotency dedupe, a hop cap and a cycle backstop.
+`TransactionalOutbox` and `TransactionalOutboxBoundary` remain the explicit external/async
+storage-boundary contract, and owned in-process domains never use an in-memory outbox queue.
+`TransactionalOutboxRecord` carries only subscription-keyed producer-change fields
+(`SubscriptionId`, `ProducerDomain`, `ProducerEntity`, `ProducerKey`, `Version`,
+`IdempotencyKey`, `CarriedFieldsJson`) with no event payload or entity snapshot, and the
+simulator's deferred external relay remains the authoritative same-database deferral model
+with receiver expansion, idempotency dedupe and a hop cap.
+
+For generated C# in a workspace, a boundary subscription has a real producer-side outbox and a
+consumer-side receipt inbox: each producer domain with at least one boundary hook emits
+`SubscriptionOutboxEntry.cs` and a `SubscriptionOutbox` table on its `DbContext` (composite
+key `(SubscriptionId, ProducerEntity, ProducerKey, ProducerVersion)`, a pending-focused
+index on `(SubscriptionId, ProducerEntity, Delivered, DeadLettered, ProducerKey,
+ProducerVersion)`, deterministic `IdempotencyKey`, `CarriedFieldsJson` carrying only the
+hook's carried fields, `Hop` with limit 64, `Delivered`, `DeadLettered`, `Attempts`,
+`LastError`), and each consumer domain targeted by a boundary hook emits
+`SubscriptionInboxEntry.cs` and a `SubscriptionInbox` table on its `DbContext` uniquely keyed
+by `IdempotencyKey` (`SubscriptionId`, `ProducerEntity`, `ProducerKey`, `ProducerVersion`). The generated Host boundary adapter's non-async
+`HandleAsync` returns a completed `Task`, requires the producer's ambient transaction and
+active producer `DbContext`, adds the row, and does not save — the producer action handler's
+save commits the mutation and outbox row atomically, with no consumer write.
+`DrainAsync` on that adapter (via `ISubscriptionOutboxChannel`, with a no-skip overload and a
+skip-key overload) returns `IReadOnlyList<SubscriptionOutboxDelivery>` (with `IdempotencyKey`
+and `AlreadyDelivered`): it queries only each producer key's head pending row (`NOT EXISTS`
+an earlier pending version for that subscription/entity/key), excludes held-back and skipped
+producer keys (skipped idempotency keys resolve to their producer keys), filters on
+`ProducerEntity`, orders by producer key/version/idempotency key, and takes at most the
+remaining `SubscriptionOutboxFacts.DrainBatchSize` (100) rows per query; it re-sorts each
+bounded batch ordinally in memory and loops while attempted rows stay under the budget and
+progress is made, so a blocked producer key with many pending versions never starves other
+keys. Rows with `Hop > 64` are dead-lettered as a loud `DomainFailure.Cascade` failure without
+holding back later versions; every other row is delivered to all matching receiver rows in a
+new consumer transaction/commit group under `WorkspaceSubscriptionGroup` and
+`WorkspaceOutboxHopScope`. Before opening a consumer transaction it checks `SubscriptionInbox`
+with `AsNoTracking`; an existing receipt skips the handler and transaction, marks the producer
+row `Delivered`, and reports `AlreadyDelivered`. A fresh delivery pre-saves its receipt in the
+same consumer transaction, saves again before commit (so handler changes and any nested
+next-hop outbox row are committed together), and removes the receipt by guarded rollback on
+failure; a receipt unique conflict is treated as already delivered only when a fresh read
+finds the receipt, and any other `DbUpdateException` propagates. Success commits the consumer
+and marks the row `Delivered`; a domain `DomainResult` failure rolls back only that delivery,
+increments `Attempts`, stores `LastError`, holds back later versions of the same `ProducerKey`
+for that drain call, and leaves the row pending while the producer mutation stays committed.
+When `Attempts` reaches `SubscriptionOutboxFacts.MaxAttempts` (10), the row is dead-lettered
+and its key released so later versions can proceed. A non-cancellation exception during
+delivery rolls back quietly via `PolyRuntimeStorage.RollbackQuietlyAsync`, records
+`Attempts`/`LastError`, dead-letters at the same cap, and rethrows the original exception
+instead of turning it into a domain constraint failure; cancellation rolls back quietly and
+propagates without recording an attempt or error. A boundary hook firing during delivery
+writes a next-hop row (`CurrentHop + 1`) in its own producer domain's ambient transaction,
+delivered on a later pass or batch. `WorkspaceSubscriptionOutbox.DrainAsync(channels, ct)`
+loops passes across channels while any channel progresses (dead-lettered deliveries count as
+progress), passing the accumulated retryable failed idempotency keys as a skip set so a
+failure neither blocks other channels/new nested rows nor retries the same failed row twice
+in one call. Inline-only workspaces emit no outbox or inbox entities, mappings, adapter or
+drain API. A cross-vendor or external-provider subscription is classified as a boundary commit
+group (`boundary:...`, diagnosis `DMSS013`) instead of an inline one, and a provably
+non-terminating subscription cycle is refused at analysis with `DMSS012`; a guarded cycle is
+accepted with a runtime cycle backstop. A boundary subscription whose producer commit-time
+guarantee structurally references subscriber-written state is refused at analysis with
+`DMSS014`; a contract precondition relationship navigation whose target cannot be resolved
+against producer metadata is never matched by leaf property name alone.
 
 A surface-only in-solution contract contributes no implementation body; an external contract
 without a contributor fails closed rather than guessing an implementation.
@@ -489,7 +536,7 @@ key-clause = "key" "(" member ("," member)* ")"
 
 An exported signature must be closed. A `public` action's parameter and result types, and a `public` value type's field types, must themselves be `public`; primitives and enum payloads are always available, and a used contract's value types are already on that contract's surface. Analysis reports **`DMCON002`** and names the internal type. The fix is to mark the type `public`, not to add an exception.
 
-**Visibility in generated C#.** Only a `public` entity, value type or action prints `public`; every unmarked one prints `internal` in a single-domain build, so a domain with no `public` mark has no public surface and a consumer in another assembly needs the mark. In a directory workspace (`poly build` over sibling domains), the generated per-domain projects are libraries referenced by the generated `Host`, so their entities, value types, actions, `Create` factories and DbContexts print `public` regardless of the DSL `public` mark; the mark still controls only what is exported onto `Contracts`. Workspace domain projects reference `Poly.Runtime` and `Contracts`, use contract-owned value/enum/reference types through project-wide aliases (one declaration per type), and emit a public event-handler hook for each exported event. Generated `Host` adapters and operations implement the `Contracts` interfaces and invoke the real domain actions. Enums accept `public` for contract-surface export (§2); generated C# enums stay public, and a stage enum follows its entity. A public entity's properties and policies stay public, and a member that would name an internal type is `internal`; so is its `Create` when the entity has a navigation to an internal entity (a later slice, L-22c, adds a public factory). An internal entity's `Create` is `internal` too. `Create{Nav}` is always `internal`, on a public entity as well: a caller in another assembly creates a child by calling the declaring action, never `Create{Nav}` directly; a child entity whose `Create` attaches into an owning parent collection also prints an `internal` `Create` (`#1596`); a to-many with no action that creates into it is populated from another assembly by passing already-built children to the static `Create`, which takes the collection. A stage-dispatched action is one method that is `public` if any stage variant is public; a public stage group is rejected (`DMCON002`, on the offending copy) when any of its copies returns an internal entity. The generated DbContext is `internal` when any entity is internal, and a generated DTO is `internal` when its entity or any domain type it names is. A public entity may navigate to an internal entity: the navigation prints `internal` (the public surface stays closed) and the pack maps it explicitly, so the entity's JSON omits it. A nested route reads it only when the target is an aggregate child (owned, or one with a required back-reference); otherwise the target is a root, listed at its own route. Such an entity is built by its host, EF and actions, not by a caller in another assembly. A two-way one-to-one (owned or not) to an internal entity builds and boots (#791, row P-18). A many-to-many navigation to an internal entity is mapped as an EF skip navigation over a join table (`HasMany(...).WithMany(...)`, #807, row L-22d), so it boots and round-trips both sides. **`DMCON019`** covers the one shape still open: a public entity with an entity-typed property of an internal entity (persistence ignores it).
+**Visibility in generated C#.** Only a `public` entity, value type or action prints `public`; every unmarked one prints `internal` in a single-domain build, so a domain with no `public` mark has no public surface and a consumer in another assembly needs the mark. In a directory workspace (`poly build` over sibling domains), the generated per-domain projects are libraries referenced by the generated `Host`, so their entities, value types, actions, `Create` factories and DbContexts print `public` regardless of the DSL `public` mark; the mark still controls only what is exported onto `Contracts`. Workspace domain projects reference `Poly.Runtime` and `Contracts`, use contract-owned value/enum/reference types through project-wide aliases (one declaration per type), and emit public subscription hook interfaces and dispatch for cross-domain subscriptions. Generated `Host` adapters and operations implement the `Contracts` interfaces and invoke the real domain actions. Enums accept `public` for contract-surface export (§2); generated C# enums stay public, and a stage enum follows its entity. A public entity's properties and policies stay public, and a member that would name an internal type is `internal`; so is its `Create` when the entity has a navigation to an internal entity (a later slice, L-22c, adds a public factory). An internal entity's `Create` is `internal` too. `Create{Nav}` is always `internal`, on a public entity as well: a caller in another assembly creates a child by calling the declaring action, never `Create{Nav}` directly; a child entity whose `Create` attaches into an owning parent collection also prints an `internal` `Create` (`#1596`); a to-many with no action that creates into it is populated from another assembly by passing already-built children to the static `Create`, which takes the collection. A stage-dispatched action is one method that is `public` if any stage variant is public; a public stage group is rejected (`DMCON002`, on the offending copy) when any of its copies returns an internal entity. The generated DbContext is `internal` when any entity is internal, and a generated DTO is `internal` when its entity or any domain type it names is. A public entity may navigate to an internal entity: the navigation prints `internal` (the public surface stays closed) and the pack maps it explicitly, so the entity's JSON omits it. A nested route reads it only when the target is an aggregate child (owned, or one with a required back-reference); otherwise the target is a root, listed at its own route. Such an entity is built by its host, EF and actions, not by a caller in another assembly. A two-way one-to-one (owned or not) to an internal entity builds and boots (#791, row P-18). A many-to-many navigation to an internal entity is mapped as an EF skip navigation over a join table (`HasMany(...).WithMany(...)`, #807, row L-22d), so it boots and round-trips both sides. **`DMCON019`** covers the one shape still open: a public entity with an entity-typed property of an internal entity (persistence ignores it).
 
 <!-- poly-verify: valid -->
 ```poly
@@ -674,7 +721,7 @@ reference onto the element IRI.
 
 ### Export order and `uses`
 
-`export_dsl` prints declarations in the order they were authored. Top-level declarations are grouped by kind (enums, value types, entities, functions, contract events, contracts, bindings), each kind in model order. Entity members (properties, navigations, stages, actions, policies) print in authored order, with subscriptions last. Members added through incremental MCP tools print after the authored ones. A `uses` line is printed only when the domain's library list differs from the implicit set (`storage`, `persistence`, in that order) or a `uses <id> <version>` pin is present, so a document that listed no `uses` exports without one. Export drops `uses temporal`; reading re-supplies it.
+`export_dsl` prints declarations in the order they were authored. Top-level declarations are grouped by kind (enums, value types, entities, functions, contracts), each kind in model order. Entity members (properties, navigations, stages, actions, policies) print in authored order, with subscriptions last. Members added through incremental MCP tools print after the authored ones. A `uses` line is printed only when the domain's library list differs from the implicit set (`storage`, `persistence`, in that order) or a `uses <id> <version>` pin is present, so a document that listed no `uses` exports without one. Export drops `uses temporal`; reading re-supplies it.
 
 Two consequences of the `uses` rule. First, a document that spells exactly the implicit set (`uses storage` then `uses persistence`) exports without those lines: the model is equal, the text is not. Second, an export without `uses` is not self-describing: applying it into a session that already holds other libraries keeps them (for example `uses http`), and `poly build --seed language` loads no libraries (`--seed authoring` is an alias for the implicit set). Write the `uses` lines you need into the document. This is an interim rule until the implicit set stops being recorded in the library list.
 
@@ -1077,7 +1124,7 @@ an `invoke`d action changed on another entity; what a `when` handler it fired ch
 child it left in an existing entity's collection or subscriber registry are all restored. Generated C# has no
 in-memory action rollback: an action validates and mutates in memory and returns a `DomainResult` failure; the
 caller discards its scoped `DbContext` or rolls back the database transaction, so nothing from the failed action
-is persisted. Contract-event hooks run inside the producer action before the caller saves, and a failing handler
+is persisted. Subscription hooks run inside the producer action before the caller saves, and a failing handler
 returns the failure before saving. A generated `Create` or `Attach{Nav}` called directly by host code, with no
 action running, has the same boundary: it returns any failure before saving, and the caller owns the `DbContext`
 or transaction it must discard or roll back. (`Create{Nav}` is `internal`, so host code in another assembly cannot call it; it creates a child through the
@@ -1344,8 +1391,7 @@ require the effects cannot falsify (`require not success` then `require ColumnAc
 
 An inline guard is `require <expression>` and reads the enclosing action's parameters alongside the entity's
 properties, with parameter types checked as ordinary properties; a dotted read on a value-type payload parameter
-accesses a declared field (`require request.completed`), including on a contract event handler bound with `bind`: `Accept(expectedRevision: Number): action
-require expectedRevision == Revision { … }`, `Reject(reason: Text): action require Length(reason) > 0 { … }`,
+accesses a declared field (`require request.completed`), including on `when` subscription effects: `when run Published as request require request.revision == Revision { … }`, `Reject(reason: Text): action require Length(reason) > 0 { … }`,
 and `Approve(actorKind: AuthorKind): action require actorKind is Human { … }`. A failed inline guard returns a
 typed `Policy` failure; the simulator restores the action's state, and generated C# returns the failure before
 saving so the caller discards its scoped `DbContext` or rolls back the transaction. Entity-level `policy` definitions stay
@@ -1380,14 +1426,49 @@ Submit: action
 }
 ```
 
-## 7. Stage Subscriptions
+## 7. Subscriptions (Stage Entry Observables)
 
 ```
 "when" ["any"|"all"] relationship-name stage-name ("," stage-name)* ["as" binder-name] "{" effect* "}"
 ```
 
+Subscriptions are subscriber-only and observe **stage entry only**. Producers never
+declare, name, or publish events: a subscriber writes
+`when <relationship> <Stage> [as peer] { ... }`, where each stage name resolves against
+the **relationship target entity** and fires when the target enters that stage (by a
+stage transition or by creation into its initial stage). The subscriber reads the related
+entity's post-entry state through the optional peer binder (`as peer`, e.g. `peer Field`
+or `peer.Field`).
+
+- **Action names are refused:** a name that is not a stage but matches an entity or stage
+  action on the target is a positioned analysis error (`DMSS015`). Action-completion
+  subscriptions are not supported; model the lifecycle with a stage (for example a
+  `Published` stage) and transition into it from the action, then subscribe with
+  `when run Published`. The diagnostic names the action, target entity and a suggested
+  stage.
+- **Same-domain target:** the target is a local entity; each observable is one of its
+  stages.
+- **Cross-domain target:** the relationship is an existing singular, non-owned direct
+  relationship to an imported public keyed entity (the derived receiver key is stored,
+  e.g. `runId` for `run: Proposal optional`). The target must be public on the imported
+  contract, and stages resolve against the public entity's exported stage names. Peer
+  reads resolve against the contract's public fields.
+- **Refusals:** a missing stage and a stage that lives on a different entity than the
+  relationship target are analysis errors, and an action name reports `DMSS015`.
+  A duplicate subscription on the same receiver entity/stage, relationship and
+  stages with structurally identical effects is refused; different effects still
+  warn `DMSS006` and both run in declaration order.
+- **Create time:** creating an instance reports its initial stage entry; a subscription
+  to that stage records create-time firing (other stage entries fire when a transition
+  enters that stage; action completion alone emits no subscription fact).
+- **No producer event declarations:** top-level `event` declarations, `bind`
+  declarations and contract `event` endpoints are removed with positioned `DSL0001`
+  errors.
+
 Subscriptions trigger when a related entity (reachable via the named relationship /
-navigation property on the **subscriber**) enters one of the listed stages.
+navigation property on the **subscriber**) enters one of the listed stages. A producer
+action that transitions into the stage fires the stage-entry subscription; completing an
+action without entering the stage does not.
 
 ### Quantifier (optional: `any` / `all`)
 
@@ -1476,7 +1557,7 @@ transition into the stage at all), not reachability.
 | **Peer-dependent** | `when Rel Stage as name { … }` | Yes — **scalar** path-prefix `name Prop` on the transitioned peer |
 
 The optional **`as name`** binder names the **instance that just entered** one of
-the listed stages for this firing (the related record). It is **not** an event
+the listed stages for this firing (the related record). It is **not** a producer event
 object and not the relationship collection. Allowed on **both** stage-scoped and
 entity-level `when`.
 
@@ -2173,7 +2254,7 @@ Board: entity {
 | Action `when Stage` | Not a runtime or emit gate. Place the action inside the stage body; subscriptions stay `when Rel Stage { … }` |
 
 | `relationship Name from A to B` | Use N1 nav properties instead |
-| Event/publish/subscribe | Event model retired — stage transitions are the observable |
+| Top-level `event` / `bind` and contract `event` endpoints | Removed — use `when <relationship> <Action\|Stage> [as peer] { … }` subscriptions and direct calls |
 | `event.Prop` / `event Prop` in `when` bodies | Use optional peer binder: `when Rel Stage as name { … name Prop … }` |
 
 ## 11. Additional Features
@@ -2208,13 +2289,18 @@ file system refused; the directory may be incomplete).
 
 For a **directory workspace**, `poly build <dir> --out <out>` writes the per-domain projects above
 plus `<out>/Contracts/` (one namespace `Poly.Generated.<Owner>` per contract owner carrying exported
-enums, value/event payload records, `<Entity>Ref` records and operation ports, plus the explicit
-`TransactionalOutbox` contract for external/async boundaries),
-`<out>/Host/` (a composition library referencing every domain project with synchronous in-context
-event dispatchers, event-handler adapters and operation adapter wiring that call handlers directly
-in the caller's execution context with no ambient execution context of their own; shared
-transactions use `Poly.Runtime.WorkspaceTransactionScope`; no in-memory outbox queue) and
-`<out>/PolyWorkspace.slnx`. A consumer domain project references `../Contracts/Contracts.csproj`;
+enums, value/reference payload records, `<Entity>Ref` records and operation ports, plus the
+explicit `TransactionalOutbox` contract for external/async boundaries; no outbox-snapshot or
+internal-event files),
+`<out>/Host/` (a composition library referencing every domain project with direct-call access
+adapters, subscription adapters and operation wiring that call handlers directly in the caller's
+execution context with no ambient execution context of their own; shared transactions use
+`Poly.Runtime.WorkspaceTransactionScope`; owned commit-group rollback clears the change
+tracker and guarded rollback (`PolyRuntimeStorage.RollbackQuietlyAsync`) preserves the original
+exception; boundary subscription adapters implement
+`ISubscriptionOutboxChannel` and `WorkspaceSubscriptionOutbox.DrainAsync` drains producer-side
+`SubscriptionOutbox` rows into consumer `SubscriptionInbox` receipts, while no event dispatchers,
+event envelopes or in-memory outbox queue exist) and `<out>/PolyWorkspace.slnx`. A consumer domain project references `../Contracts/Contracts.csproj`;
 a producer does not, and no project references another domain's project, entities or DbContext.
 `poly simulate <dir> --steps <json>` runs the deterministic multi-domain simulator from the CLI
 (see section 15).
@@ -2233,8 +2319,8 @@ written to a temp file and returned as `{path, bytes, sha256}`; `inline: true` r
 
 A library may contribute a contract surface from `Register`. `uses <id>` loads the export
 package registered under that id; Load never compiles a sibling `.poly`. The surface lands
-on the domain as an imported contract, so direct cross-domain relationships and event
-`bind`s resolve against it. A caller at a package boundary pins the surface in source
+on the domain as an imported contract, so direct cross-domain relationships and
+subscriptions resolve against it. A caller at a package boundary pins the surface in source
 (`uses billing 2024-11-20`); the pin is the public surface only, never the implementation.
 The pin is the contiguous same-line token run after the id, so `2024-11-20`, `v1`, and
 `1.2.3` each read as one value. A 64-lowercase-hex pin is the machine **fingerprint**: it
@@ -2243,11 +2329,10 @@ is compared to the loaded surface's `Fingerprint`; any other pin is compared to 
 workspace the pin is optional: no pin is not an error, and analysis records the resolved
 fingerprint on the surface facts.
 
-An event `bind` names an exported event endpoint; a name no endpoint carries is
-`DMCON013`. A bind covers every stage variant of its handler action: all variants must
-share one parameter list (name and type), or the bind fails closed. Operation endpoints
-are not bound: use a direct relationship or `<Entity>Ref` parameter (§2), and `DMCON029`
-reports the removed operation-bind form.
+Top-level `bind` declarations and contract `event` endpoints are removed. Cross-domain
+calls use a direct relationship or `<Entity>Ref` parameter (§2); cross-domain reactions
+use a `when` subscription over a direct relationship to the imported public keyed entity.
+The parser reports a positioned `DSL0001` error for the removed forms.
 
 A hand-written `Name: contract ...` block beside a seeded surface fails closed, as does a
 second block with the same name. A version on an id whose library contributed no surface
@@ -2258,17 +2343,17 @@ A contribution also declares the host targets its implementation is for. `uses p
 the POSIX header (`Open`, `Read`, `Write`, `Close`) and declares `posix`; the set is not on the
 contract and not in the fingerprint, so another target's package keeps the pin.
 
-**Direct-call and event-bind validation.** A direct relationship must name an imported
+**Direct-call and subscription validation.** A direct relationship must name an imported
 public keyed entity; an owned or collection navigation to an imported entity, or naming the
 sibling entity as a stored property/value field/quantifier, is `DMCON020`, and a declared
 property colliding with the derived key is `DMCON027`. Direct access validates the root,
 public action, public field/entity policy, argument types and single-hop member shape
 (`DMCON028`); value payload constraints are checked at the producer action boundary on
-both hosts. Event binds validate payload acceptance (`DMCON001`), endpoint ambiguity
-(`DMCON012`), the missing endpoint (`DMCON013`) and the stateful receiver relationship
-(`DMCON026`/`DMCON027`). A `require` precondition is written against the producer entity,
-so it constrains entity state rather than a payload argument. The pin mismatch `DMCON010`
-is never cleared by a note.
+both hosts. Subscriptions validate the relationship, stage observable, peer binder,
+quantifier and carried fields; action names (`DMSS015`), missing stages and malformed
+relationships fail closed. A `require` precondition is written against the producer
+entity, so it constrains entity state rather than a payload argument. The pin mismatch
+`DMCON010` is never cleared by a note.
 
 ### Functions
 
@@ -2629,11 +2714,8 @@ JSON object. An unknown kind, a missing field, or an unknown enum value fails cl
   `ExternalProvider` (the default) or `InternalDomain`.
 - `contract_value_type`: `{"contractName":"Stripe","name":"ChargeRequest"}`
 - `contract_endpoint`: `{"contractName":"Stripe","name":"Charge","payloadType":"Number"}`.
-  Optional `kind` (`Operation`, the default, or `Event`) and `direction` (`Inbound`, the
-  default, or `Outbound`).
-- `contract_binding`: `{"name":"ObserveAccepted","contractName":"Authoring","endpointName":"ProposalAccepted","actionName":"Accepted","parameter":"request"}`.
-  `parameter` names the action's parameter that the event binding fills. It may also be
-  spelled `localParameterName`. An operation endpoint binding is refused with `DMCON029`.
+  Optional `direction` (`Inbound`, the default, or `Outbound`); endpoints are operations
+  only (`Event` endpoints and `contract_binding` are removed).
 
 `remove` payloads (identity fields only):
 
@@ -2683,8 +2765,9 @@ compiled model keeps the packs it already loads, so a document with none would d
 ```
 
 Top-level `add` placement: `uses` after the domain header; `enum`, `value` and `contract` before
-the first entity; `entity` and `bind` after the last declaration. Ops run in order against the
-text the earlier ops produced, and all of them apply or none do. `apply:false` splices and
+the first entity; `entity` after the last declaration. Removed top-level `bind`/`event`
+declarations are refused. Ops run in order against the text the earlier ops produced, and all of
+them apply or none do. `apply:false` splices and
 validates but stores nothing; `data.spliced` returns the edited document when it is small.
 
 Edit needs a document that `poly_define(poly)` applied; any other change to the model (the
@@ -2872,26 +2955,26 @@ key and runs a different scenario.
 For a workspace opened from a directory (`poly_workspace(path: ...)` in MCP, or `poly simulate <dir>`
 in the CLI), every step also accepts an optional `domain` (defaults to the primary domain), and
 `create`/`invoke`/`get`/`list` target that domain's instance map. A successful producer action or
-stage entry observed by a declared contract event dispatches synchronously in the caller's execution
+stage entry observed by a subscriber subscription dispatches synchronously in the caller's execution
 context immediately after the producer run (the default for owned in-process domains): the trace
-shows the producing step, each `event` entry (name, payload, idempotency key) and each `deliver`
-handler step or failure, in deterministic depth-first consumer/binding order (a handler that raises a
-nested contract event delivers it before the next sibling handler). Delivery is fail-fast: the
-first failed handler stops later and nested deliveries and surfaces as a failed delivery trace
-that marks the step (and CLI/MCP scenario) unsuccessful; the simulator restores the producer and
-every consumer state atomically, while generated C# relies on the shared transaction for
-same-target domains (and scoped DbContext discard), and cross-database domains stay non-atomic. `poly_simulate`'s
-`autoDeliver` (default true) selects this synchronous mode. `autoDeliver: false` (CLI `--defer`)
-explicitly simulates an external/cross-service outbox relay: it holds events until a `drain` step,
-calling `drain` without that explicit mode is refused, and switching back to synchronous mode while
-relay events are pending is refused until they are drained or the simulator is reset. Each event is
-delivered by the subscriber plan: a stateless handler runs payload validation with no row; a
-stateful handler hydrates the consumer entity instances whose derived stored key column matches the
-event's producer key through the handler's single direct relationship (zero matching rows is a
-successful no-op, never falling back to another entity or row; unlinked rows whose optional derived
-key is null are never matched). Ordering,
-event ids and idempotency keys are deterministic (executor-created instance ids remain process-local
-GUIDs). A direct cross-domain `invoke` dispatches to the producer domain's lowered action on the
+shows the producing step, each `subscriptionFacts` entry (subscription id, producer domain/entity/key,
+version, observable kind/name, idempotency key) and each `subscriptionDeliveries` entry (subscription
+id, consumer domain/entity/instance, success or failure), in deterministic depth-first consumer order
+(a consumer that fires a nested subscription delivers it before the next sibling). Delivery is
+fail-fast: the first failed handler stops later and nested deliveries and surfaces as a failed
+delivery trace that marks the step (and CLI/MCP scenario) unsuccessful; the simulator restores the
+producer and every consumer state atomically, while generated C# relies on the shared transaction
+for same-target domains (and scoped DbContext discard), and cross-database domains stay non-atomic.
+`poly_simulate`'s `autoDeliver` (default true) selects this synchronous mode. `autoDeliver: false`
+(CLI `--defer`) explicitly simulates an external/cross-service relay: it holds subscription facts
+until a `drain` step, calling `drain` without that explicit mode is refused, and switching back to
+synchronous mode while relay facts are pending is refused until they are drained or the simulator
+is reset. Each fact is delivered by the subscriber plan: the consumer entity instances whose derived
+stored key column matches the fact's producer key through the handler's single direct relationship
+are updated (zero matching rows is a successful no-op, never falling back to another entity or row;
+unlinked rows whose optional derived key is null are never matched), with a cycle backstop and a
+deferred-relay hop cap/dead-letter failure. Ordering, fact ids and idempotency keys are deterministic
+(executor-created instance ids remain process-local GUIDs). A direct cross-domain `invoke` dispatches to the producer domain's lowered action on the
 same simulator, translating producer failure kind, path and guard (a missing target is
 `MissingTarget`); a successful producer call then continues the consumer body. Mutating calls
 already performed by the caller action roll back with the producer on failure.

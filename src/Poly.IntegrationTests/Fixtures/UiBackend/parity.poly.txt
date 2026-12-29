@@ -27,12 +27,6 @@ public enum ParityVerdict {
   Blocked
 }
 
-public value ParityCompletedPayload {
-  documentRevision: Text
-  rowCount: Number
-  completed: Boolean
-}
-
 ParityCheckId: enum {
   DdlParse,
   EngineLimit,
@@ -79,14 +73,24 @@ public entity ParityReport key(Id) {
   OpenGateOnlyBlockedRows: policy { not gateOpen or count rows where checkId is not GateContradiction and checkId is not GateReference == 0 }
   ClosedGateNoBlockedRows: policy { gateOpen or count rows where verdict is Blocked == 0 }
 
-  // Contract-surface event seam: Complete completes the report once, validates
-  // the passed row count against the actual rows, and publishes actual state.
+  // Complete completes the report once, validates the passed row count against
+  // the actual rows, and publishes actual state.
   public action Complete (rowCount: Number)
     require not completed
     require rowCount >= 0
     require rowCount == count rows
   {
     assign completed to true
+  }
+
+  // Cross-domain direct call seam for Cutover: confirms the completed report ran
+  // on a verified container substrate.
+  public action CheckContainerReady (subjectText: Text)
+    require completed
+    require usesContainer
+    require Length(subjectText) > 0
+    require Length(subjectText) <= 1024
+  {
   }
 
   SetGate: action (open: Boolean, ddlPresent: Boolean)
@@ -463,4 +467,3 @@ CharacterizationCase: entity key(Id) {
   CaseMatches: policy { not hasRun or (runBound and runAttested and bodyMatches and provenanceMatches and verdict is Match) }
 }
 
-ParityCompleted: event ParityCompletedPayload on ParityReport.Complete

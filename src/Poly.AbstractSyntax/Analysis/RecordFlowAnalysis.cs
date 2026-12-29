@@ -40,7 +40,7 @@ public sealed class RecordFlowAnalysis : IAnalysisMetadata {
             return Matches(collection.ElementType);
         if (type is not AstTypeDefinition ast)
             return false;
-        if (ast.Form == TypeDeclarationForm.Record)
+        if (ast.Form == TypeDeclarationForm.Record && !ast.Syntax.IsRecordStruct)
             return true;
         if (ast.Form is not (TypeDeclarationForm.Interface or TypeDeclarationForm.Class))
             return false;
@@ -57,7 +57,8 @@ public sealed class RecordFlowAnalysis : IAnalysisMetadata {
                 continue;
             foreach (var node in provider.GetTypeDefinitionNodes()) {
                 if (provider.GetTypeDefinition(node) is not AstTypeDefinition declared
-                    || declared.Form != TypeDeclarationForm.Record)
+                    || declared.Form != TypeDeclarationForm.Record
+                    || declared.Syntax.IsRecordStruct)
                     continue;
                 CollectImplementedInterfaces(declared, interfaces,
                     new HashSet<AstTypeDefinition>(ReferenceEqualityComparer.Instance));

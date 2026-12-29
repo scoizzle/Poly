@@ -324,7 +324,7 @@ public static partial class AbiEmitter {
         };
         if (defaultValue is Constant constant)
             return constant.Value is null ? null : Convert(Constant(constant.Value), typeof(object));
-        if (member.MemberTypeDefinition is AstTypeDefinition { Form: TypeDeclarationForm.Struct } structType)
+        if (member.MemberTypeDefinition is AstTypeDefinition structType && StructRuntime.IsStructType(structType))
             return Convert(Call(null, StructDefaultInfo, Constant(structType, typeof(AstTypeDefinition))), typeof(object));
         var clr = member.MemberTypeDefinition.GetRuntimeType();
         if (clr is { IsValueType: true } && Nullable.GetUnderlyingType(clr) is null) {
@@ -914,7 +914,7 @@ public static partial class AbiEmitter {
         internal bool CallStructEquals(VmState state, object? value, object? other) {
             if (value is null)
                 return other is null;
-            if (SyntaxRuntime.TypeOf(value) is not { Form: TypeDeclarationForm.Struct } type)
+            if (SyntaxRuntime.TypeOf(value) is not { } type || !StructRuntime.IsStructType(type))
                 return object.Equals(value, other);
             var method = FindStructOverride(type, "Equals", parameterCount: 1, objectParameter: true);
             if (method is null)
@@ -928,7 +928,7 @@ public static partial class AbiEmitter {
         internal int CallStructGetHashCode(VmState state, object? value) {
             if (value is null)
                 return 0;
-            if (SyntaxRuntime.TypeOf(value) is not { Form: TypeDeclarationForm.Struct } type)
+            if (SyntaxRuntime.TypeOf(value) is not { } type || !StructRuntime.IsStructType(type))
                 return value.GetHashCode();
             var method = FindStructOverride(type, "GetHashCode", parameterCount: 0, objectParameter: false);
             if (method is null)

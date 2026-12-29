@@ -277,6 +277,14 @@ public static class CSharpReader {
                 ValidateModifiers(modifiers, "interface declaration", [.. AccessModifierKinds]);
             else if (match.PatternName is "record-struct" or "record-struct-semi") {
                 ValidateModifiers(modifiers, "record struct declaration", [.. AccessModifierKinds, "readonly"]);
+                if (!modifiers.Readonly) {
+                    var recordToken = match.Tokens.FirstOrDefault(token => token.Kind == CSharpTokenKind.KwRecord);
+                    if (recordToken.Kind == CSharpTokenKind.KwRecord)
+                        throw GrammarError.Error(
+                            "mutable record struct is not supported; only a readonly record struct is part of the exported C# subset.",
+                            recordToken.Line, recordToken.Col);
+                    throw Error("mutable record struct is not supported; only a readonly record struct is part of the exported C# subset.");
+                }
             }
             else if (match.PatternName == "struct") {
                 ValidateModifiers(modifiers, "struct declaration", [.. AccessModifierKinds, "readonly"]);
@@ -317,8 +325,10 @@ public static class CSharpReader {
                     Form: TypeDeclarationForm.Interface,
                     AccessModifier: access),
                 "record-semi" or "record" => BuildRecordOrClassBody(body, name, baseType, interfaces, genericParameters, primaryParameters, TypeDeclarationForm.Record, Semantics: TypeDefinitionSemantics.ImmutableValue, modifiers),
-                "record-struct" or "record-struct-semi" => throw Error(
-                    "record struct is not supported; only a record class is part of the exported subset."),
+                "record-struct" or "record-struct-semi" => BuildRecordOrClassBody(
+                    body, name, baseType, interfaces, genericParameters, primaryParameters,
+                    TypeDeclarationForm.Record, Semantics: TypeDefinitionSemantics.ImmutableValue, modifiers,
+                    immutableStruct: true) with { IsRecordStruct = true },
                 "struct" => BuildRecordOrClassBody(body, name, baseType, interfaces, genericParameters, null, TypeDeclarationForm.Struct, Semantics: TypeDefinitionSemantics.ImmutableValue, modifiers),
                 "class" => BuildRecordOrClassBody(body, name, baseType, interfaces, genericParameters, null, TypeDeclarationForm.Class, Semantics: null, modifiers),
                 _ => throw new InvalidOperationException($"Cannot fold type-decl '{match.PatternName}'."),
@@ -330,7 +340,8 @@ public static class CSharpReader {
             MatchResult<CSharpToken, CSharpTokenKind>? body, string name,
             Node? baseType, IReadOnlyList<Node>? interfaces, IReadOnlyList<Parameter>? genericParameters,
             IReadOnlyList<Parameter>? primaryParameters, TypeDeclarationForm form,
-            TypeDefinitionSemantics? Semantics, ModifierSet modifiers) {
+            TypeDefinitionSemantics? Semantics, ModifierSet modifiers, bool immutableStruct = false) {
+            var isReadonlyStruct = form == TypeDeclarationForm.Struct || immutableStruct;
             var fields = new List<FieldDefinitionNode>();
             var constructors = new List<ConstructorDefinitionNode>();
             var properties = new List<PropertyDefinitionNode>();
@@ -350,7 +361,7 @@ public static class CSharpReader {
                     switch (member.PatternName) {
                         case "field": {
                                 var folded = FoldField(member);
-                                if (form == TypeDeclarationForm.Struct
+                                if (isReadonlyStruct
                                     && !folded.IsStatic && !folded.IsConst && !folded.IsReadOnly) {
                                     var token = member.Tokens.Count > 0 ? member.Tokens[0] : Current;
                                     throw GrammarError.Error(
@@ -368,7 +379,7 @@ public static class CSharpReader {
                             }
                         case "property": {
                                 var folded = FoldProperty(member);
-                                if (form == TypeDeclarationForm.Struct && !folded.IsStatic && folded.Setter is not null) {
+                                if (isReadonlyStruct && !folded.IsStatic && folded.Setter is not null) {
                                     var token = member.Tokens.FirstOrDefault(candidate => candidate.Kind == CSharpTokenKind.KwSet);
                                     if (token.Kind != CSharpTokenKind.KwSet && member.Tokens.Count > 0)
                                         token = member.Tokens[0];

@@ -110,6 +110,29 @@ public class ReadonlyStructVmTests {
     }
 
     [Test]
+    public async Task ReadonlyRecordStruct_DefaultEqualityHashAndProperties() {
+        const string types =
+            "public readonly record struct P(long X); "
+            + "public readonly record struct Q(long X, string S); ";
+        static async Task Run(string body, string expected) {
+            var result = CSharpScript.Run(types
+                + $"public class H {{ public H() {{ }} {body} }} new H().M();");
+            await Assert.That(result.Success).IsTrue().Because(string.Join("; ", result.Diagnostics));
+            await Assert.That(result.Value).IsEqualTo(expected);
+        }
+        await Run("public long M() { P p = default(P); return p.X; }", "0");
+        await Run("public long M() => default(P).X + new P(3).X;", "3");
+        await Run("public bool M() => new Q(3, \"a\").S == \"a\";", "true");
+        await Run("public bool M() => new P(1).Equals(new P(1));", "true");
+        await Run("public bool M() => new P(1).Equals(new P(2));", "false");
+        await Run("public bool M() => default(P).Equals(default(P));", "true");
+        await Run("public bool M() => object.Equals(new P(1), new P(1));", "true");
+        await Run("public bool M() => new P(1) == new P(1) && new P(1) != new P(2);", "true");
+        await Run("public bool M() => new P(1).GetHashCode() == new P(1).GetHashCode();", "true");
+        await Run("public bool M() => default(P).GetHashCode() == default(P).GetHashCode();", "true");
+    }
+
+    [Test]
     public async Task MutableStruct_FailsClosedPositioned() {
         ReadFailsPositioned("public struct S { public long X { get; } public S(long x) { this.X = x; } }");
         ReadFailsPositioned("internal struct S { public readonly long X; }");

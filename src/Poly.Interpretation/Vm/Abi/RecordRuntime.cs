@@ -35,7 +35,7 @@ internal static class RecordRuntime {
     internal static object? StringConversionArgument(object? value, string boundary) {
         if (value is null)
             return null;
-        if (SyntaxRuntime.TypeOf(value) is { Form: TypeDeclarationForm.Record } type)
+        if (SyntaxRuntime.TypeOf(value) is { } type && IsRecordClass(type))
             throw new RecordClrBoundaryException(type.FullName, boundary);
         if (SyntaxRuntime.CollectionTypeOf(value) is { } collection)
             return RuntimeCollectionTypeName(value, collection);
@@ -135,6 +135,9 @@ internal static class RecordRuntime {
 
     internal static bool IsRecord(AstTypeDefinition? type) =>
         type is { Form: TypeDeclarationForm.Record };
+
+    internal static bool IsRecordClass(AstTypeDefinition? type) =>
+        type is { Form: TypeDeclarationForm.Record, Syntax.IsRecordStruct: false };
 
     /// <summary>The record's stored instance fields for equality and hashing, base record fields first.</summary>
     internal static IReadOnlyList<string> EqualityFields(AstTypeDefinition type) {
@@ -284,7 +287,7 @@ internal static class RecordRuntime {
     internal static object? GuardRecordToClr(object? value, string boundary, Type? enumerableElementType) {
         if (value is null || value is string)
             return value;
-        if (SyntaxRuntime.TypeOf(value) is { Form: TypeDeclarationForm.Record } type)
+        if (SyntaxRuntime.TypeOf(value) is { } type && IsRecordClass(type))
             throw new RecordClrBoundaryException(type.FullName, boundary);
         if (value is System.Collections.IEnumerable sequence) {
             if (IsMaterializedCollection(value)) {
@@ -316,7 +319,7 @@ internal static class RecordRuntime {
     }
 
     private static void ThrowIfRecordElement(object? element, string boundary) {
-        if (element is not null && SyntaxRuntime.TypeOf(element) is { Form: TypeDeclarationForm.Record } type)
+        if (element is not null && SyntaxRuntime.TypeOf(element) is { } type && IsRecordClass(type))
             throw new RecordClrBoundaryException(type.FullName, boundary);
     }
 
@@ -324,7 +327,7 @@ internal static class RecordRuntime {
         ThrowIfRecordElement(element, boundary);
 
     internal static void RejectObjectTypedRecordDispatch(object? instance, string member) {
-        if (instance is not null && SyntaxRuntime.TypeOf(instance) is { Form: TypeDeclarationForm.Record } type)
+        if (instance is not null && SyntaxRuntime.TypeOf(instance) is { } type && IsRecordClass(type))
             throw new RecordClrBoundaryException(type.FullName, $"object.{member}");
     }
 

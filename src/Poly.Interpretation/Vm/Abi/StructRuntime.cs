@@ -12,8 +12,12 @@ namespace Poly.Interpretation.Vm.Abi;
 /// fields instead of the bag reference.
 /// </summary>
 internal static class StructRuntime {
+    internal static bool IsStructType(AstTypeDefinition? type) =>
+        type is { Form: TypeDeclarationForm.Struct }
+            or { Form: TypeDeclarationForm.Record, Syntax.IsRecordStruct: true };
+
     internal static bool IsStructValue(object? value) =>
-        SyntaxRuntime.TypeOf(value) is { Form: TypeDeclarationForm.Struct };
+        SyntaxRuntime.TypeOf(value) is { } type && IsStructType(type);
 
     internal static object? CreateDefault(AstTypeDefinition type) =>
         CreateDefault(type, new HashSet<AstTypeDefinition>(ReferenceEqualityComparer.Instance));
@@ -53,7 +57,7 @@ internal static class StructRuntime {
     }
 
     private static object? DefaultMemberValue(ITypeDefinition? memberType, HashSet<AstTypeDefinition> active) {
-        if (memberType is AstTypeDefinition { Form: TypeDeclarationForm.Struct } nested)
+        if (memberType is AstTypeDefinition nested && IsStructType(nested))
             return CreateDefault(nested, active);
         if (memberType is ClrTypeDefinition clr
             && clr.RuntimeType.IsValueType
@@ -65,9 +69,9 @@ internal static class StructRuntime {
     internal static bool EqualsObject(object? left, object? right) {
         if (left is null || right is null)
             return ReferenceEquals(left, right);
-        if (SyntaxRuntime.TypeOf(left) is not { Form: TypeDeclarationForm.Struct } leftType)
+        if (SyntaxRuntime.TypeOf(left) is not { } leftType || !IsStructType(leftType))
             return object.Equals(left, right);
-        if (SyntaxRuntime.TypeOf(right) is not { Form: TypeDeclarationForm.Struct } rightType
+        if (SyntaxRuntime.TypeOf(right) is not { } rightType || !IsStructType(rightType)
             || !ReferenceEquals(leftType.Syntax, rightType.Syntax))
             return false;
         return RecordRuntime.FieldsEqual(left, right, leftType);
@@ -77,7 +81,7 @@ internal static class StructRuntime {
         if (value is null)
             return 0;
         var type = SyntaxRuntime.TypeOf(value);
-        return type is { Form: TypeDeclarationForm.Struct }
+        return type is not null && IsStructType(type)
             ? RecordRuntime.GetHashCode(value, type)
             : value.GetHashCode();
     }

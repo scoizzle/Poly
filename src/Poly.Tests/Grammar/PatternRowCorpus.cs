@@ -95,6 +95,11 @@ internal static class PatternRowCorpus {
                 internal Snapshot(T p0) { this.F0 = p0; }
             }
             """),
+        ("readonly-record-struct", """
+            internal readonly record struct Facts<T>(T Value) : IShape;
+            public readonly record struct Point<T>(T X) : IShape { public T Y { get => X; } }
+            """),
+        ("anonymous-object", "class A { public object M() => new { X = 1L, Y = \"a\" }; }"),
         ("generic-interface-with-base", "interface IBox<T> : IShape { }"),
         ("async-ident-lambda", "Func<Task, Task> f = async t => await t;"),
         ("async-block-ident-lambda", "Func<Task, Task> f = async t => { await t; };"),

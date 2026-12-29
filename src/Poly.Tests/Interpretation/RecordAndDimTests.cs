@@ -7,6 +7,7 @@ using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax.Nodes;
 using Poly.Extensions.CSharp;
+using Poly.Grammar;
 using Poly.Interpretation;
 using Poly.Interpretation.Analysis.Semantics;
 using Poly.Interpretation.Vm;
@@ -70,9 +71,42 @@ public class RecordAndDimTests {
     }
 
     [Test]
-    public async Task RecordStruct_IsRejectedWithPositionedError() {
-        await Assert.That(() => CSharpLanguage.Read("public record struct Point(long X);"))
-            .Throws<FormatException>().WithMessageContaining("line 1");
+    public async Task MutableRecordStruct_IsRejectedWithPositionedError() {
+        var error = Assert.Throws<FormatException>(() => CSharpLanguage.Read("public record struct Point(long X);"));
+        var grammar = error as GrammarException
+            ?? throw new InvalidOperationException($"Expected a positioned GrammarException, got {error.GetType().Name}.");
+        await Assert.That(grammar.Line).IsEqualTo(1);
+        await Assert.That(grammar.Column).IsGreaterThan(0);
+    }
+
+    [Test]
+    public async Task ReadonlyRecordStruct_Positional_ReadsAsRecordForm_AndRoundTrips() {
+        const string text = "internal readonly record struct Facts(bool AnyLines);";
+        var unit = CSharpLanguage.Read(text);
+        var facts = unit.Types.Single();
+        await Assert.That(facts.Form).IsEqualTo(TypeDeclarationForm.Record);
+        await Assert.That(facts.IsRecordStruct).IsTrue();
+        await Assert.That(facts.PrimaryConstructorParameters!.Select(p => p.Name).ToArray()).IsEquivalentTo(new[] { "AnyLines" });
+        var printed = CSharpLanguage.Write(unit);
+        await Assert.That(printed).Contains(text);
+        await Assert.That(CSharpLanguage.Write(CSharpLanguage.Read(printed))).IsEqualTo(printed);
+    }
+
+    [Test]
+    public async Task ReadonlyRecordStruct_WithBody_RoundTrips() {
+        const string source = "public readonly record struct Point(long X) { public long Y { get => X; } }";
+        var printed = CSharpLanguage.Write(CSharpLanguage.Read(source));
+        await Assert.That(printed).Contains("public readonly record struct Point(long X)");
+        await Assert.That(CSharpLanguage.Write(CSharpLanguage.Read(printed))).IsEqualTo(printed);
+    }
+
+    [Test]
+    public async Task MutableRecordStruct_WithBody_IsRejectedWithPositionedError() {
+        var error = Assert.Throws<FormatException>(() => CSharpLanguage.Read("public record struct Point(long X) { public long Y { get => X; } }"));
+        var grammar = error as GrammarException
+            ?? throw new InvalidOperationException($"Expected a positioned GrammarException, got {error.GetType().Name}.");
+        await Assert.That(grammar.Line).IsEqualTo(1);
+        await Assert.That(grammar.Column).IsGreaterThan(0);
     }
 
     [Test]

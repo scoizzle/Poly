@@ -656,9 +656,45 @@ public sealed class WorkspaceSubscriptionTests {
         }
         """;
 
+    private const string BackstopCycle = """
+        domain Cycle
+        uses sqlite
+
+        A: entity key(Id) {
+          Id: Text
+          b: B optional
+          Count: Number default(0)
+          when b Ping {
+            if (Count >= 0) {
+              assign Count to Count + 1
+              invoke b.Ping
+            }
+          }
+        }
+
+        B: entity key(Id) {
+          Id: Text
+          Count: Number default(0)
+          Ping: action { assign Count to Count + 1 }
+        }
+        """;
+
     [Test]
-    public async Task Simulator_NonTerminatingCycle_ExceedsBackstopAndRollsBack() {
-        var compiled = CompileDocs(("cycle.poly", NonTerminatingCycle));
+    public async Task Compile_ProvablyNonTerminatingCycle_IsRefusedWithPositionedDiagnostic() {
+        var compiled = HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)
+            .Compile([new WorkspaceDocument("cycle.poly", NonTerminatingCycle)]);
+        await Assert.That(compiled.Succeeded).IsFalse();
+        var diagnostic = compiled.Documents.Single().Diagnostics
+            .SingleOrDefault(d => d.Code == Poly.DomainModeling.Analysis.DomainModelDiagnosticCodes.SubscriptionNonTerminatingCycle);
+        await Assert.That(diagnostic).IsNotNull();
+        await Assert.That(diagnostic!.IsError).IsTrue();
+        await Assert.That(diagnostic.Placed).IsTrue();
+        await Assert.That(diagnostic.Message).Contains("non-terminating");
+    }
+
+    [Test]
+    public async Task Simulator_GuardedBackstopCycle_ExceedsBackstopAndRollsBack() {
+        var compiled = CompileDocs(("cycle.poly", BackstopCycle));
         var simulator = new WorkspaceSimulator(compiled);
         var b = simulator.Create("cycle", "B", new Dictionary<string, object?> { ["Id"] = "b1" });
         var a = simulator.Create("cycle", "A", new Dictionary<string, object?> { ["Id"] = "a1", ["b"] = b.InstanceId });
@@ -707,7 +743,7 @@ public sealed class WorkspaceSubscriptionTests {
 
     [Test]
     public async Task Simulator_DeferredRelay_HopCapDeadLettersLoudly() {
-        var compiled = CompileDocs(("cycle.poly", NonTerminatingCycle));
+        var compiled = CompileDocs(("cycle.poly", BackstopCycle));
         var simulator = new WorkspaceSimulator(compiled);
         simulator.DeliveryMode = WorkspaceDeliveryMode.DeferredExternalRelay;
         var b = simulator.Create("cycle", "B", new Dictionary<string, object?> { ["Id"] = "b1" });
@@ -721,6 +757,98 @@ public sealed class WorkspaceSubscriptionTests {
         await Assert.That(simulator.SubscriptionDeliveries.Any(d =>
             !d.Succeeded && d.Failure?.Kind == Poly.DomainModeling.Lowering.FailureKind.Cascade
             && (d.Message ?? "").Contains("hop limit"))).IsTrue();
+    }
+
+    [Test]
+    public async Task HostSubscriptionAdapter_CarriedDateTimeIsNormalizedToUtc() {
+        const string producer = """
+            domain Producer
+            uses sqlite
+
+            public entity Run key(Id) {
+              Id: Text
+              At: DateTime
+              public action Touch { }
+            }
+            """;
+        const string consumer = """
+            domain Consumer
+            uses sqlite
+            uses producer
+
+            Tracker: entity key(Id) {
+              Id: Text
+              run: Run optional
+              SeenAt: DateTime
+              when run Touch as r { assign SeenAt to r At }
+            }
+            """;
+        var compiled = CompileDocs(("producer.poly", producer), ("consumer.poly", consumer));
+        const string probe = """
+            using System;
+            using System.Linq;
+            using System.Threading;
+            using Microsoft.Data.Sqlite;
+            using Microsoft.EntityFrameworkCore;
+            using Microsoft.EntityFrameworkCore.Storage;
+            using Poly.Generated.Host;
+            using Poly.Runtime;
+            using Producer;
+            using Consumer;
+
+            namespace SubscriptionProbe;
+            public static class Probe
+            {
+                private static void ExecuteScript(SqliteConnection connection, string script)
+                {
+                    using var command = connection.CreateCommand();
+                    command.CommandText = script;
+                    command.ExecuteNonQuery();
+                }
+
+                public static string Execute()
+                {
+                    using var connection = new SqliteConnection("Data Source=:memory:");
+                    connection.Open();
+                    var consumerOptions = new DbContextOptionsBuilder<ConsumerDbContext>().UseSqlite(connection).Options;
+                    using (var setup = new ConsumerDbContext(consumerOptions))
+                        ExecuteScript(connection, setup.Database.GenerateCreateScript());
+                    var initial = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+                    using (var seed = new ConsumerDbContext(consumerOptions))
+                    {
+                        var tracker = Tracker.Create(id: "t1", runId: "r1", seenAt: initial, db: seed);
+                        if (!tracker.IsSuccess) return "seed failed: " + tracker.ErrorMessage;
+                        seed.Trackers.Add(tracker.Value);
+                        seed.SaveChanges();
+                    }
+                    var local = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Local);
+                    using (var db = new ConsumerDbContext(consumerOptions))
+                    {
+                        using var transaction = db.Database.BeginTransaction();
+                        using var scope = WorkspaceTransactionScope.Enter(transaction.GetDbTransaction());
+                        using var dbScope = WorkspaceDbContextScope.Enter(db);
+                        var adapter = new Isub_Consumer_Tracker_run_action_TouchSubscriberAdapter(consumerOptions);
+                        var result = adapter.HandleAsync("r1", 1L, local, CancellationToken.None).GetAwaiter().GetResult();
+                        if (!result.IsSuccess)
+                            return "handle failed: " + result.Error?.Kind + " " + result.ErrorMessage;
+                        transaction.Commit();
+                    }
+                    using (var verify = new ConsumerDbContext(consumerOptions))
+                    {
+                        var row = verify.Trackers.Single();
+                        var expected = local.ToUniversalTime();
+                        if (row.SeenAt.Kind != DateTimeKind.Utc)
+                            return "kind=" + row.SeenAt.Kind;
+                        if (row.SeenAt != expected)
+                            return "value mismatch";
+                    }
+                    return "ok";
+                }
+            }
+            """;
+        var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
+        var result = assembly.GetType("SubscriptionProbe.Probe")!.GetMethod("Execute")!.Invoke(null, null) as string;
+        await Assert.That(result).IsEqualTo("ok");
     }
 
     private static string RunEmptyKeyProbe(WorkspaceCompileResult compiled) {
@@ -831,8 +959,8 @@ public sealed class WorkspaceSubscriptionTests {
     }
 
     [Test]
-    public async Task HostSubscriptionAdapter_NonTerminatingCycle_ExceedsBackstopAndRollsBack() {
-        var compiled = CompileDocs(("cycle.poly", NonTerminatingCycle));
+    public async Task HostSubscriptionAdapter_GuardedBackstopCycle_ExceedsBackstopAndRollsBack() {
+        var compiled = CompileDocs(("cycle.poly", BackstopCycle));
         const string probe = """
             using System;
             using System.Linq;
@@ -868,7 +996,7 @@ public sealed class WorkspaceSubscriptionTests {
                         var aActions = new AActions(db, adapter);
                         var b = await bActions.CreateAsync("b1");
                         if (!b.IsSuccess) return "create b failed: " + b.ErrorMessage;
-                        var a = await aActions.CreateAsync("a1", "b1");
+                        var a = await aActions.CreateAsync("a1", "b1", null);
                         if (!a.IsSuccess) return "create a failed: " + a.ErrorMessage;
                         var ping = await bActions.PingAsync("b1");
                         if (ping.IsSuccess)

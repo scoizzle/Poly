@@ -151,6 +151,75 @@ public class ReviewCommandTests {
     }
 
     [Test]
+    public async Task Outline_DirectoryWorkspace_IncludesCommitGroupsBoundaryAndCycleFacts() {
+        var dir = HostingTestSupport.TempDir();
+        Write(dir, "producer.poly", """
+            domain Producer
+            uses sqlite
+
+            public entity Run key(Id) {
+              Id: Text
+              public action Publish { }
+            }
+            """);
+        Write(dir, "consumer.poly", """
+            domain Consumer
+            uses sqlserver
+            uses producer
+
+            Tracker: entity key(Id) {
+              Id: Text length(1, 64)
+              run: Run optional
+              flag: Boolean default(false)
+              when run Publish { assign flag to true }
+            }
+            """);
+        Write(dir, "cycle.poly", """
+            domain Cycle
+            uses sqlite
+
+            A: entity key(Id) {
+              Id: Text
+              b: B optional
+              Count: Number default(0)
+              when b Ping {
+                if (Count >= 0) {
+                  assign Count to Count + 1
+                  invoke b.Ping
+                }
+              }
+            }
+
+            B: entity key(Id) {
+              Id: Text
+              Count: Number default(0)
+              Ping: action { assign Count to Count + 1 }
+            }
+            """);
+
+        var jsonRun = Run(["outline", dir, "--format", "json"]);
+        await Assert.That(jsonRun.Exit).IsEqualTo(0).Because(jsonRun.Err);
+        var items = JsonNode.Parse(jsonRun.Out)!.AsArray();
+        var groups = items.Where(item => (string)item!["kind"]! == "commit-group").ToList();
+        await Assert.That(groups.Count).IsEqualTo(2);
+        var boundary = groups.Single(item => (string)item!["name"]! == "boundary:Producer.Run.Publish")!;
+        await Assert.That((bool)boundary["isBoundary"]!).IsTrue();
+        await Assert.That((string)boundary["boundaryReason"]!).Contains("sqlite").And.Contains("sqlserver");
+        var steps = boundary["subscriberSteps"]!.AsArray();
+        await Assert.That(steps.Count).IsEqualTo(1);
+        await Assert.That((string)steps[0]!).Contains("Consumer.Tracker");
+        var backstop = groups.Single(item => ((string)item!["name"]!).Contains("Cycle.B.Ping"))!;
+        await Assert.That((bool)backstop["requiresCycleBackstop"]!).IsTrue();
+        await Assert.That((bool)backstop["cycleTerminationProven"]!).IsFalse();
+
+        var textRun = Run(["outline", dir]);
+        await Assert.That(textRun.Exit).IsEqualTo(0).Because(textRun.Err);
+        await Assert.That(textRun.Out).Contains("commit-group  commit-group boundary:Producer.Run.Publish");
+        await Assert.That(textRun.Out).Contains("reason=");
+        await Assert.That(textRun.Out).Contains("requiresCycleBackstop=True");
+    }
+
+    [Test]
     public async Task Dead_DirectoryWorkspace_ResolvesSiblingUses() {
         var dir = HostingTestSupport.TempDir();
         DeadSample(dir);

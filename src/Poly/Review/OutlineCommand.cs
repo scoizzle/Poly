@@ -2,6 +2,7 @@ using System.CommandLine;
 using System.CommandLine.Help;
 
 using Poly.Compilation;
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Queries;
 using Poly.Extensions.CSharp.Roslyn;
@@ -93,7 +94,9 @@ internal static class OutlineCommand {
         if (File.Exists(path)) {
             var compiler = Options.CreateCompiler(seed: null);
             var result = compiler.Analyze(File.ReadAllText(path), path, cancellationToken);
-            Add(result, path);
+            var analyzed = RequireResult(result, path);
+            AddDomain(items, path, analyzed.Domain!);
+            AddCommitGroups(items, [(analyzed, path)]);
             return items;
         }
 
@@ -104,19 +107,81 @@ internal static class OutlineCommand {
         if (documents.Count == 0)
             throw new PackageInputException($"no .poly files found: {path}");
         var workspace = Options.CreateWorkspaceCompiler(seed: null);
+        var analyzedUnits = new List<(CompileResult Result, string File)>();
         foreach (var result in workspace.Analyze(documents, cancel: cancellationToken).Documents) {
             cancellationToken.ThrowIfCancellationRequested();
-            Add(result, result.File);
+            var analyzed = RequireResult(result, result.File);
+            AddDomain(items, result.File, analyzed.Domain!);
+            analyzedUnits.Add((analyzed, result.File));
         }
+        AddCommitGroups(items, analyzedUnits);
         return items;
+    }
 
-        void Add(CompileResult result, string file) {
-            if (result.Domain is not { } domain || result.Diagnostics.Any(static diagnostic => diagnostic.IsError)) {
-                var errors = string.Join("; ", result.Diagnostics.Where(static diagnostic => diagnostic.IsError)
-                    .Select(static diagnostic => $"{diagnostic.Code}: {diagnostic.Message}"));
-                throw new PackageInputException($"{file}: cannot outline: {errors}");
-            }
-            AddDomain(items, file, domain);
+    private static CompileResult RequireResult(CompileResult result, string file) {
+        if (result.Domain is null || result.Diagnostics.Any(static diagnostic => diagnostic.IsError)) {
+            var errors = string.Join("; ", result.Diagnostics.Where(static diagnostic => diagnostic.IsError)
+                .Select(static diagnostic => $"{diagnostic.Code}: {diagnostic.Message}"));
+            throw new PackageInputException($"{file}: cannot outline: {errors}");
+        }
+        return result;
+    }
+
+    private static void AddCommitGroups(
+        List<ReviewOutlineItem> items,
+        IReadOnlyList<(CompileResult Result, string File)> units) {
+        var entries = new List<(SubscriptionPlanEntry Entry, string ConsumerFile)>();
+        var producerFiles = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (result, file) in units) {
+            if (result.Domain is not { } domain || result.Analysis is null)
+                continue;
+            producerFiles.TryAdd(domain.Name, file);
+            var plan = result.Analysis.GetMetadata<DomainSubscriptionPlanMetadata>(domain);
+            if (plan is null)
+                continue;
+            foreach (var entry in plan.Entries)
+                entries.Add((entry, file));
+        }
+        foreach (var group in entries
+                     .GroupBy(item => item.Entry.CommitGroup, StringComparer.Ordinal)
+                     .OrderBy(group => group.Key, StringComparer.Ordinal)) {
+            var ordered = group
+                .Select(item => item.Entry)
+                .OrderBy(entry => entry.SubscriptionId, StringComparer.Ordinal)
+                .ToList();
+            var first = ordered[0];
+            var file = producerFiles.TryGetValue(first.ProducerDomainName, out var producerFile)
+                ? producerFile
+                : group.First().ConsumerFile;
+            var steps = ordered.Select(entry => {
+                var consumer = entry.ConsumerStageName is { Length: > 0 } stage
+                    ? $"{entry.ConsumerDomainName}.{entry.ConsumerEntityName}.{stage}"
+                    : $"{entry.ConsumerDomainName}.{entry.ConsumerEntityName}";
+                var carried = entry.CarriedFields.Count == 0 ? "" : $" carried=[{string.Join(",", entry.CarriedFields)}]";
+                return $"{entry.SubscriptionId} -> {consumer} via {entry.RelationshipName} " +
+                    $"{entry.ObservableKind.ToString().ToLowerInvariant()} {entry.ObservableName} " +
+                    $"boundary={entry.IsBoundary} requiresCycleBackstop={entry.RequiresCycleBackstop} " +
+                    $"cycleTerminationProven={entry.CycleTerminationProven}{carried}";
+            }).ToList();
+            var boundary = ordered.Any(entry => entry.IsBoundary);
+            var reason = ordered.Select(entry => entry.BoundaryReason)
+                .FirstOrDefault(text => !string.IsNullOrWhiteSpace(text));
+            var requiresBackstop = ordered.Any(entry => entry.RequiresCycleBackstop);
+            var proven = ordered.All(entry => entry.CycleTerminationProven);
+            var signature = $"commit-group {group.Key} producer={first.ProducerDomainName}.{first.ProducerEntityName} " +
+                $"{first.ObservableKind.ToString().ToLowerInvariant()} {first.ObservableName} " +
+                $"{(boundary ? "boundary" : "inline")}" +
+                (reason is null ? "" : $" reason={reason}") +
+                $" requiresCycleBackstop={requiresBackstop} cycleTerminationProven={proven} " +
+                $"steps=[{string.Join(" | ", steps)}]";
+            items.Add(new ReviewOutlineItem(
+                file, null, null, null, null, "commit-group", group.Key, signature,
+                $"{first.ProducerDomainName}.{first.ProducerEntityName}",
+                IsBoundary: boundary,
+                BoundaryReason: reason,
+                RequiresCycleBackstop: requiresBackstop,
+                CycleTerminationProven: proven,
+                SubscriberSteps: steps));
         }
     }
 

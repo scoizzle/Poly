@@ -276,6 +276,8 @@ public sealed partial class MinimalApiGenerator {
                             if (!property.Constraints.OfType<OptionalConstraint>().Any())
                                 return false;
                             valueNode = new Variable(SubscriptionHookFacts.CarriedParameterName(fieldIndex));
+                            if (DateTimeShapeWalker.IsDateTimeType(field.TypeName))
+                                valueNode = DateTimeShapeWalker.ToUtc(valueNode);
                         }
                         else if (BulkAssignedValueNode(column, assign.Value) is { } literal) {
                             valueNode = literal;

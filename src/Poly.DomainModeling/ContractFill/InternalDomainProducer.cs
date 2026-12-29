@@ -61,6 +61,7 @@ public sealed class InternalDomainProducer {
 
         return declared with {
             Id = declared.Id,
+            StorageVendor = declared.StorageVendor ?? produced.StorageVendor,
             Types = MergeUniqueBy(declared.Types, produced.Types, static t => t.Name),
             Enums = MergeUniqueBy(declared.Enums, produced.Enums, static e => e.Name),
             Entities = MergeUniqueBy(declared.Entities, produced.Entities, static n => n),
@@ -117,7 +118,8 @@ public sealed class InternalDomainProducer {
             Enums = enums,
             Entities = entities,
             EntityKeys = entityKeys,
-            EntitySurfaces = entitySurfaces
+            EntitySurfaces = entitySurfaces,
+            StorageVendor = StorageBoundaryFacts.VendorOf(source)
         };
     }
 

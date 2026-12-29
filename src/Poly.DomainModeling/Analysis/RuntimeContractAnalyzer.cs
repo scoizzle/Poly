@@ -2,6 +2,7 @@ using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Analysis;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Constraints;
+using Poly.DomainModeling.Ontology.Contract;
 using Poly.DomainModeling.Ontology.Effects;
 
 using Action = Poly.DomainModeling.Ontology.Action;
@@ -185,13 +186,14 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
 
         var entries = new List<SubscriptionPlanEntry>();
         var occurrences = new Dictionary<string, int>(StringComparer.Ordinal);
+        var subscriptionNodes = new Dictionary<string, StageSubscription>(StringComparer.Ordinal);
         foreach (var entity in domain.Types.OfType<Entity>()) {
-            AddPlanEntries(context, domain, entity, entity.Subscriptions, consumerStageName: null, entries, occurrences);
+            AddPlanEntries(context, domain, entity, entity.Subscriptions, consumerStageName: null, entries, occurrences, subscriptionNodes);
             foreach (var stage in entity.Stages)
-                AddPlanEntries(context, domain, entity, stage.Subscriptions, stage.Name, entries, occurrences);
+                AddPlanEntries(context, domain, entity, stage.Subscriptions, stage.Name, entries, occurrences, subscriptionNodes);
         }
 
-        ApplyCycleFlags(domain, entries, out var cycleFlags);
+        ApplyCycleFlags(context, domain, entries, subscriptionNodes, out var cycleFlags);
         var finalEntries = new List<SubscriptionPlanEntry>(entries.Count);
         foreach (var entry in entries) {
             cycleFlags.TryGetValue(entry.SubscriptionId, out var flags);
@@ -211,7 +213,8 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
         IReadOnlyList<StageSubscription> subscriptions,
         string? consumerStageName,
         List<SubscriptionPlanEntry> entries,
-        Dictionary<string, int> occurrences) {
+        Dictionary<string, int> occurrences,
+        Dictionary<string, StageSubscription> subscriptionNodes) {
         foreach (var subscription in subscriptions) {
             if (!SubscriptionPlanFacts.TryResolveRelationship(
                     domain, entity, subscription.RelationshipName, context, out var relation))
@@ -235,7 +238,11 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
                 occurrences[baseId] = occurrence;
                 var subscriptionId = occurrence == 1 ? $"sub:{baseId}" : $"sub:{baseId}#{occurrence}";
                 var carriedFields = SubscriptionPlanFacts.CollectCarriedFields(subscription, relation);
-                var commitGroup = $"inline:{relation.ProducerDomainName}.{relation.ProducerEntityName}.{resolved.Name}";
+                ClassifyBoundary(domain, relation, subscriptionId, resolved.Name,
+                    out var isBoundary, out var boundaryReason, out var commitGroup);
+                if (isBoundary && boundaryReason is not null)
+                    context.ReportWarning(subscription, boundaryReason, DomainModelDiagnosticCodes.SubscriptionStorageBoundary);
+                subscriptionNodes[subscriptionId] = subscription;
 
                 entries.Add(new SubscriptionPlanEntry(
                     SubscriptionId: subscriptionId,
@@ -258,14 +265,51 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
                     IsStateless: false,
                     FiresOnCreate: resolved.FiresOnCreate,
                     CommitGroup: commitGroup,
-                    IsBoundary: false,
-                    BoundaryReason: null,
+                    IsBoundary: isBoundary,
+                    BoundaryReason: boundaryReason,
                     RequiresCycleBackstop: false,
                     CycleTerminationProven: true,
                     SpanningInvariantConflict: false,
                     SpanningInvariantDetail: null));
             }
         }
+    }
+
+    private static void ClassifyBoundary(
+        Domain consumerDomain,
+        SubscriptionRelationshipResolution relation,
+        string subscriptionId,
+        string observableName,
+        out bool isBoundary,
+        out string? boundaryReason,
+        out string commitGroup) {
+        var producer = $"{relation.ProducerDomainName}.{relation.ProducerEntityName}";
+        var consumerVendor = StorageBoundaryFacts.VendorOf(consumerDomain);
+        var producerVendor = relation.Contract?.StorageVendor;
+        string? reason = null;
+        if (!relation.IsCrossDomain) {
+            isBoundary = false;
+        }
+        else if (relation.Contract is { SourceKind: ContractSourceKind.ExternalProvider } external) {
+            isBoundary = true;
+            var provider = string.IsNullOrWhiteSpace(external.SourceIdentifier) ? external.Name : external.SourceIdentifier;
+            reason = $"Subscription '{subscriptionId}' targets external contract '{external.Name}' from provider '{provider}'; " +
+                $"producer '{producer}' is outside the workspace storage, so the subscription cannot commit atomically with the producer in one transaction.";
+        }
+        else if (producerVendor is not null && consumerVendor is not null
+            && !string.Equals(producerVendor, consumerVendor, StringComparison.Ordinal)) {
+            isBoundary = true;
+            reason = $"Subscription '{subscriptionId}' cannot commit atomically in one transaction: " +
+                $"producer '{producer}' uses storage vendor '{producerVendor}' but consumer domain '{consumerDomain.Name}' uses storage vendor '{consumerVendor}'. " +
+                "The commit group crosses a storage boundary; deliver it through an explicit external relay/outbox boundary instead of an inline transaction.";
+        }
+        else {
+            isBoundary = false;
+        }
+        boundaryReason = reason;
+        commitGroup = isBoundary
+            ? $"boundary:{relation.ProducerDomainName}.{relation.ProducerEntityName}.{observableName}"
+            : $"inline:{relation.ProducerDomainName}.{relation.ProducerEntityName}.{observableName}";
     }
 
     private readonly record struct ObservableNode(
@@ -278,52 +322,75 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
         ObservableNode From,
         ObservableNode To,
         IReadOnlyList<Effect> Effects,
-        Entity Owner);
+        Entity Owner,
+        bool StageChangesMembership);
+
+    private enum CycleVerdict {
+        Terminating,
+        RequiresBackstop,
+        NonTerminating,
+    }
 
     private readonly record struct CycleFlags(bool CycleTerminationProven, bool RequiresCycleBackstop);
 
     private static void ApplyCycleFlags(
+        AnalysisContext context,
         Domain domain,
         IReadOnlyList<SubscriptionPlanEntry> entries,
+        IReadOnlyDictionary<string, StageSubscription> subscriptionNodes,
         out Dictionary<string, CycleFlags> flagsById) {
-        var graph = BuildSubscriptionGraph(domain, entries, out var nodeEffects);
+        var graph = BuildSubscriptionGraph(domain, entries);
         var cycles = FindSimpleCycles(graph);
-        var allCycles = new List<(List<ObservableNode> Nodes, bool Terminating)>();
-        foreach (var cycle in cycles) {
-            var terminating = CycleTerminates(cycle, graph, nodeEffects, domain);
-            allCycles.Add((cycle, terminating));
-        }
+        var classified = new List<(List<ObservableNode> Nodes, CycleVerdict Verdict)>();
+        foreach (var cycle in cycles)
+            classified.Add((cycle, ClassifyCycle(cycle, graph)));
 
+        var erroredSubscriptions = new HashSet<string>(StringComparer.Ordinal);
         flagsById = new Dictionary<string, CycleFlags>(StringComparer.Ordinal);
         foreach (var entry in entries) {
             var node = new ObservableNode(
                 entry.ProducerDomainName, entry.ProducerEntityName, entry.ObservableKind, entry.ObservableName);
-            var relevant = allCycles.Where(cycle => cycle.Nodes.Contains(node)).ToList();
+            var relevant = classified.Where(cycle => cycle.Nodes.Contains(node)).ToList();
             if (relevant.Count == 0) {
                 flagsById[entry.SubscriptionId] = new CycleFlags(CycleTerminationProven: true, RequiresCycleBackstop: false);
                 continue;
             }
-            var anyNonTerminating = relevant.Any(cycle => !cycle.Terminating);
-            flagsById[entry.SubscriptionId] = new CycleFlags(
-                CycleTerminationProven: !anyNonTerminating,
-                RequiresCycleBackstop: anyNonTerminating);
+            var nonTerminating = relevant.FirstOrDefault(cycle => cycle.Verdict == CycleVerdict.NonTerminating);
+            if (nonTerminating.Nodes is not null) {
+                if (erroredSubscriptions.Add(entry.SubscriptionId)
+                    && subscriptionNodes.TryGetValue(entry.SubscriptionId, out var subscriptionNode)) {
+                    var cyclePath = string.Join(" -> ", nonTerminating.Nodes.Append(nonTerminating.Nodes[0]).Select(DescribeNode));
+                    context.ReportError(
+                        subscriptionNode,
+                        $"Subscription '{entry.SubscriptionId}' is part of a provably non-terminating subscription cycle " +
+                        $"({cyclePath}): every trigger in the cycle is unconditional, no stage transition changes stage " +
+                        "membership along it, and no write can disable the next trigger. Add a conditional guard on a " +
+                        "property the cycle changes or a stage transition that leaves the observed stage.",
+                        DomainModelDiagnosticCodes.SubscriptionNonTerminatingCycle);
+                }
+                flagsById[entry.SubscriptionId] = new CycleFlags(CycleTerminationProven: false, RequiresCycleBackstop: true);
+                continue;
+            }
+            if (relevant.Any(cycle => cycle.Verdict == CycleVerdict.RequiresBackstop)) {
+                flagsById[entry.SubscriptionId] = new CycleFlags(CycleTerminationProven: false, RequiresCycleBackstop: true);
+                continue;
+            }
+            flagsById[entry.SubscriptionId] = new CycleFlags(CycleTerminationProven: true, RequiresCycleBackstop: false);
         }
     }
 
+    private static string DescribeNode(ObservableNode node) =>
+        $"{node.Domain}.{node.Entity}.{(node.Kind == SubscriptionObservableKind.Action ? "action" : "stage")} '{node.Name}'";
+
     private static Dictionary<ObservableNode, List<SubscriptionEdge>> BuildSubscriptionGraph(
         Domain domain,
-        IReadOnlyList<SubscriptionPlanEntry> entries,
-        out Dictionary<ObservableNode, IReadOnlyList<Effect>> nodeEffects) {
+        IReadOnlyList<SubscriptionPlanEntry> entries) {
         var graph = new Dictionary<ObservableNode, List<SubscriptionEdge>>();
-        var effectsByNode = new Dictionary<ObservableNode, List<Effect>>();
 
         void AddEdge(SubscriptionEdge edge) {
             if (!graph.TryGetValue(edge.From, out var list))
                 graph[edge.From] = list = [];
             list.Add(edge);
-            if (!effectsByNode.TryGetValue(edge.From, out var effects))
-                effectsByNode[edge.From] = effects = [];
-            effects.AddRange(edge.Effects);
         }
 
         // Producer action completion causes the stage entries that action transitions to.
@@ -339,7 +406,7 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
                 var from = new ObservableNode(domain.Name, entity.Name, SubscriptionObservableKind.Action, action.Name);
                 foreach (var target in targets.Distinct(StringComparer.Ordinal)) {
                     var to = new ObservableNode(domain.Name, entity.Name, SubscriptionObservableKind.Stage, target);
-                    AddEdge(new SubscriptionEdge(from, to, action.Effects, entity));
+                    AddEdge(new SubscriptionEdge(from, to, action.Effects, entity, StageChangesMembership: true));
                 }
             }
         }
@@ -356,11 +423,43 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
                     domain, consumer, entry, effect, entry.Effects, trigger, AddEdge);
         }
 
-        nodeEffects = effectsByNode.ToDictionary(
-            pair => pair.Key,
-            pair => (IReadOnlyList<Effect>)pair.Value,
-            EqualityComparer<ObservableNode>.Default);
         return graph;
+    }
+
+    private static bool StageTransitionChangesMembership(
+        ObservableNode trigger,
+        string domainName,
+        string targetEntityName,
+        string targetStageName) =>
+        trigger.Kind != SubscriptionObservableKind.Stage
+        || !string.Equals(trigger.Domain, domainName, StringComparison.Ordinal)
+        || !string.Equals(trigger.Entity, targetEntityName, StringComparison.Ordinal)
+        || !string.Equals(trigger.Name, targetStageName, StringComparison.Ordinal);
+
+    private static bool EffectsChangeStageMembership(
+        IReadOnlyList<Effect> effects,
+        ObservableNode trigger,
+        string domainName,
+        string targetEntityName) {
+        foreach (var effect in effects) {
+            switch (effect) {
+                case StageTransitionEffect transition when StageTransitionChangesMembership(
+                    trigger, domainName, targetEntityName, transition.TargetStage.StageName):
+                    return true;
+                case ConditionalEffect conditional
+                    when EffectsChangeStageMembership(conditional.ThenEffects, trigger, domainName, targetEntityName)
+                        || (conditional.ElseEffects is not null
+                            && EffectsChangeStageMembership(conditional.ElseEffects, trigger, domainName, targetEntityName)):
+                    return true;
+                case CompositeEffect composite
+                    when EffectsChangeStageMembership(composite.Effects, trigger, domainName, targetEntityName):
+                    return true;
+                case ForEachEffect forEach
+                    when EffectsChangeStageMembership(forEach.Body, trigger, domainName, targetEntityName):
+                    return true;
+            }
+        }
+        return false;
     }
 
     private static void CollectHandlerProducedObservables(
@@ -378,7 +477,9 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
                     new ObservableNode(domain.Name, consumer.Name, SubscriptionObservableKind.Stage,
                         transition.TargetStage.StageName),
                     allEffects,
-                    consumer));
+                    consumer,
+                    StageTransitionChangesMembership(
+                        trigger, domain.Name, consumer.Name, transition.TargetStage.StageName)));
                 break;
             case InvokeActionEffect invoke: {
                     Entity? targetEntity = consumer;
@@ -390,7 +491,10 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
                                 var to = new ObservableNode(
                                     relation.ProducerDomainName, relation.ProducerEntityName,
                                     SubscriptionObservableKind.Action, invoke.ActionName);
-                                addEdge(new SubscriptionEdge(trigger, to, allEffects, consumer));
+                                var crossEffects = allEffects;
+                                addEdge(new SubscriptionEdge(trigger, to, crossEffects, consumer,
+                                    EffectsChangeStageMembership(
+                                        crossEffects, trigger, domain.Name, consumer.Name)));
                                 return;
                             }
                             targetEntity = relation.LocalTarget;
@@ -410,7 +514,8 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
                         new ObservableNode(domain.Name, targetEntity.Name, SubscriptionObservableKind.Action,
                             invoke.ActionName),
                         effects,
-                        targetEntity));
+                        targetEntity,
+                        EffectsChangeStageMembership(effects, trigger, domain.Name, targetEntity.Name)));
                     break;
                 }
             case ForEachInvokeEffect forEachInvoke:
@@ -422,7 +527,8 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
                         new ObservableNode(domain.Name, iteratedTarget.Name, SubscriptionObservableKind.Action,
                             forEachInvoke.ActionName),
                         allEffects,
-                        iteratedTarget));
+                        iteratedTarget,
+                        EffectsChangeStageMembership(allEffects, trigger, domain.Name, iteratedTarget.Name)));
                 }
                 break;
             case ConditionalEffect conditional:
@@ -496,94 +602,35 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
     private static string NodeOrderKey(ObservableNode node) =>
         $"{node.Domain}\u001f{node.Entity}\u001f{node.Kind}\u001f{node.Name}";
 
-    private static bool CycleTerminates(
+    private static CycleVerdict ClassifyCycle(
         List<ObservableNode> cycle,
-        Dictionary<ObservableNode, List<SubscriptionEdge>> graph,
-        Dictionary<ObservableNode, IReadOnlyList<Effect>> nodeEffects,
-        Domain domain) {
-        var guardNames = new HashSet<string>(StringComparer.Ordinal);
-        var cycleEffects = new List<Effect>();
+        Dictionary<ObservableNode, List<SubscriptionEdge>> graph) {
+        var cycleEdges = new List<SubscriptionEdge>();
         for (var i = 0; i < cycle.Count; i++) {
             var from = cycle[i];
             var to = cycle[(i + 1) % cycle.Count];
-            if (graph.TryGetValue(from, out var edges)) {
-                foreach (var edge in edges.Where(edge => edge.To.Equals(to))) {
-                    cycleEffects.AddRange(edge.Effects);
-                    CollectGuardNames(edge.Effects, guardNames);
-                }
-            }
+            if (graph.TryGetValue(from, out var edges))
+                cycleEdges.AddRange(edges.Where(edge => edge.To.Equals(to)));
         }
-        if (cycleEffects.Count == 0) {
-            foreach (var node in cycle) {
-                if (nodeEffects.TryGetValue(node, out var effects)) {
-                    cycleEffects.AddRange(effects);
-                    CollectGuardNames(effects, guardNames);
-                }
-            }
-        }
-        foreach (var effect in cycleEffects) {
-            if (EffectCanDisableLaterTrigger(effect, domain, guardNames))
-                return true;
-        }
-        return false;
+        if (cycleEdges.Any(edge => edge.StageChangesMembership))
+            return CycleVerdict.Terminating;
+        if (cycleEdges.Any(edge => ContainsConditional(edge.Effects)))
+            return CycleVerdict.RequiresBackstop;
+        return CycleVerdict.NonTerminating;
     }
 
-    private static void CollectGuardNames(IReadOnlyList<Effect> effects, HashSet<string> names) {
+    private static bool ContainsConditional(IReadOnlyList<Effect> effects) {
         foreach (var effect in effects) {
             switch (effect) {
-                case ConditionalEffect conditional:
-                    CollectExpressionNames(conditional.Condition, names);
-                    CollectGuardNames(conditional.ThenEffects, names);
-                    if (conditional.ElseEffects is not null)
-                        CollectGuardNames(conditional.ElseEffects, names);
-                    break;
-                case CompositeEffect composite:
-                    CollectGuardNames(composite.Effects, names);
-                    break;
-                case ForEachEffect forEach:
-                    if (forEach.Where is not null)
-                        CollectExpressionNames(forEach.Where, names);
-                    CollectGuardNames(forEach.Body, names);
-                    break;
+                case ConditionalEffect:
+                    return true;
+                case CompositeEffect composite when ContainsConditional(composite.Effects):
+                    return true;
+                case ForEachEffect forEach when forEach.Where is not null || ContainsConditional(forEach.Body):
+                    return true;
             }
         }
-    }
-
-    private static void CollectExpressionNames(DomainExpression expression, HashSet<string> names) {
-        if (expression is PropertyAccess property)
-            names.Add(property.Name);
-        foreach (var child in expression.Children.OfType<DomainExpression>())
-            CollectExpressionNames(child, names);
-    }
-
-    private static bool EffectCanDisableLaterTrigger(
-        Effect effect,
-        Domain domain,
-        HashSet<string> guardNames) {
-        switch (effect) {
-            case StageTransitionEffect:
-                return true;
-            case AssignEffect assign when assign.Target is PropertyAccess property: {
-                    if (guardNames.Contains(property.Name))
-                        return true;
-                    foreach (var entity in domain.Types.OfType<Entity>()) {
-                        if (DirectRelationshipFacts.TryGetProperty(domain, entity, property.Name, null, out var found)
-                            && found.Constraints.Any(constraint =>
-                                constraint is RangeConstraint or LengthConstraint or UniqueConstraint))
-                            return true;
-                    }
-                    return false;
-                }
-            case ConditionalEffect conditional:
-                return conditional.ThenEffects.Any(effect => EffectCanDisableLaterTrigger(effect, domain, guardNames))
-                    || (conditional.ElseEffects?.Any(effect => EffectCanDisableLaterTrigger(effect, domain, guardNames)) ?? false);
-            case CompositeEffect composite:
-                return composite.Effects.Any(effect => EffectCanDisableLaterTrigger(effect, domain, guardNames));
-            case ForEachEffect forEach:
-                return forEach.Body.Any(effect => EffectCanDisableLaterTrigger(effect, domain, guardNames));
-            default:
-                return false;
-        }
+        return false;
     }
 
     private static Entity? FindOwnerEntity(AnalysisContext context, Stage stage) =>

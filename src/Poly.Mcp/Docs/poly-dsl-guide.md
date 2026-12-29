@@ -440,10 +440,16 @@ rollback of producer and consumers. `WorkspaceDeliveryMode.DeferredExternalRelay
 `--defer`, `poly_simulate` `autoDeliver: false`) holds facts in an external-relay queue
 until an explicit `drain` step, with idempotency dedupe, a hop cap and a cycle backstop.
 `TransactionalOutbox` and `TransactionalOutboxBoundary` remain the explicit external/async
-storage-boundary contract only; `TransactionalOutboxRecord` carries subscription-keyed
-fields (`SubscriptionId`, `ProducerDomain`, `ProducerEntity`, `ProducerKey`, `Version`,
-`IdempotencyKey`, `EntitySnapshotJson`, `CarriedFieldsJson`), and owned in-process domains
-never use an in-memory outbox queue.
+storage-boundary contract only; no generated domain or Host currently writes an outbox row,
+and owned in-process domains never use an in-memory outbox queue. `TransactionalOutboxRecord`
+carries only subscription-keyed producer-change fields (`SubscriptionId`, `ProducerDomain`,
+`ProducerEntity`, `ProducerKey`, `Version`, `IdempotencyKey`, `CarriedFieldsJson`) with no
+event payload or entity snapshot. The simulator's deferred external relay remains the
+authoritative same-database deferral model with receiver expansion, idempotency dedupe and a
+hop cap. A cross-vendor or external-provider subscription is classified as a boundary commit
+group (`boundary:...`, diagnosis `DMSS013`) instead of an inline one, and a provably
+non-terminating subscription cycle is refused at analysis with `DMSS012`; a guarded cycle is
+accepted with a runtime cycle backstop.
 
 A surface-only in-solution contract contributes no implementation body; an external contract
 without a contributor fails closed rather than guessing an implementation.

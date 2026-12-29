@@ -124,6 +124,7 @@ public sealed class PolyCompiler {
         var outcome = ExecutionStack.RunOnParseStack(() => ProduceFiles(build, diags, session, domain, analysis, FindingPlacement.NoSource));
         return new CompileResult(file, domain.Name, diags, outcome.Files, domain, analysis, session, outcome.Catalog) {
             Reports = outcome.Reports,
+            AsyncSubscriptionHookInterfaces = session.Options.AsyncSubscriptionHookInterfaces,
         };
     }
 
@@ -275,13 +276,16 @@ public sealed class PolyCompiler {
         }
 
         if (!produce)
-            return new CompileResult(file, domainName, diags, [], outcome.Root, outcome.Analysis, session, null);
+            return new CompileResult(file, domainName, diags, [], outcome.Root, outcome.Analysis, session, null) {
+                AsyncSubscriptionHookInterfaces = session.Options.AsyncSubscriptionHookInterfaces,
+            };
 
         // A contributor never runs over an analysis that already has errors (returned above).
         var placement = new FindingPlacement(_frontEnd, document, text, outcome.Root);
         var produced = ProduceFiles(build, diags, session, outcome.Root, outcome.Analysis, placement);
         return new CompileResult(file, domainName, diags, produced.Files, outcome.Root, outcome.Analysis, session, produced.Catalog) {
             Reports = produced.Reports,
+            AsyncSubscriptionHookInterfaces = session.Options.AsyncSubscriptionHookInterfaces,
         };
     }
 
@@ -313,7 +317,8 @@ public sealed class PolyCompiler {
         EmitResult? emitted = null;
         Exception? refusal = null;
         try {
-            emitted = session.EmitToCatalog(domain, analysis.RequireClean());
+            emitted = session.EmitToCatalog(
+                domain, analysis.RequireClean(), session.Options.AsyncSubscriptionHookInterfaces);
             files = emitted.Files;
         }
         catch (OperationCanceledException) {

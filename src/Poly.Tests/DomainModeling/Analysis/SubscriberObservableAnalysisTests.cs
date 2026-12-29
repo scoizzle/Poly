@@ -416,8 +416,8 @@ public sealed class SubscriberObservableAnalysisTests {
     }
 
     [Test]
-    public async Task Analyze_NonTerminatingSubscriptionCycle_MarksBackstopRequired() {
-        var domain = ParseDomain("""
+    public async Task Analyze_ProvablyNonTerminatingCycle_IsRefusedWithPositionedError() {
+        var analysis = AnalyzeDsl("""
             domain Test
 
             A: entity {
@@ -430,10 +430,75 @@ public sealed class SubscriberObservableAnalysisTests {
               Ping: action { assign Count to Count + 1 }
             }
             """);
+        var error = Errors(analysis).SingleOrDefault(d =>
+            d.Code == DomainModelDiagnosticCodes.SubscriptionNonTerminatingCycle);
+        await Assert.That(error).IsNotNull();
+        await Assert.That(error!.Severity).IsEqualTo(DiagnosticSeverity.Error);
+        await Assert.That(error.Node is DomainObject).IsTrue();
+        await Assert.That(error.Message).Contains("non-terminating");
+    }
+
+    [Test]
+    public async Task Analyze_GuardedCycle_IsAllowedWithBackstopRequired() {
+        var domain = ParseDomain("""
+            domain Test
+
+            A: entity {
+              b: B optional
+              Count: Number default(0)
+              when b Ping {
+                if (Count >= 0) {
+                  assign Count to Count + 1
+                  invoke b.Ping
+                }
+              }
+            }
+
+            B: entity {
+              Count: Number default(0)
+              Ping: action { assign Count to Count + 1 }
+            }
+            """);
         var analysis = TestCatalogs.Analyze(domain);
         await Assert.That(Errors(analysis)).IsEmpty().Because(string.Join("; ", Errors(analysis).Select(d => d.Message)));
         var entry = analysis.GetMetadata<DomainSubscriptionPlanMetadata>(domain)!.Entries.Single();
         await Assert.That(entry.RequiresCycleBackstop).IsTrue();
         await Assert.That(entry.CycleTerminationProven).IsFalse();
+    }
+
+    [Test]
+    public async Task Analyze_CrossVendorSubscription_IsBoundaryWithReasonAndWarning() {
+        const string producer = """
+            domain Producer
+            uses sqlite
+
+            public entity Run key(Id) {
+              Id: Text
+              public action Publish { }
+            }
+            """;
+        const string consumer = """
+            domain Consumer
+            uses sqlserver
+            uses producer
+
+            Tracker: entity key(Id) {
+              Id: Text length(1, 64)
+              run: Run optional
+              flag: Boolean default(false)
+              when run Publish { assign flag to true }
+            }
+            """;
+        var result = Compile(("producer.poly", producer), ("consumer.poly", consumer));
+        var document = Document(result, "consumer.poly");
+        await Assert.That(document.Succeeded).IsTrue().Because(Diagnostics(result));
+        var entry = document.Analysis!.GetMetadata<DomainSubscriptionPlanMetadata>(document.Domain!)!.Entries.Single();
+        await Assert.That(entry.IsBoundary).IsTrue();
+        await Assert.That(entry.BoundaryReason).Contains("sqlite").And.Contains("sqlserver").And.Contains("atomically");
+        await Assert.That(entry.CommitGroup).StartsWith("boundary:");
+        var warning = document.Diagnostics.SingleOrDefault(d =>
+            d.Code == DomainModelDiagnosticCodes.SubscriptionStorageBoundary);
+        await Assert.That(warning).IsNotNull();
+        await Assert.That(warning!.IsWarning).IsTrue();
     }
 }

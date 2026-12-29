@@ -278,7 +278,6 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine("    string ProducerKey,");
         sb.AppendLine("    long Version,");
         sb.AppendLine("    string IdempotencyKey,");
-        sb.AppendLine("    string EntitySnapshotJson,");
         sb.AppendLine("    string CarriedFieldsJson);");
         sb.AppendLine();
         sb.AppendLine("public abstract class TransactionalOutbox");
@@ -624,45 +623,6 @@ public static class WorkspaceCSharpGenerator {
                 types.AddRange(listed);
         }
         return types;
-    }
-
-    /// <summary>
-    /// Re-emits producer domains that publish subscription hook interfaces in their async set so
-    /// their generated dispatch awaits <c>HandleAsync</c> through the shared async interface rewrite.
-    /// </summary>
-    internal static void ReprintAsyncSubscriptionProducers(IList<CompileResult> units) {
-        ArgumentNullException.ThrowIfNull(units);
-        var asyncByProducer = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-        foreach (var producerUnit in units) {
-            if (producerUnit.Domain is not { } hookProducer)
-                continue;
-            foreach (var hook in producerUnit.SubscriptionHooks) {
-                if (!string.Equals(hook.ProducerDomainName, hookProducer.Name, StringComparison.Ordinal))
-                    continue;
-                if (!asyncByProducer.TryGetValue(hookProducer.Name, out var hookHandlers))
-                    asyncByProducer[hookProducer.Name] = hookHandlers = new HashSet<string>(StringComparer.Ordinal);
-                hookHandlers.Add(SubscriptionHookFacts.InterfaceName(hook));
-            }
-        }
-        if (asyncByProducer.Count == 0)
-            return;
-        for (var index = 0; index < units.Count; index++) {
-            var unit = units[index];
-            if (unit.Domain is not { } domain
-                || !asyncByProducer.TryGetValue(domain.Name, out var handlers)
-                || unit.Session is not { } session
-                || unit.Analysis is not { } analysis
-                || unit.Catalog is null)
-                continue;
-            var emitted = session.EmitToCatalog(domain, analysis.RequireClean(), handlers);
-            if (emitted.Refusal is { Count: > 0 } refusal)
-                throw new InvalidOperationException(refusal[0]);
-            units[index] = unit with {
-                Files = emitted.Files,
-                Catalog = emitted.Catalog,
-                AsyncSubscriptionHookInterfaces = new HashSet<string>(handlers, StringComparer.Ordinal),
-            };
-        }
     }
 
     private static TypeDefinitionNode? HandlerTypeNode(DomainEntry entry, string typeName) {
@@ -1072,9 +1032,6 @@ public static class WorkspaceCSharpGenerator {
                 ? $"{Escape(dep.ParameterName)}: this"
                 : $"{Escape(dep.ParameterName)}: {FieldName(dep.ParameterName)}");
         }
-        for (var index = 0; index < hook.CarriedFields.Count; index++)
-            actionArguments.Add(SubscriptionHookFacts.CarriedParameterName(index));
-
         sb.AppendLine($"public sealed class {entry.ClassName} : {interfaceType}");
         sb.AppendLine("{");
         sb.AppendLine($"    private readonly Func<{dbContextType}> _dbContextFactory;");

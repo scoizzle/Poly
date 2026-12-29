@@ -118,6 +118,9 @@ public sealed class WorkspaceCompiler {
             }
         }
 
+        // First pass is analysis-only even for produce: the workspace needs every sibling surface
+        // and the consumer plan before it knows the producer subscription hooks. The produce pass
+        // below then emits each domain exactly once with its hooks and async interfaces.
         var workspaceCatalog = _catalog;
         var failedDomains = new HashSet<string>(StringComparer.Ordinal);
         foreach (var node in TopologicalOrder(nodes)) {
@@ -126,8 +129,7 @@ public sealed class WorkspaceCompiler {
             if (failed is not null) {
                 var diagnostic = UseDiagnostic(node, failed, DiagnosticCodes.Refused,
                     $"Domain '{node.Header!.Name}' uses sibling domain '{failed}', which failed to compile.");
-                var failedResult = Failed(node, [diagnostic]);
-                results[node.Index] = failedResult;
+                results[node.Index] = Failed(node, [diagnostic]);
                 failedDomains.Add(node.DomainId!);
                 continue;
             }
@@ -135,9 +137,7 @@ public sealed class WorkspaceCompiler {
             node.CompileCatalog = workspaceCatalog;
             var options = _options with { Catalog = workspaceCatalog };
             var compiler = new PolyCompiler(workspaceCatalog, options, _frontEnd);
-            var unit = produce
-                ? compiler.Compile(node.Source.Text, node.Source.File, cancel, target)
-                : compiler.Analyze(node.Source.Text, node.Source.File, cancel, target);
+            var unit = compiler.Analyze(node.Source.Text, node.Source.File, cancel, target);
             if (!unit.Succeeded || unit.Domain is null) {
                 results[node.Index] = unit;
                 failedDomains.Add(node.DomainId!);
@@ -181,33 +181,66 @@ public sealed class WorkspaceCompiler {
 
         var completed = results.Select(result => result!).ToList();
         var hooks = ComposeSubscriptionHooks(completed);
-        for (var index = 0; index < completed.Count; index++)
-            completed[index] = completed[index] with { SubscriptionHooks = hooks };
-        if (hooks.Count > 0) {
-            foreach (var node in TopologicalOrder(nodes)) {
-                cancel.ThrowIfCancellationRequested();
-                var unit = completed[node.Index];
-                if (!unit.Succeeded || unit.Domain is not { } domain)
+        var asyncByDomain = hooks
+            .GroupBy(hook => hook.ProducerDomainName, StringComparer.Ordinal)
+            .ToDictionary(
+                group => group.Key,
+                group => (IReadOnlySet<string>)group
+                    .Select(SubscriptionHookFacts.InterfaceName)
+                    .ToHashSet(StringComparer.Ordinal),
+                StringComparer.Ordinal);
+        IReadOnlySet<string> AsyncForDomain(string domainName) =>
+            asyncByDomain.TryGetValue(domainName, out var names)
+                ? names
+                : new HashSet<string>(StringComparer.Ordinal);
+
+        if (!produce) {
+            for (var index = 0; index < completed.Count; index++) {
+                var unit = completed[index];
+                if (unit.Domain is not { } domain)
                     continue;
-                var producerHooks = hooks
-                    .Where(hook => string.Equals(hook.ProducerDomainName, domain.Name, StringComparison.Ordinal))
-                    .ToList();
-                if (producerHooks.Count == 0)
-                    continue;
-                var catalog = node.CompileCatalog ?? workspaceCatalog;
-                var options = _options with {
-                    Catalog = catalog,
-                    SubscriptionHooks = producerHooks,
+                completed[index] = unit with {
+                    SubscriptionHooks = hooks,
+                    AsyncSubscriptionHookInterfaces = AsyncForDomain(domain.Name),
                 };
-                var compiler = new PolyCompiler(catalog, options, _frontEnd);
-                var recompiled = produce
-                    ? compiler.Compile(node.Source.Text, node.Source.File, cancel, target)
-                    : compiler.Analyze(node.Source.Text, node.Source.File, cancel, target);
-                completed[node.Index] = recompiled with { SubscriptionHooks = hooks };
             }
+            return new WorkspaceCompileResult(completed);
         }
-        WorkspaceCSharpGenerator.ReprintAsyncSubscriptionProducers(completed);
-        return new WorkspaceCompileResult(completed);
+
+        var finalResults = completed.Select(unit => unit).ToList();
+        var finalFailedDomains = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var node in TopologicalOrder(nodes)) {
+            cancel.ThrowIfCancellationRequested();
+            var unit = completed[node.Index];
+            if (!unit.Succeeded || unit.Domain is not { } domain) {
+                finalResults[node.Index] = unit with { SubscriptionHooks = hooks };
+                continue;
+            }
+            var failedSibling = node.SiblingUses.FirstOrDefault(finalFailedDomains.Contains);
+            if (failedSibling is not null) {
+                var diagnostic = UseDiagnostic(node, failedSibling, DiagnosticCodes.Refused,
+                    $"Domain '{node.Header!.Name}' uses sibling domain '{failedSibling}', which failed to compile.");
+                finalResults[node.Index] = Failed(node, [diagnostic]);
+                finalFailedDomains.Add(node.DomainId!);
+                continue;
+            }
+            var catalog = node.CompileCatalog ?? workspaceCatalog;
+            var asyncInterfaces = AsyncForDomain(domain.Name);
+            var options = _options with {
+                Catalog = catalog,
+                SubscriptionHooks = hooks,
+                AsyncSubscriptionHookInterfaces = asyncInterfaces,
+            };
+            var compiler = new PolyCompiler(catalog, options, _frontEnd);
+            var compiled = compiler.Compile(node.Source.Text, node.Source.File, cancel, target);
+            finalResults[node.Index] = compiled with {
+                SubscriptionHooks = hooks,
+                AsyncSubscriptionHookInterfaces = asyncInterfaces,
+            };
+            if (!compiled.Succeeded || compiled.Domain is null)
+                finalFailedDomains.Add(node.DomainId!);
+        }
+        return new WorkspaceCompileResult(finalResults);
     }
 
     private static IReadOnlyList<SubscriptionHook> ComposeSubscriptionHooks(IReadOnlyList<CompileResult> units) {

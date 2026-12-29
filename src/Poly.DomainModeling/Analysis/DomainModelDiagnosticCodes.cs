@@ -402,6 +402,18 @@ internal static class DomainModelDiagnosticCodes {
     /// structurally identical effects; duplicate delivery is refused.
     /// </summary>
     public const string SubscriptionDuplicateObservable = "DMSS011";
+    /// <summary>
+    /// A subscription cycle is provably non-terminating: every trigger is unconditional, no stage
+    /// transition changes stage membership along the cycle, and no write can disable the next
+    /// trigger. Refused at analysis so it never compiles to a runtime backstop failure.
+    /// </summary>
+    public const string SubscriptionNonTerminatingCycle = "DMSS012";
+    /// <summary>
+    /// A subscription commit group crosses a storage boundary: the producer's contract is an
+    /// external provider, or producer and consumer use different concrete storage vendors, so the
+    /// subscription cannot commit atomically with the producer in one transaction.
+    /// </summary>
+    public const string SubscriptionStorageBoundary = "DMSS013";
 
     // General system diagnostics
     public const string RuleCoverage = "DMSYS001";

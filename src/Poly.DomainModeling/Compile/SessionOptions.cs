@@ -53,6 +53,14 @@ public sealed record SessionOptions(
     public IReadOnlyList<SubscriptionHook> SubscriptionHooks { get; init; } = [];
 
     /// <summary>
+    /// Subscription hook interface names whose producer dispatch is printed async because a bound
+    /// subscriber runs through an async host adapter. Emit uses these in the same pass as
+    /// <see cref="SubscriptionHooks"/>, so no second producer reprint is needed.
+    /// </summary>
+    public IReadOnlySet<string> AsyncSubscriptionHookInterfaces { get; init; } =
+        new HashSet<string>(StringComparer.Ordinal);
+
+    /// <summary>
     /// Libraries the host loaded outside the document's <c>uses</c>. They join the selection
     /// once, after it. Blank or repeated entries are rejected here; a value set through
     /// <c>with</c> is re-checked by <see cref="LibrarySelection.Resolve"/>.

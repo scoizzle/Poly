@@ -419,19 +419,17 @@ public sealed class WorkspaceSimulator {
     /// in deterministic domain topological order with receiver deduplication and a hop cap;
     /// facts past the cap are dead-lettered with a loud failure. Each outbox fact delivery runs in
     /// its own new dispatch group and transaction: a failed delivery restores only that
-    /// delivery's mutations, leaving the producer mutation committed. Facts a handler produces are
-    /// enqueued: nested boundary facts always wait for a later outbox delivery, nested inline facts
-    /// run in the handler's group unless global <see cref="WorkspaceDeliveryMode.DeferredExternalRelay"/>
-    /// defers every fact. Available when a boundary outbox is pending even in synchronous mode;
-    /// synchronous mode with nothing queued refuses the call.
+    /// delivery's mutations, leaves the producer mutation committed, records the attempt and keeps
+    /// the fact pending (with later versions of that producer key held back for this drain call) so
+    /// a later drain retries it, matching the Host outbox. Facts a handler produces are enqueued:
+    /// nested boundary facts always wait for a later outbox delivery, nested inline facts run in
+    /// the handler's group unless global <see cref="WorkspaceDeliveryMode.DeferredExternalRelay"/>
+    /// defers every fact. Returns an empty list when nothing is pending.
     /// </summary>
     public IReadOnlyList<WorkspaceSubscriptionDelivery> Drain() {
-        if (DeliveryMode != WorkspaceDeliveryMode.DeferredExternalRelay
-            && _externalSubscriptionRelayQueue.Count == 0)
-            throw new InvalidOperationException(
-                "Synchronous workspace delivery has no pending boundary outbox or external relay facts to drain; " +
-                "inline subscriptions dispatch in context. Set DeliveryMode to DeferredExternalRelay to simulate an external/cross-service outbox relay.");
         if (_factDispatchQueue is not null)
+            return [];
+        if (_externalSubscriptionRelayQueue.Count == 0)
             return [];
         _factDispatchQueue = new Queue<WorkspaceSubscriptionFact>();
         var previousGroup = _activeSubscriptionGroup;
@@ -440,9 +438,15 @@ public sealed class WorkspaceSimulator {
         var deliveredKeys = new HashSet<string>(StringComparer.Ordinal);
         _relayDeliveredKeys = deliveredKeys;
         var attempts = new List<WorkspaceSubscriptionDelivery>();
+        var blockedProducerKeys = new HashSet<(string SubscriptionId, string ProducerKey)>();
+        var deferred = new List<WorkspaceSubscriptionFact>();
         try {
             while (_externalSubscriptionRelayQueue.Count > 0) {
                 var fact = _externalSubscriptionRelayQueue.Dequeue();
+                if (blockedProducerKeys.Contains((fact.SubscriptionId, fact.ProducerKey))) {
+                    deferred.Add(fact);
+                    continue;
+                }
                 if (fact.Hop > DeferredHopLimit) {
                     _deadLetteredFacts.Add(fact);
                     var failure = new ModuleFailure(
@@ -478,9 +482,13 @@ public sealed class WorkspaceSimulator {
                     _subscriptionDeliveries.Add(attempt);
                     attempts.Add(attempt);
                 }
+                blockedProducerKeys.Add((fact.SubscriptionId, fact.ProducerKey));
+                deferred.Add(fact);
             }
         }
         finally {
+            foreach (var fact in deferred)
+                _externalSubscriptionRelayQueue.Enqueue(fact);
             _factDispatchQueue = null;
             _activeSubscriptionGroup = previousGroup;
             _activeFactKeys = previousFactKeys;
@@ -1474,7 +1482,7 @@ public sealed class WorkspaceSimulator {
             consumer.Revision++;
             var nestedRawFacts = new List<WorkspaceSubscriptionFact>();
             foreach (var crossFact in crossFacts)
-                nestedRawFacts.Add(crossFact with { Hop = fact.Hop + 1 });
+                nestedRawFacts.Add(NestedFact(fact, crossFact));
 
             var stageAfter = StageOf(consumer.Domain, receiver);
             var invoked = new List<(string ActionName, List<ModuleInstance> Targets)>();
@@ -1501,14 +1509,14 @@ public sealed class WorkspaceSimulator {
                             && stageAfter is not null
                             && !string.Equals(stageBefore, stageAfter, StringComparison.Ordinal)
                             && string.Equals(candidate.ObservableName, stageAfter, StringComparison.Ordinal)),
-                    nextVersion, fact.Hop + 1);
+                    nextVersion, fact.Hop);
                 if (selfFailure is not null) {
                     nestedFailure = selfFailure;
                 }
                 else {
                     if (selfFacts.Count > 0)
                         consumer.AdvanceVersion(receiver.Id);
-                    nestedRawFacts.AddRange(selfFacts);
+                    nestedRawFacts.AddRange(selfFacts.Select(nested => NestedFact(fact, nested)));
                 }
             }
             if (nestedFailure is null) {
@@ -1521,14 +1529,14 @@ public sealed class WorkspaceSimulator {
                             consumer, target,
                             candidate => candidate.ObservableKind == SubscriptionObservableKind.Action
                                 && string.Equals(candidate.ObservableName, groupInvoke.ActionName, StringComparison.Ordinal),
-                            nextVersion, fact.Hop + 1);
+                            nextVersion, fact.Hop);
                         if (actionFailure is not null) {
                             nestedFailure = actionFailure;
                             break;
                         }
                         if (actionFacts.Count > 0) {
                             consumer.AdvanceVersion(target.Id);
-                            nestedRawFacts.AddRange(actionFacts);
+                            nestedRawFacts.AddRange(actionFacts.Select(nested => NestedFact(fact, nested)));
                         }
                     }
                     if (nestedFailure is not null)
@@ -1543,7 +1551,7 @@ public sealed class WorkspaceSimulator {
                         nestedFailure = createFailure;
                         break;
                     }
-                    nestedRawFacts.AddRange(createFacts.Select(factRecord => factRecord with { Hop = fact.Hop + 1 }));
+                    nestedRawFacts.AddRange(createFacts.Select(factRecord => NestedFact(fact, factRecord)));
                 }
             }
             if (nestedFailure is not null) {
@@ -1558,6 +1566,21 @@ public sealed class WorkspaceSimulator {
                 recordedNested);
         }
     }
+
+    /// <summary>
+    /// A nested subscription fact advances the delivery hop only when it crosses a boundary
+    /// outbox write (or every fact in explicit deferred external-relay simulation, where each
+    /// delivery is a relay hop); an inline nested fact stays at its parent's hop, matching the
+    /// Host outbox.
+    /// </summary>
+    private WorkspaceSubscriptionFact NestedFact(
+        WorkspaceSubscriptionFact parent,
+        WorkspaceSubscriptionFact nested) =>
+        nested with {
+            Hop = nested.IsBoundary || DeliveryMode == WorkspaceDeliveryMode.DeferredExternalRelay
+                ? parent.Hop + 1
+                : parent.Hop,
+        };
 
     private static WorkspaceSubscriptionDelivery SuccessSubscriptionDelivery(
         WorkspaceSubscriptionFact fact, string consumerEntity, string? instanceId, string message) =>

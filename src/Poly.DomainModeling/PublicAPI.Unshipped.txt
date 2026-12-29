@@ -5777,6 +5777,7 @@ const Poly.DomainModeling.Analysis.SubscriptionOutboxFacts.DeadLetteredProperty 
 const Poly.DomainModeling.Analysis.SubscriptionOutboxFacts.DbSetName = "SubscriptionOutbox" -> string!
 const Poly.DomainModeling.Analysis.SubscriptionOutboxFacts.DeliveredProperty = "Delivered" -> string!
 const Poly.DomainModeling.Analysis.SubscriptionOutboxFacts.DrainBatchSize = 100 -> int
+const Poly.DomainModeling.Analysis.SubscriptionOutboxFacts.MaxAttempts = 10 -> int
 const Poly.DomainModeling.Analysis.SubscriptionOutboxFacts.EntityFileName = "SubscriptionOutboxEntry.cs" -> string!
 const Poly.DomainModeling.Analysis.SubscriptionOutboxFacts.EntityName = "SubscriptionOutboxEntry" -> string!
 const Poly.DomainModeling.Analysis.SubscriptionOutboxFacts.HopLimit = 64 -> int

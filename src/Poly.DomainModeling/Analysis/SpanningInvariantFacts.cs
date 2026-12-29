@@ -14,6 +14,15 @@ namespace Poly.DomainModeling.Analysis;
 /// producer invariant that reads the subscriber's row cannot be evaluated soundly in the producer
 /// transaction. Subscriber later-action preconditions and read-only guards are not commit-time
 /// guarantees of the producer group and are not conflicts.
+/// <para>
+/// A workspace is a dependency DAG (<c>uses</c> cycles are refused), while a producer cannot
+/// <c>uses</c> its consumer, so a compiled producer guarantee cannot name the consumer's entity.
+/// Contract-surface preconditions carry no producer navigation targets into the consumer analysis,
+/// so a relationship navigation is classified only when the caller supplies the producer domain
+/// and entity metadata to resolve its target; an unresolved leaf property name is never treated
+/// as subscriber state. The producer-domain walk remains a classifier helper for that resolved
+/// shape. A structurally explicit reference rooted at the consumer entity name still matches.
+/// </para>
 /// </summary>
 internal static class SpanningInvariantFacts {
     internal sealed record Conflict(string Guarantee, string Detail);
@@ -54,8 +63,8 @@ internal static class SpanningInvariantFacts {
                 string.Equals(candidate.Entity, producerEntity?.Name ?? producerEntityName, StringComparison.Ordinal));
             // A boundary subscription through an imported contract carries the producer action's
             // surface preconditions (named action/stage policies and require markers). Inspect them
-            // for direct references to subscriber-written state; a bare producer property is not a
-            // subscriber reference.
+            // for direct references to subscriber-written state; a bare producer property or an
+            // unresolved producer navigation leaf is not a subscriber reference.
             if (surface is not null && observableKind == SubscriptionObservableKind.Action) {
                 foreach (var action in surface.Actions.Where(candidate =>
                              string.Equals(candidate.Name, observableName, StringComparison.Ordinal))) {
@@ -254,15 +263,15 @@ internal static class SpanningInvariantFacts {
         foreach (var node in PreOrder(expression)) {
             switch (node) {
                 case RelationshipNavigation navigation: {
+                        if (producerDomain is null || producerEntity is null)
+                            continue;
                         var referenced = LeafNames(navigation.TargetProperty)
                             .FirstOrDefault(name => written.Contains(name));
                         if (referenced is null)
                             continue;
-                        if (producerDomain is not null && producerEntity is not null) {
-                            var target = ResolveNavigationTarget(producerDomain, producerEntity, navigation.RelationshipName);
-                            if (target is null || !string.Equals(target.Name, consumerEntity.Name, StringComparison.Ordinal))
-                                continue;
-                        }
+                        var target = ResolveNavigationTarget(producerDomain, producerEntity, navigation.RelationshipName);
+                        if (target is null || !string.Equals(target.Name, consumerEntity.Name, StringComparison.Ordinal))
+                            continue;
                         reference = referenced;
                         return true;
                     }

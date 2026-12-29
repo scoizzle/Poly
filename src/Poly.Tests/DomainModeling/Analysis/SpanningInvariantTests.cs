@@ -117,7 +117,7 @@ public sealed class SpanningInvariantTests {
         var surface = contract.EntitySurfaces.Single(candidate => candidate.Entity == "Run");
         var publish = surface.Actions.Single(action => action.Name == "Publish");
         var precondition = new Policy("Linked",
-            new RelationshipNavigation("tracker", new PropertyAccess("flag")));
+            new MemberAccess(new PropertyAccess("Tracker"), "flag"));
         var modifiedSurface = surface with {
             Actions = [.. surface.Actions.Select(action =>
                 action.Name == "Publish" ? action with { Preconditions = [precondition] } : action)],
@@ -180,5 +180,99 @@ public sealed class SpanningInvariantTests {
         await Assert.That(entry.SpanningInvariantDetail).IsNull();
         await Assert.That(result.Diagnostics.Any(d =>
             d.Code == DomainModelDiagnosticCodes.SubscriptionSpanningInvariantConflict)).IsFalse();
+    }
+
+    [Test]
+    public async Task Analyze_BoundarySubscriptionWithUnresolvedRelationshipPrecondition_DoesNotMatchByName() {
+        const string producer = """
+            domain Producer
+            uses sqlite
+
+            public entity Run key(Id) {
+              Id: Text
+              public action Publish { }
+            }
+            """;
+        const string consumer = """
+            domain Consumer
+            uses sqlserver
+            uses producer
+
+            Tracker: entity key(Id) {
+              Id: Text length(1, 64)
+              run: Run optional
+              flag: Boolean default(false)
+              when run Publish { assign flag to true }
+            }
+            """;
+        var compiled = Analyze(("producer.poly", producer), ("consumer.poly", consumer));
+        var document = Document(compiled, "consumer.poly");
+        await Assert.That(document.Succeeded).IsTrue().Because(
+            string.Join("; ", compiled.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
+        var contract = document.Domain!.ImportedContracts.Single();
+        var surface = contract.EntitySurfaces.Single(candidate => candidate.Entity == "Run");
+        var precondition = new Policy("Linked",
+            new RelationshipNavigation("tracker", new PropertyAccess("flag")));
+        var modifiedSurface = surface with {
+            Actions = [.. surface.Actions.Select(action =>
+                action.Name == "Publish" ? action with { Preconditions = [precondition] } : action)],
+        };
+        var modifiedContract = contract with {
+            EntitySurfaces = [.. contract.EntitySurfaces.Select(candidate =>
+                candidate.Entity == "Run" ? modifiedSurface : candidate)],
+        };
+        var modified = document.Domain with {
+            ImportedContracts = [.. document.Domain.ImportedContracts.Select(candidate =>
+                ReferenceEquals(candidate, contract) ? modifiedContract : candidate)],
+        };
+
+        var analysis = document.Session!.Analyze(modified);
+        var entry = analysis.GetMetadata<DomainSubscriptionPlanMetadata>(modified)!.Entries.Single();
+        await Assert.That(entry.IsBoundary).IsTrue();
+        await Assert.That(entry.SpanningInvariantConflict).IsFalse();
+        await Assert.That(analysis.Diagnostics.Any(diagnostic =>
+            diagnostic.Code == DomainModelDiagnosticCodes.SubscriptionSpanningInvariantConflict)).IsFalse();
+    }
+
+    [Test]
+    public async Task Analyze_BoundarySubscription_ProducerOwnRelationshipPolicyWithSamePropertyName_Compiles() {
+        const string producer = """
+            domain Producer
+            uses sqlite
+
+            public entity Owner key(Id) {
+              Id: Text
+              flag: Boolean default(false)
+            }
+
+            public entity Run key(Id) {
+              Id: Text
+              owner: Owner optional
+              OwnerFlagged: policy { owner flag }
+              public action Publish require OwnerFlagged { }
+            }
+            """;
+        const string consumer = """
+            domain Consumer
+            uses sqlserver
+            uses producer
+
+            Tracker: entity key(Id) {
+              Id: Text length(1, 64)
+              run: Run optional
+              flag: Boolean default(false)
+              when run Publish { assign flag to true }
+            }
+            """;
+        var compiled = Analyze(("producer.poly", producer), ("consumer.poly", consumer));
+        var document = Document(compiled, "consumer.poly");
+        await Assert.That(document.Succeeded).IsTrue().Because(
+            string.Join("; ", compiled.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
+        var entry = document.Analysis!
+            .GetMetadata<DomainSubscriptionPlanMetadata>(document.Domain!)!.Entries.Single();
+        await Assert.That(entry.IsBoundary).IsTrue();
+        await Assert.That(entry.SpanningInvariantConflict).IsFalse();
+        await Assert.That(compiled.Diagnostics.Any(diagnostic =>
+            diagnostic.Code == DomainModelDiagnosticCodes.SubscriptionSpanningInvariantConflict)).IsFalse();
     }
 }

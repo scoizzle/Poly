@@ -458,43 +458,57 @@ with receiver expansion, idempotency dedupe and a hop cap.
 For generated C# in a workspace, a boundary subscription has a real producer-side outbox and a
 consumer-side receipt inbox: each producer domain with at least one boundary hook emits
 `SubscriptionOutboxEntry.cs` and a `SubscriptionOutbox` table on its `DbContext` (composite
-key `(SubscriptionId, ProducerEntity, ProducerKey, ProducerVersion)`, deterministic
-`IdempotencyKey`, `CarriedFieldsJson` carrying only the hook's carried fields, `Hop` with
-limit 64, `Delivered`, `DeadLettered`, `Attempts`, `LastError`), and each consumer domain
-targeted by a boundary hook emits `SubscriptionInboxEntry.cs` and a `SubscriptionInbox` table
-on its `DbContext` uniquely keyed by `IdempotencyKey` (`SubscriptionId`, `ProducerEntity`,
-`ProducerKey`, `ProducerVersion`). The generated Host boundary adapter's non-async
+key `(SubscriptionId, ProducerEntity, ProducerKey, ProducerVersion)`, a pending-focused
+index on `(SubscriptionId, ProducerEntity, Delivered, DeadLettered, ProducerKey,
+ProducerVersion)`, deterministic `IdempotencyKey`, `CarriedFieldsJson` carrying only the
+hook's carried fields, `Hop` with limit 64, `Delivered`, `DeadLettered`, `Attempts`,
+`LastError`), and each consumer domain targeted by a boundary hook emits
+`SubscriptionInboxEntry.cs` and a `SubscriptionInbox` table on its `DbContext` uniquely keyed
+by `IdempotencyKey` (`SubscriptionId`, `ProducerEntity`, `ProducerKey`, `ProducerVersion`). The generated Host boundary adapter's non-async
 `HandleAsync` returns a completed `Task`, requires the producer's ambient transaction and
 active producer `DbContext`, adds the row, and does not save — the producer action handler's
 save commits the mutation and outbox row atomically, with no consumer write.
 `DrainAsync` on that adapter (via `ISubscriptionOutboxChannel`, with a no-skip overload and a
 skip-key overload) returns `IReadOnlyList<SubscriptionOutboxDelivery>` (with `IdempotencyKey`
-and `AlreadyDelivered`): it loads a bounded batch of at most
-`SubscriptionOutboxFacts.DrainBatchSize` (100) pending rows for its subscription in
-deterministic producer-key/version/idempotency-key order, dead-letters rows with `Hop > 64`
-as a loud `DomainFailure.Cascade` failure without holding back later versions, and otherwise
-delivers each row to all matching receiver rows in a new consumer transaction/commit group
-under `WorkspaceSubscriptionGroup` and `WorkspaceOutboxHopScope`. Inside that consumer
-transaction it checks `SubscriptionInbox`; an existing receipt skips the consumer handler,
-saves/commits, marks the producer row `Delivered`, and reports `AlreadyDelivered`. A fresh
-delivery pre-saves its receipt in the same consumer transaction, saves again before commit
-(so handler changes and any nested next-hop outbox row are committed together), and removes
-the receipt by rollback on failure; a receipt unique conflict is treated as already delivered
-only when a fresh read finds the receipt, and any other `DbUpdateException` propagates.
-Success commits the consumer and marks the row `Delivered`; a domain `DomainResult` failure
-rolls back only that delivery, increments `Attempts`, stores `LastError`, holds back later
-versions of the same `ProducerKey` for that drain call, and leaves the row pending while the
-producer mutation stays committed. Cancellation and unexpected infrastructure exceptions
-propagate instead of becoming a domain failure. A boundary hook firing during delivery
+and `AlreadyDelivered`): it queries only each producer key's head pending row (`NOT EXISTS`
+an earlier pending version for that subscription/entity/key), excludes held-back and skipped
+producer keys (skipped idempotency keys resolve to their producer keys), filters on
+`ProducerEntity`, orders by producer key/version/idempotency key, and takes at most the
+remaining `SubscriptionOutboxFacts.DrainBatchSize` (100) rows per query; it re-sorts each
+bounded batch ordinally in memory and loops while attempted rows stay under the budget and
+progress is made, so a blocked producer key with many pending versions never starves other
+keys. Rows with `Hop > 64` are dead-lettered as a loud `DomainFailure.Cascade` failure without
+holding back later versions; every other row is delivered to all matching receiver rows in a
+new consumer transaction/commit group under `WorkspaceSubscriptionGroup` and
+`WorkspaceOutboxHopScope`. Before opening a consumer transaction it checks `SubscriptionInbox`
+with `AsNoTracking`; an existing receipt skips the handler and transaction, marks the producer
+row `Delivered`, and reports `AlreadyDelivered`. A fresh delivery pre-saves its receipt in the
+same consumer transaction, saves again before commit (so handler changes and any nested
+next-hop outbox row are committed together), and removes the receipt by guarded rollback on
+failure; a receipt unique conflict is treated as already delivered only when a fresh read
+finds the receipt, and any other `DbUpdateException` propagates. Success commits the consumer
+and marks the row `Delivered`; a domain `DomainResult` failure rolls back only that delivery,
+increments `Attempts`, stores `LastError`, holds back later versions of the same `ProducerKey`
+for that drain call, and leaves the row pending while the producer mutation stays committed.
+When `Attempts` reaches `SubscriptionOutboxFacts.MaxAttempts` (10), the row is dead-lettered
+and its key released so later versions can proceed. A non-cancellation exception during
+delivery rolls back quietly via `PolyRuntimeStorage.RollbackQuietlyAsync`, records
+`Attempts`/`LastError`, dead-letters at the same cap, and rethrows the original exception
+instead of turning it into a domain constraint failure; cancellation rolls back quietly and
+propagates without recording an attempt or error. A boundary hook firing during delivery
 writes a next-hop row (`CurrentHop + 1`) in its own producer domain's ambient transaction,
 delivered on a later pass or batch. `WorkspaceSubscriptionOutbox.DrainAsync(channels, ct)`
-loops passes across channels while any channel progresses, passing the accumulated retryable
-failed idempotency keys as a skip set so a failure neither blocks other channels/new nested
-rows nor retries the same failed row twice in one call. Inline-only workspaces emit no outbox
-or inbox entities, mappings, adapter or drain API. A cross-vendor or external-provider subscription is classified as a boundary commit
+loops passes across channels while any channel progresses (dead-lettered deliveries count as
+progress), passing the accumulated retryable failed idempotency keys as a skip set so a
+failure neither blocks other channels/new nested rows nor retries the same failed row twice
+in one call. Inline-only workspaces emit no outbox or inbox entities, mappings, adapter or
+drain API. A cross-vendor or external-provider subscription is classified as a boundary commit
 group (`boundary:...`, diagnosis `DMSS013`) instead of an inline one, and a provably
 non-terminating subscription cycle is refused at analysis with `DMSS012`; a guarded cycle is
-accepted with a runtime cycle backstop.
+accepted with a runtime cycle backstop. A boundary subscription whose producer commit-time
+guarantee structurally references subscriber-written state is refused at analysis with
+`DMSS014`; a contract precondition relationship navigation whose target cannot be resolved
+against producer metadata is never matched by leaf property name alone.
 
 A surface-only in-solution contract contributes no implementation body; an external contract
 without a contributor fails closed rather than guessing an implementation.
@@ -2272,7 +2286,9 @@ internal-event files),
 `<out>/Host/` (a composition library referencing every domain project with direct-call access
 adapters, subscription adapters and operation wiring that call handlers directly in the caller's
 execution context with no ambient execution context of their own; shared transactions use
-`Poly.Runtime.WorkspaceTransactionScope`; boundary subscription adapters implement
+`Poly.Runtime.WorkspaceTransactionScope`; owned commit-group rollback clears the change
+tracker and guarded rollback (`PolyRuntimeStorage.RollbackQuietlyAsync`) preserves the original
+exception; boundary subscription adapters implement
 `ISubscriptionOutboxChannel` and `WorkspaceSubscriptionOutbox.DrainAsync` drains producer-side
 `SubscriptionOutbox` rows into consumer `SubscriptionInbox` receipts, while no event dispatchers,
 event envelopes or in-memory outbox queue exist) and `<out>/PolyWorkspace.slnx`. A consumer domain project references `../Contracts/Contracts.csproj`;

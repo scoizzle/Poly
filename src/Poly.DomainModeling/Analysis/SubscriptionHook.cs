@@ -327,6 +327,9 @@ public static class SubscriptionOutboxFacts {
     /// <summary>Maximum pending outbox rows loaded and attempted in one bounded drain query.</summary>
     public const int DrainBatchSize = 100;
 
+    /// <summary>Maximum delivery attempts before a pending row is dead-lettered and its producer key released.</summary>
+    public const int MaxAttempts = 10;
+
     /// <summary>The generated consumer-side receipt entity class name.</summary>
     public const string InboxEntityName = "SubscriptionInboxEntry";
 

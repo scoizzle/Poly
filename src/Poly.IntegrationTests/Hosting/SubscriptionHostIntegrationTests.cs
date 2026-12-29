@@ -1803,4 +1803,353 @@ public sealed class SubscriptionHostIntegrationTests {
             """;
         await Assert.That(await RunProbe(compiled, probe)).IsEqualTo("ok");
     }
+
+    [Test]
+    [Timeout(600_000)]
+    public async Task BuiltHostBoundarySubscription_BlockedProducerKeyDoesNotStarveOtherKeys(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        const string producer = """
+            domain Producer
+            uses sqlite
+
+            public entity Run key(Id) {
+              Id: Text
+              published: Boolean default(false)
+              public action Publish { assign published to true }
+            }
+            """;
+        const string consumer = """
+            domain Consumer
+            uses altstore
+            uses producer
+
+            Tracker: entity key(Id) {
+              Id: Text length(1, 64)
+              run: Run optional
+              flag: Boolean default(false)
+              Blocked: Boolean default(false)
+              Allowed: policy { not Blocked }
+              Check: action require Allowed { }
+              Block: action { assign Blocked to true }
+              Unblock: action { assign Blocked to false }
+              when run Publish {
+                assign flag to true
+                invoke Check
+              }
+            }
+            """;
+        var catalog = ProductCatalog.Catalog.With(new AltStoreLibrary());
+        var compiled = HostCompilation.CreateWorkspaceCompiler(catalog, ProductCatalog.ImplicitIds)
+            .Compile([
+                new WorkspaceDocument("producer.poly", producer),
+                new WorkspaceDocument("consumer.poly", consumer),
+            ]);
+        if (!compiled.Succeeded)
+            throw new InvalidOperationException(string.Join("; ",
+                compiled.Diagnostics.Where(d => d.IsError).Select(d => $"{d.Code}: {d.Message}")));
+        var probe = ProbeUsings + "using Consumer;\nusing Producer;\n" + ProbeSupport + """
+            public static class Probe
+            {
+                public static async Task<string> Execute()
+                {
+                    var directory = System.IO.Path.Combine(
+                        System.IO.Path.GetTempPath(), "poly_outbox_starve_" + Guid.NewGuid().ToString("N"));
+                    System.IO.Directory.CreateDirectory(directory);
+                    try
+                    {
+                        var producerOptions = new DbContextOptionsBuilder<ProducerDbContext>()
+                            .UseSqlite("Data Source=" + System.IO.Path.Combine(directory, "producer.sqlite")).Options;
+                        var consumerOptions = new DbContextOptionsBuilder<ConsumerDbContext>()
+                            .UseSqlite("Data Source=" + System.IO.Path.Combine(directory, "consumer.sqlite")).Options;
+                        using (var setup = new ProducerDbContext(producerOptions)) setup.Database.EnsureCreated();
+                        using (var setup = new ConsumerDbContext(consumerOptions)) setup.Database.EnsureCreated();
+                        using (var producerSeed = new ProducerDbContext(producerOptions))
+                        using (var consumerSeed = new ConsumerDbContext(consumerOptions))
+                        {
+                            foreach (var id in new[] { "a", "b" })
+                            {
+                                var run = Run.Create(id: id, db: producerSeed);
+                                if (!run.IsSuccess) return "seed run " + id + ": " + run.ErrorMessage;
+                                producerSeed.Runs.Add(run.Value);
+                            }
+                            foreach (var (id, runId) in new[] { ("tA", "a"), ("tB", "b") })
+                            {
+                                var tracker = Tracker.Create(id: id, runId: runId, db: consumerSeed);
+                                if (!tracker.IsSuccess) return "seed tracker " + id + ": " + tracker.ErrorMessage;
+                                consumerSeed.Trackers.Add(tracker.Value);
+                            }
+                            producerSeed.SaveChanges();
+                            consumerSeed.SaveChanges();
+                        }
+                        using (var db = new ConsumerDbContext(consumerOptions))
+                        {
+                            var actions = ProbeSupport.Construct(typeof(TrackerActions), db);
+                            var block = await ProbeSupport.InvokeTaskAsync(actions, "BlockAsync", "tA");
+                            if (!ProbeSupport.Succeeded(block)) return "block tA: " + ProbeSupport.ErrorMessage(block);
+                        }
+
+                        var assembly = typeof(Run).Assembly;
+                        var adapterType = assembly.GetTypes().Single(type =>
+                            type.Namespace == "Poly.Generated.Host"
+                            && type.Name.EndsWith("SubscriberAdapter", StringComparison.Ordinal));
+                        var adapter = adapterType.GetConstructor(new[] {
+                            typeof(DbContextOptions<ProducerDbContext>),
+                            typeof(DbContextOptions<ConsumerDbContext>),
+                        })!.Invoke(new object[] { producerOptions, consumerOptions });
+                        var channel = (ISubscriptionOutboxChannel)adapter;
+
+                        async Task Publish(string runId)
+                        {
+                            using var db = new ProducerDbContext(producerOptions);
+                            var actions = ProbeSupport.Construct(typeof(RunActions), db, adapter);
+                            var publish = await ProbeSupport.InvokeTaskAsync(actions, "PublishAsync", runId);
+                            if (!ProbeSupport.Succeeded(publish))
+                                throw new InvalidOperationException("publish " + runId + ": " + ProbeSupport.ErrorMessage(publish));
+                        }
+
+                        const int batch = 100;
+                        for (var index = 0; index < batch + 1; index++)
+                            await Publish("a");
+                        await Publish("b");
+
+                        var deliveries = await WorkspaceSubscriptionOutbox.DrainAsync(
+                            new ISubscriptionOutboxChannel[] { channel });
+                        if (deliveries.Count != 2)
+                            return "starved drain count=" + deliveries.Count;
+                        var failed = deliveries.Where(delivery => !delivery.Succeeded && !delivery.DeadLettered).ToList();
+                        if (failed.Count != 1 || failed[0].ProducerKey != "a")
+                            return "blocked key a was not reported once";
+                        if (!deliveries.Any(delivery => delivery.Succeeded && delivery.ProducerKey == "b"))
+                            return "producer key b was starved by blocked key a";
+
+                        using (var producerDb = new ProducerDbContext(producerOptions))
+                        {
+                            var aRows = producerDb.SubscriptionOutbox
+                                .Where(row => row.ProducerKey == "a")
+                                .OrderBy(row => row.ProducerVersion)
+                                .ToList();
+                            if (aRows.Count != batch + 1)
+                                return "missing a rows: " + aRows.Count;
+                            if (aRows[0].Attempts != 1 || aRows[0].Delivered || aRows[0].DeadLettered)
+                                return $"a head state attempts={aRows[0].Attempts} delivered={aRows[0].Delivered} dead={aRows[0].DeadLettered}";
+                            if (aRows.Skip(1).Any(row => row.Attempts != 0 || row.Delivered || row.DeadLettered))
+                                return "later a versions were attempted while a was held back";
+                            if (!producerDb.SubscriptionOutbox.Single(row => row.ProducerKey == "b").Delivered)
+                                return "b row was not marked delivered";
+                        }
+                        using (var consumerDb = new ConsumerDbContext(consumerOptions))
+                        {
+                            if (consumerDb.Trackers.Single(row => row.Id == "tA").Flag)
+                                return "blocked tA was updated";
+                            if (!consumerDb.Trackers.Single(row => row.Id == "tB").Flag)
+                                return "tB was not updated";
+                        }
+                        return "ok";
+                    }
+                    finally
+                    {
+                        try { System.IO.Directory.Delete(directory, recursive: true); }
+                        catch (System.IO.IOException) { }
+                    }
+                }
+            }
+            """;
+        await Assert.That(await RunProbe(compiled, probe)).IsEqualTo("ok");
+    }
+
+    [Test]
+    [Timeout(600_000)]
+    public async Task BuiltHostBoundarySubscription_DeterministicExceptionRecordsAttemptsRethrowsAndDeadLettersAtCap(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        const string producer = """
+            domain Producer
+            uses sqlite
+
+            public entity Run key(Id) {
+              Id: Text
+              Title: Text default("")
+              published: Boolean default(false)
+              public action Publish { assign published to true }
+            }
+            """;
+        const string consumer = """
+            domain Consumer
+            uses altstore
+            uses producer
+
+            Tracker: entity key(Id) {
+              Id: Text length(1, 64)
+              run: Run optional
+              seen: Text length(0, 128) default("")
+              when run Publish as r { assign seen to r Title }
+            }
+            """;
+        var catalog = ProductCatalog.Catalog.With(new AltStoreLibrary());
+        var compiled = HostCompilation.CreateWorkspaceCompiler(catalog, ProductCatalog.ImplicitIds)
+            .Compile([
+                new WorkspaceDocument("producer.poly", producer),
+                new WorkspaceDocument("consumer.poly", consumer),
+            ]);
+        if (!compiled.Succeeded)
+            throw new InvalidOperationException(string.Join("; ",
+                compiled.Diagnostics.Where(d => d.IsError).Select(d => $"{d.Code}: {d.Message}")));
+        var probe = ProbeUsings + "using Consumer;\nusing Producer;\n" + ProbeSupport + """
+            public static class Probe
+            {
+                public static async Task<string> Execute()
+                {
+                    var directory = System.IO.Path.Combine(
+                        System.IO.Path.GetTempPath(), "poly_outbox_throw_" + Guid.NewGuid().ToString("N"));
+                    System.IO.Directory.CreateDirectory(directory);
+                    try
+                    {
+                        var producerOptions = new DbContextOptionsBuilder<ProducerDbContext>()
+                            .UseSqlite("Data Source=" + System.IO.Path.Combine(directory, "producer.sqlite")).Options;
+                        var consumerOptions = new DbContextOptionsBuilder<ConsumerDbContext>()
+                            .UseSqlite("Data Source=" + System.IO.Path.Combine(directory, "consumer.sqlite")).Options;
+                        using (var setup = new ProducerDbContext(producerOptions)) setup.Database.EnsureCreated();
+                        using (var setup = new ConsumerDbContext(consumerOptions)) setup.Database.EnsureCreated();
+                        using (var producerSeed = new ProducerDbContext(producerOptions))
+                        using (var consumerSeed = new ConsumerDbContext(consumerOptions))
+                        {
+                            foreach (var (id, title) in new[] { ("a", "bad"), ("b", "good") })
+                            {
+                                var run = Run.Create(id: id, title: title, db: producerSeed);
+                                if (!run.IsSuccess) return "seed run " + id + ": " + run.ErrorMessage;
+                                producerSeed.Runs.Add(run.Value);
+                            }
+                            foreach (var (id, runId) in new[] { ("tA", "a"), ("tB", "b") })
+                            {
+                                var tracker = Tracker.Create(id: id, runId: runId, db: consumerSeed);
+                                if (!tracker.IsSuccess) return "seed tracker " + id + ": " + tracker.ErrorMessage;
+                                consumerSeed.Trackers.Add(tracker.Value);
+                            }
+                            producerSeed.SaveChanges();
+                            consumerSeed.SaveChanges();
+                        }
+
+                        var assembly = typeof(Run).Assembly;
+                        var adapterType = assembly.GetTypes().Single(type =>
+                            type.Namespace == "Poly.Generated.Host"
+                            && type.Name.EndsWith("SubscriberAdapter", StringComparison.Ordinal));
+                        var adapter = adapterType.GetConstructor(new[] {
+                            typeof(DbContextOptions<ProducerDbContext>),
+                            typeof(DbContextOptions<ConsumerDbContext>),
+                        })!.Invoke(new object[] { producerOptions, consumerOptions });
+                        var channel = (ISubscriptionOutboxChannel)adapter;
+
+                        async Task Publish(string runId)
+                        {
+                            using var db = new ProducerDbContext(producerOptions);
+                            var actions = ProbeSupport.Construct(typeof(RunActions), db, adapter);
+                            var publish = await ProbeSupport.InvokeTaskAsync(actions, "PublishAsync", runId);
+                            if (!ProbeSupport.Succeeded(publish))
+                                throw new InvalidOperationException("publish " + runId + ": " + ProbeSupport.ErrorMessage(publish));
+                        }
+
+                        await Publish("a");
+                        await Publish("b");
+                        using (var producerDb = new ProducerDbContext(producerOptions))
+                        {
+                            var bad = producerDb.SubscriptionOutbox.Single(row => row.ProducerKey == "a");
+                            bad.CarriedFieldsJson = "{not valid json";
+                            await producerDb.SaveChangesAsync();
+                        }
+
+                        const int attempts = 10;
+                        for (var attempt = 1; attempt <= attempts; attempt++)
+                        {
+                            var threw = false;
+                            try
+                            {
+                                await channel.DrainAsync();
+                            }
+                            catch (System.Text.Json.JsonException)
+                            {
+                                threw = true;
+                            }
+                            if (!threw) return "attempt " + attempt + " did not propagate the delivery exception";
+                            using var producerDb = new ProducerDbContext(producerOptions);
+                            var row = producerDb.SubscriptionOutbox.Single(candidate => candidate.ProducerKey == "a");
+                            if (row.Attempts != attempt)
+                                return $"attempt {attempt} recorded {row.Attempts}";
+                            if (string.IsNullOrEmpty(row.LastError))
+                                return "attempt " + attempt + " did not record LastError";
+                            if (row.Delivered)
+                                return "failed exception delivery marked row delivered";
+                            if (attempt < attempts && row.DeadLettered)
+                                return "row dead-lettered before the attempt cap";
+                            if (attempt == attempts && !row.DeadLettered)
+                                return "row was not dead-lettered at the attempt cap";
+                        }
+                        using (var consumerDb = new ConsumerDbContext(consumerOptions))
+                        {
+                            if (consumerDb.Trackers.Single(row => row.Id == "tA").Seen != "")
+                                return "failed consumer delivery was not rolled back";
+                            if (consumerDb.Trackers.Single(row => row.Id == "tB").Seen != "")
+                                return "later key delivered before the poisoned key dead-lettered";
+                        }
+
+                        var final = await channel.DrainAsync();
+                        if (final.Count != 1 || !final[0].Succeeded || final[0].ProducerKey != "b")
+                            return "poisoned key release did not deliver b: count=" + final.Count;
+                        using (var producerDb = new ProducerDbContext(producerOptions))
+                        {
+                            if (!producerDb.SubscriptionOutbox.Single(row => row.ProducerKey == "b").Delivered)
+                                return "b row not delivered after poisoned key dead-lettered";
+                            var bad = producerDb.SubscriptionOutbox.Single(row => row.ProducerKey == "a");
+                            if (!bad.DeadLettered || bad.Delivered)
+                                return "poisoned a row state changed unexpectedly";
+                        }
+                        using (var consumerDb = new ConsumerDbContext(consumerOptions))
+                        {
+                            if (consumerDb.Trackers.Single(row => row.Id == "tB").Seen != "good")
+                                return "b receiver was not updated";
+                        }
+                        using (var producerDb = new ProducerDbContext(producerOptions))
+                        {
+                            var rolled = await PolyRuntimeStorage.RunCommitGroupTransactionAsync(producerDb, async () =>
+                            {
+                                producerDb.SubscriptionOutbox.Add(new SubscriptionOutboxEntry
+                                {
+                                    SubscriptionId = "sub:test",
+                                    ConsumerDomain = "Consumer",
+                                    ConsumerEntity = "Tracker",
+                                    RelationshipName = "run",
+                                    ProducerEntity = "Run",
+                                    ProducerKey = "rolled",
+                                    ProducerVersion = 99,
+                                    IdempotencyKey = "rolled-key",
+                                    CarriedFieldsJson = "{}",
+                                    Hop = 0,
+                                    Delivered = false,
+                                    DeadLettered = false,
+                                    Attempts = 0,
+                                    LastError = null,
+                                });
+                                await producerDb.SaveChangesAsync();
+                                return DomainResult.Failure(DomainFailure.Constraint("forced rollback"));
+                            }, CancellationToken.None);
+                            if (rolled.IsSuccess) return "forced rollback unexpectedly succeeded";
+                            if (producerDb.ChangeTracker.HasChanges())
+                                return "failed commit group retained tracked changes";
+                            await producerDb.SaveChangesAsync();
+                        }
+                        using (var producerDb = new ProducerDbContext(producerOptions))
+                        {
+                            if (producerDb.SubscriptionOutbox.Any(row => row.IdempotencyKey == "rolled-key"))
+                                return "rolled back outbox row persisted through a reused context";
+                        }
+                        return "ok";
+                    }
+                    finally
+                    {
+                        try { System.IO.Directory.Delete(directory, recursive: true); }
+                        catch (System.IO.IOException) { }
+                    }
+                }
+            }
+            """;
+        await Assert.That(await RunProbe(compiled, probe)).IsEqualTo("ok");
+    }
 }

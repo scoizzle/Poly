@@ -779,6 +779,7 @@ public static class PolyRuntimeStorage
             var result = body();
             if (!result.IsSuccess) {
                 RollbackSharedTransaction(transaction);
+                db.ChangeTracker.Clear();
                 return result;
             }
             transaction.Commit();
@@ -786,6 +787,7 @@ public static class PolyRuntimeStorage
         }
         catch {
             RollbackSharedTransaction(transaction);
+            db.ChangeTracker.Clear();
             throw;
         }
         finally {
@@ -827,6 +829,7 @@ public static class PolyRuntimeStorage
             var result = await body().ConfigureAwait(false);
             if (!result.IsSuccess) {
                 await RollbackSharedTransactionAsync(transaction).ConfigureAwait(false);
+                db.ChangeTracker.Clear();
                 return result;
             }
             await transaction.CommitAsync(ct).ConfigureAwait(false);
@@ -834,6 +837,7 @@ public static class PolyRuntimeStorage
         }
         catch {
             await RollbackSharedTransactionAsync(transaction).ConfigureAwait(false);
+            db.ChangeTracker.Clear();
             throw;
         }
         finally {
@@ -842,14 +846,19 @@ public static class PolyRuntimeStorage
         }
     }
 
-    private static async System.Threading.Tasks.Task RollbackSharedTransactionAsync(
+    public static async System.Threading.Tasks.Task RollbackQuietlyAsync(
         Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction) {
+        System.ArgumentNullException.ThrowIfNull(transaction);
         try {
             await transaction.RollbackAsync(System.Threading.CancellationToken.None).ConfigureAwait(false);
         }
         catch (System.Exception) {
         }
     }
+
+    private static async System.Threading.Tasks.Task RollbackSharedTransactionAsync(
+        Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction) =>
+        await RollbackQuietlyAsync(transaction).ConfigureAwait(false);
 
     private static DomainFailure? UniqueFailure(
         Microsoft.EntityFrameworkCore.DbUpdateException ex,

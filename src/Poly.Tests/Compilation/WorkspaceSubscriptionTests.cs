@@ -1676,10 +1676,10 @@ public sealed class WorkspaceSubscriptionTests {
         await Assert.That(Convert.ToString(simulator.FindInstance("consumer", second.InstanceId!)!.Properties["seen"]))
             .IsEqualTo("hello");
 
-        // Synchronous mode with nothing pending keeps the clear refusal; a retry drains nothing
-        // and never redelivers an already-applied fact.
-        var refused = Assert.Throws<InvalidOperationException>(() => simulator.Drain());
-        await Assert.That(refused.Message).Contains("no pending");
+        // Synchronous mode with nothing pending returns an empty list (parity with the Host);
+        // a retry drains nothing and never redelivers an already-applied fact.
+        var emptySync = simulator.Drain();
+        await Assert.That(emptySync).IsEmpty();
         simulator.DeliveryMode = WorkspaceDeliveryMode.DeferredExternalRelay;
         var retry = simulator.Drain();
         await Assert.That(retry).IsEmpty();
@@ -1721,9 +1721,156 @@ public sealed class WorkspaceSubscriptionTests {
         await Assert.That(deliveries.Count).IsEqualTo(1);
         await Assert.That(deliveries[0].Succeeded).IsFalse();
         await Assert.That(deliveries[0].Failure?.Kind).IsEqualTo(Poly.DomainModeling.Lowering.FailureKind.Policy);
-        await Assert.That(simulator.PendingSubscriptionFactCount).IsEqualTo(0);
+        await Assert.That(simulator.PendingSubscriptionFactCount).IsEqualTo(1);
         await Assert.That(BoolProperty(simulator, "producer", run.InstanceId!, "published")).IsTrue();
         await Assert.That(BoolProperty(simulator, "consumer", tracker.InstanceId!, "flag")).IsFalse();
+    }
+
+    [Test]
+    public async Task Simulator_BoundarySubscription_DeliveryFailureKeepsFactPendingAndHoldsBackVersions() {
+        const string failingConsumer = """
+            domain Consumer
+            uses sqlserver
+            uses producer
+
+            Tracker: entity key(Id) {
+              Id: Text length(1, 64)
+              run: Run optional
+              Count: Number default(0)
+              Blocked: Boolean default(false)
+              Allowed: policy { not Blocked }
+              Check: action require Allowed { }
+              Block: action { assign Blocked to true }
+              Unblock: action { assign Blocked to false }
+              when run Publish {
+                assign Count to Count + 1
+                invoke Check
+              }
+            }
+            """;
+        var compiled = CompileDocs(("producer.poly", BoundaryProducer), ("consumer.poly", failingConsumer));
+        var simulator = new WorkspaceSimulator(compiled);
+        var run = simulator.Create("producer", "Run", new Dictionary<string, object?> { ["Id"] = "r1" });
+        var tracker = simulator.Create("consumer", "Tracker", new Dictionary<string, object?> {
+            ["Id"] = "t1", ["runId"] = "r1",
+        });
+        await Assert.That(run.Succeeded && tracker.Succeeded).IsTrue()
+            .Because($"{run.Message} | {tracker.Message}");
+        var block = simulator.Invoke("consumer", tracker.InstanceId!, "Block");
+        await Assert.That(block.Succeeded).IsTrue().Because(block.Message ?? "");
+        var first = simulator.Invoke("producer", run.InstanceId!, "Publish");
+        var second = simulator.Invoke("producer", run.InstanceId!, "Publish");
+        await Assert.That(first.Succeeded && second.Succeeded).IsTrue();
+        await Assert.That(simulator.PendingSubscriptionFactCount).IsEqualTo(2);
+
+        var failed = simulator.Drain();
+        await Assert.That(failed.Count).IsEqualTo(1);
+        await Assert.That(failed[0].Succeeded).IsFalse();
+        await Assert.That(failed[0].Version).IsEqualTo(1L);
+        await Assert.That(simulator.PendingSubscriptionFactCount).IsEqualTo(2);
+        await Assert.That(BoolProperty(simulator, "producer", run.InstanceId!, "published")).IsTrue();
+        await Assert.That(Convert.ToInt64(simulator.FindInstance("consumer", tracker.InstanceId!)!.Properties["Count"]))
+            .IsEqualTo(0L);
+
+        var unblock = simulator.Invoke("consumer", tracker.InstanceId!, "Unblock");
+        await Assert.That(unblock.Succeeded).IsTrue().Because(unblock.Message ?? "");
+        var retried = simulator.Drain();
+        await Assert.That(retried.Count).IsEqualTo(2);
+        await Assert.That(retried.All(delivery => delivery.Succeeded)).IsTrue();
+        await Assert.That(retried[0].Version).IsEqualTo(1L);
+        await Assert.That(retried[1].Version).IsEqualTo(2L);
+        await Assert.That(simulator.PendingSubscriptionFactCount).IsEqualTo(0);
+        await Assert.That(Convert.ToInt64(simulator.FindInstance("consumer", tracker.InstanceId!)!.Properties["Count"]))
+            .IsEqualTo(2L);
+    }
+
+    [Test]
+    public async Task Simulator_MixedInlineAndBoundaryChain_MatchesHostHopNumbering() {
+        const string p = """
+            domain P
+            uses sqlite
+
+            public entity Root key(Id) {
+              Id: Text length(1, 64)
+              Fired: Boolean default(false)
+              public action Fire { assign Fired to true }
+            }
+            """;
+        const string a = """
+            domain A
+            uses sqlserver
+            uses p
+
+            public entity AEntity key(Id) {
+              Id: Text length(1, 64)
+              root: Root optional
+              Count: Number default(0)
+              public action Bump { assign Count to Count + 1 }
+              when root Fire { invoke Bump }
+            }
+            """;
+        const string b = """
+            domain B
+            uses sqlite
+            uses a
+
+            public entity BEntity key(Id) {
+              Id: Text length(1, 64)
+              a: AEntity optional
+              Count: Number default(0)
+              public action Bump { assign Count to Count + 1 }
+              when a Bump { invoke Bump }
+            }
+            """;
+        const string c = """
+            domain C
+            uses sqlite
+            uses b
+
+            public entity CEntity key(Id) {
+              Id: Text length(1, 64)
+              b: BEntity optional
+              Count: Number default(0)
+              public action Bump { assign Count to Count + 1 }
+              when b Bump { invoke Bump }
+            }
+            """;
+        const string d = """
+            domain D
+            uses sqlserver
+            uses c
+
+            public entity DEntity key(Id) {
+              Id: Text length(1, 64)
+              c: CEntity optional
+              Count: Number default(0)
+              public action Bump { assign Count to Count + 1 }
+              when c Bump { invoke Bump }
+            }
+            """;
+        var compiled = CompileDocs(("p.poly", p), ("a.poly", a), ("b.poly", b), ("c.poly", c), ("d.poly", d));
+        var simulator = new WorkspaceSimulator(compiled);
+        var root = simulator.Create("p", "Root", new Dictionary<string, object?> { ["Id"] = "r1" });
+        var a1 = simulator.Create("a", "AEntity", new Dictionary<string, object?> { ["Id"] = "a1", ["rootId"] = "r1" });
+        var b1 = simulator.Create("b", "BEntity", new Dictionary<string, object?> { ["Id"] = "b1", ["aId"] = "a1" });
+        var c1 = simulator.Create("c", "CEntity", new Dictionary<string, object?> { ["Id"] = "c1", ["bId"] = "b1" });
+        var d1 = simulator.Create("d", "DEntity", new Dictionary<string, object?> { ["Id"] = "d1", ["cId"] = "c1" });
+        await Assert.That(root.Succeeded && a1.Succeeded && b1.Succeeded && c1.Succeeded && d1.Succeeded).IsTrue()
+            .Because($"{root.Message} | {a1.Message} | {b1.Message} | {c1.Message} | {d1.Message}");
+
+        var fire = simulator.Invoke("p", root.InstanceId!, "Fire");
+        await Assert.That(fire.Succeeded).IsTrue().Because(fire.Message ?? "");
+        var deliveries = simulator.Drain();
+        await Assert.That(deliveries.All(delivery => delivery.Succeeded)).IsTrue()
+            .Because(string.Join("; ", deliveries.Select(delivery => delivery.Message)));
+        var hops = simulator.RecordedSubscriptionFacts
+            .GroupBy(fact => fact.ConsumerDomain, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.Single().Hop, StringComparer.Ordinal);
+        await Assert.That(hops["A"]).IsEqualTo(0);
+        await Assert.That(hops["B"]).IsEqualTo(1);
+        await Assert.That(hops["C"]).IsEqualTo(1);
+        await Assert.That(hops["D"]).IsEqualTo(2);
+        await Assert.That(simulator.PendingSubscriptionFactCount).IsEqualTo(0);
     }
 
     [Test]

@@ -107,6 +107,16 @@ public sealed partial class DbContextGenerator {
         body.Add(OutboxPropertyConfig(bParam, SubscriptionOutboxFacts.DeadLetteredProperty, required: true, maxLength: null));
         body.Add(OutboxPropertyConfig(bParam, SubscriptionOutboxFacts.AttemptsProperty, required: true, maxLength: null));
         body.Add(OutboxPropertyConfig(bParam, SubscriptionOutboxFacts.LastErrorProperty, required: false, maxLength: 2048));
+        // Pending-only drain lookup covering the per-subscription query, head-version check and
+        // deterministic producer-key/version order without scanning delivered history.
+        body.Add(new Invoke(
+            new Member(bParam, "HasIndex"),
+            new Constant(SubscriptionOutboxFacts.SubscriptionIdProperty),
+            new Constant(SubscriptionOutboxFacts.ProducerEntityProperty),
+            new Constant(SubscriptionOutboxFacts.DeliveredProperty),
+            new Constant(SubscriptionOutboxFacts.DeadLetteredProperty),
+            new Constant(SubscriptionOutboxFacts.ProducerKeyProperty),
+            new Constant(SubscriptionOutboxFacts.ProducerVersionProperty)));
         return new Invoke(
             new Member(new TypeReference("modelBuilder"), "Entity"),
             new Lambda([bParam], new Block(body))) {

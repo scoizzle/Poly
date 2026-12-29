@@ -160,8 +160,10 @@ public sealed partial class DbContextGenerator {
 
         // A navigation the exporter prints internal (public owner, internal target) is invisible to EF's
         // public-member discovery, so it is mapped explicitly, before its access mode is set below.
+        // A many-to-many skip navigation is always mapped once per relationship, with its join entity and
+        // foreign-key columns pinned to the authored navigation names so read shape never changes the schema.
         foreach (var nav in store.CollectionNavigations.Concat(store.ReferenceNavigations)
-                     .Where(n => n.IsEmitted && IsPrintedInternal(entity, n)))
+                     .Where(n => EmitsExplicitMapping(entity, n)))
             bodyNodes.Add(BuildExplicitNavigationMapping(bParam, nav));
 
         // Collection navigations: set backing field access mode
@@ -398,8 +400,108 @@ public sealed partial class DbContextGenerator {
             withArgs.Add(new Lambda([iParam], new Member(iParam, inversePropertyName)));
         }
 
-        return new Invoke(new Member(navigation, withMany ? "WithMany" : "WithOne"), [.. withArgs]);
+        Node chain = new Invoke(new Member(navigation, withMany ? "WithMany" : "WithOne"), [.. withArgs]);
+        if (MapsAsSkipNavigation(nav) && ResolveManyToManyJoin(nav) is { } join)
+            chain = AppendManyToManyJoin(chain, join);
+        return chain;
     }
+
+    /// <summary>
+    /// True when <paramref name="nav"/> gets an explicit EF mapping. A printed-internal navigation is invisible to
+    /// EF's public-member discovery. Every emitted many-to-many skip navigation is mapped too: once per paired
+    /// relationship (so the join table has one owner), and always for an unpaired many-to-many, because EF needs
+    /// the explicit <c>WithMany</c> to build a skip navigation over the join table.
+    /// </summary>
+    private bool EmitsExplicitMapping(Entity entity, StorageNavigation nav) {
+        if (!nav.IsEmitted)
+            return false;
+        if (!MapsAsSkipNavigation(nav))
+            return IsPrintedInternal(entity, nav);
+        if (nav.InversePropertyName is null)
+            return true;
+        var inverse = FindStorageNavigationOfRelationship(nav);
+        if (inverse is null || !inverse.IsEmitted)
+            return true;
+        var source = nav.Source.Source.TypeName;
+        var target = nav.TargetEntityName;
+        var comparison = string.CompareOrdinal(source, target);
+        return comparison < 0
+            || (comparison == 0 && string.CompareOrdinal(nav.PropertyName, inverse.PropertyName) < 0);
+    }
+
+    /// <summary>
+    /// The join table identity for a many-to-many navigation, derived from both authored navigations so it stays
+    /// identical whatever visibility the read plan gives either side. The table and join entity name concatenate
+    /// the two entity names in ordinal order; a column referencing an entity is the other entity's authored
+    /// navigation name (or the entity name when unpaired) plus the entity's shadow key name. EF's convention uses
+    /// these exact names when both navigations are present, so pinning them keeps master's physical schema.
+    /// </summary>
+    private ManyToManyJoin? ResolveManyToManyJoin(StorageNavigation nav) {
+        var sourceName = nav.Source.Source.TypeName;
+        var targetName = nav.TargetEntityName;
+        if (!_storageLookup.TryGetValue(sourceName, out var sourceStore)
+            || !_storageLookup.TryGetValue(targetName, out var targetStore))
+            return null;
+        var sourceEntity = _entities.FirstOrDefault(candidate => string.Equals(candidate.Name, sourceName, StringComparison.Ordinal));
+        var targetEntity = _entities.FirstOrDefault(candidate => string.Equals(candidate.Name, targetName, StringComparison.Ordinal));
+        if (sourceEntity is null || targetEntity is null)
+            return null;
+        StorageNavigation? inverse = null;
+        if (nav.InversePropertyName is { } inverseName) {
+            inverse = targetStore.CollectionNavigations.Concat(targetStore.ReferenceNavigations)
+                .FirstOrDefault(candidate =>
+                    string.Equals(candidate.PropertyName, inverseName, StringComparison.Ordinal)
+                    && string.Equals(candidate.TargetEntityName, sourceName, StringComparison.Ordinal));
+        }
+        var sourceKey = ShadowKeyName(sourceEntity, sourceStore);
+        var targetKey = ShadowKeyName(targetEntity, targetStore);
+        var sourceColumn = (inverse?.PropertyName ?? sourceEntity.Name) + sourceKey;
+        var targetColumn = nav.PropertyName + targetKey;
+        var sourceFirst = string.CompareOrdinal(sourceName, targetName) <= 0;
+        return new ManyToManyJoin(
+            JoinName: sourceFirst ? sourceName + targetName : targetName + sourceName,
+            SourceEntityName: sourceName,
+            SourceColumn: sourceColumn,
+            TargetEntityName: targetName,
+            TargetColumn: targetColumn,
+            FirstColumn: sourceFirst ? sourceColumn : targetColumn,
+            SecondColumn: sourceFirst ? targetColumn : sourceColumn,
+            FirstKey: sourceFirst ? sourceKey : targetKey,
+            SecondKey: sourceFirst ? targetKey : sourceKey);
+    }
+
+    private static Node AppendManyToManyJoin(Node chain, ManyToManyJoin join) {
+        static Node Relation(Parameter parameter, string entityName, string column) {
+            Node relation = new Invoke(
+                new Member(parameter, "HasOne"),
+                new TypeOf(new TypeReference(entityName)));
+            relation = new Invoke(new Member(relation, "WithMany"));
+            return new Invoke(new Member(relation, "HasForeignKey"), new Constant(column));
+        }
+        var right = new Parameter("r");
+        var left = new Parameter("l");
+        var joinEntity = new Parameter("j");
+        return new Invoke(
+            new Member(chain, "UsingEntity"),
+            new Constant(join.JoinName),
+            new Lambda([right], Relation(right, join.TargetEntityName, join.TargetColumn)),
+            new Lambda([left], Relation(left, join.SourceEntityName, join.SourceColumn)),
+            new Lambda([joinEntity], new Invoke(
+                new Member(joinEntity, "HasKey"),
+                new Constant(join.FirstColumn),
+                new Constant(join.SecondColumn))));
+    }
+
+    private sealed record ManyToManyJoin(
+        string JoinName,
+        string SourceEntityName,
+        string SourceColumn,
+        string TargetEntityName,
+        string TargetColumn,
+        string FirstColumn,
+        string SecondColumn,
+        string FirstKey,
+        string SecondKey);
 
     private static Node BuildNavigationConfigNode(Parameter bParam, StorageNavigation nav) {
         // b.Metadata.FindNavigation("NavProp")!.SetPropertyAccessMode(PropertyAccessMode.Field)

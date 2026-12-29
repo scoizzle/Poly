@@ -159,7 +159,9 @@ public sealed class NavigationDirectionTests {
         await Assert.That(program).Contains("db.Children.Where(");
         await Assert.That(program).Contains("Microsoft.EntityFrameworkCore.EF.Property<int>");
         await Assert.That(program).DoesNotContain("__row.Children");
-        await Assert.That(program).DoesNotContain("__row.Owner");
+        // The dropped Owner reference is projected through the join's anonymous scope (alias Owner),
+        // not by reading a navigation member from the Child row itself.
+        await Assert.That(program).DoesNotContain("__row.Current.Owner");
 
         var ownerObject = GeneratedEntity.Create(model, "Owner", ("Id", "own_1"), ("Name", "p"));
         model.Db.Add(ownerObject);

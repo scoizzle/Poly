@@ -1507,6 +1507,43 @@ public partial class MinimalApiGeneratorTests {
     }
 
     [Test]
+    public async Task SchemaId_Input_MatchesEmittedModel_WithManyToManyOneSideRead() {
+        const string poly = CounterHeader + """
+            Post: entity {
+              Slug: Text unique
+              Pinned: Boolean
+              tags: many Tag
+              Pin: action
+                require any tags where Featured == true
+              {
+                assign Pinned to true
+              }
+            }
+            Tag: entity {
+              Name: Text unique
+              Featured: Boolean
+              posts: many Post
+            }
+            """;
+        await AssertSchemaInputMatchesEmittedModel(poly, "SchemaIdManyToManyOneSideRead");
+    }
+
+    [Test]
+    public async Task SchemaId_Input_MatchesEmittedModel_WithManyToManyNeitherRead() {
+        const string poly = CounterHeader + """
+            Post: entity {
+              Slug: Text unique
+              tags: many Tag
+            }
+            Tag: entity {
+              Name: Text unique
+              posts: many Post
+            }
+            """;
+        await AssertSchemaInputMatchesEmittedModel(poly, "SchemaIdManyToManyNeitherRead");
+    }
+
+    [Test]
     public async Task SchemaId_Input_MatchesEmittedModel_WithOwnedSelfReferenceAndOptionalLinks() {
         const string poly = CounterHeader + """
             Course: entity {
@@ -1648,6 +1685,72 @@ public partial class MinimalApiGeneratorTests {
             + "public entity Owner {\n  Code: Text unique\n  tallies: many Tally\n}";
 
         await Assert.That(SchemaIdOf(publicShape)).IsEqualTo(SchemaIdOf(internalShape));
+    }
+
+    /// <summary>Which side authored domain logic reads is not physical schema: a many-to-many join table
+    /// keeps both FK column names from the authored navigations whatever the read plan drops, so the id
+    /// stays put while a real navigation rename changes it.</summary>
+    [Test]
+    public async Task SchemaId_ManyToManyReadShapeChange_KeepsTheId() {
+        const string bothRead = """
+            domain Counter
+            uses http
+            uses sqlite
+            Post: entity {
+              Slug: Text unique
+              tags: many Tag
+              HasTags: policy { count tags >= 0 }
+            }
+            Tag: entity {
+              Name: Text unique
+              posts: many Post
+              HasPosts: policy { count posts >= 0 }
+            }
+            """;
+        const string oneSideRead = """
+            domain Counter
+            uses http
+            uses sqlite
+            Post: entity {
+              Slug: Text unique
+              tags: many Tag
+              HasTags: policy { count tags >= 0 }
+            }
+            Tag: entity {
+              Name: Text unique
+              posts: many Post
+            }
+            """;
+        const string neitherRead = """
+            domain Counter
+            uses http
+            uses sqlite
+            Post: entity {
+              Slug: Text unique
+              tags: many Tag
+            }
+            Tag: entity {
+              Name: Text unique
+              posts: many Post
+            }
+            """;
+        const string renamedNavigation = """
+            domain Counter
+            uses http
+            uses sqlite
+            Post: entity {
+              Slug: Text unique
+              labels: many Tag
+            }
+            Tag: entity {
+              Name: Text unique
+              posts: many Post
+            }
+            """;
+        await Assert.That(SchemaIdOf(bothRead)).IsNotNull();
+        await Assert.That(SchemaIdOf(oneSideRead)).IsEqualTo(SchemaIdOf(bothRead));
+        await Assert.That(SchemaIdOf(neitherRead)).IsEqualTo(SchemaIdOf(bothRead));
+        await Assert.That(SchemaIdOf(renamedNavigation)).IsNotEqualTo(SchemaIdOf(bothRead));
     }
 
     [Test]

@@ -206,7 +206,7 @@ public sealed partial class DbContextGenerator {
             }
         }
 
-        AddManyToManyTables(entityByName, storeByName, AddTable, AddColumn, lines, foreignKeys, joinPrimaryKeys);
+        AddManyToManyTables(storeByName, AddTable, AddColumn, lines, foreignKeys, joinPrimaryKeys);
 
         if (_includeOutbox) {
             const string table = SubscriptionOutboxFacts.TableName;
@@ -310,7 +310,6 @@ public sealed partial class DbContextGenerator {
             maxLength?.ToString(CultureInfo.InvariantCulture), false, null);
 
     private void AddManyToManyTables(
-        Dictionary<string, Entity> entityByName,
         Dictionary<string, StorageEntity> storeByName,
         System.Action<string> addTable,
         System.Action<string, string, string, string, bool, bool, string?, bool, string?> addColumn,
@@ -331,23 +330,18 @@ public sealed partial class DbContextGenerator {
         foreach (var (pair, navigations) in groups) {
             if (navigations.All(navigation => !navigation.Navigation.IsEmitted))
                 continue;
-            if (!entityByName.TryGetValue(pair.First, out var firstEntity)
-                || !entityByName.TryGetValue(pair.Second, out var secondEntity)
-                || !storeByName.TryGetValue(pair.First, out var firstStore)
+            if (!storeByName.TryGetValue(pair.First, out var firstStore)
                 || !storeByName.TryGetValue(pair.Second, out var secondStore))
                 continue;
-            var table = firstEntity.Name + secondEntity.Name;
+            var join = ResolveManyToManyJoin(navigations[0].Navigation);
+            if (join is null)
+                continue;
+            var table = join.JoinName;
             addTable(table);
-            var firstKey = ShadowKeyName(firstEntity, firstStore);
-            var secondKey = ShadowKeyName(secondEntity, secondStore);
-            var firstNavigation = navigations.FirstOrDefault(candidate =>
-                candidate.Owner == secondEntity.Name && candidate.Navigation.TargetEntityName == firstEntity.Name
-                && candidate.Navigation.IsEmitted).Navigation;
-            var secondNavigation = navigations.FirstOrDefault(candidate =>
-                candidate.Owner == firstEntity.Name && candidate.Navigation.TargetEntityName == secondEntity.Name
-                && candidate.Navigation.IsEmitted).Navigation;
-            var firstColumn = (firstNavigation?.PropertyName ?? firstEntity.Name) + firstKey;
-            var secondColumn = (secondNavigation?.PropertyName ?? secondEntity.Name) + secondKey;
+            var firstKey = join.FirstKey;
+            var secondKey = join.SecondKey;
+            var firstColumn = join.FirstColumn;
+            var secondColumn = join.SecondColumn;
             addColumn(table, firstColumn, "int", "INTEGER", true, false, null, false, null);
             addColumn(table, secondColumn, "int", "INTEGER", true, false, null, false, null);
             lines.Add($"primary-key {table} PK_{table} cols={firstColumn},{secondColumn}");

@@ -409,17 +409,25 @@ subscriber entity are loaded and updated (multiple rows are supported), and subs
 optional direct relationship ignore unlinked rows whose derived key is null; zero related rows is a
 successful no-op. Delivery is
 host-mediated synchronous in-context dispatch by default: a producer completion immediately
-dispatches the event (identity = producer
-domain + event + producer key + revision) to each bound handler in the consumer domain, inside the
-caller's execution context, with its own guards/atomicity; a generated Host uses a reentrant
-`WorkspaceExecutionContext` so domains that share storage can put the producer save and `Dispatch`
-inside one `Run` transaction boundary (nested `Run` calls execute inside the outer boundary instead
-of opening a second transaction). Every bound handler runs in order; the fan-out fails fast and
-atomically — the first failed handler stops later deliveries and rolls back the producer (a
-generated consumer handler runs inside the producer action and a failing handler makes the caller
-discard its scoped DbContext; the simulator restores every domain state). Consumer domains on a
-different database/target keep independent saves, so cross-database fan-out is not atomic.
-Owned in-process domains do not use an in-memory outbox queue. An explicit `TransactionalOutbox`
+dispatches the event (identity = producer domain + event + producer key + revision) to each bound
+handler in the consumer domain, inside the caller's execution context, with its own guards.
+Dispatchers and adapters call their handlers directly in that caller's context: they have no
+ambient execution context of their own, no `AsyncLocal` of their own, and no rollback delegate;
+the one `AsyncLocal` is `Poly.Runtime.WorkspaceTransactionScope`, used only for shared-transaction
+enlistment. Handlers run in deterministic consumer/binding order, and delivery is fail-fast: the
+first failed handler stops later and nested deliveries. A generated host threads contract-event
+hooks into the producer action before the caller saves, so a null or failing handler returns a
+failure and the caller discards its scoped DbContext; the producer is never persisted, and a
+failing consumer handler commits nothing for that dispatch. Domains that share a database/target
+share one transaction: the workspace `Poly.Runtime` emits `WorkspaceTransactionScope` (an
+`AsyncLocal<DbTransaction?>`) and `WorkspaceTransactionDatabase`; a same-target consumer
+DbContext enlists with `UseTransaction` (or switches onto the shared connection with
+`SetDbConnection` when `CanJoinSharedTransaction` detects the same canonicalized SQLite
+`Data Source` path or SQL Server server/database). The bridge never commits or disposes the shared
+transaction; the caller owns commit/rollback. Consumer domains on a different database, target or
+provider keep independent saves, so cross-database fan-out is not atomic. The simulator restores
+every domain state on a failed handler. Owned in-process domains do not use an in-memory outbox
+queue. An explicit `TransactionalOutbox`
 abstract contract + `TransactionalOutboxBoundary` exists only for external/async boundaries
 (third-party APIs or cross-service relays): its base constructor admits only those boundary kinds,
 `AppendInTransaction` is non-overridable and runs the active-storage-transaction guard before the
@@ -1039,15 +1047,17 @@ Parameters (optional) appear **after** `: action`, keeping the uniform `Name: ki
 
 Same action name may appear on multiple stages; each stage's body and `require` gates are independent (effects are not copied onto earlier stages).
 
-**An action is all or nothing, on both hosts.** When an action fails (a returned failure or a thrown one), every entity
-it changed is restored: its own assigns, stage and the children it added to its collections; what an `invoke`d action
-changed on another entity; what a `when` handler it fired changed on the subscriber; and a child it left in an existing
-entity's collection or subscriber registry. The simulator and the generated C# restore the same state. Two things are
-not yet covered. The storage port of the generated C# is not part of the rollback yet: a `unique` key the failed action
-assigned stays reserved (a retry with the same key reports it taken), and the key it replaced stays released although
-the entity holds it again. And a generated
-`Create` or `Attach{Nav}` called directly by host code, with no action running, is not rolled back as a
-whole. (`Create{Nav}` is `internal`, so host code in another assembly cannot call it; it creates a child through the
+**A failed action is discarded differently on each host.** The simulator captures and restores every bag,
+registration and storage-port mark around an action and a create, so a failed action (a returned failure or a
+thrown one) leaves no partial mutation: its own assigns, stage and the children it added to its collections; what
+an `invoke`d action changed on another entity; what a `when` handler it fired changed on the subscriber; and a
+child it left in an existing entity's collection or subscriber registry are all restored. Generated C# has no
+in-memory action rollback: an action validates and mutates in memory and returns a `DomainResult` failure; the
+caller discards its scoped `DbContext` or rolls back the database transaction, so nothing from the failed action
+is persisted. Contract-event hooks run inside the producer action before the caller saves, and a failing handler
+returns the failure before saving. A generated `Create` or `Attach{Nav}` called directly by host code, with no
+action running, has the same boundary: it returns any failure before saving, and the caller owns the `DbContext`
+or transaction it must discard or roll back. (`Create{Nav}` is `internal`, so host code in another assembly cannot call it; it creates a child through the
 action that declares the `create in`, or, for a to-many with no such action, by passing already-built children to the static `Create`, which takes the collection. `internal` does not guard: a caller in the same assembly can still skip an action's
 guards, until L-17.)
 
@@ -1303,7 +1313,9 @@ A `require` is checked before the action's effects. One that the earlier require
 When the action's effects can make such a require false (`assign isComplete to true`), the action enforces it on
 the state its effects leave: a straight-line body checks it at entry with the assigns substituted (here
 `count entries where state is Unmapped == 0`), before any write; any other body re-checks it after its effects.
-Either way a violation is a `Policy` failure guarded by the policy's name, and the writes roll back. A vacuous
+Either way a violation is a `Policy` failure guarded by the policy's name; the simulator restores the writes,
+and generated C# returns the failure before saving so the caller discards its scoped `DbContext` or rolls back the
+transaction. A vacuous
 require the effects cannot falsify (`require not success` then `require ColumnAccounting` where the policy is
 `not success or …` and the action never assigns `success`) is only the warning.
 
@@ -1312,7 +1324,8 @@ properties, with parameter types checked as ordinary properties; a dotted read o
 accesses a declared field (`require request.completed`), including on a contract event handler bound with `bind`: `Accept(expectedRevision: Number): action
 require expectedRevision == Revision { … }`, `Reject(reason: Text): action require Length(reason) > 0 { … }`,
 and `Approve(actorKind: AuthorKind): action require actorKind is Human { … }`. A failed inline guard returns a
-typed `Policy` failure with the action's state rolled back on both hosts. Entity-level `policy` definitions stay
+typed `Policy` failure; the simulator restores the action's state, and generated C# returns the failure before
+saving so the caller discards its scoped `DbContext` or rolls back the transaction. Entity-level `policy` definitions stay
 parameter-free: referencing an action parameter there is `DMSEM005`. An inline guard that names something both a
 parameter and an entity property (or navigation) is refused as ambiguous (`DMSEM007`); rename one.
 
@@ -1508,27 +1521,32 @@ unchanged, and its path is the call chain (the handler adds no segment of its
 own). The notification stops at the first failing handler, in registration
 order, so no later handler runs. The action that caused the transition, or the
 `create in` that landed the child in a watched stage, returns that failure to
-its caller; it never reports success and never throws. The failed action is
-rolled back on both hosts, so the stage change that fired the subscription, and
-anything an earlier handler wrote, is undone.
+its caller; it never reports success and never throws. In the simulator the failed action is
+restored, so the stage change that fired the subscription, and anything an earlier handler wrote, is undone;
+generated C# returns the failure before saving, and the caller discards its scoped DbContext or rolls back the
+database transaction so nothing from the failed action or an earlier handler is persisted.
 For a failed `invoke` in the handler of `Run` that finishes an `Item`, the path
 reads `Owner.Run.Item.Finish.Owner.Y`.
 
 A failed `create`, `create in` (including a `create in` inside a handler whose
 new child's own handler fails) or constraint-violating `assign` inside a handler
 is returned the same way: the handler stops, adds no path segment, and the action
-that caused the transition returns the failure and is rolled back. Nothing in
+that caused the transition returns the failure; the simulator restores state and generated C#
+relies on the caller's scoped DbContext or transaction boundary. Nothing in
 lowered code throws a domain failure. Interpreter and printed C# agree.
 
 A failing `invoke`, `create`, `create in`, constraint-violating `assign` or `for ... invoke`
 in the initial stage's `entry` block fails the `Create` that ran it: `Create` returns
-that failure (kind, message and guard unchanged, no segment added by the entry) and
-the new instance is in no collection and no subscription registry. The path is the
+that failure (kind, message and guard unchanged, no segment added by the entry); the simulator
+restores the new instance and leaves it in no collection and no subscription registry, and
+generated C# returns before saving so the caller discards its scoped DbContext or rolls back the
+transaction. The path is the
 callee's own (`Kid.Fails` from a bare `Create`, `Holder.Make.Kid.Fails` from the
-holder's `create in`), and an action that ran the `create in` is rolled back.
+holder's `create in`), and the simulator restores an action that ran the `create in`.
 A bare generated `Create` (called with no action running) whose entry fails after changing another
 entity (a succeeded `invoke` of an action on a linked entity, a `create` attached to an existing
-peer) rolls that change back too, as the interpreter does.
+peer) returns the failure before saving: the interpreter restores that change, and generated C#
+leaves it to the caller's scoped DbContext or transaction discard.
 
 ## 8. Policies
 
@@ -2170,8 +2188,9 @@ plus `<out>/Contracts/` (one namespace `Poly.Generated.<Owner>` per contract own
 enums, value/event payload records, `<Entity>Ref` records and operation ports, plus the explicit
 `TransactionalOutbox` contract for external/async boundaries),
 `<out>/Host/` (a composition library referencing every domain project with synchronous in-context
-event dispatchers, event-handler adapters and operation adapter wiring, defaulting to the caller's
-execution context via `WorkspaceExecutionContext`; no in-memory outbox queue) and
+event dispatchers, event-handler adapters and operation adapter wiring that call handlers directly
+in the caller's execution context with no ambient execution context of their own; shared
+transactions use `Poly.Runtime.WorkspaceTransactionScope`; no in-memory outbox queue) and
 `<out>/PolyWorkspace.slnx`. A consumer domain project references `../Contracts/Contracts.csproj`;
 a producer does not, and no project references another domain's project, entities or DbContext.
 `poly simulate <dir> --steps <json>` runs the deterministic multi-domain simulator from the CLI
@@ -2848,9 +2867,11 @@ stage entry observed by a declared contract event dispatches synchronously in th
 context immediately after the producer run (the default for owned in-process domains): the trace
 shows the producing step, each `event` entry (name, payload, idempotency key) and each `deliver`
 handler step or failure, in deterministic depth-first consumer/binding order (a handler that raises a
-nested contract event delivers it before the next sibling handler). Every bound handler runs; a
-failed handler surfaces as a failed delivery trace that marks the step (and CLI/MCP scenario)
-unsuccessful and rolls back the producer and every consumer state atomically. `poly_simulate`'s
+nested contract event delivers it before the next sibling handler). Delivery is fail-fast: the
+first failed handler stops later and nested deliveries and surfaces as a failed delivery trace
+that marks the step (and CLI/MCP scenario) unsuccessful; the simulator restores the producer and
+every consumer state atomically, while generated C# relies on the shared transaction for
+same-target domains (and scoped DbContext discard), and cross-database domains stay non-atomic. `poly_simulate`'s
 `autoDeliver` (default true) selects this synchronous mode. `autoDeliver: false` (CLI `--defer`)
 explicitly simulates an external/cross-service outbox relay: it holds events until a `drain` step,
 calling `drain` without that explicit mode is refused, and switching back to synchronous mode while

@@ -9,6 +9,7 @@ using ModelContextProtocol.Server;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 using Poly.Mcp.Surface;
+using Poly.Tests.Hosting;
 
 namespace Poly.Tests.Mcp;
 
@@ -475,6 +476,73 @@ public class PolySurfaceV2Tests {
         await Assert.That(data["trace"]![4]!["data"]!["instance"]!["navigationLinks"]!.AsArray().Count)
             .IsGreaterThan(0);
         await Assert.That(data["trace"]![5]!["data"]!["count"]!.GetValue<int>()).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Simulate_WorkspaceGetAndList_CyclicNavigationsReturnSafeSnapshots() {
+        var dir = HostingTestSupport.TempDir();
+        await File.WriteAllTextAsync(Path.Combine(dir, "mcp.poly"), """
+            domain Mcp
+            Tenant: entity {
+              Id: Text
+              quotaMeters: many QuotaMeter
+              AddMeter: action (limit: Number) {
+                create in quotaMeters { Id: "q1" limit: limit }
+              }
+            }
+            QuotaMeter: entity {
+              Id: Text
+              limit: Number range(0, )
+              tenant: Tenant via quotaMeters
+            }
+            """);
+        var harness = PolySurfaceHarness.New();
+        var opened = harness.Workspace(path: dir);
+        await Assert.That(opened.Success).IsTrue().Because(opened.Summary);
+        var workspace = opened.Workspace!;
+
+        var created = harness.Simulate(workspace, """
+            [
+              {"op":"create","domain":"mcp","entity":"Tenant","properties":{"Id":"mt1"},"as":"t"},
+              {"op":"invoke","domain":"mcp","instanceId":"t","action":"AddMeter","args":{"limit":10}},
+              {"op":"list","domain":"mcp","entity":"Tenant"},
+              {"op":"list","domain":"mcp","entity":"QuotaMeter"}
+            ]
+            """);
+
+        await Assert.That(created.Success).IsTrue().Because(created.Summary);
+        await Assert.That(created.Steps.Count).IsEqualTo(4);
+        await Assert.That(created.Steps.All(step => step.Ok)).IsTrue()
+            .Because(string.Join("; ", created.Steps.Select(step => step.Summary)));
+        var tenantId = created.Step(0).Data?["instanceId"]?.GetValue<string>();
+        await Assert.That(tenantId).IsNotNull();
+        var tenant = created.Step(2).Data!["instances"]!.AsArray().Single()!;
+        await Assert.That(tenant["Properties"]!["Id"]!.GetValue<string>()).IsEqualTo("mt1");
+        var meterId = tenant["RelatedInstanceIds"]!["quotaMeters"]!.AsArray().Single()!.GetValue<string>();
+        var listedMeter = created.Step(3).Data!["instances"]!.AsArray().Single()!;
+        await Assert.That(listedMeter["Id"]!.GetValue<string>()).IsEqualTo(meterId);
+        await Assert.That(listedMeter["Properties"]!["limit"]!.GetValue<long>()).IsEqualTo(10L);
+        await Assert.That(listedMeter["Properties"]!["tenant"]).IsNull();
+        await Assert.That(listedMeter["RelatedInstanceIds"]!["tenant"]!.AsArray().Select(id => id!.GetValue<string>()).ToList())
+            .Contains(tenantId!);
+
+        var fetched = harness.Simulate(workspace, $$"""
+            [
+              {"op":"get","domain":"mcp","instanceId":"{{meterId}}"},
+              {"op":"get","domain":"mcp","instanceId":"{{tenantId}}"}
+            ]
+            """);
+
+        await Assert.That(fetched.Success).IsTrue().Because(fetched.Summary);
+        await Assert.That(fetched.Steps.Count).IsEqualTo(2);
+        var meter = fetched.Step(0).Data!;
+        await Assert.That(meter["Properties"]!["limit"]!.GetValue<long>()).IsEqualTo(10L);
+        await Assert.That(meter["RelatedInstanceIds"]!["tenant"]!.AsArray().Select(id => id!.GetValue<string>()).ToList())
+            .Contains(tenantId!);
+        var tenantAgain = fetched.Step(1).Data!;
+        await Assert.That(tenantAgain["Properties"]!["Id"]!.GetValue<string>()).IsEqualTo("mt1");
+        await Assert.That(tenantAgain["RelatedInstanceIds"]!["quotaMeters"]!.AsArray().Select(id => id!.GetValue<string>()).ToList())
+            .Contains(meterId);
     }
 
     [Test]

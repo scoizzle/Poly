@@ -83,6 +83,17 @@ public sealed class OptionalKeywordTests {
     }
 
     [Test]
+    public async Task Parse_NavigationOptionalBeforeVia_NamesTheOrdering() {
+        var message = Assert.Throws<FormatException>(() => Parse("""
+            domain D
+            Box: entity { items: many Item }
+            Item: entity { box: Box optional via items }
+            """));
+        await Assert.That(message!.Message).Contains("'via' must come before 'optional'");
+        await Assert.That(message.Message).Contains("box: Box via items optional");
+    }
+
+    [Test]
     public async Task Parse_PropertyNamedRequired_IsLegal() {
         var domain = Parse("""
             domain D

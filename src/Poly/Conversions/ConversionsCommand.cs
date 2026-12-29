@@ -19,9 +19,8 @@ internal static class ConversionsCommand {
             + "3 partial (the coverage ledger has entries).");
         command.Options.Add(new HelpOption());
 
-        var path = new Argument<string>("path") {
-            Description = "A .cs file, a .csproj, a PL/SQL file (.pks, .pkb, .pls, .plb, .prc, .fnc), an x86_64 ELF file or a directory (every such source file below it, except in bin, obj, node_modules and dot directories; no process is started).",
-        };
+        var path = PolyCommand.PathArgument(command, "path",
+            "A .cs file, a .csproj, a PL/SQL file (.pks, .pkb, .pls, .plb, .prc, .fnc), an x86_64 ELF file or a directory (every such source file below it, except in bin, obj, node_modules and dot directories; no process is started).");
         command.Arguments.Add(path);
 
         var language = PolyCommand.ValueOption("--lang", "csharp, plsql or x86_64. Needed for a .sql file and a directory that holds .sql files or both languages; with plsql, .sql files count; with x86_64, ELF files count.");

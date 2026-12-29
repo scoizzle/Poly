@@ -13,6 +13,7 @@ internal sealed class Options {
     public List<string> Artifacts { get; } = [];
     public string Format { get; set; } = "text";
     public bool WarnAsError { get; set; }
+    public bool VerifyCompile { get; init; }
     public string Verbosity { get; set; } = Severities.Warning;
     public string? Language { get; set; }
     public string? LengthSemantics { get; set; }

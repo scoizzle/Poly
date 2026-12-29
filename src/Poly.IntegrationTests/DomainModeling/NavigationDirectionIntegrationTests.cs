@@ -94,19 +94,42 @@ public sealed class NavigationDirectionIntegrationTests {
             .ToList();
     }
 
+    private sealed record ReferenceParentDto(int Key);
+    private sealed record ReferenceChildDto(int Key, ReferenceParentDto? Parent);
+
     private static int QueryDroppedReference<TParent, TChild>(DbContext db, string foreignKey, string principalKey)
         where TParent : class
         where TChild : class {
-        var query = db.Set<TChild>().AsNoTracking()
+        var scalar = db.Set<TChild>().AsNoTracking()
             .Select(child => db.Set<TParent>()
                 .Where(parent => EF.Property<int>(parent, principalKey) == EF.Property<int>(child, foreignKey))
                 .Select(parent => EF.Property<int>(parent, principalKey))
                 .FirstOrDefault());
-        NavigationDirectionIntegrationTests.LastDroppedReferenceSql = query.ToQueryString();
-        return query.FirstOrDefault();
+        NavigationDirectionIntegrationTests.LastDroppedReferenceSql = scalar.ToQueryString();
+        var dto = db.Set<TChild>().AsNoTracking()
+            .Select(child => new ReferenceChildDto(
+                EF.Property<int>(child, principalKey),
+                db.Set<TParent>()
+                    .Where(parent => EF.Property<int>(parent, principalKey) == EF.Property<int>(child, foreignKey))
+                    .Select(parent => new ReferenceParentDto(EF.Property<int>(parent, principalKey)))
+                    .FirstOrDefault()))
+            .ToList();
+        NavigationDirectionIntegrationTests.LastDroppedReferenceDtoSql =
+            db.Set<TChild>().AsNoTracking()
+                .Select(child => new ReferenceChildDto(
+                    EF.Property<int>(child, principalKey),
+                    db.Set<TParent>()
+                        .Where(parent => EF.Property<int>(parent, principalKey) == EF.Property<int>(child, foreignKey))
+                        .Select(parent => new ReferenceParentDto(EF.Property<int>(parent, principalKey)))
+                        .FirstOrDefault()))
+                .ToQueryString();
+        if (dto.Count != 1 || dto[0].Parent is null)
+            throw new InvalidOperationException("Expected one child DTO with its projected parent.");
+        return scalar.FirstOrDefault();
     }
 
     internal static string? LastDroppedReferenceSql { get; set; }
+    internal static string? LastDroppedReferenceDtoSql { get; set; }
 
     [Test]
     public async Task DroppedReference_ReadDtoShape_OneCorrelatedSqlQueryTranslates() {
@@ -134,6 +157,7 @@ public sealed class NavigationDirectionIntegrationTests {
         var value = (int)method.Invoke(null, [model.Db, "ParentPolyId", "PolyId"])!;
         await Assert.That(value).IsEqualTo(1);
         await Assert.That(LastDroppedReferenceSql).DoesNotContain("ROW_NUMBER");
+        await Assert.That(LastDroppedReferenceDtoSql).DoesNotContain("ROW_NUMBER");
     }
 
     private static bool QueryDroppedPrincipalReference<TPrincipal, TChild>(DbContext db, string foreignKey, string principalKey)

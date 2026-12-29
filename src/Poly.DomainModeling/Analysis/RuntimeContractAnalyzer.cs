@@ -123,8 +123,7 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
     /// <summary>
     /// Shared contract resolution for stage- and entity-scoped subscription plans.
     /// Resolves local and cross-domain direct relationships through the one shared subscription
-    /// resolution; stage names dispatch only to stage entry and action names stay out of the
-    /// stage dispatch set.
+    /// resolution; only stage entry observables enter the dispatch set.
     /// </summary>
     private static List<SubscriptionDispatchPlanEntry> BuildSubscriptionEntries(
         AnalysisContext context,
@@ -144,7 +143,6 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
             }
 
             var stageNames = new HashSet<string>(StringComparer.Ordinal);
-            var actionNames = new HashSet<string>(StringComparer.Ordinal);
             var observables = new List<SubscriptionObservablePlan>();
             foreach (var name in subscription.StageNames.Distinct(StringComparer.Ordinal)) {
                 if (string.IsNullOrWhiteSpace(name))
@@ -152,11 +150,9 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
                 var resolved = SubscriptionPlanFacts.ResolveObservable(domain, relation, sourceEntity, name);
                 if (resolved.Status != SubscriptionObservableStatus.Resolved)
                     continue;
-                observables.Add(new SubscriptionObservablePlan(resolved.Kind, resolved.Name, resolved.FiresOnCreate));
-                if (resolved.Kind == SubscriptionObservableKind.Stage)
-                    stageNames.Add(resolved.Name);
-                else
-                    actionNames.Add(resolved.Name);
+                observables.Add(new SubscriptionObservablePlan(
+                    SubscriptionObservableKind.Stage, resolved.Name, resolved.FiresOnCreate));
+                stageNames.Add(resolved.Name);
             }
             if (observables.Count == 0)
                 continue;
@@ -169,7 +165,6 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
                 StageNames: stageNames,
                 Effects: subscription.Effects,
                 PeerBinding: subscription.PeerBinding) {
-                ActionNames = actionNames,
                 Observables = observables,
             });
         }
@@ -231,7 +226,7 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
                     entity.Name,
                     consumerStageName ?? "-",
                     relation.Relationship.Name,
-                    resolved.Kind.ToString().ToLowerInvariant(),
+                    SubscriptionObservableKind.Stage.ToString().ToLowerInvariant(),
                     resolved.Name);
                 occurrences.TryGetValue(baseId, out var occurrence);
                 occurrence++;
@@ -245,7 +240,7 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
                 var spanningConflicts = isBoundary
                     ? SpanningInvariantFacts.FindConflicts(
                         domain, entity, relation.ProducerEntityName, relation.Contract,
-                        resolved.Kind, resolved.Name, subscription.Effects)
+                        resolved.Name, subscription.Effects)
                     : [];
                 var spanningConflict = spanningConflicts.Count > 0;
                 var spanningDetail = spanningConflict
@@ -265,7 +260,7 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
                     ProducerDomainName: relation.ProducerDomainName,
                     ProducerContractName: relation.ProducerContractName,
                     ProducerEntityName: relation.ProducerEntityName,
-                    ObservableKind: resolved.Kind,
+                    ObservableKind: SubscriptionObservableKind.Stage,
                     ObservableName: resolved.Name,
                     ProducerKeyPropertyName: relation.ProducerKeyPropertyName,
                     ReceiverKeyPropertyName: relation.ReceiverKeyPropertyName,
@@ -327,7 +322,6 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
     private readonly record struct ObservableNode(
         string Domain,
         string Entity,
-        SubscriptionObservableKind Kind,
         string Name);
 
     private sealed record SubscriptionEdge(
@@ -361,7 +355,7 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
         flagsById = new Dictionary<string, CycleFlags>(StringComparer.Ordinal);
         foreach (var entry in entries) {
             var node = new ObservableNode(
-                entry.ProducerDomainName, entry.ProducerEntityName, entry.ObservableKind, entry.ObservableName);
+                entry.ProducerDomainName, entry.ProducerEntityName, entry.ObservableName);
             var relevant = classified.Where(cycle => cycle.Nodes.Contains(node)).ToList();
             if (relevant.Count == 0) {
                 flagsById[entry.SubscriptionId] = new CycleFlags(CycleTerminationProven: true, RequiresCycleBackstop: false);
@@ -392,7 +386,7 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
     }
 
     private static string DescribeNode(ObservableNode node) =>
-        $"{node.Domain}.{node.Entity}.{(node.Kind == SubscriptionObservableKind.Action ? "action" : "stage")} '{node.Name}'";
+        $"{node.Domain}.{node.Entity}.stage '{node.Name}'";
 
     private static Dictionary<ObservableNode, List<SubscriptionEdge>> BuildSubscriptionGraph(
         Domain domain,
@@ -405,27 +399,9 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
             list.Add(edge);
         }
 
-        // Producer action completion causes the stage entries that action transitions to.
-        var entitiesByName = new Dictionary<string, Entity>(StringComparer.Ordinal);
-        foreach (var entity in domain.Types.OfType<Entity>())
-            entitiesByName.TryAdd(entity.Name, entity);
-        foreach (var entity in entitiesByName.Values) {
-            foreach (var action in entity.Actions.Concat(entity.Stages.SelectMany(stage => stage.Actions))) {
-                var targets = new List<string>();
-                CollectTransitionTargets(action.Effects, targets);
-                if (targets.Count == 0)
-                    continue;
-                var from = new ObservableNode(domain.Name, entity.Name, SubscriptionObservableKind.Action, action.Name);
-                foreach (var target in targets.Distinct(StringComparer.Ordinal)) {
-                    var to = new ObservableNode(domain.Name, entity.Name, SubscriptionObservableKind.Stage, target);
-                    AddEdge(new SubscriptionEdge(from, to, action.Effects, entity, StageChangesMembership: true));
-                }
-            }
-        }
-
         foreach (var entry in entries) {
             var trigger = new ObservableNode(
-                entry.ProducerDomainName, entry.ProducerEntityName, entry.ObservableKind, entry.ObservableName);
+                entry.ProducerDomainName, entry.ProducerEntityName, entry.ObservableName);
             var consumer = domain.Types.OfType<Entity>().FirstOrDefault(entity =>
                 string.Equals(entity.Name, entry.ConsumerEntityName, StringComparison.Ordinal));
             if (consumer is null)
@@ -452,8 +428,7 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
             && string.Equals(gateEntity, targetEntityName, StringComparison.Ordinal)
             && string.Equals(domainName, trigger.Domain, StringComparison.Ordinal))
             return !string.Equals(gate, targetStageName, StringComparison.Ordinal);
-        return trigger.Kind != SubscriptionObservableKind.Stage
-            || !string.Equals(trigger.Domain, domainName, StringComparison.Ordinal)
+        return !string.Equals(trigger.Domain, domainName, StringComparison.Ordinal)
             || !string.Equals(trigger.Entity, targetEntityName, StringComparison.Ordinal)
             || !string.Equals(trigger.Name, targetStageName, StringComparison.Ordinal);
     }
@@ -503,8 +478,7 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
             case StageTransitionEffect transition:
                 addEdge(new SubscriptionEdge(
                     trigger,
-                    new ObservableNode(domain.Name, consumer.Name, SubscriptionObservableKind.Stage,
-                        transition.TargetStage.StageName),
+                    new ObservableNode(domain.Name, consumer.Name, transition.TargetStage.StageName),
                     allEffects,
                     consumer,
                     StageTransitionChangesMembership(
@@ -513,55 +487,91 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
                 break;
             case InvokeActionEffect invoke: {
                     Entity? targetEntity = consumer;
+                    ContractEntitySurface? crossSurface = null;
+                    string? crossDomainName = null;
+                    string? crossEntityName = null;
                     if (invoke.TargetRelationship is { } relationshipName) {
                         if (SubscriptionPlanFacts.TryResolveRelationship(
                                 domain, consumer, relationshipName, null, out var relation)) {
                             if (relation.IsCrossDomain) {
-                                // Cross-domain action completion is observable on the imported producer.
-                                var to = new ObservableNode(
-                                    relation.ProducerDomainName, relation.ProducerEntityName,
-                                    SubscriptionObservableKind.Action, invoke.ActionName);
-                                var crossEffects = allEffects;
-                                addEdge(new SubscriptionEdge(trigger, to, crossEffects, consumer,
-                                    EffectsChangeStageMembership(
-                                        crossEffects, trigger, domain.Name, consumer.Name,
-                                        entry.ConsumerEntityName, entry.ConsumerStageName)));
-                                return;
+                                // A cross-domain action emits stage-entry facts only for stages it
+                                // transitions into; action completion alone is not observable.
+                                targetEntity = relation.LocalTarget;
+                                if (relation.Contract is { } contract) {
+                                    crossSurface = contract.EntitySurfaces.FirstOrDefault(surface =>
+                                        string.Equals(surface.Entity, relation.ProducerEntityName, StringComparison.Ordinal));
+                                    crossDomainName = relation.ProducerDomainName;
+                                    crossEntityName = relation.ProducerEntityName;
+                                }
+                                if (targetEntity is null && crossSurface is null)
+                                    break;
                             }
-                            targetEntity = relation.LocalTarget;
+                            else {
+                                targetEntity = relation.LocalTarget;
+                            }
                         }
                         else {
                             targetEntity = null;
                         }
                     }
-                    if (targetEntity is null)
+                    if (targetEntity is null && crossSurface is null)
                         break;
-                    var action = targetEntity.Actions
+                    var action = targetEntity?.Actions
                         .Concat(targetEntity.Stages.SelectMany(stage => stage.Actions))
                         .FirstOrDefault(candidate => string.Equals(candidate.Name, invoke.ActionName, StringComparison.Ordinal));
                     var effects = action is null ? allEffects : [.. allEffects, .. action.Effects];
-                    addEdge(new SubscriptionEdge(
-                        trigger,
-                        new ObservableNode(domain.Name, targetEntity.Name, SubscriptionObservableKind.Action,
-                            invoke.ActionName),
-                        effects,
-                        targetEntity,
-                        EffectsChangeStageMembership(effects, trigger, domain.Name, targetEntity.Name,
-                            entry.ConsumerEntityName, entry.ConsumerStageName)));
+                    if (action is not null) {
+                        var targets = new List<string>();
+                        CollectTransitionTargets(action.Effects, targets);
+                        foreach (var target in targets.Distinct(StringComparer.Ordinal)) {
+                            addEdge(new SubscriptionEdge(
+                                trigger,
+                                new ObservableNode(domain.Name, targetEntity!.Name, target),
+                                effects,
+                                targetEntity,
+                                EffectsChangeStageMembership(effects, trigger, domain.Name, targetEntity.Name,
+                                    entry.ConsumerEntityName, entry.ConsumerStageName)));
+                        }
+                    }
+                    else if (crossSurface is { } surface) {
+                        var crossAction = surface.Actions.FirstOrDefault(candidate =>
+                            string.Equals(candidate.Name, invoke.ActionName, StringComparison.Ordinal));
+                        if (crossAction is not null) {
+                            var targetEntityForEffects = domain.Types.OfType<Entity>().FirstOrDefault(entity =>
+                                string.Equals(entity.Name, crossEntityName, StringComparison.Ordinal)) ?? consumer;
+                            foreach (var target in crossAction.TransitionTargets.Distinct(StringComparer.Ordinal)) {
+                                addEdge(new SubscriptionEdge(
+                                    trigger,
+                                    new ObservableNode(crossDomainName!, crossEntityName!, target),
+                                    allEffects,
+                                    targetEntityForEffects,
+                                    EffectsChangeStageMembership(allEffects, trigger, crossDomainName!, crossEntityName!,
+                                        entry.ConsumerEntityName, entry.ConsumerStageName)));
+                            }
+                        }
+                    }
                     break;
                 }
             case ForEachInvokeEffect forEachInvoke:
                 if (SubscriptionPlanFacts.TryResolveRelationship(
                         domain, consumer, forEachInvoke.RelationshipName, null, out var iterated)
                     && !iterated.IsCrossDomain && iterated.LocalTarget is { } iteratedTarget) {
-                    addEdge(new SubscriptionEdge(
-                        trigger,
-                        new ObservableNode(domain.Name, iteratedTarget.Name, SubscriptionObservableKind.Action,
-                            forEachInvoke.ActionName),
-                        allEffects,
-                        iteratedTarget,
-                        EffectsChangeStageMembership(allEffects, trigger, domain.Name, iteratedTarget.Name,
-                            entry.ConsumerEntityName, entry.ConsumerStageName)));
+                    var iteratedAction = iteratedTarget.Actions
+                        .Concat(iteratedTarget.Stages.SelectMany(stage => stage.Actions))
+                        .FirstOrDefault(candidate => string.Equals(candidate.Name, forEachInvoke.ActionName, StringComparison.Ordinal));
+                    if (iteratedAction is not null) {
+                        var targets = new List<string>();
+                        CollectTransitionTargets(iteratedAction.Effects, targets);
+                        foreach (var target in targets.Distinct(StringComparer.Ordinal)) {
+                            addEdge(new SubscriptionEdge(
+                                trigger,
+                                new ObservableNode(domain.Name, iteratedTarget.Name, target),
+                                allEffects,
+                                iteratedTarget,
+                                EffectsChangeStageMembership(allEffects, trigger, domain.Name, iteratedTarget.Name,
+                                    entry.ConsumerEntityName, entry.ConsumerStageName)));
+                        }
+                    }
                 }
                 break;
             case ConditionalEffect conditional:
@@ -633,7 +643,7 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
     }
 
     private static string NodeOrderKey(ObservableNode node) =>
-        $"{node.Domain}\u001f{node.Entity}\u001f{node.Kind}\u001f{node.Name}";
+        $"{node.Domain}\u001f{node.Entity}\u001f{node.Name}";
 
     private static CycleVerdict ClassifyCycle(
         List<ObservableNode> cycle,

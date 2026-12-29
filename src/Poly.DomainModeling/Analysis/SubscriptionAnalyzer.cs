@@ -201,7 +201,7 @@ internal sealed class SubscriptionAnalyzer : INodeAnalyzer {
         if (subscription.StageNames.Count == 0) {
             context.ReportError(
                 subscription,
-                "Stage subscription must target at least one stage or action name.",
+                "Stage subscription must target at least one stage name.",
                 DomainModelDiagnosticCodes.SubscriptionContractMismatch);
             return;
         }
@@ -210,7 +210,7 @@ internal sealed class SubscriptionAnalyzer : INodeAnalyzer {
             if (string.IsNullOrWhiteSpace(sn)) {
                 context.ReportError(
                     subscription,
-                    "Stage subscription contains an empty stage or action name.",
+                    "Stage subscription contains an empty stage name.",
                     DomainModelDiagnosticCodes.SubscriptionContractMismatch);
             }
         }
@@ -253,26 +253,28 @@ internal sealed class SubscriptionAnalyzer : INodeAnalyzer {
             return;
         }
 
-        // ── Observable resolution: each name is a stage entry or action completion ──
+        // ── Observable resolution: each name is a stage entry on the relationship target ──
         var resolvedStages = new List<string>();
         foreach (var observableName in subscription.StageNames.Distinct(StringComparer.Ordinal)) {
             if (string.IsNullOrWhiteSpace(observableName))
                 continue;
             var resolved = SubscriptionPlanFacts.ResolveObservable(domain, relation, entity, observableName);
             switch (resolved.Status) {
-                case SubscriptionObservableStatus.Ambiguous:
-                    context.ReportError(
-                        subscription,
-                        $"Subscription observable '{observableName}' on target entity '{relation.ProducerEntityName}' " +
-                        $"via relationship '{subscription.RelationshipName}' is ambiguous: it names both a stage and an action. " +
-                        "Rename one so a stage entry and an action completion cannot collide.",
-                        DomainModelDiagnosticCodes.SubscriptionObservableAmbiguous);
-                    break;
-                case SubscriptionObservableStatus.Resolved when resolved.Kind == SubscriptionObservableKind.Stage:
+                case SubscriptionObservableStatus.Resolved:
                     resolvedStages.Add(observableName);
                     break;
-                case SubscriptionObservableStatus.Resolved:
-                    break;
+                case SubscriptionObservableStatus.ActionNotSupported: {
+                        var suggested = SubscriptionPlanFacts.SuggestStage(relation, observableName);
+                        context.ReportError(
+                            subscription,
+                            $"Subscription observable '{observableName}' on target entity '{relation.ProducerEntityName}' " +
+                            $"via relationship '{subscription.RelationshipName}' is an action, not a stage. " +
+                            "Action-completion subscriptions are not supported; subscriptions target stage entry. " +
+                            $"Model the lifecycle with a stage (e.g. '{suggested}') and transition into it from action " +
+                            $"'{observableName}', then subscribe with 'when {subscription.RelationshipName} {suggested}'.",
+                            DomainModelDiagnosticCodes.SubscriptionActionObservableNotSupported);
+                        break;
+                    }
                 case SubscriptionObservableStatus.WrongEntity:
                     context.ReportError(
                         subscription,
@@ -292,13 +294,12 @@ internal sealed class SubscriptionAnalyzer : INodeAnalyzer {
                             DomainModelDiagnosticCodes.SubscriptionContractMismatch);
                     }
                     else {
-                        var available = relation.StageNames.Concat(relation.ActionNames)
-                            .Distinct(StringComparer.Ordinal).ToList();
+                        var available = relation.StageNames.Distinct(StringComparer.Ordinal).ToList();
                         context.ReportError(
                             subscription,
                             $"Subscription observable '{observableName}' does not exist on target entity " +
                             $"'{relation.ProducerEntityName}' via relationship '{subscription.RelationshipName}'. " +
-                            $"Available observables: {string.Join(", ", available)}",
+                            $"Available stages: {string.Join(", ", available)}",
                             DomainModelDiagnosticCodes.SubscriptionObservableNotFound);
                     }
                     break;

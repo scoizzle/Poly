@@ -383,11 +383,6 @@ internal static class DomainModelDiagnosticCodes {
     /// </summary>
     public const string SubscriptionToNeverEnteredStage = "DMSS007";
     /// <summary>
-    /// A subscription observable name resolves both to a stage of the relationship target and to
-    /// one of its actions. Ambiguous observables are refused.
-    /// </summary>
-    public const string SubscriptionObservableAmbiguous = "DMSS008";
-    /// <summary>
     /// A subscription observable name resolves to neither a stage nor an action on the
     /// relationship target entity.
     /// </summary>
@@ -416,11 +411,18 @@ internal static class DomainModelDiagnosticCodes {
     public const string SubscriptionStorageBoundary = "DMSS013";
     /// <summary>
     /// A boundary subscription crosses a spanning invariant: a producer commit-time guarantee
-    /// (action/stage/entity policy, constraint, required relationship, or destination-stage
-    /// invariant) depends on state the subscriber writes in the later outbox transaction. The
+    /// (producer action transitioning into the subscribed stage, destination-stage policy/require,
+    /// entity policy/constraint, or required relationship) depends on state the subscriber writes
+    /// in the later outbox transaction. The
     /// boundary route cannot evaluate that guarantee in the producer's commit, so analysis refuses it.
     /// </summary>
     public const string SubscriptionSpanningInvariantConflict = "DMSS014";
+    /// <summary>
+    /// A subscription names an action on the relationship target entity instead of a stage.
+    /// Subscriptions observe stage entry only; the action completion is refused with a suggestion
+    /// to model the lifecycle as a stage the action transitions into.
+    /// </summary>
+    public const string SubscriptionActionObservableNotSupported = "DMSS015";
 
     // General system diagnostics
     public const string RuleCoverage = "DMSYS001";

@@ -100,13 +100,13 @@ public sealed partial class DomainResolver {
                     "declare a direct relationship to the imported public keyed entity and invoke or read it " +
                     "(for example 'invoke run.Action(...)'), or accept an <Entity>Ref action parameter; " +
                     "subscriptions are declared by the consuming entity via " +
-                    "'when <relationship> <Action|Stage> [as peer] { ... }'.",
+                    "'when <relationship> <Stage> [as peer] { ... }'.",
                     Current.Line, Current.Col);
             case "event":
                 throw GrammarError.Error(
                     "Top-level 'event' declarations are removed. Producers never declare events; " +
                     "declare a subscription on the consuming entity via " +
-                    "'when <relationship> <Action|Stage> [as peer] { ... }'.",
+                    "'when <relationship> <Stage> [as peer] { ... }'.",
                     Current.Line, Current.Col);
             default:
                 return false;
@@ -374,7 +374,7 @@ public sealed partial class DomainResolver {
                     $"Contract endpoint '{endpointName}' is 'event': event contract endpoints are removed. " +
                     "Contract blocks accept only 'inbound operation' or 'outbound operation'; " +
                     "declare subscriptions on the consuming entity via " +
-                    "'when <relationship> <Action|Stage> [as peer] { ... }'.",
+                    "'when <relationship> <Stage> [as peer] { ... }'.",
                     Current.Line, Current.Col);
             }
             if (Current.Kind != TokenKind.Identifier || !Current.TextEquals("operation")) {

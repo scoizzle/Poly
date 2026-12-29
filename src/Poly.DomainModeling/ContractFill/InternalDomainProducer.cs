@@ -257,6 +257,11 @@ public sealed class InternalDomainProducer {
                     .OrderBy(p => p.Name, StringComparer.Ordinal)
                     .ThenBy(p => StructuralExpressionPrinter.PrintExpression(p.Expression), StringComparer.Ordinal)
                     .ToList();
+                var transitionTargets = publicOccurrences
+                    .SelectMany(o => TransitionTargets(o.Action.Effects))
+                    .Distinct(StringComparer.Ordinal)
+                    .OrderBy(stage => stage, StringComparer.Ordinal)
+                    .ToList();
                 actions.Add(new ContractEntityAction(
                     representative.Name,
                     representative.Parameters
@@ -266,7 +271,9 @@ public sealed class InternalDomainProducer {
                         ? representative.Result.Members[0].Type.TypeName
                         : null,
                     publicOccurrences.All(o => ReadOnlyEffectClassifier.IsReadOnly(o.Action.Effects)),
-                    preconditions));
+                    preconditions) {
+                    TransitionTargets = transitionTargets,
+                });
             }
 
             var fields = DirectRelationshipFacts.GetProperties(source, entity, analysis: null)
@@ -279,9 +286,17 @@ public sealed class InternalDomainProducer {
                 .Select(p => p.Name)
                 .OrderBy(n => n, StringComparer.Ordinal)
                 .ToList();
+            var stagePolicies = entity.Stages
+                .Where(stage => stage.Policies.Count > 0)
+                .OrderBy(stage => stage.Name, StringComparer.Ordinal)
+                .ToDictionary(
+                    stage => stage.Name,
+                    stage => (IReadOnlyList<Policy>)[.. stage.Policies],
+                    StringComparer.Ordinal);
             surfaces.Add(new ContractEntitySurface(entity.Name, actions, fields, policies) {
                 Stages = [.. entity.Stages.Select(stage => stage.Name)],
                 InitialStage = entity.InitialStage?.Name,
+                StagePolicies = stagePolicies,
             });
         }
         return surfaces;
@@ -379,6 +394,31 @@ public sealed class InternalDomainProducer {
                 $"Cannot project the public surface: endpoint name '{duplicate.Key}' is produced " +
                 "by more than one public action. Endpoints are bare names; only same-entity " +
                 "overload signatures get a suffix.");
+        }
+    }
+
+    private static IEnumerable<string> TransitionTargets(IReadOnlyList<Effect> effects) {
+        foreach (var effect in effects) {
+            switch (effect) {
+                case StageTransitionEffect transition:
+                    yield return transition.TargetStage.StageName;
+                    break;
+                case ConditionalEffect conditional:
+                    foreach (var target in TransitionTargets(conditional.ThenEffects))
+                        yield return target;
+                    if (conditional.ElseEffects is not null)
+                        foreach (var target in TransitionTargets(conditional.ElseEffects))
+                            yield return target;
+                    break;
+                case CompositeEffect composite:
+                    foreach (var target in TransitionTargets(composite.Effects))
+                        yield return target;
+                    break;
+                case ForEachEffect forEach:
+                    foreach (var target in TransitionTargets(forEach.Body))
+                        yield return target;
+                    break;
+            }
         }
     }
 

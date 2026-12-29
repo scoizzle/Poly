@@ -6,7 +6,7 @@ namespace Poly.IntegrationTests.Hosting;
 /// <summary>
 /// The generated Host bridges for the reference ui-backend workspace deliver the active
 /// cross-domain flows with independently generated prefixed ids: the Projection subscription
-/// receives Decomposition PublishDraft statefully through the direct run relationship, and Cutover
+/// receives Decomposition Published stage entry statefully through the direct run relationship, and Cutover
 /// confirms container proof by directly calling ParityReport.CheckContainerReady.
 /// </summary>
 [NotInParallel("ChildProcessSlots")]
@@ -47,7 +47,7 @@ public class UiBackendHostEventBridgeIntegrationTests {
         await Assert.That(projectionDb).Contains("b.Property(x => x.RunId);");
         await Assert.That(projectionDb).DoesNotContain("b.Property(x => x.RunId).IsRequired()");
         var integration = await File.ReadAllTextAsync(Path.Combine(output, "Host", "WorkspaceIntegration.cs"));
-        await Assert.That(integration).Contains("ProjectionResultRunPublishDraftSubscriberAdapter");
+        await Assert.That(integration).Contains("ProjectionResultRunPublishedSubscriberAdapter");
         await Assert.That(integration).Contains("ParityReportAccessAdapter");
         var workspaceHost = await File.ReadAllTextAsync(Path.Combine(output, "Host", "WorkspaceHost.cs"));
         await Assert.That(workspaceHost).DoesNotContain("EventDispatcher");
@@ -182,8 +182,8 @@ public class UiBackendHostEventBridgeIntegrationTests {
                                 return Fail("seeded ProjectionResult rows were already draftRecorded");
                         }
 
-                        // Flow 1: Decomposition Run.PublishDraft -> Projection subscription adapter.
-                        var projectionSubscription = new ProjectionResultRunPublishDraftSubscriberAdapter(projectionOptions);
+                        // Flow 1: Decomposition Run enters Published -> Projection subscription adapter.
+                        var projectionSubscription = new ProjectionResultRunPublishedSubscriberAdapter(projectionOptions);
                         using (var db = new DecompositionDbContext(decompositionOptions)) {
                             var actions = new DecompositionRunActions(db, projectionSubscription);
                             var published = await actions.PublishDraftAsync(runId, 0, CancellationToken.None);
@@ -207,7 +207,7 @@ public class UiBackendHostEventBridgeIntegrationTests {
                                 return Fail("Projection subscription updated the unlinked row with a null derived key");
                         }
                         using (var verify = new DecompositionDbContext(decompositionOptions)) {
-                            if (!verify.Set<DecompositionRun>().Single(run => run.Id == runId).Published)
+                            if (verify.Set<DecompositionRun>().Single(run => run.Id == runId).CurrentStage.ToString() != "Published")
                                 return Fail("Decomposition producer state was not persisted");
                         }
 

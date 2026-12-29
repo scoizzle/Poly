@@ -138,12 +138,12 @@ ProjectionResult: entity key(Id) {
 
   // Cross-domain Decomposition subscription: a ProjectionResult holds a direct
   // relationship to its DecompositionRun whose derived stored key is runId,
-  // and records a published draft when DecompositionRun.PublishDraft completes.
+  // and records a published draft when DecompositionRun enters stage Published.
   // ApplyReview requires the draft record and carries the key-based Authoring
   // DocumentRef payload.
   DraftLinked: policy { draftRecorded }
 
-  when run PublishDraft {
+  when run Published {
     assign draftRecorded to true
   }
 

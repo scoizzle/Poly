@@ -71,7 +71,7 @@ public sealed partial class DomainModuleLowering {
         var isVoid = action.Result is not { Members.Count: > 0 };
         var subHooks = subscriptionHooks is null
             ? []
-            : SubscriptionHooksForAction(subscriptionHooks, action);
+            : SubscriptionHooksForAction(subscriptionHooks, [action]);
         var validationPlan = validateArguments
             ? ArgumentValidationPlan(entity, action, domain, analysis,
                 hasStageGate: sourceStageName is not null && stageEnumTypeName is not null)
@@ -378,7 +378,7 @@ public sealed partial class DomainModuleLowering {
         }
         var subHooks = subscriptionHooks is null
             ? []
-            : SubscriptionHooksForAction(subscriptionHooks, representative.Name, [.. variants.Select(variant => variant.Action)]);
+            : SubscriptionHooksForAction(subscriptionHooks, [.. variants.Select(variant => variant.Action)]);
 
         // One method holds every stage branch and the entity-level tail, so their
         // locals come from one name source and cannot collide.

@@ -32,7 +32,7 @@ internal sealed record SubscriptionRelationshipResolution(
 
 internal enum SubscriptionObservableStatus {
     Resolved,
-    Ambiguous,
+    ActionNotSupported,
     Missing,
     WrongEntity,
 }
@@ -45,10 +45,10 @@ internal sealed record SubscriptionObservableResolution(
     string? WrongEntityName);
 
 /// <summary>
-/// Shared subscriber-only resolution: a subscription names a relationship and one or more
-/// observables on the relationship target. Each observable is either a stage entry or an action
-/// completion on a local entity or on an imported public entity reached through a direct
-/// relationship. Analysis, dispatch plans, metadata and inspection all read this one model.
+/// Shared subscriber-only resolution: a subscription names a relationship and one or more stage
+/// entry observables on the relationship target. A local entity or an imported public entity
+/// reached through a direct relationship resolves its exported stages. An action name never
+/// resolves as an observable; analysis reports it with a stage-lifecycle suggestion.
 /// </summary>
 internal static class SubscriptionPlanFacts {
     public static bool TryResolveRelationship(
@@ -168,38 +168,22 @@ internal static class SubscriptionPlanFacts {
         SubscriptionRelationshipResolution relation,
         Entity? consumerEntity,
         string name) {
-        var isStage = relation.StageNames.Contains(name, StringComparer.Ordinal);
-        var isAction = relation.ActionNames.Contains(name, StringComparer.Ordinal);
-        if (isStage && isAction) {
-            // A stage-shaped action named after the stage it transitions into is the existing
-            // lifecycle-action convention (`Overdue: action { transition to Overdue }`); the
-            // legacy stage subscription keeps resolving the stage. A collision without that
-            // transition shape is a genuine ambiguity and is refused.
-            if (relation.LocalTarget is { } local
-                && local.Actions.Concat(local.Stages.SelectMany(stage => stage.Actions))
-                    .Where(action => string.Equals(action.Name, name, StringComparison.Ordinal))
-                    .Any(action => ActionTransitionsTo(action, name)))
-                return new SubscriptionObservableResolution(
-                    SubscriptionObservableStatus.Resolved,
-                    SubscriptionObservableKind.Stage,
-                    name,
-                    string.Equals(name, relation.InitialStageName, StringComparison.Ordinal),
-                    null);
-            return new SubscriptionObservableResolution(
-                SubscriptionObservableStatus.Ambiguous, SubscriptionObservableKind.Stage, name, false, null);
-        }
-        if (isStage)
+        if (relation.StageNames.Contains(name, StringComparer.Ordinal))
             return new SubscriptionObservableResolution(
                 SubscriptionObservableStatus.Resolved,
                 SubscriptionObservableKind.Stage,
                 name,
                 string.Equals(name, relation.InitialStageName, StringComparison.Ordinal),
                 null);
-        if (isAction)
+        if (relation.ActionNames.Contains(name, StringComparer.Ordinal))
             return new SubscriptionObservableResolution(
-                SubscriptionObservableStatus.Resolved, SubscriptionObservableKind.Action, name, false, null);
+                SubscriptionObservableStatus.ActionNotSupported,
+                SubscriptionObservableKind.Stage,
+                name,
+                false,
+                null);
 
-        // The observable exists, but on another entity: wrong-entity refusal.
+        // The stage exists, but on another entity: wrong-entity refusal.
         var wrongEntity = FindWrongEntity(domain, relation, consumerEntity, name);
         if (wrongEntity is not null)
             return new SubscriptionObservableResolution(
@@ -208,17 +192,62 @@ internal static class SubscriptionPlanFacts {
             SubscriptionObservableStatus.Missing, SubscriptionObservableKind.Stage, name, false, null);
     }
 
-    private static bool ActionTransitionsTo(Action action, string stageName) {
-        static bool Walk(Effect effect, string stageName) => effect switch {
-            StageTransitionEffect transition => string.Equals(
-                transition.TargetStage.StageName, stageName, StringComparison.Ordinal),
-            ConditionalEffect conditional => conditional.ThenEffects.Any(e => Walk(e, stageName))
-                || (conditional.ElseEffects?.Any(e => Walk(e, stageName)) ?? false),
-            CompositeEffect composite => composite.Effects.Any(e => Walk(e, stageName)),
-            ForEachEffect forEach => forEach.Body.Any(e => Walk(e, stageName)),
-            _ => false,
-        };
-        return action.Effects.Any(effect => Walk(effect, stageName));
+    /// <summary>
+    /// The stage a refused action-named subscription should suggest: the stage the action
+    /// already transitions into, else the target's initial or first stage, else a lifecycle
+    /// stage derived from the action name.
+    /// </summary>
+    public static string SuggestStage(SubscriptionRelationshipResolution relation, string actionName) {
+        if (relation.LocalTarget is { } local) {
+            foreach (var action in local.Actions.Concat(local.Stages.SelectMany(stage => stage.Actions))
+                .Where(action => string.Equals(action.Name, actionName, StringComparison.Ordinal))) {
+                var target = FirstTransitionTarget(action.Effects);
+                if (target is not null)
+                    return target;
+            }
+            if (relation.InitialStageName is { Length: > 0 } initial)
+                return initial;
+            if (relation.StageNames.Count > 0)
+                return relation.StageNames[0];
+        }
+        if (relation.Contract is { } contract) {
+            var surface = contract.EntitySurfaces.FirstOrDefault(candidate =>
+                string.Equals(candidate.Entity, relation.ProducerEntityName, StringComparison.Ordinal));
+            var action = surface?.Actions.FirstOrDefault(candidate =>
+                string.Equals(candidate.Name, actionName, StringComparison.Ordinal));
+            if (action?.TransitionTargets.FirstOrDefault() is { Length: > 0 } target)
+                return target;
+        }
+        if (relation.StageNames.Count > 0)
+            return relation.StageNames[0];
+        return actionName.EndsWith("Draft", StringComparison.Ordinal) && actionName.Length > "Draft".Length
+            ? actionName["Draft".Length..]
+            : "Published";
+    }
+
+    private static string? FirstTransitionTarget(IReadOnlyList<Effect> effects) {
+        foreach (var effect in effects) {
+            switch (effect) {
+                case StageTransitionEffect transition:
+                    return transition.TargetStage.StageName;
+                case ConditionalEffect conditional:
+                    if (FirstTransitionTarget(conditional.ThenEffects) is { } thenTarget)
+                        return thenTarget;
+                    if (conditional.ElseEffects is not null
+                        && FirstTransitionTarget(conditional.ElseEffects) is { } elseTarget)
+                        return elseTarget;
+                    break;
+                case CompositeEffect composite:
+                    if (FirstTransitionTarget(composite.Effects) is { } compositeTarget)
+                        return compositeTarget;
+                    break;
+                case ForEachEffect forEach:
+                    if (FirstTransitionTarget(forEach.Body) is { } forEachTarget)
+                        return forEachTarget;
+                    break;
+            }
+        }
+        return null;
     }
 
     private static string? FindWrongEntity(
@@ -231,8 +260,7 @@ internal static class SubscriptionPlanFacts {
                 foreach (var surface in contract.EntitySurfaces) {
                     if (string.Equals(surface.Entity, relation.ProducerEntityName, StringComparison.Ordinal))
                         continue;
-                    if (surface.Stages.Contains(name, StringComparer.Ordinal)
-                        || surface.Actions.Any(action => string.Equals(action.Name, name, StringComparison.Ordinal)))
+                    if (surface.Stages.Contains(name, StringComparer.Ordinal))
                         return surface.Entity;
                 }
             }
@@ -242,9 +270,7 @@ internal static class SubscriptionPlanFacts {
                 || string.Equals(entity.Name, relation.ProducerEntityName, StringComparison.Ordinal)
                 && !relation.IsCrossDomain)
                 continue;
-            if (entity.Stages.Any(stage => string.Equals(stage.Name, name, StringComparison.Ordinal))
-                || entity.Actions.Concat(entity.Stages.SelectMany(stage => stage.Actions))
-                    .Any(action => string.Equals(action.Name, name, StringComparison.Ordinal)))
+            if (entity.Stages.Any(stage => string.Equals(stage.Name, name, StringComparison.Ordinal)))
                 return entity.Name;
         }
         return null;

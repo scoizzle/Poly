@@ -32,8 +32,10 @@ public sealed class SubscriptionOutboxTests {
         public entity Run key(Id) {
           Id: Text
           Title: Text default("")
-          published: Boolean default(false)
-          public action Publish { assign published to true }
+          Draft: stage {
+            public action Publish { transition to Published }
+          }
+          Published: stage { }
         }
         """;
 
@@ -47,7 +49,7 @@ public sealed class SubscriptionOutboxTests {
           run: Run optional
           flag: Boolean default(false)
           seen: Text length(0, 128) default("")
-          when run Publish as r {
+          when run Published as r {
             assign flag to true
             assign seen to r Title
           }
@@ -63,7 +65,7 @@ public sealed class SubscriptionOutboxTests {
           Id: Text length(1, 64)
           run: Run optional
           flag: Boolean default(false)
-          when run Publish { assign flag to true }
+          when run Published { assign flag to true }
         }
         """;
 
@@ -195,7 +197,7 @@ public sealed class SubscriptionOutboxTests {
 
     [Test]
     public async Task OutboxIdempotencyKey_MatchesCanonicalProducerChangeIdentity() {
-        var key = SubscriptionOutboxFacts.IdempotencyKey("Producer", "sub:Producer.Tracker.-.run.action.Publish", "Run", "r1", 2);
-        await Assert.That(key).IsEqualTo("8:producer41:sub:Producer.Tracker.-.run.action.Publish3:Run2:r11:2");
+        var key = SubscriptionOutboxFacts.IdempotencyKey("Producer", "sub:Producer.Tracker.-.run.stage.Published", "Run", "r1", 2);
+        await Assert.That(key).IsEqualTo("8:producer42:sub:Producer.Tracker.-.run.stage.Published3:Run2:r11:2");
     }
 }

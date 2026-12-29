@@ -141,7 +141,6 @@ public entity DecompositionRun key(Id) {
   draftSuccess: Boolean default(false)
   polyText: Text length(0, 1000000) default("")
   errorCount: Number range(0,) default(0)
-  published: Boolean default(false)
 
   workspace: DecompositionWorkspace
   coverageRows: many CoverageRow
@@ -170,16 +169,18 @@ public entity DecompositionRun key(Id) {
     assign errorCount to errors
   }
 
-  // Subscription seam for Projection: publishing is a one-time transition
-  // validated against the recorded draft error count; the consuming
-  // ProjectionResult subscribes to PublishDraft.
-  public action PublishDraft (errorCountCheck: Number)
-    require not published
-    require errorCountCheck >= 0
-    require errorCountCheck == errorCount
-  {
-    assign published to true
+  // Lifecycle seam for Projection: a run starts Drafting and publishes by
+  // transitioning once into Published, validated against the recorded draft
+  // error count; the consuming ProjectionResult subscribes to stage Published.
+  Drafting: stage {
+    public action PublishDraft (errorCountCheck: Number)
+      require errorCountCheck >= 0
+      require errorCountCheck == errorCount
+    {
+      transition to Published
+    }
   }
+  Published: stage { }
 
   // One coverage row per Oracle fact (DomainProposal.Draft.Coverage): Modelled
   // rows carry a domain path; Unmapped rows carry no path and a reason.

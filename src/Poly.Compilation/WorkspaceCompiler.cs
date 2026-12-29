@@ -260,9 +260,8 @@ public sealed class WorkspaceCompiler {
             foreach (var entry in plan.Entries) {
                 if (!DomainModuleLowering.SubscriptionPlanEntryLowerable(consumerDomain, entry))
                     continue;
-                // Legacy same-domain stage subscriptions are still dispatched in-process by entity lowering.
-                if (entry.ObservableKind == SubscriptionObservableKind.Stage
-                    && string.Equals(entry.ProducerDomainName, consumerDomain.Name, StringComparison.Ordinal))
+                // Same-domain stage subscriptions are dispatched in-process by entity lowering.
+                if (string.Equals(entry.ProducerDomainName, consumerDomain.Name, StringComparison.Ordinal))
                     continue;
                 byDomain.TryGetValue(entry.ProducerDomainName, out var producerUnit);
                 var producerDomain = producerUnit?.Domain;

@@ -14,7 +14,13 @@ public sealed record ContractEntityAction(
     IReadOnlyList<ContractActionParameter> Parameters,
     string? ResultType,
     bool IsReadOnly,
-    IReadOnlyList<Policy> Preconditions);
+    IReadOnlyList<Policy> Preconditions) {
+    /// <summary>
+    /// The producer entity stages this action can transition into. Exported so a cross-domain
+    /// stage subscription can find the actions whose commit-time guarantees enter the watched stage.
+    /// </summary>
+    public IReadOnlyList<string> TransitionTargets { get; init; } = [];
+}
 
 /// <summary>One effective scalar property exported as a readable field of a public producer entity.</summary>
 public sealed record ContractEntityField(string Name, string TypeName) {
@@ -39,4 +45,11 @@ public sealed record ContractEntitySurface(
 
     /// <summary>The public entity's designated initial stage name, when it has stages.</summary>
     public string? InitialStage { get; init; }
+
+    /// <summary>
+    /// Each public entity stage's policy/require expressions, keyed by stage name. Exported so a
+    /// cross-domain stage subscription sees destination-stage commit-time guarantees.
+    /// </summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<Policy>> StagePolicies { get; init; } =
+        new Dictionary<string, IReadOnlyList<Policy>>(StringComparer.Ordinal);
 }

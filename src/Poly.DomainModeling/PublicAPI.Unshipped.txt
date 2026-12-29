@@ -5353,6 +5353,10 @@ override Poly.DomainModeling.Analysis.CrossDomainAccessTarget.GetHashCode() -> i
 override Poly.DomainModeling.Analysis.CrossDomainAccessTarget.Equals(object? obj) -> bool
 Poly.DomainModeling.Analysis.CrossDomainAccessTarget.Equals(Poly.DomainModeling.Analysis.CrossDomainAccessTarget? other) -> bool
 Poly.DomainModeling.Analysis.CrossDomainAccessTarget.<Clone>$() -> Poly.DomainModeling.Analysis.CrossDomainAccessTarget!
+Poly.DomainModeling.Ontology.Contract.ContractEntityAction.TransitionTargets.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.DomainModeling.Ontology.Contract.ContractEntityAction.TransitionTargets.init -> void
+Poly.DomainModeling.Ontology.Contract.ContractEntitySurface.StagePolicies.get -> System.Collections.Generic.IReadOnlyDictionary<string!, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Policy!>!>!
+Poly.DomainModeling.Ontology.Contract.ContractEntitySurface.StagePolicies.init -> void
 Poly.DomainModeling.Analysis.CrossDomainAccessTarget.Deconstruct(out string! Entity, out Poly.DomainModeling.Ontology.Contract.ImportedContract! Contract, out Poly.DomainModeling.Ontology.Contract.ContractEntityKey! Key, out Poly.DomainModeling.Ontology.Contract.ContractEntitySurface? Surface, out Poly.DomainModeling.Analysis.CrossDomainAccessSourceKind SourceKind, out string? RelationshipName, out string? DerivedKeyPropertyName, out string? RefParameterName, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Contract.ContractKeyField!>! KeyFields) -> void
 Poly.DomainModeling.Analysis.CrossDomainAccessTarget.Surface.get -> Poly.DomainModeling.Ontology.Contract.ContractEntitySurface?
 Poly.DomainModeling.Analysis.CrossDomainAccessTarget.Entity.get -> string!
@@ -5464,7 +5468,6 @@ static Poly.DomainModeling.Lowering.CrossDomainPorts.MissingTargetPath(Poly.Doma
 Poly.DomainModeling.Analysis.DomainSubscriptionPlanMetadata.Entries.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.SubscriptionPlanEntry!>!
 Poly.DomainModeling.Analysis.DomainSubscriptionPlanMetadata.Entries.init -> void
 Poly.DomainModeling.Analysis.SubscriptionObservableKind.Stage = 0 -> Poly.DomainModeling.Analysis.SubscriptionObservableKind
-Poly.DomainModeling.Analysis.SubscriptionObservableKind.Action = 1 -> Poly.DomainModeling.Analysis.SubscriptionObservableKind
 Poly.DomainModeling.Analysis.SubscriptionObservablePlan.Kind.get -> Poly.DomainModeling.Analysis.SubscriptionObservableKind
 Poly.DomainModeling.Analysis.SubscriptionObservablePlan.FiresOnCreate.get -> bool
 Poly.DomainModeling.Analysis.SubscriptionObservablePlan.Kind.init -> void
@@ -5555,8 +5558,6 @@ Poly.DomainModeling.Ontology.Contract.ContractEntitySurface.Stages.get -> System
 Poly.DomainModeling.Ontology.Contract.ContractEntitySurface.Stages.init -> void
 Poly.DomainModeling.Ontology.Contract.ContractEntitySurface.InitialStage.init -> void
 Poly.DomainModeling.Ontology.Contract.ContractEntitySurface.InitialStage.get -> string?
-Poly.DomainModeling.Analysis.SubscriptionDispatchPlanEntry.ActionNames.get -> System.Collections.Generic.IReadOnlySet<string!>!
-Poly.DomainModeling.Analysis.SubscriptionDispatchPlanEntry.ActionNames.init -> void
 Poly.DomainModeling.Analysis.SubscriptionDispatchPlanEntry.Observables.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.SubscriptionObservablePlan!>!
 Poly.DomainModeling.Analysis.SubscriptionDispatchPlanEntry.Observables.init -> void
 Poly.DomainModeling.Analysis.SubscriptionObservablePlan.SubscriptionObservablePlan(Poly.DomainModeling.Analysis.SubscriptionObservableKind Kind, string! Name, bool FiresOnCreate) -> void

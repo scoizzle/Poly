@@ -207,8 +207,10 @@ public sealed class SubscriptionHostIntegrationTests {
 
         public entity Run key(Id) {
           Id: Text
-          Published: Boolean default(false)
-          public action Publish { assign Published to true }
+          Draft: stage {
+            public action Publish { transition to Published }
+          }
+          Published: stage { }
         }
         """;
 
@@ -238,14 +240,14 @@ public sealed class SubscriptionHostIntegrationTests {
               Id: Text
               run: Run optional
               flag: Boolean default(false)
-              when run Publish { assign flag to true }
+              when run Published { assign flag to true }
             }
 
             Zapper: entity key(Id) {
               Id: Text
               run: Run optional
               gate: Gate optional
-              when run Publish { invoke gate.Block }
+              when run Published { invoke gate.Block }
             }
             """;
         var compiled = Compile(
@@ -326,7 +328,7 @@ public sealed class SubscriptionHostIntegrationTests {
                         using (var consumerDb = new ConsumerDbContext(consumerOptions))
                         using (var gateDb = new GuardsDbContext(guardOptions))
                         {
-                            if (!producer.Runs.Single(row => row.Id == "r1").Published)
+                            if (producer.Runs.Single(row => row.Id == "r1").CurrentStage.ToString() != "Published")
                                 return "producer r1 not committed";
                             if (!consumerDb.FirstTrackers.Single(row => row.Id == "f1").Flag)
                                 return "first subscriber r1 not committed";
@@ -347,14 +349,14 @@ public sealed class SubscriptionHostIntegrationTests {
                         using (var consumerDb = new ConsumerDbContext(consumerOptions))
                         using (var gateDb = new GuardsDbContext(guardOptions))
                         {
-                            if (producer.Runs.Single(row => row.Id == "r2").Published)
+                            if (producer.Runs.Single(row => row.Id == "r2").CurrentStage.ToString() != "Draft")
                                 return "producer r2 was not rolled back";
                             if (consumerDb.FirstTrackers.Single(row => row.Id == "f2").Flag)
                                 return "earlier subscriber r2 was not rolled back";
                             if (gateDb.Gates.Single(row => row.Id == "g2").Count != 0L)
                                 return "failing direct call mutated target";
                             if (!consumerDb.FirstTrackers.Single(row => row.Id == "f1").Flag
-                                || !producer.Runs.Single(row => row.Id == "r1").Published)
+                                || producer.Runs.Single(row => row.Id == "r1").CurrentStage.ToString() != "Published")
                                 return "earlier committed group changed";
                         }
                         return "ok";
@@ -391,8 +393,12 @@ public sealed class SubscriptionHostIntegrationTests {
             public entity Run key(Id) {
               Id: Text
               Title: Text default("")
-              published: Boolean default(false)
-              public action Publish { assign published to true }
+              Draft: stage {
+                public action Publish { transition to Published }
+              }
+              Published: stage {
+                Reopen: action { transition to Draft }
+              }
             }
             """;
         const string consumer = """
@@ -410,7 +416,7 @@ public sealed class SubscriptionHostIntegrationTests {
               Check: action require Allowed { }
               Block: action { assign Blocked to true }
               Unblock: action { assign Blocked to false }
-              when run Publish as r {
+              when run Published as r {
                 assign flag to true
                 assign seen to r Title
                 invoke Check
@@ -492,7 +498,7 @@ public sealed class SubscriptionHostIntegrationTests {
                         }
                         using (var producerDb = new ProducerDbContext(producerOptions))
                         {
-                            if (!producerDb.Runs.Single(row => row.Id == "r1").Published)
+                            if (producerDb.Runs.Single(row => row.Id == "r1").CurrentStage.ToString() != "Published")
                                 return "producer r1 not committed";
                             var row = producerDb.SubscriptionOutbox.Single();
                             if (string.IsNullOrEmpty(row.SubscriptionId)) return "empty subscription id";
@@ -601,7 +607,7 @@ public sealed class SubscriptionHostIntegrationTests {
                             return $"r2 drain should fail retryably: count={failed.Count}";
                         using (var producerDb = new ProducerDbContext(producerOptions))
                         {
-                            if (!producerDb.Runs.Single(row => row.Id == "r2").Published)
+                            if (producerDb.Runs.Single(row => row.Id == "r2").CurrentStage.ToString() != "Published")
                                 return "producer r2 rolled back after consumer failure";
                             var row = producerDb.SubscriptionOutbox.Single(candidate => candidate.ProducerKey == "r2");
                             if (row.Delivered || row.DeadLettered || row.Attempts != 1 || string.IsNullOrEmpty(row.LastError))
@@ -695,8 +701,12 @@ public sealed class SubscriptionHostIntegrationTests {
             public entity Run key(Id) {
               Id: Text
               Title: Text default("")
-              published: Boolean default(false)
-              public action Publish { assign published to true }
+              Draft: stage {
+                public action Publish { transition to Published }
+              }
+              Published: stage {
+                Reopen: action { transition to Draft }
+              }
             }
             """;
         const string beta = """
@@ -709,10 +719,14 @@ public sealed class SubscriptionHostIntegrationTests {
               run: Run optional
               Bumps: Number default(0)
               TitleSeen: Text default("")
-              public action Bump { assign Bumps to Bumps + 1 }
-              when run Publish as r {
+              Idle: stage {
+                Bump: action { transition to Bumped }
+              }
+              Bumped: stage { }
+              when run Published as r {
                 assign TitleSeen to r Title
-                invoke Bump
+                assign Bumps to Bumps + 1
+                transition to Bumped
               }
             }
             """;
@@ -726,7 +740,7 @@ public sealed class SubscriptionHostIntegrationTests {
               middle: Middle optional
               Flag: Boolean default(false)
               Seen: Number default(0)
-              when middle Bump as m {
+              when middle Bumped as m {
                 assign Flag to true
                 assign Seen to m Bumps
               }
@@ -951,18 +965,23 @@ public sealed class SubscriptionHostIntegrationTests {
               Id: Text
               b: B optional
               Count: Number default(0)
-              when b Ping {
+              when b One {
                 if (Count >= 0) {
                   assign Count to Count + 1
-                  invoke b.Ping
+                  invoke b.Toggle
+                  invoke b.Toggle
                 }
               }
             }
 
             B: entity key(Id) {
               Id: Text
-              Count: Number default(0)
-              Ping: action { assign Count to Count + 1 }
+              Idle: stage {
+                Toggle: action { transition to One }
+              }
+              One: stage {
+                Toggle: action { transition to Idle }
+              }
             }
             """;
         var compiled = Compile(("cycle.poly", cycle));
@@ -987,15 +1006,15 @@ public sealed class SubscriptionHostIntegrationTests {
                         if (!ProbeSupport.Succeeded(b)) return "create b: " + ProbeSupport.ErrorMessage(b);
                         var a = await ProbeSupport.InvokeTaskAsync(aActions, "CreateAsync", "a1", "b1", null);
                         if (!ProbeSupport.Succeeded(a)) return "create a: " + ProbeSupport.ErrorMessage(a);
-                        var ping = await ProbeSupport.InvokeTaskAsync(bActions, "PingAsync", "b1");
-                        if (ProbeSupport.Succeeded(ping))
-                            return "ping should have failed";
-                        if (ProbeSupport.FailureKind(ping) != "Cascade")
-                            return "wrong failure kind: " + ProbeSupport.FailureKind(ping);
+                        var toggle = await ProbeSupport.InvokeTaskAsync(bActions, "ToggleAsync", "b1");
+                        if (ProbeSupport.Succeeded(toggle))
+                            return "toggle should have failed";
+                        if (ProbeSupport.FailureKind(toggle) != "Cascade")
+                            return "wrong failure kind: " + ProbeSupport.FailureKind(toggle);
                     }
                     using (var db = new CycleDbContext(options))
                     {
-                        if (db.As.Single().Count != 0L || db.Bs.Single().Count != 0L)
+                        if (db.As.Single().Count != 0L || db.Bs.Single().CurrentStage.ToString() != "Idle")
                             return "cycle writes were not rolled back";
                     }
                     return "ok";
@@ -1016,8 +1035,12 @@ public sealed class SubscriptionHostIntegrationTests {
             public entity Run key(Id) {
               Id: Text
               SubscriptionVersion: Number default(7)
-              Published: Boolean default(false)
-              public action Publish { assign Published to true }
+              Draft: stage {
+                public action Publish { transition to Published }
+              }
+              Published: stage {
+                Reopen: action { transition to Draft }
+              }
             }
             """;
         const string consumer = """
@@ -1029,7 +1052,7 @@ public sealed class SubscriptionHostIntegrationTests {
               Id: Text
               run: Run optional
               flag: Boolean default(false)
-              when run Publish { assign flag to true }
+              when run Published { assign flag to true }
             }
             """;
         var compiled = Compile(
@@ -1075,7 +1098,7 @@ public sealed class SubscriptionHostIntegrationTests {
                         var run = verify.Runs.Single(row => row.Id == "r1");
                         if (run.SubscriptionVersion != 7)
                             return "user property changed: " + run.SubscriptionVersion;
-                        if (!run.Published)
+                        if (run.CurrentStage.ToString() != "Published")
                             return "producer not committed";
                         using var command = connection.CreateCommand();
                         command.CommandText = "SELECT SubscriptionVersion2 FROM Runs WHERE Id = 'r1'";
@@ -1106,8 +1129,12 @@ public sealed class SubscriptionHostIntegrationTests {
             public entity Run key(Id) {
               Id: Text
               Title: Text default("")
-              published: Boolean default(false)
-              public action Publish { assign published to true }
+              Draft: stage {
+                public action Publish { transition to Published }
+              }
+              Published: stage {
+                Reopen: action { transition to Draft }
+              }
             }
             """;
         const string consumer = """
@@ -1119,7 +1146,7 @@ public sealed class SubscriptionHostIntegrationTests {
               Id: Text length(1, 64)
               run: Run optional
               Count: Number default(0)
-              when run Publish { assign Count to Count + 1 }
+              when run Published { assign Count to Count + 1 }
             }
             """;
         var catalog = ProductCatalog.Catalog.With(new AltStoreLibrary());
@@ -1341,8 +1368,12 @@ public sealed class SubscriptionHostIntegrationTests {
             public entity Run key(Id) {
               Id: Text
               Title: Text default("")
-              published: Boolean default(false)
-              public action Publish { assign published to true }
+              Draft: stage {
+                public action Publish { transition to Published }
+              }
+              Published: stage {
+                Reopen: action { transition to Draft }
+              }
             }
             """;
         const string consumer = """
@@ -1359,7 +1390,7 @@ public sealed class SubscriptionHostIntegrationTests {
               Check: action require Allowed { }
               Block: action { assign Blocked to true }
               Unblock: action { assign Blocked to false }
-              when run Publish {
+              when run Published {
                 assign Count to Count + 1
                 invoke Check
               }
@@ -1436,6 +1467,8 @@ public sealed class SubscriptionHostIntegrationTests {
                         }
 
                         await Publish("r1");
+                        using (var reopenDb = new ProducerDbContext(producerOptions))
+                            await ProbeSupport.InvokeTaskAsync(ProbeSupport.Construct(typeof(RunActions), reopenDb), "ReopenAsync", "r1");
                         await Publish("r1");
                         using (var producerDb = new ProducerDbContext(producerOptions))
                         {
@@ -1480,6 +1513,8 @@ public sealed class SubscriptionHostIntegrationTests {
                         }
 
                         await Publish("r2");
+                        using (var reopenDb = new ProducerDbContext(producerOptions))
+                            await ProbeSupport.InvokeTaskAsync(ProbeSupport.Construct(typeof(RunActions), reopenDb), "ReopenAsync", "r2");
                         await Publish("r2");
                         using (var producerDb = new ProducerDbContext(producerOptions))
                         {
@@ -1533,8 +1568,12 @@ public sealed class SubscriptionHostIntegrationTests {
             public entity Run key(Id) {
               Id: Text
               Title: Text default("")
-              published: Boolean default(false)
-              public action Publish { assign published to true }
+              Draft: stage {
+                public action Publish { transition to Published }
+              }
+              Published: stage {
+                Reopen: action { transition to Draft }
+              }
             }
             """;
         const string beta = """
@@ -1547,10 +1586,14 @@ public sealed class SubscriptionHostIntegrationTests {
               run: Run optional
               Bumps: Number default(0)
               TitleSeen: Text default("")
-              public action Bump { assign Bumps to Bumps + 1 }
-              when run Publish as r {
+              Idle: stage {
+                Bump: action { transition to Bumped }
+              }
+              Bumped: stage { }
+              when run Published as r {
                 assign TitleSeen to r Title
-                invoke Bump
+                assign Bumps to Bumps + 1
+                transition to Bumped
               }
             }
             """;
@@ -1568,7 +1611,7 @@ public sealed class SubscriptionHostIntegrationTests {
               Check: action require Allowed { }
               Block: action { assign Blocked to true }
               Unblock: action { assign Blocked to false }
-              when middle Bump {
+              when middle Bumped {
                 assign Count to Count + 1
                 invoke Check
               }
@@ -1735,7 +1778,10 @@ public sealed class SubscriptionHostIntegrationTests {
 
             public entity Run key(Id) {
               Id: Text
-              public action Touch { }
+              Draft: stage {
+                public action Touch { transition to Touched }
+              }
+              Touched: stage { }
             }
             """;
         const string consumer = """
@@ -1749,7 +1795,7 @@ public sealed class SubscriptionHostIntegrationTests {
               flagged: Boolean default(false)
               NotFlagged: policy { flagged is false }
               Open: stage require NotFlagged { }
-              when run Touch { assign flagged to true }
+              when run Touched { assign flagged to true }
             }
             """;
         var compiled = Compile(
@@ -1814,8 +1860,12 @@ public sealed class SubscriptionHostIntegrationTests {
 
             public entity Run key(Id) {
               Id: Text
-              published: Boolean default(false)
-              public action Publish { assign published to true }
+              Draft: stage {
+                public action Publish { transition to Published }
+              }
+              Published: stage {
+                Reopen: action { transition to Draft }
+              }
             }
             """;
         const string consumer = """
@@ -1832,7 +1882,7 @@ public sealed class SubscriptionHostIntegrationTests {
               Check: action require Allowed { }
               Block: action { assign Blocked to true }
               Unblock: action { assign Blocked to false }
-              when run Publish {
+              when run Published {
                 assign flag to true
                 invoke Check
               }
@@ -1909,7 +1959,14 @@ public sealed class SubscriptionHostIntegrationTests {
 
                         const int batch = 100;
                         for (var index = 0; index < batch + 1; index++)
+                        {
                             await Publish("a");
+                            if (index < batch)
+                            {
+                                using var reopenDb = new ProducerDbContext(producerOptions);
+                                await ProbeSupport.InvokeTaskAsync(ProbeSupport.Construct(typeof(RunActions), reopenDb), "ReopenAsync", "a");
+                            }
+                        }
                         await Publish("b");
 
                         var deliveries = await WorkspaceSubscriptionOutbox.DrainAsync(
@@ -1968,8 +2025,12 @@ public sealed class SubscriptionHostIntegrationTests {
             public entity Run key(Id) {
               Id: Text
               Title: Text default("")
-              published: Boolean default(false)
-              public action Publish { assign published to true }
+              Draft: stage {
+                public action Publish { transition to Published }
+              }
+              Published: stage {
+                Reopen: action { transition to Draft }
+              }
             }
             """;
         const string consumer = """
@@ -1981,7 +2042,7 @@ public sealed class SubscriptionHostIntegrationTests {
               Id: Text length(1, 64)
               run: Run optional
               seen: Text length(0, 128) default("")
-              when run Publish as r { assign seen to r Title }
+              when run Published as r { assign seen to r Title }
             }
             """;
         var catalog = ProductCatalog.Catalog.With(new AltStoreLibrary());

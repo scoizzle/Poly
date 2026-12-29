@@ -27,12 +27,14 @@ public sealed class Wave12DirectRelationshipGenerationTests {
 
         public entity Run key(Id) {
           Id: Text unique prefixed("run_")
-          fired: Boolean default(false)
           LastNote: Text default("")
-          public action Fire (note: Text) {
-            assign fired to true
-            assign LastNote to note
+          Draft: stage {
+            public action Fire (note: Text) {
+              assign LastNote to note
+              transition to Fired
+            }
           }
+          Fired: stage { }
         }
         """;
 
@@ -174,7 +176,7 @@ public sealed class Wave12DirectRelationshipGenerationTests {
               Id: Text unique prefixed("proj_")
               run: Run optional
               fired: Boolean default(false)
-              when run Fire {
+              when run Fired {
                 assign fired to true
               }
             }
@@ -204,12 +206,14 @@ public sealed class Wave12DirectRelationshipGenerationTests {
 
             public entity Run key(Id) {
               Id: Text unique length(1, 64) prefixed("run_")
-              fired: Boolean default(false)
               LastNote: Text default("")
-              public action Fire (note: Text) {
-                assign fired to true
-                assign LastNote to note
+              Draft: stage {
+                public action Fire (note: Text) {
+                  assign LastNote to note
+                  transition to Fired
+                }
               }
+              Fired: stage { }
             }
             """;
         const string consumer = """
@@ -222,7 +226,7 @@ public sealed class Wave12DirectRelationshipGenerationTests {
               run: Run optional
               fired: Boolean default(false)
               LastNote: Text default("")
-              when run Fire as p {
+              when run Fired as p {
                 assign fired to true
                 assign LastNote to p LastNote
               }
@@ -246,8 +250,10 @@ public sealed class Wave12DirectRelationshipGenerationTests {
 
             public entity Run key(Id) {
               Id: Text unique prefixed("run_")
-              fired: Boolean default(false)
-              public action Fire (note: Text) { assign fired to true }
+              Draft: stage {
+                public action Fire (note: Text) { transition to Fired }
+              }
+              Fired: stage { }
             }
             """;
         const string consumer = """
@@ -259,7 +265,7 @@ public sealed class Wave12DirectRelationshipGenerationTests {
               Id: Text unique prefixed("proj_")
               run: Run optional
               fired: Boolean default(false)
-              when run Fire {
+              when run Fired {
                 assign fired to true
               }
             }

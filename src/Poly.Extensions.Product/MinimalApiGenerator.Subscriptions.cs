@@ -31,7 +31,6 @@ public sealed partial class MinimalApiGenerator {
                 // A workspace keeps same-domain stage subscriptions on the existing in-process
                 // notification path; no host subscription adapter or duplicate public handler exists.
                 && !(DomainAccess.WorkspaceDomainApi(_domain)
-                    && entry.ObservableKind == SubscriptionObservableKind.Stage
                     && string.Equals(entry.ProducerDomainName, _domain.Name, StringComparison.Ordinal)))
             .ToList() ?? [];
 

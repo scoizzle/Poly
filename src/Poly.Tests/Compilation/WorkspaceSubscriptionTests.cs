@@ -14,8 +14,10 @@ public sealed class WorkspaceSubscriptionTests {
 
         public entity Run key(Id) {
           Id: Text unique
-          published: Boolean default(false)
-          public action Publish { assign published to true }
+          Draft: stage {
+            public action Publish { transition to Published }
+          }
+          Published: stage { }
         }
         """;
 
@@ -28,7 +30,7 @@ public sealed class WorkspaceSubscriptionTests {
           Id: Text unique
           run: Run optional
           draftRecorded: Boolean default(false)
-          when run Publish { assign draftRecorded to true }
+          when run Published { assign draftRecorded to true }
         }
         """;
 
@@ -106,7 +108,7 @@ public sealed class WorkspaceSubscriptionTests {
     }
 
     [Test]
-    public async Task Compile_CrossDomainActionSubscription_GeneratesAsyncAdapterAndCompiles() {
+    public async Task Compile_CrossDomainStageSubscription_GeneratesAsyncAdapterAndCompiles() {
         var compiled = Compile();
         var plan = WorkspaceCSharpGenerator.Plan(compiled.Documents);
         var integration = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceIntegration.cs").Text;
@@ -118,7 +120,7 @@ public sealed class WorkspaceSubscriptionTests {
         await Assert.That(producerTypes).DoesNotContain("IHandler");
         await Assert.That(files["Producer/ProducerHandlers.cs"]).Contains("Subscriber");
         await Assert.That(files["Host/WorkspaceHost.cs"]).DoesNotContain("EventDispatcher");
-        await Assert.That(integration).Contains("actions.ApplyTrackerRunPublishAsync(aggregateId, version, ct, checkTracked: !ownsDb)");
+        await Assert.That(integration).Contains("actions.ApplyTrackerRunPublishedAsync(aggregateId, version, ct, checkTracked: !ownsDb)");
     }
 
 
@@ -134,7 +136,7 @@ public sealed class WorkspaceSubscriptionTests {
             using Producer;
 
             namespace SubscriptionProbe;
-            public sealed class RecordingHandler : ITrackerRunPublishSubscriber
+            public sealed class RecordingHandler : ITrackerRunPublishedSubscriber
             {
                 public CancellationToken Seen;
                 public Task<DomainResult> HandleAsync(string aggregateId, long version, CancellationToken ct = default)
@@ -170,7 +172,7 @@ public sealed class WorkspaceSubscriptionTests {
     }
 
     [Test]
-    public async Task HostSubscriptionAdapter_ActionSubscription_PersistsAtomicallyWithProducer() {
+    public async Task HostSubscriptionAdapter_StageSubscription_PersistsAtomicallyWithProducer() {
         var compiled = Compile();
         const string probe = """
             using System;
@@ -217,7 +219,7 @@ public sealed class WorkspaceSubscriptionTests {
                         seedConsumer.SaveChanges();
                     }
 
-                    var adapter = new TrackerRunPublishSubscriberAdapter(consumerOptions);
+                    var adapter = new TrackerRunPublishedSubscriberAdapter(consumerOptions);
                     using (var producerDb = new ProducerDbContext(producerOptions))
                     {
                         var actions = new RunActions(producerDb, adapter);
@@ -228,7 +230,7 @@ public sealed class WorkspaceSubscriptionTests {
                     using (var verifyProducer = new ProducerDbContext(producerOptions))
                     using (var verifyConsumer = new ConsumerDbContext(consumerOptions))
                     {
-                        if (!verifyProducer.Set<Run>().Single().Published)
+                        if (verifyProducer.Set<Run>().Single().CurrentStage.ToString() != "Published")
                             return "producer not persisted";
                         if (!verifyConsumer.Set<Tracker>().Single().DraftRecorded)
                             return "consumer not persisted";
@@ -243,7 +245,7 @@ public sealed class WorkspaceSubscriptionTests {
     }
 
     [Test]
-    public async Task Simulator_CrossDomainActionSubscription_AppliesToReceiver() {
+    public async Task Simulator_CrossDomainStageSubscription_AppliesToReceiver() {
         var compiled = Compile();
         var simulator = new WorkspaceSimulator(compiled);
         var run = simulator.Create("producer", "Run", new Dictionary<string, object?> { ["Id"] = "r1" });
@@ -326,7 +328,7 @@ public sealed class WorkspaceSubscriptionTests {
               Id: Text
               run: Run optional
               flag: Boolean default(false)
-              when run Publish { assign flag to true }
+              when run Published { assign flag to true }
             }
             """;
         var compiled = CompileDocs(("producer.poly", Producer), ("consumer.poly", optionalConsumer));
@@ -351,7 +353,7 @@ public sealed class WorkspaceSubscriptionTests {
               Id: Text
               run: Run
               flag: Boolean default(false)
-              when run Publish { assign flag to true }
+              when run Published { assign flag to true }
             }
             """;
         var requiredCompiled = CompileDocs(("producer.poly", Producer), ("consumer.poly", requiredConsumer));
@@ -387,13 +389,13 @@ public sealed class WorkspaceSubscriptionTests {
               Id: Text
               run: Run optional
               flag: Boolean default(false)
-              when run Publish { assign flag to true }
+              when run Published { assign flag to true }
             }
             Zapper: entity key(Id) {
               Id: Text
               run: Run optional
               gate: Gate optional
-              when run Publish { invoke gate.Block }
+              when run Published { invoke gate.Block }
             }
             """;
         var compiled = CompileDocs(("producer.poly", Producer), ("guards.poly", gateDomain), ("consumer.poly", consumer));
@@ -406,7 +408,7 @@ public sealed class WorkspaceSubscriptionTests {
         var publish = simulator.Invoke("producer", run.InstanceId!, "Publish");
         await Assert.That(publish.Succeeded).IsFalse();
         await Assert.That(publish.Failure?.Kind).IsEqualTo(Poly.DomainModeling.Lowering.FailureKind.Policy);
-        await Assert.That(BoolProperty(simulator, "producer", run.InstanceId!, "published")).IsFalse();
+        await Assert.That(simulator.FindInstance("producer", run.InstanceId!)!.Stage).IsEqualTo("Draft");
         await Assert.That(BoolProperty(simulator, "consumer", first.InstanceId!, "flag")).IsFalse();
     }
 
@@ -432,7 +434,7 @@ public sealed class WorkspaceSubscriptionTests {
               Id: Text
               run: Run optional
               log: Log optional
-              when run Publish { invoke log.Write(value: Id) }
+              when run Published { invoke log.Write(value: Id) }
             }
             """;
         var compiled = CompileDocs(("producer.poly", Producer), ("log.poly", logDomain), ("consumer.poly", consumer));
@@ -491,13 +493,13 @@ public sealed class WorkspaceSubscriptionTests {
               Id: Text
               run: Run optional
               flag: Boolean default(false)
-              when run Publish { assign flag to true }
+              when run Published { assign flag to true }
             }
             Zapper: entity key(Id) {
               Id: Text
               run: Run optional
               gate: Gate optional
-              when run Publish { invoke gate.Block }
+              when run Published { invoke gate.Block }
             }
             """;
         var compiled = CompileDocs(("producer.poly", Producer), ("guards.poly", gateDomain), ("consumer.poly", consumer));
@@ -591,7 +593,7 @@ public sealed class WorkspaceSubscriptionTests {
                     using (var verifyProducer = new ProducerDbContext(producerOptions))
                     using (var verifyConsumer = new ConsumerDbContext(consumerOptions))
                     {
-                        if (verifyProducer.Set<Run>().Single().Published)
+                        if (verifyProducer.Set<Run>().Single().CurrentStage.ToString() != "Draft")
                             return "producer was not rolled back";
                         if (verifyConsumer.Set<FirstTracker>().Single().Flag)
                             return "earlier subscriber was not rolled back";
@@ -618,7 +620,7 @@ public sealed class WorkspaceSubscriptionTests {
               Id: Text
               run: Run optional
               Draft: stage {
-                when run Publish { transition to Observed }
+                when run Published { transition to Observed }
               }
               Observed: stage { }
             }
@@ -693,13 +695,15 @@ public sealed class WorkspaceSubscriptionTests {
         A: entity key(Id) {
           Id: Text
           b: B optional
-          when b Ping { invoke b.Ping }
+          when b One { invoke b.Toggle }
         }
 
         B: entity key(Id) {
           Id: Text
-          Count: Number default(0)
-          Ping: action { assign Count to Count + 1 }
+          Idle: stage {
+            Toggle: action { transition to One }
+          }
+          One: stage { }
         }
         """;
 
@@ -711,18 +715,23 @@ public sealed class WorkspaceSubscriptionTests {
           Id: Text
           b: B optional
           Count: Number default(0)
-          when b Ping {
+          when b One {
             if (Count >= 0) {
               assign Count to Count + 1
-              invoke b.Ping
+              invoke b.Toggle
+              invoke b.Toggle
             }
           }
         }
 
         B: entity key(Id) {
           Id: Text
-          Count: Number default(0)
-          Ping: action { assign Count to Count + 1 }
+          Idle: stage {
+            Toggle: action { transition to One }
+          }
+          One: stage {
+            Toggle: action { transition to Idle }
+          }
         }
         """;
 
@@ -746,11 +755,12 @@ public sealed class WorkspaceSubscriptionTests {
         var b = simulator.Create("cycle", "B", new Dictionary<string, object?> { ["Id"] = "b1" });
         var a = simulator.Create("cycle", "A", new Dictionary<string, object?> { ["Id"] = "a1", ["b"] = b.InstanceId });
         await Assert.That(a.Succeeded && b.Succeeded).IsTrue().Because($"{a.Message} | {b.Message}");
-        var ping = simulator.Invoke("cycle", b.InstanceId!, "Ping");
-        await Assert.That(ping.Succeeded).IsFalse();
-        await Assert.That(ping.Failure?.Kind).IsEqualTo(Poly.DomainModeling.Lowering.FailureKind.Cascade);
-        await Assert.That(ping.Message ?? "").Contains("subscription cycle limit");
-        await Assert.That(Convert.ToInt64(simulator.FindInstance("cycle", b.InstanceId!)!.Properties["Count"])).IsEqualTo(0L);
+        var toggle = simulator.Invoke("cycle", b.InstanceId!, "Toggle");
+        await Assert.That(toggle.Succeeded).IsFalse();
+        await Assert.That(toggle.Failure?.Kind).IsEqualTo(Poly.DomainModeling.Lowering.FailureKind.Cascade);
+        await Assert.That(toggle.Message ?? "").Contains("subscription cycle limit");
+        await Assert.That(Convert.ToInt64(simulator.FindInstance("cycle", a.InstanceId!)!.Properties["Count"])).IsEqualTo(0L);
+        await Assert.That(simulator.FindInstance("cycle", b.InstanceId!)!.Stage).IsEqualTo("Idle");
     }
 
     private const string ConditionalCycle = """
@@ -761,18 +771,23 @@ public sealed class WorkspaceSubscriptionTests {
           Id: Text
           b: B optional
           Count: Number default(0)
-          when b Ping {
+          when b One {
             if (Count < 2) {
               assign Count to Count + 1
-              invoke b.Ping
+              invoke b.Toggle
+              invoke b.Toggle
             }
           }
         }
 
         B: entity key(Id) {
           Id: Text
-          Count: Number default(0)
-          Ping: action { assign Count to Count + 1 }
+          Idle: stage {
+            Toggle: action { transition to One }
+          }
+          One: stage {
+            Toggle: action { transition to Idle }
+          }
         }
         """;
 
@@ -783,21 +798,61 @@ public sealed class WorkspaceSubscriptionTests {
         var b = simulator.Create("cycle", "B", new Dictionary<string, object?> { ["Id"] = "b1" });
         var a = simulator.Create("cycle", "A", new Dictionary<string, object?> { ["Id"] = "a1", ["b"] = b.InstanceId });
         await Assert.That(a.Succeeded && b.Succeeded).IsTrue().Because($"{a.Message} | {b.Message}");
-        var ping = simulator.Invoke("cycle", b.InstanceId!, "Ping");
-        await Assert.That(ping.Succeeded).IsTrue().Because(ping.Message ?? "");
+        var toggle = simulator.Invoke("cycle", b.InstanceId!, "Toggle");
+        await Assert.That(toggle.Succeeded).IsTrue().Because(toggle.Message ?? "");
         await Assert.That(Convert.ToInt64(simulator.FindInstance("cycle", a.InstanceId!)!.Properties["Count"])).IsEqualTo(2L);
     }
 
     [Test]
     public async Task Simulator_DeferredRelay_HopCapDeadLettersLoudly() {
-        var compiled = CompileDocs(("cycle.poly", BackstopCycle));
+        const int domainCount = 67;
+        var documents = new List<(string File, string Source)> {
+            ("d0.poly", """
+                domain D0
+                uses sqlite
+
+                public entity E0 key(Id) {
+                  Id: Text length(1, 64)
+                  Draft: stage {
+                    public action Fire { transition to Observed }
+                  }
+                  Observed: stage { }
+                }
+                """),
+        };
+        for (var index = 1; index < domainCount; index++) {
+            var vendor = index % 2 == 0 ? "sqlite" : "sqlserver";
+            documents.Add(($"d{index}.poly", $$"""
+                domain D{{index}}
+                uses {{vendor}}
+                uses d{{index - 1}}
+
+                public entity E{{index}} key(Id) {
+                  Id: Text length(1, 64)
+                  prev: E{{index - 1}} optional
+                  Idle: stage { }
+                  Observed: stage { }
+                  when prev Observed { transition to Observed }
+                }
+                """));
+        }
+        var compiled = CompileDocs([.. documents]);
         var simulator = new WorkspaceSimulator(compiled);
         simulator.DeliveryMode = WorkspaceDeliveryMode.DeferredExternalRelay;
-        var b = simulator.Create("cycle", "B", new Dictionary<string, object?> { ["Id"] = "b1" });
-        var a = simulator.Create("cycle", "A", new Dictionary<string, object?> { ["Id"] = "a1", ["b"] = b.InstanceId });
-        await Assert.That(a.Succeeded && b.Succeeded).IsTrue().Because($"{a.Message} | {b.Message}");
-        var ping = simulator.Invoke("cycle", b.InstanceId!, "Ping");
-        await Assert.That(ping.Succeeded).IsTrue().Because(ping.Message ?? "");
+        var previousId = "";
+        var firstInstanceId = "";
+        for (var index = 0; index < domainCount; index++) {
+            var properties = new Dictionary<string, object?> { ["Id"] = $"e{index}" };
+            if (index > 0)
+                properties["prevId"] = previousId;
+            var created = simulator.Create($"d{index}", $"E{index}", properties);
+            await Assert.That(created.Succeeded).IsTrue().Because(created.Message ?? "");
+            if (index == 0)
+                firstInstanceId = created.InstanceId!;
+            previousId = $"e{index}";
+        }
+        var fire = simulator.Invoke("d0", firstInstanceId, "Fire");
+        await Assert.That(fire.Succeeded).IsTrue().Because(fire.Message ?? "");
         await Assert.That(simulator.PendingSubscriptionFactCount).IsEqualTo(1);
         simulator.Drain();
         await Assert.That(simulator.DeadLetteredSubscriptionFacts.Count).IsGreaterThanOrEqualTo(1);
@@ -815,7 +870,10 @@ public sealed class WorkspaceSubscriptionTests {
             public entity Run key(Id) {
               Id: Text
               At: DateTime
-              public action Touch { }
+              Draft: stage {
+                public action Touch { transition to Touched }
+              }
+              Touched: stage { }
             }
             """;
         const string consumer = """
@@ -827,7 +885,7 @@ public sealed class WorkspaceSubscriptionTests {
               Id: Text
               run: Run optional
               SeenAt: DateTime
-              when run Touch as r { assign SeenAt to r At }
+              when run Touched as r { assign SeenAt to r At }
             }
             """;
         var compiled = CompileDocs(("producer.poly", producer), ("consumer.poly", consumer));
@@ -874,7 +932,7 @@ public sealed class WorkspaceSubscriptionTests {
                         using var transaction = db.Database.BeginTransaction();
                         using var scope = WorkspaceTransactionScope.Enter(transaction.GetDbTransaction());
                         using var dbScope = WorkspaceDbContextScope.Enter(db);
-                        var adapter = new TrackerRunTouchSubscriberAdapter(consumerOptions);
+                        var adapter = new TrackerRunTouchedSubscriberAdapter(consumerOptions);
                         var result = adapter.HandleAsync("r1", 1L, local, CancellationToken.None).GetAwaiter().GetResult();
                         if (!result.IsSuccess)
                             return "handle failed: " + result.Error?.Kind + " " + result.ErrorMessage;
@@ -935,7 +993,7 @@ public sealed class WorkspaceSubscriptionTests {
                     {
                         using var transaction = db.Database.BeginTransaction();
                         using var scope = WorkspaceTransactionScope.Enter(transaction.GetDbTransaction());
-                        var adapter = (ITrackerRunPublishSubscriber)Activator.CreateInstance(adapterType, consumerOptions)!;
+                        var adapter = (ITrackerRunPublishedSubscriber)Activator.CreateInstance(adapterType, consumerOptions)!;
                         var result = adapter.HandleAsync("", 0, CancellationToken.None).GetAwaiter().GetResult();
                         if (!result.IsSuccess) return result.Error!.Kind.ToString();
                         transaction.Commit();
@@ -964,7 +1022,7 @@ public sealed class WorkspaceSubscriptionTests {
               Id: Text
               run: Run optional
               flag: Boolean default(false)
-              when run Publish { assign flag to true }
+              when run Published { assign flag to true }
             }
             """;
         var compiled = CompileDocs(("producer.poly", Producer), ("consumer.poly", optionalConsumer));
@@ -1001,18 +1059,17 @@ public sealed class WorkspaceSubscriptionTests {
                     using (var setup = new CycleDbContext(options))
                         ExecuteScript(connection, setup.Database.GenerateCreateScript());
 
-                    var adapter = new ABPingSubscriberAdapter(options);
                     using (var db = new CycleDbContext(options))
                     {
-                        var bActions = new BActions(db, adapter);
-                        var aActions = new AActions(db, adapter);
+                        var bActions = new BActions(db);
+                        var aActions = new AActions(db);
                         var b = await bActions.CreateAsync("b1");
                         if (!b.IsSuccess) return "create b failed: " + b.ErrorMessage;
                         var a = await aActions.CreateAsync("a1", "b1", null);
                         if (!a.IsSuccess) return "create a failed: " + a.ErrorMessage;
-                        var ping = await bActions.PingAsync("b1");
-                        if (!ping.IsSuccess)
-                            return "ping failed: " + ping.Error?.Kind + " " + ping.ErrorMessage;
+                        var toggle = await bActions.ToggleAsync("b1");
+                        if (!toggle.IsSuccess)
+                            return "toggle failed: " + toggle.Error?.Kind + " " + toggle.ErrorMessage;
                     }
                     using (var verify = new CycleDbContext(options))
                         return verify.As.Single().Count == 2L ? "ok" : "a.count=" + verify.As.Single().Count;
@@ -1055,27 +1112,28 @@ public sealed class WorkspaceSubscriptionTests {
                     using (var setup = new CycleDbContext(options))
                         ExecuteScript(connection, setup.Database.GenerateCreateScript());
 
-                    var adapter = new ABPingSubscriberAdapter(options);
                     using (var db = new CycleDbContext(options))
                     {
-                        var bActions = new BActions(db, adapter);
-                        var aActions = new AActions(db, adapter);
+                        var bActions = new BActions(db);
+                        var aActions = new AActions(db);
                         var b = await bActions.CreateAsync("b1");
                         if (!b.IsSuccess) return "create b failed: " + b.ErrorMessage;
                         var a = await aActions.CreateAsync("a1", "b1", null);
                         if (!a.IsSuccess) return "create a failed: " + a.ErrorMessage;
-                        var ping = await bActions.PingAsync("b1");
-                        if (ping.IsSuccess)
-                            return "ping should have failed";
-                        if (ping.Error?.Kind != DomainFailureKind.Cascade)
-                            return "wrong failure kind: " + ping.Error?.Kind;
-                        if (!(ping.Error?.Message ?? "").Contains("subscription cycle limit"))
-                            return "wrong failure message: " + ping.Error?.Message;
+                        var toggle = await bActions.ToggleAsync("b1");
+                        if (toggle.IsSuccess)
+                            return "toggle should have failed";
+                        if (toggle.Error?.Kind != DomainFailureKind.Cascade)
+                            return "wrong failure kind: " + toggle.Error?.Kind;
+                        if (!(toggle.Error?.Message ?? "").Contains("subscription cycle limit"))
+                            return "wrong failure message: " + toggle.Error?.Message;
                     }
                     using (var verify = new CycleDbContext(options))
                     {
-                        if (verify.Bs.Single().Count != 0L)
-                            return "b.count=" + verify.Bs.Single().Count;
+                        if (verify.As.Single().Count != 0L)
+                            return "a.count=" + verify.As.Single().Count;
+                        if (verify.Bs.Single().CurrentStage.ToString() != "Idle")
+                            return "b.stage=" + verify.Bs.Single().CurrentStage;
                     }
                     return "ok";
                 }
@@ -1227,7 +1285,10 @@ public sealed class WorkspaceSubscriptionTests {
 
             public entity Run key(Id) {
               Id: Text
-              public action Touch { }
+              Draft: stage {
+                public action Touch { transition to Touched }
+              }
+              Touched: stage { }
             }
             """;
         const string consumer = """
@@ -1241,7 +1302,7 @@ public sealed class WorkspaceSubscriptionTests {
               flagged: Boolean default(false)
               NotFlagged: policy { flagged is false }
               Open: stage require NotFlagged { }
-              when run Touch { assign flagged to true }
+              when run Touched { assign flagged to true }
             }
             """;
         var compiled = CompileDocs(("producer.poly", producer), ("consumer.poly", consumer));
@@ -1295,7 +1356,7 @@ public sealed class WorkspaceSubscriptionTests {
                         var tracker = await new TrackerActions(consumerDb).CreateAsync("t1", "r1", false);
                         if (!tracker.IsSuccess) return "create tracker failed: " + tracker.Error?.Kind + " " + tracker.ErrorMessage;
                     }
-                    var adapter = new TrackerRunTouchSubscriberAdapter(consumerOptions);
+                    var adapter = new TrackerRunTouchedSubscriberAdapter(consumerOptions);
                     using (var producerDb = new ProducerDbContext(producerOptions))
                     {
                         var touch = await new RunActions(producerDb, adapter).TouchAsync("r1");
@@ -1314,7 +1375,7 @@ public sealed class WorkspaceSubscriptionTests {
     }
 
     [Test]
-    public async Task SubscriptionVersion_ActionAndStageObservablesShareOneVersion_AndPersistAcrossReload() {
+    public async Task SubscriptionVersion_StageEntryBumpsAndPersistsAcrossReload() {
         const string producer = """
             domain Producer
             uses sqlite
@@ -1337,8 +1398,7 @@ public sealed class WorkspaceSubscriptionTests {
               run: Run optional
               seen: Number default(0)
               publishedSeen: Boolean default(false)
-              when run Go { assign seen to seen + 1 }
-              when run Published { assign publishedSeen to true }
+              when run Published { assign seen to seen + 1 }
             }
             """;
         var compiled = CompileDocs(("producer.poly", producer), ("consumer.poly", consumer));
@@ -1349,10 +1409,9 @@ public sealed class WorkspaceSubscriptionTests {
         await Assert.That(simRun.Succeeded && simTracker.Succeeded).IsTrue().Because($"{simRun.Message} | {simTracker.Message}");
         var simGo = simulator.Invoke("producer", simRun.InstanceId!, "Go");
         await Assert.That(simGo.Succeeded).IsTrue().Because(simGo.Message ?? "");
-        await Assert.That(simGo.SubscriptionFacts.Count).IsEqualTo(2);
-        await Assert.That(simGo.SubscriptionFacts.All(fact => fact.Version == 1L)).IsTrue();
+        await Assert.That(simGo.SubscriptionFacts.Count).IsEqualTo(1);
+        await Assert.That(simGo.SubscriptionFacts.All(fact => fact.Version == 1L && fact.ObservableKind == "Stage")).IsTrue();
         await Assert.That(Convert.ToInt64(simulator.FindInstance("consumer", simTracker.InstanceId!)!.Properties["seen"])).IsEqualTo(1L);
-        await Assert.That(BoolProperty(simulator, "consumer", simTracker.InstanceId!, "publishedSeen")).IsTrue();
 
         const string probe = """
             using System;
@@ -1412,7 +1471,7 @@ public sealed class WorkspaceSubscriptionTests {
                     using (var verifyConsumer = new ConsumerDbContext(consumerOptions))
                     {
                         var tracker = verifyConsumer.Trackers.Single();
-                        if (tracker.Seen != 1L || !tracker.PublishedSeen)
+                        if (tracker.Seen != 1L)
                             return "consumer state mismatch";
                     }
                     using var command = connection.CreateCommand();
@@ -1438,7 +1497,7 @@ public sealed class WorkspaceSubscriptionTests {
               Id: Text
               run: Run optional
               Draft: stage {
-                when run Publish { transition to Observed }
+                when run Published { transition to Observed }
               }
               Observed: stage { }
             }
@@ -1492,7 +1551,7 @@ public sealed class WorkspaceSubscriptionTests {
                         ExecuteScript(connection, setup.Database.GenerateCreateScript());
 
                     var leafAdapter = new LeafTrackerMidObservedSubscriberAdapter(leafOptions);
-                    var midAdapter = new MidDraftRunPublishSubscriberAdapter(midOptions, leafAdapter);
+                    var midAdapter = new MidDraftRunPublishedSubscriberAdapter(midOptions, leafAdapter);
                     using (var producerDb = new ProducerDbContext(producerOptions))
                     using (var midDb = new MidDbContext(midOptions))
                     using (var leafDb = new LeafDbContext(leafOptions))
@@ -1566,7 +1625,7 @@ public sealed class WorkspaceSubscriptionTests {
               Id: Text
               run: Run
               flag: Boolean default(false)
-              when run Publish { assign flag to true }
+              when run Published { assign flag to true }
             }
             """;
         var compiled = CompileDocs(("producer.poly", Producer), ("consumer.poly", requiredConsumer));
@@ -1616,8 +1675,12 @@ public sealed class WorkspaceSubscriptionTests {
         public entity Run key(Id) {
           Id: Text
           Title: Text default("")
-          published: Boolean default(false)
-          public action Publish { assign published to true }
+          Draft: stage {
+            public action Publish { transition to Published }
+          }
+          Published: stage {
+            Reopen: action { transition to Draft }
+          }
         }
         """;
 
@@ -1631,7 +1694,7 @@ public sealed class WorkspaceSubscriptionTests {
           run: Run optional
           flag: Boolean default(false)
           seen: Text length(0, 128) default("")
-          when run Publish as r {
+          when run Published as r {
             assign flag to true
             assign seen to r Title
           }
@@ -1659,7 +1722,7 @@ public sealed class WorkspaceSubscriptionTests {
         await Assert.That(publish.SubscriptionDeliveries).IsEmpty();
         await Assert.That(publish.SubscriptionFacts.Single().IsBoundary).IsTrue();
         await Assert.That(simulator.PendingSubscriptionFactCount).IsEqualTo(1);
-        await Assert.That(BoolProperty(simulator, "producer", run.InstanceId!, "published")).IsTrue();
+        await Assert.That(simulator.FindInstance("producer", run.InstanceId!)!.Stage).IsEqualTo("Published");
         await Assert.That(BoolProperty(simulator, "consumer", first.InstanceId!, "flag")).IsFalse();
         await Assert.That(BoolProperty(simulator, "consumer", second.InstanceId!, "flag")).IsFalse();
         await Assert.That(simulator.SubscriptionDeliveries).IsEmpty();
@@ -1668,7 +1731,7 @@ public sealed class WorkspaceSubscriptionTests {
         await Assert.That(simulator.PendingSubscriptionFactCount).IsEqualTo(0);
         await Assert.That(deliveries.Count).IsEqualTo(2);
         await Assert.That(deliveries.All(delivery => delivery.Succeeded)).IsTrue();
-        await Assert.That(BoolProperty(simulator, "producer", run.InstanceId!, "published")).IsTrue();
+        await Assert.That(simulator.FindInstance("producer", run.InstanceId!)!.Stage).IsEqualTo("Published");
         await Assert.That(BoolProperty(simulator, "consumer", first.InstanceId!, "flag")).IsTrue();
         await Assert.That(BoolProperty(simulator, "consumer", second.InstanceId!, "flag")).IsTrue();
         await Assert.That(Convert.ToString(simulator.FindInstance("consumer", first.InstanceId!)!.Properties["seen"]))
@@ -1699,7 +1762,7 @@ public sealed class WorkspaceSubscriptionTests {
               flag: Boolean default(false)
               Never: policy { not flag }
               Blow: action require Never { }
-              when run Publish {
+              when run Published {
                 assign flag to true
                 invoke Blow
               }
@@ -1722,7 +1785,7 @@ public sealed class WorkspaceSubscriptionTests {
         await Assert.That(deliveries[0].Succeeded).IsFalse();
         await Assert.That(deliveries[0].Failure?.Kind).IsEqualTo(Poly.DomainModeling.Lowering.FailureKind.Policy);
         await Assert.That(simulator.PendingSubscriptionFactCount).IsEqualTo(1);
-        await Assert.That(BoolProperty(simulator, "producer", run.InstanceId!, "published")).IsTrue();
+        await Assert.That(simulator.FindInstance("producer", run.InstanceId!)!.Stage).IsEqualTo("Published");
         await Assert.That(BoolProperty(simulator, "consumer", tracker.InstanceId!, "flag")).IsFalse();
     }
 
@@ -1742,7 +1805,7 @@ public sealed class WorkspaceSubscriptionTests {
               Check: action require Allowed { }
               Block: action { assign Blocked to true }
               Unblock: action { assign Blocked to false }
-              when run Publish {
+              when run Published {
                 assign Count to Count + 1
                 invoke Check
               }
@@ -1759,8 +1822,10 @@ public sealed class WorkspaceSubscriptionTests {
         var block = simulator.Invoke("consumer", tracker.InstanceId!, "Block");
         await Assert.That(block.Succeeded).IsTrue().Because(block.Message ?? "");
         var first = simulator.Invoke("producer", run.InstanceId!, "Publish");
+        var reopen = simulator.Invoke("producer", run.InstanceId!, "Reopen");
         var second = simulator.Invoke("producer", run.InstanceId!, "Publish");
-        await Assert.That(first.Succeeded && second.Succeeded).IsTrue();
+        await Assert.That(first.Succeeded && reopen.Succeeded && second.Succeeded).IsTrue()
+            .Because($"{first.Message} | {reopen.Message} | {second.Message}");
         await Assert.That(simulator.PendingSubscriptionFactCount).IsEqualTo(2);
 
         var failed = simulator.Drain();
@@ -1768,7 +1833,7 @@ public sealed class WorkspaceSubscriptionTests {
         await Assert.That(failed[0].Succeeded).IsFalse();
         await Assert.That(failed[0].Version).IsEqualTo(1L);
         await Assert.That(simulator.PendingSubscriptionFactCount).IsEqualTo(2);
-        await Assert.That(BoolProperty(simulator, "producer", run.InstanceId!, "published")).IsTrue();
+        await Assert.That(simulator.FindInstance("producer", run.InstanceId!)!.Stage).IsEqualTo("Published");
         await Assert.That(Convert.ToInt64(simulator.FindInstance("consumer", tracker.InstanceId!)!.Properties["Count"]))
             .IsEqualTo(0L);
 
@@ -1792,8 +1857,10 @@ public sealed class WorkspaceSubscriptionTests {
 
             public entity Root key(Id) {
               Id: Text length(1, 64)
-              Fired: Boolean default(false)
-              public action Fire { assign Fired to true }
+              Draft: stage {
+                public action Fire { transition to Published }
+              }
+              Published: stage { }
             }
             """;
         const string a = """
@@ -1804,9 +1871,9 @@ public sealed class WorkspaceSubscriptionTests {
             public entity AEntity key(Id) {
               Id: Text length(1, 64)
               root: Root optional
-              Count: Number default(0)
-              public action Bump { assign Count to Count + 1 }
-              when root Fire { invoke Bump }
+              Idle: stage { }
+              Observed: stage { }
+              when root Published { transition to Observed }
             }
             """;
         const string b = """
@@ -1817,9 +1884,9 @@ public sealed class WorkspaceSubscriptionTests {
             public entity BEntity key(Id) {
               Id: Text length(1, 64)
               a: AEntity optional
-              Count: Number default(0)
-              public action Bump { assign Count to Count + 1 }
-              when a Bump { invoke Bump }
+              Idle: stage { }
+              Observed: stage { }
+              when a Observed { transition to Observed }
             }
             """;
         const string c = """
@@ -1830,9 +1897,9 @@ public sealed class WorkspaceSubscriptionTests {
             public entity CEntity key(Id) {
               Id: Text length(1, 64)
               b: BEntity optional
-              Count: Number default(0)
-              public action Bump { assign Count to Count + 1 }
-              when b Bump { invoke Bump }
+              Idle: stage { }
+              Observed: stage { }
+              when b Observed { transition to Observed }
             }
             """;
         const string d = """
@@ -1843,9 +1910,9 @@ public sealed class WorkspaceSubscriptionTests {
             public entity DEntity key(Id) {
               Id: Text length(1, 64)
               c: CEntity optional
-              Count: Number default(0)
-              public action Bump { assign Count to Count + 1 }
-              when c Bump { invoke Bump }
+              Idle: stage { }
+              Observed: stage { }
+              when c Observed { transition to Observed }
             }
             """;
         var compiled = CompileDocs(("p.poly", p), ("a.poly", a), ("b.poly", b), ("c.poly", c), ("d.poly", d));
@@ -1881,8 +1948,10 @@ public sealed class WorkspaceSubscriptionTests {
 
             public entity Run key(Id) {
               Id: Text
-              published: Boolean default(false)
-              public action Publish { assign published to true }
+              Draft: stage {
+                public action Publish { transition to Published }
+              }
+              Published: stage { }
             }
             """;
         const string consumer = """
@@ -1913,7 +1982,7 @@ public sealed class WorkspaceSubscriptionTests {
         await Assert.That(result.Succeeded).IsFalse();
         await Assert.That(result.Failure?.Kind).IsEqualTo(Poly.DomainModeling.Lowering.FailureKind.Constraint);
         await Assert.That(result.Failure?.Message).Contains("storage boundary").And.Contains("atomically");
-        await Assert.That(BoolProperty(simulator, "producer", run.InstanceId!, "published")).IsFalse();
+        await Assert.That(simulator.FindInstance("producer", run.InstanceId!)!.Stage).IsEqualTo("Draft");
         await Assert.That(BoolProperty(simulator, "consumer", tracker.InstanceId!, "flag")).IsFalse();
     }
 
@@ -1927,7 +1996,10 @@ public sealed class WorkspaceSubscriptionTests {
 
                 public entity E0 key(Id) {
                   Id: Text length(1, 64)
-                  public action Fire { }
+                  Draft: stage {
+                    public action Fire { transition to Observed }
+                  }
+                  Observed: stage { }
                 }
                 """),
         };
@@ -1941,9 +2013,9 @@ public sealed class WorkspaceSubscriptionTests {
                 public entity E{{index}} key(Id) {
                   Id: Text length(1, 64)
                   prev: E{{index - 1}} optional
-                  flag: Boolean default(false)
-                  when prev Fire { invoke Fire }
-                  public action Fire { assign flag to true }
+                  Idle: stage { }
+                  Observed: stage { }
+                  when prev Observed { transition to Observed }
                 }
                 """));
         }
@@ -1985,18 +2057,18 @@ public sealed class WorkspaceSubscriptionTests {
         var entity = domain.Types.OfType<Poly.DomainModeling.Ontology.Entity>().Single(candidate => candidate.Name == "Tracker");
         var duplicate = entry with { SubscriptionId = entry.SubscriptionId + "#2" };
         var collision = entry with {
-            SubscriptionId = "sub:Consumer.Tracker.-.run_.action.Publish",
+            SubscriptionId = "sub:Consumer.Tracker.-.run_.stage.Published",
             RelationshipName = "run_",
         };
         var stems = Poly.DomainModeling.Analysis.SubscriptionHookFacts.AllocateStems(
             entity, domain, [entry, duplicate, collision]);
-        await Assert.That(stems[entry.SubscriptionId]).IsEqualTo("TrackerRunPublish");
-        await Assert.That(stems[duplicate.SubscriptionId]).IsEqualTo("TrackerRunPublish2");
-        await Assert.That(stems[collision.SubscriptionId]).IsEqualTo("TrackerRunPublish3");
+        await Assert.That(stems[entry.SubscriptionId]).IsEqualTo("TrackerRunPublished");
+        await Assert.That(stems[duplicate.SubscriptionId]).IsEqualTo("TrackerRunPublished2");
+        await Assert.That(stems[collision.SubscriptionId]).IsEqualTo("TrackerRunPublished3");
         await Assert.That(Poly.DomainModeling.Analysis.SubscriptionHookFacts.ApplyMethodName(entry.SubscriptionId))
-            .IsEqualTo("ApplyTrackerRunPublish");
+            .IsEqualTo("ApplyTrackerRunPublished");
         await Assert.That(Poly.DomainModeling.Analysis.SubscriptionHookFacts.ConsumerActionMethodName(entry.SubscriptionId))
-            .IsEqualTo("ApplyTrackerRunPublishAsync");
+            .IsEqualTo("ApplyTrackerRunPublishedAsync");
         var hook = new Poly.DomainModeling.Analysis.SubscriptionHook(
             entry.SubscriptionId,
             entry.ConsumerDomainName,
@@ -2010,8 +2082,8 @@ public sealed class WorkspaceSubscriptionTests {
             entry.ProducerKeyPropertyName,
             []) { GeneratedName = stems[entry.SubscriptionId] };
         await Assert.That(Poly.DomainModeling.Analysis.SubscriptionHookFacts.InterfaceName(hook))
-            .IsEqualTo("ITrackerRunPublishSubscriber");
+            .IsEqualTo("ITrackerRunPublishedSubscriber");
         await Assert.That(Poly.DomainModeling.Analysis.SubscriptionHookFacts.HandlerParameterName(hook))
-            .IsEqualTo("trackerRunPublishSubscriber");
+            .IsEqualTo("trackerRunPublishedSubscriber");
     }
 }

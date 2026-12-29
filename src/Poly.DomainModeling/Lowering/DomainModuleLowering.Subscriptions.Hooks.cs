@@ -12,9 +12,10 @@ using Action = Poly.DomainModeling.Ontology.Action;
 
 namespace Poly.DomainModeling.Lowering;
 
-// Subscriber-only subscription hooks: producer-side hook dispatch and workspace parameter
-// contributions. A producer action increments its subscription version and calls each hook
-// subscribed to its observable through a threaded interface parameter.
+// Subscriber-only subscription hooks: producer-side stage-entry hook dispatch and workspace
+// parameter contributions. A producer action that transitions into a subscribed stage increments
+// its subscription version and calls each matching hook through a threaded interface parameter;
+// creating an instance into a subscribed initial stage dispatches create-time hooks.
 public sealed partial class DomainModuleLowering {
     internal const string SubscriptionVersionFieldName = "_subscriptionVersion";
 
@@ -87,10 +88,10 @@ public sealed partial class DomainModuleLowering {
             ])));
         }
         var subIndex = 0;
-        foreach (var group in subscriptionHooks.GroupBy(hook => (hook.ObservableKind, hook.ObservableName))) {
+        foreach (var group in subscriptionHooks.GroupBy(hook => hook.ObservableName)) {
             var condition = new Equal(
                 new Member(subject, "CurrentStage"),
-                new Member(new NamedTypeReference(stageEnumTypeName), group.Key.ObservableName));
+                new Member(new NamedTypeReference(stageEnumTypeName), group.Key));
             var groupNodes = new List<Node>();
             foreach (var hook in group) {
                 var index = subIndex++;
@@ -166,9 +167,8 @@ public sealed partial class DomainModuleLowering {
                 Body: new Block([new Return(successValue)]),
                 AccessModifier: AccessModifier.Private));
         }
-        var hasStageSubHook = subscriptionHooks.Any(hook => hook.ObservableKind == SubscriptionObservableKind.Stage);
         Variable? stageBefore = null;
-        if (hasStageSubHook && stageEnumTypeName is not null) {
+        if (stageEnumTypeName is not null) {
             stageBefore = new Variable("__stageBefore");
             locals.Add(stageBefore);
             prologue.Add(new Assignment(stageBefore, new Member(new ThisReference(), "CurrentStage")));
@@ -189,26 +189,21 @@ public sealed partial class DomainModuleLowering {
             ])));
         }
         var subIndex = 0;
-        var hasStage = false;
         var versionMember = new Member(new ThisReference(), versionFieldName);
         var groups = new List<(Node? Condition, List<Node> Nodes)>();
-        foreach (var group in subscriptionHooks.GroupBy(hook => (hook.ObservableKind, hook.ObservableName))) {
-            Node? condition = null;
-            if (group.Key.ObservableKind == SubscriptionObservableKind.Stage) {
-                hasStage = true;
-                if (stageEnumTypeName is null) {
-                    subIndex += group.Count();
-                    continue;
-                }
-                var current = new Equal(
-                    new Member(subject, "CurrentStage"),
-                    new Member(new NamedTypeReference(stageEnumTypeName), group.Key.ObservableName));
-                condition = new Poly.AbstractSyntax.Nodes.And(
-                    current,
-                    new NotEqual(
-                        stageBefore!,
-                        new Member(new NamedTypeReference(stageEnumTypeName), group.Key.ObservableName)));
+        foreach (var group in subscriptionHooks.GroupBy(hook => hook.ObservableName)) {
+            if (stageEnumTypeName is null) {
+                subIndex += group.Count();
+                continue;
             }
+            var current = new Equal(
+                new Member(subject, "CurrentStage"),
+                new Member(new NamedTypeReference(stageEnumTypeName), group.Key));
+            Node? condition = new Poly.AbstractSyntax.Nodes.And(
+                current,
+                new NotEqual(
+                    stageBefore!,
+                    new Member(new NamedTypeReference(stageEnumTypeName), group.Key)));
             var groupNodes = new List<Node>();
             foreach (var hook in group) {
                 var index = subIndex++;
@@ -267,7 +262,7 @@ public sealed partial class DomainModuleLowering {
                 guardedGroups.Add(new IfStatement(condition!, new Block(groupNodes)));
             success.Add(new IfStatement(combined, new Block(guardedGroups)));
         }
-        if (hasStage && stageBefore is null)
+        if (stageBefore is null)
             prologue.Clear();
         return (prologue, success, locals);
     }
@@ -411,7 +406,7 @@ public sealed partial class DomainModuleLowering {
                     string.Equals(candidate.Name, group.Key, StringComparison.Ordinal));
                 if (method is null)
                     continue;
-                var actionHooks = SubscriptionHooksForAction(hooks, group.Key, [.. group]);
+                var actionHooks = SubscriptionHooksForAction(hooks, [.. group]);
                 if (actionHooks.Count == 0)
                     continue;
                 contributions.Add(new MethodContribution(

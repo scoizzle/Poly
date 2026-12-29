@@ -23,8 +23,10 @@ public sealed class DerivedStoredKeyGenerationTests {
 
         public entity Run key(Id) {
           Id: Text unique prefixed("run_")
-          fired: Boolean default(false)
-          public action Fire (note: Text) { assign fired to true }
+          Draft: stage {
+            public action Fire (note: Text) { transition to Fired }
+          }
+          Fired: stage { }
         }
         """;
 
@@ -46,7 +48,7 @@ public sealed class DerivedStoredKeyGenerationTests {
           Mirror: action () {
             assign label to runId
           }
-          when run Fire {
+          when run Fired {
             assign fired to true
           }
         }

@@ -120,7 +120,7 @@ public class DomainFactsTests {
               draftRecorded: Boolean default(false)
               titleCopy: Text default("")
               run: Run optional
-              when run PublishDraft as r {
+              when run Published as r {
                 assign draftRecorded to true
                 assign titleCopy to r Title
               }
@@ -133,23 +133,23 @@ public class DomainFactsTests {
         var data = (AnalysisData)response.Data!;
         await Assert.That(data.SubscriptionPlans).IsNotNull();
         var plan = data.SubscriptionPlans!.Single(p => p.RelationshipName == "run");
-        await Assert.That(plan.ObservableKinds).Contains("Action");
-        await Assert.That(plan.ObservableNames).Contains("PublishDraft");
+        await Assert.That(plan.ObservableKinds).Contains("Stage");
+        await Assert.That(plan.ObservableNames).Contains("Published");
         await Assert.That(plan.ProducerEntityNames).Contains("Run");
         await Assert.That(plan.CarriedFields).Contains("Title");
-        await Assert.That(plan.CommitGroups).Contains("inline:Demo.Run.PublishDraft");
+        await Assert.That(plan.CommitGroups).Contains("inline:Demo.Run.Published");
         await Assert.That(data.CommitGroups).IsNotNull();
-        var group = data.CommitGroups!.Single(g => g.CommitGroup == "inline:Demo.Run.PublishDraft");
-        await Assert.That(group.ObservableKind).IsEqualTo("Action");
-        await Assert.That(group.ObservableName).IsEqualTo("PublishDraft");
+        var group = data.CommitGroups!.Single(g => g.CommitGroup == "inline:Demo.Run.Published");
+        await Assert.That(group.ObservableKind).IsEqualTo("Stage");
+        await Assert.That(group.ObservableName).IsEqualTo("Published");
         await Assert.That(group.SubscriberSteps.Single().ConsumerEntityName).IsEqualTo("Tracker");
         await Assert.That(group.SubscriberSteps.Single().CarriedFields).Contains("Title");
 
         var json = JsonSerializer.Serialize(response);
         await Assert.That(json).Contains("\"commitGroups\":[");
-        await Assert.That(json).Contains("inline:Demo.Run.PublishDraft");
+        await Assert.That(json).Contains("inline:Demo.Run.Published");
         await Assert.That(json).Contains("\"carriedFields\":[");
-        await Assert.That(json).Contains("\"observableKind\":\"Action\"");
+        await Assert.That(json).Contains("\"observableKind\":\"Stage\"");
     }
 
     [Test]

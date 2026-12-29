@@ -159,7 +159,10 @@ public class ReviewCommandTests {
 
             public entity Run key(Id) {
               Id: Text
-              public action Publish { }
+              Draft: stage {
+                public action Publish { transition to Published }
+              }
+              Published: stage { }
             }
             """);
         Write(dir, "consumer.poly", """
@@ -171,7 +174,7 @@ public class ReviewCommandTests {
               Id: Text length(1, 64)
               run: Run optional
               flag: Boolean default(false)
-              when run Publish { assign flag to true }
+              when run Published { assign flag to true }
             }
             """);
         Write(dir, "cycle.poly", """
@@ -182,18 +185,23 @@ public class ReviewCommandTests {
               Id: Text
               b: B optional
               Count: Number default(0)
-              when b Ping {
+              when b One {
                 if (Count >= 0) {
                   assign Count to Count + 1
-                  invoke b.Ping
+                  invoke b.Toggle
+                  invoke b.Toggle
                 }
               }
             }
 
             B: entity key(Id) {
               Id: Text
-              Count: Number default(0)
-              Ping: action { assign Count to Count + 1 }
+              Idle: stage {
+                Toggle: action { transition to One }
+              }
+              One: stage {
+                Toggle: action { transition to Idle }
+              }
             }
             """);
 
@@ -202,19 +210,19 @@ public class ReviewCommandTests {
         var items = JsonNode.Parse(jsonRun.Out)!.AsArray();
         var groups = items.Where(item => (string)item!["kind"]! == "commit-group").ToList();
         await Assert.That(groups.Count).IsEqualTo(2);
-        var boundary = groups.Single(item => (string)item!["name"]! == "boundary:Producer.Run.Publish")!;
+        var boundary = groups.Single(item => (string)item!["name"]! == "boundary:Producer.Run.Published")!;
         await Assert.That((bool)boundary["isBoundary"]!).IsTrue();
         await Assert.That((string)boundary["boundaryReason"]!).Contains("sqlite").And.Contains("sqlserver");
         var steps = boundary["subscriberSteps"]!.AsArray();
         await Assert.That(steps.Count).IsEqualTo(1);
         await Assert.That((string)steps[0]!).Contains("Consumer.Tracker");
-        var backstop = groups.Single(item => ((string)item!["name"]!).Contains("Cycle.B.Ping"))!;
+        var backstop = groups.Single(item => ((string)item!["name"]!).Contains("Cycle.B.One"))!;
         await Assert.That((bool)backstop["requiresCycleBackstop"]!).IsTrue();
         await Assert.That((bool)backstop["cycleTerminationProven"]!).IsFalse();
 
         var textRun = Run(["outline", dir]);
         await Assert.That(textRun.Exit).IsEqualTo(0).Because(textRun.Err);
-        await Assert.That(textRun.Out).Contains("commit-group  commit-group boundary:Producer.Run.Publish");
+        await Assert.That(textRun.Out).Contains("commit-group  commit-group boundary:Producer.Run.Published");
         await Assert.That(textRun.Out).Contains("reason=");
         await Assert.That(textRun.Out).Contains("requiresCycleBackstop=True");
     }

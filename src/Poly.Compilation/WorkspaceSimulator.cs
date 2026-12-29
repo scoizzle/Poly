@@ -25,7 +25,7 @@ public enum WorkspaceDeliveryMode {
     DeferredExternalRelay,
 }
 
-/// <summary>One subscriber-only subscription fact observed at a producer action/stage/creation boundary.</summary>
+/// <summary>One subscriber-only subscription fact observed at a producer stage-entry boundary (transition or create).</summary>
 public sealed record WorkspaceSubscriptionFact(
     string FactId,
     string SubscriptionId,
@@ -101,7 +101,8 @@ public sealed record WorkspaceSimStep(
 /// Deterministic multi-domain workspace simulator over per-domain lowered modules. Each domain
 /// keeps its own <see cref="ModuleInstanceExecutor"/> and instance dictionary (no shared entity
 /// graph). Owned-domain delivery is synchronous in the caller's execution context by default: a
-/// successful producer action or stage entry observed by a subscriber subscription is delivered
+/// producer stage entry (a stage transition performed by an action, or creation into an initial
+/// stage) observed by a subscriber subscription is delivered
 /// immediately to its receiver rows in deterministic consumer order (each receiver its own
 /// domain run; dispatch stops at the first failed delivery and rolls the whole step back
 /// atomically, producer and receiver mutations alike). <see cref="WorkspaceDeliveryMode.DeferredExternalRelay"/> is the
@@ -706,8 +707,8 @@ public sealed class WorkspaceSimulator {
         var nextVersion = state.VersionOf(target.Id) + 1;
         List<WorkspaceSubscriptionFact> ownFacts = [];
         if (triggerSubscriptions) {
-            var (observedFacts, factFailure) = ObserveActionFacts(
-                state, target, actionName, stageBefore, stageAfter, nextVersion, hop: 0);
+            var (observedFacts, factFailure) = ObserveStageEntryFacts(
+                state, target, stageBefore, stageAfter, nextVersion, hop: 0);
             if (factFailure is not null)
                 return StepFailure("invoke", state.Id, instanceId, factFailure, factFailure.Message);
             ownFacts = observedFacts;
@@ -869,8 +870,8 @@ public sealed class WorkspaceSimulator {
         producer.Revision++;
         var stageAfter = StageOf(producer.Domain, instance);
         var nextVersion = producer.VersionOf(instance.Id) + 1;
-        var (facts, factFailure) = ObserveActionFacts(
-            producer, instance, action.Name, stageBefore, stageAfter, nextVersion, hop: 0);
+        var (facts, factFailure) = ObserveStageEntryFacts(
+            producer, instance, stageBefore, stageAfter, nextVersion, hop: 0);
         if (factFailure is not null)
             return CrossDomainFailure(factFailure.Kind, factFailure.Message,
                 factFailure.ElementPath ?? path, factFailure.Guard);
@@ -1009,7 +1010,7 @@ public sealed class WorkspaceSimulator {
 
     private sealed record LocalInvocationCandidate(
         string ActionName,
-        IReadOnlyList<(ModuleInstance Target, string Signature)> Targets);
+        IReadOnlyList<(ModuleInstance Target, string Signature, string? StageBefore)> Targets);
 
     private sealed class SubscriptionDispatchGroup {
         private readonly Dictionary<(string SubscriptionId, string ReceiverKey), int> _counts = new();
@@ -1039,28 +1040,23 @@ public sealed class WorkspaceSimulator {
         DomainState producer, ModuleInstance target, string? stageAfter) =>
         ObserveFiredSubscriptionFacts(
             producer, target,
-            entry => entry.ObservableKind == SubscriptionObservableKind.Stage
-                && entry.FiresOnCreate
+            entry => entry.FiresOnCreate
                 && stageAfter is not null
                 && string.Equals(entry.ObservableName, stageAfter, StringComparison.Ordinal),
             version: 0, hop: 0);
 
-    private (List<WorkspaceSubscriptionFact> Facts, ModuleFailure? Failure) ObserveActionFacts(
+    private (List<WorkspaceSubscriptionFact> Facts, ModuleFailure? Failure) ObserveStageEntryFacts(
         DomainState producer,
         ModuleInstance target,
-        string actionName,
         string? stageBefore,
         string? stageAfter,
         long version,
         int hop) =>
         ObserveFiredSubscriptionFacts(
             producer, target,
-            entry => (entry.ObservableKind == SubscriptionObservableKind.Action
-                    && string.Equals(entry.ObservableName, actionName, StringComparison.Ordinal))
-                || (entry.ObservableKind == SubscriptionObservableKind.Stage
-                    && stageAfter is not null
-                    && string.Equals(entry.ObservableName, stageAfter, StringComparison.Ordinal)
-                    && !string.Equals(stageBefore, stageAfter, StringComparison.Ordinal)),
+            entry => stageAfter is not null
+                && string.Equals(entry.ObservableName, stageAfter, StringComparison.Ordinal)
+                && !string.Equals(stageBefore, stageAfter, StringComparison.Ordinal),
             version, hop);
 
     private (List<WorkspaceSubscriptionFact> Facts, ModuleFailure? Failure) ObserveFiredSubscriptionFacts(
@@ -1077,8 +1073,7 @@ public sealed class WorkspaceSimulator {
                     || !string.Equals(entry.ProducerEntityName, target.EntityName, StringComparison.Ordinal))
                     continue;
                 // Same-domain stage observables are still fired in-process by entity lowering.
-                if (entry.ObservableKind == SubscriptionObservableKind.Stage
-                    && string.Equals(entry.ConsumerDomainName, producer.Domain.Name, StringComparison.Ordinal))
+                if (string.Equals(entry.ConsumerDomainName, producer.Domain.Name, StringComparison.Ordinal))
                     continue;
                 if (!fires(entry))
                     continue;
@@ -1266,8 +1261,7 @@ public sealed class WorkspaceSimulator {
     }
 
     private static bool SameDomainStage(SubscriptionPlanEntry entry) =>
-        entry.ObservableKind == SubscriptionObservableKind.Stage
-        && string.Equals(entry.ConsumerDomainName, entry.ProducerDomainName, StringComparison.Ordinal);
+        string.Equals(entry.ConsumerDomainName, entry.ProducerDomainName, StringComparison.Ordinal);
 
     private static IEnumerable<(string ActionName, string? TargetEntityName, string? RelationshipName)> InvokedActions(
         Effect effect,
@@ -1375,7 +1369,7 @@ public sealed class WorkspaceSimulator {
                 [.. targets
                     .GroupBy(target => target.Id, StringComparer.Ordinal)
                     .Select(group => group.First())
-                    .Select(target => (target, BagSignature(target)))]));
+                    .Select(target => (target, BagSignature(target), StageOf(consumer.Domain, target)))]));
         }
         return candidates;
     }
@@ -1485,31 +1479,11 @@ public sealed class WorkspaceSimulator {
                 nestedRawFacts.Add(NestedFact(fact, crossFact));
 
             var stageAfter = StageOf(consumer.Domain, receiver);
-            var invoked = new List<(string ActionName, List<ModuleInstance> Targets)>();
-            foreach (var candidate in invocationCandidates) {
-                var changed = candidate.Targets
-                    .Where(item => !string.Equals(item.Signature, BagSignature(item.Target), StringComparison.Ordinal))
-                    .Select(item => item.Target)
-                    .ToList();
-                if (changed.Count > 0)
-                    invoked.Add((candidate.ActionName, changed));
-            }
-            var selfActions = invoked
-                .Where(item => item.Targets.Count == 1 && ReferenceEquals(item.Targets[0], receiver))
-                .Select(item => item.ActionName)
-                .ToHashSet(StringComparer.Ordinal);
             ModuleFailure? nestedFailure = null;
-            if (stageAfter != stageBefore || selfActions.Count > 0) {
+            if (stageAfter is not null && !string.Equals(stageBefore, stageAfter, StringComparison.Ordinal)) {
                 var nextVersion = consumer.VersionOf(receiver.Id) + 1;
-                var (selfFacts, selfFailure) = ObserveFiredSubscriptionFacts(
-                    consumer, receiver,
-                    candidate => (candidate.ObservableKind == SubscriptionObservableKind.Action
-                            && selfActions.Contains(candidate.ObservableName))
-                        || (candidate.ObservableKind == SubscriptionObservableKind.Stage
-                            && stageAfter is not null
-                            && !string.Equals(stageBefore, stageAfter, StringComparison.Ordinal)
-                            && string.Equals(candidate.ObservableName, stageAfter, StringComparison.Ordinal)),
-                    nextVersion, fact.Hop);
+                var (selfFacts, selfFailure) = ObserveStageEntryFacts(
+                    consumer, receiver, stageBefore, stageAfter, nextVersion, fact.Hop);
                 if (selfFailure is not null) {
                     nestedFailure = selfFailure;
                 }
@@ -1520,23 +1494,25 @@ public sealed class WorkspaceSimulator {
                 }
             }
             if (nestedFailure is null) {
-                foreach (var groupInvoke in invoked) {
-                    foreach (var target in groupInvoke.Targets) {
+                foreach (var candidate in invocationCandidates) {
+                    foreach (var item in candidate.Targets) {
+                        var target = item.Target;
                         if (ReferenceEquals(target, receiver))
                             continue;
+                        var targetStageAfter = StageOf(consumer.Domain, target);
+                        if (targetStageAfter is null
+                            || string.Equals(item.StageBefore, targetStageAfter, StringComparison.Ordinal))
+                            continue;
                         var nextVersion = consumer.VersionOf(target.Id) + 1;
-                        var (actionFacts, actionFailure) = ObserveFiredSubscriptionFacts(
-                            consumer, target,
-                            candidate => candidate.ObservableKind == SubscriptionObservableKind.Action
-                                && string.Equals(candidate.ObservableName, groupInvoke.ActionName, StringComparison.Ordinal),
-                            nextVersion, fact.Hop);
-                        if (actionFailure is not null) {
-                            nestedFailure = actionFailure;
+                        var (stageFacts, stageFailure) = ObserveStageEntryFacts(
+                            consumer, target, item.StageBefore, targetStageAfter, nextVersion, fact.Hop);
+                        if (stageFailure is not null) {
+                            nestedFailure = stageFailure;
                             break;
                         }
-                        if (actionFacts.Count > 0) {
+                        if (stageFacts.Count > 0) {
                             consumer.AdvanceVersion(target.Id);
-                            nestedRawFacts.AddRange(actionFacts.Select(nested => NestedFact(fact, nested)));
+                            nestedRawFacts.AddRange(stageFacts.Select(nested => NestedFact(fact, nested)));
                         }
                     }
                     if (nestedFailure is not null)

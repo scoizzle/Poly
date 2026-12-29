@@ -1201,7 +1201,7 @@ public class PolyCliTests {
     }
 
     [Test]
-    public async Task Simulate_DirectoryWorkspace_DefaultSynchronousDispatch_DrainRefusesOwnedInProcess() {
+    public async Task Simulate_DirectoryWorkspace_DefaultSynchronousDispatch_DrainIsNoOpForOwnedInProcess() {
         var dir = HostingTestSupport.TempDir();
         Write(dir, "authoring.poly", V13Authoring);
         Write(dir, "realtime.poly", V13Realtime);
@@ -1217,7 +1217,7 @@ public class PolyCliTests {
 
         var (exit, stdout, stderr) = Run(["simulate", dir, "--steps", steps, "--format", "json"]);
 
-        await Assert.That(exit).IsEqualTo(1).Because(stdout + stderr);
+        await Assert.That(exit).IsEqualTo(0).Because(stdout + stderr);
         var trace = JsonNode.Parse(stdout)!["trace"]!.AsArray();
         var invoke = trace.Single(entry => (string?)entry!["op"] == "invoke")!;
         await Assert.That((bool)invoke["ok"]!).IsTrue();
@@ -1226,7 +1226,8 @@ public class PolyCliTests {
         var get = trace.Single(entry => (string?)entry!["op"] == "get")!;
         await Assert.That((string?)get["message"]!).Contains("Revision=7");
         var drain = trace.Single(entry => (string?)entry!["op"] == "drain")!;
-        await Assert.That((bool)drain["ok"]!).IsFalse();
+        await Assert.That((bool)drain["ok"]!).IsTrue();
+        await Assert.That((string?)drain["message"]!).Contains("No pending external relay subscription facts");
     }
 
     [Test]

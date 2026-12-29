@@ -32,8 +32,7 @@ internal static class SpanningInvariantFacts {
         Entity consumerEntity,
         string producerEntityName,
         ImportedContract? contract,
-        SubscriptionObservableKind observableKind,
-        string observableName,
+        string stageName,
         IReadOnlyList<Effect> effects,
         Domain? producerDomain = null,
         Entity? producerEntity = null) {
@@ -56,18 +55,27 @@ internal static class SpanningInvariantFacts {
         }
 
         if (producerDomain is not null && producerEntity is not null) {
-            CheckProducerDomain(producerDomain, producerEntity, consumerEntity, observableKind, observableName, written, Check);
+            CheckProducerDomain(producerDomain, producerEntity, consumerEntity, stageName, written, Check);
         }
         if (contract is not null) {
             var surface = contract.EntitySurfaces.FirstOrDefault(candidate =>
                 string.Equals(candidate.Entity, producerEntity?.Name ?? producerEntityName, StringComparison.Ordinal));
-            // A boundary subscription through an imported contract carries the producer action's
-            // surface preconditions (named action/stage policies and require markers). Inspect them
-            // for direct references to subscriber-written state; a bare producer property or an
-            // unresolved producer navigation leaf is not a subscriber reference.
-            if (surface is not null && observableKind == SubscriptionObservableKind.Action) {
+            // A boundary stage subscription through an imported contract carries the commit-time
+            // guarantees of actions transitioning into the watched stage (their surface
+            // preconditions) plus the destination stage policies. Inspect them for direct
+            // references to subscriber-written state; a bare producer property or an unresolved
+            // producer navigation leaf is not a subscriber reference.
+            if (surface is not null) {
+                if (surface.StagePolicies.TryGetValue(stageName, out var stagePolicies)) {
+                    foreach (var policy in stagePolicies) {
+                        if (!PolicyNegation.IsMarker(policy)) {
+                            Check($"producer stage '{surface.Entity}.{stageName}' policy '{policy.Name}'",
+                                policy.Expression);
+                        }
+                    }
+                }
                 foreach (var action in surface.Actions.Where(candidate =>
-                             string.Equals(candidate.Name, observableName, StringComparison.Ordinal))) {
+                             candidate.TransitionTargets.Contains(stageName, StringComparer.Ordinal))) {
                     foreach (var precondition in action.Preconditions) {
                         Check($"producer action '{surface.Entity}.{action.Name}' precondition '{precondition.Name}'",
                             precondition.Expression);
@@ -82,8 +90,7 @@ internal static class SpanningInvariantFacts {
         Domain producerDomain,
         Entity producerEntity,
         Entity consumerEntity,
-        SubscriptionObservableKind observableKind,
-        string observableName,
+        string stageName,
         IReadOnlySet<string> written,
         Action<string, DomainExpression> check) {
         foreach (var policy in producerEntity.Policies) {
@@ -112,19 +119,17 @@ internal static class SpanningInvariantFacts {
             }
         }
 
-        var actions = producerEntity.Actions
-            .Concat(producerEntity.Stages.SelectMany(stage => stage.Actions))
-            .Where(action => MatchesAction(action, observableKind, observableName))
-            .ToList();
-        if (observableKind == SubscriptionObservableKind.Stage && actions.Count == 0) {
-            foreach (var stage in producerEntity.Stages.Where(stage =>
-                         string.Equals(stage.Name, observableName, StringComparison.Ordinal))) {
-                foreach (var policy in stage.Policies) {
-                    if (!PolicyNegation.IsMarker(policy))
-                        check($"producer stage '{producerEntity.Name}.{stage.Name}' policy '{policy.Name}'", policy.Expression);
-                }
+        foreach (var stage in producerEntity.Stages.Where(stage =>
+                     string.Equals(stage.Name, stageName, StringComparison.Ordinal))) {
+            foreach (var policy in stage.Policies) {
+                if (!PolicyNegation.IsMarker(policy))
+                    check($"producer stage '{producerEntity.Name}.{stage.Name}' policy '{policy.Name}'", policy.Expression);
             }
         }
+        var actions = producerEntity.Actions
+            .Concat(producerEntity.Stages.SelectMany(stage => stage.Actions))
+            .Where(action => TransitionsInto(action, stageName))
+            .ToList();
         foreach (var action in actions) {
             foreach (var policy in action.Policies) {
                 if (PolicyNegation.IsMarker(policy))
@@ -141,6 +146,8 @@ internal static class SpanningInvariantFacts {
             var destinations = new List<string>();
             CollectTransitionTargets(action.Effects, destinations);
             foreach (var destination in destinations.Distinct(StringComparer.Ordinal)) {
+                if (string.Equals(destination, stageName, StringComparison.Ordinal))
+                    continue;
                 var stage = producerEntity.Stages.FirstOrDefault(candidate =>
                     string.Equals(candidate.Name, destination, StringComparison.Ordinal));
                 if (stage is null)
@@ -153,11 +160,10 @@ internal static class SpanningInvariantFacts {
         }
     }
 
-    private static bool MatchesAction(Action action, SubscriptionObservableKind observableKind, string observableName) {
-        if (observableKind != SubscriptionObservableKind.Action
-            || !string.Equals(action.Name, observableName, StringComparison.Ordinal))
-            return false;
-        return true;
+    private static bool TransitionsInto(Action action, string stageName) {
+        var targets = new List<string>();
+        CollectTransitionTargets(action.Effects, targets);
+        return targets.Contains(stageName, StringComparer.Ordinal);
     }
 
     private static void CheckConstraint(

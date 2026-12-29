@@ -8,8 +8,9 @@ using Poly.Extensions.Product;
 namespace Poly.Tests.DomainModeling.Analysis;
 
 /// <summary>
-/// Subscriber-only subscription observables: action completions, cross-domain public entities,
-/// ambiguity/missing/wrong-entity refusals, carried fields, commit groups and cycle metadata.
+/// Subscriber-only subscription observables: stage entry resolution, cross-domain public
+/// entities, action-name refusal, missing/wrong-entity refusals, carried fields, commit groups
+/// and cycle metadata.
 /// </summary>
 public sealed class SubscriberObservableAnalysisTests {
     private static Domain ParseDomain(string poly) {
@@ -45,8 +46,40 @@ public sealed class SubscriberObservableAnalysisTests {
         string.Join("; ", result.Diagnostics.Select(d => $"{d.Code}: {d.Message}"));
 
     [Test]
-    public async Task Parse_ActionCompletionSubscription_RoundTripsAndPrints() {
+    public async Task Parse_StageSubscription_RoundTripsAndPrints() {
         const string source = """
+            domain Test
+
+            Run: entity {
+              Id: Text
+              Draft: stage {
+                PublishDraft: action { transition to Published }
+              }
+              Published: stage { }
+            }
+
+            Tracker: entity {
+              draftRecorded: Boolean default(false)
+              run: Run optional
+              when run Published { assign draftRecorded to true }
+            }
+            """;
+        var domain = ParseDomain(source);
+        var tracker = domain.Types.OfType<Entity>().Single(e => e.Name == "Tracker");
+        var sub = tracker.Subscriptions.Single();
+        await Assert.That(sub.StageNames).IsEquivalentTo(["Published"]);
+
+        var printed = new DomainDslPrinter().Print(domain);
+        await Assert.That(printed).Contains("when run Published");
+        var reparsed = ParseDomain(printed);
+        var reparsedSub = reparsed.Types.OfType<Entity>().Single(e => e.Name == "Tracker").Subscriptions.Single();
+        await Assert.That(reparsedSub.StageNames).IsEquivalentTo(["Published"]);
+        await Assert.That(Errors(TestCatalogs.Analyze(domain))).IsEmpty();
+    }
+
+    [Test]
+    public async Task Analyze_ActionNameSubscription_EmitsPositionedDMSS015WithStageSuggestion() {
+        var analysis = AnalyzeDsl("""
             domain Test
 
             Run: entity {
@@ -62,22 +95,20 @@ public sealed class SubscriberObservableAnalysisTests {
               run: Run optional
               when run PublishDraft { assign draftRecorded to true }
             }
-            """;
-        var domain = ParseDomain(source);
-        var tracker = domain.Types.OfType<Entity>().Single(e => e.Name == "Tracker");
-        var sub = tracker.Subscriptions.Single();
-        await Assert.That(sub.StageNames).IsEquivalentTo(["PublishDraft"]);
-
-        var printed = new DomainDslPrinter().Print(domain);
-        await Assert.That(printed).Contains("when run PublishDraft");
-        var reparsed = ParseDomain(printed);
-        var reparsedSub = reparsed.Types.OfType<Entity>().Single(e => e.Name == "Tracker").Subscriptions.Single();
-        await Assert.That(reparsedSub.StageNames).IsEquivalentTo(["PublishDraft"]);
-        await Assert.That(Errors(TestCatalogs.Analyze(domain))).IsEmpty();
+            """);
+        var error = Errors(analysis).Single(d =>
+            d.Code == DomainModelDiagnosticCodes.SubscriptionActionObservableNotSupported);
+        await Assert.That(error.Severity).IsEqualTo(DiagnosticSeverity.Error);
+        await Assert.That(error.Node is StageSubscription).IsTrue();
+        await Assert.That(error.Message).Contains("PublishDraft");
+        await Assert.That(error.Message).Contains("Run");
+        await Assert.That(error.Message).Contains("Published");
+        await Assert.That(error.Message).Contains("stage entry");
+        await Assert.That(error.Message).Contains("Action-completion subscriptions are not supported");
     }
 
     [Test]
-    public async Task Analyze_ActionObservable_SameDomain_PublishesPlanEntry() {
+    public async Task Analyze_StageObservable_SameDomain_PublishesStagePlanEntry() {
         const string source = """
             domain Test
 
@@ -92,7 +123,7 @@ public sealed class SubscriberObservableAnalysisTests {
             Tracker: entity {
               draftRecorded: Boolean default(false)
               run: Run optional
-              when run PublishDraft { assign draftRecorded to true }
+              when run Published { assign draftRecorded to true }
             }
             """;
         var domain = ParseDomain(source);
@@ -102,32 +133,30 @@ public sealed class SubscriberObservableAnalysisTests {
         var plan = analysis.GetMetadata<DomainSubscriptionPlanMetadata>(domain);
         await Assert.That(plan).IsNotNull();
         var entry = plan!.Entries.Single();
-        await Assert.That(entry.ObservableKind).IsEqualTo(SubscriptionObservableKind.Action);
-        await Assert.That(entry.ObservableName).IsEqualTo("PublishDraft");
+        await Assert.That(entry.ObservableKind).IsEqualTo(SubscriptionObservableKind.Stage);
+        await Assert.That(entry.ObservableName).IsEqualTo("Published");
         await Assert.That(entry.ProducerEntityName).IsEqualTo("Run");
         await Assert.That(entry.ProducerKeyPropertyName).IsEqualTo("Id");
         await Assert.That(entry.ReceiverKeyPropertyName).IsNull();
         await Assert.That(entry.ReceiverRelationshipRequired).IsFalse();
         await Assert.That(entry.FiresOnCreate).IsFalse();
         await Assert.That(entry.IsStateless).IsFalse();
-        await Assert.That(entry.CommitGroup).IsEqualTo("inline:Test.Run.PublishDraft");
+        await Assert.That(entry.CommitGroup).IsEqualTo("inline:Test.Run.Published");
         await Assert.That(entry.IsBoundary).IsFalse();
         await Assert.That(entry.SpanningInvariantConflict).IsFalse();
         await Assert.That(entry.CycleTerminationProven).IsTrue();
         await Assert.That(entry.RequiresCycleBackstop).IsFalse();
 
-        // Dispatch plan keeps action names out of the stage set.
         var dispatch = analysis.GetMetadata<SubscriptionDispatchPlanMetadata>(
             domain.Types.OfType<Entity>().Single(e => e.Name == "Tracker"));
         var dispatchEntry = dispatch!.ByRelationshipName["run"].Single();
-        await Assert.That(dispatchEntry.StageNames).IsEmpty();
-        await Assert.That(dispatchEntry.ActionNames).Contains("PublishDraft");
-        await Assert.That(dispatchEntry.Observables.Single().Kind).IsEqualTo(SubscriptionObservableKind.Action);
+        await Assert.That(dispatchEntry.StageNames).Contains("Published");
+        await Assert.That(dispatchEntry.Observables.Single().Kind).IsEqualTo(SubscriptionObservableKind.Stage);
     }
 
     [Test]
-    public async Task Analyze_ActionAndStageAmbiguous_Refused() {
-        var errors = Errors(AnalyzeDsl("""
+    public async Task Analyze_StageNameCollidingWithAction_ResolvesStage() {
+        var domain = ParseDomain("""
             domain Test
             Target: entity {
               Done: stage { Done: action { } }
@@ -136,8 +165,12 @@ public sealed class SubscriberObservableAnalysisTests {
               target: Target optional
               when target Done { }
             }
-            """));
-        await Assert.That(errors.Any(d => d.Code == DomainModelDiagnosticCodes.SubscriptionObservableAmbiguous)).IsTrue();
+            """);
+        var analysis = TestCatalogs.Analyze(domain);
+        await Assert.That(Errors(analysis)).IsEmpty().Because(string.Join("; ", Errors(analysis).Select(d => d.Message)));
+        var entry = analysis.GetMetadata<DomainSubscriptionPlanMetadata>(domain)!.Entries.Single();
+        await Assert.That(entry.ObservableKind).IsEqualTo(SubscriptionObservableKind.Stage);
+        await Assert.That(entry.ObservableName).IsEqualTo("Done");
     }
 
     [Test]
@@ -244,21 +277,22 @@ public sealed class SubscriberObservableAnalysisTests {
             Target: entity initial(Ready) {
               Draft: stage { }
               Ready: stage { Done: action { } }
+              Later: stage { }
             }
             Watcher: entity {
               Note: Text optional
               target: Target optional
               when target Ready { assign Note to "ready" }
-              when target Done { assign Note to "done" }
+              when target Later { assign Note to "later" }
             }
             """);
         var analysis = TestCatalogs.Analyze(domain);
         await Assert.That(Errors(analysis)).IsEmpty().Because(string.Join("; ", Errors(analysis).Select(d => d.Message)));
         var entries = analysis.GetMetadata<DomainSubscriptionPlanMetadata>(domain)!.Entries;
         await Assert.That(entries.Single(e => e.ObservableName == "Ready").FiresOnCreate).IsTrue();
-        await Assert.That(entries.Single(e => e.ObservableName == "Done").ObservableKind)
-            .IsEqualTo(SubscriptionObservableKind.Action);
-        await Assert.That(entries.Single(e => e.ObservableName == "Done").FiresOnCreate).IsFalse();
+        await Assert.That(entries.Single(e => e.ObservableName == "Later").ObservableKind)
+            .IsEqualTo(SubscriptionObservableKind.Stage);
+        await Assert.That(entries.Single(e => e.ObservableName == "Later").FiresOnCreate).IsFalse();
     }
 
     private const string Producer = """
@@ -275,7 +309,7 @@ public sealed class SubscriberObservableAnalysisTests {
         """;
 
     [Test]
-    public async Task Analyze_CrossDomainActionAndStageObservables_ResolveSurfaceAndKey() {
+    public async Task Analyze_CrossDomainStageObservable_ResolvesSurfaceAndKey() {
         const string consumer = """
             domain Consumer
             uses authoring
@@ -283,9 +317,7 @@ public sealed class SubscriberObservableAnalysisTests {
             Feed: entity {
               Id: Text
               run: Proposal optional
-              draftRecorded: Boolean default(false)
               titleCopy: Text default("")
-              when run Publish { assign draftRecorded to true }
               when run Published as p { assign titleCopy to p Title }
             }
             """;
@@ -295,27 +327,48 @@ public sealed class SubscriberObservableAnalysisTests {
         var domain = document.Domain!;
         var plan = document.Analysis!.GetMetadata<DomainSubscriptionPlanMetadata>(domain);
         await Assert.That(plan).IsNotNull();
-        var action = plan!.Entries.Single(e => e.ObservableKind == SubscriptionObservableKind.Action);
-        var stage = plan.Entries.Single(e => e.ObservableKind == SubscriptionObservableKind.Stage);
-        await Assert.That(action.ObservableName).IsEqualTo("Publish");
-        await Assert.That(action.ProducerDomainName).IsEqualTo("Authoring");
-        await Assert.That(action.ProducerContractName).IsEqualTo("Authoring");
-        await Assert.That(action.ProducerEntityName).IsEqualTo("Proposal");
-        await Assert.That(action.ProducerKeyPropertyName).IsEqualTo("Id");
-        await Assert.That(action.ReceiverKeyPropertyName).IsEqualTo("runId");
-        await Assert.That(action.ReceiverRelationshipRequired).IsFalse();
-        await Assert.That(action.CommitGroup).IsEqualTo("inline:Authoring.Proposal.Publish");
-        await Assert.That(action.FiresOnCreate).IsFalse();
-
+        var stage = plan!.Entries.Single(e => e.ObservableKind == SubscriptionObservableKind.Stage);
         await Assert.That(stage.ObservableName).IsEqualTo("Published");
+        await Assert.That(stage.ProducerDomainName).IsEqualTo("Authoring");
+        await Assert.That(stage.ProducerContractName).IsEqualTo("Authoring");
+        await Assert.That(stage.ProducerEntityName).IsEqualTo("Proposal");
+        await Assert.That(stage.ProducerKeyPropertyName).IsEqualTo("Id");
+        await Assert.That(stage.ReceiverKeyPropertyName).IsEqualTo("runId");
+        await Assert.That(stage.ReceiverRelationshipRequired).IsFalse();
+        await Assert.That(stage.CommitGroup).IsEqualTo("inline:Authoring.Proposal.Published");
+        await Assert.That(stage.FiresOnCreate).IsFalse();
         await Assert.That(stage.PeerBinding).IsEqualTo("p");
         await Assert.That(stage.CarriedFields).IsEquivalentTo(["Title"]);
-        await Assert.That(stage.FiresOnCreate).IsFalse();
 
         var contract = domain.ImportedContracts.Single(c => c.Name == "Authoring");
         var surface = contract.EntitySurfaces.Single(s => s.Entity == "Proposal");
         await Assert.That(surface.Stages).IsEquivalentTo(["Draft", "Published"]);
         await Assert.That(surface.InitialStage).IsEqualTo("Draft");
+    }
+
+    [Test]
+    public async Task Analyze_CrossDomainActionObservable_RefusedWithStageSuggestion() {
+        const string consumer = """
+            domain Consumer
+            uses authoring
+
+            Feed: entity {
+              Id: Text
+              run: Proposal optional
+              draftRecorded: Boolean default(false)
+              when run Publish { assign draftRecorded to true }
+            }
+            """;
+        var result = Compile(("authoring.poly", Producer), ("consumer.poly", consumer));
+        var document = Document(result, "consumer.poly");
+        await Assert.That(document.Succeeded).IsFalse();
+        var error = document.Diagnostics.Single(d =>
+            d.Code == DomainModelDiagnosticCodes.SubscriptionActionObservableNotSupported);
+        await Assert.That(error.IsError).IsTrue();
+        await Assert.That(error.Message).Contains("Publish");
+        await Assert.That(error.Message).Contains("Proposal");
+        await Assert.That(error.Message).Contains("Published");
+        await Assert.That(error.Message).Contains("stage entry");
     }
 
     [Test]
@@ -328,7 +381,7 @@ public sealed class SubscriberObservableAnalysisTests {
               Id: Text
               run: Proposal
               draftRecorded: Boolean default(false)
-              when run Publish { assign draftRecorded to true }
+              when run Published { assign draftRecorded to true }
             }
             """;
         var result = Compile(("authoring.poly", Producer), ("consumer.poly", consumer));
@@ -349,7 +402,7 @@ public sealed class SubscriberObservableAnalysisTests {
               Id: Text
               run: Proposal optional
               titleCopy: Text default("")
-              when run Publish as p { assign titleCopy to p.Title }
+              when run Published as p { assign titleCopy to p.Title }
             }
             """;
         var result = Compile(("authoring.poly", Producer), ("consumer.poly", consumer));
@@ -421,13 +474,13 @@ public sealed class SubscriberObservableAnalysisTests {
             domain Test
 
             A: entity {
-              b: B optional
-              when b Ping { invoke b.Ping }
-            }
-
-            B: entity {
+              kids: many A via parent
+              parent: A optional
               Count: Number default(0)
-              Ping: action { assign Count to Count + 1 }
+              One: stage {
+                when parent One { transition to One }
+              }
+              Two: stage { }
             }
             """);
         var error = Errors(analysis).SingleOrDefault(d =>
@@ -444,19 +497,18 @@ public sealed class SubscriberObservableAnalysisTests {
             domain Test
 
             A: entity {
-              b: B optional
+              kids: many A via parent
+              parent: A optional
               Count: Number default(0)
-              when b Ping {
-                if (Count >= 0) {
-                  assign Count to Count + 1
-                  invoke b.Ping
+              One: stage {
+                when parent One {
+                  if (Count >= 0) {
+                    assign Count to Count + 1
+                    transition to One
+                  }
                 }
               }
-            }
-
-            B: entity {
-              Count: Number default(0)
-              Ping: action { assign Count to Count + 1 }
+              Two: stage { }
             }
             """);
         var analysis = TestCatalogs.Analyze(domain);
@@ -474,7 +526,10 @@ public sealed class SubscriberObservableAnalysisTests {
 
             public entity Run key(Id) {
               Id: Text
-              public action Publish { }
+              Draft: stage {
+                public action Publish { transition to Published }
+              }
+              Published: stage { }
             }
             """;
         const string consumer = """
@@ -486,7 +541,7 @@ public sealed class SubscriberObservableAnalysisTests {
               Id: Text length(1, 64)
               run: Run optional
               flag: Boolean default(false)
-              when run Publish { assign flag to true }
+              when run Published { assign flag to true }
             }
             """;
         var result = Compile(("producer.poly", producer), ("consumer.poly", consumer));

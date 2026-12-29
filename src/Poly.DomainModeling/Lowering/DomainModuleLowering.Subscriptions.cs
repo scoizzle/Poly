@@ -42,23 +42,15 @@ public sealed partial class DomainModuleLowering {
         SubscriptionHooksForEntity(domain, entity).Count > 0;
 
     private static IReadOnlyList<SubscriptionHook> SubscriptionHooksForAction(
-        IReadOnlyList<SubscriptionHook> hooks, Action action) =>
-        SubscriptionHooksForAction(hooks, action.Name, [action]);
-
-    private static IReadOnlyList<SubscriptionHook> SubscriptionHooksForAction(
-        IReadOnlyList<SubscriptionHook> hooks, string actionName, IReadOnlyList<Action> variants) =>
+        IReadOnlyList<SubscriptionHook> hooks, IReadOnlyList<Action> variants) =>
         [.. hooks.Where(hook =>
-            (hook.ObservableKind == SubscriptionObservableKind.Action
-                && string.Equals(hook.ObservableName, actionName, StringComparison.Ordinal))
-            || (hook.ObservableKind == SubscriptionObservableKind.Stage
-                && variants.Any(variant => ActionReachesStage(variant, hook.ObservableName))))];
+            variants.Any(variant => ActionReachesStage(variant, hook.ObservableName)))];
 
     private static IReadOnlyList<SubscriptionHook> SubscriptionHooksForCreate(
         IReadOnlyList<SubscriptionHook> hooks, Entity entity) =>
         entity.InitialStage is { } initial
             ? [.. hooks.Where(hook =>
-                hook.ObservableKind == SubscriptionObservableKind.Stage
-                && string.Equals(hook.ObservableName, initial.Name, StringComparison.Ordinal))]
+                string.Equals(hook.ObservableName, initial.Name, StringComparison.Ordinal))]
             : [];
 
     /// <summary>True when creating this entity fires at least one subscriber-only subscription hook.</summary>
@@ -81,7 +73,7 @@ public sealed partial class DomainModuleLowering {
             foreach (var action in stage.Actions)
                 if (string.Equals(action.Name, actionName, StringComparison.Ordinal))
                     variants.Add(action);
-        return variants.Count > 0 && SubscriptionHooksForAction(hooks, actionName, variants).Count > 0;
+        return variants.Count > 0 && SubscriptionHooksForAction(hooks, variants).Count > 0;
     }
 
     internal static TypeDefinitionNode BuildSubscriptionHookInterface(
@@ -276,7 +268,6 @@ public sealed partial class DomainModuleLowering {
                 // A workspace keeps same-domain stage entries on the existing in-process
                 // notification path; no duplicate Apply method is lowered for them.
                 || (DomainAccess.WorkspaceDomainApi(domain)
-                    && entry.ObservableKind == SubscriptionObservableKind.Stage
                     && string.Equals(entry.ProducerDomainName, domain.Name, StringComparison.Ordinal)))
                 continue;
             var fields = ResolveSubscriptionCarriedFields(domain, metadata, entry);
@@ -332,8 +323,7 @@ public sealed partial class DomainModuleLowering {
             var applyHooks = entry.Effects.Count == 0
                 ? []
                 : SubscriptionHooksForEntity(domain, entity)
-                    .Where(hook => hook.ObservableKind == SubscriptionObservableKind.Stage
-                        && EffectsReachStage(entry.Effects, hook.ObservableName))
+                    .Where(hook => EffectsReachStage(entry.Effects, hook.ObservableName))
                     .ToList();
             var dispatch = BuildSubscriptionDispatch(
                 domain, entity, action: null, applyHooks, new ThisReference(), domainResultType,

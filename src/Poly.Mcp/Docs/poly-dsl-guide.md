@@ -405,7 +405,7 @@ reports a positioned `DSL0001` error pointing at direct calls (`invoke`/reads) o
 subscriptions (`when`).
 
 Subscriptions are the only cross-entity and cross-domain observable surface. A consuming
-entity declares `when <relationship> <Action|Stage> [as peer] { ... }` (see section 7);
+entity declares `when <relationship> <Stage> [as peer] { ... }` (see section 7);
 producers never declare or name events. Top-level `event` declarations, `bind`
 declarations, contract `event` endpoints, event envelopes/dispatchers and the old
 outbox-snapshot helpers are removed; each reports a positioned parser error or no longer
@@ -413,21 +413,24 @@ exists in the generated output.
 
 `SubscriptionPlanEntry` facts (resolved by `SubscriptionPlanFacts` and
 `SubscriptionAnalyzer` in `src/Poly.DomainModeling/Analysis`) record the subscriber
-relationship, resolved action or stage observable, quantifier, peer binder, carried
-fields and cycle backstop. A cross-domain subscription relationship must be a singular,
+relationship, resolved stage observable, quantifier, peer binder, carried
+fields and cycle backstop. Subscriptions observe stage entry only; an action name is
+refused with a positioned `DMSS015` diagnostic suggesting a lifecycle stage the action can
+transition into (e.g. `when run Publish` suggests modeling a `Published` stage and writing
+`when run Published`). A cross-domain subscription relationship must be a singular,
 non-owned direct relationship to an imported public keyed entity; the derived receiver key
 is stored (`<relationshipName><KeyFieldName>`, e.g. `runId`) and a malformed relationship,
-unknown observable or ambiguous action/stage name fails closed. `WorkspaceCompiler`
+unknown stage or action name (`DMSS015`) fails closed. `WorkspaceCompiler`
 composes `SubscriptionHook` descriptors and passes them through
 `SessionOptions.SubscriptionHooks`; producer lowering emits one async hook interface per
 subscription named from its identity components, e.g.
-`IProjectionResultRunPublishDraftSubscriber` with only
+`IProjectionResultRunPublishedSubscriber` with only
 `Task<DomainResult> HandleAsync(string aggregateId, long version, ..., CancellationToken ct = default)`,
-and threads an optional handler parameter (`projectionResultRunPublishDraftSubscriber`)
-through producer actions. Generated workspace Host `ProjectionResultRunPublishDraftSubscriberAdapter`s
+and threads an optional handler parameter (`projectionResultRunPublishedSubscriber`)
+through producer actions that transition into the subscribed stage. Generated workspace Host `ProjectionResultRunPublishedSubscriberAdapter`s
 implement only `HandleAsync` and call the consumer's generated
-`ApplyProjectionResultRunPublishDraftAsync` method (backed by the entity's
-`ApplyProjectionResultRunPublishDraft`) inside the producer's ambient transaction, enlisting a same-target consumer `DbContext`
+`ApplyProjectionResultRunPublishedAsync` method (backed by the entity's
+`ApplyProjectionResultRunPublished`) inside the producer's ambient transaction, enlisting a same-target consumer `DbContext`
 through `PolyRuntimeStorage.RequireAmbientTransaction` and failing closed with
 `DomainFailure.Constraint` when the target/provider cannot join (`WorkspaceTransactionScope`
 carries the ambient transaction; the workspace `Poly.Runtime` emits
@@ -441,8 +444,9 @@ fields/columns use `_subscriptionVersion` / `SubscriptionVersion`, with determin
 suffixes (`_subscriptionVersion2`, `SubscriptionVersion2`, ...) when a user member or
 column collides.
 
-The simulator observes the same subscriber plan: a successful producer action or stage
-entry records `WorkspaceSubscriptionFact`s and dispatches subscription deliveries
+The simulator observes the same subscriber plan: a producer stage entry (including a
+stage transition performed by an action, or the initial stage on create) records
+`WorkspaceSubscriptionFact`s and dispatches subscription deliveries
 immediately in deterministic depth-first consumer order by default, with fail-fast atomic
 rollback of producer and consumers. `WorkspaceDeliveryMode.DeferredExternalRelay` (CLI
 `--defer`, `poly_simulate` `autoDeliver: false`) holds facts in an external-relay queue
@@ -1387,7 +1391,7 @@ require the effects cannot falsify (`require not success` then `require ColumnAc
 
 An inline guard is `require <expression>` and reads the enclosing action's parameters alongside the entity's
 properties, with parameter types checked as ordinary properties; a dotted read on a value-type payload parameter
-accesses a declared field (`require request.completed`), including on `when` subscription effects: `when run Publish as request require request.revision == Revision { … }`, `Reject(reason: Text): action require Length(reason) > 0 { … }`,
+accesses a declared field (`require request.completed`), including on `when` subscription effects: `when run Published as request require request.revision == Revision { … }`, `Reject(reason: Text): action require Length(reason) > 0 { … }`,
 and `Approve(actorKind: AuthorKind): action require actorKind is Human { … }`. A failed inline guard returns a
 typed `Policy` failure; the simulator restores the action's state, and generated C# returns the failure before
 saving so the caller discards its scoped `DbContext` or rolls back the transaction. Entity-level `policy` definitions stay
@@ -1422,44 +1426,49 @@ Submit: action
 }
 ```
 
-## 7. Subscriptions (Stage and Action Observables)
+## 7. Subscriptions (Stage Entry Observables)
 
 ```
-"when" ["any"|"all"] relationship-name observable-name ("," observable-name)* ["as" binder-name] "{" effect* "}"
+"when" ["any"|"all"] relationship-name stage-name ("," stage-name)* ["as" binder-name] "{" effect* "}"
 ```
 
-Subscriptions are subscriber-only. Producers never declare, name, or publish events: a
-subscriber writes `when <relationship> <Action|Stage> [as peer] { ... }`, where each
-observable name resolves against the **relationship target entity** as either a stage
-entry or an action completion. Both forms use the same handler body; the subscriber reads
-the related entity's post-completion/post-entry state through the optional peer binder
-(`as peer`, e.g. `peer Field` or `peer.Field`). The observable name is ambiguous and
-refused when the target entity declares both a stage and an action with that name.
+Subscriptions are subscriber-only and observe **stage entry only**. Producers never
+declare, name, or publish events: a subscriber writes
+`when <relationship> <Stage> [as peer] { ... }`, where each stage name resolves against
+the **relationship target entity** and fires when the target enters that stage (by a
+stage transition or by creation into its initial stage). The subscriber reads the related
+entity's post-entry state through the optional peer binder (`as peer`, e.g. `peer Field`
+or `peer.Field`).
 
-- **Same-domain target:** the target is a local entity; a stage observable is one of its
-  stages, and an action observable is an entity or stage action with that name.
+- **Action names are refused:** a name that is not a stage but matches an entity or stage
+  action on the target is a positioned analysis error (`DMSS015`). Action-completion
+  subscriptions are not supported; model the lifecycle with a stage (for example a
+  `Published` stage) and transition into it from the action, then subscribe with
+  `when run Published`. The diagnostic names the action, target entity and a suggested
+  stage.
+- **Same-domain target:** the target is a local entity; each observable is one of its
+  stages.
 - **Cross-domain target:** the relationship is an existing singular, non-owned direct
   relationship to an imported public keyed entity (the derived receiver key is stored,
   e.g. `runId` for `run: Proposal optional`). The target must be public on the imported
-  contract; the action must be public on that entity's surface, and stages resolve
-  against the public entity's exported stage names. Peer reads resolve against the
-  contract's public fields.
-- **Refusals:** a missing observable, an observable that lives on a different entity
-  than the relationship target, and an ambiguous stage/action name are analysis errors.
+  contract, and stages resolve against the public entity's exported stage names. Peer
+  reads resolve against the contract's public fields.
+- **Refusals:** a missing stage and a stage that lives on a different entity than the
+  relationship target are analysis errors, and an action name reports `DMSS015`.
   A duplicate subscription on the same receiver entity/stage, relationship and
-  observables with structurally identical effects is refused; different effects still
+  stages with structurally identical effects is refused; different effects still
   warn `DMSS006` and both run in declaration order.
 - **Create time:** creating an instance reports its initial stage entry; a subscription
-  to that stage records create-time firing (other stage entries and action completions
-  fire when that entry/completion happens).
+  to that stage records create-time firing (other stage entries fire when a transition
+  enters that stage; action completion alone emits no subscription fact).
 - **No producer event declarations:** top-level `event` declarations, `bind`
   declarations and contract `event` endpoints are removed with positioned `DSL0001`
-  errors. A subscription watching an action completion is simply
-  `when run PublishDraft { assign draftRecorded to true }`.
+  errors.
 
 Subscriptions trigger when a related entity (reachable via the named relationship /
-navigation property on the **subscriber**) enters one of the listed stages or completes
-one of the listed actions.
+navigation property on the **subscriber**) enters one of the listed stages. A producer
+action that transitions into the stage fires the stage-entry subscription; completing an
+action without entering the stage does not.
 
 ### Quantifier (optional: `any` / `all`)
 
@@ -2340,8 +2349,8 @@ sibling entity as a stored property/value field/quantifier, is `DMCON020`, and a
 property colliding with the derived key is `DMCON027`. Direct access validates the root,
 public action, public field/entity policy, argument types and single-hop member shape
 (`DMCON028`); value payload constraints are checked at the producer action boundary on
-both hosts. Subscriptions validate the relationship, action/stage observable, peer binder,
-quantifier and carried fields; ambiguous or missing observables and malformed
+both hosts. Subscriptions validate the relationship, stage observable, peer binder,
+quantifier and carried fields; action names (`DMSS015`), missing stages and malformed
 relationships fail closed. A `require` precondition is written against the producer
 entity, so it constrains entity state rather than a payload argument. The pin mismatch
 `DMCON010` is never cleared by a note.

@@ -29,15 +29,19 @@ public sealed class SpanningInvariantTests {
         var consumer = new Entity("Tracker",
             [new Property("flag", new DomainTypeReference("Boolean"), [])], [], [], []);
         var consumerDomain = DomainTestFactory.Create("Consumer", [consumer]);
+        var publish = new Action("Publish", InvocationResult.Void, [], [
+            new StageTransitionEffect(new StageReference("Published")),
+        ], [
+            new Policy("Linked", new RelationshipNavigation("tracker", new PropertyAccess("flag"))),
+        ]);
         var producerRun = new Entity("Run",
             [new Property("Id", new DomainTypeReference("Text"), [])],
-            [
-                new Action("Publish", InvocationResult.Void, [], [], [
-                    new Policy("Linked", new RelationshipNavigation("tracker", new PropertyAccess("flag"))),
-                ]),
-            ],
             [],
-            []) {
+            [],
+            [
+                new Stage("Draft", [publish], [], [], []),
+                new Stage("Published", [], [], [], []),
+            ]) {
             Navigations = [
                 new Relationship("tracker", new DomainTypeReference("Run"), new DomainTypeReference("Tracker"),
                     RelationshipCardinality.ManyToOne, []) { IsOptional = true },
@@ -51,7 +55,7 @@ public sealed class SpanningInvariantTests {
 
         var conflicts = SpanningInvariantFacts.FindConflicts(
             consumerDomain, consumer, "Run", null,
-            SubscriptionObservableKind.Action, "Publish", effects,
+            "Published", effects,
             producerDomain, producerRun);
 
         await Assert.That(conflicts.Count).IsEqualTo(1);
@@ -60,18 +64,58 @@ public sealed class SpanningInvariantTests {
     }
 
     [Test]
+    public async Task Classifier_ProducerStagePolicyOnSubscriberState_IsConflict() {
+        var consumer = new Entity("Tracker",
+            [new Property("flag", new DomainTypeReference("Boolean"), [])], [], [], []);
+        var consumerDomain = DomainTestFactory.Create("Consumer", [consumer]);
+        var publish = new Action("Publish", InvocationResult.Void, [], [
+            new StageTransitionEffect(new StageReference("Published")),
+        ], []);
+        var producerRun = new Entity("Run",
+            [new Property("Id", new DomainTypeReference("Text"), [])],
+            [], [], [
+                new Stage("Draft", [publish], [], [], []),
+                new Stage("Published", [], [
+                    new Policy("Linked", new RelationshipNavigation("tracker", new PropertyAccess("flag"))),
+                ], [], []),
+            ]) {
+            Navigations = [
+                new Relationship("tracker", new DomainTypeReference("Run"), new DomainTypeReference("Tracker"),
+                    RelationshipCardinality.ManyToOne, []) { IsOptional = true },
+            ],
+        };
+        var producerDomain = DomainTestFactory.Create("Producer",
+            [new Entity("Tracker", [new Property("flag", new DomainTypeReference("Boolean"), [])], [], [], []), producerRun]);
+        var effects = new Effect[] {
+            new AssignEffect(new PropertyAccess("flag"), new Literal(true)),
+        };
+
+        var conflicts = SpanningInvariantFacts.FindConflicts(
+            consumerDomain, consumer, "Run", null,
+            "Published", effects,
+            producerDomain, producerRun);
+
+        await Assert.That(conflicts.Count).IsEqualTo(1);
+        await Assert.That(conflicts[0].Detail).Contains("spanning invariant").And.Contains("Tracker.flag");
+        await Assert.That(conflicts[0].Guarantee).Contains("Run.Published");
+    }
+
+    [Test]
     public async Task Classifier_ProducerBarePropertyWithSameName_DoesNotMatchSubscriberState() {
         var consumer = new Entity("Tracker",
             [new Property("flag", new DomainTypeReference("Boolean"), [])], [], [], []);
         var consumerDomain = DomainTestFactory.Create("Consumer", [consumer]);
+        var publish = new Action("Publish", InvocationResult.Void, [], [
+            new StageTransitionEffect(new StageReference("Published")),
+        ], [
+            new Policy("OwnFlag", new PropertyAccess("flag")),
+        ]);
         var producerRun = new Entity("Run",
             [new Property("flag", new DomainTypeReference("Boolean"), [])],
-            [
-                new Action("Publish", InvocationResult.Void, [], [], [
-                    new Policy("OwnFlag", new PropertyAccess("flag")),
-                ]),
-            ],
-            [], []);
+            [], [], [
+                new Stage("Draft", [publish], [], [], []),
+                new Stage("Published", [], [], [], []),
+            ]);
         var producerDomain = DomainTestFactory.Create("Producer", [producerRun]);
         var effects = new Effect[] {
             new AssignEffect(new PropertyAccess("flag"), new Literal(true)),
@@ -79,7 +123,7 @@ public sealed class SpanningInvariantTests {
 
         var conflicts = SpanningInvariantFacts.FindConflicts(
             consumerDomain, consumer, "Run", null,
-            SubscriptionObservableKind.Action, "Publish", effects,
+            "Published", effects,
             producerDomain, producerRun);
 
         await Assert.That(conflicts).IsEmpty();
@@ -93,7 +137,10 @@ public sealed class SpanningInvariantTests {
 
             public entity Run key(Id) {
               Id: Text
-              public action Publish { }
+              Draft: stage {
+                public action Publish { transition to Published }
+              }
+              Published: stage { }
             }
             """;
         const string consumer = """
@@ -105,7 +152,7 @@ public sealed class SpanningInvariantTests {
               Id: Text length(1, 64)
               run: Run optional
               flag: Boolean default(false)
-              when run Publish { assign flag to true }
+              when run Published { assign flag to true }
             }
             """;
         var compiled = Analyze(("producer.poly", producer), ("consumer.poly", consumer));
@@ -153,7 +200,10 @@ public sealed class SpanningInvariantTests {
 
             public entity Run key(Id) {
               Id: Text
-              public action Publish { }
+              Draft: stage {
+                public action Publish { transition to Published }
+              }
+              Published: stage { }
             }
             """;
         const string consumer = """
@@ -166,7 +216,7 @@ public sealed class SpanningInvariantTests {
               run: Run optional
               flag: Boolean default(false)
               DraftLinked: policy { flag }
-              when run Publish { assign flag to true }
+              when run Published { assign flag to true }
               ApplyReview: action require DraftLinked { }
             }
             """;
@@ -190,7 +240,10 @@ public sealed class SpanningInvariantTests {
 
             public entity Run key(Id) {
               Id: Text
-              public action Publish { }
+              Draft: stage {
+                public action Publish { transition to Published }
+              }
+              Published: stage { }
             }
             """;
         const string consumer = """
@@ -202,7 +255,7 @@ public sealed class SpanningInvariantTests {
               Id: Text length(1, 64)
               run: Run optional
               flag: Boolean default(false)
-              when run Publish { assign flag to true }
+              when run Published { assign flag to true }
             }
             """;
         var compiled = Analyze(("producer.poly", producer), ("consumer.poly", consumer));
@@ -249,7 +302,10 @@ public sealed class SpanningInvariantTests {
               Id: Text
               owner: Owner optional
               OwnerFlagged: policy { owner flag }
-              public action Publish require OwnerFlagged { }
+              Draft: stage {
+                public action Publish require OwnerFlagged { transition to Published }
+              }
+              Published: stage { }
             }
             """;
         const string consumer = """
@@ -261,7 +317,7 @@ public sealed class SpanningInvariantTests {
               Id: Text length(1, 64)
               run: Run optional
               flag: Boolean default(false)
-              when run Publish { assign flag to true }
+              when run Published { assign flag to true }
             }
             """;
         var compiled = Analyze(("producer.poly", producer), ("consumer.poly", consumer));

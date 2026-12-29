@@ -34,7 +34,10 @@ public sealed class CommitBoundaryFactsTests {
 
             public entity Run key(Id) {
               Id: Text
-              public action Publish { }
+              Draft: stage {
+                public action Publish { transition to Published }
+              }
+              Published: stage { }
             }
             """;
         const string consumer = """
@@ -46,7 +49,7 @@ public sealed class CommitBoundaryFactsTests {
               Id: Text length(1, 64)
               run: Run optional
               flag: Boolean default(false)
-              when run Publish { assign flag to true }
+              when run Published { assign flag to true }
             }
             """;
         var catalog = ProductCatalog.Catalog.With(new TestVendorLibrary());
@@ -67,7 +70,7 @@ public sealed class CommitBoundaryFactsTests {
         await Assert.That(hook.IsBoundary).IsTrue();
         await Assert.That(hook.BoundaryReason).Contains("acme-db").And.Contains("sqlite");
         var factShape = new WorkspaceSubscriptionFact("id", hook.SubscriptionId, "Consumer", "Tracker", null,
-            "run", "Producer", "Run", "r1", 1, "Action", "Publish", [], new Dictionary<string, object?>(),
+            "run", "Producer", "Run", "r1", 1, "Stage", "Published", [], new Dictionary<string, object?>(),
             "idem", 1) { IsBoundary = hook.IsBoundary };
         await Assert.That(factShape.IsBoundary).IsTrue();
     }
@@ -80,7 +83,10 @@ public sealed class CommitBoundaryFactsTests {
 
             public entity Run key(Id) {
               Id: Text
-              public action Publish { }
+              Draft: stage {
+                public action Publish { transition to Published }
+              }
+              Published: stage { }
             }
             """;
         const string consumer = """
@@ -92,7 +98,7 @@ public sealed class CommitBoundaryFactsTests {
               Id: Text length(1, 64)
               run: Run optional
               flag: Boolean default(false)
-              when run Publish { assign flag to true }
+              when run Published { assign flag to true }
             }
             """;
         var result = Compile(ProductCatalog.Catalog, ("producer.poly", producer), ("consumer.poly", consumer));

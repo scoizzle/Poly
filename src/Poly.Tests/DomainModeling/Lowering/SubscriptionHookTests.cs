@@ -81,7 +81,7 @@ public sealed class SubscriptionHookTests {
         """;
 
     private static SubscriptionHook ProducerHook(
-        SubscriptionObservableKind kind = SubscriptionObservableKind.Action, string observable = "Publish") =>
+        SubscriptionObservableKind kind = SubscriptionObservableKind.Stage, string observable = "Published") =>
         new(
             SubscriptionId: "sub:Shop.Tracker.-.run." + kind.ToString().ToLowerInvariant() + "." + observable,
             ConsumerDomainName: "Shop",
@@ -117,17 +117,11 @@ public sealed class SubscriptionHookTests {
         await Assert.That(ContainsInvoke(publish.Body, SubscriptionHookFacts.HandlerMethodName, handlerParameter)).IsTrue();
         await Assert.That(ContainsInvoke(Method(run, "__BodyOfPublish").Body, SubscriptionHookFacts.HandlerMethodName, handlerParameter)
             || ContainsInvoke(publish.Body, SubscriptionHookFacts.HandlerMethodName, handlerParameter)).IsTrue();
-        // Rename cannot reach Published, so a stage hook is not threaded into it.
-        var stageHook = ProducerHook(SubscriptionObservableKind.Stage, "Published");
-        var (stageDomain, stageClean, stageSession) = LowerWithHooks(ProducerSource, stageHook);
-        var stageModule = stageSession.Lower(stageDomain, stageClean);
-        var stagedRun = ModuleType(stageModule, "Run");
-        await Assert.That(Method(stagedRun, "Rename").Parameters!.Any(p =>
-            p.Name == SubscriptionHookFacts.HandlerParameterName(stageHook))).IsFalse();
-        await Assert.That(Method(stagedRun, "Publish").Parameters!.Any(p =>
-            p.Name == SubscriptionHookFacts.HandlerParameterName(stageHook))).IsTrue();
-        await Assert.That(Method(stagedRun, "FailPublish").Parameters!.Any(p =>
-            p.Name == SubscriptionHookFacts.HandlerParameterName(stageHook))).IsTrue();
+        // Rename cannot reach Published, so the stage hook is not threaded into it.
+        await Assert.That(Method(run, "Rename").Parameters!.Any(p =>
+            p.Name == SubscriptionHookFacts.HandlerParameterName(hook))).IsFalse();
+        await Assert.That(Method(run, "FailPublish").Parameters!.Any(p =>
+            p.Name == SubscriptionHookFacts.HandlerParameterName(hook))).IsTrue();
     }
 
     [Test]
@@ -234,7 +228,7 @@ public sealed class SubscriptionHookTests {
           Id: Text
           run: Run optional
           draftRecorded: Boolean default(false)
-          when run Publish { assign draftRecorded to true }
+          when run Published { assign draftRecorded to true }
         }
         """;
 
@@ -345,7 +339,7 @@ public sealed class SubscriptionHookTests {
         // Seed exactly one tracked matching row; the other two stay untracked.
         var trackerType = GeneratedEntity.Type(model, "Tracker");
         var trackedT1 = Rows(model, model.Db, "Tracker").Single(row => StringProperty(row, "Id") == "t1");
-        var methodName = MethodNameFor("Sub", "Tracker", "run", "action", "Publish");
+        var methodName = MethodNameFor("Sub", "Tracker", "run", "stage", "Published");
         var result = InvokeSubscription(model, "Tracker", model.Db, methodName, "r1");
         await Assert.That(IsSuccess(result)).IsTrue().Because(FailureKind(result) ?? "");
         await Assert.That(BoolProperty(trackedT1, "draftRecorded")).IsTrue();
@@ -378,7 +372,7 @@ public sealed class SubscriptionHookTests {
               Note: Text default("")
               run: Run optional
               draftRecorded: Boolean default(false)
-              when run Publish { assign draftRecorded to true }
+              when run Published { assign draftRecorded to true }
             }
             """;
         var model = EfModel.Create(source, "SbsFresh").EnsureSchema();
@@ -393,7 +387,7 @@ public sealed class SubscriptionHookTests {
 
         var tracked = Rows(model, model.Db, "Tracker").Single(row => StringProperty(row, "Id") == "t1");
         SetProperty(tracked, "Note", "dirty");
-        var methodName = MethodNameFor("Sub", "Tracker", "run", "action", "Publish");
+        var methodName = MethodNameFor("Sub", "Tracker", "run", "stage", "Published");
         var result = InvokeSubscription(model, "Tracker", model.Db, methodName, "r1", checkTracked: false);
         await Assert.That(IsSuccess(result)).IsTrue().Because(FailureKind(result) ?? "");
 
@@ -413,12 +407,12 @@ public sealed class SubscriptionHookTests {
         const string requiredSource = """
             domain Sub
             uses persistence
-            Run: entity key(Id) { Id: Text Title: Text default("") Draft: stage { Publish: action { } } Published: stage { } }
+            Run: entity key(Id) { Id: Text Title: Text default("") Draft: stage { Publish: action { transition to Published } } Published: stage { } }
             Tracker: entity key(Id) {
               Id: Text
               run: Run
               flag: Boolean default(false)
-              when run Publish { assign flag to true }
+              when run Published { assign flag to true }
             }
             """;
         var model = EfModel.Create(requiredSource, "SbsRequired").EnsureSchema();
@@ -427,7 +421,7 @@ public sealed class SubscriptionHookTests {
         model.Db.AddRange(run, tracker);
         model.Db.SaveChanges();
         model.Db.ChangeTracker.Clear();
-        var methodName = MethodNameFor("Sub", "Tracker", "run", "action", "Publish");
+        var methodName = MethodNameFor("Sub", "Tracker", "run", "stage", "Published");
         var missing = InvokeSubscription(model, "Tracker", model.Db, methodName, "");
         await Assert.That(IsSuccess(missing)).IsTrue();
         await Assert.That(BoolProperty(Rows(model, model.Db, "Tracker").Single(), "flag")).IsFalse();
@@ -438,13 +432,13 @@ public sealed class SubscriptionHookTests {
                 new Poly.Compilation.WorkspaceDocument("producer.poly", """
                     domain Producer
                     uses sqlite
-                    public entity Run key(Id) { Id: Text Title: Text default("") public action Publish { } }
+                    public entity Run key(Id) { Id: Text Title: Text default("") Draft: stage { public action Publish { transition to Published } } Published: stage { } }
                     """),
                 new Poly.Compilation.WorkspaceDocument("consumer.poly", """
                     domain Consumer
                     uses sqlite
                     uses producer
-                    Tracker: entity key(Id) { Id: Text run: Run flag: Boolean default(false) when run Publish { assign flag to true } }
+                    Tracker: entity key(Id) { Id: Text run: Run flag: Boolean default(false) when run Published { assign flag to true } }
                     """),
             ]);
         var producer = requiredCompiled.Documents.Single(document => document.Domain?.Name == "Producer");
@@ -460,7 +454,7 @@ public sealed class SubscriptionHookTests {
         optionalModel.Db.SaveChanges();
         optionalModel.Db.ChangeTracker.Clear();
         var noOp = InvokeSubscription(optionalModel, "Tracker", optionalModel.Db,
-            MethodNameFor("Sub", "Tracker", "run", "action", "Publish"), "");
+            MethodNameFor("Sub", "Tracker", "run", "stage", "Published"), "");
         await Assert.That(IsSuccess(noOp)).IsTrue();
         var row = Rows(optionalModel, optionalModel.Db, "Tracker").Single();
         await Assert.That(BoolProperty(row, "draftRecorded")).IsFalse();
@@ -531,7 +525,7 @@ public sealed class SubscriptionHookTests {
               Code: Text unique
               run: Run optional
               sink: Sink
-              when run Publish { invoke sink.Record(value: Code) }
+              when run Published { invoke sink.Record(value: Code) }
             }
             """;
         var model = EfModel.Create(source, "SbsOrder").EnsureSchema();
@@ -545,7 +539,7 @@ public sealed class SubscriptionHookTests {
         model.Db.AddRange(run, sink, tb, ta);
         model.Db.SaveChanges();
         model.Db.ChangeTracker.Clear();
-        var methodName = MethodNameFor("Sub", "Tracker", "run", "action", "Publish");
+        var methodName = MethodNameFor("Sub", "Tracker", "run", "stage", "Published");
         var result = InvokeSubscription(model, "Tracker", model.Db, methodName, "r1");
         await Assert.That(IsSuccess(result)).IsTrue().Because(FailureKind(result) ?? "");
         model.Db.ChangeTracker.Clear();

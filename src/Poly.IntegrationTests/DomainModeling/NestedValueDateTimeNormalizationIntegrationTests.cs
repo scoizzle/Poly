@@ -84,7 +84,10 @@ public sealed class NestedValueDateTimeNormalizationIntegrationTests {
             public entity Run key(Id) {
               Id: Text
               At: DateTime
-              public action Touch { }
+              Draft: stage {
+                public action Touch { transition to Touched }
+              }
+              Touched: stage { }
             }
             """;
         const string consumer = """
@@ -96,7 +99,7 @@ public sealed class NestedValueDateTimeNormalizationIntegrationTests {
               Id: Text
               run: Run optional
               SeenAt: DateTime
-              when run Touch as r { assign SeenAt to r At }
+              when run Touched as r { assign SeenAt to r At }
             }
             """;
         var compiled = Workspace().Compile([

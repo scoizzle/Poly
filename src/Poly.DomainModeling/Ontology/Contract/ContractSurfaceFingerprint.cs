@@ -50,6 +50,10 @@ internal static class ContractSurfaceFingerprint {
                     lines.Add($"entityprecondition|{surface.Entity}|{action.Name}|{signature}|{precondition}");
                 }
             }
+            foreach (var action in orderedActions) {
+                foreach (var target in action.TransitionTargets.OrderBy(t => t, StringComparer.Ordinal))
+                    lines.Add($"entitytransition|{surface.Entity}|{action.Name}|{target}");
+            }
             foreach (var field in surface.Fields.OrderBy(f => f.Name, StringComparer.Ordinal))
                 lines.Add($"entityfield|{surface.Entity}|{field.Name}|{field.TypeName}{(field.IsOptional ? "|optional" : "")}");
             foreach (var policy in surface.Policies.OrderBy(p => p, StringComparer.Ordinal))
@@ -59,6 +63,13 @@ internal static class ContractSurfaceFingerprint {
                     lines.Add($"entitystage|{surface.Entity}|{stage}");
                 if (surface.InitialStage is not null)
                     lines.Add($"entityinitialstage|{surface.Entity}|{surface.InitialStage}");
+            }
+            foreach (var stagePolicy in surface.StagePolicies
+                         .OrderBy(pair => pair.Key, StringComparer.Ordinal)) {
+                foreach (var policy in stagePolicy.Value
+                             .Select(p => $"{p.Name}|{StructuralExpressionPrinter.PrintExpression(p.Expression)}")
+                             .OrderBy(p => p, StringComparer.Ordinal))
+                    lines.Add($"entitystagepolicy|{surface.Entity}|{stagePolicy.Key}|{policy}");
             }
         }
 

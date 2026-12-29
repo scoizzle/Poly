@@ -160,19 +160,14 @@ public sealed record SubscriptionDispatchPlanEntry(
     IReadOnlyList<Effect> Effects,
     string? PeerBinding = null
 ) {
-    /// <summary>Observable names that resolved to an action completion (never a stage entry).</summary>
-    public IReadOnlySet<string> ActionNames { get; init; } = new HashSet<string>(StringComparer.Ordinal);
-
-    /// <summary>Resolved observables in declaration order, stage or action, with create-time firing.</summary>
+    /// <summary>Resolved stage observables in declaration order, with create-time firing.</summary>
     public IReadOnlyList<SubscriptionObservablePlan> Observables { get; init; } = [];
 }
 
-/// <summary>What kind of producer observable a subscription watches.</summary>
+/// <summary>The producer observable a subscription watches: entry into a producer entity stage.</summary>
 public enum SubscriptionObservableKind {
     /// <summary>Entry into a producer entity stage.</summary>
     Stage,
-    /// <summary>Successful completion of a producer entity action.</summary>
-    Action,
 }
 
 /// <summary>One resolved subscription observable on the producer entity.</summary>

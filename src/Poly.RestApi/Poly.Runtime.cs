@@ -1261,12 +1261,17 @@ public abstract class PolyDbContext : Microsoft.EntityFrameworkCore.DbContext
     /// <summary>The shadow concurrency property name; a domain that already uses <c>Version</c> passes its renamed token.</summary>
     protected virtual string VersionPropertyName => _versionPropertyName;
 
+    private bool _allowMintedIdRetry = true;
+
     /// <summary>
     /// False after a request dispatched a contract event handler (which can write through another
     /// context), so a minted-id collision returns the typed Unique failure instead of retrying with
     /// an id the external handler already observed.
     /// </summary>
-    internal bool AllowMintedIdRetry { get; set; } = true;
+    internal bool AllowMintedIdRetry => _allowMintedIdRetry;
+
+    /// <summary>Stops minted-id collision retry after an external contract-event dispatch observed the id.</summary>
+    public void DisableMintedIdRetry() => _allowMintedIdRetry = false;
 
     /// <summary>True when <paramref name="transaction"/> is active on this context's database target; a provider-aware generated context overrides this for same-target enlistment across connections.</summary>
     public virtual bool CanJoinSharedTransaction(System.Data.Common.DbTransaction transaction) =>

@@ -1183,9 +1183,7 @@ public sealed partial class MinimalApiGenerator {
         var locals = new List<Node>();
         var nodes = new List<Node>();
         if (DomainModuleLowering.ActionDispatchesContractEventHook(_domain, entity, action.Name)) {
-            nodes.Add(new Assignment(
-                new Member(Db, "AllowMintedIdRetry"),
-                new Constant(false)));
+            nodes.Add(new Invoke(new Member(Db, "DisableMintedIdRetry")));
         }
         foreach (var dependency in dependencies.Values.Where(NeedsAccessNullGuard)) {
             nodes.Add(new IfStatement(

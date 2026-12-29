@@ -98,15 +98,13 @@ internal class Account
     internal void AttachOpportunities(Opportunity child)
     {
         this._opportunities.Add(child);
-        child.RegisterAccountOpportunitiesWonSubscriber(this);
-        child.RegisterAccountOpportunitiesProposeSubscriber(this);
-        child.RegisterAccountOpportunitiesLostSubscriber(this);
+        child.AttachAccount(this);
     }
     internal DomainResult<Ticket> CreateTickets(string subject) => Ticket.Create(subject, this);
     internal void AttachTickets(Ticket child)
     {
         this._tickets.Add(child);
-        child.RegisterAccountTicketsClosedSubscriber(this);
+        child.AttachAccount(this);
     }
     internal static DomainFailure? __ValidatePlaceHq(string city, string region)
     {
@@ -338,27 +336,6 @@ internal class Account
         var __wonCount = wonCount ?? 0L;
         var __openPipeline = openPipeline ?? 0m;
         var __closedTickets = closedTickets ?? 0L;
-        var __created = new Account(name, industry, parent, __wonCount, __openPipeline, hq, __closedTickets);
-        __created.InitializeSubscriptions();
-        return DomainResult<Account>.Success(__created);
-    }
-    internal void InitializeSubscriptions()
-    {
-        foreach (var target in this.Opportunities)
-        {
-            target.RegisterAccountOpportunitiesWonSubscriber(this);
-        }
-        foreach (var target in this.Opportunities)
-        {
-            target.RegisterAccountOpportunitiesProposeSubscriber(this);
-        }
-        foreach (var target in this.Opportunities)
-        {
-            target.RegisterAccountOpportunitiesLostSubscriber(this);
-        }
-        foreach (var target in this.Tickets)
-        {
-            target.RegisterAccountTicketsClosedSubscriber(this);
-        }
+        return DomainResult<Account>.Success(new Account(name, industry, parent, __wonCount, __openPipeline, hq, __closedTickets));
     }
 }

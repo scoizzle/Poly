@@ -453,9 +453,6 @@ public sealed class NameScopeTests {
             "_notifyDepth",
             "EnterNotifyCascade",
             "ExitNotifyCascade",
-            // Dropped Group.owner means the subscription on Owner.groups resolves through a registry.
-            "RegisterOwnerGroupsLiveSubscriber",
-            "_ownerGroupsLiveSubscribers",
             // #630: the creation-time notification record and its replay are emitted only when a
             // watched target's initial stage has entry effects; this Group's initial stage has none.
         };

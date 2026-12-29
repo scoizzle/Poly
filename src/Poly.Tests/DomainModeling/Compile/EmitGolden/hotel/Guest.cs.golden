@@ -50,13 +50,13 @@ internal class Guest
     internal void AttachEvents(EventHold child)
     {
         this._events.Add(child);
-        child.RegisterGuestEventsReleasedSubscriber(this);
+        child.AttachGuest(this);
     }
     internal DomainResult<Reservation> CreateReservations(long partySize, long nights, decimal nightlyRate, long maxOccupancy, DateOnly checkInDate, DateOnly checkOutDate, Room room, Folio? folio = default) => Reservation.Create(partySize, nights, nightlyRate, maxOccupancy, checkInDate, checkOutDate, this, room, folio);
     internal void AttachReservations(Reservation child)
     {
         this._reservations.Add(child);
-        child.RegisterGuestReservationsDepartedSubscriber(this);
+        child.AttachGuest(this);
     }
     internal static DomainFailure? __ValidateBookStay(object? room)
     {
@@ -218,19 +218,6 @@ internal class Guest
         var __stayCount = stayCount ?? 0L;
         var __nightCount = nightCount ?? 0L;
         var __eventCount = eventCount ?? 0L;
-        var __created = new Guest(name, email, phone, __stayCount, __nightCount, __eventCount);
-        __created.InitializeSubscriptions();
-        return DomainResult<Guest>.Success(__created);
-    }
-    internal void InitializeSubscriptions()
-    {
-        foreach (var target in this.Reservations)
-        {
-            target.RegisterGuestReservationsDepartedSubscriber(this);
-        }
-        foreach (var target in this.Events)
-        {
-            target.RegisterGuestEventsReleasedSubscriber(this);
-        }
+        return DomainResult<Guest>.Success(new Guest(name, email, phone, __stayCount, __nightCount, __eventCount));
     }
 }

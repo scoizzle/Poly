@@ -3,7 +3,6 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using Poly.Runtime;
 
 namespace Hotel;
@@ -20,10 +19,9 @@ internal enum ReservationStage
 
 internal class Reservation
 {
-    private List<Guest>? _guestReservationsDepartedSubscribers;
     private int _notifyDepth;
     private Reservation() { }
-    private Reservation(long partySize, long nights, decimal nightlyRate, long maxOccupancy, DateOnly checkInDate, DateOnly checkOutDate, Hotel.Folio? folio, Hotel.Room room)
+    private Reservation(long partySize, long nights, decimal nightlyRate, long maxOccupancy, DateOnly checkInDate, DateOnly checkOutDate, Hotel.Folio? folio, Hotel.Guest guest, Hotel.Room room)
     {
         this.PartySize = partySize;
         this.Nights = nights;
@@ -32,6 +30,7 @@ internal class Reservation
         this.CheckInDate = checkInDate;
         this.CheckOutDate = checkOutDate;
         this.Folio = folio;
+        this.Guest = guest;
         this.Room = room;
         this.CurrentStage = ReservationStage.Requested;
     }
@@ -42,6 +41,7 @@ internal class Reservation
     public DateOnly CheckInDate { get; private set; }
     public DateOnly CheckOutDate { get; private set; }
     public Hotel.Folio? Folio { get; private set; }
+    public Hotel.Guest Guest { get; private set; } = null!;
     public Hotel.Room Room { get; private set; } = null!;
     public ReservationStage CurrentStage { get; private set; }
     internal DomainResult<Hotel.Folio> CreateFolio(decimal? balance = default)
@@ -58,6 +58,10 @@ internal class Reservation
     internal void AttachFolio(Hotel.Folio child)
     {
         this.Folio = child;
+    }
+    internal void AttachGuest(Hotel.Guest child)
+    {
+        this.Guest = child;
     }
     internal void AttachRoom(Hotel.Room child)
     {
@@ -199,21 +203,6 @@ internal class Reservation
     public bool RoomReady() => !this.Room.Occupied && !this.Room.Dirty && !this.Room.Offline;
     public bool BillSettled() => this.Folio != null && this.Folio.Balance == 0L;
     public bool HasFolio() => this.Folio != null;
-    internal void RegisterGuestReservationsDepartedSubscriber(Guest subscriber)
-    {
-        if (this._guestReservationsDepartedSubscribers == null)
-        {
-            this._guestReservationsDepartedSubscribers = new List<Guest>();
-        }
-        foreach (var __existing in this._guestReservationsDepartedSubscribers)
-        {
-            if (object.ReferenceEquals(__existing, subscriber))
-            {
-                return;
-            }
-        }
-        this._guestReservationsDepartedSubscribers.Add(subscriber);
-    }
     internal DomainResult NotifyInHouseSubscribers()
     {
         var __depth = this.EnterNotifyCascade("InHouse");
@@ -252,15 +241,12 @@ internal class Reservation
                     return __handlerResult2;
                 }
             }
-            if (this._guestReservationsDepartedSubscribers != null)
+            if (this.Guest is { } __subscriber3)
             {
-                foreach (var __sub3 in this._guestReservationsDepartedSubscribers)
+                var __handlerResult4 = __subscriber3.WhenEachReservationDeparted(this);
+                if (!__handlerResult4.IsSuccess)
                 {
-                    var __handlerResult4 = __sub3.WhenEachReservationDeparted(this);
-                    if (!__handlerResult4.IsSuccess)
-                    {
-                        return __handlerResult4;
-                    }
+                    return __handlerResult4;
                 }
             }
         }
@@ -310,7 +296,7 @@ internal class Reservation
         }
         return DomainResult.Success();
     }
-    internal static DomainResult<Reservation> Create(long partySize, long nights, decimal nightlyRate, long maxOccupancy, DateOnly checkInDate, DateOnly checkOutDate, Guest guest, Hotel.Room room, Hotel.Folio? folio = default)
+    internal static DomainResult<Reservation> Create(long partySize, long nights, decimal nightlyRate, long maxOccupancy, DateOnly checkInDate, DateOnly checkOutDate, Hotel.Guest guest, Hotel.Room room, Hotel.Folio? folio = default)
     {
         if (partySize < 1L)
         {
@@ -352,7 +338,7 @@ internal class Reservation
         {
             return DomainResult<Reservation>.Failure(DomainFailure.Required("'room' is required.", "Reservation.room"));
         }
-        var __created = new Reservation(partySize, nights, nightlyRate, maxOccupancy, checkInDate, checkOutDate, folio, room);
+        var __created = new Reservation(partySize, nights, nightlyRate, maxOccupancy, checkInDate, checkOutDate, folio, guest, room);
         guest.AttachReservations(__created);
         room.AttachStays(__created);
         return DomainResult<Reservation>.Success(__created);

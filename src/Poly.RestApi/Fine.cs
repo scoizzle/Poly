@@ -3,7 +3,6 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using Poly.Runtime;
 
 namespace Library;
@@ -16,21 +15,26 @@ internal enum FineStage
 
 internal class Fine
 {
-    private List<Patron>? _patronFinesResolvedSubscribers;
     private int _notifyDepth;
     private Fine() { }
-    private Fine(long amount, string reason, DateTime dateIssued)
+    private Fine(long amount, string reason, DateTime dateIssued, Library.Patron patron)
     {
         this.Amount = amount;
         this.Reason = reason;
         this.DateIssued = DateTimeInstant.ToUtc(dateIssued);
+        this.Patron = patron;
         this.CurrentStage = FineStage.Unpaid;
     }
     public long Amount { get; private set; }
     public string Reason { get; private set; } = default!;
     public DateTime DateIssued { get; private set; }
     public bool? Paid { get; private set; }
+    public Library.Patron Patron { get; private set; } = null!;
     public FineStage CurrentStage { get; private set; }
+    internal void AttachPatron(Library.Patron child)
+    {
+        this.Patron = child;
+    }
     internal DomainResult Pay()
     {
         if (this.CurrentStage != FineStage.Unpaid)
@@ -71,35 +75,17 @@ internal class Fine
         }
         return DomainResult.Success();
     }
-    internal void RegisterPatronFinesResolvedSubscriber(Patron subscriber)
-    {
-        if (this._patronFinesResolvedSubscribers == null)
-        {
-            this._patronFinesResolvedSubscribers = new List<Patron>();
-        }
-        foreach (var __existing in this._patronFinesResolvedSubscribers)
-        {
-            if (object.ReferenceEquals(__existing, subscriber))
-            {
-                return;
-            }
-        }
-        this._patronFinesResolvedSubscribers.Add(subscriber);
-    }
     internal DomainResult NotifyResolvedSubscribers()
     {
         var __depth = this.EnterNotifyCascade("Resolved");
         try
         {
-            if (this._patronFinesResolvedSubscribers != null)
+            if (this.Patron is { } __subscriber0)
             {
-                foreach (var __sub0 in this._patronFinesResolvedSubscribers)
+                var __handlerResult1 = __subscriber0.WhenEachFineResolved();
+                if (!__handlerResult1.IsSuccess)
                 {
-                    var __handlerResult1 = __sub0.WhenEachFineResolved();
-                    if (!__handlerResult1.IsSuccess)
-                    {
-                        return __handlerResult1;
-                    }
+                    return __handlerResult1;
                 }
             }
         }
@@ -109,7 +95,7 @@ internal class Fine
         }
         return DomainResult.Success();
     }
-    internal static DomainResult<Fine> Create(long amount, string reason, Patron patron, DateTime? dateIssued = default)
+    internal static DomainResult<Fine> Create(long amount, string reason, Library.Patron patron, DateTime? dateIssued = default)
     {
         if (reason == null)
         {
@@ -120,7 +106,7 @@ internal class Fine
         {
             return DomainResult<Fine>.Failure(DomainFailure.Required("'patron' is required.", "Fine.patron"));
         }
-        var __created = new Fine(amount, reason, __dateIssued);
+        var __created = new Fine(amount, reason, __dateIssued, patron);
         patron.AttachFines(__created);
         return DomainResult<Fine>.Success(__created);
     }

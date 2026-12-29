@@ -3,7 +3,6 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using Poly.Runtime;
 
 namespace Hotel;
@@ -19,16 +18,16 @@ internal enum EventHoldStage
 
 internal class EventHold
 {
-    private List<Guest>? _guestEventsReleasedSubscribers;
     private int _notifyDepth;
     private EventHold() { }
-    private EventHold(long headcount, long capacity, decimal dayRate, DateOnly startDate, DateOnly endDate, Hotel.Hall hall, Hotel.Section? section)
+    private EventHold(long headcount, long capacity, decimal dayRate, DateOnly startDate, DateOnly endDate, Hotel.Guest guest, Hotel.Hall hall, Hotel.Section? section)
     {
         this.Headcount = headcount;
         this.Capacity = capacity;
         this.DayRate = dayRate;
         this.StartDate = startDate;
         this.EndDate = endDate;
+        this.Guest = guest;
         this.Hall = hall;
         this.Section = section;
         this.CurrentStage = EventHoldStage.Requested;
@@ -38,9 +37,14 @@ internal class EventHold
     public decimal DayRate { get; private set; }
     public DateOnly StartDate { get; private set; }
     public DateOnly EndDate { get; private set; }
+    public Hotel.Guest Guest { get; private set; } = null!;
     public Hotel.Hall Hall { get; private set; } = null!;
     public Hotel.Section? Section { get; private set; }
     public EventHoldStage CurrentStage { get; private set; }
+    internal void AttachGuest(Hotel.Guest child)
+    {
+        this.Guest = child;
+    }
     internal void AttachHall(Hotel.Hall child)
     {
         this.Hall = child;
@@ -188,35 +192,17 @@ internal class EventHold
     public bool DatesValid() => this.EndDate > this.StartDate;
     public bool PartyFits() => this.Headcount <= this.Capacity;
     public bool HasSection() => this.Section != null;
-    internal void RegisterGuestEventsReleasedSubscriber(Guest subscriber)
-    {
-        if (this._guestEventsReleasedSubscribers == null)
-        {
-            this._guestEventsReleasedSubscribers = new List<Guest>();
-        }
-        foreach (var __existing in this._guestEventsReleasedSubscribers)
-        {
-            if (object.ReferenceEquals(__existing, subscriber))
-            {
-                return;
-            }
-        }
-        this._guestEventsReleasedSubscribers.Add(subscriber);
-    }
     internal DomainResult NotifyReleasedSubscribers()
     {
         var __depth = this.EnterNotifyCascade("Released");
         try
         {
-            if (this._guestEventsReleasedSubscribers != null)
+            if (this.Guest is { } __subscriber0)
             {
-                foreach (var __sub0 in this._guestEventsReleasedSubscribers)
+                var __handlerResult1 = __subscriber0.WhenEachEventHoldReleased();
+                if (!__handlerResult1.IsSuccess)
                 {
-                    var __handlerResult1 = __sub0.WhenEachEventHoldReleased();
-                    if (!__handlerResult1.IsSuccess)
-                    {
-                        return __handlerResult1;
-                    }
+                    return __handlerResult1;
                 }
             }
         }
@@ -226,7 +212,7 @@ internal class EventHold
         }
         return DomainResult.Success();
     }
-    internal static DomainResult<EventHold> Create(long headcount, long capacity, decimal dayRate, DateOnly startDate, DateOnly endDate, Guest guest, Hotel.Hall hall, Hotel.Section? section = default)
+    internal static DomainResult<EventHold> Create(long headcount, long capacity, decimal dayRate, DateOnly startDate, DateOnly endDate, Hotel.Guest guest, Hotel.Hall hall, Hotel.Section? section = default)
     {
         if (headcount < 1L)
         {
@@ -260,7 +246,7 @@ internal class EventHold
         {
             return DomainResult<EventHold>.Failure(DomainFailure.Required("'hall' is required.", "EventHold.hall"));
         }
-        var __created = new EventHold(headcount, capacity, dayRate, startDate, endDate, hall, section);
+        var __created = new EventHold(headcount, capacity, dayRate, startDate, endDate, guest, hall, section);
         guest.AttachEvents(__created);
         return DomainResult<EventHold>.Success(__created);
     }

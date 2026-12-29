@@ -3,7 +3,6 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using Poly.Runtime;
 
 namespace Library;
@@ -17,18 +16,23 @@ internal enum LoanStage
 
 internal class Loan
 {
-    private List<Patron>? _patronLoansOverdueSubscribers;
     private int _notifyDepth;
     private Loan() { }
-    private Loan(Library.Book book, long amount)
+    private Loan(Library.Book book, Library.Patron patron, long amount)
     {
         this.Book = book;
+        this.Patron = patron;
         this.Amount = amount;
         this.CurrentStage = LoanStage.Active;
     }
     public long Amount { get; private set; }
     internal Library.Book Book { get; private set; } = null!;
+    public Library.Patron Patron { get; private set; } = null!;
     public LoanStage CurrentStage { get; private set; }
+    internal void AttachPatron(Library.Patron child)
+    {
+        this.Patron = child;
+    }
     internal DomainResult MarkOverdue()
     {
         if (this.CurrentStage != LoanStage.Active)
@@ -53,35 +57,17 @@ internal class Loan
         this.CurrentStage = LoanStage.Returned;
         return DomainResult.Success();
     }
-    internal void RegisterPatronLoansOverdueSubscriber(Patron subscriber)
-    {
-        if (this._patronLoansOverdueSubscribers == null)
-        {
-            this._patronLoansOverdueSubscribers = new List<Patron>();
-        }
-        foreach (var __existing in this._patronLoansOverdueSubscribers)
-        {
-            if (object.ReferenceEquals(__existing, subscriber))
-            {
-                return;
-            }
-        }
-        this._patronLoansOverdueSubscribers.Add(subscriber);
-    }
     internal DomainResult NotifyOverdueSubscribers()
     {
         var __depth = this.EnterNotifyCascade("Overdue");
         try
         {
-            if (this._patronLoansOverdueSubscribers != null)
+            if (this.Patron is { } __subscriber0)
             {
-                foreach (var __sub0 in this._patronLoansOverdueSubscribers)
+                var __handlerResult1 = __subscriber0.WhenEachLoanOverdue(this);
+                if (!__handlerResult1.IsSuccess)
                 {
-                    var __handlerResult1 = __sub0.WhenEachLoanOverdue(this);
-                    if (!__handlerResult1.IsSuccess)
-                    {
-                        return __handlerResult1;
-                    }
+                    return __handlerResult1;
                 }
             }
         }
@@ -91,7 +77,7 @@ internal class Loan
         }
         return DomainResult.Success();
     }
-    internal static DomainResult<Loan> Create(Library.Book book, Patron patron, long? amount = default)
+    internal static DomainResult<Loan> Create(Library.Book book, Library.Patron patron, long? amount = default)
     {
         if (book == null)
         {
@@ -110,7 +96,7 @@ internal class Loan
         {
             return DomainResult<Loan>.Failure(DomainFailure.Range("'Amount' must be <= 500.", "Loan.Amount"));
         }
-        var __created = new Loan(book, __amount);
+        var __created = new Loan(book, patron, __amount);
         patron.AttachLoans(__created);
         return DomainResult<Loan>.Success(__created);
     }

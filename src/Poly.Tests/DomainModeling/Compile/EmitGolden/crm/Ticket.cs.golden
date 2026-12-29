@@ -3,7 +3,6 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using Poly.Runtime;
 
 namespace Crm;
@@ -17,16 +16,21 @@ internal enum TicketStage
 
 internal class Ticket
 {
-    private List<Account>? _accountTicketsClosedSubscribers;
     private int _notifyDepth;
     private Ticket() { }
-    private Ticket(string subject)
+    private Ticket(string subject, Crm.Account account)
     {
         this.Subject = subject;
+        this.Account = account;
         this.CurrentStage = TicketStage.New;
     }
     public string Subject { get; private set; } = default!;
+    public Crm.Account Account { get; private set; } = null!;
     public TicketStage CurrentStage { get; private set; }
+    internal void AttachAccount(Crm.Account child)
+    {
+        this.Account = child;
+    }
     internal DomainResult Work()
     {
         if (this.CurrentStage != TicketStage.New)
@@ -50,35 +54,17 @@ internal class Ticket
         }
         return DomainResult.Failure(DomainFailure.Stage("'Close' is not valid for the current stage on entity 'Ticket'.", "Ticket.Close"));
     }
-    internal void RegisterAccountTicketsClosedSubscriber(Account subscriber)
-    {
-        if (this._accountTicketsClosedSubscribers == null)
-        {
-            this._accountTicketsClosedSubscribers = new List<Account>();
-        }
-        foreach (var __existing in this._accountTicketsClosedSubscribers)
-        {
-            if (object.ReferenceEquals(__existing, subscriber))
-            {
-                return;
-            }
-        }
-        this._accountTicketsClosedSubscribers.Add(subscriber);
-    }
     internal DomainResult NotifyClosedSubscribers()
     {
         var __depth = this.EnterNotifyCascade("Closed");
         try
         {
-            if (this._accountTicketsClosedSubscribers != null)
+            if (this.Account is { } __subscriber0)
             {
-                foreach (var __sub0 in this._accountTicketsClosedSubscribers)
+                var __handlerResult1 = __subscriber0.WhenEachTicketClosed();
+                if (!__handlerResult1.IsSuccess)
                 {
-                    var __handlerResult1 = __sub0.WhenEachTicketClosed();
-                    if (!__handlerResult1.IsSuccess)
-                    {
-                        return __handlerResult1;
-                    }
+                    return __handlerResult1;
                 }
             }
         }
@@ -88,7 +74,7 @@ internal class Ticket
         }
         return DomainResult.Success();
     }
-    internal static DomainResult<Ticket> Create(string subject, Account account)
+    internal static DomainResult<Ticket> Create(string subject, Crm.Account account)
     {
         if (subject == null)
         {
@@ -98,7 +84,7 @@ internal class Ticket
         {
             return DomainResult<Ticket>.Failure(DomainFailure.Required("'account' is required.", "Ticket.account"));
         }
-        var __created = new Ticket(subject);
+        var __created = new Ticket(subject, account);
         account.AttachTickets(__created);
         return DomainResult<Ticket>.Success(__created);
     }

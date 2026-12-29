@@ -61,8 +61,7 @@ internal class Section
     internal void AttachWaitlist(WaitOffer child)
     {
         this._waitlist.Add(child);
-        child.RegisterSectionWaitlistOfferedSubscriber(this);
-        child.RegisterSectionWaitlistCancelledSubscriber(this);
+        child.AttachSection(this);
     }
     internal DomainResult Close()
     {
@@ -228,19 +227,6 @@ internal class Section
         }
         var __offeredSeats = offeredSeats ?? 0L;
         var __waitCleared = waitCleared ?? 0L;
-        var __created = new Section(cap, __seatsTaken, offeringTerm, course, instructor, __offeredSeats, __waitCleared);
-        __created.InitializeSubscriptions();
-        return DomainResult<Section>.Success(__created);
-    }
-    internal void InitializeSubscriptions()
-    {
-        foreach (var target in this.Waitlist)
-        {
-            target.RegisterSectionWaitlistOfferedSubscriber(this);
-        }
-        foreach (var target in this.Waitlist)
-        {
-            target.RegisterSectionWaitlistCancelledSubscriber(this);
-        }
+        return DomainResult<Section>.Success(new Section(cap, __seatsTaken, offeringTerm, course, instructor, __offeredSeats, __waitCleared));
     }
 }

@@ -222,6 +222,13 @@ internal sealed class NavigationReadAnalyzer : INodeAnalyzer {
         IReadOnlyDictionary<string, Entity> entities, HashSet<(string Entity, string Navigation)> reads,
         HashSet<(string Entity, string Navigation)> writes) {
         reads.Add((entity.Name, subscription.RelationshipName));
+        // Notify resolves a subscriber through the paired inverse when no registry was populated
+        // (for example a no-tracking load), so that inverse is a real read of the subscription.
+        if (entity.Navigations.FirstOrDefault(nav =>
+                string.Equals(nav.Name, subscription.RelationshipName, StringComparison.Ordinal)) is { } subscriptionRelationship
+            && entities.TryGetValue(subscriptionRelationship.Target.TypeName, out var target)
+            && FindInverse(entity, subscriptionRelationship, entities) is { } inverse)
+            reads.Add((target.Name, inverse.Name));
         var binders = new Dictionary<string, string>(StringComparer.Ordinal);
         if (subscription.PeerBinding is { Length: > 0 } peerBinding
             && entity.Navigations.FirstOrDefault(nav =>

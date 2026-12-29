@@ -101,7 +101,7 @@ internal class LibraryDbContext : PolyDbContext
             b.HasIndex(x => x.Email).IsUnique();
         });
         modelBuilder.Entity<Loan>().HasOne(e => e.Book).WithMany().HasForeignKey("BookId").HasPrincipalKey("Id").IsRequired().OnDelete(DeleteBehavior.Restrict);
-        modelBuilder.Entity<Loan>().HasOne<Patron>().WithMany(i => i.Loans).HasForeignKey("BorrowerId").HasPrincipalKey("Id").IsRequired().OnDelete(DeleteBehavior.Restrict).HasAnnotation("Poly:AggregateParent", true);
-        modelBuilder.Entity<Fine>().HasOne<Patron>().WithMany(i => i.Fines).HasForeignKey("PatronId").HasPrincipalKey("Id").IsRequired().OnDelete(DeleteBehavior.Restrict).HasAnnotation("Poly:AggregateParent", true);
+        modelBuilder.Entity<Loan>().HasOne(e => e.Borrower).WithMany(i => i.Loans).HasForeignKey("BorrowerId").HasPrincipalKey("Id").IsRequired().OnDelete(DeleteBehavior.Restrict).HasAnnotation("Poly:AggregateParent", true);
+        modelBuilder.Entity<Fine>().HasOne(e => e.Patron).WithMany(i => i.Fines).HasForeignKey("PatronId").HasPrincipalKey("Id").IsRequired().OnDelete(DeleteBehavior.Restrict).HasAnnotation("Poly:AggregateParent", true);
     }
 }

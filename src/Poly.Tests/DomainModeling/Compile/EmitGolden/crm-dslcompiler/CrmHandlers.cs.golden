@@ -396,7 +396,7 @@ internal sealed class OpportunityActions
 
     public async Task<DomainResult> ProposeAsync(int id, CancellationToken ct = default)
     {
-        var entity = await _db.Opportunities.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        var entity = await _db.Opportunities.Include(x => x.Account).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
             return DomainResult.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id"));
@@ -413,7 +413,7 @@ internal sealed class OpportunityActions
 
     public async Task<DomainResult> LoseAsync(int id, CancellationToken ct = default)
     {
-        var entity = await _db.Opportunities.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        var entity = await _db.Opportunities.Include(x => x.Account).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
             return DomainResult.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id"));
@@ -504,7 +504,7 @@ internal sealed class OpportunityActions
 
     public async Task<DomainResult> WinAsync(int id, CancellationToken ct = default)
     {
-        var entity = await _db.Opportunities.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        var entity = await _db.Opportunities.Include(x => x.Account).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
             return DomainResult.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id"));
@@ -790,7 +790,7 @@ internal sealed class TicketActions
 
     public async Task<DomainResult> CloseAsync(int id, CancellationToken ct = default)
     {
-        var entity = await _db.Tickets.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        var entity = await _db.Tickets.Include(x => x.Account).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
             return DomainResult.Failure(DomainFailure.MissingTarget("Ticket not found.", "Ticket.id"));

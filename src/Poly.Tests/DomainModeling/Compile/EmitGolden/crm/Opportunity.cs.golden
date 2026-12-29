@@ -22,9 +22,6 @@ internal class Opportunity
     private readonly List<Activity> _activities = new List<Activity>();
     private readonly List<Line> _lines = new List<Line>();
     private readonly List<Quote> _quotes = new List<Quote>();
-    private List<Account>? _accountOpportunitiesWonSubscribers;
-    private List<Account>? _accountOpportunitiesProposeSubscribers;
-    private List<Account>? _accountOpportunitiesLostSubscribers;
     private List<string>? __pendingStageNotifications;
     private bool __deferringStageNotifications;
     private int _notifyDepth;
@@ -32,11 +29,12 @@ internal class Opportunity
     private IReadOnlyList<Line>? _linesView;
     private IReadOnlyList<Quote>? _quotesView;
     private Opportunity() { }
-    private Opportunity(string title, decimal amount, DateOnly closeBy, Crm.Contact? contact)
+    private Opportunity(string title, decimal amount, DateOnly closeBy, Crm.Account account, Crm.Contact? contact)
     {
         this.Title = title;
         this.Amount = amount;
         this.CloseBy = closeBy;
+        this.Account = account;
         this.Contact = contact;
         this.CurrentStage = OpportunityStage.Qualify;
     }
@@ -44,6 +42,7 @@ internal class Opportunity
     public decimal Amount { get; private set; }
     public DateOnly CloseBy { get; private set; }
     public long Probability { get; private set; }
+    public Crm.Account Account { get; private set; } = null!;
     internal Crm.Contact? Contact { get; private set; }
     public IReadOnlyList<Activity> Activities
     {
@@ -58,6 +57,10 @@ internal class Opportunity
         get => this._quotesView ?? (this._quotesView = this._quotes.AsReadOnly());
     }
     public OpportunityStage CurrentStage { get; private set; }
+    internal void AttachAccount(Crm.Account child)
+    {
+        this.Account = child;
+    }
     internal DomainResult<Activity> CreateActivities(string subject, DateOnly? dueOn = default) => Activity.Create(subject, this, dueOn);
     internal void AttachActivities(Activity child)
     {
@@ -262,51 +265,6 @@ internal class Opportunity
         return DomainResult.Success();
     }
     public bool HasLines() => this.Lines.Count > 0;
-    internal void RegisterAccountOpportunitiesWonSubscriber(Account subscriber)
-    {
-        if (this._accountOpportunitiesWonSubscribers == null)
-        {
-            this._accountOpportunitiesWonSubscribers = new List<Account>();
-        }
-        foreach (var __existing in this._accountOpportunitiesWonSubscribers)
-        {
-            if (object.ReferenceEquals(__existing, subscriber))
-            {
-                return;
-            }
-        }
-        this._accountOpportunitiesWonSubscribers.Add(subscriber);
-    }
-    internal void RegisterAccountOpportunitiesProposeSubscriber(Account subscriber)
-    {
-        if (this._accountOpportunitiesProposeSubscribers == null)
-        {
-            this._accountOpportunitiesProposeSubscribers = new List<Account>();
-        }
-        foreach (var __existing in this._accountOpportunitiesProposeSubscribers)
-        {
-            if (object.ReferenceEquals(__existing, subscriber))
-            {
-                return;
-            }
-        }
-        this._accountOpportunitiesProposeSubscribers.Add(subscriber);
-    }
-    internal void RegisterAccountOpportunitiesLostSubscriber(Account subscriber)
-    {
-        if (this._accountOpportunitiesLostSubscribers == null)
-        {
-            this._accountOpportunitiesLostSubscribers = new List<Account>();
-        }
-        foreach (var __existing in this._accountOpportunitiesLostSubscribers)
-        {
-            if (object.ReferenceEquals(__existing, subscriber))
-            {
-                return;
-            }
-        }
-        this._accountOpportunitiesLostSubscribers.Add(subscriber);
-    }
     internal DomainResult NotifyWonSubscribers()
     {
         var __depth = this.EnterNotifyCascade("Won");
@@ -317,20 +275,17 @@ internal class Opportunity
                 this.__DeferStageNotification("Won");
                 return DomainResult.Success();
             }
-            if (this._accountOpportunitiesWonSubscribers != null)
+            if (this.Account is { } __subscriber0)
             {
-                foreach (var __sub0 in this._accountOpportunitiesWonSubscribers)
+                var __handlerResult1 = __subscriber0.WhenEachOpportunityWon();
+                if (!__handlerResult1.IsSuccess)
                 {
-                    var __handlerResult1 = __sub0.WhenEachOpportunityWon();
-                    if (!__handlerResult1.IsSuccess)
-                    {
-                        return __handlerResult1;
-                    }
-                    var __handlerResult2 = __sub0.WhenEachOpportunityWon(this);
-                    if (!__handlerResult2.IsSuccess)
-                    {
-                        return __handlerResult2;
-                    }
+                    return __handlerResult1;
+                }
+                var __handlerResult2 = __subscriber0.WhenEachOpportunityWon(this);
+                if (!__handlerResult2.IsSuccess)
+                {
+                    return __handlerResult2;
                 }
             }
         }
@@ -350,15 +305,12 @@ internal class Opportunity
                 this.__DeferStageNotification("Propose");
                 return DomainResult.Success();
             }
-            if (this._accountOpportunitiesProposeSubscribers != null)
+            if (this.Account is { } __subscriber0)
             {
-                foreach (var __sub0 in this._accountOpportunitiesProposeSubscribers)
+                var __handlerResult1 = __subscriber0.WhenEachOpportunityPropose(this);
+                if (!__handlerResult1.IsSuccess)
                 {
-                    var __handlerResult1 = __sub0.WhenEachOpportunityPropose(this);
-                    if (!__handlerResult1.IsSuccess)
-                    {
-                        return __handlerResult1;
-                    }
+                    return __handlerResult1;
                 }
             }
         }
@@ -378,15 +330,12 @@ internal class Opportunity
                 this.__DeferStageNotification("Lost");
                 return DomainResult.Success();
             }
-            if (this._accountOpportunitiesLostSubscribers != null)
+            if (this.Account is { } __subscriber0)
             {
-                foreach (var __sub0 in this._accountOpportunitiesLostSubscribers)
+                var __handlerResult1 = __subscriber0.WhenEachOpportunityLost(this);
+                if (!__handlerResult1.IsSuccess)
                 {
-                    var __handlerResult1 = __sub0.WhenEachOpportunityLost(this);
-                    if (!__handlerResult1.IsSuccess)
-                    {
-                        return __handlerResult1;
-                    }
+                    return __handlerResult1;
                 }
             }
         }
@@ -454,7 +403,7 @@ internal class Opportunity
         }
         return DomainResult.Success();
     }
-    internal static DomainResult<Opportunity> Create(string title, decimal amount, Account account, DateOnly? closeBy = default, Crm.Contact? contact = default)
+    internal static DomainResult<Opportunity> Create(string title, decimal amount, Crm.Account account, DateOnly? closeBy = default, Crm.Contact? contact = default)
     {
         if (title == null)
         {
@@ -473,7 +422,7 @@ internal class Opportunity
         {
             return DomainResult<Opportunity>.Failure(DomainFailure.Required("'account' is required.", "Opportunity.account"));
         }
-        var __created = new Opportunity(title, amount, __closeBy, contact);
+        var __created = new Opportunity(title, amount, __closeBy, account, contact);
         var __entry = __created.__EnterInitialStage();
         if (!__entry.IsSuccess)
         {

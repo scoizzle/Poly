@@ -134,15 +134,15 @@ public static class DomainProgramProjection {
             }
         }
 
-        // ── Build contract event handler and operation port interfaces ──
+        // ── Build contract event handler and cross-domain access interfaces ──
         if (DomainAccess.WorkspaceDomainApi(domain)) {
             foreach (var declaration in domain.ContractEvents
                 .OrderBy(eventDeclaration => eventDeclaration.Name, StringComparer.Ordinal)) {
                 result.Add(DomainModuleLowering.BuildContractEventHandlerInterface(domain, metadata, declaration));
             }
             foreach (var contract in domain.ImportedContracts.OrderBy(candidate => candidate.Name, StringComparer.Ordinal)) {
-                if (contract.Endpoints.Any(endpoint => endpoint.Kind == ContractEndpointKind.Operation))
-                    result.Add(DomainModuleLowering.BuildContractOperationInterface(contract));
+                foreach (var surface in contract.EntitySurfaces.OrderBy(candidate => candidate.Entity, StringComparer.Ordinal))
+                    result.Add(CrossDomainPorts.BuildInterface(contract, surface, domain, metadata));
             }
         }
 

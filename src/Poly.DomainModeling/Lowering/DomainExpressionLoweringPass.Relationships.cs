@@ -11,6 +11,8 @@ namespace Poly.DomainModeling.Lowering;
 
 public sealed partial class DomainExpressionLoweringPass {
     protected override LoweredExpression RelationshipNavigation(RelationshipNavigation rn) {
+        if (_analysis.GetMetadata<CrossDomainMemberReadMetadata>(rn) is { } crossDomain)
+            return LowerCrossDomainMemberRead(crossDomain);
         // A path-prefix comparison (`Rel Prop op value`) parses with the comparison under
         // the navigation. Its left property belongs to the related entity, while its right
         // operand belongs to the enclosing entity scope; lower those separately.

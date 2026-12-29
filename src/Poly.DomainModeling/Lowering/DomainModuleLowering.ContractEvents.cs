@@ -25,7 +25,7 @@ public sealed partial class DomainModuleLowering {
         string HandlerProperty);
 
     private static string EventHandlerParameterName(string handlerProperty, IReadOnlySet<string> reserved) =>
-        WorkspaceOperationPorts.UniqueParameterName(
+        CrossDomainPorts.UniqueParameterName(
             DomainTypeMapping.ToCamelCase(handlerProperty), reserved, "Handler");
 
     internal enum ContractEventPayloadSourceKind {
@@ -88,16 +88,6 @@ public sealed partial class DomainModuleLowering {
             .FirstOrDefault(type => string.Equals(type.Name, typeName, StringComparison.Ordinal));
     }
 
-
-    /// <summary>
-    /// A module-only declaration for an imported contract's operation interface so the threaded port
-    /// parameter resolves in the lowered module; workspace printing aliases the contract-owned name
-    /// from the Contracts project and filters this declaration out of Poly.Types.cs.
-    /// </summary>
-    internal static TypeDefinitionNode BuildContractOperationInterface(ImportedContract contract) =>
-        new($"I{contract.Name}Operations",
-            Form: TypeDeclarationForm.Interface,
-            AccessModifier: Poly.Introspection.AccessModifier.Public);
 
     internal static TypeDefinitionNode BuildContractEventHandlerInterface(
         Domain domain, INodeMetadataProvider metadata, ContractEventDeclaration declaration) {
@@ -455,55 +445,61 @@ public sealed partial class DomainModuleLowering {
         return EventHandlerParameterName(hook.HandlerProperty, reserved);
     }
 
+    private static string? PortInterfaceName(Node? typeReference) => typeReference switch {
+        NamedTypeReference named => named.TypeName,
+        _ => null,
+    };
+
+    private static void CollectCrossDomainPortInvocations(
+        Node node, IReadOnlySet<string> interfaceNames, Dictionary<string, string> ports) {
+        if (node is Invoke { Delegate: Member { Value: Parameter port } }
+            && PortInterfaceName(port.TypeReference) is { } interfaceName
+            && interfaceNames.Contains(interfaceName)) {
+            ports.TryAdd(port.Name, interfaceName);
+        }
+        foreach (var child in node.Children) {
+            if (child is not null)
+                CollectCrossDomainPortInvocations(child, interfaceNames, ports);
+        }
+    }
+
     /// <summary>
-    /// Contributed parameters for workspace cross-domain seams: each bound operation port and each
-    /// contract-event handler is a method parameter threaded through its callers, never mutable entity
-    /// state. An unwired null handler/port is refused by the generated action body.
+    /// Contributed parameters for workspace cross-domain seams: each direct cross-domain access
+    /// port and each contract-event handler is a method parameter threaded through its callers,
+    /// never mutable entity state. A cross-domain port parameter is non-optional so generated code
+    /// cannot call through null; an unwired handler is refused by the generated action body.
     /// </summary>
     internal static IReadOnlyList<MethodContribution> WorkspaceContractContributions(
-        IReadOnlyList<TypeDefinitionNode> module, Domain domain) {
+        IReadOnlyList<TypeDefinitionNode> module, Domain domain, AnalysisResult analysis) {
+        ArgumentNullException.ThrowIfNull(analysis);
         var contributions = new List<MethodContribution>(DeclaredKeyContributions(module, domain));
         if (!DomainAccess.WorkspaceDomainApi(domain))
             return contributions;
-        var portNames = WorkspaceOperationPorts.PortNames(domain);
+        var interfaceNames = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var contract in domain.ImportedContracts)
+            foreach (var surface in contract.EntitySurfaces)
+                interfaceNames.Add(CrossDomainPorts.InterfaceName(contract, surface));
         foreach (var entity in domain.Types.OfType<Entity>().OrderBy(candidate => candidate.Name, StringComparer.Ordinal)) {
             var type = module.FirstOrDefault(candidate => string.Equals(candidate.Name, entity.Name, StringComparison.Ordinal));
             if (type is null)
                 continue;
-            foreach (var binding in domain.ContractBindings.OrderBy(candidate => candidate.Name, StringComparer.Ordinal)) {
-                var contract = domain.ImportedContracts.FirstOrDefault(candidate =>
-                    string.Equals(candidate.Name, binding.ContractName, StringComparison.Ordinal));
-                if (contract is null)
+            foreach (var method in type.Methods ?? []) {
+                if (method.Body is null)
                     continue;
-                var endpoint = contract.Endpoints.FirstOrDefault(candidate =>
-                    candidate.Kind is ContractEndpointKind.Operation
-                    && (string.Equals(candidate.Name, binding.EndpointName, StringComparison.Ordinal)
-                        || string.Equals(candidate.SourceName ?? candidate.Name, binding.EndpointName, StringComparison.Ordinal)));
-                if (endpoint is null)
+                var ports = new Dictionary<string, string>(StringComparer.Ordinal);
+                CollectCrossDomainPortInvocations(method.Body, interfaceNames, ports);
+                if (ports.Count == 0)
                     continue;
-                var target = FindAction(domain, binding.ActionName);
-                if (target is null || !string.Equals(target.Value.Entity.Name, entity.Name, StringComparison.Ordinal))
-                    continue;
-                var method = type.Methods?.FirstOrDefault(candidate =>
-                    string.Equals(candidate.Name, OperationBindMethodName(binding.Name), StringComparison.Ordinal));
-                if (method is null)
-                    continue;
-                if (!portNames.TryGetValue((entity.Name, contract.Name), out var portName))
-                    continue;
-                var reserved = method.Parameters?.Select(parameter => parameter.Name).ToHashSet(StringComparer.Ordinal) ?? [];
-                reserved.Add("db");
-                var parameterName = WorkspaceOperationPorts.UniqueParameterName(
-                    DomainTypeMapping.ToCamelCase(portName), reserved, "Port");
                 contributions.Add(new MethodContribution(
-                    "workspace.port." + contract.Name,
+                    "workspace.crossdomain." + entity.Name,
                     entity.Name,
                     method.Name,
                     ContributionPlacement.Start,
-                    [new ContributedParameter(
-                        parameterName,
-                        new OptionalTypeReference(new NamedTypeReference($"I{contract.Name}Operations")),
-                        ThreadToCallers: true)],
-                    Provenance: $"{entity.Name}.{method.Name} operation port {contract.Name}"));
+                    [.. ports.Select(pair => new ContributedParameter(
+                        pair.Key,
+                        new NamedTypeReference(pair.Value),
+                        ThreadToCallers: true))],
+                    Provenance: $"{entity.Name}.{method.Name} cross-domain access port"));
             }
 
             var hooks = ContractEventHooks(domain, entity);

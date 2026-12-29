@@ -132,7 +132,6 @@ public sealed partial class DomainModuleLowering {
         AddActionMethods(entity, methods, stageEnumTypeName, postTransitionNotifyStages,
             previousStageNotifyStages, domain, metadata, splice, provenance, contractEventHooks,
             quantifierHelpers, targetSubs);
-        AddOperationBindMethods(entity, domain, metadata, methods);
 
         // ── Policies as bool methods ──────────────────────────────
         AddPolicyMethods(entity, domain, metadata, methods, policyBodies, provenance, quantifierHelpers);
@@ -202,6 +201,8 @@ public sealed partial class DomainModuleLowering {
 
     private static bool IsInfallibleExpression(
         DomainExpression expression, Domain domain, INodeMetadataProvider analysis, HashSet<Policy> visiting) {
+        if (analysis.GetMetadata<CrossDomainMemberReadMetadata>(expression) is not null)
+            return false;
         if (expression is Poly.DomainModeling.Ontology.Add
             or Poly.DomainModeling.Ontology.Subtract
             or Poly.DomainModeling.Ontology.Multiply

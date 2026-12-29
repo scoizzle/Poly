@@ -426,7 +426,7 @@ public sealed class CrossDomainV13Tests {
     }
 
     [Test]
-    public async Task Simulator_OperationFailure_TranslatesProducerFailureAndSkipsConsumerBody() {
+    public async Task Simulator_DirectInvokeFailure_TranslatesProducerFailureAndSkipsConsumerBody() {
         const string billing = """
             domain Billing
 
@@ -454,13 +454,13 @@ public sealed class CrossDomainV13Tests {
 
             Quota: entity {
               Id: Text
+              entitlement: Entitlement optional
               LastLimit: Number default(0)
               Check: action (request: UsageCharge) {
                 assign LastLimit to 5
+                invoke entitlement.View(request: request)
               }
             }
-
-            View: bind Billing View to Check request
             """;
         var compiled = Compile(("billing.poly", billing), ("mcp.poly", mcp));
         await Assert.That(compiled.Succeeded).IsTrue().Because(
@@ -470,7 +470,10 @@ public sealed class CrossDomainV13Tests {
             ["Id"] = "ent_0",
             ["Limit"] = 0L,
         });
-        var quota = simulator.Create("mcp", "Quota", new Dictionary<string, object?> { ["Id"] = "q0" });
+        var quota = simulator.Create("mcp", "Quota", new Dictionary<string, object?> {
+            ["Id"] = "q0",
+            ["entitlementId"] = "ent_0",
+        });
         await Assert.That(entitlement.Succeeded && quota.Succeeded).IsTrue();
         var check = simulator.Invoke("mcp", quota.InstanceId!, "Check", new Dictionary<string, object?> {
             ["request"] = new Dictionary<string, object?> { ["Meter"] = "Documents", ["Quantity"] = 1L },
@@ -542,7 +545,7 @@ public sealed class CrossDomainV13Tests {
     }
 
     [Test]
-    public async Task Simulator_ReadOnlyOperationBindDispatchesToProducerAndTranslatesFailure() {
+    public async Task Simulator_DirectReadOnlyInvoke_DispatchesToProducer() {
         const string billing = """
             domain Billing
 
@@ -566,13 +569,13 @@ public sealed class CrossDomainV13Tests {
 
             Quota: entity {
               Id: Text
+              entitlement: Entitlement optional
               LastLimit: Number default(0)
               Check: action (request: UsageCharge) {
                 assign LastLimit to 5
+                invoke entitlement.View(request: request)
               }
             }
-
-            View: bind Billing View to Check request
             """;
         var compiled = Compile(("billing.poly", billing), ("mcp.poly", mcp));
         await Assert.That(compiled.Succeeded).IsTrue().Because(
@@ -583,7 +586,10 @@ public sealed class CrossDomainV13Tests {
             ["Limit"] = 10L,
         });
         await Assert.That(entitlement.Succeeded).IsTrue().Because(entitlement.Message ?? "");
-        var quota = simulator.Create("mcp", "Quota", new Dictionary<string, object?> { ["Id"] = "q1" });
+        var quota = simulator.Create("mcp", "Quota", new Dictionary<string, object?> {
+            ["Id"] = "q1",
+            ["entitlementId"] = "ent_1",
+        });
         await Assert.That(quota.Succeeded).IsTrue().Because(quota.Message ?? "");
         var check = simulator.Invoke("mcp", quota.InstanceId!, "Check", new Dictionary<string, object?> {
             ["request"] = new Dictionary<string, object?> { ["Meter"] = "Documents", ["Quantity"] = 3L },
@@ -591,6 +597,7 @@ public sealed class CrossDomainV13Tests {
         await Assert.That(check.Succeeded).IsTrue().Because(check.Message ?? "");
         await Assert.That(check.Failure).IsNull();
         await Assert.That(check.Deliveries).IsEmpty();
+        await Assert.That(simulator.FindInstance("mcp", quota.InstanceId!)!.Properties["LastLimit"]).IsEqualTo(5L);
     }
 
     [Test]
@@ -680,7 +687,7 @@ public sealed class CrossDomainV13Tests {
     }
 
     [Test]
-    public async Task Simulator_OperationWithMultipleProducerInstances_RequiresMatchingKey() {
+    public async Task Simulator_DirectInvoke_MultipleProducerInstances_MatchByRelationshipKey() {
         const string billing = """
             domain Billing
             public value EntitlementQuery {
@@ -699,12 +706,13 @@ public sealed class CrossDomainV13Tests {
             uses billing
             Quota: entity {
               Id: Text
+              entitlement: Entitlement optional
               Last: Text default("")
               Check: action (request: EntitlementQuery) {
                 assign Last to "ran"
+                invoke entitlement.View(request: request)
               }
             }
-            View: bind Billing View to Check request
             """;
         var compiled = Compile(("billing.poly", billing), ("mcp.poly", mcp));
         await Assert.That(compiled.Succeeded).IsTrue().Because(
@@ -712,19 +720,21 @@ public sealed class CrossDomainV13Tests {
         var simulator = new WorkspaceSimulator(compiled);
         await Assert.That(simulator.Create("billing", "Entitlement", new Dictionary<string, object?> { ["Id"] = "e1", ["Meter"] = "Documents" }).Succeeded).IsTrue();
         await Assert.That(simulator.Create("billing", "Entitlement", new Dictionary<string, object?> { ["Id"] = "e2", ["Meter"] = "Writes" }).Succeeded).IsTrue();
-        var quota = simulator.Create("mcp", "Quota", new Dictionary<string, object?> { ["Id"] = "q1" });
-        await Assert.That(quota.Succeeded).IsTrue();
-        var mismatch = simulator.Invoke("mcp", quota.InstanceId!, "Check", new Dictionary<string, object?> {
+        var mismatch = simulator.Create("mcp", "Quota", new Dictionary<string, object?> { ["Id"] = "q1", ["entitlementId"] = "missing" });
+        await Assert.That(mismatch.Succeeded).IsTrue();
+        var missing = simulator.Invoke("mcp", mismatch.InstanceId!, "Check", new Dictionary<string, object?> {
             ["request"] = new Dictionary<string, object?> { ["Id"] = "missing", ["Meter"] = "Documents" },
         });
-        await Assert.That(mismatch.Succeeded).IsFalse();
-        await Assert.That(mismatch.Failure).IsNotNull();
-        await Assert.That(simulator.FindInstance("mcp", quota.InstanceId!)!.Properties["Last"]).IsEqualTo("");
-        var match = simulator.Invoke("mcp", quota.InstanceId!, "Check", new Dictionary<string, object?> {
+        await Assert.That(missing.Succeeded).IsFalse();
+        await Assert.That(missing.Failure).IsNotNull();
+        await Assert.That(simulator.FindInstance("mcp", mismatch.InstanceId!)!.Properties["Last"]).IsEqualTo("");
+        var match = simulator.Create("mcp", "Quota", new Dictionary<string, object?> { ["Id"] = "q2", ["entitlementId"] = "e2" });
+        await Assert.That(match.Succeeded).IsTrue();
+        var matched = simulator.Invoke("mcp", match.InstanceId!, "Check", new Dictionary<string, object?> {
             ["request"] = new Dictionary<string, object?> { ["Id"] = "e2", ["Meter"] = "Writes" },
         });
-        await Assert.That(match.Succeeded).IsTrue().Because(match.Message ?? "");
-        await Assert.That(simulator.FindInstance("mcp", quota.InstanceId!)!.Properties["Last"]).IsEqualTo("ran");
+        await Assert.That(matched.Succeeded).IsTrue().Because(matched.Message ?? "");
+        await Assert.That(simulator.FindInstance("mcp", match.InstanceId!)!.Properties["Last"]).IsEqualTo("ran");
     }
 
     [Test]

@@ -5257,9 +5257,6 @@ Poly.DomainModeling.Lowering.FailureKind.MissingTarget = 15 -> Poly.DomainModeli
 Poly.DomainModeling.Runtime.ModuleExecutorSnapshot
 Poly.DomainModeling.Runtime.ModuleInstanceExecutor.CaptureSnapshot() -> Poly.DomainModeling.Runtime.ModuleExecutorSnapshot!
 Poly.DomainModeling.Runtime.ModuleInstanceExecutor.RestoreSnapshot(Poly.DomainModeling.Runtime.ModuleExecutorSnapshot! snapshot) -> void
-Poly.DomainModeling.Lowering.WorkspaceOperationPorts
-static Poly.DomainModeling.Lowering.WorkspaceOperationPorts.PortNames(Poly.DomainModeling.Ontology.Domain! domain) -> System.Collections.Generic.IReadOnlyDictionary<(string! Entity, string! Contract), string!>!
-static Poly.DomainModeling.Lowering.WorkspaceOperationPorts.ForEntity(Poly.DomainModeling.Ontology.Domain! domain, string! entityName) -> System.Collections.Generic.IReadOnlyList<string!>!
 Poly.DomainModeling.Analysis.CreateSlotKind.ActionInitialized = 4 -> Poly.DomainModeling.Analysis.CreateSlotKind
 static Poly.DomainModeling.Analysis.EntityStructureFacts.CreatesIntoParentCollection(Poly.DomainModeling.Ontology.Entity! entity, Poly.DomainModeling.Ontology.Domain! domain, Poly.AbstractSyntax.Analysis.INodeMetadataProvider! metadata) -> bool
 Poly.DomainModeling.Ontology.MemberAccess
@@ -5603,3 +5600,14 @@ static Poly.DomainModeling.Analysis.CrossDomainAccess.TryResolveMemberRead(Poly.
 static Poly.DomainModeling.Analysis.CrossDomainAccess.TryResolvePublicAction(Poly.DomainModeling.Analysis.CrossDomainAccessTarget! target, string! actionName, out Poly.DomainModeling.Ontology.Contract.ContractEntityAction! action, out string? error) -> bool
 Poly.DomainModeling.Evolution.AddImportedContractChange.EntitySurfaces.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Contract.ContractEntitySurface!>!
 Poly.DomainModeling.Evolution.AddImportedContractChange.EntitySurfaces.init -> void
+Poly.DomainModeling.Lowering.CrossDomainPorts
+static Poly.DomainModeling.Lowering.CrossDomainPorts.InterfaceName(Poly.DomainModeling.Ontology.Contract.ImportedContract! contract, Poly.DomainModeling.Ontology.Contract.ContractEntitySurface! surface) -> string!
+static Poly.DomainModeling.Lowering.CrossDomainPorts.ParameterName(Poly.DomainModeling.Ontology.Contract.ImportedContract! contract, Poly.DomainModeling.Ontology.Contract.ContractEntitySurface! surface, System.Collections.Generic.IEnumerable<string!>! reserved) -> string!
+static Poly.DomainModeling.Lowering.CrossDomainPorts.ActionMethodName(string! actionName) -> string!
+static Poly.DomainModeling.Lowering.CrossDomainPorts.ActionAsyncMethodName(string! actionName) -> string!
+static Poly.DomainModeling.Lowering.CrossDomainPorts.FieldMethodName(string! fieldName) -> string!
+static Poly.DomainModeling.Lowering.CrossDomainPorts.FieldAsyncMethodName(string! fieldName) -> string!
+static Poly.DomainModeling.Lowering.CrossDomainPorts.PolicyMethodName(string! policyName) -> string!
+static Poly.DomainModeling.Lowering.CrossDomainPorts.PolicyAsyncMethodName(string! policyName) -> string!
+static Poly.DomainModeling.Lowering.CrossDomainPorts.MethodParameters(Poly.DomainModeling.Ontology.Contract.ContractEntityKey! key, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Contract.ContractActionParameter!>! actionParameters) -> System.Collections.Generic.IReadOnlyList<(string! Name, string! TypeName)>!
+Poly.DomainModeling.Runtime.ModuleInstanceExecutor.ExtraParameters(string! entityName, string! actionName) -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.Parameter!>!

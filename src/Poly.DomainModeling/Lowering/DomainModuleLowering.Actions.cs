@@ -378,7 +378,6 @@ public sealed partial class DomainModuleLowering {
             postTransitionNotifyStages, previousStageNotifyStages,
             loweringSourceStage, domain, analysis, isVoid, methodNames, methodResultType,
             hoistedRequiredNavigations, aggregateFacts);
-        effectsBody = SpliceContractBody(domain, entity, action, effectsBody, isVoid, analysis, splice, names);
         return BuildActionBodyWithGuards(action, entity, effectsBody, domain,
             guardSourceStage, stageEnumTypeName, isVoid, analysis, loweringSourceStage, methodResultType,
             methodNames, quantifierHelpers, valuePayloadGuardFields, argumentValidation, aggregateFacts);

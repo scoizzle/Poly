@@ -233,6 +233,36 @@ public sealed partial class ModuleInstanceExecutor {
     }
 
     /// <summary>
+    /// The non-authored seam parameters of one lowered action method (threaded cross-domain
+    /// access ports, event handlers, and the storage port), in declaration order. A host uses this
+    /// to supply the parameter objects a caller action's body invokes.
+    /// </summary>
+    public IReadOnlyList<Parameter> ExtraParameters(string entityName, string actionName) {
+        ArgumentException.ThrowIfNullOrEmpty(entityName);
+        ArgumentException.ThrowIfNullOrEmpty(actionName);
+        lock (_gate) {
+            var method = FindMethod(entityName, actionName, isStatic: false);
+            if (method?.Parameters is not { Count: > 0 } parameters)
+                return [];
+            var entity = _domain.Types.OfType<Entity>()
+                .FirstOrDefault(candidate => string.Equals(candidate.Name, entityName, StringComparison.Ordinal));
+            if (entity is null)
+                return [];
+            var authored = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var action in entity.Actions)
+                if (string.Equals(action.Name, actionName, StringComparison.Ordinal))
+                    foreach (var parameter in action.Parameters)
+                        authored.Add(parameter.Name);
+            foreach (var stage in entity.Stages)
+                foreach (var action in stage.Actions)
+                    if (string.Equals(action.Name, actionName, StringComparison.Ordinal))
+                        foreach (var parameter in action.Parameters)
+                            authored.Add(parameter.Name);
+            return [.. parameters.Where(parameter => !authored.Contains(parameter.Name))];
+        }
+    }
+
+    /// <summary>
     /// How many method bodies this executor has analyzed and compiled. Lets a test hold the
     /// per-(entity, action) cache to one compile without timing the invoke.
     /// </summary>

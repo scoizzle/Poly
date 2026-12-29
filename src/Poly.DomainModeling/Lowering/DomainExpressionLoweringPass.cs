@@ -156,6 +156,7 @@ public sealed partial class DomainExpressionLoweringPass : DomainExpressionDispa
         PropertyAccess property => !_parameters.ContainsKey(property.Name)
             && _actionParameterNames?.Contains(property.Name) != true
             && IsOptionalMember(_context.SourceEntityName, property.Name),
+        RelationshipNavigation navigation when _analysis.GetMetadata<CrossDomainMemberReadMetadata>(navigation) is not null => false,
         RelationshipNavigation navigation => !IsPathPrefixPredicate(navigation.TargetProperty)
             && NavigationReadMayBeAbsent(navigation, binderEntity),
         MatchExpr match => match.Arms.Select(a => a.Value).Append(match.Else).Any(arm => MayBeAbsent(arm, binderEntity)),

@@ -163,6 +163,8 @@ public sealed partial class DomainModuleLowering {
     /// wrapper bumps the aggregate event version.
     /// </summary>
     public static bool ActionDispatchesContractEventHook(Domain domain, Entity entity, string actionName) {
+        if (ActionDispatchesSubscriptionHook(domain, entity, actionName))
+            return true;
         var hooks = ContractEventHooks(domain, entity);
         if (hooks.Count == 0)
             return false;
@@ -220,11 +222,13 @@ public sealed partial class DomainModuleLowering {
         string callerPath,
         INodeMetadataProvider analysis,
         List<MethodDefinitionNode> methods,
-        bool trackVersion = false) {
+        bool trackVersion = false,
+        IReadOnlyList<SubscriptionHook>? subscriptionHooks = null) {
         var prologue = new List<Node>();
         var success = new List<Node>();
         var locals = new List<Node>();
-        if (hooks.Count == 0)
+        var subHooks = subscriptionHooks ?? [];
+        if (hooks.Count == 0 && subHooks.Count == 0)
             return (prologue, success, locals);
         var versionFieldName = ContractEventVersionNames.FieldName(entity);
         // The lowered module's host (the workspace simulator) observes contract events itself, so an
@@ -242,8 +246,9 @@ public sealed partial class DomainModuleLowering {
                 AccessModifier: AccessModifier.Private));
         }
         var stageHooks = hooks.Where(hook => hook.Kind == ContractEventObservableKind.Stage).ToList();
+        var hasStageSubHook = subHooks.Any(hook => hook.ObservableKind == SubscriptionObservableKind.Stage);
         Variable? stageBefore = null;
-        if (stageHooks.Count > 0 && stageEnumTypeName is not null) {
+        if ((stageHooks.Count > 0 || hasStageSubHook) && stageEnumTypeName is not null) {
             stageBefore = new Variable("__stageBefore");
             locals.Add(stageBefore);
             prologue.Add(new Assignment(stageBefore, new Member(new ThisReference(), "CurrentStage")));
@@ -317,7 +322,104 @@ public sealed partial class DomainModuleLowering {
                 ? plan.Dispatch
                 : [new IfStatement(plan.Condition, new Block(plan.Dispatch))]);
         }
+        if (subHooks.Count > 0) {
+            var aggregateIdVar = new Variable("__subAggregateId") { DeclaredType = TypeReference.To(typeof(string)) };
+            locals.Add(aggregateIdVar);
+            success.Add(new Assignment(aggregateIdVar, BuildAggregateIdNode(domain, entity, analysis, subject)));
+            if (IsRequiredAggregateKey(domain, entity, analysis)) {
+                var empty = new Poly.AbstractSyntax.Nodes.Or(
+                    new Equal(aggregateIdVar, new Constant(null)),
+                    new Equal(new Member(aggregateIdVar, "Length"), new Constant(0)));
+                success.Add(new IfStatement(empty, new Block([
+                    FailureLowering.Return(returnType, new FailureLowering.Spec(
+                        FailureKind.Required,
+                        new Constant($"Aggregate key is required for {entity.Name}.{action.Name}."),
+                        callerPath)),
+                ])));
+            }
+            var subIndex = 0;
+            foreach (var group in subHooks.GroupBy(hook => (hook.ObservableKind, hook.ObservableName))) {
+                Node? condition = null;
+                if (group.Key.ObservableKind == SubscriptionObservableKind.Stage) {
+                    if (stageEnumTypeName is null) {
+                        subIndex += group.Count();
+                        continue;
+                    }
+                    var current = new Equal(
+                        new Member(subject, "CurrentStage"),
+                        new Member(new NamedTypeReference(stageEnumTypeName), group.Key.ObservableName));
+                    condition = new Poly.AbstractSyntax.Nodes.And(
+                        current,
+                        new NotEqual(
+                            stageBefore!,
+                            new Member(new NamedTypeReference(stageEnumTypeName), group.Key.ObservableName)));
+                }
+                var groupNodes = new List<Node>();
+                var version = new Member(new ThisReference(), versionFieldName);
+                groupNodes.Add(new Assignment(version,
+                    new Poly.AbstractSyntax.Nodes.Add(version, new Constant(1L))));
+                foreach (var hook in group) {
+                    var index = subIndex++;
+                    var handlerName = SubscriptionHookFacts.HandlerParameterName(hook);
+                    var handlerMember = new Parameter(
+                        handlerName,
+                        new OptionalTypeReference(new NamedTypeReference(SubscriptionHookFacts.InterfaceName(hook))));
+                    var arguments = new List<Node> {
+                        aggregateIdVar,
+                        new Member(new ThisReference(), versionFieldName),
+                    };
+                    foreach (var field in hook.CarriedFields) {
+                        if (!DirectRelationshipFacts.TryGetProperty(domain, entity, field.Name, analysis, out var property))
+                            throw new InvalidOperationException(
+                                $"Subscription hook '{hook.SubscriptionId}' carried field '{field.Name}' is not a property of entity '{entity.Name}'.");
+                        arguments.Add(new Member(subject, property.Name));
+                    }
+                    var resultVar = new Variable($"__subResult{index}");
+                    var guarded = new List<Node> {
+                        new Assignment(resultVar, new Invoke(
+                            new Member(handlerMember, SubscriptionHookFacts.HandlerMethodName),
+                            [.. arguments])),
+                        new IfStatement(
+                            new Poly.AbstractSyntax.Nodes.Not(new Member(resultVar, "IsSuccess")),
+                            new Block([FailureLowering.Propagate(returnType, resultVar, callerPath)])),
+                    };
+                    var unwiredResult = new Variable($"__unwiredSub{index}") { DeclaredType = returnType };
+                    groupNodes.Add(new IfStatement(
+                        new NotEqual(handlerMember, new Constant(null)),
+                        new Block(guarded, [resultVar]),
+                        new Block([
+                            new Assignment(unwiredResult, new Invoke(new Member(new ThisReference(), unwiredHandlerMethod))),
+                            new IfStatement(
+                                new Poly.AbstractSyntax.Nodes.Not(new Member(unwiredResult, "IsSuccess")),
+                                new Block([new Return(unwiredResult)])),
+                        ], [unwiredResult])));
+                }
+                success.AddRange(condition is null
+                    ? groupNodes
+                    : [new IfStatement(condition, new Block(groupNodes))]);
+            }
+        }
         return (prologue, success, locals);
+    }
+
+    private static IReadOnlyList<string> AggregateKeyNames(
+        Domain domain, Entity entity, INodeMetadataProvider analysis) =>
+        entity.KeyProperties.Count > 0
+            ? entity.KeyProperties
+            : DirectRelationshipFacts.TryGetProperty(domain, entity, "Id", analysis, out _)
+                ? ["Id"]
+                : [];
+
+    private static bool IsRequiredAggregateKey(Domain domain, Entity entity, INodeMetadataProvider analysis) {
+        var keyNames = AggregateKeyNames(domain, entity, analysis);
+        if (keyNames.Count == 0)
+            return true;
+        foreach (var name in keyNames) {
+            if (!DirectRelationshipFacts.TryGetProperty(domain, entity, name, analysis, out var property)
+                || property.Constraints.OfType<Poly.DomainModeling.Ontology.Constraints.OptionalConstraint>().Any())
+                return false;
+        }
+        return true;
     }
 
     private static List<Node> BuildContractEventPayloadGuards(
@@ -347,11 +449,7 @@ public sealed partial class DomainModuleLowering {
     /// </summary>
     private static Node BuildAggregateIdNode(
         Domain domain, Entity entity, INodeMetadataProvider analysis, Node subject) {
-        var keyNames = entity.KeyProperties.Count > 0
-            ? entity.KeyProperties
-            : DirectRelationshipFacts.TryGetProperty(domain, entity, "Id", analysis, out _)
-                ? ["Id"]
-                : [];
+        var keyNames = AggregateKeyNames(domain, entity, analysis);
         if (keyNames.Count == 0)
             throw new InvalidOperationException(
                 $"Entity '{entity.Name}' declares a contract event but has no key(...) designation or Id property to identify its aggregate.");
@@ -485,6 +583,7 @@ public sealed partial class DomainModuleLowering {
         IReadOnlyList<TypeDefinitionNode> module, Domain domain, AnalysisResult analysis) {
         ArgumentNullException.ThrowIfNull(analysis);
         var contributions = new List<MethodContribution>(DeclaredKeyContributions(module, domain));
+        AddSubscriptionHookContributions(module, domain, contributions);
         if (!DomainAccess.WorkspaceDomainApi(domain))
             return contributions;
         var interfaceNames = new HashSet<string>(StringComparer.Ordinal);
@@ -564,5 +663,56 @@ public sealed partial class DomainModuleLowering {
             }
         }
         return contributions;
+    }
+
+    private static void AddSubscriptionHookContributions(
+        IReadOnlyList<TypeDefinitionNode> module,
+        Domain domain,
+        List<MethodContribution> contributions) {
+        foreach (var entity in domain.Types.OfType<Entity>().OrderBy(candidate => candidate.Name, StringComparer.Ordinal)) {
+            var hooks = SubscriptionHooksForEntity(domain, entity);
+            if (hooks.Count == 0)
+                continue;
+            var type = module.FirstOrDefault(candidate => string.Equals(candidate.Name, entity.Name, StringComparison.Ordinal));
+            if (type is null)
+                continue;
+            var variants = new List<Action>();
+            variants.AddRange(entity.Actions);
+            foreach (var stage in entity.Stages)
+                variants.AddRange(stage.Actions);
+            foreach (var group in variants.GroupBy(action => action.Name, StringComparer.Ordinal)) {
+                var method = type.Methods?.FirstOrDefault(candidate =>
+                    string.Equals(candidate.Name, group.Key, StringComparison.Ordinal));
+                if (method is null)
+                    continue;
+                var actionHooks = SubscriptionHooksForAction(hooks, group.Key, [.. group]);
+                if (actionHooks.Count == 0)
+                    continue;
+                contributions.Add(new MethodContribution(
+                    "workspace.subscription." + entity.Name,
+                    entity.Name,
+                    method.Name,
+                    ContributionPlacement.Start,
+                    [.. actionHooks.Select(hook => new ContributedParameter(
+                        SubscriptionHookFacts.HandlerParameterName(hook),
+                        new OptionalTypeReference(new NamedTypeReference(SubscriptionHookFacts.InterfaceName(hook))),
+                        ThreadToCallers: true))],
+                    Provenance: $"{entity.Name}.{group.Key} subscription hook handler"));
+                var internalVariantName = InternalEventFacts.EntityActionMethodName(group.Key);
+                if (type.Methods?.Any(candidate => string.Equals(candidate.Name, internalVariantName, StringComparison.Ordinal)) == true
+                    && actionHooks.Count > 0) {
+                    contributions.Add(new MethodContribution(
+                        "workspace.subscription." + entity.Name,
+                        entity.Name,
+                        internalVariantName,
+                        ContributionPlacement.Start,
+                        [.. actionHooks.Select(hook => new ContributedParameter(
+                            SubscriptionHookFacts.HandlerParameterName(hook),
+                            new OptionalTypeReference(new NamedTypeReference(SubscriptionHookFacts.InterfaceName(hook))),
+                            ThreadToCallers: true))],
+                        Provenance: $"{entity.Name}.{group.Key} internal event action subscription hook handler"));
+                }
+            }
+        }
     }
 }

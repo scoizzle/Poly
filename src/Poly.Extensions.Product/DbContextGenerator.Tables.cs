@@ -410,10 +410,11 @@ public sealed partial class DbContextGenerator {
     }
 
     private bool EntityProducesContractEvents(Entity entity) =>
-        DomainAccess.WorkspaceDomainApi(_domain)
-        && _domain.ContractEvents.Any(declaration =>
-            string.Equals(declaration.EntityName, entity.Name, StringComparison.Ordinal)
-            && ContractEventDeclaration.Resolve(_domain, declaration) is not null);
+        (DomainAccess.WorkspaceDomainApi(_domain)
+            && _domain.ContractEvents.Any(declaration =>
+                string.Equals(declaration.EntityName, entity.Name, StringComparison.Ordinal)
+                && ContractEventDeclaration.Resolve(_domain, declaration) is not null))
+        || Poly.DomainModeling.Lowering.DomainModuleLowering.EntityHasSubscriptionHooks(_domain, entity);
 
     /// <summary>The shadow key's EF property name, shared with the create route's <c>Location</c> (#589).</summary>
     internal static string ShadowKeyName(Entity entity, StorageEntity store) {

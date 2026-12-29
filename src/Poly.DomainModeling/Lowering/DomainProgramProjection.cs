@@ -132,6 +132,14 @@ public static class DomainProgramProjection {
             }
         }
 
+        // ── Build subscription hook interfaces ────────────────────
+        foreach (var hook in DomainModuleLowering.SubscriptionHooksForDomain(domain)) {
+            var interfaceName = Poly.DomainModeling.Analysis.SubscriptionHookFacts.InterfaceName(hook);
+            if (result.Any(type => string.Equals(type.Name, interfaceName, StringComparison.Ordinal)))
+                continue;
+            result.Add(DomainModuleLowering.BuildSubscriptionHookInterface(domain, metadata, hook));
+        }
+
         // ── Build contract event handler and cross-domain access interfaces ──
         if (DomainAccess.WorkspaceDomainApi(domain)) {
             foreach (var declaration in domain.ContractEvents

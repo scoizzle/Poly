@@ -23,7 +23,8 @@ public sealed partial class DomainModuleLowering {
         LoweringProvenance? provenance = null,
         IReadOnlyList<ContractEventHook>? contractEventHooks = null,
         QuantifierHelperSink? quantifierHelpers = null,
-        IReadOnlyList<SubscriptionInfo>? targetSubs = null) {
+        IReadOnlyList<SubscriptionInfo>? targetSubs = null,
+        IReadOnlyList<SubscriptionHook>? subscriptionHooks = null) {
         var variants = new List<(Action Action, string? SourceStage)>();
         foreach (var action in entity.Actions)
             variants.Add((action, null));
@@ -47,6 +48,7 @@ public sealed partial class DomainModuleLowering {
                     source, domain, analysis, provenance: provenance,
                     contractEventHooks: contractEventHooks, quantifierHelpers: quantifierHelpers,
                     targetSubs: targetSubs,
+                    subscriptionHooks: subscriptionHooks,
                     statelessHelperGuardFields: carriedFields,
                     validateArguments: true);
                 if (internalVariantName is not null) {
@@ -55,6 +57,7 @@ public sealed partial class DomainModuleLowering {
                         source, domain, analysis, provenance: provenance,
                         contractEventHooks: contractEventHooks, quantifierHelpers: quantifierHelpers,
                         targetSubs: targetSubs,
+                        subscriptionHooks: subscriptionHooks,
                         payloadGuardFields: carriedFields,
                         methodNameOverride: internalVariantName,
                         internalEventVariant: true);
@@ -64,11 +67,12 @@ public sealed partial class DomainModuleLowering {
 
             AddStageDispatchedActionMethod(entity, items, methods, stageEnumTypeName,
                 postTransitionNotifyStages, previousStageNotifyStages, domain, analysis, provenance,
-                contractEventHooks, quantifierHelpers, targetSubs);
+                contractEventHooks, quantifierHelpers, targetSubs, subscriptionHooks: subscriptionHooks);
             if (internalVariantName is not null) {
                 AddStageDispatchedActionMethod(entity, items, methods, stageEnumTypeName,
                     postTransitionNotifyStages, previousStageNotifyStages, domain, analysis, provenance,
                     contractEventHooks, quantifierHelpers, targetSubs,
+                    subscriptionHooks: subscriptionHooks,
                     payloadGuardFields: carriedFields,
                     methodNameOverride: internalVariantName,
                     internalEventVariant: true);
@@ -96,11 +100,15 @@ public sealed partial class DomainModuleLowering {
         IReadOnlySet<string>? statelessHelperGuardFields = null,
         string? methodNameOverride = null,
         bool internalEventVariant = false,
-        bool validateArguments = false) {
+        bool validateArguments = false,
+        IReadOnlyList<SubscriptionHook>? subscriptionHooks = null) {
         var isVoid = action.Result is not { Members.Count: > 0 };
         var hooks = contractEventHooks is null
             ? []
             : HooksForAction(contractEventHooks, action);
+        var subHooks = subscriptionHooks is null
+            ? []
+            : SubscriptionHooksForAction(subscriptionHooks, action);
         var validationPlan = validateArguments
             ? ArgumentValidationPlan(entity, action, domain, analysis,
                 hasStageGate: sourceStageName is not null && stageEnumTypeName is not null)
@@ -183,7 +191,7 @@ public sealed partial class DomainModuleLowering {
         var dispatch = BuildContractEventDispatch(
             domain, entity, action, hooks, mappedParameters, new ThisReference(), returnType,
             stageEnumTypeName, $"{entity.Name}.{action.Name}", analysis, methods,
-            trackVersion: hooks.Count > 0);
+            trackVersion: hooks.Count > 0, subscriptionHooks: subHooks);
         if (realizedFacts.Count > 0) {
             var factsMethodName = ActionAggregateFacts.MethodName(methodName);
             provenance?.AddMethod(entity.Name, factsMethodName, actionPath, actionLocation);
@@ -394,7 +402,8 @@ public sealed partial class DomainModuleLowering {
         IReadOnlyList<SubscriptionInfo>? targetSubs = null,
         IReadOnlySet<string>? payloadGuardFields = null,
         string? methodNameOverride = null,
-        bool internalEventVariant = false) {
+        bool internalEventVariant = false,
+        IReadOnlyList<SubscriptionHook>? subscriptionHooks = null) {
         var representative = variants[0].Action;
         var paramSignature = DomainAnalysis.ParameterSignature(representative);
         foreach (var (action, _) in variants) {
@@ -435,6 +444,9 @@ public sealed partial class DomainModuleLowering {
             ? []
             : HooksForAction(contractEventHooks, representative.Name, [.. variants.Select(variant => variant.Action)]);
         var hasActionHooks = hooks.Count > 0;
+        var subHooks = subscriptionHooks is null
+            ? []
+            : SubscriptionHooksForAction(subscriptionHooks, representative.Name, [.. variants.Select(variant => variant.Action)]);
 
         // One method holds every stage branch and the entity-level tail, so their
         // locals come from one name source and cannot collide.
@@ -455,7 +467,8 @@ public sealed partial class DomainModuleLowering {
                 sourceStageName: null, domain, analysis,
                 access: ActionGroupAccess(domain, variants), provenance: provenance,
                 contractEventHooks: contractEventHooks, quantifierHelpers: quantifierHelpers,
-                targetSubs: targetSubs, payloadGuardFields: payloadGuardFields,
+                targetSubs: targetSubs, subscriptionHooks: subscriptionHooks,
+                payloadGuardFields: payloadGuardFields,
                 methodNameOverride: methodNameOverride, internalEventVariant: internalEventVariant);
             return;
         }
@@ -542,7 +555,7 @@ public sealed partial class DomainModuleLowering {
         var dispatch = BuildContractEventDispatch(
             domain, entity, representative, hooks, mappedParameters, new ThisReference(), returnType,
             stageEnumTypeName, $"{entity.Name}.{representative.Name}", analysis, methods,
-            trackVersion: hasActionHooks);
+            trackVersion: hasActionHooks, subscriptionHooks: subHooks);
         var methodName = methodNameOverride ?? representative.Name;
         AddScopedActionMethods(methods, methodName, returnType,
             mappedParameters,

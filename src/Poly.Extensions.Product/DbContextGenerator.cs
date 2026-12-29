@@ -79,6 +79,10 @@ public sealed partial class DbContextGenerator {
                     groups[key] = group;
                 }
                 foreach (var stage in subscription.StageNames) {
+                    // Subscriber-only action observables share the subscription's observable-name list
+                    // but are not stages on the target; the old stage registry only restores real stages.
+                    if (!target.Stages.Any(candidate => string.Equals(candidate.Name, stage, StringComparison.Ordinal)))
+                        continue;
                     if (!group.Stages.Contains(stage, StringComparer.Ordinal))
                         group.Stages.Add(stage);
                 }

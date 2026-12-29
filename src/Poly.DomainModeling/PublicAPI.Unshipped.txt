@@ -5722,3 +5722,66 @@ Poly.DomainModeling.Analysis.SubscriptionDispatchPlanEntry.Observables.init -> v
 Poly.DomainModeling.Analysis.SubscriptionObservablePlan.SubscriptionObservablePlan(Poly.DomainModeling.Analysis.SubscriptionObservableKind Kind, string! Name, bool FiresOnCreate) -> void
 Poly.DomainModeling.Analysis.DomainSubscriptionPlanMetadata.DomainSubscriptionPlanMetadata(System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.SubscriptionPlanEntry!>! Entries) -> void
 Poly.DomainModeling.Analysis.SubscriptionPlanEntry.SubscriptionPlanEntry(string! SubscriptionId, string! ConsumerDomainName, string! ConsumerEntityName, string? ConsumerStageName, string! RelationshipName, string! ProducerDomainName, string? ProducerContractName, string! ProducerEntityName, Poly.DomainModeling.Analysis.SubscriptionObservableKind ObservableKind, string! ObservableName, string! ProducerKeyPropertyName, string? ReceiverKeyPropertyName, bool ReceiverRelationshipRequired, string? PeerBinding, Poly.DomainModeling.Ontology.StageSubscriptionQuantifier Quantifier, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Effect!>! Effects, System.Collections.Generic.IReadOnlyList<string!>! CarriedFields, bool IsStateless, bool FiresOnCreate, string! CommitGroup, bool IsBoundary, string? BoundaryReason, bool RequiresCycleBackstop, bool CycleTerminationProven, bool SpanningInvariantConflict, string? SpanningInvariantDetail) -> void
+Poly.DomainModeling.Analysis.SubscriptionHook
+Poly.DomainModeling.Analysis.SubscriptionHook.<Clone>$() -> Poly.DomainModeling.Analysis.SubscriptionHook!
+Poly.DomainModeling.Analysis.SubscriptionHook.CarriedFields.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.SubscriptionHookField!>!
+Poly.DomainModeling.Analysis.SubscriptionHook.CarriedFields.init -> void
+Poly.DomainModeling.Analysis.SubscriptionHook.ConsumerDomainName.get -> string!
+Poly.DomainModeling.Analysis.SubscriptionHook.ConsumerDomainName.init -> void
+Poly.DomainModeling.Analysis.SubscriptionHook.ConsumerEntityName.get -> string!
+Poly.DomainModeling.Analysis.SubscriptionHook.ConsumerEntityName.init -> void
+Poly.DomainModeling.Analysis.SubscriptionHook.ConsumerStageName.get -> string?
+Poly.DomainModeling.Analysis.SubscriptionHook.ConsumerStageName.init -> void
+Poly.DomainModeling.Analysis.SubscriptionHook.Deconstruct(out string! SubscriptionId, out string! ConsumerDomainName, out string! ConsumerEntityName, out string? ConsumerStageName, out string! RelationshipName, out string! ProducerDomainName, out string! ProducerEntityName, out Poly.DomainModeling.Analysis.SubscriptionObservableKind ObservableKind, out string! ObservableName, out string! ProducerKeyPropertyName, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.SubscriptionHookField!>! CarriedFields) -> void
+Poly.DomainModeling.Analysis.SubscriptionHook.Equals(Poly.DomainModeling.Analysis.SubscriptionHook? other) -> bool
+Poly.DomainModeling.Analysis.SubscriptionHook.ObservableKind.get -> Poly.DomainModeling.Analysis.SubscriptionObservableKind
+Poly.DomainModeling.Analysis.SubscriptionHook.ObservableKind.init -> void
+Poly.DomainModeling.Analysis.SubscriptionHook.ObservableName.get -> string!
+Poly.DomainModeling.Analysis.SubscriptionHook.ObservableName.init -> void
+Poly.DomainModeling.Analysis.SubscriptionHook.ProducerDomainName.get -> string!
+Poly.DomainModeling.Analysis.SubscriptionHook.ProducerDomainName.init -> void
+Poly.DomainModeling.Analysis.SubscriptionHook.ProducerEntityName.get -> string!
+Poly.DomainModeling.Analysis.SubscriptionHook.ProducerEntityName.init -> void
+Poly.DomainModeling.Analysis.SubscriptionHook.ProducerKeyPropertyName.get -> string!
+Poly.DomainModeling.Analysis.SubscriptionHook.ProducerKeyPropertyName.init -> void
+Poly.DomainModeling.Analysis.SubscriptionHook.RelationshipName.get -> string!
+Poly.DomainModeling.Analysis.SubscriptionHook.RelationshipName.init -> void
+Poly.DomainModeling.Analysis.SubscriptionHook.SubscriptionHook(string! SubscriptionId, string! ConsumerDomainName, string! ConsumerEntityName, string? ConsumerStageName, string! RelationshipName, string! ProducerDomainName, string! ProducerEntityName, Poly.DomainModeling.Analysis.SubscriptionObservableKind ObservableKind, string! ObservableName, string! ProducerKeyPropertyName, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.SubscriptionHookField!>! CarriedFields) -> void
+Poly.DomainModeling.Analysis.SubscriptionHook.SubscriptionId.get -> string!
+Poly.DomainModeling.Analysis.SubscriptionHook.SubscriptionId.init -> void
+Poly.DomainModeling.Analysis.SubscriptionHookFacts
+Poly.DomainModeling.Analysis.SubscriptionHookField
+Poly.DomainModeling.Analysis.SubscriptionHookField.<Clone>$() -> Poly.DomainModeling.Analysis.SubscriptionHookField!
+Poly.DomainModeling.Analysis.SubscriptionHookField.Deconstruct(out string! Name, out string! TypeName, out bool IsEnum, out bool IsOptional) -> void
+Poly.DomainModeling.Analysis.SubscriptionHookField.Equals(Poly.DomainModeling.Analysis.SubscriptionHookField? other) -> bool
+Poly.DomainModeling.Analysis.SubscriptionHookField.IsEnum.get -> bool
+Poly.DomainModeling.Analysis.SubscriptionHookField.IsEnum.init -> void
+Poly.DomainModeling.Analysis.SubscriptionHookField.IsOptional.get -> bool
+Poly.DomainModeling.Analysis.SubscriptionHookField.IsOptional.init -> void
+Poly.DomainModeling.Analysis.SubscriptionHookField.Name.get -> string!
+Poly.DomainModeling.Analysis.SubscriptionHookField.Name.init -> void
+Poly.DomainModeling.Analysis.SubscriptionHookField.SubscriptionHookField(string! Name, string! TypeName, bool IsEnum = false, bool IsOptional = false) -> void
+Poly.DomainModeling.Analysis.SubscriptionHookField.TypeName.get -> string!
+Poly.DomainModeling.Analysis.SubscriptionHookField.TypeName.init -> void
+Poly.DomainModeling.Compile.SessionOptions.SubscriptionHooks.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.SubscriptionHook!>!
+Poly.DomainModeling.Compile.SessionOptions.SubscriptionHooks.init -> void
+const Poly.DomainModeling.Analysis.SubscriptionHookFacts.HandlerMethodName = "Handle" -> string!
+override Poly.DomainModeling.Analysis.SubscriptionHook.Equals(object? obj) -> bool
+override Poly.DomainModeling.Analysis.SubscriptionHook.GetHashCode() -> int
+override Poly.DomainModeling.Analysis.SubscriptionHook.ToString() -> string!
+override Poly.DomainModeling.Analysis.SubscriptionHookField.Equals(object? obj) -> bool
+override Poly.DomainModeling.Analysis.SubscriptionHookField.GetHashCode() -> int
+override Poly.DomainModeling.Analysis.SubscriptionHookField.ToString() -> string!
+static Poly.DomainModeling.Analysis.SubscriptionHook.operator !=(Poly.DomainModeling.Analysis.SubscriptionHook? left, Poly.DomainModeling.Analysis.SubscriptionHook? right) -> bool
+static Poly.DomainModeling.Analysis.SubscriptionHook.operator ==(Poly.DomainModeling.Analysis.SubscriptionHook? left, Poly.DomainModeling.Analysis.SubscriptionHook? right) -> bool
+static Poly.DomainModeling.Analysis.SubscriptionHookFacts.ApplyMethodName(string! subscriptionId) -> string!
+static Poly.DomainModeling.Analysis.SubscriptionHookFacts.CarriedParameterName(int index) -> string!
+static Poly.DomainModeling.Analysis.SubscriptionHookFacts.ConsumerActionMethodName(string! subscriptionId) -> string!
+static Poly.DomainModeling.Analysis.SubscriptionHookFacts.HandlerParameterName(Poly.DomainModeling.Analysis.SubscriptionHook! hook) -> string!
+static Poly.DomainModeling.Analysis.SubscriptionHookFacts.InterfaceName(Poly.DomainModeling.Analysis.SubscriptionHook! hook) -> string!
+static Poly.DomainModeling.Analysis.SubscriptionHookFacts.Sanitize(string! value) -> string!
+static Poly.DomainModeling.Analysis.SubscriptionHookField.operator !=(Poly.DomainModeling.Analysis.SubscriptionHookField? left, Poly.DomainModeling.Analysis.SubscriptionHookField? right) -> bool
+static Poly.DomainModeling.Analysis.SubscriptionHookField.operator ==(Poly.DomainModeling.Analysis.SubscriptionHookField? left, Poly.DomainModeling.Analysis.SubscriptionHookField? right) -> bool
+static Poly.DomainModeling.Lowering.DomainModuleLowering.ActionDispatchesSubscriptionHook(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Ontology.Entity! entity, string! actionName) -> bool
+static Poly.DomainModeling.Lowering.DomainModuleLowering.EntityHasSubscriptionHooks(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Ontology.Entity! entity) -> bool
+static Poly.DomainModeling.Lowering.DomainModuleLowering.SubscriptionPlanEntryLowerable(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Analysis.SubscriptionPlanEntry! entry) -> bool

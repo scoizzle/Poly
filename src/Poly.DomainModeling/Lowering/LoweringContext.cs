@@ -186,6 +186,13 @@ public sealed record LoweringContext(
 
     /// <summary>The named policies being inlined around this pass, so a policy is never inlined into itself.</summary>
     internal IReadOnlySet<string>? InlinedPolicies { get; init; }
+
+    /// <summary>
+    /// Peer binder field parameters for subscriber-only subscription lowering: binder name →
+    /// (producer field name → carrier parameter node). A read <c>binder field</c> lowers to the
+    /// parameter instead of navigating to a producer instance.
+    /// </summary>
+    internal IReadOnlyDictionary<string, IReadOnlyDictionary<string, Node>>? PeerFieldParameters { get; init; }
 }
 
 /// <summary>Collects private helper methods extracted for policy quantifiers.</summary>

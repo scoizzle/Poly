@@ -101,7 +101,8 @@ public sealed partial class DomainModuleLowering {
         // ── Relationships ─────────────────────────────────────────
         AddNavigationMembers(entity, domain, domainRelationships, metadata, subscriberSubs,
             props, fields, methods);
-        if (ContractEventHooks(domain, entity).Count > 0)
+        var subscriptionHooks = SubscriptionHooksForEntity(domain, entity);
+        if (ContractEventHooks(domain, entity).Count > 0 || subscriptionHooks.Count > 0)
             fields.Add(new FieldDefinitionNode(
                 ContractEventVersionNames.FieldName(entity),
                 TypeReference.To(typeof(long)),
@@ -130,7 +131,7 @@ public sealed partial class DomainModuleLowering {
         var quantifierHelpers = new QuantifierHelperSink();
         AddActionMethods(entity, methods, stageEnumTypeName, postTransitionNotifyStages,
             previousStageNotifyStages, domain, metadata, provenance, contractEventHooks,
-            quantifierHelpers, targetSubs);
+            quantifierHelpers, targetSubs, subscriptionHooks);
 
         // ── Policies as bool methods ──────────────────────────────
         AddPolicyMethods(entity, domain, metadata, methods, policyBodies, provenance, quantifierHelpers);
@@ -143,6 +144,8 @@ public sealed partial class DomainModuleLowering {
         AddSubscriptionHandlers(entity, domain, metadata, esm, subscriberSubs, handlerNames,
             postTransitionNotifyStages, previousStageNotifyStages, stageEnumTypeName,
             subscriptionBodies, methods, provenance);
+        AddSubscriptionPlanHandlers(entity, domain, metadata, esm, stageEnumTypeName,
+            postTransitionNotifyStages, previousStageNotifyStages, methods, provenance);
 
         // ── Stage enum + CurrentStage property ────────────────────
         AddStageMembers(domain, entity, esm, stageEnumTypeName, typeDefs, props);

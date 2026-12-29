@@ -82,6 +82,18 @@ public sealed partial class MinimalApiGenerator {
     /// subscription effects read on the subscriber. Peer-bound reads belong to the notified target's
     /// own instance and are not loaded onto the watcher.
     /// </summary>
+    /// <summary>The navigations a subscriber-only subscription plan entry's effects read on the
+    /// receiver entity. Peer binder reads are carried scalars, not navigations on the producer.</summary>
+    internal ActionReads ReadsOfSubscriptionEntry(Entity consumer, SubscriptionPlanEntry entry) {
+        ArgumentNullException.ThrowIfNull(consumer);
+        ArgumentNullException.ThrowIfNull(entry);
+        var builder = new ActionReadPlanBuilder(this, consumer);
+        builder.AddSubscriptionEntry(consumer, entry);
+        var reads = builder.Build("subscription");
+        return new ActionReads(consumer.Name, "subscription",
+            [.. reads.Roots.Where(root => string.Equals(root.Name, "this", StringComparison.Ordinal))]);
+    }
+
     internal ActionReads ReadsOfSubscriptions(Entity watcher, IEnumerable<StageSubscription> subscriptions, bool includeRelationship = true) {
         ArgumentNullException.ThrowIfNull(watcher);
         ArgumentNullException.ThrowIfNull(subscriptions);
@@ -204,6 +216,33 @@ public sealed partial class MinimalApiGenerator {
                         _binders[peerBinding!] = previous;
                     else
                         _binders.Remove(peerBinding!);
+                }
+            }
+        }
+
+        public void AddSubscriptionEntry(Entity consumer, SubscriptionPlanEntry entry) {
+            var root = Root("this", consumer.Name);
+            var ctx = new ScanContext(root, null, consumer.Name, "this");
+            var boundKeys = new List<string>();
+            if (entry.PeerBinding is { Length: > 0 } peerBinding)
+                boundKeys.Add(peerBinding);
+            if (entry.RelationshipName is { Length: > 0 } relationshipName)
+                boundKeys.Add(relationshipName);
+            var peerRoot = Root("__peer", entry.ProducerEntityName);
+            var previous = new Dictionary<string, ScanContext?>(StringComparer.Ordinal);
+            foreach (var key in boundKeys.Distinct(StringComparer.Ordinal)) {
+                previous[key] = _binders.TryGetValue(key, out var old) ? old : null;
+                _binders[key] = new ScanContext(peerRoot, null, entry.ProducerEntityName, "__peer");
+            }
+            try {
+                ScanEffects(consumer, entry.Effects, ctx);
+            }
+            finally {
+                foreach (var (key, old) in previous) {
+                    if (old is { } existing)
+                        _binders[key] = existing;
+                    else
+                        _binders.Remove(key);
                 }
             }
         }

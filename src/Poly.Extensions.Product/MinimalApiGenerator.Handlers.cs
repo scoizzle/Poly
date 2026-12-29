@@ -29,7 +29,9 @@ public sealed partial class MinimalApiGenerator {
                 .Select(RepresentativeAction)
                 .ToList();
             var createsDirectly = CreatesDirectHandy(entity);
-            if ((actions.Count > 0 || createsDirectly) && BuildActionsType(entity, actions, dbContextName, createsDirectly) is { } actionsType) {
+            var subscriptionEntries = SubscriptionPlanEntriesFor(entity);
+            if ((actions.Count > 0 || createsDirectly || subscriptionEntries.Count > 0)
+                && BuildActionsType(entity, actions, dbContextName, createsDirectly) is { } actionsType) {
                 types.Add(actionsType);
                 hasActions = true;
             }
@@ -85,7 +87,7 @@ public sealed partial class MinimalApiGenerator {
                 .GroupBy(action => action.Name, StringComparer.Ordinal)
                 .Select(RepresentativeAction)
                 .ToList();
-            if (actions.Count > 0 || CreatesDirectHandy(entity))
+            if (actions.Count > 0 || CreatesDirectHandy(entity) || SubscriptionPlanEntriesFor(entity).Count > 0)
                 names.Add($"{entity.Name}Actions");
             if (PolicyNamesOf(entity).Count > 0)
                 names.Add($"{entity.Name}Queries");
@@ -603,9 +605,9 @@ public sealed partial class MinimalApiGenerator {
     private Node? BulkPropertyDiffers(BulkAssignment assignment) {
         var row = new Variable("x");
         Node property = new Member(row, assignment.PropertyName);
-        if (assignment.ValueNode is not Constant { Value: var value })
+        if (assignment.ValueNode is Constant { Value: null })
             return null;
-        if (value is string) {
+        if (string.Equals(assignment.Column.ClrTypeName, "string", StringComparison.Ordinal)) {
             var dialect = _storageModel.Dialect;
             if (!dialect.SupportsProviderSensitiveStringSql)
                 return null;
@@ -750,7 +752,18 @@ public sealed partial class MinimalApiGenerator {
         _actionLoadRecordNames.Add($"{entity.Name}Actions");
         if (createsDirectly && BuildCreateHandlerMethod(entity, dbContextName) is { } createMethod)
             methods.Add(createMethod);
-        var dependencies = ContractDependenciesOf(entity, actions);
+        var subscriptionEntries = SubscriptionPlanEntriesFor(entity);
+        var dependencyCalls = new List<(string MethodName, IReadOnlySet<string> Authored)>(
+            actions.Select(action => (
+                action.Name,
+                (IReadOnlySet<string>)action.Parameters.Select(parameter => parameter.Name).ToHashSet(StringComparer.Ordinal))));
+        foreach (var entry in subscriptionEntries) {
+            var authored = new HashSet<string>(StringComparer.Ordinal);
+            for (var index = 0; index < entry.CarriedFields.Count; index++)
+                authored.Add(SubscriptionHookFacts.CarriedParameterName(index));
+            dependencyCalls.Add((SubscriptionHookFacts.ApplyMethodName(entry.SubscriptionId), authored));
+        }
+        var dependencies = CollectContractDependencies(entity, dependencyCalls);
         foreach (var action in actions) {
             if (BuildActionHandlerMethod(entity, action, dbContextName, dependencies) is { } method)
                 methods.Add(method);
@@ -780,6 +793,12 @@ public sealed partial class MinimalApiGenerator {
                 if (Refusal is not null)
                     return null;
             }
+        }
+        foreach (var entry in subscriptionEntries) {
+            if (BuildSubscriptionHandlerMethod(entity, entry, dependencies) is { } subscriptionMethod)
+                methods.Add(subscriptionMethod);
+            if (Refusal is not null)
+                return null;
         }
         if (methods.Count == 0)
             return null;
@@ -2490,7 +2509,8 @@ public sealed partial class MinimalApiGenerator {
     }
 
     private bool EntityActionContractEventWrites(Entity entity, string actionName) =>
-        _domain.ContractEvents.Any(declaration =>
+        DomainModuleLowering.ActionDispatchesSubscriptionHook(_domain, entity, actionName)
+        || _domain.ContractEvents.Any(declaration =>
             string.Equals(declaration.EntityName, entity.Name, StringComparison.Ordinal)
             && ContractEventDeclaration.Resolve(_domain, declaration) is { Kind: ContractEventObservableKind.Action } resolved
             && resolved.Action is { } eventAction

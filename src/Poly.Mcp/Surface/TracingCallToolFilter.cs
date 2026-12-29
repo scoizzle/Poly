@@ -16,9 +16,7 @@ internal static class TracingCallToolFilter {
     public static McpRequestHandler<CallToolRequestParams, CallToolResult> Filter(
         McpRequestHandler<CallToolRequestParams, CallToolResult> next) {
         return async ValueTask<CallToolResult> (context, cancellationToken) => {
-            var tool = (context.MatchedPrimitive as McpServerTool)?.ProtocolTool.Name
-                ?? context.Params?.Name
-                ?? "unknown";
+            var tool = (context.MatchedPrimitive as McpServerTool)?.ProtocolTool.Name ?? "unknown";
             using var root = PolyTracing.StartRoot("mcp.", tool, "tool.name", tool);
             var span = root.Activity;
             if (span is not null
@@ -67,11 +65,11 @@ internal static class TracingCallToolFilter {
     private static void TagData(System.Diagnostics.Activity span, JsonElement data) {
         if (data.TryGetProperty("trace", out var trace) && trace.ValueKind == JsonValueKind.Array)
             span.SetTag("steps", trace.GetArrayLength());
-        if (data.TryGetProperty("count", out var count) && count.TryGetInt32(out var countValue))
+        if (data.TryGetProperty("count", out var count) && count.ValueKind == JsonValueKind.Number && count.TryGetInt32(out var countValue))
             span.SetTag("count", countValue);
         if (data.TryGetProperty("format", out var format) && format.ValueKind == JsonValueKind.String)
             span.SetTag("format", format.GetString());
-        if (data.TryGetProperty("bytes", out var bytes) && bytes.TryGetInt32(out var byteCount))
+        if (data.TryGetProperty("bytes", out var bytes) && bytes.ValueKind == JsonValueKind.Number && bytes.TryGetInt32(out var byteCount))
             span.SetTag("bytes", byteCount);
     }
 }

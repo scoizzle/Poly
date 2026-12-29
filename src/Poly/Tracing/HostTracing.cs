@@ -19,38 +19,27 @@ internal sealed record HostTracingOptions(
     string ServiceName) {
     public static HostTracingOptions Disabled { get; } = new(false, null, false, false, "poly");
 
-    public static HostTracingOptions Parse(
-        IReadOnlyList<string> args,
+    public static HostTracingOptions FromParseResult(
+        System.CommandLine.ParseResult parseResult,
+        System.CommandLine.Option<bool> trace,
+        System.CommandLine.Option<string?> traceFile,
+        System.CommandLine.Option<bool> traceVm,
+        Func<string, string?>? environment = null) {
+        var cliTrace = parseResult.GetResult(trace)?.GetValueOrDefault<bool>() ?? false;
+        var cliFile = parseResult.GetResult(traceFile)?.GetValueOrDefault<string?>();
+        if (string.IsNullOrWhiteSpace(cliFile))
+            cliFile = null;
+        var cliVm = parseResult.GetResult(traceVm)?.GetValueOrDefault<bool>() ?? false;
+        return Create(cliTrace, cliFile, cliVm, environment);
+    }
+
+    public static HostTracingOptions Create(
+        bool cliTrace,
+        string? cliFile,
+        bool cliVm,
         Func<string, string?>? environment = null) {
         string? GetEnvironment(string key) =>
             environment is null ? Environment.GetEnvironmentVariable(key) : environment(key);
-        var cliTrace = false;
-        var cliVm = false;
-        string? cliFile = null;
-        for (var i = 0; i < args.Count; i++) {
-            var argument = args[i];
-            if (argument == "--trace") {
-                cliTrace = true;
-                continue;
-            }
-            if (argument == "--trace-vm") {
-                cliVm = true;
-                continue;
-            }
-            if (argument == "--trace-file") {
-                if (i + 1 < args.Count && !args[i + 1].StartsWith('-')) {
-                    cliFile = args[i + 1];
-                    i++;
-                }
-                continue;
-            }
-            if (argument.StartsWith("--trace-file=", StringComparison.Ordinal)) {
-                var value = argument["--trace-file=".Length..];
-                if (value.Length > 0)
-                    cliFile = value;
-            }
-        }
-
         var envTrace = Truthy(GetEnvironment("POLY_TRACE"));
         var envVm = Truthy(GetEnvironment("POLY_TRACE_VM"));
         var envFile = GetEnvironment("POLY_TRACE_FILE");
@@ -60,15 +49,22 @@ internal sealed record HostTracingOptions(
         var includeVm = cliVm || envVm;
         var enabled = cliTrace || envTrace || traceFile is not null || includeVm;
 
-        var exporter = GetEnvironment("OTEL_TRACES_EXPORTER");
+        var sdkDisabled = string.Equals(GetEnvironment("OTEL_SDK_DISABLED")?.Trim(), "true", StringComparison.OrdinalIgnoreCase);
+        var exporter = GetEnvironment("OTEL_TRACES_EXPORTER")?.Trim();
+        var exporters = string.IsNullOrEmpty(exporter)
+            ? []
+            : exporter.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var exporterAllowsOtlp = exporters.Length == 0
+            || exporters.Any(static item => string.Equals(item, "otlp", StringComparison.OrdinalIgnoreCase));
         var endpoint = GetEnvironment("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT");
         if (string.IsNullOrWhiteSpace(endpoint))
             endpoint = GetEnvironment("OTEL_EXPORTER_OTLP_ENDPOINT");
-        var useOtlp = !string.Equals(exporter?.Trim(), "none", StringComparison.OrdinalIgnoreCase)
+        var useOtlp = !sdkDisabled
+            && exporterAllowsOtlp
             && (!string.IsNullOrWhiteSpace(endpoint)
-                || string.Equals(exporter?.Trim(), "otlp", StringComparison.OrdinalIgnoreCase));
+                || exporters.Any(static item => string.Equals(item, "otlp", StringComparison.OrdinalIgnoreCase)));
         if (enabled && traceFile is null && !useOtlp)
-            traceFile = "poly-trace.jsonl";
+            traceFile = $"poly-trace-{Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture)}.jsonl";
 
         var service = GetEnvironment("OTEL_SERVICE_NAME");
         if (string.IsNullOrWhiteSpace(service))
@@ -94,13 +90,15 @@ internal sealed record HostTracingOptions(
 /// always safe to read while the process runs. Disposal flushes both before a short-lived CLI exits.
 /// </summary>
 internal sealed class HostTracing : IDisposable {
-    private static readonly HostTracing DisabledInstance = new(null, null);
+    private static readonly HostTracing DisabledInstance = new(null, null, TextWriter.Null);
     private readonly TraceFileListener? _file;
     private readonly TracerProvider? _provider;
+    private readonly TextWriter _stderr;
 
-    private HostTracing(TraceFileListener? file, TracerProvider? provider) {
+    private HostTracing(TraceFileListener? file, TracerProvider? provider, TextWriter stderr) {
         _file = file;
         _provider = provider;
+        _stderr = stderr;
     }
 
     public static HostTracing Start(HostTracingOptions options, TextWriter stderr) {
@@ -127,14 +125,16 @@ internal sealed class HostTracing : IDisposable {
                 stderr.WriteLine($"poly: tracing OTLP exporter could not start: {ex.Message}");
             }
         }
-        return new HostTracing(file, provider);
+        return new HostTracing(file, provider, stderr);
     }
 
     public void Dispose() {
         _file?.Dispose();
         if (_provider is not null) {
             try {
-                _provider.ForceFlush(5000);
+                var flushed = _provider.Shutdown(5000);
+                if (!flushed)
+                    _stderr.WriteLine("poly: tracing OTLP export flush timed out after 5000 ms.");
             }
             catch (Exception) {
                 // Flushing is best effort on process exit; the trace file is still available.

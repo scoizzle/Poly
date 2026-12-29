@@ -40,7 +40,9 @@ POLY_TRACE=1 POLY_TRACE_FILE=./traces/mcp.jsonl poly mcp
 ```
 
 With `--trace` or `POLY_TRACE=1` and no file or OTLP endpoint, spans are written to
-`poly-trace.jsonl` in the current directory. Tracing output is never written to stdout;
+`poly-trace-<pid>.jsonl` in the current directory (unique per process, so a
+concurrent `poly mcp` and CLI run do not share a file; a trace file opened by one process is
+shared for reading only, and a second writer reports a warning on stderr and leaves it intact). Tracing output is never written to stdout;
 MCP stdio stays clean.
 
 The existing VM stmt/call/statement tracing on `Poly.Interpretation.Vm` is **not**
@@ -79,40 +81,43 @@ poly build ./domains --out ./poly-out
 
 Open the dashboard at `http://localhost:18888` and select **Traces**. OTLP export works
 for a short-lived CLI command and for `poly mcp`, whose tool calls appear as independent
-root traces. `OTEL_TRACES_EXPORTER=none` disables OTLP even if an endpoint is set.
+root traces. `OTEL_TRACES_EXPORTER` is a comma-separated list: OTLP is used only when that
+variable is absent or includes `otlp` (so `none` or `console` disables OTLP even with an
+endpoint set), and `OTEL_SDK_DISABLED=true` also disables OTLP.
 
 ### Reading the trace file
 
 The trace file works without a dashboard. Each completed span is one JSON line:
 
 ```json
-{"name":"compile.analysis.pass","traceId":"...","spanId":"...","parent":"...","kind":"Internal","startTime":"2026-12-29T22:50:01.6919510Z","durationMs":11.966,"status":"ok","tags":{"pass.name":"DomainStructuralDomainAnalyzer","domain":"shop"}}
+{"name":"compile.analysis.pass","traceId":"...","spanId":"...","parent":"...","kind":"Internal","startTime":"2026-12-29T22:50:01.6919510Z","durationMs":11.966,"status":"ok","tags":{"pass.name":"DomainStructuralDomainAnalyzer","domain":"shop"},"type":"span"}
 ```
 
 Fields are `name`, `traceId`, `spanId`, `parent` (parent span id, absent for a root),
 `kind`, `startTime`, `durationMs`, `status` (`ok` or `error`), an optional
-`statusDescription`, `tags`, and an optional `events` array (for example an `exception`
-event with `exception.type` / `exception.message`). Failures set `status` to `error`.
-The last line is a compact summary:
+`statusDescription`, `tags`, an optional `events` array (for example an `exception`
+event with `exception.type` / `exception.message`), and `type: "span"`. Failures set
+`status` to `error`. The last line is a compact summary with `type: "summary"`:
 
 ```json
 {"type":"summary","spanCount":63,"slowest":[{"name":"cli.check","traceId":"...","spanId":"...","durationMs":489.654}]}
 ```
 
 The file is written as spans stop and flushed so an agent can read it while `poly mcp`
-is still running; the summary line is appended when the process exits. Inspect the
-slowest spans directly:
+is still running; the summary line is appended when the process exits. With `--trace-vm`,
+statement events can make the file large because each span line is flushed as it stops.
+Inspect the slowest spans directly:
 
 ```bash
 # Show the summary line
-tail -n 1 poly-trace.jsonl | jq '{spanCount, slowest}'
+tail -n 1 poly-trace-*.jsonl | jq '{spanCount, slowest}'
 
 # Show the slowest compile stages
-jq -r 'select(.type != "summary") | [.durationMs, .name, (.tags.domain // .tags["pass.name"] // .tags.command // .tags["tool.name"] // "")] | @tsv' poly-trace.jsonl \
+jq -r 'select(.type != "summary") | [.durationMs, .name, (.tags.domain // .tags["pass.name"] // .tags.command // .tags["tool.name"] // "")] | @tsv' poly-trace-*.jsonl \
   | sort -nr | head -15
 
 # Find failed spans and exceptions
-jq 'select(.status == "error") | {name, statusDescription, tags, events}' poly-trace.jsonl
+jq 'select(.status == "error") | {name, statusDescription, tags, events}' poly-trace-*.jsonl
 ```
 
 ### Span shape

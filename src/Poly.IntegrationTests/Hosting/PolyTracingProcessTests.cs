@@ -126,6 +126,30 @@ public class PolyTracingProcessTests {
         await Assert.That(scenario!["tags"]?["steps"]?.GetValue<int>()).IsEqualTo(1);
     }
 
+
+    [Test]
+    [Timeout(120_000)]
+    public async Task TwoProcesses_SameTraceFile_SecondRefusesWithoutCorrupting(CancellationToken cancellationToken) {
+        var dir = HostingTestSupport.TempDir();
+        var poly = Path.Combine(dir, "simple.poly");
+        await File.WriteAllTextAsync(poly, "domain Simple\nThing: entity {\n  Name: Text\n}\n", cancellationToken);
+        var trace = Path.Combine(dir, "shared.jsonl");
+        using var host = await PolyProcess.McpAsync(TimeSpan.FromSeconds(30), cancellationToken, options: ["--trace-file", trace]);
+        await host.InitializeAsync();
+        await host.ToolAsync("poly_guide", new JsonObject());
+
+        var run = await PolyProcess.RunAsync(new ChildSpec(PolyProcess.HostFiles("Poly").Dll, ["check", poly]) {
+            Env = PolyProcess.Children.Env(new Dictionary<string, string?> { ["POLY_TRACE_FILE"] = trace }),
+        }, cancellationToken);
+        await Assert.That(run.ExitCode).IsEqualTo(0).Because(run.Stderr);
+        await Assert.That(run.Stderr).Contains("tracing could not open trace file");
+
+        var lines = await File.ReadAllLinesAsync(trace, cancellationToken);
+        await Assert.That(lines.Length).IsGreaterThan(0);
+        foreach (var line in lines)
+            await Assert.That(JsonNode.Parse(line)).IsNotNull();
+    }
+
     [Test]
     [Timeout(120_000)]
     public async Task CliProcess_OtlpEnvironmentVariables_ExportSpansOverHttpProtobuf(CancellationToken cancellationToken) {

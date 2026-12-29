@@ -46,29 +46,29 @@ public class PolyTracingTests {
 
     [Test]
     public async Task Options_Parse_SwitchesEnvironmentAndStandardOtlpVariables() {
-        var disabled = HostTracingOptions.Parse([], Env());
+        var disabled = HostTracingOptions.Create(false, null, false, Env());
         await Assert.That(disabled.Enabled).IsFalse();
         await Assert.That(disabled.TraceFile).IsNull();
         await Assert.That(disabled.UseOtlp).IsFalse();
 
-        var trace = HostTracingOptions.Parse(["--trace"], Env());
+        var trace = HostTracingOptions.Create(true, null, false, Env());
         await Assert.That(trace.Enabled).IsTrue();
-        await Assert.That(Path.GetFileName(trace.TraceFile)).IsEqualTo("poly-trace.jsonl");
+        await Assert.That(Path.GetFileName(trace.TraceFile)).IsEqualTo($"poly-trace-{Environment.ProcessId}.jsonl");
         await Assert.That(trace.IncludeVm).IsFalse();
         await Assert.That(trace.UseOtlp).IsFalse();
 
-        var file = HostTracingOptions.Parse(["--trace-file", "custom.jsonl"], Env());
+        var file = HostTracingOptions.Create(false, "custom.jsonl", false, Env());
         await Assert.That(file.Enabled).IsTrue();
         await Assert.That(file.TraceFile).IsEqualTo(Path.GetFullPath("custom.jsonl"));
 
-        var env = HostTracingOptions.Parse([], Env(("POLY_TRACE", "1"), ("POLY_TRACE_FILE", "env.jsonl")));
+        var env = HostTracingOptions.Create(false, null, false, Env(("POLY_TRACE", "1"), ("POLY_TRACE_FILE", "env.jsonl")));
         await Assert.That(env.Enabled).IsTrue();
         await Assert.That(env.TraceFile).IsEqualTo(Path.GetFullPath("env.jsonl"));
 
-        var vm = HostTracingOptions.Parse(["--trace", "--trace-vm"], Env());
+        var vm = HostTracingOptions.Create(true, null, true, Env());
         await Assert.That(vm.IncludeVm).IsTrue();
 
-        var otlp = HostTracingOptions.Parse([], Env(
+        var otlp = HostTracingOptions.Create(false, null, false, Env(
             ("POLY_TRACE", "1"),
             ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4317"),
             ("OTEL_SERVICE_NAME", "poly-test")));
@@ -76,20 +76,32 @@ public class PolyTracingTests {
         await Assert.That(otlp.TraceFile).IsNull();
         await Assert.That(otlp.ServiceName).IsEqualTo("poly-test");
 
-        var both = HostTracingOptions.Parse(["--trace-file", "both.jsonl"], Env(("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4317")));
+        var both = HostTracingOptions.Create(false, "both.jsonl", false, Env(("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4317")));
         await Assert.That(both.UseOtlp).IsTrue();
         await Assert.That(both.TraceFile).IsEqualTo(Path.GetFullPath("both.jsonl"));
 
-        var none = HostTracingOptions.Parse([], Env(
+        var none = HostTracingOptions.Create(false, null, false, Env(
             ("POLY_TRACE", "1"),
             ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4317"),
             ("OTEL_TRACES_EXPORTER", "none")));
         await Assert.That(none.UseOtlp).IsFalse();
-        await Assert.That(Path.GetFileName(none.TraceFile)).IsEqualTo("poly-trace.jsonl");
+        await Assert.That(Path.GetFileName(none.TraceFile)).IsEqualTo($"poly-trace-{Environment.ProcessId}.jsonl");
 
-        var cliWins = HostTracingOptions.Parse(["--trace"], Env(("POLY_TRACE", "false")));
+        var consoleOnly = HostTracingOptions.Create(false, null, false, Env(
+            ("POLY_TRACE", "1"),
+            ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4317"),
+            ("OTEL_TRACES_EXPORTER", "console")));
+        await Assert.That(consoleOnly.UseOtlp).IsFalse();
+
+        var sdkDisabled = HostTracingOptions.Create(false, null, false, Env(
+            ("POLY_TRACE", "1"),
+            ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4317"),
+            ("OTEL_SDK_DISABLED", "true")));
+        await Assert.That(sdkDisabled.UseOtlp).IsFalse();
+
+        var cliWins = HostTracingOptions.Create(true, null, false, Env(("POLY_TRACE", "false")));
         await Assert.That(cliWins.Enabled).IsTrue();
-        var envFalse = HostTracingOptions.Parse([], Env(("POLY_TRACE", "false")));
+        var envFalse = HostTracingOptions.Create(false, null, false, Env(("POLY_TRACE", "false")));
         await Assert.That(envFalse.Enabled).IsFalse();
     }
 
@@ -209,6 +221,11 @@ public class PolyTracingTests {
         await Assert.That(optionRun.Exit).IsEqualTo(0);
         await Assert.That(Span(SpanRows(ReadTrace(fileFirst)), "cli.check")).IsNotNull();
 
+        var fileColon = Path.Combine(dir, "colon.jsonl");
+        var colonRun = Run(["check", poly, "--trace-file:" + fileColon]);
+        await Assert.That(colonRun.Exit).IsEqualTo(0);
+        await Assert.That(Span(SpanRows(ReadTrace(fileColon)), "cli.check")).IsNotNull();
+
         var fileEnv = Path.Combine(dir, "env.jsonl");
         Environment.SetEnvironmentVariable("POLY_TRACE", "1");
         Environment.SetEnvironmentVariable("POLY_TRACE_FILE", fileEnv);
@@ -221,6 +238,18 @@ public class PolyTracingTests {
             Environment.SetEnvironmentVariable("POLY_TRACE_FILE", null);
         }
         await Assert.That(Span(SpanRows(ReadTrace(fileEnv)), "cli.check")).IsNotNull();
+    }
+
+    [Test]
+    [NotInParallel]
+    public async Task UnknownCommand_RootSpanNameIsBounded() {
+        var dir = HostingTestSupport.TempDir();
+        var trace = Path.Combine(dir, "unknown.jsonl");
+        var run = Run(["chekc", "--trace", "--trace-file", trace]);
+        await Assert.That(run.Exit).IsNotEqualTo(0);
+        var spans = SpanRows(ReadTrace(trace));
+        var root = spans.Single(span => span["parent"] is null);
+        await Assert.That(root["name"]?.GetValue<string>()).IsEqualTo("cli.poly");
     }
 
     [Test]

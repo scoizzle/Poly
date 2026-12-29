@@ -20,13 +20,18 @@ internal static class PolyApp {
         bool stdinRedirected,
         TextWriter stdout,
         TextWriter stderr) {
-        var options = HostTracingOptions.Parse(args);
+        var root = PolyCommand.CreateRoot(new PolyIo(stdin, stdinRedirected), out var traceOption, out var traceFileOption, out var traceVmOption);
+        var parseResult = Parse(root, args);
+        var options = HostTracingOptions.FromParseResult(parseResult, traceOption, traceFileOption, traceVmOption);
         using var tracing = HostTracing.Start(options, stderr);
-        var commandName = CommandName(args);
+        var command = parseResult.CommandResult.Command;
+        var commandName = ReferenceEquals(command, root)
+            ? (args is ["--version"] ? "version" : args.Any(static arg => arg is "--help" or "-h" or "-?") ? "help" : "poly")
+            : command.Name;
         using var rootSpan = PolyTracing.StartRoot("cli.", commandName, "command", commandName);
         var span = rootSpan.Activity;
         try {
-            var exitCode = RunCore(args, stdin, stdinRedirected, stdout, stderr);
+            var exitCode = RunCore(root, parseResult, args, stdin, stdinRedirected, stdout, stderr);
             span?.SetTag("exit_code", exitCode);
             if (span is not null && exitCode != 0)
                 PolyTracing.RecordError(span, $"exit code {exitCode}");
@@ -38,35 +43,14 @@ internal static class PolyApp {
         }
     }
 
-    /// <summary>The subcommand name in <c>args</c>, skipping the root tracing options that may precede it.</summary>
-    private static string CommandName(IReadOnlyList<string> args) {
-        for (var i = 0; i < args.Count; i++) {
-            var argument = args[i];
-            if (argument is "--trace" or "--trace-vm")
-                continue;
-            if (argument == "--trace-file") {
-                if (i + 1 < args.Count && !args[i + 1].StartsWith('-'))
-                    i++;
-                continue;
-            }
-            if (argument.StartsWith("--trace-file=", StringComparison.Ordinal))
-                continue;
-            if (argument == "--version")
-                return "version";
-            if (argument.StartsWith('-'))
-                return "help";
-            return argument;
-        }
-        return "help";
-    }
-
     private static int RunCore(
+        Command root,
+        ParseResult parseResult,
         string[] args,
         TextReader stdin,
         bool stdinRedirected,
         TextWriter stdout,
         TextWriter stderr) {
-        var root = PolyCommand.CreateRoot(new PolyIo(stdin, stdinRedirected));
         try {
             if (args is ["--version"]) {
                 stdout.WriteLine(VersionText());
@@ -76,7 +60,6 @@ internal static class PolyApp {
                 WriteHelp(root, command: null, stderr);
                 return 1;
             }
-            var parseResult = Parse(root, args);
             if (parseResult.Errors.Count > 0 && parseResult.Action is not HelpAction) {
                 var command = parseResult.CommandResult.Command;
                 foreach (var error in parseResult.Errors)

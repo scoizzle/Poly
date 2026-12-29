@@ -290,11 +290,17 @@ public sealed class PolyCompiler {
             using var evolveSpan = PolyTracing.Start("compile.evolve");
             evolveSpan?.SetTag("domain", domainName);
             evolveSpan?.SetTag("changes", changes.Count);
-            outcome = new DomainEvolution(seedDomain).ApplyAndAnalyze(changes, session: session);
-            evolveSpan?.SetTag("succeeded", outcome.Succeeded);
-            evolveSpan?.SetTag("diagnostics", outcome.Analysis.Diagnostics.Count);
-            if (!outcome.Succeeded)
-                PolyTracing.RecordError(evolveSpan, "evolution or domain analysis failed");
+            try {
+                outcome = new DomainEvolution(seedDomain).ApplyAndAnalyze(changes, session: session);
+                evolveSpan?.SetTag("succeeded", outcome.Succeeded);
+                evolveSpan?.SetTag("diagnostics", outcome.Analysis.Diagnostics.Count);
+                if (!outcome.Succeeded)
+                    PolyTracing.RecordError(evolveSpan, "evolution or domain analysis failed");
+            }
+            catch (Exception ex) {
+                PolyTracing.RecordException(evolveSpan, ex);
+                throw;
+            }
         }
         catch (Exception ex) {
             diags.Add(build.Unplaced(Severities.Error, DiagnosticCodes.Refused, $"Evolution failed: {ex.Message}"));

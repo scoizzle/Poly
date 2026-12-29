@@ -45,24 +45,33 @@ internal static class PolyCommand {
 
     internal static AnalyzeQueries Analyze() => new(SourceFrontEnds());
 
-    internal static Command CreateRoot(PolyIo io) {
+    internal static Command CreateRoot(PolyIo io) => CreateRoot(io, out _, out _, out _);
+
+    internal static Command CreateRoot(
+        PolyIo io,
+        out Option<bool> trace,
+        out Option<string?> traceFile,
+        out Option<bool> traceVm) {
         var root = new Command("poly",
             "The Poly compiler: check and build .poly domains, serve them over LSP and MCP, and analyze C# and PL/SQL source. "
             + "When launching the built apphost outside the default .NET location, set DOTNET_ROOT to that installation.");
         root.Options.Add(new HelpOption());
         root.Options.Add(new Option<bool>("--version") { Description = "Print the Poly version, commit and build information." });
-        root.Options.Add(new Option<bool>("--trace") {
-            Description = "Enable coarse ActivitySource tracing (env: POLY_TRACE=1). Writes poly-trace.jsonl unless --trace-file or OTLP env is set.",
+        trace = new Option<bool>("--trace") {
+            Description = "Enable coarse ActivitySource tracing (env: POLY_TRACE=1). Writes poly-trace-<pid>.jsonl unless --trace-file or OTLP env is set.",
             Recursive = true,
-        });
-        root.Options.Add(new Option<string?>("--trace-file") {
+        };
+        traceFile = new Option<string?>("--trace-file") {
             Description = "Write JSON-lines spans and a slowest-span summary to this file (env: POLY_TRACE_FILE). Implies --trace.",
             Recursive = true,
-        });
-        root.Options.Add(new Option<bool>("--trace-vm") {
+        };
+        traceVm = new Option<bool>("--trace-vm") {
             Description = "Also capture the existing Poly.Interpretation.Vm activities (env: POLY_TRACE_VM=1). Off unless enabled separately.",
             Recursive = true,
-        });
+        };
+        root.Options.Add(trace);
+        root.Options.Add(traceFile);
+        root.Options.Add(traceVm);
         foreach (var command in HostCommands(io))
             root.Subcommands.Add(command);
         return root;

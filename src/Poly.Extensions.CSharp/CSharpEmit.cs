@@ -1137,7 +1137,8 @@ public static class DomainSessionEmitExtensions {
         try {
             accepted = RegisterContributedArtifacts(session, domain, analysis.Result, catalog, files);
         }
-        catch (OperationCanceledException) {
+        catch (OperationCanceledException ex) {
+            PolyTracing.RecordException(generateSpan, ex);
             throw;
         }
         catch (Exception ex) {

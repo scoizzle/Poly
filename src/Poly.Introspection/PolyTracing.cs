@@ -12,31 +12,8 @@ public static class PolyTracing {
 
     public static ActivitySource Source { get; } = new(SourceName);
 
-    public static bool IsEnabled => Source.HasListeners();
-
     public static Activity? Start(string name) =>
         Source.HasListeners() ? Source.StartActivity(name) : null;
-
-    public static Activity? Start(string prefix, string name, string tagKey, string tagValue) {
-        if (!Source.HasListeners())
-            return null;
-        var activity = Source.StartActivity(string.Concat(prefix, name));
-        activity?.SetTag(tagKey, tagValue);
-        return activity;
-    }
-
-    public static RootScope StartRoot(string name) {
-        if (!Source.HasListeners())
-            return default;
-        var previous = Activity.Current;
-        Activity.Current = null;
-        var activity = Source.StartActivity(name);
-        if (activity is null) {
-            Activity.Current = previous;
-            return default;
-        }
-        return new RootScope(activity, previous, restore: true);
-    }
 
     public static RootScope StartRoot(string prefix, string name, string tagKey, string tagValue) {
         if (!Source.HasListeners())
@@ -51,8 +28,6 @@ public static class PolyTracing {
         activity.SetTag(tagKey, tagValue);
         return new RootScope(activity, previous, restore: true);
     }
-
-    public static void Tag(Activity? activity, string key, object? value) => activity?.SetTag(key, value);
 
     public static void RecordError(Activity? activity, string? description = null) {
         if (activity is null)

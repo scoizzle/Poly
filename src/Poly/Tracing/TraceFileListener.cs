@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -24,6 +25,7 @@ internal sealed class TraceFileListener : IDisposable {
 
     private readonly ActivityListener _listener;
     private readonly StreamWriter _writer;
+    private readonly FileStream _lock;
     private readonly TextWriter _stderr;
     private readonly Lock _gate = new();
     private readonly List<SpanSummary> _slowest = [];
@@ -32,8 +34,9 @@ internal sealed class TraceFileListener : IDisposable {
     private bool _disposed;
     private bool _writeFailed;
 
-    private TraceFileListener(StreamWriter writer, bool includeVm, string path, TextWriter stderr) {
+    private TraceFileListener(StreamWriter writer, FileStream fileLock, bool includeVm, string path, TextWriter stderr) {
         _writer = writer;
+        _lock = fileLock;
         _path = path;
         _stderr = stderr;
         _listener = new ActivityListener {
@@ -46,8 +49,15 @@ internal sealed class TraceFileListener : IDisposable {
     }
 
     public static TraceFileListener? Create(string path, bool includeVm, TextWriter stderr) {
-        StreamWriter writer;
+        FileStream? fileLock = null;
+        StreamWriter? writer = null;
         try {
+            // Readers may open the trace file at any time (FileShare.ReadWrite on the data file), but
+            // an OS-held exclusive handle on a deterministic lock path stops a second writer before it
+            // can truncate the file. FileShare.None is enforced across processes on Windows and Unix.
+            var lockKey = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path)))[..24];
+            var lockPath = Path.Combine(Path.GetTempPath(), $"poly-trace-{lockKey}.lock");
+            fileLock = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
             var directory = Path.GetDirectoryName(path);
             if (!string.IsNullOrEmpty(directory))
                 Directory.CreateDirectory(directory);
@@ -57,11 +67,13 @@ internal sealed class TraceFileListener : IDisposable {
             };
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) {
+            writer?.Dispose();
+            fileLock?.Dispose();
             stderr.WriteLine($"poly: tracing could not open trace file '{path}': {ex.Message}");
             return null;
         }
 
-        var result = new TraceFileListener(writer, includeVm, path, stderr);
+        var result = new TraceFileListener(writer, fileLock, includeVm, path, stderr);
         ActivitySource.AddActivityListener(result._listener);
         return result;
     }
@@ -100,7 +112,7 @@ internal sealed class TraceFileListener : IDisposable {
                     _slowest.RemoveRange(12, _slowest.Count - 12);
                 }
             }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException) {
+            catch (Exception ex) {
                 _writeFailed = true;
                 _stderr.WriteLine($"poly: tracing could not write trace file '{_path}': {ex.Message}");
             }
@@ -120,11 +132,12 @@ internal sealed class TraceFileListener : IDisposable {
                 _writer.WriteLine(summary);
                 _writer.Flush();
             }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException) {
+            catch (Exception ex) {
                 _stderr.WriteLine($"poly: tracing could not finish trace file '{_path}': {ex.Message}");
             }
             finally {
                 _writer.Dispose();
+                _lock.Dispose();
             }
         }
     }
@@ -140,7 +153,9 @@ internal sealed class TraceFileListener : IDisposable {
         string Status,
         string? StatusDescription,
         Dictionary<string, object?> Tags,
-        List<SpanEvent>? Events);
+        List<SpanEvent>? Events) {
+        public string Type => "span";
+    }
 
     private sealed record SpanEvent(string Name, Dictionary<string, object?>? Tags);
 

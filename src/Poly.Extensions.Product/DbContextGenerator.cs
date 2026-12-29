@@ -229,7 +229,10 @@ public sealed partial class DbContextGenerator {
         if (fields.Count > 0)
             usings.Add("System.Collections.Generic");
         if (_entities.Any(e => _storageLookup.TryGetValue(e.Name, out var store)
-                && store.Columns.Any(c => string.Equals(c.ClrTypeName, "DateTime", StringComparison.Ordinal))))
+                && store.Columns.Any(c =>
+                    (string.Equals(c.ClrTypeName, "DateTime", StringComparison.Ordinal) && !c.IsRequired)
+                    || _dialect.UsesTicksForDuration(c)
+                    || (_dialect.IsProviderNeutral && string.Equals(c.ClrTypeName, "TimeSpan", StringComparison.Ordinal)))))
             usings.Add("System");
         // A DateTime column's UTC converter names DateTimeKind, which no other emitted member needs (#937).
         if (trackedMethod is not null)

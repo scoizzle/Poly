@@ -76,13 +76,13 @@ internal class Patron
     internal void AttachLoans(Loan child)
     {
         this._loans.Add(child);
-        child.AttachBorrower(this);
+        child.__SetBorrower(this);
     }
     internal DomainResult<Fine> CreateFines(long amount, string reason, DateTime? dateIssued = default) => Fine.Create(amount, reason, this, dateIssued);
     internal void AttachFines(Fine child)
     {
         this._fines.Add(child);
-        child.AttachPatron(this);
+        child.__SetPatron(this);
     }
     internal static DomainFailure? __ValidateCheckOut(object? book)
     {

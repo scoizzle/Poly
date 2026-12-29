@@ -25,15 +25,15 @@ public class OrderLine
     public decimal UnitPrice { get; private set; }
     public decimal Amount { get; private set; }
     public StockItem Item { get; private set; } = null!;
-    public Fulfillment.Order Order { get; private set; } = null!;
+    internal Fulfillment.Order Order { get; private set; } = null!;
     public OrderLineStage CurrentStage { get; private set; }
     internal void AttachItem(StockItem child)
     {
         this.Item = child;
     }
-    internal void AttachOrder(Fulfillment.Order child)
+    internal void __SetOrder(Fulfillment.Order value)
     {
-        this.Order = child;
+        this.Order = value;
     }
     internal DomainResult Reserve()
     {

@@ -76,6 +76,8 @@ internal class LibraryDbContext : PolyDbContext
             b.Property(x => x.DueDate).HasColumnName("dueDate").HasColumnType("TEXT").HasConversion(v => DateTimeInstant.ToUtc(v), v => DateTimeInstant.ToUtc(v));
             b.Property(x => x.ReturnedAt).HasColumnName("returnedAt").HasColumnType("TEXT").HasConversion(v => (v == null ? default(DateTime?) : DateTimeInstant.ToUtc(v.Value)), v => (v == null ? default(DateTime?) : DateTimeInstant.ToUtc(v.Value)));
             b.Property(x => x.TimesRenewed).HasColumnName("timesRenewed").HasColumnType("INTEGER").HasDefaultValue(0L);
+            b.HasOne(e => e.Book).WithMany();
+            b.HasOne(e => e.Borrower).WithMany(i => i.Loans);
         });
         modelBuilder.Entity<Fine>(b => {
             b.ToTable("Fines");
@@ -86,6 +88,7 @@ internal class LibraryDbContext : PolyDbContext
             b.Property(x => x.Reason).HasColumnName("reason").HasColumnType("TEXT").IsRequired();
             b.Property(x => x.DateIssued).HasColumnName("dateIssued").HasColumnType("TEXT").HasConversion(v => DateTimeInstant.ToUtc(v), v => DateTimeInstant.ToUtc(v));
             b.Property(x => x.Paid).HasColumnName("paid").HasColumnType("INTEGER");
+            b.HasOne(e => e.Patron).WithMany(i => i.Fines);
         });
         modelBuilder.Entity<PremiumPatron>(b => {
             b.ToTable("PremiumPatrons");
@@ -99,8 +102,8 @@ internal class LibraryDbContext : PolyDbContext
             b.Property(x => x.PriorityAccess).HasColumnName("priorityAccess").HasColumnType("INTEGER");
             b.HasIndex(x => x.Email).IsUnique();
         });
-        modelBuilder.Entity<Loan>().HasOne(e => e.Book).WithMany().IsRequired().OnDelete(DeleteBehavior.Restrict);
-        modelBuilder.Entity<Loan>().HasOne(e => e.Borrower).WithMany(i => i.Loans).IsRequired().OnDelete(DeleteBehavior.Restrict);
-        modelBuilder.Entity<Fine>().HasOne(e => e.Patron).WithMany(i => i.Fines).IsRequired().OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<Loan>().HasOne(e => e.Book).WithMany().HasForeignKey("BookId").HasPrincipalKey("Id").IsRequired().OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<Loan>().HasOne(e => e.Borrower).WithMany(i => i.Loans).HasForeignKey("BorrowerId").HasPrincipalKey("Id").IsRequired().OnDelete(DeleteBehavior.Restrict).HasAnnotation("Poly:AggregateParent", true);
+        modelBuilder.Entity<Fine>().HasOne(e => e.Patron).WithMany(i => i.Fines).HasForeignKey("PatronId").HasPrincipalKey("Id").IsRequired().OnDelete(DeleteBehavior.Restrict).HasAnnotation("Poly:AggregateParent", true);
     }
 }

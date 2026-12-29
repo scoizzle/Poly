@@ -29,11 +29,11 @@ internal class Fine
     public string Reason { get; private set; } = default!;
     public DateTime DateIssued { get; private set; }
     public bool? Paid { get; private set; }
-    public Library.Patron Patron { get; private set; } = null!;
+    internal Library.Patron Patron { get; private set; } = null!;
     public FineStage CurrentStage { get; private set; }
-    internal void AttachPatron(Library.Patron child)
+    internal void __SetPatron(Library.Patron value)
     {
-        this.Patron = child;
+        this.Patron = value;
     }
     internal DomainResult Pay()
     {

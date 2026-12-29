@@ -587,11 +587,11 @@ public class PolyWorkspaceProcessTests {
                         if (!(await provider.ViewAsync("e1", request)).IsSuccess) return 9;
                         var missingTarget = await provider.ViewAsync("missing", request);
                         if (missingTarget.IsSuccess || missingTarget.Error?.Kind != DomainFailureKind.MissingTarget) return 14;
-                        if (!(await quota.Value!.Check(request, provider)).IsSuccess) return 10;
+                        if (!(await quota.Value!.CheckAsync(request, provider)).IsSuccess) return 10;
                         if (quota.Value.LastLimit != 5) return 11;
                         var unwired = Quota.Create("q2", "missing");
                         if (!unwired.IsSuccess) return 18;
-                        var missingHandler = await unwired.Value!.Check(request, provider);
+                        var missingHandler = await unwired.Value!.CheckAsync(request, provider);
                         if (missingHandler.IsSuccess || missingHandler.Error?.Kind != DomainFailureKind.MissingTarget) return 19;
                     }
                     finally {

@@ -10,3 +10,12 @@ public enum ServiceLevel
     Express = 1,
     Overnight = 2
 }
+
+internal readonly struct OrderSubmitFacts
+{
+    public OrderSubmitFacts(bool anyLines)
+    {
+        this.AnyLines = anyLines;
+    }
+    public bool AnyLines { get; }
+}

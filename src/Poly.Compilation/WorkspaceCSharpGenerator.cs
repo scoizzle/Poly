@@ -1479,7 +1479,9 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine("#nullable enable");
         sb.AppendLine();
         sb.AppendLine("using System;");
-        if (accessAdapters.Any(adapter => adapter.Surface.Fields.Count > 0))
+        if (accessAdapters.Any(adapter => adapter.Surface.Fields.Any(field =>
+                adapter.ReferencedMethods.Contains(CrossDomainPorts.FieldMethodName(field.Name))
+                && IsContractOwnedType(adapter.OwnerSurface, field.TypeName))))
             sb.AppendLine("using System.Linq;");
         if (accessAdapters.Count > 0)
             sb.AppendLine("using System.Threading;");

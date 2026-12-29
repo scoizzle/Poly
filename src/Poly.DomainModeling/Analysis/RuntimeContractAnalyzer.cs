@@ -242,6 +242,18 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
                     out var isBoundary, out var boundaryReason, out var commitGroup);
                 if (isBoundary && boundaryReason is not null)
                     context.ReportWarning(subscription, boundaryReason, DomainModelDiagnosticCodes.SubscriptionStorageBoundary);
+                var spanningConflicts = isBoundary
+                    ? SpanningInvariantFacts.FindConflicts(
+                        domain, entity, relation.ProducerEntityName, relation.Contract,
+                        resolved.Kind, resolved.Name, subscription.Effects)
+                    : [];
+                var spanningConflict = spanningConflicts.Count > 0;
+                var spanningDetail = spanningConflict
+                    ? string.Join(" ", spanningConflicts.Select(conflict => conflict.Detail))
+                    : null;
+                if (spanningDetail is not null)
+                    context.ReportError(subscription, spanningDetail,
+                        DomainModelDiagnosticCodes.SubscriptionSpanningInvariantConflict);
                 subscriptionNodes[subscriptionId] = subscription;
 
                 entries.Add(new SubscriptionPlanEntry(
@@ -269,8 +281,8 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
                     BoundaryReason: boundaryReason,
                     RequiresCycleBackstop: false,
                     CycleTerminationProven: true,
-                    SpanningInvariantConflict: false,
-                    SpanningInvariantDetail: null));
+                    SpanningInvariantConflict: spanningConflict,
+                    SpanningInvariantDetail: spanningDetail));
             }
         }
     }

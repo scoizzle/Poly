@@ -35,6 +35,12 @@ public sealed record SubscriptionHook(
     string ObservableName,
     string ProducerKeyPropertyName,
     IReadOnlyList<SubscriptionHookField> CarriedFields) {
+    /// <summary>True when this subscription's commit group crosses a storage boundary and must be delivered through the outbox relay.</summary>
+    public bool IsBoundary { get; init; }
+
+    /// <summary>Why the commit group crosses a storage boundary, when <see cref="IsBoundary"/> is true.</summary>
+    public string? BoundaryReason { get; init; }
+
     /// <summary>The collision-safe readable stem allocated for this subscription by the workspace compiler.</summary>
     public string GeneratedName { get; init; } = "";
 }

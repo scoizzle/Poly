@@ -5576,6 +5576,10 @@ Poly.DomainModeling.Analysis.SubscriptionHook.Deconstruct(out string! Subscripti
 Poly.DomainModeling.Analysis.SubscriptionHook.Equals(Poly.DomainModeling.Analysis.SubscriptionHook? other) -> bool
 Poly.DomainModeling.Analysis.SubscriptionHook.GeneratedName.get -> string!
 Poly.DomainModeling.Analysis.SubscriptionHook.GeneratedName.init -> void
+Poly.DomainModeling.Analysis.SubscriptionHook.IsBoundary.get -> bool
+Poly.DomainModeling.Analysis.SubscriptionHook.IsBoundary.init -> void
+Poly.DomainModeling.Analysis.SubscriptionHook.BoundaryReason.get -> string?
+Poly.DomainModeling.Analysis.SubscriptionHook.BoundaryReason.init -> void
 Poly.DomainModeling.Analysis.SubscriptionHook.ObservableKind.get -> Poly.DomainModeling.Analysis.SubscriptionObservableKind
 Poly.DomainModeling.Analysis.SubscriptionHook.ObservableKind.init -> void
 Poly.DomainModeling.Analysis.SubscriptionHook.ObservableName.get -> string!
@@ -5757,6 +5761,8 @@ Poly.DomainModeling.Compile.CatalogIndex.AsyncSubscriptionHookInterfaces.get -> 
 *REMOVED*static Poly.DomainModeling.Ontology.Contract.ContractBinding.operator ==(Poly.DomainModeling.Ontology.Contract.ContractBinding? left, Poly.DomainModeling.Ontology.Contract.ContractBinding? right) -> bool
 Poly.DomainModeling.Ontology.Contract.ImportedContract.StoreVendor.get -> string?
 Poly.DomainModeling.Ontology.Contract.ImportedContract.StoreVendor.init -> void
+Poly.DomainModeling.Compile.IStoreVendorLibrary
+Poly.DomainModeling.Compile.IStoreVendorLibrary.StoreVendorId.get -> string!
 Poly.DomainModeling.Compile.SessionOptions.AsyncSubscriptionHookInterfaces.get -> System.Collections.Generic.IReadOnlySet<string!>!
 Poly.DomainModeling.Compile.SessionOptions.AsyncSubscriptionHookInterfaces.init -> void
 Poly.DomainModeling.Evolution.AddImportedContractChange.StoreVendor.get -> string?

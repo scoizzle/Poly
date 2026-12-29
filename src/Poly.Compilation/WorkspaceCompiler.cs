@@ -289,7 +289,10 @@ public sealed class WorkspaceCompiler {
                     entry.ObservableKind,
                     entry.ObservableName,
                     entry.ProducerKeyPropertyName,
-                    carried);
+                    carried) {
+                    IsBoundary = entry.IsBoundary,
+                    BoundaryReason = entry.BoundaryReason,
+                };
                 if (seen.Add(hook.SubscriptionId))
                     hooks.Add(hook);
             }

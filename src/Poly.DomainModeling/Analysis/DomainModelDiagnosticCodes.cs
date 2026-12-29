@@ -414,6 +414,13 @@ internal static class DomainModelDiagnosticCodes {
     /// subscription cannot commit atomically with the producer in one transaction.
     /// </summary>
     public const string SubscriptionStorageBoundary = "DMSS013";
+    /// <summary>
+    /// A boundary subscription crosses a spanning invariant: a producer commit-time guarantee
+    /// (action/stage/entity policy, constraint, required relationship, or destination-stage
+    /// invariant) depends on state the subscriber writes in the later outbox transaction. The
+    /// boundary route cannot evaluate that guarantee in the producer's commit, so analysis refuses it.
+    /// </summary>
+    public const string SubscriptionSpanningInvariantConflict = "DMSS014";
 
     // General system diagnostics
     public const string RuleCoverage = "DMSYS001";

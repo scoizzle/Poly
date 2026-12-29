@@ -3,6 +3,7 @@ using System.Text;
 
 using Poly.AbstractSyntax.Analysis;
 using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Meaning;
 using Poly.DomainModeling.Ontology;
@@ -47,6 +48,10 @@ public sealed record WorkspaceSubscriptionFact(
     public string AggregateId => ProducerKey;
     /// <summary>The producer entity name.</summary>
     public string EntityName => ProducerEntity;
+    /// <summary>True when this fact's commit group crosses a storage boundary and travels through the outbox relay.</summary>
+    public bool IsBoundary { get; init; }
+    /// <summary>Why this fact crosses a storage boundary, when <see cref="IsBoundary"/> is true.</summary>
+    public string? BoundaryReason { get; init; }
 }
 
 /// <summary>One receiver delivery attempted for a subscriber-only subscription fact.</summary>
@@ -173,7 +178,7 @@ public sealed class WorkspaceSimulator {
             var id = document.Domain.Name.ToLowerInvariant();
             if (states.Any(state => string.Equals(state.Id, id, StringComparison.Ordinal)))
                 throw new InvalidOperationException($"Domain '{document.Domain.Name}' appears more than once in the workspace.");
-            states.Add(new DomainState(document.Domain, document.Analysis, id));
+            states.Add(new DomainState(document.Domain, document.Analysis, id, document.Session));
         }
         _domains = TopologicalOrder(states);
         _byId = _domains.ToDictionary(state => state.Id, state => state, StringComparer.Ordinal);
@@ -218,9 +223,11 @@ public sealed class WorkspaceSimulator {
                 RestoreWorkspace(snapshot);
                 return StepFailure("create", state.Id, null, factFailure, factFailure.Message);
             }
-            var recordedFacts = RecordSubscriptionFacts(observedFacts, queue: DeliveryMode == WorkspaceDeliveryMode.DeferredExternalRelay);
-            var deliveries = DeliveryMode == WorkspaceDeliveryMode.Synchronous
-                ? DispatchSynchronously(recordedFacts)
+            var relayQueueCount = _externalSubscriptionRelayQueue.Count;
+            var recordedFacts = RecordSubscriptionFacts(observedFacts, queue: true);
+            var inlineFacts = recordedFacts.Where(fact => !fact.IsBoundary).ToList();
+            var deliveries = DeliveryMode == WorkspaceDeliveryMode.Synchronous && inlineFacts.Count > 0
+                ? DispatchSynchronously(inlineFacts)
                 : new SynchronousDispatchResult([]);
             var step = new WorkspaceSimStep("create", true, state.Id, instance.Id, null,
                 $"Instance '{instance.Id}' of '{entityName}' created.") {
@@ -230,6 +237,7 @@ public sealed class WorkspaceSimulator {
             var failedFact = deliveries.Facts.FirstOrDefault(delivery => !delivery.Succeeded);
             if (failedFact is not null) {
                 RestoreWorkspace(snapshot);
+                TrimRelayQueue(relayQueueCount);
                 var failure = failedFact.Failure
                     ?? new ModuleFailure(FailureKind.Constraint, failedFact.Message ?? "Subscription handler failed.", null, null);
                 return step with {
@@ -261,19 +269,22 @@ public sealed class WorkspaceSimulator {
                 new ModuleFailure(FailureKind.Argument, $"Domain '{domain}' is not in the workspace.", null, null),
                 $"Domain '{domain}' is not in the workspace.");
         var snapshot = CaptureWorkspace();
+        var relayQueueCount = _externalSubscriptionRelayQueue.Count;
         var previousFactKeys = _activeFactKeys;
         _activeFactKeys = new HashSet<string>(StringComparer.Ordinal);
         try {
             var step = InvokeCore(state, instanceId, actionName, args, triggerSubscriptions: true);
             if (!step.Succeeded) {
                 RestoreWorkspace(snapshot);
+                TrimRelayQueue(relayQueueCount);
                 return step;
             }
             if (DeliveryMode != WorkspaceDeliveryMode.Synchronous || _factDispatchQueue is not null)
                 return step;
-            if (step.SubscriptionFacts.Count == 0)
+            var inlineFacts = step.SubscriptionFacts.Where(fact => !fact.IsBoundary).ToList();
+            if (inlineFacts.Count == 0)
                 return step;
-            var dispatched = DispatchSynchronously(step.SubscriptionFacts);
+            var dispatched = DispatchSynchronously(inlineFacts);
             var factDeliveries = step.SubscriptionDeliveries.Concat(dispatched.Facts).ToList();
             var failedFact = factDeliveries.FirstOrDefault(delivery => !delivery.Succeeded);
             if (failedFact is null) {
@@ -282,6 +293,7 @@ public sealed class WorkspaceSimulator {
                 };
             }
             RestoreWorkspace(snapshot);
+            TrimRelayQueue(relayQueueCount);
             return step with {
                 Succeeded = false,
                 Failure = failedFact.Failure
@@ -356,11 +368,14 @@ public sealed class WorkspaceSimulator {
         WorkspaceSubscriptionFact fact,
         List<WorkspaceSubscriptionDelivery> factAttempts) {
         foreach (var (trace, nestedFacts) in DeliverSubscription(fact)) {
-            _subscriptionDeliveries.Add(trace);
-            factAttempts.Add(trace);
+            AddDeliveryAttempt(trace, factAttempts);
             if (!trace.Succeeded)
                 return false;
             foreach (var nestedFact in nestedFacts) {
+                if (nestedFact.IsBoundary) {
+                    _externalSubscriptionRelayQueue.Enqueue(nestedFact);
+                    continue;
+                }
                 if (!DispatchFactDepthFirst(nestedFact, factAttempts))
                     return false;
             }
@@ -368,19 +383,66 @@ public sealed class WorkspaceSimulator {
         return true;
     }
 
-    private IReadOnlyList<WorkspaceSubscriptionDelivery> DispatchQueue(
-        Queue<WorkspaceSubscriptionFact> factQueue) {
-        _factDispatchQueue = factQueue;
+    /// <summary>
+    /// Delivers one outbox/relay fact as its own dispatch group. Nested boundary facts enqueue
+    /// for a later outbox transaction; nested inline facts run in the handler's group unless the
+    /// global deferred relay defers every fact. Returns false on the first failed receiver.
+    /// </summary>
+    private bool DispatchOutboxFact(
+        WorkspaceSubscriptionFact fact,
+        List<WorkspaceSubscriptionDelivery> factAttempts) {
+        foreach (var (trace, nestedFacts) in DeliverSubscription(fact)) {
+            AddDeliveryAttempt(trace, factAttempts);
+            if (!trace.Succeeded)
+                return false;
+            foreach (var nestedFact in nestedFacts) {
+                if (DeliveryMode == WorkspaceDeliveryMode.DeferredExternalRelay || nestedFact.IsBoundary) {
+                    _externalSubscriptionRelayQueue.Enqueue(nestedFact);
+                    continue;
+                }
+                if (!DispatchOutboxFact(nestedFact, factAttempts))
+                    return false;
+            }
+        }
+        return true;
+    }
+
+    private void AddDeliveryAttempt(
+        WorkspaceSubscriptionDelivery trace,
+        List<WorkspaceSubscriptionDelivery> factAttempts) {
+        _subscriptionDeliveries.Add(trace);
+        factAttempts.Add(trace);
+    }
+
+    /// <summary>
+    /// Delivers every pending outbox/relay subscription fact in FIFO order to its receiver rows
+    /// in deterministic domain topological order with receiver deduplication and a hop cap;
+    /// facts past the cap are dead-lettered with a loud failure. Each outbox fact delivery runs in
+    /// its own new dispatch group and transaction: a failed delivery restores only that
+    /// delivery's mutations, leaving the producer mutation committed. Facts a handler produces are
+    /// enqueued: nested boundary facts always wait for a later outbox delivery, nested inline facts
+    /// run in the handler's group unless global <see cref="WorkspaceDeliveryMode.DeferredExternalRelay"/>
+    /// defers every fact. Available when a boundary outbox is pending even in synchronous mode;
+    /// synchronous mode with nothing queued refuses the call.
+    /// </summary>
+    public IReadOnlyList<WorkspaceSubscriptionDelivery> Drain() {
+        if (DeliveryMode != WorkspaceDeliveryMode.DeferredExternalRelay
+            && _externalSubscriptionRelayQueue.Count == 0)
+            throw new InvalidOperationException(
+                "Synchronous workspace delivery has no pending boundary outbox or external relay facts to drain; " +
+                "inline subscriptions dispatch in context. Set DeliveryMode to DeferredExternalRelay to simulate an external/cross-service outbox relay.");
+        if (_factDispatchQueue is not null)
+            return [];
+        _factDispatchQueue = new Queue<WorkspaceSubscriptionFact>();
         var previousGroup = _activeSubscriptionGroup;
-        _activeSubscriptionGroup = new SubscriptionDispatchGroup();
         var previousFactKeys = _activeFactKeys;
         _activeFactKeys = new HashSet<string>(StringComparer.Ordinal);
         var deliveredKeys = new HashSet<string>(StringComparer.Ordinal);
         _relayDeliveredKeys = deliveredKeys;
         var attempts = new List<WorkspaceSubscriptionDelivery>();
         try {
-            while (factQueue.Count > 0) {
-                var fact = factQueue.Dequeue();
+            while (_externalSubscriptionRelayQueue.Count > 0) {
+                var fact = _externalSubscriptionRelayQueue.Dequeue();
                 if (fact.Hop > DeferredHopLimit) {
                     _deadLetteredFacts.Add(fact);
                     var failure = new ModuleFailure(
@@ -395,13 +457,26 @@ public sealed class WorkspaceSimulator {
                     attempts.Add(deadTrace);
                     continue;
                 }
-                foreach (var (trace, nestedFacts) in DeliverSubscription(fact)) {
-                    _subscriptionDeliveries.Add(trace);
-                    attempts.Add(trace);
-                    foreach (var nestedFact in nestedFacts) {
-                        var record = recordedOrFact(nestedFact, hop: fact.Hop + 1);
-                        factQueue.Enqueue(record);
-                    }
+                var relayQueueCount = _externalSubscriptionRelayQueue.Count;
+                var snapshot = CaptureWorkspace();
+                _activeSubscriptionGroup = new SubscriptionDispatchGroup();
+                var factAttempts = new List<WorkspaceSubscriptionDelivery>();
+                bool succeeded;
+                try {
+                    succeeded = DispatchOutboxFact(fact, factAttempts);
+                }
+                finally {
+                    _activeSubscriptionGroup = previousGroup;
+                }
+                if (succeeded) {
+                    attempts.AddRange(factAttempts);
+                    continue;
+                }
+                RestoreWorkspace(snapshot);
+                TrimRelayQueue(relayQueueCount);
+                foreach (var attempt in factAttempts) {
+                    _subscriptionDeliveries.Add(attempt);
+                    attempts.Add(attempt);
                 }
             }
         }
@@ -412,36 +487,18 @@ public sealed class WorkspaceSimulator {
             _relayDeliveredKeys = null;
         }
         return attempts;
-
-        WorkspaceSubscriptionFact recordedOrFact(WorkspaceSubscriptionFact candidate, int hop) {
-            var adjusted = candidate with { Hop = hop };
-            if (adjusted.FactId.Length == 0) {
-                var recorded = RecordSubscriptionFacts([adjusted], queue: false);
-                return recorded.Count > 0 ? recorded[0] : adjusted;
-            }
-            return adjusted;
-        }
     }
 
-    /// <summary>
-    /// Delivers every subscription fact in the explicit deferred external-relay queue in FIFO
-    /// order to its receiver rows in deterministic domain topological order with receiver
-    /// deduplication and a hop cap; facts past the cap are dead-lettered with a loud failure.
-    /// Facts a handler produces join the same drain in the same call.
-    /// Only valid in <see cref="WorkspaceDeliveryMode.DeferredExternalRelay"/>; owned-domain
-    /// synchronous mode has no relay queue and refuses this call.
-    /// </summary>
-    public IReadOnlyList<WorkspaceSubscriptionDelivery> Drain() {
-        if (DeliveryMode != WorkspaceDeliveryMode.DeferredExternalRelay)
-            throw new InvalidOperationException(
-                "Synchronous workspace delivery has no external relay queue; owned domains dispatch in context. " +
-                "Set DeliveryMode to DeferredExternalRelay to simulate an external/cross-service outbox relay.");
-        if (_factDispatchQueue is not null)
-            return [];
-        var factQueue = new Queue<WorkspaceSubscriptionFact>();
-        while (_externalSubscriptionRelayQueue.Count > 0)
-            factQueue.Enqueue(_externalSubscriptionRelayQueue.Dequeue());
-        return DispatchQueue(factQueue);
+    /// <summary>Removes relay/outbox facts appended after <paramref name="count"/> while preserving queued order.</summary>
+    private void TrimRelayQueue(int count) {
+        if (_externalSubscriptionRelayQueue.Count <= count)
+            return;
+        var kept = new List<WorkspaceSubscriptionFact>(count);
+        while (kept.Count < count)
+            kept.Add(_externalSubscriptionRelayQueue.Dequeue());
+        _externalSubscriptionRelayQueue.Clear();
+        foreach (var fact in kept)
+            _externalSubscriptionRelayQueue.Enqueue(fact);
     }
 
     /// <summary>Every instance currently held by one domain, in creation order.</summary>
@@ -773,6 +830,14 @@ public sealed class WorkspaceSimulator {
                 $"Producer domain for contract '{contract.Name}' is not in the workspace.",
                 $"{surface.Entity}.{action.Name}",
                 null);
+        if (!action.IsReadOnly && CrossesStoreBoundary(caller, producer, contract))
+            return CrossDomainFailure(
+                FailureKind.Constraint,
+                $"Cannot commit cross-domain action '{surface.Entity}.{action.Name}' atomically across a storage boundary: " +
+                $"caller domain '{caller.Id}' uses {VendorLabel(caller.StoreVendor)} but producer domain '{producer.Id}' uses {VendorLabel(producer.StoreVendor)}. " +
+                "Deliver the change through an outbox boundary subscription or an independent flow instead.",
+                $"{surface.Entity}.{action.Name}",
+                null);
         var keyFields = CrossDomainKeyFields(contract, surface);
         var path = $"{surface.Entity}.{action.Name}";
         if (ResolveCrossDomainInstance(producer, surface, keyFields, args) is not { } instance)
@@ -855,6 +920,16 @@ public sealed class WorkspaceSimulator {
                 CrossDomainMissingTargetPath(contract, surface), null),
         };
     }
+
+    private static bool CrossesStoreBoundary(
+        DomainState caller, DomainState producer, ImportedContract contract) =>
+        contract.SourceKind == ContractSourceKind.ExternalProvider
+        || (caller.StoreVendor is { } callerVendor
+            && producer.StoreVendor is { } producerVendor
+            && !string.Equals(callerVendor, producerVendor, StringComparison.Ordinal));
+
+    private static string VendorLabel(string? vendor) =>
+        string.IsNullOrWhiteSpace(vendor) ? "provider-neutral persistence" : vendor;
 
     private DomainState? ResolveCrossDomainProducer(ImportedContract contract) {
         var id = (contract.UsesId ?? contract.SourceIdentifier).ToLowerInvariant();
@@ -1036,7 +1111,10 @@ public sealed class WorkspaceSimulator {
                     carriedFields,
                     idempotencyKey,
                     0,
-                    hop));
+                    hop) {
+                    IsBoundary = entry.IsBoundary,
+                    BoundaryReason = entry.BoundaryReason,
+                });
             }
         }
         return (facts, null);
@@ -1055,7 +1133,7 @@ public sealed class WorkspaceSimulator {
                 FactId = $"{candidate.IdempotencyKey}#{sequence}",
                 Sequence = sequence,
             };
-            if (queue && DeliveryMode == WorkspaceDeliveryMode.DeferredExternalRelay)
+            if (queue && (factRecord.IsBoundary || DeliveryMode == WorkspaceDeliveryMode.DeferredExternalRelay))
                 _externalSubscriptionRelayQueue.Enqueue(factRecord);
             _recordedFacts.Add(factRecord);
             recorded.Add(factRecord);
@@ -1631,11 +1709,27 @@ public sealed class WorkspaceSimulator {
         }
     }
 
-    private sealed class DomainState(Domain domain, AnalysisResult analysis, string id) {
+    private sealed class DomainState(Domain domain, AnalysisResult analysis, string id, DomainSession? session) {
         private ModuleInstanceExecutor? _executor;
         public Domain Domain { get; } = domain;
         public AnalysisResult Analysis { get; } = analysis;
         public string Id { get; } = id;
+        public string? StoreVendor { get; } = ResolveStoreVendor(session, domain);
+
+        private static string? ResolveStoreVendor(DomainSession? session, Domain domain) {
+            if (session is null)
+                return null;
+            var catalog = session.Options.Catalog;
+            foreach (var extension in session.Extensions.Concat(domain.Extensions).Distinct(StringComparer.Ordinal)) {
+                var library = catalog.TryResolve(extension) switch {
+                    LibraryLookup lookup => lookup.Library,
+                    LibraryResolveFailure => null,
+                };
+                if (library is IStoreVendorLibrary vendor)
+                    return vendor.StoreVendorId;
+            }
+            return null;
+        }
         public ModuleInstanceExecutor Executor => _executor ??= new ModuleInstanceExecutor(Domain);
         public bool HasExecutor => _executor is not null;
         public long Revision { get; set; }

@@ -9,7 +9,7 @@ namespace Poly.Extensions.Storage.MySql;
 /// When constructed with an <see cref="IArtifactContributor"/>, Register adds it
 /// (Load-time, not bag invent).
 /// </summary>
-public sealed class MySqlLibrary : IDomainLibrary, ILibrarySelectionRuleProvider {
+public sealed class MySqlLibrary : IDomainLibrary, IStoreVendorLibrary, ILibrarySelectionRuleProvider {
     private readonly IArtifactContributor? _contributor;
 
     public MySqlLibrary(IArtifactContributor? contributor = null) {
@@ -17,6 +17,8 @@ public sealed class MySqlLibrary : IDomainLibrary, ILibrarySelectionRuleProvider
     }
 
     public string Id => "mysql";
+
+    public string StoreVendorId => MySqlDefaults.Dialect.Name;
 
     public void Register(SessionBuilder builder) {
         ArgumentNullException.ThrowIfNull(builder);

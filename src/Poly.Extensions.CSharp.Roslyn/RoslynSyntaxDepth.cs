@@ -23,7 +23,11 @@ internal static class RoslynSyntaxDepth {
             foreach (var child in item.Node.ChildNodes()) {
                 // Roslyn parses a left-associative binary expression as a spine and binds it without one frame per
                 // term; keep those chains flat so a long sum is not mistaken for control-flow nesting.
-                var increment = item.Node is BinaryExpressionSyntax && child is BinaryExpressionSyntax ? 0 : 1;
+                // A fluent call chain wraps each link in an invocation over a member access. Counting both wrapper
+                // levels doubles the nesting of a chain that binds one link at a time (DslGrammar's table builder),
+                // so the invocation wrapper stays at its member access's level and each link still costs one.
+                var increment = item.Node is BinaryExpressionSyntax && child is BinaryExpressionSyntax
+                    || item.Node is InvocationExpressionSyntax && child is MemberAccessExpressionSyntax ? 0 : 1;
                 pending.Push((child, item.Depth + increment));
             }
         }

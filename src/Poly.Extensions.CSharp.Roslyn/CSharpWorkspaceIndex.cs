@@ -66,6 +66,8 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
 
     private sealed record RawDocument(string File, string Text);
 
+    private sealed record SkippedDocument(RawDocument Document, SyntaxTree Tree, CoverageLedgerEntry Entry);
+
     private sealed class ProjectState(
         CSharpWorkspaceProject project, CompilationSettings settings,
         List<RawDocument> documents, List<SyntaxTree> globalTrees, List<MetadataReference> externalReferences) {
@@ -74,6 +76,7 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         internal List<RawDocument> Documents { get; } = documents;
         internal List<SyntaxTree> GlobalTrees { get; } = globalTrees;
         internal List<MetadataReference> ExternalReferences { get; } = externalReferences;
+        internal List<SkippedDocument> Skipped { get; } = [];
         internal List<SyntaxTree> ParsedTrees { get; } = [];
         internal Dictionary<string, SyntaxTree?> TreeByFile { get; } = new(StringComparer.Ordinal);
         internal Dictionary<string, List<(string Alias, string Target)>>? DocumentAliases { get; set; }
@@ -163,7 +166,8 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         var tree = CSharpSyntaxTree.ParseText(SourceText.From(document.Text), state.Settings.Parse, document.File,
             cancellationToken: cancellationToken);
         if (RoslynSyntaxDepth.ExceedsLimit(tree.GetRoot(cancellationToken), cancellationToken)) {
-            _coverage.Add(new CoverageLedgerEntry(CoverageEntryKind.ConstructNotWalked, "document", "too-complex", document.File));
+            state.Skipped.Add(new(document, tree,
+                new CoverageLedgerEntry(CoverageEntryKind.ConstructNotWalked, "document", "too-complex", document.File)));
             state.TreeByFile[document.File] = null;
             return true;
         }
@@ -222,6 +226,7 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
     }
 
     private CSharpReferenceAnswer SearchCore(string query, CancellationToken cancellationToken) {
+        var tokens = DeclarationTokens(query);
         var (matches, matchedProjects, candidatesForMiss) = ResolveSourceSymbol(query, cancellationToken);
         ISymbol? target;
         string? declaringProject = null;
@@ -232,7 +237,7 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
                 return new CSharpReferenceAnswer(query, query, "", []) {
                     Status = "notFound",
                     Candidates = candidatesForMiss,
-                    Coverage = Coverage(),
+                    Coverage = CoverageFor(query, tokens, cancellationToken: cancellationToken),
                 };
             var collapsedMetadata = CSharpReviewQueries.CollapseTypeWithItsConstructors(metadataMatches);
             if (collapsedMetadata is null && metadataMatches.Count > 1) {
@@ -241,7 +246,7 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
                 return new CSharpReferenceAnswer(query, query, "", []) {
                     Status = "ambiguous",
                     Candidates = metadataDisplays,
-                    Coverage = Coverage(),
+                    Coverage = CoverageFor(query, tokens, cancellationToken: cancellationToken),
                 };
             }
             target = collapsedMetadata ?? metadataMatches[0];
@@ -255,7 +260,7 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
                 return new CSharpReferenceAnswer(query, query, "", []) {
                     Status = "ambiguous",
                     Candidates = displays,
-                    Coverage = Coverage(),
+                    Coverage = CoverageFor(query, tokens, cancellationToken: cancellationToken),
                 };
             }
             target = collapsed ?? matches[0];
@@ -414,7 +419,7 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
             Status = "resolved",
             DeclaringProject = declaringProject,
             DependentProjects = dependentProjects,
-            Coverage = Coverage(),
+            Coverage = CoverageFor(query, tokens, searchable, names, targetNames, cancellationToken),
         };
 
         static string? Enclosing(SemanticModel model, Location location) =>
@@ -938,7 +943,41 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         });
     }
 
-    private IReadOnlyList<CoverageLedgerEntry> Coverage() => new CoverageLedger(_coverage).Entries;
+    /// <summary>
+    /// The workspace's gaps that could affect this lookup. A document refused as too complex is reported only when
+    /// its text could declare the queried symbol or, in a project the lookup searches, reference the resolved target
+    /// (directly or through an alias). A skipped document that cannot mention the symbol is not a gap for this query.
+    /// </summary>
+    private IReadOnlyList<CoverageLedgerEntry> CoverageFor(
+        string query, IReadOnlyList<string> tokens, List<string>? searchable = null,
+        IReadOnlyCollection<string>? names = null, HashSet<string>? targetNames = null,
+        CancellationToken cancellationToken = default) {
+        var entries = new List<CoverageLedgerEntry>(_coverage);
+        foreach (var state in _states.Values) {
+            if (state.Skipped.Count == 0)
+                continue;
+            var inSearchableClosure = searchable is not null && searchable.Contains(state.Project.Name);
+            if (inSearchableClosure)
+                EnsureAliasCaches(state);
+            foreach (var skipped in state.Skipped) {
+                var text = skipped.Document.Text;
+                if (DocumentMayDeclare(text, query, tokens)
+                    && HasCandidateDeclaration(skipped.Tree, query, cancellationToken)) {
+                    entries.Add(skipped.Entry);
+                    continue;
+                }
+                if (!inSearchableClosure || names is null || targetNames is null)
+                    continue;
+                var documentNames = new HashSet<string>(names, StringComparer.Ordinal);
+                AddMatchingAliases(documentNames, state.GlobalAliases!, targetNames);
+                if (state.DocumentAliases!.TryGetValue(skipped.Document.File, out var aliases))
+                    AddMatchingAliases(documentNames, aliases, targetNames);
+                if (ContainsAnyName(text, documentNames))
+                    entries.Add(skipped.Entry);
+            }
+        }
+        return new CoverageLedger(entries).Entries;
+    }
 
     public void Dispose() {
         _referenceByPath.Clear();

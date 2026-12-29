@@ -107,13 +107,8 @@ internal sealed class ImpactQueries {
         catch (SymbolNotFoundException missing) {
             return Empty(request, "package", full, "notFound", missing.Candidates, []);
         }
-        catch (InvalidOperationException ambiguous) when (ambiguous.Message.Contains(" is ambiguous: ", StringComparison.Ordinal)) {
-            var start = ambiguous.Message.IndexOf(" is ambiguous: ", StringComparison.Ordinal) + " is ambiguous: ".Length;
-            var end = ambiguous.Message.IndexOf(". Use ", start, StringComparison.Ordinal);
-            var text = end > start ? ambiguous.Message[start..end] : ambiguous.Message[start..];
-            var candidates = text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .Order(StringComparer.Ordinal).ToList();
-            return Empty(request, "package", full, "ambiguous", candidates, []);
+        catch (AmbiguousSymbolException ambiguous) {
+            return Empty(request, "package", full, "ambiguous", ambiguous.Candidates, []);
         }
         var hits = answer.References;
         var mapped = hits.Select(hit => new ImpactReference(
@@ -148,16 +143,55 @@ internal sealed class ImpactQueries {
                     "not-allowed", node.RelativePath));
             }
         }
-        foreach (var edge in graph.Missing)
-            hostCoverage.Add(new CoverageLedgerEntry(CoverageEntryKind.ReferenceUnresolved, edge.To, "not-found"));
+        foreach (var edge in graph.Missing) {
+            if (!nodes.TryGetValue(edge.To, out var missingNode) || missingNode.Exists)
+                hostCoverage.Add(new CoverageLedgerEntry(CoverageEntryKind.ReferenceUnresolved, edge.To, "not-found"));
+        }
 
         var resolvedReferences = request.References.Select(reference => _root is null ? reference : _root.Resolve(reference)).ToList();
-        var referencePaths = RuntimeAssemblies().Concat(ExpandReferences(resolvedReferences)).ToList();
+        var userReferencePaths = new List<string>();
+        foreach (var reference in resolvedReferences) {
+            if (!Directory.Exists(reference)) {
+                userReferencePaths.Add(reference);
+                continue;
+            }
+            foreach (var file in Directory.EnumerateFiles(reference, "*.dll", SearchOption.TopDirectoryOnly).Order(StringComparer.Ordinal)) {
+                if (!IsManaged(file))
+                    continue;
+                if (_root is null) {
+                    userReferencePaths.Add(file);
+                    continue;
+                }
+                try {
+                    userReferencePaths.Add(_root.Resolve(file));
+                }
+                catch (PackageInputException) {
+                    hostCoverage.Add(new CoverageLedgerEntry(CoverageEntryKind.ReferenceUnresolved, Path.GetFileName(file), "outside-root"));
+                }
+            }
+        }
+        var referencePaths = RuntimeAssemblies().Concat(userReferencePaths).ToList();
+        if (request.Framework is not null)
+            hostCoverage.Add(new CoverageLedgerEntry(CoverageEntryKind.ConstructNotWalked, "framework", "not-evaluated"));
         var projects = new List<CSharpWorkspaceProject>();
         foreach (var node in graph.Nodes) {
             if (!node.Exists || (_root is not null && !Allowed(node.FullPath)))
                 continue;
-            var external = referencePaths.Concat(node.ExternalReferences).Distinct(StringComparer.Ordinal).ToList();
+            var external = referencePaths.ToList();
+            foreach (var rawReference in node.ExternalReferences) {
+                if (_root is null) {
+                    external.Add(rawReference);
+                    continue;
+                }
+                try {
+                    external.Add(_root.Resolve(rawReference));
+                }
+                catch (PackageInputException) {
+                    hostCoverage.Add(new CoverageLedgerEntry(CoverageEntryKind.ReferenceUnresolved,
+                        Path.GetFileName(rawReference), "outside-root"));
+                }
+            }
+            external = external.Distinct(StringComparer.Ordinal).ToList();
             var documents = new List<CSharpWorkspaceDocument>();
             foreach (var document in node.CompileDocuments) {
                 var relative = Path.GetRelativePath(graph.Root, document).Replace('\\', '/');
@@ -166,6 +200,14 @@ internal sealed class ImpactQueries {
                     continue;
                 }
                 documents.Add(new(relative, document));
+            }
+            var options = new Dictionary<string, string>(node.Options, StringComparer.Ordinal);
+            if (request.LangVersion is not null)
+                options["LangVersion"] = request.LangVersion;
+            if (request.Defines.Count > 0) {
+                var existing = options.TryGetValue("DefineConstants", out var value) && !string.IsNullOrWhiteSpace(value)
+                    ? value.Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) : [];
+                options["DefineConstants"] = string.Join(';', existing.Concat(request.Defines).Distinct(StringComparer.Ordinal));
             }
             projects.Add(new(
                 node.RelativePath,
@@ -176,7 +218,7 @@ internal sealed class ImpactQueries {
                     .Select(reference => Path.GetRelativePath(graph.Root, reference).Replace('\\', '/'))
                     .Where(nodes.ContainsKey)
                     .ToList(),
-                node.Options));
+                options));
         }
         var scopeKey = string.Join('\u001f', full, request.Framework ?? "", request.LangVersion ?? "",
             string.Join(';', request.Defines), string.Join(';', resolvedReferences));
@@ -189,6 +231,11 @@ internal sealed class ImpactQueries {
             else {
                 if (cached is not null)
                     cached.Index.Dispose();
+                while (_cache.Count >= 4) {
+                    var oldest = _cache.Keys.First();
+                    _cache[oldest].Index.Dispose();
+                    _cache.Remove(oldest);
+                }
                 index = new CSharpWorkspaceIndex(projects, cancellationToken);
                 _cache[scopeKey] = new(fingerprint, index);
             }
@@ -316,25 +363,6 @@ internal sealed class ImpactQueries {
     }
 
     private IReadOnlyList<string> RuntimeAssemblies() => _defaultAssemblies ??= PackageInput.DefaultAssemblies();
-
-    private static IEnumerable<string> ExpandReferences(IReadOnlyList<string> references) {
-        foreach (var reference in references) {
-            var resolved = Path.GetFullPath(reference);
-            if (Directory.Exists(resolved)) {
-                foreach (var file in Directory.EnumerateFiles(resolved, "*.dll", SearchOption.TopDirectoryOnly)
-                    .Order(StringComparer.Ordinal)) {
-                    if (IsManaged(file))
-                        yield return file;
-                }
-            }
-            else if (File.Exists(resolved)) {
-                yield return resolved;
-            }
-            else {
-                yield return resolved;
-            }
-        }
-    }
 
     private static bool IsManaged(string file) {
         try {

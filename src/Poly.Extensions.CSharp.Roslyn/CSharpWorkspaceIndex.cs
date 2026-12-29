@@ -61,6 +61,7 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         internal List<MetadataReference> ExternalReferences { get; } = externalReferences;
         internal List<SyntaxTree> ParsedTrees { get; } = [];
         internal Dictionary<string, SyntaxTree?> TreeByFile { get; } = new(StringComparer.Ordinal);
+        internal List<(string Alias, string Target)>? Aliases { get; set; }
     }
 
     private readonly HashSet<string> _parseErrors = new(StringComparer.Ordinal);
@@ -123,15 +124,27 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         }
     }
 
-    private SyntaxTree? ParseTree(ProjectState state, RawDocument document, CancellationToken cancellationToken) {
-        if (state.TreeByFile.TryGetValue(document.File, out var cached))
-            return cached;
+    private bool ParseAllDocuments(ProjectState state, CancellationToken cancellationToken) {
+        var added = false;
+        foreach (var document in state.Documents) {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (state.TreeByFile.ContainsKey(document.File))
+                continue;
+            if (ParseDocument(state, document, cancellationToken))
+                added = true;
+        }
+        return added;
+    }
+
+    private bool ParseDocument(ProjectState state, RawDocument document, CancellationToken cancellationToken) {
+        if (state.TreeByFile.ContainsKey(document.File))
+            return false;
         var tree = CSharpSyntaxTree.ParseText(SourceText.From(document.Text), state.Settings.Parse, document.File,
             cancellationToken: cancellationToken);
         if (RoslynSyntaxDepth.ExceedsLimit(tree.GetRoot(cancellationToken), cancellationToken)) {
             _coverage.Add(new CoverageLedgerEntry(CoverageEntryKind.ConstructNotWalked, "document", "too-complex", document.File));
             state.TreeByFile[document.File] = null;
-            return null;
+            return true;
         }
         if (_parseErrors.Add(state.Project.Name + "\u001f" + document.File)) {
             var parseError = tree.GetDiagnostics(cancellationToken)
@@ -141,8 +154,23 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         }
         state.TreeByFile[document.File] = tree;
         state.ParsedTrees.Add(tree);
-        _compilations.Clear();
-        return tree;
+        return true;
+    }
+
+    private void EnsureParsedClosure(string projectName, CancellationToken cancellationToken, ref bool added) {
+        var pending = new Stack<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        pending.Push(projectName);
+        while (pending.TryPop(out var current)) {
+            if (!seen.Add(current) || !_states.TryGetValue(current, out var state))
+                continue;
+            if (ParseAllDocuments(state, cancellationToken))
+                added = true;
+            foreach (var referenced in state.Project.ProjectReferences) {
+                if (_states.ContainsKey(referenced))
+                    pending.Push(referenced);
+            }
+        }
     }
 
     /// <summary>
@@ -168,15 +196,24 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
                     Candidates = candidatesForMiss,
                     Coverage = Coverage(),
                 };
-            target = metadataMatches[0];
+            var collapsedMetadata = CSharpReviewQueries.CollapseTypeWithItsConstructors(metadataMatches);
+            if (collapsedMetadata is null && metadataMatches.Count > 1) {
+                var metadataDisplays = CandidateDisplays(metadataMatches.Select(static item =>
+                    (item, (string?)item.ContainingAssembly?.Name)));
+                return new CSharpReferenceAnswer(query, query, "", []) {
+                    Status = "ambiguous",
+                    Candidates = metadataDisplays,
+                    Coverage = Coverage(),
+                };
+            }
+            target = collapsedMetadata ?? metadataMatches[0];
             declaringProject = metadataProject;
             metadataTarget = true;
         }
         else {
             var collapsed = CSharpReviewQueries.CollapseTypeWithItsConstructors(matches);
             if (collapsed is null && matches.Count > 1) {
-                var displays = matches.Select(static item => item.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat))
-                    .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+                var displays = CandidateDisplays(matches.Select((item, index) => (item, (string?)matchedProjects[index])));
                 return new CSharpReferenceAnswer(query, query, "", []) {
                     Status = "ambiguous",
                     Candidates = displays,
@@ -207,14 +244,20 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
             .Select(static reference => reference.SyntaxTree)
             .Distinct()
             .ToList(), cancellationToken);
+        if (target.Name.Contains('.') && target.Name[(target.Name.LastIndexOf('.') + 1)..] is { Length: > 0 } shortName)
+            names.Add(shortName);
+        var targetNames = new HashSet<string>(names, StringComparer.Ordinal);
+        AddConsumerAliases(names, searchable, targetNames);
         var identity = SymbolIdentity(target);
         foreach (var projectName in searchable) {
             cancellationToken.ThrowIfCancellationRequested();
             var state = _states[projectName];
-            var matchingTrees = ParseMatchingDocuments(state, document => ContainsAnyName(document.Text, names), cancellationToken);
+            if (!state.Documents.Any(document => ContainsAnyName(document.Text, names)))
+                continue;
+            var compilation = GetCompilation(projectName, cancellationToken);
+            var matchingTrees = MatchingDocuments(state, document => ContainsAnyName(document.Text, names), cancellationToken);
             if (matchingTrees.Count == 0)
                 continue;
-            var compilation = GetCompilation(projectName);
             foreach (var tree in matchingTrees) {
                 cancellationToken.ThrowIfCancellationRequested();
                 var model = compilation.GetSemanticModel(tree);
@@ -367,10 +410,12 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         foreach (var project in _projects) {
             cancellationToken.ThrowIfCancellationRequested();
             var state = _states[project.Name];
-            var trees = ParseMatchingDocuments(state, document => ContainsAnyToken(document.Text, tokens), cancellationToken);
+            if (!state.Documents.Any(document => ContainsAnyToken(document.Text, tokens)))
+                continue;
+            var compilation = GetCompilation(project.Name, cancellationToken);
+            var trees = MatchingDocuments(state, document => ContainsAnyToken(document.Text, tokens), cancellationToken);
             if (trees.Count == 0)
                 continue;
-            var compilation = GetCompilation(project.Name);
             foreach (var tree in trees) {
                 cancellationToken.ThrowIfCancellationRequested();
                 SemanticModel? model = null;
@@ -402,10 +447,12 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
             foreach (var project in _projects) {
                 cancellationToken.ThrowIfCancellationRequested();
                 var state = _states[project.Name];
-                var trees = ParseMatchingDocuments(state, document => ContainsAnyToken(document.Text, poolTokens), cancellationToken);
+                if (!state.Documents.Any(document => ContainsAnyToken(document.Text, poolTokens)))
+                    continue;
+                var compilation = GetCompilation(project.Name, cancellationToken);
+                var trees = MatchingDocuments(state, document => ContainsAnyToken(document.Text, poolTokens), cancellationToken);
                 if (trees.Count == 0)
                     continue;
-                var compilation = GetCompilation(project.Name);
                 foreach (var tree in trees) {
                     var model = compilation.GetSemanticModel(tree);
                     foreach (var node in tree.GetRoot(cancellationToken).DescendantNodes()) {
@@ -423,14 +470,14 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         return (matches, matchedProjects, candidates);
     }
 
-    private List<SyntaxTree> ParseMatchingDocuments(
+    private static List<SyntaxTree> MatchingDocuments(
         ProjectState state, Func<RawDocument, bool> include, CancellationToken cancellationToken) {
         var trees = new List<SyntaxTree>();
         foreach (var document in state.Documents) {
             cancellationToken.ThrowIfCancellationRequested();
             if (!include(document))
                 continue;
-            if (ParseTree(state, document, cancellationToken) is { } tree)
+            if (state.TreeByFile.TryGetValue(document.File, out var tree) && tree is not null)
                 trees.Add(tree);
         }
         return trees;
@@ -445,7 +492,8 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
                 if (compilation.GetAssemblyOrModuleSymbol(reference) is IAssemblySymbol assembly)
                     CSharpReviewQueries.CollectMetadataSymbols(assembly.GlobalNamespace, seen, metadataMatches);
             }
-            var matches = metadataMatches.Where(symbol => CSharpReviewQueries.Matches(symbol, query)).ToList();
+            var matches = metadataMatches.Where(symbol => CSharpReviewQueries.Matches(symbol, query))
+                .GroupBy(SymbolIdentity, StringComparer.Ordinal).Select(static group => group.First()).ToList();
             if (matches.Count > 0)
                 return (matches, null);
         }
@@ -480,10 +528,15 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         return result;
     }
 
-    private CSharpCompilation GetCompilation(string project) =>
-        _compilations.TryGetValue(project, out var compilation)
-            ? compilation
-            : BuildCompilation(project, CancellationToken.None);
+    private CSharpCompilation GetCompilation(string project, CancellationToken cancellationToken = default) {
+        if (_compilations.TryGetValue(project, out var existing))
+            return existing;
+        var added = false;
+        EnsureParsedClosure(project, cancellationToken, ref added);
+        if (added)
+            _compilations.Clear();
+        return BuildCompilation(project, cancellationToken);
+    }
 
     private readonly Dictionary<string, CSharpCompilation> _compilations = new(StringComparer.Ordinal);
 
@@ -502,7 +555,7 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
             foreach (var referencedName in state.Project.ProjectReferences) {
                 if (!string.Equals(referencedName, projectName, StringComparison.Ordinal)
                     && _byName.ContainsKey(referencedName))
-                    references.Add(BuildCompilation(referencedName, cancellationToken).ToMetadataReference());
+                    references.Add(GetCompilation(referencedName, cancellationToken).ToMetadataReference());
             }
             var outputKind = OutputKindFor(state);
             var compilation = CSharpCompilation.Create(
@@ -521,7 +574,7 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
     }
 
     private static string AssemblyName(CSharpWorkspaceProject project) =>
-        System.IO.Path.GetFileNameWithoutExtension(project.File) is { Length: > 0 } name ? name.Replace('.', '_') : "Workspace";
+        project.Name.Replace('/', '_').Replace('\\', '_') is { Length: > 0 } name ? name : "Workspace";
 
     private string BuildMetadataFileName(ISymbol target) {
         var assembly = target.ContainingAssembly?.Name;
@@ -534,9 +587,55 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         return assembly + ".dll";
     }
 
+    private void AddConsumerAliases(HashSet<string> names, IReadOnlyList<string> projects, HashSet<string> targetNames) {
+        // BindableNames reads aliases from the declaring trees; a consuming file may alias the target under a name
+        // of its own, so collect `using Alias = target` directives whose target text names the symbol.
+        foreach (var project in projects) {
+            var state = _states[project];
+            if (state.Aliases is null) {
+                var aliases = new List<(string Alias, string Target)>();
+                foreach (var document in state.Documents) {
+                    foreach (Match match in Regex.Matches(document.Text,
+                        @"\busing\s+(?<alias>@?[A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?<target>[^;]+);")) {
+                        var alias = match.Groups["alias"].Value;
+                        aliases.Add((alias.StartsWith('@') ? alias[1..] : alias, match.Groups["target"].Value));
+                    }
+                }
+                foreach (Match match in Regex.Matches(state.Settings.GlobalUsings,
+                    @"\busing\s+(?<alias>@?[A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?<target>[^;]+);")) {
+                    var alias = match.Groups["alias"].Value;
+                    aliases.Add((alias.StartsWith('@') ? alias[1..] : alias, match.Groups["target"].Value));
+                }
+                state.Aliases = aliases;
+            }
+            foreach (var (alias, target) in state.Aliases) {
+                foreach (var name in targetNames) {
+                    if (target.Contains(name, StringComparison.Ordinal)) {
+                        names.Add(alias);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    private static IReadOnlyList<string> CandidateDisplays(IEnumerable<(ISymbol Symbol, string? Context)> candidates) {
+        var entries = candidates.Select(static item =>
+            (Display: item.Symbol.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat), item.Context)).ToList();
+        return [.. entries.GroupBy(static entry => entry.Display, StringComparer.Ordinal)
+            .SelectMany(group => group.Count() == 1
+                ? [group.Key]
+                : group.Select(entry => entry.Context is null ? group.Key : $"{group.Key} [{entry.Context}]"))
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)];
+    }
+
     private static string SymbolIdentity(ISymbol symbol) {
         var normalized = CSharpReviewQueries.Normalize(symbol);
-        return normalized.Kind + "|" + normalized.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat);
+        var display = normalized.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat);
+        if (normalized.ContainingSymbol is { } container and not INamespaceSymbol)
+            display = container.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat) + "." + display;
+        return (normalized.ContainingAssembly?.Name ?? "") + "|" + normalized.Kind + "|" + display;
     }
 
     private static bool MatchesTarget(ISymbol found, string identity) =>

@@ -40,7 +40,7 @@ internal static class ImpactMcpTool {
             "query": { "type": "string" },
             "symbol": { "type": "string" },
             "symbolKind": { "type": "string" },
-            "status": { "type": "string", "description": "resolved, ambiguous, notFound or notFound" },
+            "status": { "type": "string", "description": "resolved, ambiguous or notFound" },
             "mode": { "type": "string" },
             "root": { "type": ["string", "null"] },
             "declaration": { "type": ["object", "null"] },

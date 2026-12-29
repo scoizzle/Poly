@@ -37,11 +37,11 @@ public class PolyImpactToolTests {
         return dir;
     }
 
-    private static ImpactRequest Request(string symbol, string path) =>
-        new(symbol, path, null, [], null, [], false);
+    private static ImpactRequest Request(string symbol, string path, IReadOnlyList<string>? references = null) =>
+        new(symbol, path, null, references ?? [], null, [], false);
 
-    private static async Task<JsonNode> Answer(ImpactTool tool, string symbol, string path) =>
-        JsonNode.Parse((await tool.AnswerAsync(Request(symbol, path), default)).Json.GetRawText())!;
+    private static async Task<JsonNode> Answer(ImpactTool tool, string symbol, string path, IReadOnlyList<string>? references = null) =>
+        JsonNode.Parse((await tool.AnswerAsync(Request(symbol, path, references), default)).Json.GetRawText())!;
 
     [Test]
     public async Task WorkspaceCache_IsReusedAndInvalidatesWhenAFileChanges() {
@@ -124,4 +124,93 @@ public class PolyImpactToolTests {
             Directory.Delete(outside, recursive: true);
         }
     }
+    [Test]
+    public async Task Workspace_MetadataOverloadsAreAmbiguousInsteadOfPickingFirst() {
+        var root = Fixture();
+        var tool = new ImpactTool(new ImpactQueries(false, new CodeRoot(root)));
+
+        var answer = await Answer(tool, "System.Console.WriteLine", "Test.slnx");
+
+        await Assert.That((string)answer["status"]!).IsEqualTo("ambiguous");
+        await Assert.That(answer["candidates"]!.AsArray().Count).IsGreaterThan(1);
+    }
+
+    [Test]
+    public async Task OutsideHintPathAssemblyIsNotReadAndIsLedgered() {
+        var root = Fixture();
+        var outer = Path.GetDirectoryName(root)!;
+        var outside = Path.Combine(outer, "outside-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(outside);
+        var dll = Path.Combine(outside, "Secret.dll");
+        File.Copy(typeof(Poly.Mcp.ImpactAnswer).Assembly.Location, dll);
+        try {
+            Write(root, "App/App.csproj", $$"""
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+                  <ItemGroup>
+                    <ProjectReference Include="../Lib/Lib.csproj" />
+                    <Reference Include="Secret"><HintPath>{{dll}}</HintPath></Reference>
+                  </ItemGroup>
+                </Project>
+                """);
+            var tool = new ImpactTool(new ImpactQueries(false, new CodeRoot(root)));
+
+            var answer = await Answer(tool, "Poly.Mcp.ImpactAnswer", "Test.slnx");
+
+            await Assert.That((string)answer["status"]!).IsEqualTo("notFound");
+            await Assert.That((bool)answer["coverage"]!["complete"]!).IsFalse();
+            await Assert.That(answer["coverage"]!["entries"]!.AsArray().Any(entry => (string)entry!["code"]! == "outside-root")).IsTrue();
+        }
+        finally {
+            Directory.Delete(outside, recursive: true);
+        }
+    }
+
+    [Test]
+    public async Task SymlinkedAssemblyInReferenceDirectoryIsNotRead() {
+        if (OperatingSystem.IsWindows())
+            return;
+        var root = Fixture();
+        var outer = Path.GetDirectoryName(root)!;
+        var outside = Path.Combine(outer, "outside-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(outside);
+        var dll = Path.Combine(outside, "Secret.dll");
+        File.Copy(typeof(Poly.Mcp.ImpactAnswer).Assembly.Location, dll);
+        try {
+            var lib = Path.Combine(root, "lib");
+            Directory.CreateDirectory(lib);
+            File.CreateSymbolicLink(Path.Combine(lib, "Secret.dll"), dll);
+            var tool = new ImpactTool(new ImpactQueries(false, new CodeRoot(root)));
+
+            var answer = await Answer(tool, "Poly.Mcp.ImpactAnswer", "Test.slnx", ["lib"]);
+
+            await Assert.That((string)answer["status"]!).IsEqualTo("notFound");
+            await Assert.That(answer["coverage"]!["entries"]!.AsArray().Any(entry => (string)entry!["code"]! == "outside-root")).IsTrue();
+        }
+        finally {
+            Directory.Delete(outside, recursive: true);
+        }
+    }
+
+    [Test]
+    public async Task CsprojGlobalUsingAliasIsSearched() {
+        var root = Fixture();
+        Write(root, "App/App.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+              <ItemGroup>
+                <Using Include="Lib.Target" Alias="G" />
+                <ProjectReference Include="../Lib/Lib.csproj" />
+              </ItemGroup>
+            </Project>
+            """);
+        Write(root, "App/GlobalAlias.cs", "public class GlobalAliasUse { public int Run() => G.Value(); }");
+        var tool = new ImpactTool(new ImpactQueries(false, new CodeRoot(root)));
+
+        var answer = await Answer(tool, "Lib.Target", "Test.slnx");
+
+        await Assert.That(answer["references"]!.AsArray().Any(hit =>
+            (string)hit!["file"]! == "GlobalAlias.cs" && (string)hit["kind"]! == "type")).IsTrue().Because(answer.ToJsonString());
+    }
+
 }

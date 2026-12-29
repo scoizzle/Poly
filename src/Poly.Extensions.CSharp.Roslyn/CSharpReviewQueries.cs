@@ -79,6 +79,24 @@ public sealed class SymbolNotFoundException : KeyNotFoundException {
     }
 }
 
+/// <summary>A symbol query matched more than one symbol; <see cref="Candidates"/> carries the displays as data.</summary>
+public sealed class AmbiguousSymbolException : InvalidOperationException {
+    public AmbiguousSymbolException(string query, IReadOnlyList<string> candidates)
+        : base(BuildMessage(query, candidates)) {
+        Query = query;
+        Candidates = candidates;
+    }
+
+    /// <summary>The symbol query that matched more than one symbol.</summary>
+    public string Query { get; }
+
+    /// <summary>The matching symbol displays, in ordinal order.</summary>
+    public IReadOnlyList<string> Candidates { get; }
+
+    private static string BuildMessage(string query, IReadOnlyList<string> candidates) =>
+        $"symbol '{query}' is ambiguous: {string.Join(", ", candidates)}. Use a qualified name or signature.";
+}
+
 /// <summary>
 /// Read-only symbol outline and reference queries over a C# package. It reads the same
 /// <see cref="SourcePackageRequest"/> and compilation options as <see cref="RoslynCSharpFrontEnd"/>,
@@ -468,9 +486,9 @@ public static partial class CSharpReviewQueries {
         if (CollapseTypeWithItsConstructors(matches) is { } type)
             return type;
         if (matches.Count > 1) {
-            var names = string.Join(", ", matches.Select(static symbol =>
-                symbol.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat)).Order(StringComparer.Ordinal));
-            throw new InvalidOperationException($"symbol '{query}' is ambiguous: {names}. Use a qualified name or signature.");
+            var ambiguousCandidates = matches.Select(static symbol =>
+                symbol.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat)).Order(StringComparer.Ordinal).ToList();
+            throw new AmbiguousSymbolException(query, ambiguousCandidates);
         }
         return matches[0];
     }

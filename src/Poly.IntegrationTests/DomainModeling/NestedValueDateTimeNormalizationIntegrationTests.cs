@@ -73,6 +73,173 @@ public sealed class NestedValueDateTimeNormalizationIntegrationTests {
         await Assert.That(printedOutcomes[4].Success).IsTrue().Because($"Record equality must normalize nested DateTime leaves: {printedOutcomes[4].Message}");
     }
 
+    [Test]
+    [Arguments(DateTimeKind.Local)]
+    [Arguments(DateTimeKind.Unspecified)]
+    public async Task NestedDateTime_SubscriptionCarriedField_NormalizesThroughHostSimulatorAndEfReload(DateTimeKind kind) {
+        const string producer = """
+            domain Producer
+            uses sqlite
+
+            public entity Run key(Id) {
+              Id: Text
+              At: DateTime
+              public action Touch { }
+            }
+            """;
+        const string consumer = """
+            domain Consumer
+            uses sqlite
+            uses producer
+
+            Tracker: entity key(Id) {
+              Id: Text
+              run: Run optional
+              SeenAt: DateTime
+              when run Touch as r { assign SeenAt to r At }
+            }
+            """;
+        var compiled = Workspace().Compile([
+            new WorkspaceDocument("producer.poly", producer),
+            new WorkspaceDocument("consumer.poly", consumer),
+        ]);
+        await Assert.That(compiled.Succeeded).IsTrue().Because(
+            string.Join("; ", compiled.Diagnostics.Select(diagnostic => $"{diagnostic.Code}: {diagnostic.Message}")));
+
+        var input = kind == DateTimeKind.Local
+            ? DateTime.SpecifyKind(WholeSecondUtc.ToLocalTime(), DateTimeKind.Local)
+            : DateTime.SpecifyKind(WholeSecondUtc, DateTimeKind.Unspecified);
+        var expected = Normalize(input);
+
+        var simulator = new WorkspaceSimulator(compiled);
+        var simRun = simulator.Create("producer", "Run", new Dictionary<string, object?> {
+            ["Id"] = "r1",
+            ["At"] = input,
+        });
+        var simTracker = simulator.Create("consumer", "Tracker", new Dictionary<string, object?> {
+            ["Id"] = "t1",
+            ["runId"] = "r1",
+            ["SeenAt"] = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+        });
+        await Assert.That(simRun.Succeeded && simTracker.Succeeded).IsTrue()
+            .Because($"{simRun.Message} | {simTracker.Message}");
+        var simTouch = simulator.Invoke("producer", simRun.InstanceId!, "Touch");
+        await Assert.That(simTouch.Succeeded).IsTrue().Because(simTouch.Message ?? "");
+        var simSeen = simulator.FindInstance("consumer", simTracker.InstanceId!)!.Properties["SeenAt"];
+        var simDate = simSeen as DateTime? ?? throw new InvalidOperationException(
+            $"seenAt was {simSeen?.GetType().Name ?? "null"}");
+        await Assert.That(simDate.Ticks).IsEqualTo(expected.Ticks);
+        await Assert.That(simDate.Kind).IsEqualTo(DateTimeKind.Utc);
+
+        const string probe = """
+            using System;
+            using System.Linq;
+            using System.Reflection;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Microsoft.Data.Sqlite;
+            using Microsoft.EntityFrameworkCore;
+            using Microsoft.EntityFrameworkCore.Storage;
+            using Consumer;
+
+            namespace SubscriptionTemporalProbe;
+            public static class Probe
+            {
+                private static object Construct(Type type, object primary, params object[] deps)
+                {
+                    foreach (var ctor in type.GetConstructors().OrderByDescending(c => c.GetParameters().Length))
+                    {
+                        var parameters = ctor.GetParameters();
+                        var args = new object?[parameters.Length];
+                        var ok = true;
+                        for (var index = 0; index < parameters.Length; index++)
+                        {
+                            var parameter = parameters[index];
+                            if (parameter.ParameterType.IsInstanceOfType(primary))
+                            {
+                                args[index] = primary;
+                                continue;
+                            }
+                            var dependency = deps.FirstOrDefault(candidate => parameter.ParameterType.IsInstanceOfType(candidate));
+                            if (dependency is not null)
+                            {
+                                args[index] = dependency;
+                                continue;
+                            }
+                            if (parameter.HasDefaultValue)
+                            {
+                                args[index] = parameter.DefaultValue;
+                                continue;
+                            }
+                            ok = false;
+                            break;
+                        }
+                        if (ok)
+                            return ctor.Invoke(args);
+                    }
+                    throw new InvalidOperationException("No usable constructor for " + type.FullName);
+                }
+
+                public static async Task<string> Run(DateTime input)
+                {
+                    using var connection = new SqliteConnection("Data Source=:memory:");
+                    connection.Open();
+                    var consumerOptions = new DbContextOptionsBuilder<ConsumerDbContext>().UseSqlite(connection).Options;
+                    using (var setup = new ConsumerDbContext(consumerOptions))
+                        setup.Database.EnsureCreated();
+                    using (var seed = new ConsumerDbContext(consumerOptions))
+                    {
+                        var create = typeof(TrackerActions).GetMethods().Single(method => method.Name == "CreateAsync");
+                        var createArgs = create.GetParameters().Select(parameter => parameter.Name switch
+                        {
+                            "id" => (object)"t1",
+                            "seenAt" => new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+                            "runId" => "r1",
+                            _ => parameter.HasDefaultValue ? parameter.DefaultValue : throw new InvalidOperationException("No value for " + parameter.Name),
+                        }).ToArray();
+                        var task = (Task)create.Invoke(new TrackerActions(seed), createArgs)!;
+                        await task.ConfigureAwait(false);
+                        var tracker = task.GetType().GetProperty("Result")!.GetValue(task)!;
+                        var success = (bool)tracker.GetType().GetProperty("IsSuccess")!.GetValue(tracker)!;
+                        if (!success) return "seed failed: " + tracker.GetType().GetProperty("ErrorMessage")?.GetValue(tracker);
+                    }
+
+                    var assembly = typeof(Tracker).Assembly;
+                    var adapterType = assembly.GetTypes().Single(type =>
+                        type.Namespace == "Poly.Generated.Host"
+                        && type.Name.EndsWith("SubscriberAdapter", StringComparison.Ordinal));
+                    var adapter = Construct(adapterType, consumerOptions);
+                    var handle = adapterType.GetMethods().Single(method =>
+                        method.Name == "HandleAsync" && method.GetParameters().Length >= 4);
+                    using (var db = new ConsumerDbContext(consumerOptions))
+                    {
+                        using var transaction = db.Database.BeginTransaction();
+                        using var scope = Poly.Runtime.WorkspaceTransactionScope.Enter(transaction.GetDbTransaction());
+                        using var dbScope = Poly.Runtime.WorkspaceDbContextScope.Enter(db);
+                        var result = await (Task<Poly.Runtime.DomainResult>)handle.Invoke(
+                            adapter, new object?[] { "r1", 1L, input, CancellationToken.None })!;
+                        if (!result.IsSuccess)
+                            return "handle failed: " + result.Error?.Kind + " " + result.ErrorMessage;
+                        transaction.Commit();
+                    }
+                    using (var verify = new ConsumerDbContext(consumerOptions))
+                    {
+                        var row = verify.Trackers.Single();
+                        if (row.SeenAt.Kind != DateTimeKind.Utc)
+                            return "kind=" + row.SeenAt.Kind;
+                        return row.SeenAt.Ticks.ToString() + "|" + row.SeenAt.Kind;
+                    }
+                }
+            }
+            """;
+        var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
+        var run = assembly.GetType("SubscriptionTemporalProbe.Probe")!
+            .GetMethod("Run", BindingFlags.Public | BindingFlags.Static)!;
+        var task = (Task<string>)run.Invoke(null, [input])!;
+        var actual = await task;
+        await Assert.That(actual).IsEqualTo($"{expected.Ticks}|{DateTimeKind.Utc}");
+    }
+
     private static WorkspaceCompiler Workspace() =>
         HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds);
 

@@ -432,6 +432,7 @@ public class PolyWorkspaceProcessTests {
             using Poly.Generated.Host;
             using Poly.Runtime;
             using System.Collections.Generic;
+            using System.Threading.Tasks;
             using Authoring;
             using Billing;
             using Mcp;
@@ -442,7 +443,7 @@ public class PolyWorkspaceProcessTests {
                     public bool Exists(string entity, string property, string value) => false;
                     public bool ExistsKey(string entity, IReadOnlyList<string> properties, IReadOnlyList<string> values) => false;
                 }
-                private static int Main() {
+                private static async Task<int> Main() {
                     var port = new Port();
                     // #1547: a caller seeing only Host resolves one Poly.Runtime type family.
                     if (!DomainResult.Success().IsSuccess) return 1;
@@ -584,14 +585,14 @@ public class PolyWorkspaceProcessTests {
                         if (!quota.IsSuccess) return 8;
                         var request = new UsageCharge { Meter = Meter.Documents, Quantity = 3 };
                         var provider = new BillingEntitlementAccessAdapter(providerOptions);
-                        if (!provider.ViewAsync("e1", request).GetAwaiter().GetResult().IsSuccess) return 9;
-                        var missingTarget = provider.ViewAsync("missing", request).GetAwaiter().GetResult();
+                        if (!(await provider.ViewAsync("e1", request)).IsSuccess) return 9;
+                        var missingTarget = await provider.ViewAsync("missing", request);
                         if (missingTarget.IsSuccess || missingTarget.Error?.Kind != DomainFailureKind.MissingTarget) return 14;
-                        if (!quota.Value!.Check(request, provider).GetAwaiter().GetResult().IsSuccess) return 10;
+                        if (!(await quota.Value!.Check(request, provider)).IsSuccess) return 10;
                         if (quota.Value.LastLimit != 5) return 11;
                         var unwired = Quota.Create("q2", "missing");
                         if (!unwired.IsSuccess) return 18;
-                        var missingHandler = unwired.Value!.Check(request, provider).GetAwaiter().GetResult();
+                        var missingHandler = await unwired.Value!.Check(request, provider);
                         if (missingHandler.IsSuccess || missingHandler.Error?.Kind != DomainFailureKind.MissingTarget) return 19;
                     }
                     finally {

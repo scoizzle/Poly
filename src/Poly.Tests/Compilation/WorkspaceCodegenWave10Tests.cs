@@ -227,8 +227,10 @@ public sealed class WorkspaceCodegenWave10Tests {
         return (assembly, texts);
     }
 
-    private static string RunProbe(Assembly assembly) {
+    private static async Task<string> RunProbe(Assembly assembly) {
         var result = assembly.GetType("Wave10Probe.Probe")!.GetMethod("Run")!.Invoke(null, null);
+        if (result is Task<string> pending)
+            return await pending;
         return result as string ?? "";
     }
 
@@ -283,7 +285,7 @@ public sealed class WorkspaceCodegenWave10Tests {
             }
             """;
         var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
-        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        await Assert.That(await RunProbe(assembly)).IsEqualTo("ok");
 
         var ledgerSource = compiled.Documents.Single(unit => unit.DomainName == "RequiredNav")
             .Files.Single(file => file.FileName == "UsageLedger.cs").Source;
@@ -348,6 +350,7 @@ public sealed class WorkspaceCodegenWave10Tests {
             ("textflow.poly", DefaultedChildAndFlow));
         const string probe = """
             using System;
+            using System.Threading.Tasks;
             using Deployment;
             using Poly.Runtime;
             using TextFlow;
@@ -372,11 +375,11 @@ public sealed class WorkspaceCodegenWave10Tests {
                     return "ok";
                 }
 
-                public static string Run()
+                public static async Task<string> Run()
                 {
                     var port = new Port();
                     var profile = Must(DeploymentProfile.Create(id: "d1", db: port));
-                    var cutover = Check(profile.AskCutover(null, null!).GetAwaiter().GetResult(), "DeploymentProfile.AskCutover", "'request' is required.");
+                    var cutover = Check(await profile.AskCutover(null, null!), "DeploymentProfile.AskCutover", "'request' is required.");
                     if (cutover != "ok") return cutover;
 
                     var parent = Must(Parent.Create(id: "p1", db: port));
@@ -391,7 +394,7 @@ public sealed class WorkspaceCodegenWave10Tests {
             }
             """;
         var (assembly, files) = CompileWorkspaceAssembly(compiled, probe);
-        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        await Assert.That(await RunProbe(assembly)).IsEqualTo("ok");
 
         // Handlers mirror the entry guard before any query.
         var deploymentHandlers = files.Single(pair => pair.Value.Contains("AskCutoverAsync")).Value;
@@ -495,7 +498,7 @@ public sealed class WorkspaceCodegenWave10Tests {
             }
             """;
         var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
-        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        await Assert.That(await RunProbe(assembly)).IsEqualTo("ok");
 
         var ledgerSource = compiled.Documents.Single(unit => unit.DomainName == "StagePolicyNav")
             .Files.Single(file => file.FileName == "Ledger.cs").Source;
@@ -585,7 +588,7 @@ public sealed class WorkspaceCodegenWave10Tests {
             }
             """;
         var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
-        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        await Assert.That(await RunProbe(assembly)).IsEqualTo("ok");
 
         var executor = new ModuleInstanceExecutor(StorageDomain.Lowered(BranchNav));
         var simTenant = executor.Create("Tenant", new Dictionary<string, object?> { ["Id"] = "t1" }).Instance!;

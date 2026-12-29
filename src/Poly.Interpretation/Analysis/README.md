@@ -22,7 +22,6 @@ Each pass implements `INodeAnalyzer` and is registered via an extension method o
 | `CallSiteCatalogAnalyzer` | `.UseCallSiteCatalog()` | `CallSiteCatalogMetadata`, `CallSiteIndexMetadata` | (none) |
 | `DefiniteAssignmentAnalyzer` | `.UseDefiniteAssignmentAnalysis()` | `DefiniteAssignmentMetadata` | (none) |
 | `LambdaReturnTypeAnalyzer` | `.UseLambdaReturnTypeResolution()` | Invoke return types from lambda bodies (including stored closures); does not retarget the `Lambda` node itself | (none) |
-| `ExceptionRegionAnalyzer` | `.UseExceptionRegionAnalysis()` | `ExceptionRegionMetadata`, `InProtectedRegionMetadata` | (none) |
 | `SyntaxTypeCompatibilityAnalyzer` | `.UseSyntaxTypeCompatibility()` | (none) | `VmTypeCompatibility` |
 
 ## Pass Ordering
@@ -41,10 +40,9 @@ Built order of `Interpreter.Analyzer` (asserted by `StandardAnalyzer_PassNames_M
  9. ControlFlowAnalysisPass
 10. AvailableExpressionPass
 11. LoopInvariantMotionPass
-12. ExceptionRegionAnalyzer
-13. SyntaxTypeCompatibilityAnalyzer
-14. CallSiteCatalogAnalyzer
-15. DefiniteAssignmentAnalyzer
+12. SyntaxTypeCompatibilityAnalyzer
+13. CallSiteCatalogAnalyzer
+14. DefiniteAssignmentAnalyzer
 ```
 
 Ad-hoc test pipelines may omit `TypeDefinitionNodeAnalyzer`. CLR-only trees still analyze.
@@ -55,7 +53,7 @@ Ad-hoc test pipelines may omit `TypeDefinitionNodeAnalyzer`. CLR-only trees stil
 
 | Directory | Contents |
 |-----------|----------|
-| `Semantics/` | Type resolution, scoping, side-effect analysis, this-reference, jump targets, lambda returns, definite assignment, call site catalog, exception region analysis |
+| `Semantics/` | Type resolution, scoping, side-effect analysis, this-reference, jump targets, lambda returns, definite assignment, call site catalog |
 | `ControlFlow/` | CFG construction, reachability, infinite-loop detection |
 | `ConstantFolding/` | Constant expression evaluation and algebraic simplification |
 

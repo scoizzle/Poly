@@ -119,50 +119,6 @@ Poly.Interpretation.Analysis.Semantics.ElisionReason
 Poly.Interpretation.Analysis.Semantics.ElisionReason.NoObservableEffect = 2 -> Poly.Interpretation.Analysis.Semantics.ElisionReason
 Poly.Interpretation.Analysis.Semantics.ElisionReason.None = 0 -> Poly.Interpretation.Analysis.Semantics.ElisionReason
 Poly.Interpretation.Analysis.Semantics.ElisionReason.Unreachable = 1 -> Poly.Interpretation.Analysis.Semantics.ElisionReason
-Poly.Interpretation.Analysis.Semantics.ExceptionRegionAnalysisExtensions
-Poly.Interpretation.Analysis.Semantics.ExceptionRegionAnalysisExtensions.extension(Poly.AbstractSyntax.Analysis.AnalyzerBuilder!)
-Poly.Interpretation.Analysis.Semantics.ExceptionRegionAnalysisExtensions.extension(Poly.AbstractSyntax.Analysis.AnalyzerBuilder!).UseExceptionRegionAnalysis() -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!
-Poly.Interpretation.Analysis.Semantics.ExceptionRegionAnalysisExtensions.extension(Poly.AbstractSyntax.Analysis.INodeMetadataProvider!)
-Poly.Interpretation.Analysis.Semantics.ExceptionRegionAnalysisExtensions.extension(Poly.AbstractSyntax.Analysis.INodeMetadataProvider!).GetExceptionRegions() -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry!>?
-Poly.Interpretation.Analysis.Semantics.ExceptionRegionAnalysisExtensions.extension(Poly.AbstractSyntax.Analysis.INodeMetadataProvider!).IsInProtectedRegion(Poly.AbstractSyntax.Nodes.ThrowStatement! throwStmt) -> bool
-Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry
-Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry.<Clone>$() -> Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry!
-Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry.AnchorNodeId.get -> Poly.AbstractSyntax.NodeId
-Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry.AnchorNodeId.init -> void
-Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry.CatchTypeId.get -> int?
-Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry.CatchTypeId.init -> void
-Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry.CatchTypeName.get -> string?
-Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry.CatchTypeName.init -> void
-Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry.CatchVariableName.get -> string?
-Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry.CatchVariableName.init -> void
-Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry.Deconstruct(out Poly.Interpretation.Analysis.Semantics.ExceptionRegionKind Kind, out Poly.AbstractSyntax.NodeId AnchorNodeId, out int? CatchTypeId, out string? CatchTypeName, out string? CatchVariableName, out System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.NodeId>! ProtectedNodeIds, out System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.NodeId>! HandlerNodeIds) -> void
-Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry.Equals(Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry? other) -> bool
-Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry.ExceptionRegionEntry(Poly.Interpretation.Analysis.Semantics.ExceptionRegionKind Kind, Poly.AbstractSyntax.NodeId AnchorNodeId, int? CatchTypeId, string? CatchTypeName, string? CatchVariableName, System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.NodeId>! ProtectedNodeIds, System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.NodeId>! HandlerNodeIds) -> void
-Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry.HandlerNodeIds.get -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.NodeId>!
-Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry.HandlerNodeIds.init -> void
-Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry.Kind.get -> Poly.Interpretation.Analysis.Semantics.ExceptionRegionKind
-Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry.Kind.init -> void
-Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry.ProtectedNodeIds.get -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.NodeId>!
-Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry.ProtectedNodeIds.init -> void
-Poly.Interpretation.Analysis.Semantics.ExceptionRegionKind
-Poly.Interpretation.Analysis.Semantics.ExceptionRegionKind.Catch = 1 -> Poly.Interpretation.Analysis.Semantics.ExceptionRegionKind
-Poly.Interpretation.Analysis.Semantics.ExceptionRegionKind.Finally = 2 -> Poly.Interpretation.Analysis.Semantics.ExceptionRegionKind
-Poly.Interpretation.Analysis.Semantics.ExceptionRegionKind.Try = 0 -> Poly.Interpretation.Analysis.Semantics.ExceptionRegionKind
-Poly.Interpretation.Analysis.Semantics.ExceptionRegionKind.UsingDispose = 3 -> Poly.Interpretation.Analysis.Semantics.ExceptionRegionKind
-Poly.Interpretation.Analysis.Semantics.ExceptionRegionMetadata
-Poly.Interpretation.Analysis.Semantics.ExceptionRegionMetadata.<Clone>$() -> Poly.Interpretation.Analysis.Semantics.ExceptionRegionMetadata!
-Poly.Interpretation.Analysis.Semantics.ExceptionRegionMetadata.Deconstruct(out System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry!>! Regions) -> void
-Poly.Interpretation.Analysis.Semantics.ExceptionRegionMetadata.Equals(Poly.Interpretation.Analysis.Semantics.ExceptionRegionMetadata? other) -> bool
-Poly.Interpretation.Analysis.Semantics.ExceptionRegionMetadata.ExceptionRegionMetadata(System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry!>! Regions) -> void
-Poly.Interpretation.Analysis.Semantics.ExceptionRegionMetadata.Regions.get -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry!>!
-Poly.Interpretation.Analysis.Semantics.ExceptionRegionMetadata.Regions.init -> void
-Poly.Interpretation.Analysis.Semantics.InProtectedRegionMetadata
-Poly.Interpretation.Analysis.Semantics.InProtectedRegionMetadata.<Clone>$() -> Poly.Interpretation.Analysis.Semantics.InProtectedRegionMetadata!
-Poly.Interpretation.Analysis.Semantics.InProtectedRegionMetadata.Deconstruct(out bool IsInProtectedRegion) -> void
-Poly.Interpretation.Analysis.Semantics.InProtectedRegionMetadata.Equals(Poly.Interpretation.Analysis.Semantics.InProtectedRegionMetadata? other) -> bool
-Poly.Interpretation.Analysis.Semantics.InProtectedRegionMetadata.InProtectedRegionMetadata(bool IsInProtectedRegion) -> void
-Poly.Interpretation.Analysis.Semantics.InProtectedRegionMetadata.IsInProtectedRegion.get -> bool
-Poly.Interpretation.Analysis.Semantics.InProtectedRegionMetadata.IsInProtectedRegion.init -> void
 Poly.Interpretation.Analysis.Semantics.IteratorLegalityExtensions
 Poly.Interpretation.Analysis.Semantics.IteratorLegalityExtensions.extension(Poly.AbstractSyntax.Analysis.AnalyzerBuilder!)
 Poly.Interpretation.Analysis.Semantics.IteratorLegalityExtensions.extension(Poly.AbstractSyntax.Analysis.AnalyzerBuilder!).UseIteratorLegality() -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!
@@ -612,15 +568,6 @@ override Poly.Interpretation.Analysis.Semantics.DefiniteAssignmentMetadata.ToStr
 override Poly.Interpretation.Analysis.Semantics.ElisionMetadata.Equals(object? obj) -> bool
 override Poly.Interpretation.Analysis.Semantics.ElisionMetadata.GetHashCode() -> int
 override Poly.Interpretation.Analysis.Semantics.ElisionMetadata.ToString() -> string!
-override Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry.Equals(object? obj) -> bool
-override Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry.GetHashCode() -> int
-override Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry.ToString() -> string!
-override Poly.Interpretation.Analysis.Semantics.ExceptionRegionMetadata.Equals(object? obj) -> bool
-override Poly.Interpretation.Analysis.Semantics.ExceptionRegionMetadata.GetHashCode() -> int
-override Poly.Interpretation.Analysis.Semantics.ExceptionRegionMetadata.ToString() -> string!
-override Poly.Interpretation.Analysis.Semantics.InProtectedRegionMetadata.Equals(object? obj) -> bool
-override Poly.Interpretation.Analysis.Semantics.InProtectedRegionMetadata.GetHashCode() -> int
-override Poly.Interpretation.Analysis.Semantics.InProtectedRegionMetadata.ToString() -> string!
 override Poly.Interpretation.Analysis.Semantics.PlaceLoan.Equals(object? obj) -> bool
 override Poly.Interpretation.Analysis.Semantics.PlaceLoan.GetHashCode() -> int
 override Poly.Interpretation.Analysis.Semantics.PlaceLoan.ToString() -> string!
@@ -679,15 +626,6 @@ static Poly.Interpretation.Analysis.Semantics.DefiniteAssignmentMetadata.operato
 static Poly.Interpretation.Analysis.Semantics.ElisionFacts.Mark(Poly.AbstractSyntax.Analysis.AnalysisContext! context, Poly.AbstractSyntax.Node! node, Poly.Interpretation.Analysis.Semantics.ElisionReason reason) -> void
 static Poly.Interpretation.Analysis.Semantics.ElisionMetadata.operator !=(Poly.Interpretation.Analysis.Semantics.ElisionMetadata? left, Poly.Interpretation.Analysis.Semantics.ElisionMetadata? right) -> bool
 static Poly.Interpretation.Analysis.Semantics.ElisionMetadata.operator ==(Poly.Interpretation.Analysis.Semantics.ElisionMetadata? left, Poly.Interpretation.Analysis.Semantics.ElisionMetadata? right) -> bool
-static Poly.Interpretation.Analysis.Semantics.ExceptionRegionAnalysisExtensions.GetExceptionRegions(this Poly.AbstractSyntax.Analysis.INodeMetadataProvider! provider) -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry!>?
-static Poly.Interpretation.Analysis.Semantics.ExceptionRegionAnalysisExtensions.IsInProtectedRegion(this Poly.AbstractSyntax.Analysis.INodeMetadataProvider! provider, Poly.AbstractSyntax.Nodes.ThrowStatement! throwStmt) -> bool
-static Poly.Interpretation.Analysis.Semantics.ExceptionRegionAnalysisExtensions.UseExceptionRegionAnalysis(this Poly.AbstractSyntax.Analysis.AnalyzerBuilder! builder) -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!
-static Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry.operator !=(Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry? left, Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry? right) -> bool
-static Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry.operator ==(Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry? left, Poly.Interpretation.Analysis.Semantics.ExceptionRegionEntry? right) -> bool
-static Poly.Interpretation.Analysis.Semantics.ExceptionRegionMetadata.operator !=(Poly.Interpretation.Analysis.Semantics.ExceptionRegionMetadata? left, Poly.Interpretation.Analysis.Semantics.ExceptionRegionMetadata? right) -> bool
-static Poly.Interpretation.Analysis.Semantics.ExceptionRegionMetadata.operator ==(Poly.Interpretation.Analysis.Semantics.ExceptionRegionMetadata? left, Poly.Interpretation.Analysis.Semantics.ExceptionRegionMetadata? right) -> bool
-static Poly.Interpretation.Analysis.Semantics.InProtectedRegionMetadata.operator !=(Poly.Interpretation.Analysis.Semantics.InProtectedRegionMetadata? left, Poly.Interpretation.Analysis.Semantics.InProtectedRegionMetadata? right) -> bool
-static Poly.Interpretation.Analysis.Semantics.InProtectedRegionMetadata.operator ==(Poly.Interpretation.Analysis.Semantics.InProtectedRegionMetadata? left, Poly.Interpretation.Analysis.Semantics.InProtectedRegionMetadata? right) -> bool
 static Poly.Interpretation.Analysis.Semantics.IteratorLegalityExtensions.UseIteratorLegality(this Poly.AbstractSyntax.Analysis.AnalyzerBuilder! builder) -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!
 static Poly.Interpretation.Analysis.Semantics.JumpTargetResolutionExtensions.UseJumpTargetResolution(this Poly.AbstractSyntax.Analysis.AnalyzerBuilder! builder) -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!
 static Poly.Interpretation.Analysis.Semantics.LambdaReturnTypeExtensions.UseLambdaReturnTypeResolution(this Poly.AbstractSyntax.Analysis.AnalyzerBuilder! builder) -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!

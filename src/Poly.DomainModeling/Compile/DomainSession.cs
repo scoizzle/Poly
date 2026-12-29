@@ -182,6 +182,46 @@ public sealed partial class DomainSession {
     }
 
     /// <summary>
+    /// Returns a session with the same language tables, contributions, domain and cached
+    /// analysis, carrying the workspace's producer-side subscription hooks and async interface
+    /// names. The hooks are lowering/emit inputs, not analysis inputs; the same session is
+    /// returned when both sets are unchanged. Only the session already bound to
+    /// <paramref name="domain"/> may attach hooks, and it rebinds the same cached analysis.
+    /// </summary>
+    public DomainSession WithSubscriptionHooks(
+        Domain domain,
+        IReadOnlyList<SubscriptionHook> hooks,
+        IReadOnlySet<string> asyncSubscriptionInterfaces) {
+        ArgumentNullException.ThrowIfNull(domain);
+        ArgumentNullException.ThrowIfNull(hooks);
+        ArgumentNullException.ThrowIfNull(asyncSubscriptionInterfaces);
+        var bound = RuntimeAnalysisCache.BoundSession(domain)
+            ?? throw new InvalidOperationException(
+                $"Domain '{domain.Name}' has no bound session; analyze it before attaching subscription hooks.");
+        if (!ReferenceEquals(bound, this))
+            throw new InvalidOperationException(
+                $"Domain '{domain.Name}' is bound to another session; only that session can attach subscription hooks.");
+        if (ReferenceEquals(Options.SubscriptionHooks, hooks)
+            && ReferenceEquals(Options.AsyncSubscriptionHookInterfaces, asyncSubscriptionInterfaces))
+            return this;
+        if (hooks.Count == 0
+            && Options.SubscriptionHooks.Count == 0
+            && asyncSubscriptionInterfaces.Count == 0
+            && Options.AsyncSubscriptionHookInterfaces.Count == 0)
+            return this;
+        if (RuntimeAnalysisCache.TryGetModule(domain, out _))
+            throw new InvalidOperationException(
+                $"Domain '{domain.Name}' already has a lowered module; subscription hooks must be attached before lowering.");
+        var analysis = RuntimeAnalysisCache.Analysis(domain);
+        var updated = Clone(Domain, Options with {
+            SubscriptionHooks = hooks,
+            AsyncSubscriptionHookInterfaces = asyncSubscriptionInterfaces,
+        });
+        RuntimeAnalysisCache.Bind(domain, updated, analysis);
+        return updated;
+    }
+
+    /// <summary>
     /// The one place a session copy is made. Every clone site (a changed domain, a new target)
     /// goes through here so a new session fact cannot be dropped by one of them.
     /// </summary>

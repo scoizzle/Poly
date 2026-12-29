@@ -114,6 +114,8 @@ public sealed record WorkspaceSimStep(
 public sealed class WorkspaceSimulator {
     private readonly IReadOnlyList<DomainState> _domains;
     private readonly Dictionary<string, DomainState> _byId;
+    private Dictionary<(string ProducerDomain, string ProducerEntity), List<SubscriptionPlanEntry>>?
+        _subscriptionEntriesByProducer;
     private readonly Queue<WorkspaceSubscriptionFact> _externalSubscriptionRelayQueue = new();
     private Queue<WorkspaceSubscriptionFact>? _factDispatchQueue;
     private long _factSequence;
@@ -1090,60 +1092,80 @@ public sealed class WorkspaceSimulator {
         int hop) {
         var facts = new List<WorkspaceSubscriptionFact>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var consumer in _domains) {
-            foreach (var entry in consumer.SubscriptionPlanEntries) {
-                if (!string.Equals(entry.ProducerDomainName, producer.Domain.Name, StringComparison.Ordinal)
-                    || !string.Equals(entry.ProducerEntityName, target.EntityName, StringComparison.Ordinal))
-                    continue;
-                // Same-domain stage observables are still fired in-process by entity lowering.
-                if (string.Equals(entry.ConsumerDomainName, producer.Domain.Name, StringComparison.Ordinal))
-                    continue;
-                if (!fires(entry))
-                    continue;
-                var hasKey = TryResolveSubscriptionProducerKey(producer.Domain, target, out var key);
-                if (!hasKey) {
-                    if (entry.ReceiverRelationshipRequired)
-                        return ([], new ModuleFailure(
-                            FailureKind.Required,
-                            $"Producer key is required for subscription relationship '{entry.ConsumerEntityName}.{entry.RelationshipName}'.",
-                            $"{entry.ConsumerEntityName}.{entry.RelationshipName}", null));
-                    key = "";
-                }
-                var dedupe = CanonicalKey(entry.SubscriptionId, key, version);
-                if (!seen.Add(dedupe))
-                    continue;
-                var carriedValues = new List<object?>(entry.CarriedFields.Count);
-                var carriedFields = new Dictionary<string, object?>(StringComparer.Ordinal);
-                foreach (var name in entry.CarriedFields) {
-                    var value = ReadBagValue(target.Bag, name);
-                    carriedValues.Add(value);
-                    carriedFields[name] = value;
-                }
-                var idempotencyKey = CanonicalKey(producer.Id, entry.SubscriptionId, target.EntityName, key, version);
-                facts.Add(new WorkspaceSubscriptionFact(
-                    "",
-                    entry.SubscriptionId,
-                    entry.ConsumerDomainName,
-                    entry.ConsumerEntityName,
-                    entry.ConsumerStageName,
-                    entry.RelationshipName,
-                    entry.ProducerDomainName,
-                    entry.ProducerEntityName,
-                    key,
-                    version,
-                    entry.ObservableKind.ToString(),
-                    entry.ObservableName,
-                    carriedValues,
-                    carriedFields,
-                    idempotencyKey,
-                    0,
-                    hop) {
-                    IsBoundary = entry.IsBoundary,
-                    BoundaryReason = entry.BoundaryReason,
-                });
+        if (!SubscriptionEntriesByProducer.TryGetValue(
+                (producer.Domain.Name, target.EntityName), out var candidates))
+            return (facts, null);
+        foreach (var entry in candidates) {
+            if (!fires(entry))
+                continue;
+            var hasKey = TryResolveSubscriptionProducerKey(producer.Domain, target, out var key);
+            if (!hasKey) {
+                if (entry.ReceiverRelationshipRequired)
+                    return ([], new ModuleFailure(
+                        FailureKind.Required,
+                        $"Producer key is required for subscription relationship '{entry.ConsumerEntityName}.{entry.RelationshipName}'.",
+                        $"{entry.ConsumerEntityName}.{entry.RelationshipName}", null));
+                key = "";
             }
+            var dedupe = CanonicalKey(entry.SubscriptionId, key, version);
+            if (!seen.Add(dedupe))
+                continue;
+            var carriedValues = new List<object?>(entry.CarriedFields.Count);
+            var carriedFields = new Dictionary<string, object?>(StringComparer.Ordinal);
+            foreach (var name in entry.CarriedFields) {
+                var value = ReadBagValue(target.Bag, name);
+                carriedValues.Add(value);
+                carriedFields[name] = value;
+            }
+            var idempotencyKey = CanonicalKey(producer.Id, entry.SubscriptionId, target.EntityName, key, version);
+            facts.Add(new WorkspaceSubscriptionFact(
+                "",
+                entry.SubscriptionId,
+                entry.ConsumerDomainName,
+                entry.ConsumerEntityName,
+                entry.ConsumerStageName,
+                entry.RelationshipName,
+                entry.ProducerDomainName,
+                entry.ProducerEntityName,
+                key,
+                version,
+                entry.ObservableKind.ToString(),
+                entry.ObservableName,
+                carriedValues,
+                carriedFields,
+                idempotencyKey,
+                0,
+                hop) {
+                IsBoundary = entry.IsBoundary,
+                BoundaryReason = entry.BoundaryReason,
+            });
         }
         return (facts, null);
+    }
+
+    /// <summary>
+    /// Subscriber plan entries indexed once by producer domain and entity in deterministic consumer
+    /// order, so each producer stage entry resolves its fired subscriptions without rescanning every
+    /// consumer domain's plan. Same-domain stage observables stay on entity lowering's in-process path.
+    /// </summary>
+    private Dictionary<(string ProducerDomain, string ProducerEntity), List<SubscriptionPlanEntry>>
+        SubscriptionEntriesByProducer {
+        get {
+            if (_subscriptionEntriesByProducer is { } cached)
+                return cached;
+            var built = new Dictionary<(string, string), List<SubscriptionPlanEntry>>();
+            foreach (var consumer in _domains) {
+                foreach (var entry in consumer.SubscriptionPlanEntries) {
+                    if (string.Equals(entry.ConsumerDomainName, entry.ProducerDomainName, StringComparison.Ordinal))
+                        continue;
+                    var key = (entry.ProducerDomainName, entry.ProducerEntityName);
+                    if (!built.TryGetValue(key, out var list))
+                        built[key] = list = [];
+                    list.Add(entry);
+                }
+            }
+            return _subscriptionEntriesByProducer = built;
+        }
     }
 
     private IReadOnlyList<WorkspaceSubscriptionFact> RecordSubscriptionFacts(
@@ -1408,8 +1430,7 @@ public sealed class WorkspaceSimulator {
             yield return (FailureSubscriptionDelivery(fact, fact.ConsumerEntity, null, failure), []);
             yield break;
         }
-        var entry = consumer.SubscriptionPlanEntries.FirstOrDefault(candidate =>
-            string.Equals(candidate.SubscriptionId, fact.SubscriptionId, StringComparison.Ordinal));
+        var entry = consumer.FindPlanEntry(fact.SubscriptionId);
         if (entry is null) {
             var failure = new ModuleFailure(
                 FailureKind.MissingHandler,
@@ -1759,7 +1780,18 @@ public sealed class WorkspaceSimulator {
         public Dictionary<string, long> InstanceVersions { get; } = new(StringComparer.Ordinal);
         public long CreatedCount { get; set; }
         private IReadOnlyList<SubscriptionPlanEntry>? _planEntries;
+        private Dictionary<string, SubscriptionPlanEntry>? _planEntriesById;
         public IReadOnlyList<SubscriptionPlanEntry> SubscriptionPlanEntries => _planEntries ??= BuildPlanEntries();
+
+        public SubscriptionPlanEntry? FindPlanEntry(string subscriptionId) {
+            if (_planEntriesById is null) {
+                var byId = new Dictionary<string, SubscriptionPlanEntry>(StringComparer.Ordinal);
+                foreach (var entry in SubscriptionPlanEntries)
+                    byId.TryAdd(entry.SubscriptionId, entry);
+                _planEntriesById = byId;
+            }
+            return _planEntriesById.TryGetValue(subscriptionId, out var found) ? found : null;
+        }
 
         private IReadOnlyList<SubscriptionPlanEntry> BuildPlanEntries() {
             var metadata = Analysis.GetMetadata<DomainSubscriptionPlanMetadata>(Domain);

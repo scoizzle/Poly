@@ -406,8 +406,20 @@ public sealed partial class DomainModuleLowering {
         if (hook.Payload is not { } payload)
             return arguments;
         foreach (var property in payload.Properties)
-            arguments.Add(EventPayloadSourceNode(domain, entity, action, hook, payload, property, parameters, subject, analysis));
+            arguments.Add(NormalizeEventPayloadValue(
+                domain, property,
+                EventPayloadSourceNode(domain, entity, action, hook, payload, property, parameters, subject, analysis)));
         return arguments;
+    }
+
+    /// <summary>
+    /// #1657: an event payload field that is a DateTime or a value/contract record carrying one
+    /// crosses the module boundary as its UTC instant, through the shared shape walker.
+    /// </summary>
+    private static Node NormalizeEventPayloadValue(Domain domain, Property property, Node value) {
+        if (DateTimeNormalization.IsDateTimeType(property.Type.TypeName))
+            return DateTimeNormalization.ToUtc(value);
+        return DateTimeNormalization.NormalizeValue(domain, property.Type.TypeName, value) ?? value;
     }
 
     private static Node EventPayloadSourceNode(

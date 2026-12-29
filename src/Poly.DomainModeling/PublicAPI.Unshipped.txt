@@ -5457,3 +5457,9 @@ static Poly.DomainModeling.Lowering.ActionAggregateFacts.EffectMutatedRelationsh
 static Poly.DomainModeling.Lowering.ActionAggregateFacts.MethodName(string! actionName) -> string!
 static Poly.DomainModeling.Lowering.ActionAggregateFacts.TryGetEmptinessTest(Poly.DomainModeling.Ontology.Comparison! comparison, out Poly.DomainModeling.Ontology.CountExpr! count, out bool nonEmpty) -> bool
 static Poly.DomainModeling.Lowering.ActionAggregateFacts.VacuousGuardOperands(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Ontology.Entity! entity, Poly.DomainModeling.Ontology.Action! action, Poly.AbstractSyntax.Analysis.INodeMetadataProvider! analysis) -> System.Collections.Generic.IReadOnlySet<Poly.DomainModeling.Ontology.DomainExpression!>!
+Poly.DomainModeling.Lowering.DateTimeShapeWalker
+static Poly.DomainModeling.Lowering.DateTimeShapeWalker.DateTimePaths(Poly.DomainModeling.Ontology.Domain! domain, string? typeName) -> System.Collections.Generic.IReadOnlyList<System.Collections.Generic.IReadOnlyList<string!>!>!
+static Poly.DomainModeling.Lowering.DateTimeShapeWalker.DateTimePaths(System.Collections.Generic.IEnumerable<Poly.DomainModeling.Ontology.ValueType!>! typeUniverse, string? typeName) -> System.Collections.Generic.IReadOnlyList<System.Collections.Generic.IReadOnlyList<string!>!>!
+static Poly.DomainModeling.Lowering.DateTimeShapeWalker.IsDateTimeType(string? typeName) -> bool
+static Poly.DomainModeling.Lowering.DateTimeShapeWalker.NormalizeValue(Poly.DomainModeling.Ontology.Domain! domain, string? typeName, Poly.AbstractSyntax.Node! value) -> Poly.AbstractSyntax.Node?
+static Poly.DomainModeling.Lowering.DateTimeShapeWalker.ToUtc(Poly.AbstractSyntax.Node! value) -> Poly.AbstractSyntax.Node!

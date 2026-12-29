@@ -1150,9 +1150,7 @@ public static class WorkspaceCSharpGenerator {
             string EnvelopeFieldValue(ContractEventPayloadField field) {
                 var sourceMember = Escape(ContractValueShape.PropertyName(field.SourceMemberName));
                 var value = $"envelope.Payload.{sourceMember}";
-                return field.TypeName is "DateTime" or "Timestamp"
-                    ? $"DateTimeInstant.ToUtc({value})"
-                    : value;
+                return NormalizeTemporalValue(item.Consumer.Domain, field.TypeName, value);
             }
 
             string ParameterFieldValue(ContractEventPayloadField field) {
@@ -1160,7 +1158,7 @@ public static class WorkspaceCSharpGenerator {
                         string.Equals(candidate.Name, ContractValueShape.PropertyName(field.SourceMemberName), StringComparison.Ordinal))
                     ?? item.PayloadProperties.FirstOrDefault(candidate =>
                         string.Equals(candidate.Name, ContractValueShape.PropertyName(field.DomainName), StringComparison.Ordinal));
-                return property is null ? "default!" : PayloadAssignmentValue(property);
+                return property is null ? "default!" : PayloadAssignmentValue(property, item.Consumer.Domain);
             }
 
             string EmitInternalEventArgument(StringBuilder body, string indent, Func<ContractEventPayloadField, string> valueFor) {
@@ -1288,7 +1286,7 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine($"        var payload = new {payloadType}");
         sb.AppendLine("        {");
         foreach (var property in first.PayloadProperties)
-            sb.AppendLine($"            {Escape(property.Name)} = {PayloadAssignmentValue(property)},");
+            sb.AppendLine($"            {Escape(property.Name)} = {PayloadAssignmentValue(property, first.Consumer.Domain)},");
         sb.AppendLine("        };");
         var entityName = first.Endpoint.ObservableEntity ?? first.Endpoint.TargetEntity ?? "";
         sb.AppendLine($"        var __idempotencyKey = KeyCodec.Canonical(\"{first.ProducerDomainId}\", \"{first.Endpoint.Name}\", \"{entityName}\", aggregateId, version);");
@@ -1310,7 +1308,7 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine($"        var payload = new {payloadType}");
         sb.AppendLine("        {");
         foreach (var property in first.PayloadProperties)
-            sb.AppendLine($"            {Escape(property.Name)} = {PayloadAssignmentValue(property)},");
+            sb.AppendLine($"            {Escape(property.Name)} = {PayloadAssignmentValue(property, first.Consumer.Domain)},");
         sb.AppendLine("        };");
         sb.AppendLine($"        var __idempotencyKey = KeyCodec.Canonical(\"{first.ProducerDomainId}\", \"{first.Endpoint.Name}\", \"{entityName}\", aggregateId, version);");
         sb.AppendLine($"        var envelope = new EventEnvelope<{payloadType}>(");
@@ -1363,11 +1361,36 @@ public static class WorkspaceCSharpGenerator {
     /// A payload field copied at the Host bridge is normalized to its UTC instant (#1644), the same
     /// clock semantics the domain store and action guards use.
     /// </summary>
-    private static string PayloadAssignmentValue(ContractValueMember member) {
+    private static string PayloadAssignmentValue(ContractValueMember member, Domain domain) {
         var parameter = Escape(DomainTypeMapping.ToCamelCase(member.Name));
-        return member.TypeName is "DateTime" or "Timestamp"
-            ? $"DateTimeInstant.ToUtc({parameter})"
-            : parameter;
+        return NormalizeTemporalValue(domain, member.TypeName, parameter);
+    }
+
+    /// <summary>
+    /// #1657: recursively normalizes DateTime leaves through nested value and contract records with
+    /// the shared shape walker, so a payload copied at the Host bridge carries UTC instants at every depth.
+    /// </summary>
+    private static string NormalizeTemporalValue(Domain domain, string typeName, string expression) {
+        if (DateTimeShapeWalker.IsDateTimeType(typeName))
+            return $"DateTimeInstant.ToUtc({expression})";
+        var paths = DateTimeShapeWalker.DateTimePaths(domain, typeName);
+        return paths.Count == 0 ? expression : NormalizeTemporalRecord(paths, expression);
+    }
+
+    private static string NormalizeTemporalRecord(IReadOnlyList<IReadOnlyList<string>> paths, string target) {
+        var assignments = new List<string>();
+        foreach (var group in paths.GroupBy(path => path[0], StringComparer.Ordinal)) {
+            var member = Escape(ContractValueShape.PropertyName(group.Key));
+            var memberAccess = $"{target}.{member}";
+            string assigned;
+            if (group.Any(path => path.Count == 1))
+                assigned = $"DateTimeInstant.ToUtc({memberAccess})";
+            else
+                assigned = NormalizeTemporalRecord(
+                    group.Select(path => (IReadOnlyList<string>)path.Skip(1).ToList()).ToList(), memberAccess);
+            assignments.Add($"{member} = {assigned}");
+        }
+        return $"{target} with {{ {string.Join(", ", assignments)} }}";
     }
 
     private static string MapType(string typeName, string owner) =>

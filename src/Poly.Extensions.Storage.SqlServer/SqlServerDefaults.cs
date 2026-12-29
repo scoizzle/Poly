@@ -15,6 +15,9 @@ public static class SqlServerDefaults {
     /// <summary>SQL Server's dialect facts: T-SQL length/cast expressions, schema-scoped table-qualified
     /// constraint names, and unbounded text/binary not indexable as unique keys.</summary>
     public static StorageDialect Dialect { get; } = new("sqlserver") {
+        StringEqualityPushdown = StorageStringEqualityPushdown.BinaryCollationWithLengthGuard,
+        OrdinalStringCollation = "Latin1_General_100_BIN2",
+        SupportsUtf16StringLengthSql = true,
         LengthAtLeastSql = static (column, min) => $"DATALENGTH({column}) >= {min}",
         LengthAtMostSql = static (column, max) => $"LEN({column} + N'.') - 1 <= {max}",
         StoresNumberAsText = StorageDialect.IsTextStoredNumeric,

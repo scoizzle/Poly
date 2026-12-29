@@ -144,19 +144,11 @@ public sealed partial class MinimalApiGenerator {
 
     private string SqlClrOf(string domainType) => StorageTypeName(domainType);
 
-    private static bool IsProviderVendor(string? vendor) => vendor is "sqlite" or "sqlserver";
-
-    private string? BinaryCollationName => _vendor switch {
-        "sqlite" => "BINARY",
-        "sqlserver" => "Latin1_General_100_BIN2",
-        _ => null,
-    };
-
     private Node SqlCollate(Node expression) =>
         new Invoke(
             new Member(new Member(new NamedTypeReference("Microsoft.EntityFrameworkCore.EF"), "Functions"), "Collate"),
             expression,
-            new Constant(BinaryCollationName!));
+            new Constant(_storageModel.Dialect.OrdinalStringCollation!));
 
     private Node SqlDataLength(Node expression) =>
         new Invoke(
@@ -635,20 +627,22 @@ public sealed partial class MinimalApiGenerator {
 
             var l = left.Node;
             var r = right.Node;
+            var dialect = _gen._storageModel.Dialect;
             if (kind is ComparisonKind.Equal or ComparisonKind.NotEqual
                 && (left.Kind == SqlValueKind.String || right.Kind == SqlValueKind.String)) {
-                if (IsProviderVendor(_gen._vendor)) {
-                    if (left.Kind == SqlValueKind.String && l is not Constant)
-                        l = _gen.SqlCollate(l);
-                    if (right.Kind == SqlValueKind.String && r is not Constant)
-                        r = _gen.SqlCollate(r);
-                }
+                if (!dialect.SupportsProviderSensitiveStringSql)
+                    throw new SqlPolicyRefusal(
+                        $"String comparison cannot promise ordinal semantics on provider '{dialect.Name}'.");
+                if (left.Kind == SqlValueKind.String && l is not Constant)
+                    l = _gen.SqlCollate(l);
+                if (right.Kind == SqlValueKind.String && r is not Constant)
+                    r = _gen.SqlCollate(r);
             }
 
             Node BaseCompare() {
                 if (kind is ComparisonKind.Equal or ComparisonKind.NotEqual
                     && left.Kind == SqlValueKind.String && right.Kind == SqlValueKind.String
-                    && _gen._vendor == "sqlserver") {
+                    && dialect.StringEqualityPushdown == StorageStringEqualityPushdown.BinaryCollationWithLengthGuard) {
                     // SQL Server '=' pads trailing spaces under every collation; ordinal C# does not.
                     // Equal lengths together with the binary collation compare the full strings exactly.
                     Node compare = kind == ComparisonKind.Equal ? new Equal(l, r) : new NotEqual(l, r);
@@ -867,14 +861,11 @@ public sealed partial class MinimalApiGenerator {
             if (!value.Nullable && value.Node is Constant { Value: string literal })
                 return new SqlValue(new Constant((long)literal.Length), SqlValueKind.Integer, false, null, null, "long");
             Node text = value.Nullable ? new Coalesce(value.Node, new Constant("")) : value.Node;
-            if (_gen._vendor == "sqlserver") {
-                return new SqlValue(new SN.Divide(_gen.SqlDataLength(text), new Constant(2)), SqlValueKind.Integer, false, null, null, "long");
-            }
-            if (_gen._vendor == "sqlite") {
-                // SQLite length() counts code points and stops at NUL; C# string.Length counts UTF-16 code units.
-                throw new SqlPolicyRefusal("SQLite length() does not match UTF-16 code-unit string.Length.");
-            }
-            return new SqlValue(new Member(text, "Length"), SqlValueKind.Integer, false, null, null, "long");
+            var dialect = _gen._storageModel.Dialect;
+            if (!dialect.SupportsUtf16StringLengthSql)
+                throw new SqlPolicyRefusal(
+                    $"Length cannot promise UTF-16 code-unit string.Length parity on provider '{dialect.Name}'.");
+            return new SqlValue(new SN.Divide(_gen.SqlDataLength(text), new Constant(2)), SqlValueKind.Integer, false, null, null, "long");
         }
 
         private bool DependsOnActionParameter(Node node) {

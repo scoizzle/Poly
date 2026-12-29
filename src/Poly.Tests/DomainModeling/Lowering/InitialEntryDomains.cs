@@ -19,6 +19,7 @@ internal static class InitialEntryDomains {
           Total: Number range(0, 5) default(0)
           kids: many Kid
           leaves: many Leaf
+          HasLeaves: policy { count leaves >= 0 }
           Make: action { create in kids { } }
           Bump: action { assign Total to Total + 1 }
           {{holderMembers}}

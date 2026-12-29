@@ -2,7 +2,6 @@
 
 #nullable enable
 
-using System.Collections.Generic;
 using Poly.Runtime;
 
 namespace Hotel;
@@ -15,8 +14,6 @@ internal enum HallStage
 
 internal class Hall
 {
-    private readonly List<Section> _sections = new List<Section>();
-    private IReadOnlyList<Section>? _sectionsView;
     private Hall() { }
     private Hall(string name, long capacity, decimal dayRate, bool occupied, bool offline, long busySections, Hotel.Property property)
     {
@@ -36,19 +33,10 @@ internal class Hall
     public bool Offline { get; private set; }
     public long BusySections { get; private set; }
     internal Hotel.Property Property { get; private set; } = null!;
-    internal IReadOnlyList<Section> Sections
-    {
-        get => this._sectionsView ?? (this._sectionsView = this._sections.AsReadOnly());
-    }
     public HallStage CurrentStage { get; private set; }
-    internal void AttachProperty(Hotel.Property child)
+    internal void __SetProperty(Hotel.Property value)
     {
-        this.Property = child;
-    }
-    internal void AttachSections(Section child)
-    {
-        this._sections.Add(child);
-        child.AttachHall(this);
+        this.Property = value;
     }
     internal DomainResult Occupy()
     {

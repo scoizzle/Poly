@@ -247,7 +247,7 @@ public sealed partial class ModuleInstanceExecutor {
         if (nav is null)
             return null;
         var target = RequireEntity(contract.TargetEntityName);
-        return DomainModuleLowering.SubscriptionInverse(source, nav, target);
+        return DomainModuleLowering.SubscriptionInverse(source, nav, target, _analysis);
     }
 
     private void WirePairedInverse(RelationshipContract contract, ModuleInstance source, ModuleInstance target) {
@@ -348,7 +348,7 @@ public sealed partial class ModuleInstanceExecutor {
         var relationship = source.Navigations.FirstOrDefault(nav =>
             string.Equals(nav.Name, contract.Name, StringComparison.Ordinal));
         if (relationship is not null
-            && DomainModuleLowering.SubscriptionInverse(source, relationship, target) is not null)
+            && DomainModuleLowering.SubscriptionInverse(source, relationship, target, _analysis) is not null)
             return [];
         var fields = new List<string>();
         var seen = new HashSet<string>(StringComparer.Ordinal);

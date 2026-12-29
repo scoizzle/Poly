@@ -27,9 +27,9 @@ internal class Ticket
     public string Subject { get; private set; } = default!;
     internal Crm.Account Account { get; private set; } = null!;
     public TicketStage CurrentStage { get; private set; }
-    internal void AttachAccount(Crm.Account child)
+    internal void __SetAccount(Crm.Account value)
     {
-        this.Account = child;
+        this.Account = value;
     }
     internal DomainResult Work()
     {

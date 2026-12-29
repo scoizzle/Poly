@@ -142,17 +142,27 @@ public sealed record NavigationPlanMetadata(
 
     public bool IsUsed(string sourceEntityName, string navigationName) =>
         Find(sourceEntityName, navigationName)?.Used ?? true;
+
+    public bool IsEmitted(string sourceEntityName, string navigationName) =>
+        Find(sourceEntityName, navigationName) is not { } entry || entry.Used || entry.WriteOnly;
+
+    public bool IsWriteOnly(string sourceEntityName, string navigationName) =>
+        Find(sourceEntityName, navigationName) is { Used: false, WriteOnly: true };
 }
 
 /// <param name="Used">Authored domain logic (actions, policies, guards, stage hooks, subscriptions,
-/// entity-reference parameter reads) names this navigation.</param>
+/// entity-reference parameter reads) reads this navigation.</param>
 public sealed record NavigationPlanEntry(
     string Name,
     string SourceEntityName,
     string TargetEntityName,
     RelationshipCardinality Cardinality,
     bool Used
-);
+) {
+    /// <summary>Unread navigation retained internal for authored create/link writes or generated
+    /// create/attach plumbing; absent from the public surface.</summary>
+    public bool WriteOnly { get; init; }
+}
 
 /// <param name="IsRequired">The navigation is a required to-one (L-15a): a create must bind it, and the
 /// host refuses to unlink it.</param>

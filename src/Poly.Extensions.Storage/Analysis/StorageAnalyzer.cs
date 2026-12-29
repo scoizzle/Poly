@@ -1104,6 +1104,7 @@ public sealed class StorageAnalyzer {
             var navigationPlan = (_context?.GetModuleMetadata<NavigationPlanMetadata>()
                 ?? _analysis?.GetModuleMetadata<NavigationPlanMetadata>());
             var used = navigationPlan?.IsUsed(entity.Name, rel.Name) ?? true;
+            var emitted = navigationPlan?.IsEmitted(entity.Name, rel.Name) ?? true;
             var isPublic = used
                 && DomainAccess.NavigationAccess(entity, new NamedTypeReference(rel.Target.TypeName), _domain)
                     == Poly.Introspection.AccessModifier.Public;
@@ -1119,6 +1120,7 @@ public sealed class StorageAnalyzer {
                 ForeignKeyPropertyName = proof?.ForeignKeyPropertyName,
                 PrincipalKeyPropertyName = proof?.PrincipalKeyPropertyName,
                 IsPublic = isPublic,
+                IsEmitted = emitted,
             };
             if (isCollection) collections.Add(nav);
             else references.Add(nav);

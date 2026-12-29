@@ -52,36 +52,36 @@ internal class Opportunity
     {
         get => this._linesView ?? (this._linesView = this._lines.AsReadOnly());
     }
-    public IReadOnlyList<Quote> Quotes
+    internal IReadOnlyList<Quote> Quotes
     {
         get => this._quotesView ?? (this._quotesView = this._quotes.AsReadOnly());
     }
     public OpportunityStage CurrentStage { get; private set; }
-    internal void AttachAccount(Crm.Account child)
+    internal void __SetAccount(Crm.Account value)
     {
-        this.Account = child;
+        this.Account = value;
     }
-    internal void AttachContact(Crm.Contact child)
+    internal void __SetContact(Crm.Contact value)
     {
-        this.Contact = child;
+        this.Contact = value;
     }
     internal DomainResult<Activity> CreateActivities(string subject, DateOnly? dueOn = default) => Activity.Create(subject, this, dueOn);
     internal void AttachActivities(Activity child)
     {
         this._activities.Add(child);
-        child.AttachOpportunity(this);
+        child.__SetOpportunity(this);
     }
     internal DomainResult<Line> CreateLines(long qty, decimal unitPrice, Product product) => Line.Create(qty, unitPrice, product, this);
     internal void AttachLines(Line child)
     {
         this._lines.Add(child);
-        child.AttachOpportunity(this);
+        child.__SetOpportunity(this);
     }
     internal DomainResult<Quote> CreateQuotes(string title, decimal amount) => Quote.Create(title, amount, this);
     internal void AttachQuotes(Quote child)
     {
         this._quotes.Add(child);
-        child.AttachOpportunity(this);
+        child.__SetOpportunity(this);
     }
     internal DomainResult CompleteOpenWork()
     {

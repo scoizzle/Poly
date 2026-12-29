@@ -2180,6 +2180,8 @@ public sealed partial class MinimalApiGenerator {
             _storageLookup.TryGetValue(entityName, out var store);
             foreach (var read in nodes) {
                 var navigation = FindStorageNavigation(store, read.Navigation);
+                if (navigation is not null && !navigation.IsEmitted)
+                    continue;
                 var isInverse = incoming?.InversePropertyName is { } back
                     && string.Equals(read.Navigation, back, StringComparison.Ordinal);
                 if (isInverse && (!read.IsCollection || incoming!.IsCollection))
@@ -2279,8 +2281,11 @@ public sealed partial class MinimalApiGenerator {
                 : include.TakeBound is Constant { Value: long longBound } ? (int)Math.Min(int.MaxValue, longBound)
                 : null;
             AddBranch("0:" + include.Navigation, takeBound, 1);
-            if (FindStorageNavigation(_storageLookup.GetValueOrDefault(rootEntity), include.Navigation) is { } guardNav)
-                AddWidth(guardNav.TargetEntityName);
+            var includeNav = FindStorageNavigation(_storageLookup.GetValueOrDefault(rootEntity), include.Navigation);
+            if (includeNav is { IsEmitted: false })
+                continue;
+            if (includeNav is not null)
+                AddWidth(includeNav.TargetEntityName);
             var lambdaParam = new Parameter("x");
             Node body = new Member(new Variable("x"), include.Navigation);
             if (include.Predicate is not null) {

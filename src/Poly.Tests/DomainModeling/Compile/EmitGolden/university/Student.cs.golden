@@ -46,7 +46,7 @@ internal class Student
     internal void AttachEnrollments(Enrollment child)
     {
         this._enrollments.Add(child);
-        child.AttachStudent(this);
+        child.__SetStudent(this);
     }
     internal static DomainFailure? __ValidateEnroll(object? offering)
     {

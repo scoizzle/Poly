@@ -16,13 +16,13 @@ internal class CampaignMember
     }
     internal Crm.Contact Contact { get; private set; } = null!;
     internal Crm.Campaign Campaign { get; private set; } = null!;
-    internal void AttachContact(Crm.Contact child)
+    internal void __SetContact(Crm.Contact value)
     {
-        this.Contact = child;
+        this.Contact = value;
     }
-    internal void AttachCampaign(Crm.Campaign child)
+    internal void __SetCampaign(Crm.Campaign value)
     {
-        this.Campaign = child;
+        this.Campaign = value;
     }
     internal static DomainResult<CampaignMember> Create(Crm.Contact contact, Crm.Campaign campaign)
     {

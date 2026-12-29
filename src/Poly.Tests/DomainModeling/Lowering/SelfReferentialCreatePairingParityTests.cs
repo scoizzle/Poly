@@ -15,6 +15,7 @@ public class SelfReferentialCreatePairingParityTests {
           Name: Text
           referrer: Person optional
           friends: many Person
+          HasFriends: policy { count friends >= 0 }
         }
         """;
 
@@ -26,6 +27,7 @@ public class SelfReferentialCreatePairingParityTests {
           Name: Text
           referrer: Person optional
           friends: many Person via referrer
+          HasFriends: policy { count friends >= 0 }
         }
         """;
 

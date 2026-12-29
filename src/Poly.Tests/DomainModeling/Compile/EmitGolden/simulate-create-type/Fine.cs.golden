@@ -17,9 +17,9 @@ internal class Fine
     public long Amount { get; private set; }
     public string Reason { get; private set; } = default!;
     internal SimulateCreateType.Patron? Patron { get; private set; }
-    internal void AttachPatron(SimulateCreateType.Patron child)
+    internal void __SetPatron(SimulateCreateType.Patron value)
     {
-        this.Patron = child;
+        this.Patron = value;
     }
     internal static DomainResult<Fine> Create(long amount, string reason, SimulateCreateType.Patron? patron = default)
     {

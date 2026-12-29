@@ -147,10 +147,12 @@ public sealed partial class DomainModuleLowering {
             ? null
             : targetEntity.Navigations.FirstOrDefault(n =>
                 string.Equals(n.Name, filledName, StringComparison.Ordinal));
+        var filledEmitted = filledNav is not null && IsNavigationEmitted(metadata, targetEntity, filledNav);
         var wiredInverse = filledNav is null
             ? null
             : CreateInWiring.Inverse(targetEntity, filledNav, entity);
         var createWiredThisCollection = fieldName is not null
+            && filledEmitted
             && wiredInverse is not null
             && string.Equals(wiredInverse.Name, rel.Name, StringComparison.Ordinal);
 
@@ -165,7 +167,7 @@ public sealed partial class DomainModuleLowering {
                 // A collection create-in over a two-collection (many-to-many) pair wires the child's
                 // inverse collection too, so notify-time resolution and EF see the same graph (#1556/#560).
                 var inverseCollection = FindInverseCollectionInfo(targetEntity, entity.Name, rel).Unique;
-                if (inverseCollection is not null) {
+                if (inverseCollection is not null && IsNavigationEmitted(metadata, targetEntity, inverseCollection)) {
                     var attachCall = new Invoke(
                         new Member(local, $"Attach{ToPascalCase(inverseCollection.Name)}"),
                         [new ThisReference()]);
@@ -191,7 +193,7 @@ public sealed partial class DomainModuleLowering {
                 // (e.g. local.AttachItems(this)); ambiguous/no pair is a no-op. The attach returns a
                 // result (an owned part may name another owner, #585), so a refusal fails the create-in.
                 var inverse = FindInverseCollectionInfo(targetEntity, entity.Name, rel).Unique;
-                if (inverse is not null) {
+                if (inverse is not null && IsNavigationEmitted(metadata, targetEntity, inverse)) {
                     var attachCall = new Invoke(
                         new Member(local, $"Attach{ToPascalCase(inverse.Name)}"),
                         [new ThisReference()]);
@@ -212,7 +214,7 @@ public sealed partial class DomainModuleLowering {
             // Subscription registration when Create did not Attach this relation.
             if (subscriberSubs is { Count: > 0 }) {
                 foreach (var info in subscriberSubs
-                    .Where(i => SubscriptionUsesRegistry(i)
+                    .Where(i => SubscriptionUsesRegistry(i, metadata)
                         && string.Equals(i.Relationship.Name, rel.Name, StringComparison.Ordinal))
                     .GroupBy(s => s.StageName)
                     .Select(g => g.First())) {
@@ -678,7 +680,8 @@ public sealed partial class DomainModuleLowering {
         var bodyNodes = new List<Node>();
         var collectionInits = new List<Node>();
         foreach (var rel in entity.Navigations.Where(rel =>
-                     rel.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany)) {
+                     rel.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany
+                     && IsNavigationEmitted(metadata, entity, rel))) {
             var pascalName = ToPascalCase(rel.Name);
             var fieldName = $"_{DomainTypeMapping.ToCamelCase(pascalName)}";
             var listType = new NamedTypeReference("List",
@@ -882,7 +885,7 @@ public sealed partial class DomainModuleLowering {
         // (a failed entry must leave no registry entry in a peer) and after all state, including collections passed
         // from data-store materialization, is set.
         if (subscriberSubs is { Count: > 0 }
-            && subscriberSubs.Any(info => SubscriptionUsesRegistry(info))) {
+            && subscriberSubs.Any(info => SubscriptionUsesRegistry(info, metadata))) {
             createSuccessNodes.Add(new Invoke(new Member(createdLocal, "InitializeSubscriptions")));
         }
         var lookup = metadata.GetTypeLookup(domain);
@@ -913,13 +916,15 @@ public sealed partial class DomainModuleLowering {
                 ? CreateInWiring.Inverse(entity, navRel, peerEntity)
                 : null;
 
-            if (inverse is null)
+            if (inverse is null || peerEntity is null || !IsNavigationEmitted(metadata, peerEntity, inverse))
                 continue;
 
             var needsNullGuard = navParam.Kind == CreateSlotKind.Optional;
-            var attachInvoke = new Invoke(
-                new Member(paramRef, $"Attach{ToPascalCase(inverse.Name)}"),
-                [createdLocal]);
+            var attachInvoke = CreateInWiring.IsCollection(inverse)
+                ? new Invoke(
+                    new Member(paramRef, $"Attach{ToPascalCase(inverse.Name)}"),
+                    [createdLocal])
+                : NavigationWriteStatement(peerEntity, inverse, paramRef, createdLocal, metadata);
             // A singular inverse's attach only sets the peer's to-one and returns nothing (#587).
             if (!CreateInWiring.IsCollection(inverse)) {
                 createSuccessNodes.Add(needsNullGuard
@@ -982,7 +987,8 @@ public sealed partial class DomainModuleLowering {
             // Only a singular inverse is the factory's to set: a collection inverse is the other
             // collection of a many-to-many, and each side is linked where the caller links it.
             var childInverse = CreateInWiring.Inverse(entity, collectionNav, elementEntity);
-            if (childInverse is null || CreateInWiring.IsCollection(childInverse))
+            if (childInverse is null || CreateInWiring.IsCollection(childInverse)
+                || !IsNavigationEmitted(metadata, elementEntity, childInverse))
                 continue;
 
             var child = new Variable("__child");
@@ -1003,9 +1009,7 @@ public sealed partial class DomainModuleLowering {
                                         collectionNav.Name, childInverse.Name)),
                                     $"{entity.Name}.{collectionNav.Name}"))
                             ])),
-                        new Invoke(
-                            new Member(child, $"Attach{ToPascalCase(childInverse.Name)}"),
-                            [createdLocal])
+                        NavigationWriteStatement(elementEntity, childInverse, child, createdLocal, metadata)
                     ]))
                 ])));
         }

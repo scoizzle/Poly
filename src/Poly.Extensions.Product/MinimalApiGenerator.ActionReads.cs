@@ -765,6 +765,8 @@ public sealed partial class MinimalApiGenerator {
             return [];
         var nodes = new List<ReadNode>();
         foreach (var navigation in store.CollectionNavigations.Concat(store.ReferenceNavigations)) {
+            if (!navigation.IsEmitted)
+                continue;
             var target = navigation.TargetEntityName;
             if (!_storageLookup.ContainsKey(target))
                 continue;

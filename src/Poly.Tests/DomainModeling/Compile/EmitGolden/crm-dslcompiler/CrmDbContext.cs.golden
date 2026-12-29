@@ -105,6 +105,7 @@ internal class CrmDbContext : PolyDbContext
             b.Property(x => x.WonCount).HasColumnName("wonCount").HasColumnType("INTEGER").HasDefaultValue(0L);
             b.Property(x => x.OpenPipeline).HasColumnName("openPipeline").HasColumnType("TEXT").HasDefaultValue(0m);
             b.Property(x => x.ClosedTickets).HasColumnName("closedTickets").HasColumnType("INTEGER").HasDefaultValue(0L);
+            b.HasMany(e => e.Contacts).WithOne(i => i.Account);
             b.HasOne(e => e.Parent).WithMany();
             b.Metadata.FindNavigation("Contacts")!.SetPropertyAccessMode(PropertyAccessMode.Field);
             b.Metadata.FindNavigation("Opportunities")!.SetPropertyAccessMode(PropertyAccessMode.Field);
@@ -131,6 +132,7 @@ internal class CrmDbContext : PolyDbContext
             b.Property(x => x.Amount).HasColumnName("amount").HasColumnType("TEXT");
             b.Property(x => x.CloseBy).HasColumnName("closeBy").HasColumnType("TEXT");
             b.Property(x => x.Probability).HasColumnName("probability").HasColumnType("INTEGER").HasDefaultValue(10L).HasSentinel(10L);
+            b.HasMany(e => e.Quotes).WithOne(i => i.Opportunity);
             b.HasOne(e => e.Account).WithMany(i => i.Opportunities);
             b.HasOne(e => e.Contact).WithMany();
             b.Metadata.FindNavigation("Activities")!.SetPropertyAccessMode(PropertyAccessMode.Field);
@@ -153,6 +155,7 @@ internal class CrmDbContext : PolyDbContext
             b.Property<long>("Version").IsConcurrencyToken().HasDefaultValue(0L);
             b.Property(x => x.Title).HasColumnName("title").HasColumnType("TEXT").IsRequired();
             b.Property(x => x.Amount).HasColumnName("amount").HasColumnType("TEXT");
+            b.HasMany(e => e.Lines).WithOne(i => i.Quote);
             b.HasOne(e => e.Opportunity).WithMany(i => i.Quotes);
             b.Metadata.FindNavigation("Lines")!.SetPropertyAccessMode(PropertyAccessMode.Field);
         });
@@ -162,6 +165,7 @@ internal class CrmDbContext : PolyDbContext
             b.HasKey("Id");
             b.Property<long>("Version").IsConcurrencyToken().HasDefaultValue(0L);
             b.Property(x => x.Name).HasColumnName("name").HasColumnType("TEXT").IsRequired();
+            b.HasMany(e => e.Members).WithOne(i => i.Campaign);
             b.Metadata.FindNavigation("Members")!.SetPropertyAccessMode(PropertyAccessMode.Field);
         });
         modelBuilder.Entity<CampaignMember>(b => {

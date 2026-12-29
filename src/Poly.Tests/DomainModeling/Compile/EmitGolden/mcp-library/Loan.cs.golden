@@ -29,13 +29,13 @@ internal class Loan
     internal Library.Book Book { get; private set; } = null!;
     internal Library.Patron Patron { get; private set; } = null!;
     public LoanStage CurrentStage { get; private set; }
-    internal void AttachBook(Library.Book child)
+    internal void __SetBook(Library.Book value)
     {
-        this.Book = child;
+        this.Book = value;
     }
-    internal void AttachPatron(Library.Patron child)
+    internal void __SetPatron(Library.Patron value)
     {
-        this.Patron = child;
+        this.Patron = value;
     }
     internal DomainResult MarkOverdue()
     {

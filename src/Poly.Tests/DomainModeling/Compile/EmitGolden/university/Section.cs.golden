@@ -48,9 +48,9 @@ internal class Section
         get => this._waitlistView ?? (this._waitlistView = this._waitlist.AsReadOnly());
     }
     public SectionStage CurrentStage { get; private set; }
-    internal void AttachCourse(University.Course child)
+    internal void __SetCourse(University.Course value)
     {
-        this.Course = child;
+        this.Course = value;
     }
     internal void AttachInstructor(University.Instructor child)
     {
@@ -65,7 +65,7 @@ internal class Section
     internal void AttachWaitlist(WaitOffer child)
     {
         this._waitlist.Add(child);
-        child.AttachSection(this);
+        child.__SetSection(this);
     }
     internal DomainResult Close()
     {

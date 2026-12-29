@@ -42,7 +42,7 @@ public sealed partial class MinimalApiGenerator {
             new Member(new TypeReference(AppVar), "MapGet"),
             new Constant(route),
             new Lambda([dbParam],
-                ReadDtoList(entity, new Member(new Variable("db"), Pluralizer.Pluralize(entity.Name))))));
+                ReadDtoList(entity, new Member(new Variable("db"), Pluralizer.Pluralize(entity.Name)), db: new Variable("db")))));
 
         // Detail: direct read DTO projection filtered by the route key (natural property or shadow key).
         var keyParam = new Parameter(keyName, ClrTypeNode(keyType));
@@ -54,7 +54,7 @@ public sealed partial class MinimalApiGenerator {
             new Lambda([keyParam, dbParam],
                 new Conditional(
                     new TypeIs(
-                        ReadDtoFirstOrDefault(entity, new Member(new Variable("db"), Pluralizer.Pluralize(entity.Name)), detailPredicate),
+                        ReadDtoFirstOrDefault(entity, new Member(new Variable("db"), Pluralizer.Pluralize(entity.Name)), detailPredicate, db: new Variable("db")),
                         new NamedTypeReference(ReadDtoTypeName(entity))) {
                         VariableName = camelName
                     },
@@ -273,21 +273,29 @@ public sealed partial class MinimalApiGenerator {
                     new Lambda([new Parameter("__parent")], parentPredicate)))),
                 new Block(new Return(ProblemResponse(404, "Not Found")))),
         };
+        var parentRelationship = FindRelationship(parentEntity, relNameRaw)
+            ?? FindRelationship(parentEntity, pascalRel)
+            ?? throw new InvalidOperationException(
+                $"Child endpoint for '{entity.Name}' could not find relationship '{relNameRaw}' on '{parentEntity.Name}'.");
+        var publicNavigation = IsPublicNavigation(parentEntity, parentRelationship);
         if (isCollection) {
+            Node childSource = publicNavigation
+                ? new Member(parentRow, pascalRel)
+                : ChildQueryFromParent(parentEntity, parentRelationship, entity, parentRow, new Variable("db"));
             var children = new Invoke(
                 new Member(ParentsWhere(), "SelectMany"),
-                new Lambda([new Parameter("__parent")], new Member(parentRow, pascalRel)));
-            listBody.Add(Init("__children", ReadDtoList(entity, children)));
+                new Lambda([new Parameter("__parent")], childSource));
+            listBody.Add(Init("__children", ReadDtoList(entity, children, db: new Variable("db"))));
             listBody.Add(new Return(new Invoke(new Member(new TypeReference("Results"), "Ok"), new Variable("__children"))));
         }
-        else {
+        else if (publicNavigation) {
             // A to-one child is optional, so project it from the parent query instead of calling
             // AsNoTracking on an IQueryable<Child?> (the class-constrained extension would warn).
             var childRow = new Member(parentRow, pascalRel);
             var childProjection = new Conditional(
                 new Equal(childRow, new Constant(null!)),
                 new Constant(null!),
-                ReadDtoProjection(entity, childRow, 0, []));
+                ReadDtoProjection(entity, childRow, 0, [], new Variable("db")));
             Node query = new Invoke(new Member(new Member(new Variable("db"), pluralParent), "AsNoTracking"));
             query = new Invoke(new Member(query, "Where"),
                 new Lambda([new Parameter("__parent")], parentPredicate));
@@ -295,6 +303,13 @@ public sealed partial class MinimalApiGenerator {
                 new Lambda([new Parameter("__parent")], childProjection));
             var load = ConfiguredAwait(new Invoke(new Member(query, "FirstOrDefaultAsync")));
             listBody.Add(Init("__child", load));
+            listBody.Add(new Return(new Invoke(new Member(new TypeReference("Results"), "Ok"), new Variable("__child"))));
+        }
+        else {
+            var childSource = SingularChildQueryFromParent(parentEntity, parentRelationship, entity, parentRow, new Variable("db"));
+            var query = new Invoke(new Member(ParentsWhere(), "SelectMany"),
+                new Lambda([new Parameter("__parent")], childSource));
+            listBody.Add(Init("__child", ReadDtoFirstOrDefault(entity, query, new Constant(true), db: new Variable("db"))));
             listBody.Add(new Return(new Invoke(new Member(new TypeReference("Results"), "Ok"), new Variable("__child"))));
         }
         statements.Add(new Invoke(
@@ -308,10 +323,13 @@ public sealed partial class MinimalApiGenerator {
         var detailRoute = RouteFor(ApiRouteKind.ChildDetail, entity).Template;
         var detailRow = new Variable("__row");
         var childPredicate = RouteKeyPredicate(entity, childStore, childRouteKey, detailRow, new Variable(childKeyParam));
+        Node detailChildSource = publicNavigation
+            ? new Member(parentRow, pascalRel)
+            : ChildQueryFromParent(parentEntity, parentRelationship, entity, parentRow, new Variable("db"));
         var parentChildren = new Invoke(
             new Member(ParentsWhere(), "SelectMany"),
-            new Lambda([new Parameter("__parent")], new Member(parentRow, pascalRel)));
-        var childLoad = ReadDtoFirstOrDefault(entity, parentChildren, childPredicate);
+            new Lambda([new Parameter("__parent")], detailChildSource));
+        var childLoad = ReadDtoFirstOrDefault(entity, parentChildren, childPredicate, db: new Variable("db"));
         var detailBody = new List<Node> {
             Init("__read", childLoad),
             new IfStatement(

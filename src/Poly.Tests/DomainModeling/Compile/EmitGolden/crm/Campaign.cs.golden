@@ -24,7 +24,7 @@ internal class Campaign
         this.CurrentStage = CampaignStage.Active;
     }
     public string Name { get; private set; } = default!;
-    public IReadOnlyList<CampaignMember> Members
+    internal IReadOnlyList<CampaignMember> Members
     {
         get => this._membersView ?? (this._membersView = this._members.AsReadOnly());
     }
@@ -33,7 +33,7 @@ internal class Campaign
     internal void AttachMembers(CampaignMember child)
     {
         this._members.Add(child);
-        child.AttachCampaign(this);
+        child.__SetCampaign(this);
     }
     internal static DomainFailure? __ValidateEnroll(object? who)
     {

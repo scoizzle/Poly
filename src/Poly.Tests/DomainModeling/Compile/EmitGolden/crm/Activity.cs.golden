@@ -27,9 +27,9 @@ internal class Activity
     public DateOnly DueOn { get; private set; }
     internal Crm.Opportunity Opportunity { get; private set; } = null!;
     public ActivityStage CurrentStage { get; private set; }
-    internal void AttachOpportunity(Crm.Opportunity child)
+    internal void __SetOpportunity(Crm.Opportunity value)
     {
-        this.Opportunity = child;
+        this.Opportunity = value;
     }
     internal DomainResult Snooze()
     {

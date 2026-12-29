@@ -11,6 +11,7 @@ public sealed class CatalogIndexTests {
         Patron: entity {
           Name: Text
           fines: many Fine
+          HasFines: policy { count fines >= 0 }
           Active: stage {
             AssessByType: action { }
           }

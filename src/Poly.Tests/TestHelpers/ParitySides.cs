@@ -1,5 +1,6 @@
 using System.Reflection;
 
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 
@@ -126,8 +127,13 @@ sealed class SimulateSide(Domain domain, IReadOnlySet<string>? recordedException
         var instance = (ModuleInstance)entity;
         var state = model.Properties.ToDictionary(
             p => p.Name, p => instance.Bag.TryGetValue(p.Name, out var value) ? value?.ToString() : null);
-        foreach (var nav in model.Navigations)
-            state[nav.Name] = _exec.LinkedTargets(nav.Name, instance).Count.ToString();
+        foreach (var nav in model.Navigations) {
+            var emitted = NavigationPlan(model.Name, nav.Name).Emitted;
+            state[nav.Name] = !emitted
+                && nav.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany
+                ? "0"
+                : _exec.LinkedTargets(nav.Name, instance).Count.ToString();
+        }
         state["Stage"] = ModuleReads.Stage(instance)
             ?? (model.Stages.Count == 1 ? model.Stages[0].Name : null);
         return state;
@@ -345,8 +351,81 @@ sealed class PrintedSide(Domain domain, Assembly assembly, IReadOnlySet<string>?
         var name = "Attach" + char.ToUpperInvariant(relationship[0]) + relationship[1..];
         var method = Current.GetType()
             .GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
-            .FirstOrDefault(m => m.Name == name && m.GetParameters().Length == 1)
-            ?? throw new ArgumentException($"Printed type '{Current.GetType().Name}' has no '{name}'.");
+            .FirstOrDefault(m => m.Name == name && m.GetParameters().Length == 1);
+        if (method is null) {
+            var setterName = "__Set" + char.ToUpperInvariant(relationship[0]) + relationship[1..];
+            var setter = Current.GetType()
+                .GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                .FirstOrDefault(m => m.Name == setterName && m.GetParameters().Length == 1);
+            var property = Current.GetType().GetProperty(relationship, AnyInstance | BindingFlags.IgnoreCase);
+            foreach (var target in targets) {
+                if (setter is not null) {
+                    setter.Invoke(Current, [target]);
+                    continue;
+                }
+                var set = property?.GetSetMethod(nonPublic: true);
+                if (set is not null) {
+                    set.Invoke(Current, [target]);
+                    continue;
+                }
+                var isCollection = property?.PropertyType.IsGenericType == true
+                    && typeof(System.Collections.IEnumerable).IsAssignableFrom(property.PropertyType)
+                    && property.PropertyType != typeof(string);
+                if (isCollection) {
+                    var field = Current.GetType().GetField("_" + char.ToLowerInvariant(relationship[0]) + relationship[1..], AnyInstance);
+                    if (field?.GetValue(Current) is System.Collections.IList live) {
+                        live.Add(target);
+                        continue;
+                    }
+                    var value = property!.GetValue(Current);
+                    value?.GetType().GetMethod("Add")?.Invoke(value, [target]);
+                    continue;
+                }
+                // The source side is dropped from the entity; write the kept inverse edge on the target.
+                var sourceModel = Domain.Types.OfType<Entity>().FirstOrDefault(e =>
+                    string.Equals(e.Name, Current.GetType().Name, StringComparison.Ordinal));
+                var sourceNav = sourceModel?.Navigations.FirstOrDefault(n =>
+                    string.Equals(n.Name, relationship, StringComparison.Ordinal));
+                var targetModel = sourceNav is null ? null : Domain.Types.OfType<Entity>().FirstOrDefault(e =>
+                    string.Equals(e.Name, sourceNav.Target.TypeName, StringComparison.Ordinal));
+                var inverse = sourceModel is not null && sourceNav is not null && targetModel is not null
+                    ? Poly.DomainModeling.Analysis.CreateInWiring.Inverse(sourceModel, sourceNav, targetModel)
+                    : null;
+                if (inverse is not null) {
+                    var inverseName = char.ToUpperInvariant(inverse.Name[0]) + inverse.Name[1..];
+                    var targetType = target!.GetType();
+                    var inverseProperty = targetType.GetProperty(inverseName, AnyInstance);
+                    if (sourceNav!.SourceOwnsTarget) {
+                        var inverseCurrent = inverseProperty?.GetValue(target);
+                        if (inverseCurrent is not null && !ReferenceEquals(inverseCurrent, Current)) {
+                            var message = Relationship.OwnerViolationMessage(
+                                relationship, targetModel!.Name, sourceModel!.Name);
+                            LastFailure = new FailureFact(nameof(FailureKind.Link), message,
+                                $"{sourceModel!.Name}.{relationship}", null);
+                            return (false, message, null);
+                        }
+                    }
+                    var inverseSetter = targetType.GetMethods(AnyInstance)
+                        .FirstOrDefault(m => m.Name == "__Set" + inverseName && m.GetParameters().Length == 1);
+                    if (inverseSetter is not null) {
+                        inverseSetter.Invoke(target, [Current]);
+                        continue;
+                    }
+                    var inverseSet = inverseProperty?.GetSetMethod(nonPublic: true);
+                    if (inverseSet is not null) {
+                        inverseSet.Invoke(target, [Current]);
+                        continue;
+                    }
+                    var inverseField = targetType.GetField("_" + char.ToLowerInvariant(inverseName[0]) + inverseName[1..], AnyInstance);
+                    if (inverseField?.GetValue(target) is System.Collections.IList inverseList) {
+                        inverseList.Add(Current);
+                        continue;
+                    }
+                }
+                throw new ArgumentException($"Printed type '{Current.GetType().Name}' has no '{name}'.");
+            }
+            return (true, null, null);
+        }
         foreach (var target in targets) {
             var result = method.Invoke(Current, [target]);
             if (method.ReturnType == typeof(void))
@@ -376,12 +455,18 @@ sealed class PrintedSide(Domain domain, Assembly assembly, IReadOnlySet<string>?
 
     protected override Dictionary<string, string?> StateOf(object entity, Entity model) {
         var state = model.Properties.ToDictionary(p => p.Name, p => Read(entity, p.Name)?.ToString());
-        foreach (var nav in model.Navigations)
+        foreach (var nav in model.Navigations) {
+            if (!NavigationPlan(model.Name, nav.Name).Emitted
+                && nav.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany) {
+                state[nav.Name] = "0";
+                continue;
+            }
             state[nav.Name] = Read(entity, nav.Name) switch {
                 System.Collections.ICollection c => c.Count.ToString(),
                 null => "0",
                 _ => "1", // a to-one navigation holding its target
             };
+        }
         // An implicit single stage has no printed CurrentStage; the value is
         // constant, so report the model's stage on both sides.
         var currentStage = Read(entity, "CurrentStage")?.ToString();

@@ -277,6 +277,7 @@ public partial class MinimalApiGeneratorTests {
               Id: Text unique
               Title: Text
               notes: many Note
+              HasNotes: policy { count notes >= 0 }
               Open: stage { Close: action { transition to Done } }
               Done: stage { }
             }

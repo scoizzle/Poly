@@ -42,6 +42,7 @@ public sealed class CreateInverseWiringTests {
             Customer: entity {
               Name: Text
               orders: many owned Order
+              HasOrders: policy { count orders >= 0 }
             }
             Order: entity {
               Total: Number

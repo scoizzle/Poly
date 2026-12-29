@@ -12,6 +12,21 @@ namespace Poly.DomainModeling.Lowering;
 
 // Relationships: navigation shape, inverse resolution, and attach (link) methods.
 public sealed partial class DomainModuleLowering {
+    /// <summary>True when the navigation member is emitted (public or internal write-only).</summary>
+    internal static bool IsNavigationEmitted(INodeMetadataProvider? metadata, Entity entity, Relationship rel) =>
+        metadata?.GetModuleMetadata<NavigationPlanMetadata>() is not { } plan
+        || plan.IsEmitted(entity.Name, rel.Name);
+
+    /// <summary>Writes a singular navigation: through its public Attach helper when read, or
+    /// through the reserved internal setter when the member is write-only.</summary>
+    internal static Node NavigationWriteStatement(
+        Entity owner, Relationship navigation, Node target, Node value, INodeMetadataProvider? metadata) {
+        var plan = metadata?.GetModuleMetadata<NavigationPlanMetadata>();
+        return plan is null || plan.IsUsed(owner.Name, navigation.Name)
+            ? new Invoke(new Member(target, $"Attach{ToPascalCase(navigation.Name)}"), [value])
+            : new Invoke(new Member(target, $"__Set{ToPascalCase(navigation.Name)}"), [value]);
+    }
+
     /// <summary>
     /// Inverse of a create-in to-one initializer: add an already-constructed child
     /// to this collection and register this entity's subscriptions on it. It touches <c>this</c> first (L-03c): the
@@ -26,6 +41,7 @@ public sealed partial class DomainModuleLowering {
         Entity entity,
         Relationship rel,
         Domain domain,
+        INodeMetadataProvider? metadata,
         List<SubscriptionInfo>? subscriberSubs,
         string fieldName,
         Relationship? ownerNav,
@@ -56,16 +72,14 @@ public sealed partial class DomainModuleLowering {
         var targetEntity = domain.Types.OfType<Entity>()
             .FirstOrDefault(e => string.Equals(e.Name, rel.Target.TypeName, StringComparison.Ordinal));
         var paired = targetEntity is null ? null : CreateInWiring.Inverse(entity, rel, targetEntity);
-        if (paired is not null && !CreateInWiring.IsCollection(paired)) {
-            // Through the child's own attach: the to-one's setter is private to the child's class,
-            // and Attach also registers the child's subscriptions (L-03c).
-            body.Add(new Invoke(
-                new Member(child, $"Attach{ToPascalCase(paired.Name)}"),
-                [new ThisReference()]));
+        if (paired is not null && !CreateInWiring.IsCollection(paired)
+            && targetEntity is not null
+            && IsNavigationEmitted(metadata, targetEntity, paired)) {
+            body.Add(NavigationWriteStatement(targetEntity, paired, child, new ThisReference(), metadata));
         }
         if (subscriberSubs is { Count: > 0 }) {
             foreach (var info in subscriberSubs
-                .Where(i => SubscriptionUsesRegistry(i)
+                .Where(i => SubscriptionUsesRegistry(i, metadata)
                     && string.Equals(i.Relationship.Name, rel.Name, StringComparison.Ordinal))
                 .GroupBy(s => s.StageName)
                 .Select(g => g.First())) {
@@ -94,6 +108,7 @@ public sealed partial class DomainModuleLowering {
     private static void AddAttachSingularNavMethod(
         Entity entity,
         Relationship rel,
+        INodeMetadataProvider? metadata,
         List<SubscriptionInfo>? subscriberSubs,
         List<MethodDefinitionNode> methods) {
         var targetType = new NamedTypeReference(rel.Target.TypeName);
@@ -103,7 +118,7 @@ public sealed partial class DomainModuleLowering {
         };
         if (subscriberSubs is { Count: > 0 }) {
             foreach (var info in subscriberSubs
-                .Where(i => SubscriptionUsesRegistry(i)
+                .Where(i => SubscriptionUsesRegistry(i, metadata)
                     && string.Equals(i.Relationship.Name, rel.Name, StringComparison.Ordinal))
                 .GroupBy(s => s.StageName)
                 .Select(g => g.First())) {
@@ -219,10 +234,14 @@ public sealed partial class DomainModuleLowering {
 
             var isMany = rel.Cardinality is RelationshipCardinality.OneToMany
                          or RelationshipCardinality.ManyToMany;
+            if (navigationPlan is not null && !navigationPlan.IsEmitted(entity.Name, rel.Name))
+                continue;
             var targetType = new NamedTypeReference(rel.Target.TypeName);
             var pascalName = ToPascalCase(rel.Name);
             var paramName = DomainTypeMapping.ToCamelCase(pascalName);
-            var navigationAccess = navigationPlan is not null && !navigationPlan.IsUsed(entity.Name, rel.Name)
+            var isUsed = navigationPlan?.IsUsed(entity.Name, rel.Name) ?? true;
+            var isWriteOnly = navigationPlan is not null && !isUsed;
+            var navigationAccess = isWriteOnly
                 ? AccessModifier.Internal
                 : DomainAccess.NavigationAccess(entity, targetType, domain);
 
@@ -264,7 +283,7 @@ public sealed partial class DomainModuleLowering {
                     AddCreateNavMethod(entity, rel, domain, subscriberSubs, fieldName, methods, metadata);
                 var childEntity = domain.Types.OfType<Entity>()
                     .FirstOrDefault(e => string.Equals(e.Name, rel.Target.TypeName, StringComparison.Ordinal));
-                AddAttachNavMethod(entity, rel, domain, subscriberSubs, fieldName,
+                AddAttachNavMethod(entity, rel, domain, metadata, subscriberSubs, fieldName,
                     childEntity is null ? null : OwnerNavigationOf(childEntity, rel), methods);
             }
             else {
@@ -275,7 +294,19 @@ public sealed partial class DomainModuleLowering {
                 var required = rel.IsRequiredToOne();
                 if (EffectHelpers.CreatesIn(entity, rel.Name))
                     AddCreateSingularNavMethod(entity, rel, domain, subscriberSubs, methods, metadata);
-                AddAttachSingularNavMethod(entity, rel, subscriberSubs, methods);
+                if (isUsed)
+                    AddAttachSingularNavMethod(entity, rel, metadata, subscriberSubs, methods);
+                if (isWriteOnly) {
+                    var value = new Parameter("value", targetType);
+                    methods.Add(new MethodDefinitionNode(
+                        $"__Set{pascalName}",
+                        new TypeReference("void"),
+                        Parameters: [value],
+                        Body: new Block([
+                            new Assignment(new Member(new ThisReference(), pascalName), value)
+                        ]),
+                        AccessModifier: AccessModifier.Internal));
+                }
                 props.Add(new PropertyDefinitionNode(
                     pascalName, required ? targetType : new OptionalTypeReference(targetType),
                     Getter: new PropertyGetterDefinitionNode(),

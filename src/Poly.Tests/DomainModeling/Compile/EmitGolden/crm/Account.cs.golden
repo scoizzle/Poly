@@ -41,7 +41,7 @@ internal class Account
     public long ClosedTickets { get; private set; }
     internal Account? Parent { get; private set; }
     public Site? Hq { get; private set; }
-    public IReadOnlyList<Contact> Contacts
+    internal IReadOnlyList<Contact> Contacts
     {
         get => this._contactsView ?? (this._contactsView = this._contacts.AsReadOnly());
     }
@@ -54,9 +54,9 @@ internal class Account
         get => this._ticketsView ?? (this._ticketsView = this._tickets.AsReadOnly());
     }
     public AccountStage CurrentStage { get; private set; }
-    internal void AttachParent(Account child)
+    internal void __SetParent(Account value)
     {
-        this.Parent = child;
+        this.Parent = value;
     }
     internal DomainResult<Site> CreateHq(string city, string region)
     {
@@ -77,7 +77,7 @@ internal class Account
     internal void AttachContacts(Contact child)
     {
         this._contacts.Add(child);
-        child.AttachAccount(this);
+        child.__SetAccount(this);
     }
     internal DomainResult<Opportunity> CreateOpportunities(string title, decimal amount, DateOnly? closeBy = default, Contact? contact = default)
     {
@@ -97,13 +97,13 @@ internal class Account
     internal void AttachOpportunities(Opportunity child)
     {
         this._opportunities.Add(child);
-        child.AttachAccount(this);
+        child.__SetAccount(this);
     }
     internal DomainResult<Ticket> CreateTickets(string subject) => Ticket.Create(subject, this);
     internal void AttachTickets(Ticket child)
     {
         this._tickets.Add(child);
-        child.AttachAccount(this);
+        child.__SetAccount(this);
     }
     internal static DomainFailure? __ValidatePlaceHq(string city, string region)
     {

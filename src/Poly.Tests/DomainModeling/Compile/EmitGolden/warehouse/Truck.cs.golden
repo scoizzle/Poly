@@ -3,7 +3,6 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using Poly.Runtime;
 
 namespace Fleet;
@@ -17,8 +16,6 @@ internal enum TruckStage
 
 internal class Truck
 {
-    private readonly List<Delivery> _deliveries = new List<Delivery>();
-    private IReadOnlyList<Delivery>? _deliveriesView;
     private Truck() { }
     private Truck(string vin, long maxLoad, long currentLoad, TruckStatus status, Fleet.Warehouse warehouse)
     {
@@ -34,19 +31,10 @@ internal class Truck
     public long CurrentLoad { get; private set; }
     public TruckStatus Status { get; private set; }
     internal Fleet.Warehouse Warehouse { get; private set; } = null!;
-    internal IReadOnlyList<Delivery> Deliveries
-    {
-        get => this._deliveriesView ?? (this._deliveriesView = this._deliveries.AsReadOnly());
-    }
     public TruckStage CurrentStage { get; private set; }
-    internal void AttachWarehouse(Fleet.Warehouse child)
+    internal void __SetWarehouse(Fleet.Warehouse value)
     {
-        this.Warehouse = child;
-    }
-    internal void AttachDeliveries(Delivery child)
-    {
-        this._deliveries.Add(child);
-        child.AttachTruck(this);
+        this.Warehouse = value;
     }
     internal DomainResult Load(long weight)
     {

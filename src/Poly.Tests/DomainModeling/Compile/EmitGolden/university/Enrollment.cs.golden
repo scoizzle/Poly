@@ -38,9 +38,9 @@ internal class Enrollment
     {
         this.Section = child;
     }
-    internal void AttachStudent(University.Student child)
+    internal void __SetStudent(University.Student value)
     {
-        this.Student = child;
+        this.Student = value;
     }
     internal DomainResult Confirm()
     {

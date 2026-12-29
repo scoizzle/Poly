@@ -81,7 +81,10 @@ public sealed partial class MinimalApiGenerator {
     internal IReadOnlyList<ApiRoute> Routes => _routes.Value;
 
     private CrossDomainAccessPlan CrossDomainPlan =>
-        _crossDomainPlan ??= CrossDomainAccessPlan.Create(_domain, _catalog?.AllTypes() ?? []);
+        _crossDomainPlan ??= CrossDomainAccessPlan.Create(
+            _domain,
+            _catalog?.AllTypes() ?? [],
+            _catalog?.AsyncContractEventHandlers ?? new HashSet<string>(StringComparer.Ordinal));
 
     private bool IsAsyncEntityMethod(string entityName, string methodName) =>
         CrossDomainPlan.IsAsync(entityName, methodName);

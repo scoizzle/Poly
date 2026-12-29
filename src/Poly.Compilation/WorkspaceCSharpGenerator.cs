@@ -597,7 +597,8 @@ public static class WorkspaceCSharpGenerator {
             || unit.Analysis is not { } analysis
             || unit.Catalog is not { } catalog)
             return false;
-        var scaffolding = session.PrintScaffoldingWithout(domain, analysis, catalog, contractOwned);
+        var scaffolding = session.PrintScaffoldingWithout(
+            domain, analysis, catalog, contractOwned, unit.AsyncContractEventHandlers);
         return !string.Equals(scaffolding.Trim(), "#nullable enable", StringComparison.Ordinal);
     }
 
@@ -869,6 +870,82 @@ public static class WorkspaceCSharpGenerator {
             if (type is not ("entity" or "scaffolding"))
                 continue;
             if (artifact.Payload is IReadOnlyList<Poly.AbstractSyntax.Nodes.TypeDefinitionNode> listed)
+                types.AddRange(listed);
+        }
+        return types;
+    }
+
+    /// <summary>
+    /// Re-emits any producer domain whose contract-event handler interface needs async dispatch
+    /// because a bound subscriber action is async (a direct cross-domain call). Events with only
+    /// synchronous subscribers are left byte-for-byte on the existing synchronous dispatch path.
+    /// </summary>
+    internal static void ReprintAsyncContractEventProducers(IList<CompileResult> units) {
+        ArgumentNullException.ThrowIfNull(units);
+        var producerDomains = new Dictionary<string, Domain>(StringComparer.Ordinal);
+        foreach (var unit in units) {
+            if (unit.Domain is { } domain)
+                producerDomains.TryAdd(domain.Name, domain);
+        }
+        var asyncByProducer = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        foreach (var consumer in units) {
+            if (consumer.Domain is not { } consumerDomain || consumer.Catalog is null)
+                continue;
+            var consumerPlan = CrossDomainAccessPlan.Create(consumerDomain, CatalogTypes(consumer.Catalog));
+            foreach (var binding in consumerDomain.ContractBindings) {
+                var contract = consumerDomain.ImportedContracts.FirstOrDefault(candidate =>
+                    string.Equals(candidate.Name, binding.ContractName, StringComparison.Ordinal));
+                var endpoint = contract?.Endpoints.FirstOrDefault(candidate =>
+                    candidate.Kind == ContractEndpointKind.Event
+                    && (string.Equals(candidate.Name, binding.EndpointName, StringComparison.Ordinal)
+                        || string.Equals(candidate.SourceName ?? candidate.Name, binding.EndpointName, StringComparison.Ordinal)));
+                if (contract is null || endpoint is null)
+                    continue;
+                var target = FindActionVariants(consumerDomain, binding.ActionName);
+                if (target is not { } found)
+                    continue;
+                var isAsync = found.Actions.Any(action =>
+                    consumerPlan.IsAsync(found.Entity.Name, action.Name)
+                    || consumerPlan.IsAsync(found.Entity.Name, InternalEventFacts.EntityActionMethodName(action.Name)));
+                if (!isAsync || !producerDomains.TryGetValue(contract.SourceIdentifier, out var producer))
+                    continue;
+                var declaration = producer.ContractEvents.FirstOrDefault(candidate =>
+                    string.Equals(candidate.Name, endpoint.Name, StringComparison.Ordinal));
+                if (declaration is null)
+                    continue;
+                if (!asyncByProducer.TryGetValue(producer.Name, out var handlers))
+                    asyncByProducer[producer.Name] = handlers = new HashSet<string>(StringComparer.Ordinal);
+                handlers.Add($"I{declaration.Name}Handler");
+            }
+        }
+        if (asyncByProducer.Count == 0)
+            return;
+        for (var index = 0; index < units.Count; index++) {
+            var unit = units[index];
+            if (unit.Domain is not { } domain
+                || !asyncByProducer.TryGetValue(domain.Name, out var handlers)
+                || unit.Session is not { } session
+                || unit.Analysis is not { } analysis
+                || unit.Catalog is null)
+                continue;
+            var emitted = session.EmitToCatalog(domain, analysis.RequireClean(), handlers);
+            if (emitted.Refusal is { Count: > 0 } refusal)
+                throw new InvalidOperationException(refusal[0]);
+            units[index] = unit with {
+                Files = emitted.Files,
+                Catalog = emitted.Catalog,
+                AsyncContractEventHandlers = handlers,
+            };
+        }
+    }
+
+    private static IReadOnlyList<TypeDefinitionNode> CatalogTypes(ArtifactCatalog catalog) {
+        var types = new List<TypeDefinitionNode>();
+        foreach (var artifact in catalog.Artifacts) {
+            var type = artifact.Descriptor.Id.Type;
+            if (type is not ("entity" or "scaffolding"))
+                continue;
+            if (artifact.Payload is IReadOnlyList<TypeDefinitionNode> listed)
                 types.AddRange(listed);
         }
         return types;

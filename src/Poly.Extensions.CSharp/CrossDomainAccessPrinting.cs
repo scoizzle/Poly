@@ -24,7 +24,7 @@ public sealed class CrossDomainAccessPlan {
     private readonly Dictionary<string, Dictionary<string, PropertyShape>> _properties;
     private readonly HashSet<MethodKey> _asyncMethods;
     private readonly HashSet<MethodKey> _mutatingMethods;
-    private readonly HashSet<string> _eventHandlerInterfaces;
+    private readonly IReadOnlySet<string> _asyncEventHandlerInterfaces;
 
     private CrossDomainAccessPlan(
         Dictionary<string, Dictionary<string, PortBinding>> portMethods,
@@ -33,20 +33,32 @@ public sealed class CrossDomainAccessPlan {
         Dictionary<string, Dictionary<string, PropertyShape>> properties,
         HashSet<MethodKey> asyncMethods,
         HashSet<MethodKey> mutatingMethods,
-        HashSet<string> eventHandlerInterfaces) {
+        IReadOnlySet<string> asyncEventHandlerInterfaces) {
         _portMethods = portMethods;
         _types = types;
         _methodsByType = methodsByType;
         _properties = properties;
         _asyncMethods = asyncMethods;
         _mutatingMethods = mutatingMethods;
-        _eventHandlerInterfaces = eventHandlerInterfaces;
+        _asyncEventHandlerInterfaces = asyncEventHandlerInterfaces;
     }
 
     /// <summary>Builds the plan for one domain and every module type definition lowered for it.</summary>
-    public static CrossDomainAccessPlan Create(Domain domain, IReadOnlyList<TypeDefinitionNode> moduleTypes) {
+    public static CrossDomainAccessPlan Create(Domain domain, IReadOnlyList<TypeDefinitionNode> moduleTypes) =>
+        Create(domain, moduleTypes, new HashSet<string>(StringComparer.Ordinal));
+
+    /// <summary>
+    /// Builds the plan, treating each named contract-event handler interface as async: its producer's
+    /// dispatch awaits <c>HandleAsync</c>, and the interface gains that method. Interfaces not named
+    /// keep the existing synchronous <c>Handle</c> dispatch.
+    /// </summary>
+    public static CrossDomainAccessPlan Create(
+        Domain domain,
+        IReadOnlyList<TypeDefinitionNode> moduleTypes,
+        IReadOnlySet<string> asyncEventHandlerInterfaces) {
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(moduleTypes);
+        ArgumentNullException.ThrowIfNull(asyncEventHandlerInterfaces);
 
         var portMethods = new Dictionary<string, Dictionary<string, PortBinding>>(StringComparer.Ordinal);
         foreach (var contract in domain.ImportedContracts) {
@@ -98,15 +110,6 @@ public sealed class CrossDomainAccessPlan {
             properties[type.Name] = propertyMap;
         }
 
-        var eventHandlerInterfaces = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var declaration in domain.ContractEvents)
-            eventHandlerInterfaces.Add($"I{declaration.Name}Handler");
-        foreach (var type in types.Values) {
-            if (type.Form == TypeDeclarationForm.Interface
-                && type.Name.EndsWith("Handler", StringComparison.Ordinal)
-                && type.Methods?.Any(method => string.Equals(method.Name, "Handle", StringComparison.Ordinal)) == true)
-                eventHandlerInterfaces.Add(type.Name);
-        }
         var edges = new Dictionary<MethodKey, HashSet<MethodKey>>();
         var directAsync = new HashSet<MethodKey>();
         var directMutation = new HashSet<MethodKey>();
@@ -124,7 +127,7 @@ public sealed class CrossDomainAccessPlan {
                         return;
                     if (invoke.Delegate is Member { MemberName: "Handle", Value: Parameter eventPort }
                         && ModuleTypeName(eventPort.TypeReference) is { } eventInterface
-                        && eventHandlerInterfaces.Contains(eventInterface)) {
+                        && asyncEventHandlerInterfaces.Contains(eventInterface)) {
                         portHit = true;
                     }
                     if (Classify(invoke, currentScope, portMethods, types, methodsByType, properties) is { } classified) {
@@ -149,7 +152,7 @@ public sealed class CrossDomainAccessPlan {
         var asyncMethods = Fixpoint(directAsync, edges);
         var mutatingMethods = Fixpoint(directMutation, edges);
         return new CrossDomainAccessPlan(
-            portMethods, types, methodsByType, properties, asyncMethods, mutatingMethods, eventHandlerInterfaces);
+            portMethods, types, methodsByType, properties, asyncMethods, mutatingMethods, asyncEventHandlerInterfaces);
     }
 
     private static HashSet<MethodKey> Fixpoint(HashSet<MethodKey> seed, Dictionary<MethodKey, HashSet<MethodKey>> edges) {
@@ -225,6 +228,27 @@ public sealed class CrossDomainAccessPlan {
                 });
             }
             return changed ? type with { Methods = rewrittenInterface } : type;
+        }
+        if (type.Form == TypeDeclarationForm.Interface
+            && _asyncEventHandlerInterfaces.Contains(type.Name)
+            && type.Methods is { Count: > 0 } handlerMethods) {
+            var rewrittenHandlers = new List<MethodDefinitionNode>(handlerMethods);
+            var added = false;
+            foreach (var method in handlerMethods) {
+                if (!string.Equals(method.Name, "Handle", StringComparison.Ordinal)
+                    || rewrittenHandlers.Any(candidate => string.Equals(candidate.Name, "HandleAsync", StringComparison.Ordinal)))
+                    continue;
+                var parameters = new List<Parameter>(method.Parameters ?? []) {
+                    new("ct", new NamedTypeReference("CancellationToken"), new Default()),
+                };
+                rewrittenHandlers.Add(new MethodDefinitionNode(
+                    "HandleAsync",
+                    WrapTask(method.ReturnType),
+                    Parameters: parameters));
+                added = true;
+            }
+            if (added)
+                return type with { Methods = rewrittenHandlers };
         }
         if (type.Methods is not { Count: > 0 } methods)
             return type;
@@ -734,7 +758,7 @@ public sealed class CrossDomainAccessPlan {
         var delegateNode = Rewrite(invoke.Delegate, scope);
         var eventHook = invoke.Delegate is Member { MemberName: "Handle" } eventMember
             && ResolveType(eventMember.Value, scope, _types, _properties) is { } eventType
-            && _eventHandlerInterfaces.Contains(eventType);
+            && _asyncEventHandlerInterfaces.Contains(eventType);
         if (classified?.Port is { } portBinding && delegateNode is Member portMember) {
             delegateNode = new Member(portMember.Value, portBinding.AsyncName);
         }

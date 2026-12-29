@@ -14,6 +14,7 @@ public sealed class CatalogIndex {
 
     public CatalogIndex(ArtifactCatalog catalog) {
         ArgumentNullException.ThrowIfNull(catalog);
+        AsyncContractEventHandlers = catalog.AsyncContractEventHandlers;
         var trees = new Dictionary<string, Artifact>(StringComparer.Ordinal);
         foreach (var artifact in catalog.Artifacts) {
             var id = artifact.Descriptor.Id;
@@ -36,6 +37,9 @@ public sealed class CatalogIndex {
 
     /// <summary>Every entity and scaffolding type definition in the catalog, in artifact order.</summary>
     public IReadOnlyList<TypeDefinitionNode> AllTypes() => _types;
+
+    /// <summary>Contract-event handler interfaces the host printer treats as async for this catalog.</summary>
+    public IReadOnlySet<string> AsyncContractEventHandlers { get; }
 
     /// <summary>
     /// The entity or scaffolding tree whose last path segment is <paramref name="name"/>, or null.

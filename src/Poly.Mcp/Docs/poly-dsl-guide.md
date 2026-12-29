@@ -399,7 +399,10 @@ path and guard (a missing target row is `MissingTarget`); a failed direct call r
 back every participating domain. Generated workspaces thread async access ports
 (`I<Owner><Entity>Access`) and expose adapters on the Host; when consumer and producer
 share the same storage target the generated handler enrols in one shared transaction and
-rolls back all domains on failure. Operation `bind`
+rolls back all domains on failure. A contract-event subscriber action that makes a direct
+cross-domain call prints async, so its producer event interface gains `HandleAsync` and the
+producer dispatch awaits it; events with only synchronous subscribers keep the existing
+synchronous `Handle` dispatch unchanged. Operation `bind`
 (`Name: bind Contract OperationEndpoint to Action param`) was removed: analysis reports
 `DMCON029` and its message points at this direct form. Event `bind` remains supported as
 described next.

@@ -808,6 +808,9 @@ public static class DomainSessionEmitExtensions {
     private const string EntityType = "entity";
     private const string ScaffoldingType = "scaffolding";
 
+    private static readonly IReadOnlySet<string> EmptyAsyncEventHandlerInterfaces =
+        new HashSet<string>(StringComparer.Ordinal);
+
     /// <summary>
     /// Entity-module C# files from the lowered module, then each new
     /// <see cref="ContributedFile"/> from <see cref="DomainSession.Artifacts"/>. The writer consumes
@@ -834,10 +837,25 @@ public static class DomainSessionEmitExtensions {
     /// returns no files. No gate reads the session's last catalog.
     /// </summary>
     public static EmitResult EmitToCatalog(
-        this DomainSession session, Domain domain, CleanAnalysis analysis) {
+        this DomainSession session, Domain domain, CleanAnalysis analysis) =>
+        EmitToCatalog(session, domain, analysis, EmptyAsyncEventHandlerInterfaces);
+
+    /// <summary>
+    /// Like <see cref="EmitToCatalog(DomainSession, Domain, CleanAnalysis)"/>, but marks the named
+    /// contract-event handler interfaces as async so their producer dispatches await
+    /// <c>HandleAsync</c>. Workspace compilation supplies the interfaces whose subscriber action
+    /// needs an async host (a direct cross-domain call); ordinary synchronous events keep the
+    /// unchanged synchronous dispatch.
+    /// </summary>
+    public static EmitResult EmitToCatalog(
+        this DomainSession session,
+        Domain domain,
+        CleanAnalysis analysis,
+        IReadOnlySet<string> asyncEventHandlerInterfaces) {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(analysis);
+        ArgumentNullException.ThrowIfNull(asyncEventHandlerInterfaces);
         session.RequireCoreLoaded();
         var ns = CSharpEmit.CSharpNamespace(domain);
         var files = new List<(string FileName, string Source)>();
@@ -846,11 +864,12 @@ public static class DomainSessionEmitExtensions {
             return new EmitResult([], attempt.Catalog, attempt.Errors);
         var writer = attempt.Writer;
         var catalog = attempt.Catalog;
+        catalog.AsyncContractEventHandlers = asyncEventHandlerInterfaces;
         // Files come in registration order: entities in domain order, then the scaffolding.
         // Snapshot first: registering a file appends to the catalog being enumerated.
         var entityTrees = catalog.Artifacts.Where(a => a.Descriptor.Id.Type == EntityType).ToList();
         var accessPlan = CrossDomainAccessPlan.Create(
-            domain, [.. entityTrees.SelectMany(TypesOf)]);
+            domain, [.. entityTrees.SelectMany(TypesOf)], asyncEventHandlerInterfaces);
         foreach (var tree in entityTrees) {
             var entityName = tree.Descriptor.Id.Segments[^1];
             // Host top-level statements are global Program, so an entity of that name keeps its
@@ -1376,20 +1395,40 @@ public static class DomainSessionEmitExtensions {
         Domain domain,
         AnalysisResult analysis,
         ArtifactCatalog catalog,
-        IReadOnlySet<string> excludedTypeNames) {
+        IReadOnlySet<string> excludedTypeNames) =>
+        PrintScaffoldingWithout(session, domain, analysis, catalog, excludedTypeNames, EmptyAsyncEventHandlerInterfaces);
+
+    /// <summary>
+    /// Like <see cref="PrintScaffoldingWithout(DomainSession, Domain, AnalysisResult, ArtifactCatalog, IReadOnlySet{string})"/>,
+    /// preserving the async contract-event handler interfaces printed for a workspace whose event
+    /// subscriber carries a direct cross-domain call.
+    /// </summary>
+    public static string PrintScaffoldingWithout(
+        this DomainSession session,
+        Domain domain,
+        AnalysisResult analysis,
+        ArtifactCatalog catalog,
+        IReadOnlySet<string> excludedTypeNames,
+        IReadOnlySet<string> asyncEventHandlerInterfaces) {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(analysis);
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(excludedTypeNames);
+        ArgumentNullException.ThrowIfNull(asyncEventHandlerInterfaces);
         session.RequireCoreLoaded();
         var ns = CSharpEmit.CSharpNamespace(domain);
         var compiled = session.Compile(domain, analysis.RequireClean());
         var scaffolding = catalog.Find(ArtifactId.Create([domain.Name], ScaffoldingType))
             ?? throw new InvalidOperationException(
                 $"Domain '{domain.Name}' has no scaffolding artifact to print.");
+        var accessPlan = CrossDomainAccessPlan.Create(
+            domain,
+            [.. catalog.Artifacts.Where(artifact => artifact.Descriptor.Id.Type == ScaffoldingType).SelectMany(TypesOf)],
+            asyncEventHandlerInterfaces);
         var types = TypesOf(scaffolding)
             .Where(type => !excludedTypeNames.Contains(type.Name))
+            .Select(accessPlan.TransformType)
             .ToList();
         var typeNames = CSharpEmit.DomainTypeNames(domain);
         if (types.Count == 0)

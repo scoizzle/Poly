@@ -30,6 +30,13 @@ public sealed record CompileResult(
     /// the catalog-reference report when one was emitted. Never read from shared session state.
     /// </summary>
     public IReadOnlyList<AnalysisReport> Reports { get; init; } = [];
+
+    /// <summary>
+    /// Contract-event handler interfaces whose producer dispatch was printed async because a bound
+    /// subscriber action needs an async host. Empty for ordinary synchronous events.
+    /// </summary>
+    public IReadOnlySet<string> AsyncContractEventHandlers { get; init; } =
+        new HashSet<string>(StringComparer.Ordinal);
 }
 
 /// <summary>

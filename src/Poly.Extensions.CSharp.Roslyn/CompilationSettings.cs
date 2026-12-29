@@ -95,10 +95,10 @@ internal sealed record CompilationSettings(
                     }
                     break;
                 default:
-                    throw new ArgumentException($"C# has no option '{name}'.", nameof(options));
+                    throw new ArgumentException($"C# has no option '{name}'.", "request");
             }
 
-            ArgumentException Invalid() => new($"'{value}' is not a value of the option '{name}'.", nameof(options));
+            ArgumentException Invalid() => new($"'{value}' is not a value of the option '{name}'.", "request");
         }
         return new(new CSharpParseOptions(language, preprocessorSymbols: symbols), nullable, usings, includeExplicit, output,
             generators, additionalFiles, excludedInputs, unsupported, rootNamespace, assemblyName, buildProperties);

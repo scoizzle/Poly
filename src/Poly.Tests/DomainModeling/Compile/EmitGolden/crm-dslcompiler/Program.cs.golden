@@ -104,9 +104,9 @@ app.MapPost("/api/products", async (ProductDto dto, CrmDbContext db, ProductActi
     return Results.Created(string.Concat("/api/products/", System.Uri.EscapeDataString(productResult.Value.Sku)), productResult.Value);
 });
 
-app.MapGet("/api/leads", async (CrmDbContext db) => await db.Leads.AsNoTracking().Select(__row => new LeadReadDto(__row.Name, __row.Email, __row.Company, (__row.Account == null ? null : new AccountReadDto(__row.Account.Name, __row.Account.Industry, __row.Account.WonCount, __row.Account.OpenPipeline, __row.Account.ClosedTickets, null, null, System.Array.Empty<ContactReadDto>(), System.Array.Empty<OpportunityReadDto>(), System.Array.Empty<TicketReadDto>(), __row.Account.CurrentStage)), __row.CurrentStage)).ToListAsync().ConfigureAwait(false));
+app.MapGet("/api/leads", async (CrmDbContext db) => await db.Leads.AsNoTracking().Select(__row => new LeadReadDto(__row.Name, __row.Email, __row.Company, (__row.Account == null ? null : new AccountReadDto(__row.Account.Name, __row.Account.Industry, __row.Account.WonCount, __row.Account.OpenPipeline, __row.Account.ClosedTickets, null, null, false, false, false, __row.Account.CurrentStage)), __row.CurrentStage)).ToListAsync().ConfigureAwait(false));
 
-app.MapGet("/api/leads/{email}", async (string email, CrmDbContext db) => (await db.Leads.AsNoTracking().Where(__row => __row.Email == email).Select(__row => new LeadReadDto(__row.Name, __row.Email, __row.Company, (__row.Account == null ? null : new AccountReadDto(__row.Account.Name, __row.Account.Industry, __row.Account.WonCount, __row.Account.OpenPipeline, __row.Account.ClosedTickets, null, null, System.Array.Empty<ContactReadDto>(), System.Array.Empty<OpportunityReadDto>(), System.Array.Empty<TicketReadDto>(), __row.Account.CurrentStage)), __row.CurrentStage)).FirstOrDefaultAsync().ConfigureAwait(false) is LeadReadDto lead ? Results.Ok(lead) : StatusProblem(404, "Not Found")));
+app.MapGet("/api/leads/{email}", async (string email, CrmDbContext db) => (await db.Leads.AsNoTracking().Where(__row => __row.Email == email).Select(__row => new LeadReadDto(__row.Name, __row.Email, __row.Company, (__row.Account == null ? null : new AccountReadDto(__row.Account.Name, __row.Account.Industry, __row.Account.WonCount, __row.Account.OpenPipeline, __row.Account.ClosedTickets, null, null, false, false, false, __row.Account.CurrentStage)), __row.CurrentStage)).FirstOrDefaultAsync().ConfigureAwait(false) is LeadReadDto lead ? Results.Ok(lead) : StatusProblem(404, "Not Found")));
 
 app.MapPost("/api/leads", async (LeadDto dto, CrmDbContext db, LeadActions actions) => {
     if (dto.Email != null && dto.Email.Contains("/"))
@@ -121,9 +121,9 @@ app.MapPost("/api/leads", async (LeadDto dto, CrmDbContext db, LeadActions actio
     return Results.Created(string.Concat("/api/leads/", System.Uri.EscapeDataString(leadResult.Value.Email)), leadResult.Value);
 });
 
-app.MapGet("/api/accounts", async (CrmDbContext db) => await db.Accounts.AsNoTracking().GroupJoin(db.Accounts, __l0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l0, "ParentId"), __p0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p0, "Id"), (__l0, __r0) => new { Current = __l0, Parent = __r0 }).SelectMany(__g0 => __g0.Parent.DefaultIfEmpty(), (__h0, __p0) => new { Current = __h0.Current, Parent = __p0 }).Select(__row => new AccountReadDto(__row.Current.Name, __row.Current.Industry, __row.Current.WonCount, __row.Current.OpenPipeline, __row.Current.ClosedTickets, (__row.Parent == null ? null : new AccountReadDto(__row.Parent.Name, __row.Parent.Industry, __row.Parent.WonCount, __row.Parent.OpenPipeline, __row.Parent.ClosedTickets, null, null, System.Array.Empty<ContactReadDto>(), System.Array.Empty<OpportunityReadDto>(), System.Array.Empty<TicketReadDto>(), __row.Parent.CurrentStage)), (__row.Current.Hq == null ? null : new SiteReadDto(__row.Current.Hq.City, __row.Current.Hq.Region)), db.Contacts.Where(__c0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__c0, "AccountId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__row.Current, "Id")).Select(__c0 => new ContactReadDto(__c0.Name, __c0.Email, null!, __c0.CurrentStage)).ToList(), __row.Current.Opportunities.Select(__e1 => new OpportunityReadDto(__e1.Title, __e1.Amount, __e1.CloseBy, __e1.Probability, null!, null, System.Array.Empty<ActivityReadDto>(), System.Array.Empty<LineReadDto>(), System.Array.Empty<QuoteReadDto>(), __e1.CurrentStage)).ToList(), __row.Current.Tickets.Select(__e2 => new TicketReadDto(__e2.Subject, null!, __e2.CurrentStage)).ToList(), __row.Current.CurrentStage)).ToListAsync().ConfigureAwait(false));
+app.MapGet("/api/accounts", async (CrmDbContext db) => await db.Accounts.AsNoTracking().GroupJoin(db.Accounts, __l0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l0, "ParentId"), __p0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p0, "Id"), (__l0, __r0) => new { Current = __l0, Parent = __r0 }).SelectMany(__g0 => __g0.Parent.DefaultIfEmpty(), (__h0, __p0) => new { Current = __h0.Current, Parent = __p0 }).Select(__row => new AccountReadDto(__row.Current.Name, __row.Current.Industry, __row.Current.WonCount, __row.Current.OpenPipeline, __row.Current.ClosedTickets, (__row.Parent == null ? null : new AccountReadDto(__row.Parent.Name, __row.Parent.Industry, __row.Parent.WonCount, __row.Parent.OpenPipeline, __row.Parent.ClosedTickets, null, null, false, false, false, __row.Parent.CurrentStage)), (__row.Current.Hq == null ? null : new SiteReadDto(__row.Current.Hq.City, __row.Current.Hq.Region)), db.Contacts.Where(__c0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__c0, "AccountId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__row.Current, "Id")).Select(__c0 => new ContactReadDto(__c0.Name, __c0.Email, null!, __c0.CurrentStage)).ToList(), __row.Current.Opportunities.Select(__e1 => new OpportunityReadDto(__e1.Title, __e1.Amount, __e1.CloseBy, __e1.Probability, null!, null, false, false, false, __e1.CurrentStage)).ToList(), __row.Current.Tickets.Select(__e2 => new TicketReadDto(__e2.Subject, null!, __e2.CurrentStage)).ToList(), __row.Current.CurrentStage)).ToListAsync().ConfigureAwait(false));
 
-app.MapGet("/api/accounts/{id}", async (int id, CrmDbContext db) => (await db.Accounts.AsNoTracking().Where(__row => Microsoft.EntityFrameworkCore.EF.Property<int>(__row, "Id") == id).GroupJoin(db.Accounts, __l0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l0, "ParentId"), __p0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p0, "Id"), (__l0, __r0) => new { Current = __l0, Parent = __r0 }).SelectMany(__g0 => __g0.Parent.DefaultIfEmpty(), (__h0, __p0) => new { Current = __h0.Current, Parent = __p0 }).Select(__row => new AccountReadDto(__row.Current.Name, __row.Current.Industry, __row.Current.WonCount, __row.Current.OpenPipeline, __row.Current.ClosedTickets, (__row.Parent == null ? null : new AccountReadDto(__row.Parent.Name, __row.Parent.Industry, __row.Parent.WonCount, __row.Parent.OpenPipeline, __row.Parent.ClosedTickets, null, null, System.Array.Empty<ContactReadDto>(), System.Array.Empty<OpportunityReadDto>(), System.Array.Empty<TicketReadDto>(), __row.Parent.CurrentStage)), (__row.Current.Hq == null ? null : new SiteReadDto(__row.Current.Hq.City, __row.Current.Hq.Region)), db.Contacts.Where(__c3 => Microsoft.EntityFrameworkCore.EF.Property<int>(__c3, "AccountId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__row.Current, "Id")).Select(__c3 => new ContactReadDto(__c3.Name, __c3.Email, null!, __c3.CurrentStage)).ToList(), __row.Current.Opportunities.Select(__e4 => new OpportunityReadDto(__e4.Title, __e4.Amount, __e4.CloseBy, __e4.Probability, null!, null, System.Array.Empty<ActivityReadDto>(), System.Array.Empty<LineReadDto>(), System.Array.Empty<QuoteReadDto>(), __e4.CurrentStage)).ToList(), __row.Current.Tickets.Select(__e5 => new TicketReadDto(__e5.Subject, null!, __e5.CurrentStage)).ToList(), __row.Current.CurrentStage)).FirstOrDefaultAsync().ConfigureAwait(false) is AccountReadDto account ? Results.Ok(account) : StatusProblem(404, "Not Found")));
+app.MapGet("/api/accounts/{id}", async (int id, CrmDbContext db) => (await db.Accounts.AsNoTracking().Where(__row => Microsoft.EntityFrameworkCore.EF.Property<int>(__row, "Id") == id).GroupJoin(db.Accounts, __l0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l0, "ParentId"), __p0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p0, "Id"), (__l0, __r0) => new { Current = __l0, Parent = __r0 }).SelectMany(__g0 => __g0.Parent.DefaultIfEmpty(), (__h0, __p0) => new { Current = __h0.Current, Parent = __p0 }).Select(__row => new AccountReadDto(__row.Current.Name, __row.Current.Industry, __row.Current.WonCount, __row.Current.OpenPipeline, __row.Current.ClosedTickets, (__row.Parent == null ? null : new AccountReadDto(__row.Parent.Name, __row.Parent.Industry, __row.Parent.WonCount, __row.Parent.OpenPipeline, __row.Parent.ClosedTickets, null, null, false, false, false, __row.Parent.CurrentStage)), (__row.Current.Hq == null ? null : new SiteReadDto(__row.Current.Hq.City, __row.Current.Hq.Region)), db.Contacts.Where(__c3 => Microsoft.EntityFrameworkCore.EF.Property<int>(__c3, "AccountId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__row.Current, "Id")).Select(__c3 => new ContactReadDto(__c3.Name, __c3.Email, null!, __c3.CurrentStage)).ToList(), __row.Current.Opportunities.Select(__e4 => new OpportunityReadDto(__e4.Title, __e4.Amount, __e4.CloseBy, __e4.Probability, null!, null, false, false, false, __e4.CurrentStage)).ToList(), __row.Current.Tickets.Select(__e5 => new TicketReadDto(__e5.Subject, null!, __e5.CurrentStage)).ToList(), __row.Current.CurrentStage)).FirstOrDefaultAsync().ConfigureAwait(false) is AccountReadDto account ? Results.Ok(account) : StatusProblem(404, "Not Found")));
 
 app.MapPost("/api/accounts", async (AccountDto dto, CrmDbContext db, AccountActions actions) => {
     if (dto.Industry == null)
@@ -167,12 +167,12 @@ app.MapGet("/api/accounts/{id}/contacts", async (int id, CrmDbContext db) => {
     {
         return StatusProblem(404, "Not Found");
     }
-    var __children = await db.Accounts.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => db.Contacts.Where(__row => Microsoft.EntityFrameworkCore.EF.Property<int>(__row, "AccountId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id"))).AsNoTracking().Join(db.Accounts, __l0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l0, "AccountId"), __p0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p0, "Id"), (__l0, __p0) => new { Current = __l0, Account = __p0 }).Select(__row => new ContactReadDto(__row.Current.Name, __row.Current.Email, new AccountReadDto(__row.Account.Name, __row.Account.Industry, __row.Account.WonCount, __row.Account.OpenPipeline, __row.Account.ClosedTickets, null, null, __row.Account.Contacts.Take(1).Select(__e8 => (ContactReadDto)null!).ToList(), System.Array.Empty<OpportunityReadDto>(), System.Array.Empty<TicketReadDto>(), __row.Account.CurrentStage), __row.Current.CurrentStage)).ToListAsync().ConfigureAwait(false);
+    var __children = await db.Accounts.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => db.Contacts.Where(__row => Microsoft.EntityFrameworkCore.EF.Property<int>(__row, "AccountId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id"))).AsNoTracking().Join(db.Accounts, __l0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l0, "AccountId"), __p0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p0, "Id"), (__l0, __p0) => new { Current = __l0, Account = __p0 }).Select(__row => new ContactReadDto(__row.Current.Name, __row.Current.Email, new AccountReadDto(__row.Account.Name, __row.Account.Industry, __row.Account.WonCount, __row.Account.OpenPipeline, __row.Account.ClosedTickets, null, null, __row.Account.Contacts.Any(), false, false, __row.Account.CurrentStage), __row.Current.CurrentStage)).ToListAsync().ConfigureAwait(false);
     return Results.Ok(__children);
 });
 
 app.MapGet("/api/accounts/{id}/contacts/{email}", async (int id, string email, CrmDbContext db) => {
-    var __read = await db.Accounts.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => db.Contacts.Where(__row => Microsoft.EntityFrameworkCore.EF.Property<int>(__row, "AccountId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id"))).AsNoTracking().Where(__row => __row.Email == email).Join(db.Accounts, __l0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l0, "AccountId"), __p0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p0, "Id"), (__l0, __p0) => new { Current = __l0, Account = __p0 }).Select(__row => new ContactReadDto(__row.Current.Name, __row.Current.Email, new AccountReadDto(__row.Account.Name, __row.Account.Industry, __row.Account.WonCount, __row.Account.OpenPipeline, __row.Account.ClosedTickets, null, null, __row.Account.Contacts.Take(1).Select(__e9 => (ContactReadDto)null!).ToList(), System.Array.Empty<OpportunityReadDto>(), System.Array.Empty<TicketReadDto>(), __row.Account.CurrentStage), __row.Current.CurrentStage)).FirstOrDefaultAsync().ConfigureAwait(false);
+    var __read = await db.Accounts.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => db.Contacts.Where(__row => Microsoft.EntityFrameworkCore.EF.Property<int>(__row, "AccountId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id"))).AsNoTracking().Where(__row => __row.Email == email).Join(db.Accounts, __l0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l0, "AccountId"), __p0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p0, "Id"), (__l0, __p0) => new { Current = __l0, Account = __p0 }).Select(__row => new ContactReadDto(__row.Current.Name, __row.Current.Email, new AccountReadDto(__row.Account.Name, __row.Account.Industry, __row.Account.WonCount, __row.Account.OpenPipeline, __row.Account.ClosedTickets, null, null, __row.Account.Contacts.Any(), false, false, __row.Account.CurrentStage), __row.Current.CurrentStage)).FirstOrDefaultAsync().ConfigureAwait(false);
     if (__read == null)
     {
         return StatusProblem(404, "Not Found");
@@ -185,12 +185,12 @@ app.MapGet("/api/accounts/{id}/opportunities", async (int id, CrmDbContext db) =
     {
         return StatusProblem(404, "Not Found");
     }
-    var __children = await db.Accounts.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => __parent.Opportunities).AsNoTracking().GroupJoin(db.Contacts, __l0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l0, "ContactId"), __p0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p0, "Id"), (__l0, __r0) => new { Current = __l0, Contact = __r0 }).SelectMany(__g0 => __g0.Contact.DefaultIfEmpty(), (__h0, __p0) => new { Current = __h0.Current, Contact = __p0 }).Select(__row => new OpportunityReadDto(__row.Current.Title, __row.Current.Amount, __row.Current.CloseBy, __row.Current.Probability, new AccountReadDto(__row.Current.Account.Name, __row.Current.Account.Industry, __row.Current.Account.WonCount, __row.Current.Account.OpenPipeline, __row.Current.Account.ClosedTickets, null, null, System.Array.Empty<ContactReadDto>(), __row.Current.Account.Opportunities.Take(1).Select(__e10 => (OpportunityReadDto)null!).ToList(), System.Array.Empty<TicketReadDto>(), __row.Current.Account.CurrentStage), (__row.Contact == null ? null : new ContactReadDto(__row.Contact.Name, __row.Contact.Email, null!, __row.Contact.CurrentStage)), __row.Current.Activities.Select(__e11 => new ActivityReadDto(__e11.Subject, __e11.DueOn, null!, __e11.CurrentStage)).ToList(), __row.Current.Lines.Select(__e12 => new LineReadDto(__e12.Qty, __e12.UnitPrice, null!, null!)).ToList(), db.Quotes.Where(__c13 => Microsoft.EntityFrameworkCore.EF.Property<int>(__c13, "OpportunityId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__row.Current, "Id")).Select(__c13 => new QuoteReadDto(__c13.Title, __c13.Amount, null!, System.Array.Empty<QuoteLineReadDto>(), __c13.CurrentStage)).ToList(), __row.Current.CurrentStage)).ToListAsync().ConfigureAwait(false);
+    var __children = await db.Accounts.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => __parent.Opportunities).AsNoTracking().GroupJoin(db.Contacts, __l0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l0, "ContactId"), __p0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p0, "Id"), (__l0, __r0) => new { Current = __l0, Contact = __r0 }).SelectMany(__g0 => __g0.Contact.DefaultIfEmpty(), (__h0, __p0) => new { Current = __h0.Current, Contact = __p0 }).Select(__row => new OpportunityReadDto(__row.Current.Title, __row.Current.Amount, __row.Current.CloseBy, __row.Current.Probability, new AccountReadDto(__row.Current.Account.Name, __row.Current.Account.Industry, __row.Current.Account.WonCount, __row.Current.Account.OpenPipeline, __row.Current.Account.ClosedTickets, null, null, false, __row.Current.Account.Opportunities.Any(), false, __row.Current.Account.CurrentStage), (__row.Contact == null ? null : new ContactReadDto(__row.Contact.Name, __row.Contact.Email, null!, __row.Contact.CurrentStage)), __row.Current.Activities.Select(__e8 => new ActivityReadDto(__e8.Subject, __e8.DueOn, null!, __e8.CurrentStage)).ToList(), __row.Current.Lines.Select(__e9 => new LineReadDto(__e9.Qty, __e9.UnitPrice, null!, null!)).ToList(), db.Quotes.Where(__c10 => Microsoft.EntityFrameworkCore.EF.Property<int>(__c10, "OpportunityId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__row.Current, "Id")).Select(__c10 => new QuoteReadDto(__c10.Title, __c10.Amount, null!, false, __c10.CurrentStage)).ToList(), __row.Current.CurrentStage)).ToListAsync().ConfigureAwait(false);
     return Results.Ok(__children);
 });
 
 app.MapGet("/api/accounts/{id}/opportunities/{opportunityId}", async (int id, int opportunityId, CrmDbContext db) => {
-    var __read = await db.Accounts.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => __parent.Opportunities).AsNoTracking().Where(__row => Microsoft.EntityFrameworkCore.EF.Property<int>(__row, "Id") == opportunityId).GroupJoin(db.Contacts, __l0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l0, "ContactId"), __p0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p0, "Id"), (__l0, __r0) => new { Current = __l0, Contact = __r0 }).SelectMany(__g0 => __g0.Contact.DefaultIfEmpty(), (__h0, __p0) => new { Current = __h0.Current, Contact = __p0 }).Select(__row => new OpportunityReadDto(__row.Current.Title, __row.Current.Amount, __row.Current.CloseBy, __row.Current.Probability, new AccountReadDto(__row.Current.Account.Name, __row.Current.Account.Industry, __row.Current.Account.WonCount, __row.Current.Account.OpenPipeline, __row.Current.Account.ClosedTickets, null, null, System.Array.Empty<ContactReadDto>(), __row.Current.Account.Opportunities.Take(1).Select(__e14 => (OpportunityReadDto)null!).ToList(), System.Array.Empty<TicketReadDto>(), __row.Current.Account.CurrentStage), (__row.Contact == null ? null : new ContactReadDto(__row.Contact.Name, __row.Contact.Email, null!, __row.Contact.CurrentStage)), __row.Current.Activities.Select(__e15 => new ActivityReadDto(__e15.Subject, __e15.DueOn, null!, __e15.CurrentStage)).ToList(), __row.Current.Lines.Select(__e16 => new LineReadDto(__e16.Qty, __e16.UnitPrice, null!, null!)).ToList(), db.Quotes.Where(__c17 => Microsoft.EntityFrameworkCore.EF.Property<int>(__c17, "OpportunityId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__row.Current, "Id")).Select(__c17 => new QuoteReadDto(__c17.Title, __c17.Amount, null!, System.Array.Empty<QuoteLineReadDto>(), __c17.CurrentStage)).ToList(), __row.Current.CurrentStage)).FirstOrDefaultAsync().ConfigureAwait(false);
+    var __read = await db.Accounts.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => __parent.Opportunities).AsNoTracking().Where(__row => Microsoft.EntityFrameworkCore.EF.Property<int>(__row, "Id") == opportunityId).GroupJoin(db.Contacts, __l0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l0, "ContactId"), __p0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p0, "Id"), (__l0, __r0) => new { Current = __l0, Contact = __r0 }).SelectMany(__g0 => __g0.Contact.DefaultIfEmpty(), (__h0, __p0) => new { Current = __h0.Current, Contact = __p0 }).Select(__row => new OpportunityReadDto(__row.Current.Title, __row.Current.Amount, __row.Current.CloseBy, __row.Current.Probability, new AccountReadDto(__row.Current.Account.Name, __row.Current.Account.Industry, __row.Current.Account.WonCount, __row.Current.Account.OpenPipeline, __row.Current.Account.ClosedTickets, null, null, false, __row.Current.Account.Opportunities.Any(), false, __row.Current.Account.CurrentStage), (__row.Contact == null ? null : new ContactReadDto(__row.Contact.Name, __row.Contact.Email, null!, __row.Contact.CurrentStage)), __row.Current.Activities.Select(__e11 => new ActivityReadDto(__e11.Subject, __e11.DueOn, null!, __e11.CurrentStage)).ToList(), __row.Current.Lines.Select(__e12 => new LineReadDto(__e12.Qty, __e12.UnitPrice, null!, null!)).ToList(), db.Quotes.Where(__c13 => Microsoft.EntityFrameworkCore.EF.Property<int>(__c13, "OpportunityId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__row.Current, "Id")).Select(__c13 => new QuoteReadDto(__c13.Title, __c13.Amount, null!, false, __c13.CurrentStage)).ToList(), __row.Current.CurrentStage)).FirstOrDefaultAsync().ConfigureAwait(false);
     if (__read == null)
     {
         return StatusProblem(404, "Not Found");
@@ -203,12 +203,12 @@ app.MapGet("/api/opportunities/{id}/activities", async (int id, CrmDbContext db)
     {
         return StatusProblem(404, "Not Found");
     }
-    var __children = await db.Opportunities.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => __parent.Activities).AsNoTracking().Join(db.Opportunities, __l0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l0, "OpportunityId"), __p0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p0, "Id"), (__l0, __p0) => new { Current = __l0, Opportunity = __p0 }).Select(__row => new ActivityReadDto(__row.Current.Subject, __row.Current.DueOn, new OpportunityReadDto(__row.Opportunity.Title, __row.Opportunity.Amount, __row.Opportunity.CloseBy, __row.Opportunity.Probability, null!, null, __row.Opportunity.Activities.Take(1).Select(__e18 => (ActivityReadDto)null!).ToList(), System.Array.Empty<LineReadDto>(), System.Array.Empty<QuoteReadDto>(), __row.Opportunity.CurrentStage), __row.Current.CurrentStage)).ToListAsync().ConfigureAwait(false);
+    var __children = await db.Opportunities.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => __parent.Activities).AsNoTracking().Join(db.Opportunities, __l0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l0, "OpportunityId"), __p0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p0, "Id"), (__l0, __p0) => new { Current = __l0, Opportunity = __p0 }).Select(__row => new ActivityReadDto(__row.Current.Subject, __row.Current.DueOn, new OpportunityReadDto(__row.Opportunity.Title, __row.Opportunity.Amount, __row.Opportunity.CloseBy, __row.Opportunity.Probability, null!, null, __row.Opportunity.Activities.Any(), false, false, __row.Opportunity.CurrentStage), __row.Current.CurrentStage)).ToListAsync().ConfigureAwait(false);
     return Results.Ok(__children);
 });
 
 app.MapGet("/api/opportunities/{id}/activities/{activityId}", async (int id, int activityId, CrmDbContext db) => {
-    var __read = await db.Opportunities.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => __parent.Activities).AsNoTracking().Where(__row => Microsoft.EntityFrameworkCore.EF.Property<int>(__row, "Id") == activityId).Join(db.Opportunities, __l0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l0, "OpportunityId"), __p0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p0, "Id"), (__l0, __p0) => new { Current = __l0, Opportunity = __p0 }).Select(__row => new ActivityReadDto(__row.Current.Subject, __row.Current.DueOn, new OpportunityReadDto(__row.Opportunity.Title, __row.Opportunity.Amount, __row.Opportunity.CloseBy, __row.Opportunity.Probability, null!, null, __row.Opportunity.Activities.Take(1).Select(__e19 => (ActivityReadDto)null!).ToList(), System.Array.Empty<LineReadDto>(), System.Array.Empty<QuoteReadDto>(), __row.Opportunity.CurrentStage), __row.Current.CurrentStage)).FirstOrDefaultAsync().ConfigureAwait(false);
+    var __read = await db.Opportunities.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => __parent.Activities).AsNoTracking().Where(__row => Microsoft.EntityFrameworkCore.EF.Property<int>(__row, "Id") == activityId).Join(db.Opportunities, __l0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l0, "OpportunityId"), __p0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p0, "Id"), (__l0, __p0) => new { Current = __l0, Opportunity = __p0 }).Select(__row => new ActivityReadDto(__row.Current.Subject, __row.Current.DueOn, new OpportunityReadDto(__row.Opportunity.Title, __row.Opportunity.Amount, __row.Opportunity.CloseBy, __row.Opportunity.Probability, null!, null, __row.Opportunity.Activities.Any(), false, false, __row.Opportunity.CurrentStage), __row.Current.CurrentStage)).FirstOrDefaultAsync().ConfigureAwait(false);
     if (__read == null)
     {
         return StatusProblem(404, "Not Found");
@@ -221,12 +221,12 @@ app.MapGet("/api/opportunities/{id}/quotes", async (int id, CrmDbContext db) => 
     {
         return StatusProblem(404, "Not Found");
     }
-    var __children = await db.Opportunities.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => db.Quotes.Where(__row => Microsoft.EntityFrameworkCore.EF.Property<int>(__row, "OpportunityId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id"))).AsNoTracking().Join(db.Opportunities, __l0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l0, "OpportunityId"), __p0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p0, "Id"), (__l0, __p0) => new { Current = __l0, Opportunity = __p0 }).Select(__row => new QuoteReadDto(__row.Current.Title, __row.Current.Amount, new OpportunityReadDto(__row.Opportunity.Title, __row.Opportunity.Amount, __row.Opportunity.CloseBy, __row.Opportunity.Probability, null!, null, System.Array.Empty<ActivityReadDto>(), System.Array.Empty<LineReadDto>(), __row.Opportunity.Quotes.Take(1).Select(__e20 => (QuoteReadDto)null!).ToList(), __row.Opportunity.CurrentStage), db.QuoteLines.Where(__c21 => Microsoft.EntityFrameworkCore.EF.Property<int>(__c21, "QuoteId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__row.Current, "Id")).Select(__c21 => new QuoteLineReadDto(__c21.Qty, __c21.UnitPrice, null!, null!)).ToList(), __row.Current.CurrentStage)).ToListAsync().ConfigureAwait(false);
+    var __children = await db.Opportunities.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => db.Quotes.Where(__row => Microsoft.EntityFrameworkCore.EF.Property<int>(__row, "OpportunityId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id"))).AsNoTracking().Join(db.Opportunities, __l0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l0, "OpportunityId"), __p0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p0, "Id"), (__l0, __p0) => new { Current = __l0, Opportunity = __p0 }).Select(__row => new QuoteReadDto(__row.Current.Title, __row.Current.Amount, new OpportunityReadDto(__row.Opportunity.Title, __row.Opportunity.Amount, __row.Opportunity.CloseBy, __row.Opportunity.Probability, null!, null, false, false, __row.Opportunity.Quotes.Any(), __row.Opportunity.CurrentStage), db.QuoteLines.Where(__c14 => Microsoft.EntityFrameworkCore.EF.Property<int>(__c14, "QuoteId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__row.Current, "Id")).Select(__c14 => new QuoteLineReadDto(__c14.Qty, __c14.UnitPrice, null!, null!)).ToList(), __row.Current.CurrentStage)).ToListAsync().ConfigureAwait(false);
     return Results.Ok(__children);
 });
 
 app.MapGet("/api/opportunities/{id}/quotes/{quoteId}", async (int id, int quoteId, CrmDbContext db) => {
-    var __read = await db.Opportunities.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => db.Quotes.Where(__row => Microsoft.EntityFrameworkCore.EF.Property<int>(__row, "OpportunityId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id"))).AsNoTracking().Where(__row => Microsoft.EntityFrameworkCore.EF.Property<int>(__row, "Id") == quoteId).Join(db.Opportunities, __l0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l0, "OpportunityId"), __p0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p0, "Id"), (__l0, __p0) => new { Current = __l0, Opportunity = __p0 }).Select(__row => new QuoteReadDto(__row.Current.Title, __row.Current.Amount, new OpportunityReadDto(__row.Opportunity.Title, __row.Opportunity.Amount, __row.Opportunity.CloseBy, __row.Opportunity.Probability, null!, null, System.Array.Empty<ActivityReadDto>(), System.Array.Empty<LineReadDto>(), __row.Opportunity.Quotes.Take(1).Select(__e22 => (QuoteReadDto)null!).ToList(), __row.Opportunity.CurrentStage), db.QuoteLines.Where(__c23 => Microsoft.EntityFrameworkCore.EF.Property<int>(__c23, "QuoteId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__row.Current, "Id")).Select(__c23 => new QuoteLineReadDto(__c23.Qty, __c23.UnitPrice, null!, null!)).ToList(), __row.Current.CurrentStage)).FirstOrDefaultAsync().ConfigureAwait(false);
+    var __read = await db.Opportunities.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => db.Quotes.Where(__row => Microsoft.EntityFrameworkCore.EF.Property<int>(__row, "OpportunityId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id"))).AsNoTracking().Where(__row => Microsoft.EntityFrameworkCore.EF.Property<int>(__row, "Id") == quoteId).Join(db.Opportunities, __l0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l0, "OpportunityId"), __p0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p0, "Id"), (__l0, __p0) => new { Current = __l0, Opportunity = __p0 }).Select(__row => new QuoteReadDto(__row.Current.Title, __row.Current.Amount, new OpportunityReadDto(__row.Opportunity.Title, __row.Opportunity.Amount, __row.Opportunity.CloseBy, __row.Opportunity.Probability, null!, null, false, false, __row.Opportunity.Quotes.Any(), __row.Opportunity.CurrentStage), db.QuoteLines.Where(__c15 => Microsoft.EntityFrameworkCore.EF.Property<int>(__c15, "QuoteId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__row.Current, "Id")).Select(__c15 => new QuoteLineReadDto(__c15.Qty, __c15.UnitPrice, null!, null!)).ToList(), __row.Current.CurrentStage)).FirstOrDefaultAsync().ConfigureAwait(false);
     if (__read == null)
     {
         return StatusProblem(404, "Not Found");
@@ -239,12 +239,12 @@ app.MapGet("/api/campaigns/{id}/members", async (int id, CrmDbContext db) => {
     {
         return StatusProblem(404, "Not Found");
     }
-    var __children = await db.Campaigns.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => db.CampaignMembers.Where(__row => Microsoft.EntityFrameworkCore.EF.Property<int>(__row, "CampaignId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id"))).AsNoTracking().Join(db.Contacts, __l0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l0, "ContactId"), __p0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p0, "Id"), (__l0, __p0) => new { Current = __l0, Contact = __p0 }).Join(db.Campaigns, __l1 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l1.Current, "CampaignId"), __p1 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p1, "Id"), (__l1, __p1) => new { Current = __l1, Campaign = __p1 }).Select(__row => new CampaignMemberReadDto(new ContactReadDto(__row.Current.Contact.Name, __row.Current.Contact.Email, null!, __row.Current.Contact.CurrentStage), new CampaignReadDto(__row.Campaign.Name, __row.Campaign.Members.Take(1).Select(__e24 => (CampaignMemberReadDto)null!).ToList(), __row.Campaign.CurrentStage))).ToListAsync().ConfigureAwait(false);
+    var __children = await db.Campaigns.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => db.CampaignMembers.Where(__row => Microsoft.EntityFrameworkCore.EF.Property<int>(__row, "CampaignId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id"))).AsNoTracking().Join(db.Contacts, __l0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l0, "ContactId"), __p0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p0, "Id"), (__l0, __p0) => new { Current = __l0, Contact = __p0 }).Join(db.Campaigns, __l1 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l1.Current, "CampaignId"), __p1 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p1, "Id"), (__l1, __p1) => new { Current = __l1, Campaign = __p1 }).Select(__row => new CampaignMemberReadDto(new ContactReadDto(__row.Current.Contact.Name, __row.Current.Contact.Email, null!, __row.Current.Contact.CurrentStage), new CampaignReadDto(__row.Campaign.Name, __row.Campaign.Members.Any(), __row.Campaign.CurrentStage))).ToListAsync().ConfigureAwait(false);
     return Results.Ok(__children);
 });
 
 app.MapGet("/api/campaigns/{id}/members/{campaignMemberId}", async (int id, int campaignMemberId, CrmDbContext db) => {
-    var __read = await db.Campaigns.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => db.CampaignMembers.Where(__row => Microsoft.EntityFrameworkCore.EF.Property<int>(__row, "CampaignId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id"))).AsNoTracking().Where(__row => Microsoft.EntityFrameworkCore.EF.Property<int>(__row, "Id") == campaignMemberId).Join(db.Contacts, __l0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l0, "ContactId"), __p0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p0, "Id"), (__l0, __p0) => new { Current = __l0, Contact = __p0 }).Join(db.Campaigns, __l1 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l1.Current, "CampaignId"), __p1 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p1, "Id"), (__l1, __p1) => new { Current = __l1, Campaign = __p1 }).Select(__row => new CampaignMemberReadDto(new ContactReadDto(__row.Current.Contact.Name, __row.Current.Contact.Email, null!, __row.Current.Contact.CurrentStage), new CampaignReadDto(__row.Campaign.Name, __row.Campaign.Members.Take(1).Select(__e25 => (CampaignMemberReadDto)null!).ToList(), __row.Campaign.CurrentStage))).FirstOrDefaultAsync().ConfigureAwait(false);
+    var __read = await db.Campaigns.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => db.CampaignMembers.Where(__row => Microsoft.EntityFrameworkCore.EF.Property<int>(__row, "CampaignId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id"))).AsNoTracking().Where(__row => Microsoft.EntityFrameworkCore.EF.Property<int>(__row, "Id") == campaignMemberId).Join(db.Contacts, __l0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l0, "ContactId"), __p0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p0, "Id"), (__l0, __p0) => new { Current = __l0, Contact = __p0 }).Join(db.Campaigns, __l1 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l1.Current, "CampaignId"), __p1 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p1, "Id"), (__l1, __p1) => new { Current = __l1, Campaign = __p1 }).Select(__row => new CampaignMemberReadDto(new ContactReadDto(__row.Current.Contact.Name, __row.Current.Contact.Email, null!, __row.Current.Contact.CurrentStage), new CampaignReadDto(__row.Campaign.Name, __row.Campaign.Members.Any(), __row.Campaign.CurrentStage))).FirstOrDefaultAsync().ConfigureAwait(false);
     if (__read == null)
     {
         return StatusProblem(404, "Not Found");
@@ -257,12 +257,12 @@ app.MapGet("/api/accounts/{id}/tickets", async (int id, CrmDbContext db) => {
     {
         return StatusProblem(404, "Not Found");
     }
-    var __children = await db.Accounts.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => __parent.Tickets).AsNoTracking().Select(__row => new TicketReadDto(__row.Subject, new AccountReadDto(__row.Account.Name, __row.Account.Industry, __row.Account.WonCount, __row.Account.OpenPipeline, __row.Account.ClosedTickets, null, null, System.Array.Empty<ContactReadDto>(), System.Array.Empty<OpportunityReadDto>(), __row.Account.Tickets.Take(1).Select(__e26 => (TicketReadDto)null!).ToList(), __row.Account.CurrentStage), __row.CurrentStage)).ToListAsync().ConfigureAwait(false);
+    var __children = await db.Accounts.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => __parent.Tickets).AsNoTracking().Select(__row => new TicketReadDto(__row.Subject, new AccountReadDto(__row.Account.Name, __row.Account.Industry, __row.Account.WonCount, __row.Account.OpenPipeline, __row.Account.ClosedTickets, null, null, false, false, __row.Account.Tickets.Any(), __row.Account.CurrentStage), __row.CurrentStage)).ToListAsync().ConfigureAwait(false);
     return Results.Ok(__children);
 });
 
 app.MapGet("/api/accounts/{id}/tickets/{ticketId}", async (int id, int ticketId, CrmDbContext db) => {
-    var __read = await db.Accounts.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => __parent.Tickets).AsNoTracking().Where(__row => Microsoft.EntityFrameworkCore.EF.Property<int>(__row, "Id") == ticketId).Select(__row => new TicketReadDto(__row.Subject, new AccountReadDto(__row.Account.Name, __row.Account.Industry, __row.Account.WonCount, __row.Account.OpenPipeline, __row.Account.ClosedTickets, null, null, System.Array.Empty<ContactReadDto>(), System.Array.Empty<OpportunityReadDto>(), __row.Account.Tickets.Take(1).Select(__e27 => (TicketReadDto)null!).ToList(), __row.Account.CurrentStage), __row.CurrentStage)).FirstOrDefaultAsync().ConfigureAwait(false);
+    var __read = await db.Accounts.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => __parent.Tickets).AsNoTracking().Where(__row => Microsoft.EntityFrameworkCore.EF.Property<int>(__row, "Id") == ticketId).Select(__row => new TicketReadDto(__row.Subject, new AccountReadDto(__row.Account.Name, __row.Account.Industry, __row.Account.WonCount, __row.Account.OpenPipeline, __row.Account.ClosedTickets, null, null, false, false, __row.Account.Tickets.Any(), __row.Account.CurrentStage), __row.CurrentStage)).FirstOrDefaultAsync().ConfigureAwait(false);
     if (__read == null)
     {
         return StatusProblem(404, "Not Found");
@@ -275,12 +275,12 @@ app.MapGet("/api/opportunities/{id}/lines", async (int id, CrmDbContext db) => {
     {
         return StatusProblem(404, "Not Found");
     }
-    var __children = await db.Opportunities.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => __parent.Lines).AsNoTracking().Join(db.Products, __l0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l0, "ProductId"), __p0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p0, "Id"), (__l0, __p0) => new { Current = __l0, Product = __p0 }).Join(db.Opportunities, __l1 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l1.Current, "OpportunityId"), __p1 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p1, "Id"), (__l1, __p1) => new { Current = __l1, Opportunity = __p1 }).Select(__row => new LineReadDto(__row.Current.Current.Qty, __row.Current.Current.UnitPrice, new ProductReadDto(__row.Current.Product.Sku, __row.Current.Product.Name, __row.Current.Product.ListPrice), new OpportunityReadDto(__row.Opportunity.Title, __row.Opportunity.Amount, __row.Opportunity.CloseBy, __row.Opportunity.Probability, null!, null, System.Array.Empty<ActivityReadDto>(), __row.Opportunity.Lines.Take(1).Select(__e28 => (LineReadDto)null!).ToList(), System.Array.Empty<QuoteReadDto>(), __row.Opportunity.CurrentStage))).ToListAsync().ConfigureAwait(false);
+    var __children = await db.Opportunities.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => __parent.Lines).AsNoTracking().Join(db.Products, __l0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l0, "ProductId"), __p0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p0, "Id"), (__l0, __p0) => new { Current = __l0, Product = __p0 }).Join(db.Opportunities, __l1 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l1.Current, "OpportunityId"), __p1 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p1, "Id"), (__l1, __p1) => new { Current = __l1, Opportunity = __p1 }).Select(__row => new LineReadDto(__row.Current.Current.Qty, __row.Current.Current.UnitPrice, new ProductReadDto(__row.Current.Product.Sku, __row.Current.Product.Name, __row.Current.Product.ListPrice), new OpportunityReadDto(__row.Opportunity.Title, __row.Opportunity.Amount, __row.Opportunity.CloseBy, __row.Opportunity.Probability, null!, null, false, __row.Opportunity.Lines.Any(), false, __row.Opportunity.CurrentStage))).ToListAsync().ConfigureAwait(false);
     return Results.Ok(__children);
 });
 
 app.MapGet("/api/opportunities/{id}/lines/{lineId}", async (int id, int lineId, CrmDbContext db) => {
-    var __read = await db.Opportunities.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => __parent.Lines).AsNoTracking().Where(__row => Microsoft.EntityFrameworkCore.EF.Property<int>(__row, "Id") == lineId).Join(db.Products, __l0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l0, "ProductId"), __p0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p0, "Id"), (__l0, __p0) => new { Current = __l0, Product = __p0 }).Join(db.Opportunities, __l1 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l1.Current, "OpportunityId"), __p1 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p1, "Id"), (__l1, __p1) => new { Current = __l1, Opportunity = __p1 }).Select(__row => new LineReadDto(__row.Current.Current.Qty, __row.Current.Current.UnitPrice, new ProductReadDto(__row.Current.Product.Sku, __row.Current.Product.Name, __row.Current.Product.ListPrice), new OpportunityReadDto(__row.Opportunity.Title, __row.Opportunity.Amount, __row.Opportunity.CloseBy, __row.Opportunity.Probability, null!, null, System.Array.Empty<ActivityReadDto>(), __row.Opportunity.Lines.Take(1).Select(__e29 => (LineReadDto)null!).ToList(), System.Array.Empty<QuoteReadDto>(), __row.Opportunity.CurrentStage))).FirstOrDefaultAsync().ConfigureAwait(false);
+    var __read = await db.Opportunities.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => __parent.Lines).AsNoTracking().Where(__row => Microsoft.EntityFrameworkCore.EF.Property<int>(__row, "Id") == lineId).Join(db.Products, __l0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l0, "ProductId"), __p0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p0, "Id"), (__l0, __p0) => new { Current = __l0, Product = __p0 }).Join(db.Opportunities, __l1 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l1.Current, "OpportunityId"), __p1 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p1, "Id"), (__l1, __p1) => new { Current = __l1, Opportunity = __p1 }).Select(__row => new LineReadDto(__row.Current.Current.Qty, __row.Current.Current.UnitPrice, new ProductReadDto(__row.Current.Product.Sku, __row.Current.Product.Name, __row.Current.Product.ListPrice), new OpportunityReadDto(__row.Opportunity.Title, __row.Opportunity.Amount, __row.Opportunity.CloseBy, __row.Opportunity.Probability, null!, null, false, __row.Opportunity.Lines.Any(), false, __row.Opportunity.CurrentStage))).FirstOrDefaultAsync().ConfigureAwait(false);
     if (__read == null)
     {
         return StatusProblem(404, "Not Found");
@@ -293,12 +293,12 @@ app.MapGet("/api/quotes/{id}/lines", async (int id, CrmDbContext db) => {
     {
         return StatusProblem(404, "Not Found");
     }
-    var __children = await db.Quotes.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => db.QuoteLines.Where(__row => Microsoft.EntityFrameworkCore.EF.Property<int>(__row, "QuoteId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id"))).AsNoTracking().Join(db.Products, __l0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l0, "ProductId"), __p0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p0, "Id"), (__l0, __p0) => new { Current = __l0, Product = __p0 }).Join(db.Quotes, __l1 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l1.Current, "QuoteId"), __p1 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p1, "Id"), (__l1, __p1) => new { Current = __l1, Quote = __p1 }).Select(__row => new QuoteLineReadDto(__row.Current.Current.Qty, __row.Current.Current.UnitPrice, new ProductReadDto(__row.Current.Product.Sku, __row.Current.Product.Name, __row.Current.Product.ListPrice), new QuoteReadDto(__row.Quote.Title, __row.Quote.Amount, null!, __row.Quote.Lines.Take(1).Select(__e30 => (QuoteLineReadDto)null!).ToList(), __row.Quote.CurrentStage))).ToListAsync().ConfigureAwait(false);
+    var __children = await db.Quotes.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => db.QuoteLines.Where(__row => Microsoft.EntityFrameworkCore.EF.Property<int>(__row, "QuoteId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id"))).AsNoTracking().Join(db.Products, __l0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l0, "ProductId"), __p0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p0, "Id"), (__l0, __p0) => new { Current = __l0, Product = __p0 }).Join(db.Quotes, __l1 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l1.Current, "QuoteId"), __p1 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p1, "Id"), (__l1, __p1) => new { Current = __l1, Quote = __p1 }).Select(__row => new QuoteLineReadDto(__row.Current.Current.Qty, __row.Current.Current.UnitPrice, new ProductReadDto(__row.Current.Product.Sku, __row.Current.Product.Name, __row.Current.Product.ListPrice), new QuoteReadDto(__row.Quote.Title, __row.Quote.Amount, null!, __row.Quote.Lines.Any(), __row.Quote.CurrentStage))).ToListAsync().ConfigureAwait(false);
     return Results.Ok(__children);
 });
 
 app.MapGet("/api/quotes/{id}/lines/{quoteLineId}", async (int id, int quoteLineId, CrmDbContext db) => {
-    var __read = await db.Quotes.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => db.QuoteLines.Where(__row => Microsoft.EntityFrameworkCore.EF.Property<int>(__row, "QuoteId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id"))).AsNoTracking().Where(__row => Microsoft.EntityFrameworkCore.EF.Property<int>(__row, "Id") == quoteLineId).Join(db.Products, __l0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l0, "ProductId"), __p0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p0, "Id"), (__l0, __p0) => new { Current = __l0, Product = __p0 }).Join(db.Quotes, __l1 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l1.Current, "QuoteId"), __p1 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p1, "Id"), (__l1, __p1) => new { Current = __l1, Quote = __p1 }).Select(__row => new QuoteLineReadDto(__row.Current.Current.Qty, __row.Current.Current.UnitPrice, new ProductReadDto(__row.Current.Product.Sku, __row.Current.Product.Name, __row.Current.Product.ListPrice), new QuoteReadDto(__row.Quote.Title, __row.Quote.Amount, null!, __row.Quote.Lines.Take(1).Select(__e31 => (QuoteLineReadDto)null!).ToList(), __row.Quote.CurrentStage))).FirstOrDefaultAsync().ConfigureAwait(false);
+    var __read = await db.Quotes.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => db.QuoteLines.Where(__row => Microsoft.EntityFrameworkCore.EF.Property<int>(__row, "QuoteId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id"))).AsNoTracking().Where(__row => Microsoft.EntityFrameworkCore.EF.Property<int>(__row, "Id") == quoteLineId).Join(db.Products, __l0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l0, "ProductId"), __p0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p0, "Id"), (__l0, __p0) => new { Current = __l0, Product = __p0 }).Join(db.Quotes, __l1 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l1.Current, "QuoteId"), __p1 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p1, "Id"), (__l1, __p1) => new { Current = __l1, Quote = __p1 }).Select(__row => new QuoteLineReadDto(__row.Current.Current.Qty, __row.Current.Current.UnitPrice, new ProductReadDto(__row.Current.Product.Sku, __row.Current.Product.Name, __row.Current.Product.ListPrice), new QuoteReadDto(__row.Quote.Title, __row.Quote.Amount, null!, __row.Quote.Lines.Any(), __row.Quote.CurrentStage))).FirstOrDefaultAsync().ConfigureAwait(false);
     if (__read == null)
     {
         return StatusProblem(404, "Not Found");
@@ -536,15 +536,13 @@ app.MapPost("/api/accounts/{id}/contacts/{email}/retire", async (int id, string 
     {
         return StatusProblem(404, "Not Found", "Account not found");
     }
-    await db.Entry(parentEntity).Reference(e => e.Parent).LoadAsync();
     await db.Entry(parentEntity).Reference(e => e.Hq).LoadAsync();
     var entity = await db.Contacts.FirstOrDefaultAsync(e => e.Email == email);
     if (entity == null)
     {
         return StatusProblem(404, "Not Found", "Contact not found");
     }
-    await db.Entry(parentEntity).Collection(e => e.Contacts).LoadAsync();
-    if (!parentEntity.Contacts.Any(e => e == entity))
+    if (!await db.Contacts.AnyAsync(__mc => __mc.Email == email && db.Accounts.Any(__mp => Microsoft.EntityFrameworkCore.EF.Property<int>(__mp, "Id") == id && Microsoft.EntityFrameworkCore.EF.Property<int>(__mc, "AccountId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__mp, "Id"))).ConfigureAwait(false))
     {
         return StatusProblem(404, "Not Found", "Contact not found for this Account");
     }
@@ -572,15 +570,13 @@ app.MapPost("/api/accounts/{id}/contacts/{email}/reactivate", async (int id, str
     {
         return StatusProblem(404, "Not Found", "Account not found");
     }
-    await db.Entry(parentEntity).Reference(e => e.Parent).LoadAsync();
     await db.Entry(parentEntity).Reference(e => e.Hq).LoadAsync();
     var entity = await db.Contacts.FirstOrDefaultAsync(e => e.Email == email);
     if (entity == null)
     {
         return StatusProblem(404, "Not Found", "Contact not found");
     }
-    await db.Entry(parentEntity).Collection(e => e.Contacts).LoadAsync();
-    if (!parentEntity.Contacts.Any(e => e == entity))
+    if (!await db.Contacts.AnyAsync(__mc => __mc.Email == email && db.Accounts.Any(__mp => Microsoft.EntityFrameworkCore.EF.Property<int>(__mp, "Id") == id && Microsoft.EntityFrameworkCore.EF.Property<int>(__mc, "AccountId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__mp, "Id"))).ConfigureAwait(false))
     {
         return StatusProblem(404, "Not Found", "Contact not found for this Account");
     }
@@ -608,15 +604,13 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/completeopenwork",
     {
         return StatusProblem(404, "Not Found", "Account not found");
     }
-    await db.Entry(parentEntity).Reference(e => e.Parent).LoadAsync();
     await db.Entry(parentEntity).Reference(e => e.Hq).LoadAsync();
     var entity = await db.Opportunities.FindAsync(opportunityId);
     if (entity == null)
     {
         return StatusProblem(404, "Not Found", "Opportunity not found");
     }
-    await db.Entry(parentEntity).Collection(e => e.Opportunities).LoadAsync();
-    if (!parentEntity.Opportunities.Any(e => e == entity))
+    if (!await db.Opportunities.AnyAsync(__mc => Microsoft.EntityFrameworkCore.EF.Property<int>(__mc, "Id") == opportunityId && db.Accounts.Any(__mp => Microsoft.EntityFrameworkCore.EF.Property<int>(__mp, "Id") == id && Microsoft.EntityFrameworkCore.EF.Property<int>(__mc, "AccountId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__mp, "Id"))).ConfigureAwait(false))
     {
         return StatusProblem(404, "Not Found", "Opportunity not found for this Account");
     }
@@ -644,15 +638,13 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/propose", async (i
     {
         return StatusProblem(404, "Not Found", "Account not found");
     }
-    await db.Entry(parentEntity).Reference(e => e.Parent).LoadAsync();
     await db.Entry(parentEntity).Reference(e => e.Hq).LoadAsync();
     var entity = await db.Opportunities.FindAsync(opportunityId);
     if (entity == null)
     {
         return StatusProblem(404, "Not Found", "Opportunity not found");
     }
-    await db.Entry(parentEntity).Collection(e => e.Opportunities).LoadAsync();
-    if (!parentEntity.Opportunities.Any(e => e == entity))
+    if (!await db.Opportunities.AnyAsync(__mc => Microsoft.EntityFrameworkCore.EF.Property<int>(__mc, "Id") == opportunityId && db.Accounts.Any(__mp => Microsoft.EntityFrameworkCore.EF.Property<int>(__mp, "Id") == id && Microsoft.EntityFrameworkCore.EF.Property<int>(__mc, "AccountId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__mp, "Id"))).ConfigureAwait(false))
     {
         return StatusProblem(404, "Not Found", "Opportunity not found for this Account");
     }
@@ -680,15 +672,13 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/lose", async (int 
     {
         return StatusProblem(404, "Not Found", "Account not found");
     }
-    await db.Entry(parentEntity).Reference(e => e.Parent).LoadAsync();
     await db.Entry(parentEntity).Reference(e => e.Hq).LoadAsync();
     var entity = await db.Opportunities.FindAsync(opportunityId);
     if (entity == null)
     {
         return StatusProblem(404, "Not Found", "Opportunity not found");
     }
-    await db.Entry(parentEntity).Collection(e => e.Opportunities).LoadAsync();
-    if (!parentEntity.Opportunities.Any(e => e == entity))
+    if (!await db.Opportunities.AnyAsync(__mc => Microsoft.EntityFrameworkCore.EF.Property<int>(__mc, "Id") == opportunityId && db.Accounts.Any(__mp => Microsoft.EntityFrameworkCore.EF.Property<int>(__mp, "Id") == id && Microsoft.EntityFrameworkCore.EF.Property<int>(__mc, "AccountId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__mp, "Id"))).ConfigureAwait(false))
     {
         return StatusProblem(404, "Not Found", "Opportunity not found for this Account");
     }
@@ -716,15 +706,13 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/log", async (int i
     {
         return StatusProblem(404, "Not Found", "Account not found");
     }
-    await db.Entry(parentEntity).Reference(e => e.Parent).LoadAsync();
     await db.Entry(parentEntity).Reference(e => e.Hq).LoadAsync();
     var entity = await db.Opportunities.FindAsync(opportunityId);
     if (entity == null)
     {
         return StatusProblem(404, "Not Found", "Opportunity not found");
     }
-    await db.Entry(parentEntity).Collection(e => e.Opportunities).LoadAsync();
-    if (!parentEntity.Opportunities.Any(e => e == entity))
+    if (!await db.Opportunities.AnyAsync(__mc => Microsoft.EntityFrameworkCore.EF.Property<int>(__mc, "Id") == opportunityId && db.Accounts.Any(__mp => Microsoft.EntityFrameworkCore.EF.Property<int>(__mp, "Id") == id && Microsoft.EntityFrameworkCore.EF.Property<int>(__mc, "AccountId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__mp, "Id"))).ConfigureAwait(false))
     {
         return StatusProblem(404, "Not Found", "Opportunity not found for this Account");
     }
@@ -752,15 +740,13 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/addline", async (i
     {
         return StatusProblem(404, "Not Found", "Account not found");
     }
-    await db.Entry(parentEntity).Reference(e => e.Parent).LoadAsync();
     await db.Entry(parentEntity).Reference(e => e.Hq).LoadAsync();
     var entity = await db.Opportunities.FindAsync(opportunityId);
     if (entity == null)
     {
         return StatusProblem(404, "Not Found", "Opportunity not found");
     }
-    await db.Entry(parentEntity).Collection(e => e.Opportunities).LoadAsync();
-    if (!parentEntity.Opportunities.Any(e => e == entity))
+    if (!await db.Opportunities.AnyAsync(__mc => Microsoft.EntityFrameworkCore.EF.Property<int>(__mc, "Id") == opportunityId && db.Accounts.Any(__mp => Microsoft.EntityFrameworkCore.EF.Property<int>(__mp, "Id") == id && Microsoft.EntityFrameworkCore.EF.Property<int>(__mc, "AccountId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__mp, "Id"))).ConfigureAwait(false))
     {
         return StatusProblem(404, "Not Found", "Opportunity not found for this Account");
     }
@@ -796,15 +782,13 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/quotedeal", async 
     {
         return StatusProblem(404, "Not Found", "Account not found");
     }
-    await db.Entry(parentEntity).Reference(e => e.Parent).LoadAsync();
     await db.Entry(parentEntity).Reference(e => e.Hq).LoadAsync();
     var entity = await db.Opportunities.FindAsync(opportunityId);
     if (entity == null)
     {
         return StatusProblem(404, "Not Found", "Opportunity not found");
     }
-    await db.Entry(parentEntity).Collection(e => e.Opportunities).LoadAsync();
-    if (!parentEntity.Opportunities.Any(e => e == entity))
+    if (!await db.Opportunities.AnyAsync(__mc => Microsoft.EntityFrameworkCore.EF.Property<int>(__mc, "Id") == opportunityId && db.Accounts.Any(__mp => Microsoft.EntityFrameworkCore.EF.Property<int>(__mp, "Id") == id && Microsoft.EntityFrameworkCore.EF.Property<int>(__mc, "AccountId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__mp, "Id"))).ConfigureAwait(false))
     {
         return StatusProblem(404, "Not Found", "Opportunity not found for this Account");
     }
@@ -832,15 +816,13 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/commit", async (in
     {
         return StatusProblem(404, "Not Found", "Account not found");
     }
-    await db.Entry(parentEntity).Reference(e => e.Parent).LoadAsync();
     await db.Entry(parentEntity).Reference(e => e.Hq).LoadAsync();
     var entity = await db.Opportunities.FindAsync(opportunityId);
     if (entity == null)
     {
         return StatusProblem(404, "Not Found", "Opportunity not found");
     }
-    await db.Entry(parentEntity).Collection(e => e.Opportunities).LoadAsync();
-    if (!parentEntity.Opportunities.Any(e => e == entity))
+    if (!await db.Opportunities.AnyAsync(__mc => Microsoft.EntityFrameworkCore.EF.Property<int>(__mc, "Id") == opportunityId && db.Accounts.Any(__mp => Microsoft.EntityFrameworkCore.EF.Property<int>(__mp, "Id") == id && Microsoft.EntityFrameworkCore.EF.Property<int>(__mc, "AccountId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__mp, "Id"))).ConfigureAwait(false))
     {
         return StatusProblem(404, "Not Found", "Opportunity not found for this Account");
     }
@@ -868,15 +850,13 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/win", async (int i
     {
         return StatusProblem(404, "Not Found", "Account not found");
     }
-    await db.Entry(parentEntity).Reference(e => e.Parent).LoadAsync();
     await db.Entry(parentEntity).Reference(e => e.Hq).LoadAsync();
     var entity = await db.Opportunities.FindAsync(opportunityId);
     if (entity == null)
     {
         return StatusProblem(404, "Not Found", "Opportunity not found");
     }
-    await db.Entry(parentEntity).Collection(e => e.Opportunities).LoadAsync();
-    if (!parentEntity.Opportunities.Any(e => e == entity))
+    if (!await db.Opportunities.AnyAsync(__mc => Microsoft.EntityFrameworkCore.EF.Property<int>(__mc, "Id") == opportunityId && db.Accounts.Any(__mp => Microsoft.EntityFrameworkCore.EF.Property<int>(__mp, "Id") == id && Microsoft.EntityFrameworkCore.EF.Property<int>(__mc, "AccountId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__mp, "Id"))).ConfigureAwait(false))
     {
         return StatusProblem(404, "Not Found", "Opportunity not found for this Account");
     }
@@ -904,15 +884,13 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/capture", async (i
     {
         return StatusProblem(404, "Not Found", "Account not found");
     }
-    await db.Entry(parentEntity).Reference(e => e.Parent).LoadAsync();
     await db.Entry(parentEntity).Reference(e => e.Hq).LoadAsync();
     var entity = await db.Opportunities.FindAsync(opportunityId);
     if (entity == null)
     {
         return StatusProblem(404, "Not Found", "Opportunity not found");
     }
-    await db.Entry(parentEntity).Collection(e => e.Opportunities).LoadAsync();
-    if (!parentEntity.Opportunities.Any(e => e == entity))
+    if (!await db.Opportunities.AnyAsync(__mc => Microsoft.EntityFrameworkCore.EF.Property<int>(__mc, "Id") == opportunityId && db.Accounts.Any(__mp => Microsoft.EntityFrameworkCore.EF.Property<int>(__mp, "Id") == id && Microsoft.EntityFrameworkCore.EF.Property<int>(__mc, "AccountId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__mp, "Id"))).ConfigureAwait(false))
     {
         return StatusProblem(404, "Not Found", "Opportunity not found for this Account");
     }
@@ -941,14 +919,12 @@ app.MapPost("/api/opportunities/{id}/activities/{activityId}/snooze", async (int
         return StatusProblem(404, "Not Found", "Opportunity not found");
     }
     await db.Entry(parentEntity).Reference(e => e.Account).LoadAsync();
-    await db.Entry(parentEntity).Reference(e => e.Contact).LoadAsync();
     var entity = await db.Activities.FindAsync(activityId);
     if (entity == null)
     {
         return StatusProblem(404, "Not Found", "Activity not found");
     }
-    await db.Entry(parentEntity).Collection(e => e.Activities).LoadAsync();
-    if (!parentEntity.Activities.Any(e => e == entity))
+    if (!await db.Activities.AnyAsync(__mc => Microsoft.EntityFrameworkCore.EF.Property<int>(__mc, "Id") == activityId && db.Opportunities.Any(__mp => Microsoft.EntityFrameworkCore.EF.Property<int>(__mp, "Id") == id && Microsoft.EntityFrameworkCore.EF.Property<int>(__mc, "OpportunityId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__mp, "Id"))).ConfigureAwait(false))
     {
         return StatusProblem(404, "Not Found", "Activity not found for this Opportunity");
     }
@@ -977,14 +953,12 @@ app.MapPost("/api/opportunities/{id}/activities/{activityId}/complete", async (i
         return StatusProblem(404, "Not Found", "Opportunity not found");
     }
     await db.Entry(parentEntity).Reference(e => e.Account).LoadAsync();
-    await db.Entry(parentEntity).Reference(e => e.Contact).LoadAsync();
     var entity = await db.Activities.FindAsync(activityId);
     if (entity == null)
     {
         return StatusProblem(404, "Not Found", "Activity not found");
     }
-    await db.Entry(parentEntity).Collection(e => e.Activities).LoadAsync();
-    if (!parentEntity.Activities.Any(e => e == entity))
+    if (!await db.Activities.AnyAsync(__mc => Microsoft.EntityFrameworkCore.EF.Property<int>(__mc, "Id") == activityId && db.Opportunities.Any(__mp => Microsoft.EntityFrameworkCore.EF.Property<int>(__mp, "Id") == id && Microsoft.EntityFrameworkCore.EF.Property<int>(__mc, "OpportunityId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__mp, "Id"))).ConfigureAwait(false))
     {
         return StatusProblem(404, "Not Found", "Activity not found for this Opportunity");
     }
@@ -1013,14 +987,12 @@ app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/addline", async (int id, i
         return StatusProblem(404, "Not Found", "Opportunity not found");
     }
     await db.Entry(parentEntity).Reference(e => e.Account).LoadAsync();
-    await db.Entry(parentEntity).Reference(e => e.Contact).LoadAsync();
     var entity = await db.Quotes.FindAsync(quoteId);
     if (entity == null)
     {
         return StatusProblem(404, "Not Found", "Quote not found");
     }
-    await db.Entry(parentEntity).Collection(e => e.Quotes).LoadAsync();
-    if (!parentEntity.Quotes.Any(e => e == entity))
+    if (!await db.Quotes.AnyAsync(__mc => Microsoft.EntityFrameworkCore.EF.Property<int>(__mc, "Id") == quoteId && db.Opportunities.Any(__mp => Microsoft.EntityFrameworkCore.EF.Property<int>(__mp, "Id") == id && Microsoft.EntityFrameworkCore.EF.Property<int>(__mc, "OpportunityId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__mp, "Id"))).ConfigureAwait(false))
     {
         return StatusProblem(404, "Not Found", "Quote not found for this Opportunity");
     }
@@ -1057,14 +1029,12 @@ app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/present", async (int id, i
         return StatusProblem(404, "Not Found", "Opportunity not found");
     }
     await db.Entry(parentEntity).Reference(e => e.Account).LoadAsync();
-    await db.Entry(parentEntity).Reference(e => e.Contact).LoadAsync();
     var entity = await db.Quotes.FindAsync(quoteId);
     if (entity == null)
     {
         return StatusProblem(404, "Not Found", "Quote not found");
     }
-    await db.Entry(parentEntity).Collection(e => e.Quotes).LoadAsync();
-    if (!parentEntity.Quotes.Any(e => e == entity))
+    if (!await db.Quotes.AnyAsync(__mc => Microsoft.EntityFrameworkCore.EF.Property<int>(__mc, "Id") == quoteId && db.Opportunities.Any(__mp => Microsoft.EntityFrameworkCore.EF.Property<int>(__mp, "Id") == id && Microsoft.EntityFrameworkCore.EF.Property<int>(__mc, "OpportunityId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__mp, "Id"))).ConfigureAwait(false))
     {
         return StatusProblem(404, "Not Found", "Quote not found for this Opportunity");
     }
@@ -1093,14 +1063,12 @@ app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/accept", async (int id, in
         return StatusProblem(404, "Not Found", "Opportunity not found");
     }
     await db.Entry(parentEntity).Reference(e => e.Account).LoadAsync();
-    await db.Entry(parentEntity).Reference(e => e.Contact).LoadAsync();
     var entity = await db.Quotes.FindAsync(quoteId);
     if (entity == null)
     {
         return StatusProblem(404, "Not Found", "Quote not found");
     }
-    await db.Entry(parentEntity).Collection(e => e.Quotes).LoadAsync();
-    if (!parentEntity.Quotes.Any(e => e == entity))
+    if (!await db.Quotes.AnyAsync(__mc => Microsoft.EntityFrameworkCore.EF.Property<int>(__mc, "Id") == quoteId && db.Opportunities.Any(__mp => Microsoft.EntityFrameworkCore.EF.Property<int>(__mp, "Id") == id && Microsoft.EntityFrameworkCore.EF.Property<int>(__mc, "OpportunityId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__mp, "Id"))).ConfigureAwait(false))
     {
         return StatusProblem(404, "Not Found", "Quote not found for this Opportunity");
     }
@@ -1129,14 +1097,12 @@ app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/reject", async (int id, in
         return StatusProblem(404, "Not Found", "Opportunity not found");
     }
     await db.Entry(parentEntity).Reference(e => e.Account).LoadAsync();
-    await db.Entry(parentEntity).Reference(e => e.Contact).LoadAsync();
     var entity = await db.Quotes.FindAsync(quoteId);
     if (entity == null)
     {
         return StatusProblem(404, "Not Found", "Quote not found");
     }
-    await db.Entry(parentEntity).Collection(e => e.Quotes).LoadAsync();
-    if (!parentEntity.Quotes.Any(e => e == entity))
+    if (!await db.Quotes.AnyAsync(__mc => Microsoft.EntityFrameworkCore.EF.Property<int>(__mc, "Id") == quoteId && db.Opportunities.Any(__mp => Microsoft.EntityFrameworkCore.EF.Property<int>(__mp, "Id") == id && Microsoft.EntityFrameworkCore.EF.Property<int>(__mc, "OpportunityId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__mp, "Id"))).ConfigureAwait(false))
     {
         return StatusProblem(404, "Not Found", "Quote not found for this Opportunity");
     }
@@ -1220,15 +1186,13 @@ app.MapPost("/api/accounts/{id}/tickets/{ticketId}/work", async (int id, int tic
     {
         return StatusProblem(404, "Not Found", "Account not found");
     }
-    await db.Entry(parentEntity).Reference(e => e.Parent).LoadAsync();
     await db.Entry(parentEntity).Reference(e => e.Hq).LoadAsync();
     var entity = await db.Tickets.FindAsync(ticketId);
     if (entity == null)
     {
         return StatusProblem(404, "Not Found", "Ticket not found");
     }
-    await db.Entry(parentEntity).Collection(e => e.Tickets).LoadAsync();
-    if (!parentEntity.Tickets.Any(e => e == entity))
+    if (!await db.Tickets.AnyAsync(__mc => Microsoft.EntityFrameworkCore.EF.Property<int>(__mc, "Id") == ticketId && db.Accounts.Any(__mp => Microsoft.EntityFrameworkCore.EF.Property<int>(__mp, "Id") == id && Microsoft.EntityFrameworkCore.EF.Property<int>(__mc, "AccountId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__mp, "Id"))).ConfigureAwait(false))
     {
         return StatusProblem(404, "Not Found", "Ticket not found for this Account");
     }
@@ -1256,15 +1220,13 @@ app.MapPost("/api/accounts/{id}/tickets/{ticketId}/close", async (int id, int ti
     {
         return StatusProblem(404, "Not Found", "Account not found");
     }
-    await db.Entry(parentEntity).Reference(e => e.Parent).LoadAsync();
     await db.Entry(parentEntity).Reference(e => e.Hq).LoadAsync();
     var entity = await db.Tickets.FindAsync(ticketId);
     if (entity == null)
     {
         return StatusProblem(404, "Not Found", "Ticket not found");
     }
-    await db.Entry(parentEntity).Collection(e => e.Tickets).LoadAsync();
-    if (!parentEntity.Tickets.Any(e => e == entity))
+    if (!await db.Tickets.AnyAsync(__mc => Microsoft.EntityFrameworkCore.EF.Property<int>(__mc, "Id") == ticketId && db.Accounts.Any(__mp => Microsoft.EntityFrameworkCore.EF.Property<int>(__mp, "Id") == id && Microsoft.EntityFrameworkCore.EF.Property<int>(__mc, "AccountId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__mp, "Id"))).ConfigureAwait(false))
     {
         return StatusProblem(404, "Not Found", "Ticket not found for this Account");
     }
@@ -1401,6 +1363,41 @@ internal class AccountReadDto
         this.Tickets = v9;
         this.CurrentStage = v10;
     }
+    public AccountReadDto(string v0, Crm.Industry v1, long v2, decimal v3, long v4, AccountReadDto? v5, SiteReadDto? v6, bool v7, bool v8, bool v9, AccountStage v10)
+    {
+        this.Name = v0;
+        this.Industry = v1;
+        this.WonCount = v2;
+        this.OpenPipeline = v3;
+        this.ClosedTickets = v4;
+        this.Parent = v5;
+        this.Hq = v6;
+        if (v7)
+        {
+            this.Contacts = [(ContactReadDto)null!];
+        }
+        else
+        {
+            this.Contacts = [];
+        }
+        if (v8)
+        {
+            this.Opportunities = [(OpportunityReadDto)null!];
+        }
+        else
+        {
+            this.Opportunities = [];
+        }
+        if (v9)
+        {
+            this.Tickets = [(TicketReadDto)null!];
+        }
+        else
+        {
+            this.Tickets = [];
+        }
+        this.CurrentStage = v10;
+    }
     public string Name { get; }
     public Crm.Industry Industry { get; }
     public long WonCount { get; }
@@ -1444,6 +1441,40 @@ internal class OpportunityReadDto
         this.Quotes = v8;
         this.CurrentStage = v9;
     }
+    public OpportunityReadDto(string v0, decimal v1, DateOnly v2, long v3, AccountReadDto v4, ContactReadDto? v5, bool v6, bool v7, bool v8, OpportunityStage v9)
+    {
+        this.Title = v0;
+        this.Amount = v1;
+        this.CloseBy = v2;
+        this.Probability = v3;
+        this.Account = v4;
+        this.Contact = v5;
+        if (v6)
+        {
+            this.Activities = [(ActivityReadDto)null!];
+        }
+        else
+        {
+            this.Activities = [];
+        }
+        if (v7)
+        {
+            this.Lines = [(LineReadDto)null!];
+        }
+        else
+        {
+            this.Lines = [];
+        }
+        if (v8)
+        {
+            this.Quotes = [(QuoteReadDto)null!];
+        }
+        else
+        {
+            this.Quotes = [];
+        }
+        this.CurrentStage = v9;
+    }
     public string Title { get; }
     public decimal Amount { get; }
     public DateOnly CloseBy { get; }
@@ -1481,6 +1512,21 @@ internal class QuoteReadDto
         this.Lines = v3;
         this.CurrentStage = v4;
     }
+    public QuoteReadDto(string v0, decimal v1, OpportunityReadDto v2, bool v3, QuoteStage v4)
+    {
+        this.Title = v0;
+        this.Amount = v1;
+        this.Opportunity = v2;
+        if (v3)
+        {
+            this.Lines = [(QuoteLineReadDto)null!];
+        }
+        else
+        {
+            this.Lines = [];
+        }
+        this.CurrentStage = v4;
+    }
     public string Title { get; }
     public decimal Amount { get; }
     public OpportunityReadDto Opportunity { get; }
@@ -1494,6 +1540,19 @@ internal class CampaignReadDto
     {
         this.Name = v0;
         this.Members = v1;
+        this.CurrentStage = v2;
+    }
+    public CampaignReadDto(string v0, bool v1, CampaignStage v2)
+    {
+        this.Name = v0;
+        if (v1)
+        {
+            this.Members = [(CampaignMemberReadDto)null!];
+        }
+        else
+        {
+            this.Members = [];
+        }
         this.CurrentStage = v2;
     }
     public string Name { get; }

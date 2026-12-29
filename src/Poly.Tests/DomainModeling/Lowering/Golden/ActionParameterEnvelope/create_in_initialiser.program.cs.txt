@@ -58,12 +58,12 @@ app.MapGet("/api/orders/{id}/lines", async (int id, TDbCtx db) => {
     {
         return StatusProblem(404, "Not Found");
     }
-    var __children = await db.Orders.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => db.OrderLines.Where(__row => Microsoft.EntityFrameworkCore.EF.Property<int>(__row, "OrderId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id"))).AsNoTracking().Join(db.Orders, __l0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l0, "OrderId"), __p0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p0, "Id"), (__l0, __p0) => new { Current = __l0, Order = __p0 }).Select(__row => new OrderLineReadDto(__row.Current.Qty, new OrderReadDto(__row.Order.Lines.Take(1).Select(__e2 => (OrderLineReadDto)null!).ToList()))).ToListAsync().ConfigureAwait(false);
+    var __children = await db.Orders.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => db.OrderLines.Where(__row => Microsoft.EntityFrameworkCore.EF.Property<int>(__row, "OrderId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id"))).AsNoTracking().Join(db.Orders, __l0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l0, "OrderId"), __p0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p0, "Id"), (__l0, __p0) => new { Current = __l0, Order = __p0 }).Select(__row => new OrderLineReadDto(__row.Current.Qty, new OrderReadDto(__row.Order.Lines.Any()))).ToListAsync().ConfigureAwait(false);
     return Results.Ok(__children);
 });
 
 app.MapGet("/api/orders/{id}/lines/{orderLineId}", async (int id, int orderLineId, TDbCtx db) => {
-    var __read = await db.Orders.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => db.OrderLines.Where(__row => Microsoft.EntityFrameworkCore.EF.Property<int>(__row, "OrderId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id"))).AsNoTracking().Where(__row => Microsoft.EntityFrameworkCore.EF.Property<int>(__row, "Id") == orderLineId).Join(db.Orders, __l0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l0, "OrderId"), __p0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p0, "Id"), (__l0, __p0) => new { Current = __l0, Order = __p0 }).Select(__row => new OrderLineReadDto(__row.Current.Qty, new OrderReadDto(__row.Order.Lines.Take(1).Select(__e3 => (OrderLineReadDto)null!).ToList()))).FirstOrDefaultAsync().ConfigureAwait(false);
+    var __read = await db.Orders.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => db.OrderLines.Where(__row => Microsoft.EntityFrameworkCore.EF.Property<int>(__row, "OrderId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id"))).AsNoTracking().Where(__row => Microsoft.EntityFrameworkCore.EF.Property<int>(__row, "Id") == orderLineId).Join(db.Orders, __l0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l0, "OrderId"), __p0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p0, "Id"), (__l0, __p0) => new { Current = __l0, Order = __p0 }).Select(__row => new OrderLineReadDto(__row.Current.Qty, new OrderReadDto(__row.Order.Lines.Any()))).FirstOrDefaultAsync().ConfigureAwait(false);
     if (__read == null)
     {
         return StatusProblem(404, "Not Found");
@@ -144,6 +144,17 @@ internal class OrderReadDto
     public OrderReadDto(IReadOnlyList<OrderLineReadDto> v0)
     {
         this.Lines = v0;
+    }
+    public OrderReadDto(bool v0)
+    {
+        if (v0)
+        {
+            this.Lines = [(OrderLineReadDto)null!];
+        }
+        else
+        {
+            this.Lines = [];
+        }
     }
     public IReadOnlyList<OrderLineReadDto> Lines { get; }
 }

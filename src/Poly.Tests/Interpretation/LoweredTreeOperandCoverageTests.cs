@@ -343,6 +343,7 @@ public class LoweredTreeOperandCoverageTests {
     const string Jump = "jump: moves control, carries no value";
 
     static readonly Dictionary<Type, string> NotCombining = new() {
+        [typeof(AnonymousObjectCreation)] = "named members: no operand pair",
         [typeof(Comment)] = "text only: no operand",
         [typeof(Block)] = "sequence: its value is its last node, no operand pair",
         [typeof(Constant)] = "leaf: a literal value",

@@ -149,12 +149,12 @@ app.MapGet("/api/patrons/{email}/loans", async (string email, LibraryDbContext d
     {
         return StatusProblem(404, "Not Found");
     }
-    var __children = await db.Patrons.Where(__parent => __parent.Email == email).SelectMany(__parent => __parent.Loans).AsNoTracking().Join(db.Books, __l0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l0, "BookId"), __p0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p0, "Id"), (__l0, __p0) => new { Current = __l0, Book = __p0 }).Select(__row => new LoanReadDto(__row.Current.Status, __row.Current.CheckedOutAt, __row.Current.DueDate, __row.Current.ReturnedAt, __row.Current.TimesRenewed, new BookReadDto(__row.Book.Title, __row.Book.Author, __row.Book.ISBN, __row.Book.Pages, __row.Book.Genre), new PatronReadDto(__row.Current.Borrower.Name, __row.Current.Borrower.Email, __row.Current.Borrower.MemberSince, __row.Current.Borrower.Status, __row.Current.Borrower.MaxItems, __row.Current.Borrower.CurrentBorrowCount, __row.Current.Borrower.OutstandingFines, __row.Current.Borrower.Loans.Take(1).Select(__e4 => (LoanReadDto)null!).ToList(), System.Array.Empty<FineReadDto>(), __row.Current.Borrower.CurrentStage), __row.Current.CurrentStage)).ToListAsync().ConfigureAwait(false);
+    var __children = await db.Patrons.Where(__parent => __parent.Email == email).SelectMany(__parent => __parent.Loans).AsNoTracking().Join(db.Books, __l0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l0, "BookId"), __p0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p0, "Id"), (__l0, __p0) => new { Current = __l0, Book = __p0 }).Select(__row => new LoanReadDto(__row.Current.Status, __row.Current.CheckedOutAt, __row.Current.DueDate, __row.Current.ReturnedAt, __row.Current.TimesRenewed, new BookReadDto(__row.Book.Title, __row.Book.Author, __row.Book.ISBN, __row.Book.Pages, __row.Book.Genre), new PatronReadDto(__row.Current.Borrower.Name, __row.Current.Borrower.Email, __row.Current.Borrower.MemberSince, __row.Current.Borrower.Status, __row.Current.Borrower.MaxItems, __row.Current.Borrower.CurrentBorrowCount, __row.Current.Borrower.OutstandingFines, __row.Current.Borrower.Loans.Any(), false, __row.Current.Borrower.CurrentStage), __row.Current.CurrentStage)).ToListAsync().ConfigureAwait(false);
     return Results.Ok(__children);
 });
 
 app.MapGet("/api/patrons/{email}/loans/{id}", async (string email, int id, LibraryDbContext db) => {
-    var __read = await db.Patrons.Where(__parent => __parent.Email == email).SelectMany(__parent => __parent.Loans).AsNoTracking().Where(__row => Microsoft.EntityFrameworkCore.EF.Property<int>(__row, "Id") == id).Join(db.Books, __l0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l0, "BookId"), __p0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p0, "Id"), (__l0, __p0) => new { Current = __l0, Book = __p0 }).Select(__row => new LoanReadDto(__row.Current.Status, __row.Current.CheckedOutAt, __row.Current.DueDate, __row.Current.ReturnedAt, __row.Current.TimesRenewed, new BookReadDto(__row.Book.Title, __row.Book.Author, __row.Book.ISBN, __row.Book.Pages, __row.Book.Genre), new PatronReadDto(__row.Current.Borrower.Name, __row.Current.Borrower.Email, __row.Current.Borrower.MemberSince, __row.Current.Borrower.Status, __row.Current.Borrower.MaxItems, __row.Current.Borrower.CurrentBorrowCount, __row.Current.Borrower.OutstandingFines, __row.Current.Borrower.Loans.Take(1).Select(__e5 => (LoanReadDto)null!).ToList(), System.Array.Empty<FineReadDto>(), __row.Current.Borrower.CurrentStage), __row.Current.CurrentStage)).FirstOrDefaultAsync().ConfigureAwait(false);
+    var __read = await db.Patrons.Where(__parent => __parent.Email == email).SelectMany(__parent => __parent.Loans).AsNoTracking().Where(__row => Microsoft.EntityFrameworkCore.EF.Property<int>(__row, "Id") == id).Join(db.Books, __l0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__l0, "BookId"), __p0 => Microsoft.EntityFrameworkCore.EF.Property<int>(__p0, "Id"), (__l0, __p0) => new { Current = __l0, Book = __p0 }).Select(__row => new LoanReadDto(__row.Current.Status, __row.Current.CheckedOutAt, __row.Current.DueDate, __row.Current.ReturnedAt, __row.Current.TimesRenewed, new BookReadDto(__row.Book.Title, __row.Book.Author, __row.Book.ISBN, __row.Book.Pages, __row.Book.Genre), new PatronReadDto(__row.Current.Borrower.Name, __row.Current.Borrower.Email, __row.Current.Borrower.MemberSince, __row.Current.Borrower.Status, __row.Current.Borrower.MaxItems, __row.Current.Borrower.CurrentBorrowCount, __row.Current.Borrower.OutstandingFines, __row.Current.Borrower.Loans.Any(), false, __row.Current.Borrower.CurrentStage), __row.Current.CurrentStage)).FirstOrDefaultAsync().ConfigureAwait(false);
     if (__read == null)
     {
         return StatusProblem(404, "Not Found");
@@ -167,12 +167,12 @@ app.MapGet("/api/patrons/{email}/fines", async (string email, LibraryDbContext d
     {
         return StatusProblem(404, "Not Found");
     }
-    var __children = await db.Patrons.Where(__parent => __parent.Email == email).SelectMany(__parent => __parent.Fines).AsNoTracking().Select(__row => new FineReadDto(__row.Amount, __row.Reason, __row.DateIssued, __row.Paid, new PatronReadDto(__row.Patron.Name, __row.Patron.Email, __row.Patron.MemberSince, __row.Patron.Status, __row.Patron.MaxItems, __row.Patron.CurrentBorrowCount, __row.Patron.OutstandingFines, System.Array.Empty<LoanReadDto>(), __row.Patron.Fines.Take(1).Select(__e6 => (FineReadDto)null!).ToList(), __row.Patron.CurrentStage), __row.CurrentStage)).ToListAsync().ConfigureAwait(false);
+    var __children = await db.Patrons.Where(__parent => __parent.Email == email).SelectMany(__parent => __parent.Fines).AsNoTracking().Select(__row => new FineReadDto(__row.Amount, __row.Reason, __row.DateIssued, __row.Paid, new PatronReadDto(__row.Patron.Name, __row.Patron.Email, __row.Patron.MemberSince, __row.Patron.Status, __row.Patron.MaxItems, __row.Patron.CurrentBorrowCount, __row.Patron.OutstandingFines, false, __row.Patron.Fines.Any(), __row.Patron.CurrentStage), __row.CurrentStage)).ToListAsync().ConfigureAwait(false);
     return Results.Ok(__children);
 });
 
 app.MapGet("/api/patrons/{email}/fines/{id}", async (string email, int id, LibraryDbContext db) => {
-    var __read = await db.Patrons.Where(__parent => __parent.Email == email).SelectMany(__parent => __parent.Fines).AsNoTracking().Where(__row => Microsoft.EntityFrameworkCore.EF.Property<int>(__row, "Id") == id).Select(__row => new FineReadDto(__row.Amount, __row.Reason, __row.DateIssued, __row.Paid, new PatronReadDto(__row.Patron.Name, __row.Patron.Email, __row.Patron.MemberSince, __row.Patron.Status, __row.Patron.MaxItems, __row.Patron.CurrentBorrowCount, __row.Patron.OutstandingFines, System.Array.Empty<LoanReadDto>(), __row.Patron.Fines.Take(1).Select(__e7 => (FineReadDto)null!).ToList(), __row.Patron.CurrentStage), __row.CurrentStage)).FirstOrDefaultAsync().ConfigureAwait(false);
+    var __read = await db.Patrons.Where(__parent => __parent.Email == email).SelectMany(__parent => __parent.Fines).AsNoTracking().Where(__row => Microsoft.EntityFrameworkCore.EF.Property<int>(__row, "Id") == id).Select(__row => new FineReadDto(__row.Amount, __row.Reason, __row.DateIssued, __row.Paid, new PatronReadDto(__row.Patron.Name, __row.Patron.Email, __row.Patron.MemberSince, __row.Patron.Status, __row.Patron.MaxItems, __row.Patron.CurrentBorrowCount, __row.Patron.OutstandingFines, false, __row.Patron.Fines.Any(), __row.Patron.CurrentStage), __row.CurrentStage)).FirstOrDefaultAsync().ConfigureAwait(false);
     if (__read == null)
     {
         return StatusProblem(404, "Not Found");
@@ -295,8 +295,7 @@ app.MapPost("/api/patrons/{email}/loans/{id}/renew", async (string email, int id
     {
         return StatusProblem(404, "Not Found", "Loan not found");
     }
-    await db.Entry(parentEntity).Collection(e => e.Loans).LoadAsync();
-    if (!parentEntity.Loans.Any(e => e == entity))
+    if (!await db.Loans.AnyAsync(__mc => Microsoft.EntityFrameworkCore.EF.Property<int>(__mc, "Id") == id && db.Patrons.Any(__mp => __mp.Email == email && Microsoft.EntityFrameworkCore.EF.Property<int>(__mc, "BorrowerId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__mp, "Id"))).ConfigureAwait(false))
     {
         return StatusProblem(404, "Not Found", "Loan not found for this Patron");
     }
@@ -329,8 +328,7 @@ app.MapPost("/api/patrons/{email}/loans/{id}/markoverdue", async (string email, 
     {
         return StatusProblem(404, "Not Found", "Loan not found");
     }
-    await db.Entry(parentEntity).Collection(e => e.Loans).LoadAsync();
-    if (!parentEntity.Loans.Any(e => e == entity))
+    if (!await db.Loans.AnyAsync(__mc => Microsoft.EntityFrameworkCore.EF.Property<int>(__mc, "Id") == id && db.Patrons.Any(__mp => __mp.Email == email && Microsoft.EntityFrameworkCore.EF.Property<int>(__mc, "BorrowerId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__mp, "Id"))).ConfigureAwait(false))
     {
         return StatusProblem(404, "Not Found", "Loan not found for this Patron");
     }
@@ -363,8 +361,7 @@ app.MapPost("/api/patrons/{email}/loans/{id}/return", async (string email, int i
     {
         return StatusProblem(404, "Not Found", "Loan not found");
     }
-    await db.Entry(parentEntity).Collection(e => e.Loans).LoadAsync();
-    if (!parentEntity.Loans.Any(e => e == entity))
+    if (!await db.Loans.AnyAsync(__mc => Microsoft.EntityFrameworkCore.EF.Property<int>(__mc, "Id") == id && db.Patrons.Any(__mp => __mp.Email == email && Microsoft.EntityFrameworkCore.EF.Property<int>(__mc, "BorrowerId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__mp, "Id"))).ConfigureAwait(false))
     {
         return StatusProblem(404, "Not Found", "Loan not found for this Patron");
     }
@@ -397,8 +394,7 @@ app.MapPost("/api/patrons/{email}/fines/{id}/pay", async (string email, int id, 
     {
         return StatusProblem(404, "Not Found", "Fine not found");
     }
-    await db.Entry(parentEntity).Collection(e => e.Fines).LoadAsync();
-    if (!parentEntity.Fines.Any(e => e == entity))
+    if (!await db.Fines.AnyAsync(__mc => Microsoft.EntityFrameworkCore.EF.Property<int>(__mc, "Id") == id && db.Patrons.Any(__mp => __mp.Email == email && Microsoft.EntityFrameworkCore.EF.Property<int>(__mc, "PatronId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__mp, "Id"))).ConfigureAwait(false))
     {
         return StatusProblem(404, "Not Found", "Fine not found for this Patron");
     }
@@ -431,8 +427,7 @@ app.MapPost("/api/patrons/{email}/fines/{id}/waive", async (string email, int id
     {
         return StatusProblem(404, "Not Found", "Fine not found");
     }
-    await db.Entry(parentEntity).Collection(e => e.Fines).LoadAsync();
-    if (!parentEntity.Fines.Any(e => e == entity))
+    if (!await db.Fines.AnyAsync(__mc => Microsoft.EntityFrameworkCore.EF.Property<int>(__mc, "Id") == id && db.Patrons.Any(__mp => __mp.Email == email && Microsoft.EntityFrameworkCore.EF.Property<int>(__mc, "PatronId") == Microsoft.EntityFrameworkCore.EF.Property<int>(__mp, "Id"))).ConfigureAwait(false))
     {
         return StatusProblem(404, "Not Found", "Fine not found for this Patron");
     }
@@ -537,6 +532,33 @@ internal class PatronReadDto
         this.OutstandingFines = v6;
         this.Loans = v7;
         this.Fines = v8;
+        this.CurrentStage = v9;
+    }
+    public PatronReadDto(string v0, string v1, DateOnly v2, Library.PatronStatus v3, long v4, long v5, long v6, bool v7, bool v8, PatronStage v9)
+    {
+        this.Name = v0;
+        this.Email = v1;
+        this.MemberSince = v2;
+        this.Status = v3;
+        this.MaxItems = v4;
+        this.CurrentBorrowCount = v5;
+        this.OutstandingFines = v6;
+        if (v7)
+        {
+            this.Loans = [(LoanReadDto)null!];
+        }
+        else
+        {
+            this.Loans = [];
+        }
+        if (v8)
+        {
+            this.Fines = [(FineReadDto)null!];
+        }
+        else
+        {
+            this.Fines = [];
+        }
         this.CurrentStage = v9;
     }
     public string Name { get; }

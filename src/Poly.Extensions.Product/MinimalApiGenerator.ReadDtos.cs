@@ -53,9 +53,10 @@ public sealed partial class MinimalApiGenerator {
                         new NamedTypeReference(ReadDtoTypeName(target)));
                     var present = new CollectionExpression([new CollectionElement(nullElement)]);
                     var absent = new CollectionExpression([]);
-                    presenceAssignments.Add(new Assignment(
-                        new Member(new ThisReference(), name),
-                        new Conditional(new Variable(paramName), present, absent)));
+                    presenceAssignments.Add(new IfStatement(
+                        new Variable(paramName),
+                        new Block([new Assignment(new Member(new ThisReference(), name), present)]),
+                        new Block([new Assignment(new Member(new ThisReference(), name), absent)])));
                 }
                 else {
                     presenceParams.Add(new Parameter(paramName, type));

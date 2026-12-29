@@ -51,6 +51,18 @@ internal static class PolyCommand {
             + "When launching the built apphost outside the default .NET location, set DOTNET_ROOT to that installation.");
         root.Options.Add(new HelpOption());
         root.Options.Add(new Option<bool>("--version") { Description = "Print the Poly version, commit and build information." });
+        root.Options.Add(new Option<bool>("--trace") {
+            Description = "Enable coarse ActivitySource tracing (env: POLY_TRACE=1). Writes poly-trace.jsonl unless --trace-file or OTLP env is set.",
+            Recursive = true,
+        });
+        root.Options.Add(new Option<string?>("--trace-file") {
+            Description = "Write JSON-lines spans and a slowest-span summary to this file (env: POLY_TRACE_FILE). Implies --trace.",
+            Recursive = true,
+        });
+        root.Options.Add(new Option<bool>("--trace-vm") {
+            Description = "Also capture the existing Poly.Interpretation.Vm activities (env: POLY_TRACE_VM=1). Off unless enabled separately.",
+            Recursive = true,
+        });
         foreach (var command in HostCommands(io))
             root.Subcommands.Add(command);
         return root;

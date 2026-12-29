@@ -48,6 +48,7 @@ public static class PolyMcpHost {
             .AddMcpServer(options => options.ServerInstructions = PolyMcpInstructions.Text)
             .WithStdioServerTransport()
             .WithRequestFilters(filters => filters
+                .AddCallToolFilter(TracingCallToolFilter.Filter)
                 .AddCallToolFilter(ToolExceptionBoundary.Filter)
                 .AddCallToolFilter(ArgumentValidationFilter.Filter)
                 // Registered last = innermost: it sees the tool result before the outer filters.

@@ -5,6 +5,8 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 
 using Poly.Compilation;
+using Poly.Diagnostics;
+using Poly.Hosting.Tracing;
 using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Queries;
 
@@ -13,6 +15,52 @@ namespace Poly.Hosting;
 /// <summary>The <c>build</c> and <c>check</c> commands. Testable: all I/O is passed in.</summary>
 internal static class PolyApp {
     public static int Run(
+        string[] args,
+        TextReader stdin,
+        bool stdinRedirected,
+        TextWriter stdout,
+        TextWriter stderr) {
+        var options = HostTracingOptions.Parse(args);
+        using var tracing = HostTracing.Start(options, stderr);
+        var commandName = CommandName(args);
+        using var rootSpan = PolyTracing.StartRoot("cli.", commandName, "command", commandName);
+        var span = rootSpan.Activity;
+        try {
+            var exitCode = RunCore(args, stdin, stdinRedirected, stdout, stderr);
+            span?.SetTag("exit_code", exitCode);
+            if (span is not null && exitCode != 0)
+                PolyTracing.RecordError(span, $"exit code {exitCode}");
+            return exitCode;
+        }
+        catch (Exception ex) {
+            PolyTracing.RecordException(span, ex);
+            throw;
+        }
+    }
+
+    /// <summary>The subcommand name in <c>args</c>, skipping the root tracing options that may precede it.</summary>
+    private static string CommandName(IReadOnlyList<string> args) {
+        for (var i = 0; i < args.Count; i++) {
+            var argument = args[i];
+            if (argument is "--trace" or "--trace-vm")
+                continue;
+            if (argument == "--trace-file") {
+                if (i + 1 < args.Count && !args[i + 1].StartsWith('-'))
+                    i++;
+                continue;
+            }
+            if (argument.StartsWith("--trace-file=", StringComparison.Ordinal))
+                continue;
+            if (argument == "--version")
+                return "version";
+            if (argument.StartsWith('-'))
+                return "help";
+            return argument;
+        }
+        return "help";
+    }
+
+    private static int RunCore(
         string[] args,
         TextReader stdin,
         bool stdinRedirected,
@@ -148,10 +196,21 @@ internal static class PolyApp {
         foreach (var input in inputs) {
             if (input.Workspace) {
                 workspaceInputCount++;
-                var workspace = Options.CreateWorkspaceCompiler(options.Seed);
-                var compiled = workspace.Compile(input.Documents, options.Target).Documents;
-                workspaceUnits.AddRange(compiled);
-                units.AddRange(compiled);
+                using var workspaceSpan = PolyTracing.Start("compile.workspace");
+                workspaceSpan?.SetTag("documents", input.Documents.Count);
+                workspaceSpan?.SetTag("target", options.Target);
+                try {
+                    var workspace = Options.CreateWorkspaceCompiler(options.Seed);
+                    var compiled = workspace.Compile(input.Documents, options.Target).Documents;
+                    workspaceSpan?.SetTag("domains", compiled.Count);
+                    workspaceSpan?.SetTag("failed", compiled.Any(static unit => !unit.Succeeded));
+                    workspaceUnits.AddRange(compiled);
+                    units.AddRange(compiled);
+                }
+                catch (Exception ex) {
+                    PolyTracing.RecordException(workspaceSpan, ex);
+                    throw;
+                }
             }
             else {
                 compiler ??= Options.CreateCompiler(options.Seed);

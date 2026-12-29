@@ -1,4 +1,5 @@
 using System.Text;
+using Poly.Diagnostics;
 
 using Poly.Extensions.Ingestion;
 using Poly.Extensions.PlSql;
@@ -20,6 +21,26 @@ internal sealed class AnalyzeQueries(params IEnumerable<ISourcePackageFrontEnd> 
     private readonly Dictionary<string, ISourcePackageFrontEnd> _frontEnds = frontEnds.ToDictionary(static frontEnd => frontEnd.Language, StringComparer.Ordinal);
 
     internal async Task<AnalyzeQueryAnswer> RunAsync(
+        PackageInput input, AnalyzeFilter filter, CancellationToken cancellationToken, AnalyzeOptions? options = null) {
+        using var span = PolyTracing.Start("query.analyze");
+        span?.SetTag("path", input.Path);
+        try {
+            var answer = await RunCoreAsync(input, filter, cancellationToken, options).ConfigureAwait(false);
+            span?.SetTag("language", answer.Result.Producer);
+            span?.SetTag("findings", answer.Matched.Count);
+            span?.SetTag("coverage.complete", answer.Result.Coverage.Entries.Count == 0);
+            span?.SetTag("coverage.entries", answer.Result.Coverage.Entries.Count);
+            if (options?.Providers is { Count: > 0 } providers)
+                span?.SetTag("provider.count", providers.Count);
+            return answer;
+        }
+        catch (Exception ex) {
+            PolyTracing.RecordException(span, ex);
+            throw;
+        }
+    }
+
+    private async Task<AnalyzeQueryAnswer> RunCoreAsync(
         PackageInput input, AnalyzeFilter filter, CancellationToken cancellationToken, AnalyzeOptions? options = null) {
         var (language, request) = await input.ToRequestAsync(cancellationToken);
         try {

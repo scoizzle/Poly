@@ -247,3 +247,20 @@ Poly.Introspection.CommonLanguageRuntime.ClrGenericTypePattern.Operators.get -> 
 Poly.Introspection.CommonLanguageRuntime.ClrGenericTypePattern.Properties.get -> System.Collections.Generic.IEnumerable<Poly.Introspection.ITypeProperty!>!
 Poly.Introspection.CommonLanguageRuntime.ClrGenericTypePattern.RuntimeType.get -> System.Type!
 Poly.Introspection.CommonLanguageRuntime.ClrGenericTypePattern.System.get -> Poly.Introspection.ITypeSystem!
+
+Poly.Diagnostics.PolyTracing
+Poly.Diagnostics.PolyTracing.RootScope
+Poly.Diagnostics.PolyTracing.RootScope.RootScope() -> void
+Poly.Diagnostics.PolyTracing.RootScope.Activity.get -> System.Diagnostics.Activity?
+Poly.Diagnostics.PolyTracing.RootScope.Dispose() -> void
+static Poly.Diagnostics.PolyTracing.IsEnabled.get -> bool
+static Poly.Diagnostics.PolyTracing.Source.get -> System.Diagnostics.ActivitySource!
+const Poly.Diagnostics.PolyTracing.SourceName = "Poly.Tracing" -> string!
+static Poly.Diagnostics.PolyTracing.Start(string! name) -> System.Diagnostics.Activity?
+static Poly.Diagnostics.PolyTracing.Start(string! prefix, string! name, string! tagKey, string! tagValue) -> System.Diagnostics.Activity?
+static Poly.Diagnostics.PolyTracing.StartRoot(string! name) -> Poly.Diagnostics.PolyTracing.RootScope
+static Poly.Diagnostics.PolyTracing.StartRoot(string! prefix, string! name, string! tagKey, string! tagValue) -> Poly.Diagnostics.PolyTracing.RootScope
+static Poly.Diagnostics.PolyTracing.Tag(System.Diagnostics.Activity? activity, string! key, object? value) -> void
+static Poly.Diagnostics.PolyTracing.RecordError(System.Diagnostics.Activity? activity, string? description = null) -> void
+static Poly.Diagnostics.PolyTracing.RecordException(System.Diagnostics.Activity? activity, System.Exception! exception) -> void
+static Poly.Diagnostics.PolyTracing.EmitPassSpans(System.Diagnostics.Activity? parent, string! name, System.Collections.Generic.IEnumerable<(string! PassName, System.TimeSpan Elapsed)>! passes, string? domain = null) -> void

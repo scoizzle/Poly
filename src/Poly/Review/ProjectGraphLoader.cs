@@ -1,6 +1,7 @@
 using System.IO.Enumeration;
 using System.Xml;
 using System.Xml.Linq;
+using Poly.Diagnostics;
 
 using Poly.Hosting.Conversions;
 
@@ -45,6 +46,26 @@ internal static class ProjectGraphLoader {
 
     internal static async Task<ProjectGraph> LoadAsync(
         string path, CancellationToken cancellationToken, bool allowProjectEvaluation = true, Func<string, bool>? allowedPath = null) {
+        using var span = PolyTracing.Start("query.graph");
+        span?.SetTag("path", path);
+        span?.SetTag("allow_project_eval", allowProjectEvaluation);
+        try {
+            var graph = await LoadCoreAsync(path, cancellationToken, allowProjectEvaluation, allowedPath).ConfigureAwait(false);
+            span?.SetTag("project", graph.Root);
+            span?.SetTag("projects", graph.Nodes.Count);
+            span?.SetTag("edges", graph.Edges.Count);
+            span?.SetTag("unreferenced", graph.Unreferenced.Count);
+            span?.SetTag("missing", graph.Missing.Count);
+            return graph;
+        }
+        catch (Exception ex) {
+            PolyTracing.RecordException(span, ex);
+            throw;
+        }
+    }
+
+    private static async Task<ProjectGraph> LoadCoreAsync(
+        string path, CancellationToken cancellationToken, bool allowProjectEvaluation, Func<string, bool>? allowedPath) {
         if (!File.Exists(path) && !Directory.Exists(path))
             throw new PackageInputException($"no such file or directory: {path}");
         var full = Path.GetFullPath(path);

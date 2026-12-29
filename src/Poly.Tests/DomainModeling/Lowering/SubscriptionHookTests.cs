@@ -138,6 +138,8 @@ public sealed class SubscriptionHookTests {
         var interfaceName = SubscriptionHookFacts.InterfaceName(hook);
         var probe = $$"""
             using System;
+            using System.Threading;
+            using System.Threading.Tasks;
             using Poly.Runtime;
             using Shop;
             namespace HookProbe;
@@ -147,39 +149,45 @@ public sealed class SubscriptionHookTests {
                 public string? SeenId;
                 public long SeenVersion;
                 public string? SeenTitle;
-                public DomainResult Handle(string aggregateId, long version, string carried0)
+                public CancellationToken SeenToken;
+                public Task<DomainResult> HandleAsync(
+                    string aggregateId, long version, string carried0, CancellationToken ct = default)
                 {
                     Calls++;
                     SeenId = aggregateId;
                     SeenVersion = version;
                     SeenTitle = carried0;
-                    return DomainResult.Success();
+                    SeenToken = ct;
+                    return Task.FromResult(DomainResult.Success());
                 }
             }
             public static class Runner
             {
-                public static string Execute()
+                public static async Task<string> Execute()
                 {
                     var created = Run.Create(id: "r1", title: "hello");
                     if (!created.IsSuccess) return "create failed: " + created.ErrorMessage;
                     var handler = new Handler();
-                    var failed = created.Value.FailPublish(handler);
+                    using var cts = new CancellationTokenSource();
+                    var failed = await created.Value.FailPublish(handler, cts.Token);
                     if (failed.IsSuccess) return "guard did not fail";
                     if (handler.Calls != 0)
                         return "failed action emitted hook: " + handler.Calls;
                     if (created.Value.CurrentStage != RunStage.Draft)
                         return "failed action transitioned stage";
-                    var unwired = created.Value.Publish(null);
+                    var unwired = await created.Value.Publish(null, cts.Token);
                     if (unwired.IsSuccess || unwired.Error?.Kind != DomainFailureKind.MissingHandler)
                         return "unwired did not fail MissingHandler: " + unwired.Error?.Kind;
 
                     var fresh = Run.Create(id: "r2", title: "hello");
                     if (!fresh.IsSuccess) return "create2 failed";
-                    var wired = fresh.Value.Publish(handler);
+                    var wired = await fresh.Value.Publish(handler, cts.Token);
                     if (!wired.IsSuccess)
                         return "wired failed: " + wired.ErrorMessage;
                     if (handler.Calls != 1 || handler.SeenId != "r2" || handler.SeenVersion != 1 || handler.SeenTitle != "hello")
                         return $"dispatch mismatch: calls={handler.Calls} id={handler.SeenId} version={handler.SeenVersion} title={handler.SeenTitle}";
+                    if (handler.SeenToken != cts.Token)
+                        return "cancellation token was not forwarded to HandleAsync";
                     if (fresh.Value.CurrentStage != RunStage.Published)
                         return "stage not transitioned";
                     return "ok";
@@ -188,7 +196,8 @@ public sealed class SubscriptionHookTests {
             """;
         var assembly = CompileAndLoad("ProducerHookProbe", [source, probe]);
         var runner = assembly.GetType("HookProbe.Runner")!;
-        await Assert.That(runner.GetMethod("Execute")!.Invoke(null, null)).IsEqualTo("ok");
+        var task = (Task<string>)runner.GetMethod("Execute")!.Invoke(null, null)!;
+        await Assert.That(await task).IsEqualTo("ok");
     }
 
     private static Assembly CompileAndLoad(string assemblyName, IReadOnlyList<string> sources) {
@@ -420,8 +429,28 @@ public sealed class SubscriptionHookTests {
         model.Db.ChangeTracker.Clear();
         var methodName = MethodNameFor("Sub", "Tracker", "run", "action", "Publish");
         var missing = InvokeSubscription(model, "Tracker", model.Db, methodName, "");
-        await Assert.That(IsSuccess(missing)).IsFalse();
-        await Assert.That(FailureKind(missing)).IsEqualTo("Required");
+        await Assert.That(IsSuccess(missing)).IsTrue();
+        await Assert.That(BoolProperty(Rows(model, model.Db, "Tracker").Single(), "flag")).IsFalse();
+        // Required empty keys are rejected at the producer boundary before a subscription fact exists.
+        var requiredCompiled = new Poly.Compilation.WorkspaceCompiler(
+            ProductCatalog.Catalog, new Poly.DomainModeling.Compile.SessionOptions(ProductCatalog.Catalog, ProductCatalog.ImplicitIds))
+            .Compile([
+                new Poly.Compilation.WorkspaceDocument("producer.poly", """
+                    domain Producer
+                    uses sqlite
+                    public entity Run key(Id) { Id: Text Title: Text default("") public action Publish { } }
+                    """),
+                new Poly.Compilation.WorkspaceDocument("consumer.poly", """
+                    domain Consumer
+                    uses sqlite
+                    uses producer
+                    Tracker: entity key(Id) { Id: Text run: Run flag: Boolean default(false) when run Publish { assign flag to true } }
+                    """),
+            ]);
+        var producer = requiredCompiled.Documents.Single(document => document.Domain?.Name == "Producer");
+        await Assert.That(producer.Succeeded).IsTrue().Because(string.Join("; ", requiredCompiled.Diagnostics.Select(d => d.Message)));
+        var producerSource = producer.Files.Single(file => file.FileName == "Run.cs").Source;
+        await Assert.That(producerSource).Contains("Aggregate key is required");
 
         var optionalModel = EfModel.Create(ConsumerSetBasedSource, "SbsOptionalNoOp").EnsureSchema();
         var optionalRun = GeneratedEntity.Create(optionalModel, "Run", ("Id", "r1"), ("Title", "x"));

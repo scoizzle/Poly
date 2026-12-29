@@ -1,5 +1,6 @@
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Contract;
@@ -48,9 +49,9 @@ public sealed class CrossDomainAccessPlan {
         Create(domain, moduleTypes, new HashSet<string>(StringComparer.Ordinal));
 
     /// <summary>
-    /// Builds the plan, treating each named contract-event handler interface as async: its producer's
-    /// dispatch awaits <c>HandleAsync</c>, and the interface gains that method. Interfaces not named
-    /// keep the existing synchronous <c>Handle</c> dispatch.
+    /// Builds the plan, treating every subscription hook interface as async: its producer's
+    /// dispatch awaits <c>HandleAsync</c> with the caller cancellation token, and the interface
+    /// exposes only that async method.
     /// </summary>
     public static CrossDomainAccessPlan Create(
         Domain domain,
@@ -110,6 +111,12 @@ public sealed class CrossDomainAccessPlan {
             properties[type.Name] = propertyMap;
         }
 
+        bool IsHookInterface(string name) =>
+            asyncSubscriptionInterfaces.Contains(name)
+            || (types.TryGetValue(name, out var hookType)
+                && (hookType.Methods ?? []).Any(method =>
+                    string.Equals(method.Name, SubscriptionHookFacts.HandlerMethodName, StringComparison.Ordinal)));
+
         var edges = new Dictionary<MethodKey, HashSet<MethodKey>>();
         var directAsync = new HashSet<MethodKey>();
         var directMutation = new HashSet<MethodKey>();
@@ -125,9 +132,9 @@ public sealed class CrossDomainAccessPlan {
                 Traverse(method.Body, scope, (node, currentScope) => {
                     if (node is not Invoke invoke)
                         return;
-                    if (invoke.Delegate is Member { MemberName: "Handle", Value: Parameter eventPort }
+                    if (invoke.Delegate is Member { MemberName: SubscriptionHookFacts.HandlerMethodName, Value: Parameter eventPort }
                         && ModuleTypeName(eventPort.TypeReference) is { } eventInterface
-                        && asyncSubscriptionInterfaces.Contains(eventInterface)) {
+                        && IsHookInterface(eventInterface)) {
                         portHit = true;
                     }
                     if (Classify(invoke, currentScope, portMethods, types, methodsByType, properties) is { } classified) {
@@ -230,24 +237,28 @@ public sealed class CrossDomainAccessPlan {
             return changed ? type with { Methods = rewrittenInterface } : type;
         }
         if (type.Form == TypeDeclarationForm.Interface
-            && _asyncSubscriptionInterfaces.Contains(type.Name)
-            && type.Methods is { Count: > 0 } handlerMethods) {
-            var rewrittenHandlers = new List<MethodDefinitionNode>(handlerMethods);
-            var added = false;
-            foreach (var method in handlerMethods) {
-                if (!string.Equals(method.Name, "Handle", StringComparison.Ordinal)
-                    || rewrittenHandlers.Any(candidate => string.Equals(candidate.Name, "HandleAsync", StringComparison.Ordinal)))
+            && (type.Methods ?? []).Any(method =>
+                string.Equals(method.Name, SubscriptionHookFacts.HandlerMethodName, StringComparison.Ordinal)
+                || string.Equals(method.Name, "Handle", StringComparison.Ordinal))) {
+            var rewrittenHandlers = new List<MethodDefinitionNode>(type.Methods!.Count);
+            var changed = false;
+            foreach (var method in type.Methods!) {
+                if (!string.Equals(method.Name, SubscriptionHookFacts.HandlerMethodName, StringComparison.Ordinal)
+                    && !string.Equals(method.Name, "Handle", StringComparison.Ordinal)) {
+                    rewrittenHandlers.Add(method);
                     continue;
-                var parameters = new List<Parameter>(method.Parameters ?? []) {
-                    new("ct", new NamedTypeReference("CancellationToken"), new Default()),
-                };
-                rewrittenHandlers.Add(new MethodDefinitionNode(
-                    "HandleAsync",
-                    WrapTask(method.ReturnType),
-                    Parameters: parameters));
-                added = true;
+                }
+                var methodParameters = new List<Parameter>(method.Parameters ?? []);
+                if (!methodParameters.Any(parameter => string.Equals(parameter.Name, "ct", StringComparison.Ordinal)))
+                    methodParameters.Add(new Parameter("ct", new NamedTypeReference("CancellationToken"), new Default()));
+                rewrittenHandlers.Add(method with {
+                    Name = SubscriptionHookFacts.HandlerMethodName,
+                    ReturnType = WrapTask(method.ReturnType),
+                    Parameters = methodParameters,
+                });
+                changed = true;
             }
-            if (added)
+            if (changed)
                 return type with { Methods = rewrittenHandlers };
         }
         if (type.Methods is not { Count: > 0 } methods)
@@ -754,6 +765,13 @@ public sealed class CrossDomainAccessPlan {
         }
     }
 
+    private bool IsAsyncSubscriptionInterface(string name) =>
+        _asyncSubscriptionInterfaces.Contains(name)
+        || (_types.TryGetValue(name, out var hookType)
+            && (hookType.Methods ?? []).Any(method =>
+                string.Equals(method.Name, SubscriptionHookFacts.HandlerMethodName, StringComparison.Ordinal)
+                || string.Equals(method.Name, "Handle", StringComparison.Ordinal)));
+
     private Node RewriteInvoke(Invoke invoke, Scope scope) {
         ClassifiedInvoke? classified = null;
         if (invoke.Delegate is Member member) {
@@ -774,14 +792,14 @@ public sealed class CrossDomainAccessPlan {
         }
 
         var delegateNode = Rewrite(invoke.Delegate, scope);
-        var eventHook = invoke.Delegate is Member { MemberName: "Handle" } eventMember
+        var eventHook = invoke.Delegate is Member { MemberName: SubscriptionHookFacts.HandlerMethodName } eventMember
             && ResolveType(eventMember.Value, scope, _types, _properties) is { } eventType
-            && _asyncSubscriptionInterfaces.Contains(eventType);
+            && IsAsyncSubscriptionInterface(eventType);
         if (classified?.Port is { } portBinding && delegateNode is Member portMember) {
             delegateNode = new Member(portMember.Value, portBinding.AsyncName);
         }
         else if (eventHook && delegateNode is Member eventMemberNode) {
-            delegateNode = new Member(eventMemberNode.Value, "HandleAsync");
+            delegateNode = new Member(eventMemberNode.Value, SubscriptionHookFacts.HandlerMethodName);
         }
         var arguments = new List<Node>(invoke.Arguments.Length + 1);
         var argumentsSame = true;

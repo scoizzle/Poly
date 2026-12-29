@@ -397,8 +397,9 @@ back every participating domain. Generated workspaces thread async access ports
 (`I<Owner><Entity>Access`) and expose adapters on the Host; when consumer and producer
 share the same storage target the generated handler enrols in one shared transaction and
 rolls back all domains on failure. A subscription consumer effect that makes a direct
-cross-domain call prints async, so its producer hook interface gains `HandleAsync` and the
-producer dispatch awaits it; synchronous hooks keep `Handle`. Top-level `bind`
+cross-domain call prints async, and every subscription hook interface exposes only the
+async `Task<DomainResult> HandleAsync(string aggregateId, long version, ..., CancellationToken ct = default)`
+method, which the producer dispatch awaits with the caller's cancellation token. Top-level `bind`
 declarations and the operation/event endpoint binding surface were removed: the parser
 reports a positioned `DSL0001` error pointing at direct calls (`invoke`/reads) or
 subscriptions (`when`).
@@ -418,16 +419,23 @@ non-owned direct relationship to an imported public keyed entity; the derived re
 is stored (`<relationshipName><KeyFieldName>`, e.g. `runId`) and a malformed relationship,
 unknown observable or ambiguous action/stage name fails closed. `WorkspaceCompiler`
 composes `SubscriptionHook` descriptors and passes them through
-`SessionOptions.SubscriptionHooks`; producer lowering emits one hook interface per
-subscription (`I<sanitized SubscriptionId>Subscriber`) with `Handle`/`HandleAsync` and
-threads an optional handler parameter through producer actions. Generated workspace Host
-`Isub_...SubscriberAdapter`s call the consumer's generated `__Subscription_*Async` method
-inside the producer's ambient transaction, enlisting a same-target consumer `DbContext`
+`SessionOptions.SubscriptionHooks`; producer lowering emits one async hook interface per
+subscription named from its identity components, e.g.
+`IProjectionResultRunPublishDraftSubscriber` with only
+`Task<DomainResult> HandleAsync(string aggregateId, long version, ..., CancellationToken ct = default)`,
+and threads an optional handler parameter (`projectionResultRunPublishDraftSubscriber`)
+through producer actions. Generated workspace Host `ProjectionResultRunPublishDraftSubscriberAdapter`s
+implement only `HandleAsync` and call the consumer's generated
+`ApplyProjectionResultRunPublishDraftAsync` method (backed by the entity's
+`ApplyProjectionResultRunPublishDraft`) inside the producer's ambient transaction, enlisting a same-target consumer `DbContext`
 through `PolyRuntimeStorage.RequireAmbientTransaction` and failing closed with
 `DomainFailure.Constraint` when the target/provider cannot join (`WorkspaceTransactionScope`
 carries the ambient transaction; the workspace `Poly.Runtime` emits
 `WorkspaceTransactionDatabase` and the generated `DbContext` override
 `CanJoinSharedTransaction` for the provider-aware SQLite/SQL Server target check).
+A required subscription relationship rejects an empty producer key at the producer action
+before hook dispatch; an empty producer key never matches a receiver row, so an optional
+relationship with no receiver is a zero-receiver no-op even when a receiver column is empty.
 Subscription version
 fields/columns use `_subscriptionVersion` / `SubscriptionVersion`, with deterministic
 suffixes (`_subscriptionVersion2`, `SubscriptionVersion2`, ...) when a user member or

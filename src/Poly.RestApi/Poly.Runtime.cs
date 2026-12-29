@@ -622,27 +622,27 @@ public static class PolyRuntimeStorage
         throw ex;
     }
 
-    public static async System.Threading.Tasks.Task<DomainResult> RunEventTransactionAsync(
+    public static async System.Threading.Tasks.Task<DomainResult> RunCommitGroupTransactionAsync(
         Microsoft.EntityFrameworkCore.DbContext db,
         System.Func<System.Threading.Tasks.Task<DomainResult>> body,
         System.Threading.CancellationToken ct) =>
-        await RunEventTransactionCoreAsync(db, body, ct).ConfigureAwait(false);
+        await RunCommitGroupTransactionCoreAsync(db, body, ct).ConfigureAwait(false);
 
-    public static async System.Threading.Tasks.Task<DomainResult<T>> RunEventTransactionAsync<T>(
+    public static async System.Threading.Tasks.Task<DomainResult<T>> RunCommitGroupTransactionAsync<T>(
         Microsoft.EntityFrameworkCore.DbContext db,
         System.Func<System.Threading.Tasks.Task<DomainResult<T>>> body,
         System.Threading.CancellationToken ct) =>
-        await RunEventTransactionCoreAsync(db, body, ct).ConfigureAwait(false);
+        await RunCommitGroupTransactionCoreAsync(db, body, ct).ConfigureAwait(false);
 
-    public static DomainResult RunEventTransaction(
+    public static DomainResult RunCommitGroupTransaction(
         Microsoft.EntityFrameworkCore.DbContext db,
         System.Func<DomainResult> body) =>
-        RunEventTransactionCore(db, body);
+        RunCommitGroupTransactionCore(db, body);
 
-    public static DomainResult<T> RunEventTransaction<T>(
+    public static DomainResult<T> RunCommitGroupTransaction<T>(
         Microsoft.EntityFrameworkCore.DbContext db,
         System.Func<DomainResult<T>> body) =>
-        RunEventTransactionCore(db, body);
+        RunCommitGroupTransactionCore(db, body);
 
     /// <summary>Enlists <paramref name="db"/> in the ambient workspace transaction, when one is active and joinable, before the handler's first load.</summary>
     public static void JoinAmbientTransaction(Microsoft.EntityFrameworkCore.DbContext db) {
@@ -723,7 +723,7 @@ public static class PolyRuntimeStorage
         _ = TryEnlistAmbientTransaction(db, ambient);
     }
 
-    private static TResult RunEventTransactionCore<TResult>(
+    private static TResult RunCommitGroupTransactionCore<TResult>(
         Microsoft.EntityFrameworkCore.DbContext db,
         System.Func<TResult> body) where TResult : IDomainResult {
         var ambient = WorkspaceTransactionScope.CurrentTransaction;
@@ -770,7 +770,7 @@ public static class PolyRuntimeStorage
         }
     }
 
-    private static async System.Threading.Tasks.Task<TResult> RunEventTransactionCoreAsync<TResult>(
+    private static async System.Threading.Tasks.Task<TResult> RunCommitGroupTransactionCoreAsync<TResult>(
         Microsoft.EntityFrameworkCore.DbContext db,
         System.Func<System.Threading.Tasks.Task<TResult>> body,
         System.Threading.CancellationToken ct) where TResult : IDomainResult {

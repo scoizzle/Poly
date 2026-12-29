@@ -865,7 +865,7 @@ public static class WorkspaceCSharpGenerator {
             }
             sb.AppendLine($"        var actions = _actionsFactory(db);");
             if (!action.IsReadOnly)
-                sb.AppendLine($"        return await PolyRuntimeStorage.RunEventTransactionAsync(db, async () => await actions.{handlerName}({arguments}).ConfigureAwait(false), ct).ConfigureAwait(false);");
+                sb.AppendLine($"        return await PolyRuntimeStorage.RunCommitGroupTransactionAsync(db, async () => await actions.{handlerName}({arguments}).ConfigureAwait(false), ct).ConfigureAwait(false);");
             else
                 sb.AppendLine($"        return await actions.{handlerName}({arguments}).ConfigureAwait(false);");
             sb.AppendLine("    }");
@@ -925,6 +925,7 @@ public static class WorkspaceCSharpGenerator {
         DomainEntry Consumer,
         string InterfaceName,
         string ClassName,
+        string ConsumerMethodName,
         IReadOnlyList<HandlerDependency> Dependencies);
 
     private static List<SubscriptionAdapterEntry> BuildSubscriptionAdapters(
@@ -946,8 +947,18 @@ public static class WorkspaceCSharpGenerator {
                 var className = baseName;
                 for (var suffix = 2; !usedNames.Add(className); suffix++)
                     className = $"{baseName}{suffix}";
+                var planEntries = consumer.Analysis?
+                    .GetMetadata<DomainSubscriptionPlanMetadata>(consumer.Domain)?.Entries ?? [];
+                var planEntry = planEntries.FirstOrDefault(candidate =>
+                    string.Equals(candidate.SubscriptionId, hook.SubscriptionId, StringComparison.Ordinal));
+                var consumerEntity = consumer.Domain.Types.OfType<Entity>().FirstOrDefault(candidate =>
+                    string.Equals(candidate.Name, hook.ConsumerEntityName, StringComparison.Ordinal));
+                var consumerMethod = planEntry is not null && consumerEntity is not null
+                    ? SubscriptionHookFacts.ConsumerActionMethodName(
+                        consumerEntity, consumer.Domain, planEntries, planEntry)
+                    : SubscriptionHookFacts.ConsumerActionMethodName(hook.SubscriptionId);
                 entries.Add(new SubscriptionAdapterEntry(
-                    hook, producer, consumer, interfaceName, className,
+                    hook, producer, consumer, interfaceName, className, consumerMethod,
                     HandlerDependencies(consumer, $"{hook.ConsumerEntityName}Actions")));
             }
         }
@@ -999,7 +1010,7 @@ public static class WorkspaceCSharpGenerator {
         var dbContextType = $"{consumerNamespace}.{Escape(entry.Consumer.Domain.Name)}DbContext";
         var actionsType = $"{consumerNamespace}.{Escape(hook.ConsumerEntityName)}Actions";
         var path = $"{hook.ConsumerEntityName}.{hook.RelationshipName}";
-        var consumerMethod = SubscriptionHookFacts.ConsumerActionMethodName(hook.SubscriptionId);
+        var consumerMethod = entry.ConsumerMethodName;
         var fieldTypes = hook.CarriedFields.Select(field => SubscriptionFieldTypeText(field, entry.Producer, surfaces)).ToList();
         var selfDependency = entry.Dependencies
             .Where(dep => string.Equals(dep.CSharpType, interfaceType, StringComparison.Ordinal))
@@ -1050,11 +1061,6 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine($"        : this(() => new {dbContextType}(options){extraArguments})");
         sb.AppendLine("    {");
         sb.AppendLine("        ArgumentNullException.ThrowIfNull(options);");
-        sb.AppendLine("    }");
-        sb.AppendLine();
-        sb.AppendLine($"    public DomainResult Handle({Parameters(includeCt: false)})");
-        sb.AppendLine("    {");
-        sb.AppendLine($"        return WorkspaceContractResults.ToDomainResult(ContractCallResult.Failure(\"subscription adapter is async; use HandleAsync\", DomainFailureKind.MissingHandler));");
         sb.AppendLine("    }");
         sb.AppendLine();
         sb.AppendLine($"    public async global::System.Threading.Tasks.Task<DomainResult> HandleAsync({Parameters(includeCt: true)})");

@@ -1126,7 +1126,7 @@ public class PolyCliTests {
         await Assert.That(host).DoesNotContain("WorkspaceExecutionContext");
         await Assert.That(host).DoesNotContain("EventDispatcher");
         var integration = File.ReadAllText(Path.Combine(outDir, "Host", "WorkspaceIntegration.cs"));
-        await Assert.That(integration).Contains("Isub_Realtime");
+        await Assert.That(integration).Contains("DocumentFeedProposalAcceptedSubscriberAdapter");
         await Assert.That(integration).Contains("SubscriberAdapter");
         await Assert.That(host).DoesNotContain("WorkspaceOutbox");
         await Assert.That(host).DoesNotContain("IOutbox");

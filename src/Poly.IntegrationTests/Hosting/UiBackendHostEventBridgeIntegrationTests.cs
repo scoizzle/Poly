@@ -47,7 +47,7 @@ public class UiBackendHostEventBridgeIntegrationTests {
         await Assert.That(projectionDb).Contains("b.Property(x => x.RunId);");
         await Assert.That(projectionDb).DoesNotContain("b.Property(x => x.RunId).IsRequired()");
         var integration = await File.ReadAllTextAsync(Path.Combine(output, "Host", "WorkspaceIntegration.cs"));
-        await Assert.That(integration).Contains("Isub_Projection_ProjectionResult_run_action_PublishDraftSubscriberAdapter");
+        await Assert.That(integration).Contains("ProjectionResultRunPublishDraftSubscriberAdapter");
         await Assert.That(integration).Contains("ParityReportAccessAdapter");
         var workspaceHost = await File.ReadAllTextAsync(Path.Combine(output, "Host", "WorkspaceHost.cs"));
         await Assert.That(workspaceHost).DoesNotContain("EventDispatcher");
@@ -183,7 +183,7 @@ public class UiBackendHostEventBridgeIntegrationTests {
                         }
 
                         // Flow 1: Decomposition Run.PublishDraft -> Projection subscription adapter.
-                        var projectionSubscription = new Isub_Projection_ProjectionResult_run_action_PublishDraftSubscriberAdapter(projectionOptions);
+                        var projectionSubscription = new ProjectionResultRunPublishDraftSubscriberAdapter(projectionOptions);
                         using (var db = new DecompositionDbContext(decompositionOptions)) {
                             var actions = new DecompositionRunActions(db, projectionSubscription);
                             var published = await actions.PublishDraftAsync(runId, 0, CancellationToken.None);

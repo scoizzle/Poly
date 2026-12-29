@@ -118,7 +118,7 @@ public sealed class WorkspaceSubscriptionTests {
         await Assert.That(producerTypes).DoesNotContain("IHandler");
         await Assert.That(files["Producer/ProducerHandlers.cs"]).Contains("Subscriber");
         await Assert.That(files["Host/WorkspaceHost.cs"]).DoesNotContain("EventDispatcher");
-        await Assert.That(integration).Contains("actions.__Subscription_sub_Consumer_Tracker_run_action_PublishAsync(aggregateId, version, ct, checkTracked: !ownsDb)");
+        await Assert.That(integration).Contains("actions.ApplyTrackerRunPublishAsync(aggregateId, version, ct, checkTracked: !ownsDb)");
     }
 
 
@@ -134,10 +134,9 @@ public sealed class WorkspaceSubscriptionTests {
             using Producer;
 
             namespace SubscriptionProbe;
-            public sealed class RecordingHandler : Isub_Consumer_Tracker_run_action_PublishSubscriber
+            public sealed class RecordingHandler : ITrackerRunPublishSubscriber
             {
                 public CancellationToken Seen;
-                public DomainResult Handle(string aggregateId, long version) => DomainResult.Success();
                 public Task<DomainResult> HandleAsync(string aggregateId, long version, CancellationToken ct = default)
                 {
                     Seen = ct;
@@ -218,7 +217,7 @@ public sealed class WorkspaceSubscriptionTests {
                         seedConsumer.SaveChanges();
                     }
 
-                    var adapter = new Isub_Consumer_Tracker_run_action_PublishSubscriberAdapter(consumerOptions);
+                    var adapter = new TrackerRunPublishSubscriberAdapter(consumerOptions);
                     using (var producerDb = new ProducerDbContext(producerOptions))
                     {
                         var actions = new RunActions(producerDb, adapter);
@@ -875,7 +874,7 @@ public sealed class WorkspaceSubscriptionTests {
                         using var transaction = db.Database.BeginTransaction();
                         using var scope = WorkspaceTransactionScope.Enter(transaction.GetDbTransaction());
                         using var dbScope = WorkspaceDbContextScope.Enter(db);
-                        var adapter = new Isub_Consumer_Tracker_run_action_TouchSubscriberAdapter(consumerOptions);
+                        var adapter = new TrackerRunTouchSubscriberAdapter(consumerOptions);
                         var result = adapter.HandleAsync("r1", 1L, local, CancellationToken.None).GetAwaiter().GetResult();
                         if (!result.IsSuccess)
                             return "handle failed: " + result.Error?.Kind + " " + result.ErrorMessage;
@@ -922,12 +921,31 @@ public sealed class WorkspaceSubscriptionTests {
                     using var connection = new SqliteConnection("Data Source=:memory:");
                     connection.Open();
                     var consumerOptions = new DbContextOptionsBuilder<ConsumerDbContext>().UseSqlite(connection).Options;
-                    using var db = new ConsumerDbContext(consumerOptions);
-                    using var transaction = db.Database.BeginTransaction();
-                    using var scope = WorkspaceTransactionScope.Enter(transaction.GetDbTransaction());
-                    var adapter = (Isub_Consumer_Tracker_run_action_PublishSubscriber)Activator.CreateInstance(adapterType, consumerOptions)!;
-                    var result = adapter.HandleAsync("", 0, CancellationToken.None).GetAwaiter().GetResult();
-                    return result.IsSuccess ? "success" : result.Error!.Kind.ToString();
+                    using (var setup = new ConsumerDbContext(consumerOptions))
+                        setup.Database.EnsureCreated();
+                    using (var seed = new ConsumerDbContext(consumerOptions))
+                    {
+                        // An empty receiver key row must not match the empty producer key.
+                        var tracker = Tracker.Create(id: "t1", runId: "", db: seed);
+                        if (!tracker.IsSuccess) return "seed failed: " + tracker.ErrorMessage;
+                        seed.Trackers.Add(tracker.Value);
+                        seed.SaveChanges();
+                    }
+                    using (var db = new ConsumerDbContext(consumerOptions))
+                    {
+                        using var transaction = db.Database.BeginTransaction();
+                        using var scope = WorkspaceTransactionScope.Enter(transaction.GetDbTransaction());
+                        var adapter = (ITrackerRunPublishSubscriber)Activator.CreateInstance(adapterType, consumerOptions)!;
+                        var result = adapter.HandleAsync("", 0, CancellationToken.None).GetAwaiter().GetResult();
+                        if (!result.IsSuccess) return result.Error!.Kind.ToString();
+                        transaction.Commit();
+                    }
+                    using (var verify = new ConsumerDbContext(consumerOptions))
+                    {
+                        var row = verify.Trackers.Single();
+                        if (row.Flag) return "matched empty receiver key";
+                    }
+                    return "success";
                 }
             }
             """;
@@ -983,7 +1001,7 @@ public sealed class WorkspaceSubscriptionTests {
                     using (var setup = new CycleDbContext(options))
                         ExecuteScript(connection, setup.Database.GenerateCreateScript());
 
-                    var adapter = new Isub_Cycle_A_b_action_PingSubscriberAdapter(options);
+                    var adapter = new ABPingSubscriberAdapter(options);
                     using (var db = new CycleDbContext(options))
                     {
                         var bActions = new BActions(db, adapter);
@@ -1037,7 +1055,7 @@ public sealed class WorkspaceSubscriptionTests {
                     using (var setup = new CycleDbContext(options))
                         ExecuteScript(connection, setup.Database.GenerateCreateScript());
 
-                    var adapter = new Isub_Cycle_A_b_action_PingSubscriberAdapter(options);
+                    var adapter = new ABPingSubscriberAdapter(options);
                     using (var db = new CycleDbContext(options))
                     {
                         var bActions = new BActions(db, adapter);
@@ -1119,7 +1137,7 @@ public sealed class WorkspaceSubscriptionTests {
                         var tracker = await new TrackerActions(consumerDb).CreateAsync("t1", "r1", false);
                         if (!tracker.IsSuccess) return "create tracker failed: " + tracker.ErrorMessage;
                     }
-                    var adapter = new Isub_Consumer_Tracker_run_stage_DraftSubscriberAdapter(consumerOptions);
+                    var adapter = new TrackerRunDraftSubscriberAdapter(consumerOptions);
                     using (var producerDb = new ProducerDbContext(producerOptions))
                     {
                         var run = await new RunActions(producerDb, adapter).CreateAsync("r1");
@@ -1277,7 +1295,7 @@ public sealed class WorkspaceSubscriptionTests {
                         var tracker = await new TrackerActions(consumerDb).CreateAsync("t1", "r1", false);
                         if (!tracker.IsSuccess) return "create tracker failed: " + tracker.Error?.Kind + " " + tracker.ErrorMessage;
                     }
-                    var adapter = new Isub_Consumer_Tracker_run_action_TouchSubscriberAdapter(consumerOptions);
+                    var adapter = new TrackerRunTouchSubscriberAdapter(consumerOptions);
                     using (var producerDb = new ProducerDbContext(producerOptions))
                     {
                         var touch = await new RunActions(producerDb, adapter).TouchAsync("r1");
@@ -1473,8 +1491,8 @@ public sealed class WorkspaceSubscriptionTests {
                     using (var setup = new LeafDbContext(leafOptions))
                         ExecuteScript(connection, setup.Database.GenerateCreateScript());
 
-                    var leafAdapter = new Isub_Leaf_LeafTracker_mid_stage_ObservedSubscriberAdapter(leafOptions);
-                    var midAdapter = new Isub_Mid_Mid_Draft_run_action_PublishSubscriberAdapter(midOptions, leafAdapter);
+                    var leafAdapter = new LeafTrackerMidObservedSubscriberAdapter(leafOptions);
+                    var midAdapter = new MidDraftRunPublishSubscriberAdapter(midOptions, leafAdapter);
                     using (var producerDb = new ProducerDbContext(producerOptions))
                     using (var midDb = new MidDbContext(midOptions))
                     using (var leafDb = new LeafDbContext(leafOptions))
@@ -1533,12 +1551,12 @@ public sealed class WorkspaceSubscriptionTests {
             """;
         var compiled = CompileDocs(("authoring.poly", authoring));
         var (_, files) = CompileWorkspaceAssembly(compiled);
-        await Assert.That(files["Authoring/Document.cs"]).DoesNotContain("__ApplySubscription");
-        await Assert.That(files["Authoring/AuthoringHandlers.cs"]).DoesNotContain("__Subscription_");
+        await Assert.That(files["Authoring/Document.cs"]).DoesNotContain("ApplyDocumentProposalsAccepted");
+        await Assert.That(files["Authoring/AuthoringHandlers.cs"]).DoesNotContain("ApplyDocumentProposalsAccepted");
     }
 
     [Test]
-    public async Task HostSubscriptionAdapter_RequiredRelationshipEmptyKeyFailsRequired() {
+    public async Task ProducerAction_RequiredRelationshipEmptyKeyFailsRequiredBeforeHook() {
         const string requiredConsumer = """
             domain Consumer
             uses sqlite
@@ -1552,6 +1570,83 @@ public sealed class WorkspaceSubscriptionTests {
             }
             """;
         var compiled = CompileDocs(("producer.poly", Producer), ("consumer.poly", requiredConsumer));
-        await Assert.That(RunEmptyKeyProbe(compiled)).IsEqualTo("Required");
+        const string probe = """
+            using System;
+            using System.Linq;
+            using System.Threading.Tasks;
+            using Microsoft.Data.Sqlite;
+            using Microsoft.EntityFrameworkCore;
+            using Producer;
+
+            namespace SubscriptionProbe;
+            public static class Probe
+            {
+                public static async Task<string> Execute()
+                {
+                    using var connection = new SqliteConnection("Data Source=:memory:");
+                    connection.Open();
+                    var producerOptions = new DbContextOptionsBuilder<ProducerDbContext>().UseSqlite(connection).Options;
+                    using (var setup = new ProducerDbContext(producerOptions))
+                        setup.Database.EnsureCreated();
+                    using (var seed = new ProducerDbContext(producerOptions))
+                    {
+                        var created = Run.Create(id: "", db: seed);
+                        if (!created.IsSuccess) return "create failed: " + created.ErrorMessage;
+                        seed.Runs.Add(created.Value);
+                        seed.SaveChanges();
+                    }
+                    using (var db = new ProducerDbContext(producerOptions))
+                    {
+                        var actions = new RunActions(db);
+                        var result = await actions.PublishAsync("");
+                        return result.IsSuccess ? "success" : result.Error!.Kind.ToString();
+                    }
+                }
+            }
+            """;
+        var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
+        var task = (Task<string>)assembly.GetType("SubscriptionProbe.Probe")!.GetMethod("Execute")!.Invoke(null, null)!;
+        await Assert.That(await task).IsEqualTo("Required");
+    }
+
+    [Test]
+    public async Task SubscriptionNames_ReadableAndCollisionSafe_AllocateDeterministically() {
+        var compiled = Compile();
+        var consumer = compiled.Documents.Single(document => document.Domain?.Name == "Consumer");
+        var domain = consumer.Domain!;
+        var entries = consumer.Analysis!
+            .GetMetadata<Poly.DomainModeling.Analysis.DomainSubscriptionPlanMetadata>(domain)!.Entries;
+        var entry = entries.Single();
+        var entity = domain.Types.OfType<Poly.DomainModeling.Ontology.Entity>().Single(candidate => candidate.Name == "Tracker");
+        var duplicate = entry with { SubscriptionId = entry.SubscriptionId + "#2" };
+        var collision = entry with {
+            SubscriptionId = "sub:Consumer.Tracker.-.run_.action.Publish",
+            RelationshipName = "run_",
+        };
+        var stems = Poly.DomainModeling.Analysis.SubscriptionHookFacts.AllocateStems(
+            entity, domain, [entry, duplicate, collision]);
+        await Assert.That(stems[entry.SubscriptionId]).IsEqualTo("TrackerRunPublish");
+        await Assert.That(stems[duplicate.SubscriptionId]).IsEqualTo("TrackerRunPublish2");
+        await Assert.That(stems[collision.SubscriptionId]).IsEqualTo("TrackerRunPublish3");
+        await Assert.That(Poly.DomainModeling.Analysis.SubscriptionHookFacts.ApplyMethodName(entry.SubscriptionId))
+            .IsEqualTo("ApplyTrackerRunPublish");
+        await Assert.That(Poly.DomainModeling.Analysis.SubscriptionHookFacts.ConsumerActionMethodName(entry.SubscriptionId))
+            .IsEqualTo("ApplyTrackerRunPublishAsync");
+        var hook = new Poly.DomainModeling.Analysis.SubscriptionHook(
+            entry.SubscriptionId,
+            entry.ConsumerDomainName,
+            entry.ConsumerEntityName,
+            entry.ConsumerStageName,
+            entry.RelationshipName,
+            entry.ProducerDomainName,
+            entry.ProducerEntityName,
+            entry.ObservableKind,
+            entry.ObservableName,
+            entry.ProducerKeyPropertyName,
+            []) { GeneratedName = stems[entry.SubscriptionId] };
+        await Assert.That(Poly.DomainModeling.Analysis.SubscriptionHookFacts.InterfaceName(hook))
+            .IsEqualTo("ITrackerRunPublishSubscriber");
+        await Assert.That(Poly.DomainModeling.Analysis.SubscriptionHookFacts.HandlerParameterName(hook))
+            .IsEqualTo("trackerRunPublishSubscriber");
     }
 }

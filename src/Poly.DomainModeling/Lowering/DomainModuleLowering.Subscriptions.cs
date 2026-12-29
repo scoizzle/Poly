@@ -326,7 +326,7 @@ public sealed partial class DomainModuleLowering {
             }
 
             var domainResultType = new NamedTypeReference("DomainResult");
-            var methodName = SubscriptionHookFacts.ApplyMethodName(entry.SubscriptionId);
+            var methodName = SubscriptionHookFacts.ApplyMethodName(entity, domain, plan.Entries, entry);
             // A subscription write that transitions the receiver into a subscribed stage fires
             // that stage's producer hook, sharing the one new version for this mutation.
             var applyHooks = entry.Effects.Count == 0

@@ -224,7 +224,7 @@ public sealed partial class MinimalApiGenerator {
             var authored = new HashSet<string>(StringComparer.Ordinal);
             for (var index = 0; index < entry.CarriedFields.Count; index++)
                 authored.Add(SubscriptionHookFacts.CarriedParameterName(index));
-            dependencyCalls.Add((SubscriptionHookFacts.ApplyMethodName(entry.SubscriptionId), authored));
+            dependencyCalls.Add((ApplyMethodName(entity, entry), authored));
         }
         var dependencies = CollectContractDependencies(entity, dependencyCalls);
         if (createsDirectly && BuildCreateHandlerMethod(entity, dbContextName, dependencies) is { } createMethod)
@@ -426,7 +426,7 @@ public sealed partial class MinimalApiGenerator {
         if (DomainModuleLowering.EntityCreateDispatchesSubscriptionHook(_domain, entity)) {
             var lambda = new Lambda([], new Block(nodes, bodyLocals)) { IsAsync = true };
             var call = new Invoke(
-                new Member(new NamedTypeReference("PolyRuntimeStorage", "Poly.Runtime"), "RunEventTransactionAsync"),
+                new Member(new NamedTypeReference("PolyRuntimeStorage", "Poly.Runtime"), "RunCommitGroupTransactionAsync"),
                 [Db, lambda, new Variable("ct")]) {
                 TypeArguments = [new NamedTypeReference(entity.Name)],
             };
@@ -685,7 +685,7 @@ public sealed partial class MinimalApiGenerator {
             if (sharesTransaction) {
                 var lambda = new Lambda([], new Block(actionNodes, actionLocals)) { IsAsync = true };
                 var call = new Invoke(
-                    new Member(new NamedTypeReference("PolyRuntimeStorage", "Poly.Runtime"), "RunEventTransactionAsync"),
+                    new Member(new NamedTypeReference("PolyRuntimeStorage", "Poly.Runtime"), "RunCommitGroupTransactionAsync"),
                     [Db, lambda, new Variable("ct")]);
                 if (!(action.IsVoid || action.ResultTypeName is null))
                     call = call with { TypeArguments = [HandlerParameterType(action.ResultTypeName!)] };
@@ -764,7 +764,7 @@ public sealed partial class MinimalApiGenerator {
         // Entity-reference action parameters arrive as their target's route key. Resolve each one inside
         // this DbContext, loading the navigations the action reads through it, so the domain action always
         // receives a tracked graph (a missing key is a typed MissingTarget, never a fabricated instance).
-        // A handler that shares the event transaction joins a joinable ambient transaction before its first
+        // A handler that shares the commit-group transaction joins a joinable ambient transaction before its first
         // query, so a separate same-target connection reads the caller's uncommitted writes.
         if (sharesTransaction)
             nodes.Add(JoinAmbientTransactionCall());

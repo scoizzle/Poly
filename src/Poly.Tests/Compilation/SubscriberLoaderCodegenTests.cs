@@ -11,7 +11,7 @@ namespace Poly.Tests.Compilation;
 /// <summary>
 /// #1624: generated subscribers load only one-way watchers whose subscription needs restoration,
 /// only the navigations those subscription effects read, with cancellation threaded through every
-/// query, and inside the shared event transaction when the action dispatches a contract event.
+/// query, and inside the shared commit-group transaction when the action dispatches a subscription.
 /// </summary>
 public sealed class SubscriberLoaderCodegenTests {
     private const string AuthoringInverse = """

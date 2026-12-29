@@ -378,8 +378,13 @@ public sealed partial class DomainModuleLowering {
                         Provenance: $"{entity.Name}.Create subscription hook handler"));
                 }
             }
+            var planEntries = RuntimeAnalysisCache.Analysis(domain)
+                .GetMetadata<DomainSubscriptionPlanMetadata>(domain)?.Entries ?? [];
+            var applyMethodNames = planEntries
+                .Select(entry => SubscriptionHookFacts.ApplyMethodName(entity, domain, planEntries, entry))
+                .ToHashSet(StringComparer.Ordinal);
             foreach (var applyMethod in type.Methods ?? []) {
-                if (!applyMethod.Name.StartsWith("__ApplySubscription_", StringComparison.Ordinal))
+                if (!applyMethodNames.Contains(applyMethod.Name))
                     continue;
                 var applyHooks = hooks
                     .Where(hook => BodyReferencesParameter(applyMethod.Body, SubscriptionHookFacts.HandlerParameterName(hook)))

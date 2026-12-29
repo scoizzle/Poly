@@ -294,10 +294,47 @@ public sealed class WorkspaceCompiler {
                     hooks.Add(hook);
             }
         }
-        return [.. hooks
+        return [.. AllocateSubscriptionHookNames(units, hooks)
             .OrderBy(hook => hook.ProducerDomainName, StringComparer.Ordinal)
             .ThenBy(hook => SubscriptionHookFacts.InterfaceName(hook), StringComparer.Ordinal)
             .ThenBy(hook => hook.SubscriptionId, StringComparer.Ordinal)];
+    }
+
+    private static List<SubscriptionHook> AllocateSubscriptionHookNames(
+        IReadOnlyList<CompileResult> units,
+        IReadOnlyList<SubscriptionHook> hooks) {
+        var used = new HashSet<string>(StringComparer.Ordinal);
+        var authoredParameters = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var unit in units) {
+            if (unit.Domain is not { } domain)
+                continue;
+            foreach (var type in domain.Types)
+                used.Add(type.Name);
+            foreach (var entity in domain.Types.OfType<Entity>()) {
+                foreach (var action in entity.Actions.Concat(entity.Stages.SelectMany(stage => stage.Actions)))
+                    foreach (var parameter in action.Parameters)
+                        authoredParameters.Add(parameter.Name);
+                foreach (var import in domain.ImportedContracts)
+                    foreach (var surface in import.EntitySurfaces)
+                        if (string.Equals(surface.Entity, entity.Name, StringComparison.Ordinal))
+                            used.Add(CrossDomainPorts.InterfaceName(import, surface));
+            }
+        }
+        var byId = new Dictionary<string, SubscriptionHook>(StringComparer.Ordinal);
+        foreach (var hook in hooks.OrderBy(candidate => candidate.SubscriptionId, StringComparer.Ordinal)) {
+            var baseName = SubscriptionHookFacts.BaseName(hook);
+            var candidate = baseName;
+            for (var suffix = 2; ; suffix++) {
+                var interfaceName = "I" + candidate + "Subscriber";
+                var parameterName = Poly.DomainModeling.Meaning.DomainTypeMapping.ToCamelCase(candidate + "Subscriber");
+                if (!authoredParameters.Contains(parameterName) && used.Add(interfaceName)) {
+                    byId[hook.SubscriptionId] = hook with { GeneratedName = candidate };
+                    break;
+                }
+                candidate = baseName + suffix.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
+        }
+        return [.. hooks.Select(hook => byId.TryGetValue(hook.SubscriptionId, out var named) ? named : hook)];
     }
 
     private static bool TryResolveHookCarriedField(

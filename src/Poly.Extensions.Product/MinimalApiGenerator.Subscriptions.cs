@@ -35,6 +35,20 @@ public sealed partial class MinimalApiGenerator {
                     && string.Equals(entry.ProducerDomainName, _domain.Name, StringComparison.Ordinal)))
             .ToList() ?? [];
 
+    private string ApplyMethodName(Entity entity, SubscriptionPlanEntry entry) =>
+        SubscriptionHookFacts.ApplyMethodName(
+            entity,
+            _domain,
+            _analysis.GetMetadata<DomainSubscriptionPlanMetadata>(_domain)?.Entries ?? [],
+            entry);
+
+    private string ConsumerActionMethodName(Entity entity, SubscriptionPlanEntry entry) =>
+        SubscriptionHookFacts.ConsumerActionMethodName(
+            entity,
+            _domain,
+            _analysis.GetMetadata<DomainSubscriptionPlanMetadata>(_domain)?.Entries ?? [],
+            entry);
+
     private SubscriptionCarriedField ResolveSubscriptionCarriedField(SubscriptionPlanEntry entry, string name) {
         if (string.Equals(entry.ProducerDomainName, _domain.Name, StringComparison.Ordinal)) {
             var producer = FindEntity(entry.ProducerEntityName);
@@ -154,8 +168,13 @@ public sealed partial class MinimalApiGenerator {
 
     private Node? SubscriptionReceiverPredicate(
         Entity entity, SubscriptionPlanEntry entry, Node row, Node aggregateId) {
+        // An empty producer key never matches a receiver row, including a nullable receiver key
+        // (null stays unmatched) and an authored empty-string key column.
+        var nonEmptyAggregate = new SN.And(
+            new NotEqual(aggregateId, new Constant(null!)),
+            new NotEqual(aggregateId, new Constant("")));
         if (entry.ReceiverKeyPropertyName is { Length: > 0 } receiverKey)
-            return new Equal(new Member(row, receiverKey), aggregateId);
+            return new SN.And(nonEmptyAggregate, new Equal(new Member(row, receiverKey), aggregateId));
         var navigation = entity.Navigations.FirstOrDefault(candidate =>
             string.Equals(candidate.Name, entry.RelationshipName, StringComparison.Ordinal));
         if (navigation is null)
@@ -172,12 +191,14 @@ public sealed partial class MinimalApiGenerator {
             var match = KeyMatch(new Variable("t"));
             return match is null
                 ? null
-                : new Invoke(new Member(navigationMember, "Any"), new Lambda([new Parameter("t")], match));
+                : new SN.And(nonEmptyAggregate,
+                    new Invoke(new Member(navigationMember, "Any"), new Lambda([new Parameter("t")], match)));
         }
         var singularMatch = KeyMatch(navigationMember);
         return singularMatch is null
             ? null
-            : new SN.And(new NotEqual(navigationMember, new Constant(null!)), singularMatch);
+            : new SN.And(nonEmptyAggregate,
+                new SN.And(new NotEqual(navigationMember, new Constant(null!)), singularMatch));
     }
 
     private static string? SubscriptionPeerFieldName(SubscriptionPlanEntry entry, DomainExpression expression) {
@@ -417,7 +438,7 @@ public sealed partial class MinimalApiGenerator {
         IReadOnlyDictionary<string, ContractDependency> dependencies) {
         var store = GetStorageEntity(entity);
         var fields = SubscriptionCarriedFields(entry);
-        var applyMethodName = SubscriptionHookFacts.ApplyMethodName(entry.SubscriptionId);
+        var applyMethodName = ApplyMethodName(entity, entry);
         var applyArgs = SubscriptionApplyArguments(entity, applyMethodName, fields, dependencies);
         if (Refusal is not null)
             return null;
@@ -441,22 +462,6 @@ public sealed partial class MinimalApiGenerator {
         var groupVar = new Variable("__subscriptionGroup");
         var versionNode = new Variable("version");
         var checkTrackedVar = new Variable("checkTracked");
-
-        // Required relationship with an empty producer key is an explicit Required failure;
-        // an optional relationship with no key is a zero-receiver no-op (never match "").
-        var emptyKey = new Invoke(new Member(ClrTypeNode("string"), "IsNullOrEmpty"), aggregateId);
-        var emptyBody = new List<Node>();
-        if (entry.ReceiverRelationshipRequired) {
-            emptyBody.Add(FailureReturn(
-                domainResultType,
-                "Required",
-                new Constant($"Producer key is required for subscription relationship '{entity.Name}.{entry.RelationshipName}'."),
-                new Constant($"{entity.Name}.{entry.RelationshipName}")));
-        }
-        else {
-            emptyBody.Add(new Return(SuccessExpression(domainResultType, true)));
-        }
-        nodes.Add(new IfStatement(emptyKey, new Block(emptyBody)));
 
         var navigation = entry.ReceiverKeyPropertyName is null
             ? entity.Navigations.FirstOrDefault(candidate =>
@@ -646,7 +651,7 @@ public sealed partial class MinimalApiGenerator {
         nodes.Add(new Return(SuccessExpression(domainResultType, true)));
 
         var method = new MethodDefinitionNode(
-            SubscriptionHookFacts.ConsumerActionMethodName(entry.SubscriptionId),
+            ConsumerActionMethodName(entity, entry),
             taskType,
             parameters,
             new UsingStatement(

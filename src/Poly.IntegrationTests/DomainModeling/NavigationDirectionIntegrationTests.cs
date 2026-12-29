@@ -96,6 +96,7 @@ public sealed class NavigationDirectionIntegrationTests {
 
     private sealed record ReferenceParentDto(int Key);
     private sealed record ReferenceChildDto(int Key, ReferenceParentDto? Parent);
+    private sealed record TwoReferenceChildDto(int Key, ReferenceParentDto First, ReferenceParentDto Second);
 
     private static int QueryDroppedReference<TParent, TChild>(DbContext db, string foreignKey, string principalKey)
         where TParent : class
@@ -106,30 +107,85 @@ public sealed class NavigationDirectionIntegrationTests {
                 .Select(parent => EF.Property<int>(parent, principalKey))
                 .FirstOrDefault());
         NavigationDirectionIntegrationTests.LastDroppedReferenceSql = scalar.ToQueryString();
-        var dto = db.Set<TChild>().AsNoTracking()
-            .Select(child => new ReferenceChildDto(
-                EF.Property<int>(child, principalKey),
-                db.Set<TParent>()
-                    .Where(parent => EF.Property<int>(parent, principalKey) == EF.Property<int>(child, foreignKey))
-                    .Select(parent => new ReferenceParentDto(EF.Property<int>(parent, principalKey)))
-                    .FirstOrDefault()))
+
+        var joined = db.Set<TChild>().AsNoTracking()
+            .Join(db.Set<TParent>(),
+                child => EF.Property<int>(child, foreignKey),
+                parent => EF.Property<int>(parent, principalKey),
+                (child, parent) => new System.ValueTuple<TChild, TParent>(child, parent))
+            .Select(pair => new ReferenceChildDto(
+                EF.Property<int>(pair.Item1, principalKey),
+                new ReferenceParentDto(EF.Property<int>(pair.Item2, principalKey))))
             .ToList();
-        NavigationDirectionIntegrationTests.LastDroppedReferenceDtoSql =
-            db.Set<TChild>().AsNoTracking()
-                .Select(child => new ReferenceChildDto(
-                    EF.Property<int>(child, principalKey),
-                    db.Set<TParent>()
-                        .Where(parent => EF.Property<int>(parent, principalKey) == EF.Property<int>(child, foreignKey))
-                        .Select(parent => new ReferenceParentDto(EF.Property<int>(parent, principalKey)))
-                        .FirstOrDefault()))
-                .ToQueryString();
-        if (dto.Count != 1 || dto[0].Parent is null)
-            throw new InvalidOperationException("Expected one child DTO with its projected parent.");
+        NavigationDirectionIntegrationTests.LastDroppedReferenceJoinSql = db.Set<TChild>().AsNoTracking()
+            .Join(db.Set<TParent>(),
+                child => EF.Property<int>(child, foreignKey),
+                parent => EF.Property<int>(parent, principalKey),
+                (child, parent) => new System.ValueTuple<TChild, TParent>(child, parent))
+            .Select(pair => new ReferenceChildDto(
+                EF.Property<int>(pair.Item1, principalKey),
+                new ReferenceParentDto(EF.Property<int>(pair.Item2, principalKey))))
+            .ToQueryString();
+
+        var joinedTwo = db.Set<TChild>().AsNoTracking()
+            .Join(db.Set<TParent>(),
+                child => EF.Property<int>(child, foreignKey),
+                first => EF.Property<int>(first, principalKey),
+                (child, first) => new System.ValueTuple<TChild, TParent>(child, first))
+            .Join(db.Set<TParent>(),
+                pair => EF.Property<int>(pair.Item1, foreignKey),
+                second => EF.Property<int>(second, principalKey),
+                (pair, second) => new System.ValueTuple<System.ValueTuple<TChild, TParent>, TParent>(pair, second))
+            .Select(pair => new TwoReferenceChildDto(
+                EF.Property<int>(pair.Item1.Item1, principalKey),
+                new ReferenceParentDto(EF.Property<int>(pair.Item1.Item2, principalKey)),
+                new ReferenceParentDto(EF.Property<int>(pair.Item2, principalKey))))
+            .ToList();
+        NavigationDirectionIntegrationTests.LastDroppedReferenceJoinSql += "\n---\n" + db.Set<TChild>().AsNoTracking()
+            .Join(db.Set<TParent>(),
+                child => EF.Property<int>(child, foreignKey),
+                first => EF.Property<int>(first, principalKey),
+                (child, first) => new System.ValueTuple<TChild, TParent>(child, first))
+            .Join(db.Set<TParent>(),
+                pair => EF.Property<int>(pair.Item1, foreignKey),
+                second => EF.Property<int>(second, principalKey),
+                (pair, second) => new System.ValueTuple<System.ValueTuple<TChild, TParent>, TParent>(pair, second))
+            .Select(pair => new TwoReferenceChildDto(
+                EF.Property<int>(pair.Item1.Item1, principalKey),
+                new ReferenceParentDto(EF.Property<int>(pair.Item1.Item2, principalKey)),
+                new ReferenceParentDto(EF.Property<int>(pair.Item2, principalKey))))
+            .ToQueryString();
+
+        var optional = db.Set<TChild>().AsNoTracking()
+            .GroupJoin(db.Set<TParent>(),
+                child => EF.Property<int>(child, foreignKey),
+                parent => EF.Property<int>(parent, principalKey),
+                (child, parents) => new System.ValueTuple<TChild, System.Collections.Generic.IEnumerable<TParent>>(child, parents))
+            .SelectMany(
+                pair => pair.Item2.DefaultIfEmpty(),
+                (pair, parent) => new ReferenceChildDto(
+                    EF.Property<int>(pair.Item1, principalKey),
+                    parent == null ? null : new ReferenceParentDto(EF.Property<int>(parent, principalKey))))
+            .ToList();
+        NavigationDirectionIntegrationTests.LastDroppedReferenceOptionalJoinSql = db.Set<TChild>().AsNoTracking()
+            .GroupJoin(db.Set<TParent>(),
+                child => EF.Property<int>(child, foreignKey),
+                parent => EF.Property<int>(parent, principalKey),
+                (child, parents) => new System.ValueTuple<TChild, System.Collections.Generic.IEnumerable<TParent>>(child, parents))
+            .SelectMany(
+                pair => pair.Item2.DefaultIfEmpty(),
+                (pair, parent) => new ReferenceChildDto(
+                    EF.Property<int>(pair.Item1, principalKey),
+                    parent == null ? null : new ReferenceParentDto(EF.Property<int>(parent, principalKey))))
+            .ToQueryString();
+        if (joined.Count != 1 || joinedTwo.Count != 1 || optional.Count != 1)
+            throw new InvalidOperationException("Expected one DTO with its projected reference.");
         return scalar.FirstOrDefault();
     }
 
     internal static string? LastDroppedReferenceSql { get; set; }
-    internal static string? LastDroppedReferenceDtoSql { get; set; }
+    internal static string? LastDroppedReferenceJoinSql { get; set; }
+    internal static string? LastDroppedReferenceOptionalJoinSql { get; set; }
 
     [Test]
     public async Task DroppedReference_ReadDtoShape_OneCorrelatedSqlQueryTranslates() {
@@ -157,7 +213,8 @@ public sealed class NavigationDirectionIntegrationTests {
         var value = (int)method.Invoke(null, [model.Db, "ParentPolyId", "PolyId"])!;
         await Assert.That(value).IsEqualTo(1);
         await Assert.That(LastDroppedReferenceSql).DoesNotContain("ROW_NUMBER");
-        await Assert.That(LastDroppedReferenceDtoSql).DoesNotContain("ROW_NUMBER");
+        await Assert.That(LastDroppedReferenceJoinSql).DoesNotContain("ROW_NUMBER");
+        await Assert.That(LastDroppedReferenceOptionalJoinSql).DoesNotContain("ROW_NUMBER");
     }
 
     private static bool QueryDroppedPrincipalReference<TPrincipal, TChild>(DbContext db, string foreignKey, string principalKey)

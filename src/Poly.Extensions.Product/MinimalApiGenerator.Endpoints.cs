@@ -288,7 +288,7 @@ public sealed partial class MinimalApiGenerator {
             listBody.Add(Init("__children", ReadDtoList(entity, children, db: new Variable("db"))));
             listBody.Add(new Return(new Invoke(new Member(new TypeReference("Results"), "Ok"), new Variable("__children"))));
         }
-        else if (publicNavigation) {
+        else if (publicNavigation && !HasDroppedReadDtoReference(entity)) {
             // A to-one child is optional, so project it from the parent query instead of calling
             // AsNoTracking on an IQueryable<Child?> (the class-constrained extension would warn).
             var childRow = new Member(parentRow, pascalRel);

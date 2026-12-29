@@ -116,13 +116,15 @@ public sealed partial class MinimalApiGenerator {
     }
 
     /// <summary>The EF projection expression <c>new {Entity}ReadDto(...)</c> for one row.</summary>
-    private Node ReadDtoProjection(Entity entity, Node row, int depth, IReadOnlyList<Entity> ancestors, Node db) {
+    private Node ReadDtoProjection(Entity entity, Node row, int depth, IReadOnlyList<Entity> ancestors, Node db,
+        IReadOnlyDictionary<string, Node>? navigationOverrides = null) {
         var dto = new NamedTypeReference(ReadDtoTypeName(entity));
-        var args = ReadDtoProjectionArguments(entity, row, depth, ancestors, db);
+        var args = ReadDtoProjectionArguments(entity, row, depth, ancestors, db, navigationOverrides);
         return new New(dto, [.. args]);
     }
 
-    private List<Node> ReadDtoProjectionArguments(Entity entity, Node row, int depth, IReadOnlyList<Entity> ancestors, Node db) {
+    private List<Node> ReadDtoProjectionArguments(Entity entity, Node row, int depth, IReadOnlyList<Entity> ancestors, Node db,
+        IReadOnlyDictionary<string, Node>? navigationOverrides = null) {
         var args = new List<Node>();
         foreach (var property in GetEffectiveProperties(entity)) {
             if (!IsPublicReadDtoProperty(entity, property))
@@ -141,9 +143,18 @@ public sealed partial class MinimalApiGenerator {
             var publicNavigation = IsPublicNavigation(entity, navigation);
             if (depth == 0) {
                 if (!publicNavigation) {
-                    args.Add(isCollection
-                        ? CorrelatedCollectionQuery(entity, navigation, target, row, db, depth, ancestors)
-                        : CorrelatedReferenceQuery(entity, navigation, target, row, db, depth, ancestors, navigation.IsRequiredToOne()));
+                    if (isCollection) {
+                        args.Add(CorrelatedCollectionQuery(entity, navigation, target, row, db, depth, ancestors));
+                    }
+                    else if (navigationOverrides?.TryGetValue(navigation.Name, out var joined) == true) {
+                        var projected = ReadDtoProjection(target, joined, 1, [.. ancestors, entity], db);
+                        args.Add(navigation.IsRequiredToOne()
+                            ? projected
+                            : new Conditional(new Equal(joined, new Constant(null!)), new Constant(null!), projected));
+                    }
+                    else {
+                        args.Add(CorrelatedReferenceQuery(entity, navigation, target, row, db, depth, ancestors, navigation.IsRequiredToOne()));
+                    }
                     continue;
                 }
                 if (isCollection) {
@@ -204,14 +215,19 @@ public sealed partial class MinimalApiGenerator {
         Node rowPredicate,
         IReadOnlyList<Entity>? ancestors = null,
         Node? db = null) {
-        var row = new Variable("__row");
         var database = db ?? new Variable("db");
         Node query = new Invoke(new Member(source, "AsNoTracking"));
         query = new Invoke(new Member(query, "Where"),
             new Lambda([new Parameter("__row")], rowPredicate));
-        query = new Invoke(new Member(query, "Select"),
-            new Lambda([new Parameter("__row")], ReadDtoProjection(entity, row, 0, ancestors ?? [], database)));
-        return ConfiguredAwait(new Invoke(new Member(query, "FirstOrDefaultAsync")));
+        var (joined, rowPath, navigationPaths) = ApplyReadDtoReferenceJoins(entity, query, database);
+        var row = ReadDtoPath("__row", rowPath);
+        var overrides = navigationPaths.ToDictionary(
+            pair => pair.Key,
+            pair => ReadDtoPath("__row", pair.Value));
+        joined = new Invoke(new Member(joined, "Select"),
+            new Lambda([new Parameter("__row")],
+                ReadDtoProjection(entity, row, 0, ancestors ?? [], database, overrides)));
+        return ConfiguredAwait(new Invoke(new Member(joined, "FirstOrDefaultAsync")));
     }
 
     private Node ReadDtoList(
@@ -220,14 +236,119 @@ public sealed partial class MinimalApiGenerator {
         Node? rowPredicate = null,
         IReadOnlyList<Entity>? ancestors = null,
         Node? db = null) {
-        var row = new Variable("__row");
         var database = db ?? new Variable("db");
         Node query = new Invoke(new Member(source, "AsNoTracking"));
         if (rowPredicate is not null)
             query = new Invoke(new Member(query, "Where"),
                 new Lambda([new Parameter("__row")], rowPredicate));
-        query = new Invoke(new Member(query, "Select"),
-            new Lambda([new Parameter("__row")], ReadDtoProjection(entity, row, 0, ancestors ?? [], database)));
-        return ConfiguredAwait(new Invoke(new Member(query, "ToListAsync")));
+        var (joined, rowPath, navigationPaths) = ApplyReadDtoReferenceJoins(entity, query, database);
+        var row = ReadDtoPath("__row", rowPath);
+        var overrides = navigationPaths.ToDictionary(
+            pair => pair.Key,
+            pair => ReadDtoPath("__row", pair.Value));
+        joined = new Invoke(new Member(joined, "Select"),
+            new Lambda([new Parameter("__row")],
+                ReadDtoProjection(entity, row, 0, ancestors ?? [], database, overrides)));
+        return ConfiguredAwait(new Invoke(new Member(joined, "ToListAsync")));
+    }
+
+    /// <summary>True when a read DTO exposes a to-one navigation the model drops; its query
+    /// joins the target by the explicit foreign/principal key instead of a correlated projection.</summary>
+    private bool HasDroppedReadDtoReference(Entity entity) =>
+        entity.Navigations.Any(navigation =>
+            navigation.Cardinality is not (RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany)
+            && DomainAccess.NavigationAccess(entity, new NamedTypeReference(navigation.Target.TypeName), _domain) == AccessModifier.Public
+            && !IsPublicNavigation(entity, navigation)
+            && _entities.Any(target => string.Equals(target.Name, navigation.Target.TypeName, StringComparison.Ordinal)));
+
+    /// <summary>
+    /// Adds an explicit join per dropped to-one navigation the read DTO exposes. A required reference
+    /// is an inner <c>Join</c>; an optional reference is a <c>GroupJoin</c> + <c>SelectMany(DefaultIfEmpty)</c>.
+    /// The join pair is a <c>ValueTuple</c> so EF translates it as a transparent scope instead of a
+    /// correlated object projection, which SQLite translates as a window over the whole target table.
+    /// </summary>
+    private (Node Query, IReadOnlyList<string> RowPath, IReadOnlyDictionary<string, IReadOnlyList<string>> NavigationPaths)
+        ApplyReadDtoReferenceJoins(Entity entity, Node query, Node db) {
+        var dropped = entity.Navigations
+            .Where(navigation =>
+                navigation.Cardinality is not (RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany)
+                && DomainAccess.NavigationAccess(entity, new NamedTypeReference(navigation.Target.TypeName), _domain) == AccessModifier.Public
+                && !IsPublicNavigation(entity, navigation))
+            .Select(navigation => (Navigation: navigation,
+                Target: _entities.FirstOrDefault(target => string.Equals(target.Name, navigation.Target.TypeName, StringComparison.Ordinal))))
+            .Where(item => item.Target is not null)
+            .ToList();
+        if (dropped.Count == 0)
+            return (query, [], new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal));
+
+        var rowPath = new List<string>();
+        var navigationPaths = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        Node currentType = new NamedTypeReference(entity.Name);
+        for (var i = 0; i < dropped.Count; i++) {
+            var (navigation, target) = (dropped[i].Navigation, dropped[i].Target!);
+            var (foreignKey, principalKey, clrType, ownerIsPrincipal) = NavigationKeyInfo(entity, navigation, target);
+            var innerSet = new Member(db, Pluralizer.Pluralize(target.Name));
+            var leftParameter = new Parameter($"__l{i}");
+            var leftRow = ReadDtoPath(leftParameter.Name, rowPath);
+            var outerKey = ownerIsPrincipal
+                ? EfProperty(clrType, leftRow, principalKey)
+                : EfProperty(clrType, leftRow, foreignKey);
+            var innerParameter = new Parameter($"__p{i}");
+            var innerKey = ownerIsPrincipal
+                ? EfProperty(clrType, new Variable(innerParameter.Name), foreignKey)
+                : EfProperty(clrType, new Variable(innerParameter.Name), principalKey);
+            var outerLambda = new Lambda([leftParameter], outerKey);
+            var innerLambda = new Lambda([innerParameter], innerKey);
+            var targetType = new NamedTypeReference(target.Name);
+
+            if (navigation.IsRequiredToOne()) {
+                var tupleType = ReadDtoTupleType(currentType, targetType);
+                var leftResult = new Parameter($"__l{i}");
+                var rightResult = new Parameter($"__p{i}");
+                var pair = new New(tupleType, new Variable(leftResult.Name), new Variable(rightResult.Name));
+                query = new Invoke(new Member(query, "Join"), innerSet, outerLambda, innerLambda,
+                    new Lambda([leftResult, rightResult], pair));
+                currentType = tupleType;
+            }
+            else {
+                var groupType = ReadDtoTupleType(currentType,
+                    new NamedTypeReference("IEnumerable", "System.Collections.Generic", [targetType]));
+                var pairParameter = new Parameter($"__l{i}");
+                var rightsParameter = new Parameter($"__r{i}");
+                var groupPair = new New(groupType, new Variable(pairParameter.Name), new Variable(rightsParameter.Name));
+                query = new Invoke(new Member(query, "GroupJoin"), innerSet, outerLambda, innerLambda,
+                    new Lambda([pairParameter, rightsParameter], groupPair));
+                var collectionParameter = new Parameter($"__g{i}");
+                var defaultIfEmpty = new Invoke(
+                    new Member(new Member(new Variable(collectionParameter.Name), "Item2"), "DefaultIfEmpty"));
+                var leftResult = new Parameter($"__h{i}");
+                var rightResult = new Parameter($"__p{i}");
+                var tupleType = ReadDtoTupleType(currentType, targetType);
+                var pair = new New(tupleType,
+                    new Member(new Variable(leftResult.Name), "Item1"),
+                    new Variable(rightResult.Name));
+                query = new Invoke(new Member(query, "SelectMany"),
+                    new Lambda([collectionParameter], defaultIfEmpty),
+                    new Lambda([leftResult, rightResult], pair));
+                currentType = tupleType;
+            }
+
+            rowPath.Insert(0, "Item1");
+            foreach (var path in navigationPaths.Values)
+                path.Insert(0, "Item1");
+            navigationPaths[navigation.Name] = ["Item2"];
+        }
+        return (query, rowPath,
+            navigationPaths.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<string>)pair.Value, StringComparer.Ordinal));
+    }
+
+    private static NamedTypeReference ReadDtoTupleType(Node first, Node second) =>
+        new("ValueTuple", "System", [first, second]);
+
+    private static Node ReadDtoPath(string parameterName, IReadOnlyList<string> path) {
+        Node node = new Variable(parameterName);
+        foreach (var member in path)
+            node = new Member(node, member);
+        return node;
     }
 }

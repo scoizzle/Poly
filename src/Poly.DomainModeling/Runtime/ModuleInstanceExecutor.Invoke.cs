@@ -70,7 +70,7 @@ public sealed partial class ModuleInstanceExecutor {
                     created.AddRange(AdoptCreatedChildren());
                 }
                 return ModuleOutcome.Ok(returned, created);
-            }, constraintThrows: true, keepConstraintMutations: true);
+            }, constraintThrows: true, keepConstraintMutations: true, affected: target);
         }
     }
 

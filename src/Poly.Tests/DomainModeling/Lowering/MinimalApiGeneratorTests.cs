@@ -417,6 +417,68 @@ public partial class MinimalApiGeneratorTests {
     }
 
     [Test]
+    public async Task NestedChildAction_SkipsUnreadParentReferencesAndCollectionLoads_UsesForeignKeyMembership() {
+        var host = RenderHost("""
+            domain RouteLoads
+            uses http
+            uses sqlite
+            Owner: entity key(Name) { Name: Text unique }
+            Manager: entity key(Name) { Name: Text unique }
+            Parent: entity key(Code) {
+              Code: Text unique
+              Title: Text
+              owner: Owner optional
+              manager: Manager optional
+              children: many Child
+              CheckManager: action require manager Name != "" { }
+              AddChild: action (title: Text) { create in children { Title: title } }
+            }
+            Child: entity {
+              Title: Text
+              parent: Parent
+              Finish: action { assign Title to Title }
+            }
+            """);
+        var route = HandlerOf(host, "MapPost", "/api/parents/{code}/children/{id}/finish");
+
+        await Assert.That(route).Contains("db.Entry(parentEntity).Reference(e => e.Manager).LoadAsync()");
+        await Assert.That(route).DoesNotContain("Reference(e => e.Owner)");
+        await Assert.That(route).DoesNotContain("Collection(e => e.Children)");
+        await Assert.That(route).DoesNotContain("parentEntity.Children");
+        await Assert.That(route).Contains("AnyAsync");
+        await Assert.That(route).Contains("EF.Property<int>");
+        await Assert.That(route).Contains("\"ParentId\"");
+        await Assert.That(route.Split("AnyAsync").Length - 1).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task NestedChildAction_WithDroppedParentCollection_UsesForeignKeyMembership() {
+        var host = RenderHost("""
+            domain RouteLoadsDropped
+            uses http
+            uses sqlite
+            Parent: entity key(Code) {
+              Code: Text unique
+              Title: Text
+              children: many Child
+            }
+            Child: entity {
+              Title: Text
+              parent: Parent
+              Finish: action { assign Title to Title }
+            }
+            """);
+        var route = HandlerOf(host, "MapPost", "/api/parents/{code}/children/{id}/finish");
+
+        await Assert.That(route).DoesNotContain("Collection(");
+        await Assert.That(route).DoesNotContain("LoadAsync");
+        await Assert.That(route).Contains("AnyAsync");
+        await Assert.That(route).Contains("EF.Property<int>");
+        await Assert.That(route).Contains("\"ParentId\"");
+        await Assert.That(route.Split("AnyAsync").Length - 1).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task ChildAction_Parameterized_DeclaresDto() {
         var d = ParseDomain("""
             domain T
@@ -459,7 +521,7 @@ public partial class MinimalApiGeneratorTests {
     }
 
     [Test]
-    public async Task ToOneChild_UsesReferenceNotCollection() {
+    public async Task ToOneChild_UnreadReference_UsesForeignKeyQueryNotCollection() {
         var d = ParseDomain("""
             domain T
             Doctor: entity {
@@ -475,8 +537,12 @@ public partial class MinimalApiGeneratorTests {
             }
             """);
         var rendered = Render(d);
-        await Assert.That(rendered).Contains("Reference(");
-        await Assert.That(rendered.Contains("Collection(e => e.Schedule)")).IsFalse();
+        await Assert.That(rendered).DoesNotContain("Reference(");
+        await Assert.That(rendered).DoesNotContain("Collection(e => e.Schedule)");
+        await Assert.That(rendered).Contains("db.Schedules.Where(__row => Microsoft.EntityFrameworkCore.EF.Property<int>(__row, \"DoctorId\")");
+        var route = HandlerOf(rendered, "MapPost", "/api/doctors/{name}/schedule/open");
+        await Assert.That(route).DoesNotContain("Reference(");
+        await Assert.That(route).Contains("EF.Property<int>");
     }
 
     /// <summary>A billing domain whose Ledger entity must never surface as a public route

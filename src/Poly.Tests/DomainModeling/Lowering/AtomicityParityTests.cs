@@ -454,6 +454,7 @@ public class AtomicityParityTests {
         Shelf: entity {
           Label: Text
           books: many Book
+          HasRoom: action require count books < 10 { }
         }
         Book: entity {
           Code: Text
@@ -483,6 +484,40 @@ public class AtomicityParityTests {
         });
     }
 
+    // The dropped-collection shape keeps working: without a read on Shelf.books, the peer has no collection
+    // member to clean up, and the failed action still leaves no trace.
+    private const string DroppedPeerDsl = """
+        domain PeersDropped
+        Shelf: entity {
+          Label: Text
+          books: many Book
+        }
+        Book: entity {
+          Code: Text
+          shelf: Shelf
+          owner: Owner optional
+        }
+        Owner: entity {
+          Count: Number range(0, 5) default(0)
+          books: many Book
+          Add: action (s: Shelf, code: Text, n: Number) {
+            create in books { shelf: s Code: code }
+            assign Count to n
+          }
+        }
+        """;
+
+    [Test]
+    public async Task CreateIn_WithDroppedPeerCollection_StillRollsBack() {
+        var (_, assembly) = Print(DroppedPeerDsl, "AtomicityPeerDroppedPrint");
+        await Assert.That(assembly.GetType("Shelf")!.GetProperty("Books", PrintedMembers.Any)).IsNull();
+        await AssertRollsBack(DroppedPeerDsl, "AtomicityPeerDroppedRollback", (side, fail) => {
+            var shelf = side.Create("Shelf", ("Label", "s"));
+            side.Create("Owner");
+            fail("Add", [("s", shelf), ("code", "c"), ("n", 9L)]);
+        });
+    }
+
     // A4: a by-type create whose child names an existing peer.
     [Test]
     public async Task CreateByType_WhenTheChildNamesAnExistingPeer_TakesTheChildOutOfThePeer() {
@@ -498,6 +533,29 @@ public class AtomicityParityTests {
     // only the source's.
     private const string RollbackLinkDsl = """
         domain RollbackLink
+        Book: entity {
+          title: Text default("t")
+          loans: many Loan
+          HasRoom: action require count loans < 10 { }
+        }
+        Loan: entity {
+          book: Book
+          library: Library
+        }
+        Library: entity {
+          lendCount: Number range(0, 1) default(0)
+          featured: Book
+          loans: many Loan
+          Lend: action () {
+            create in loans { book: featured }
+            assign lendCount to lendCount + 1
+          }
+        }
+        """;
+
+    // The same shape without the Book.loans read: the inverse collection is dropped.
+    private const string DroppedRollbackLinkDsl = """
+        domain RollbackLinkDropped
         Book: entity {
           title: Text default("t")
           loans: many Loan
@@ -541,8 +599,30 @@ public class AtomicityParityTests {
     }
 
     [Test]
-    public async Task RollbackLink_FailedLend_LeavesUnreadBookLoansDroppedAndLibraryLoansAppendedOnGeneratedCSharp() {
+    public async Task RollbackLink_FailedLend_KeepsBookLoansAndLeavesPhantomLoanOnGeneratedCSharp() {
         var (_, assembly) = Print(RollbackLinkDsl, "AtomicityRollbackLinkDirect");
+        var book = ExportedCSharp.CreateEntity(assembly, "Book");
+        var library = ExportedCSharp.CreateEntity(assembly, "Library", ("featured", book));
+        var lend = library.GetType().GetMethods(PrintedMembers.Any).Single(m => m.Name == "Lend");
+        IList LibraryLoans() => (IList)library.GetType().GetProperty("Loans", PrintedMembers.Any)!.GetValue(library)!;
+        IList BookLoans() => (IList)book.GetType().GetProperty("Loans", PrintedMembers.Any)!.GetValue(book)!;
+
+        var first = lend.Invoke(library, [])!;
+        await Assert.That((bool)first.GetType().GetProperty("IsSuccess")!.GetValue(first)!).IsTrue();
+        await Assert.That(LibraryLoans().Count).IsEqualTo(1).Because("a successful Lend appends to Library.loans");
+        await Assert.That(BookLoans().Count).IsEqualTo(1).Because("the featured Book keeps its own loans collection");
+
+        var second = lend.Invoke(library, [])!;
+        await Assert.That((bool)second.GetType().GetProperty("IsSuccess")!.GetValue(second)!).IsFalse();
+        await Assert.That(LibraryLoans().Count).IsEqualTo(2)
+            .Because("the plain action keeps its in-memory create-in until the caller discards the scoped DbContext");
+        await Assert.That(BookLoans().Count).IsEqualTo(2)
+            .Because("the plain action also keeps the child in the featured Book's canonical collection");
+    }
+
+    [Test]
+    public async Task RollbackLink_FailedLend_WithDroppedBookLoans_LeavesUnreadBookLoansDroppedAndLibraryLoansAppendedOnGeneratedCSharp() {
+        var (_, assembly) = Print(DroppedRollbackLinkDsl, "AtomicityRollbackLinkDroppedDirect");
         var book = ExportedCSharp.CreateEntity(assembly, "Book");
         var library = ExportedCSharp.CreateEntity(assembly, "Library", ("featured", book));
         var lend = library.GetType().GetMethods(PrintedMembers.Any).Single(m => m.Name == "Lend");
@@ -640,7 +720,7 @@ public class AtomicityParityTests {
             var shelf = side.Create("Shelf", ("Label", "s"));
             side.Create("Owner");
             side.Invoke("Make", ("s", shelf), ("code", "c"), ("n", 1L));
-        }, "#0 {Label=\"s\"}\n#1 {Count=1}\n");
+        }, "#0 {Label=\"s\"; _books=[#2]}\n#1 {Count=1}\n#2 {Code=\"c\"}\n");
 
         await Assert.That(problems.Count == 0).IsTrue().Because(string.Join("\n", problems));
     }

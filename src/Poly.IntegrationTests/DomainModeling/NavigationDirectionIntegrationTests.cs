@@ -1,5 +1,6 @@
 using System.Data.Common;
 using System.Reflection;
+using System.Text;
 
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -342,6 +343,144 @@ public sealed class NavigationDirectionIntegrationTests {
         await Assert.That(Scalar(model, "SELECT Version FROM Parents WHERE PolyId = 1")).IsEqualTo("1");
         await Assert.That(model.Entity("Parent").ClrType.GetProperty("Children", BindingFlags.Instance | BindingFlags.Public)).IsNotNull();
         await Assert.That(model.Entity("Child").ClrType.GetProperty("Parent", BindingFlags.Instance | BindingFlags.Public)).IsNull();
+    }
+
+    private const string NestedActionFixture = """
+        domain NestedRoute
+        uses sqlite
+        uses http
+
+        Manager: entity key(Id) {
+          Id: Text unique prefixed("mgr_")
+        }
+        Owner: entity key(Id) {
+          Id: Text unique prefixed("own_")
+        }
+        Parent: entity key(Code) {
+          Code: Text unique
+          Title: Text default("")
+          manager: Manager optional
+          owner: Owner optional
+          children: many Child
+          CheckManager: action require manager Id != "" { }
+          AddChild: action (code: Text, title: Text) {
+            create in children { Code: code Title: title }
+          }
+        }
+        Child: entity key(Code) {
+          Code: Text unique
+          Title: Text default("")
+          Done: Boolean default(false)
+          parent: Parent
+          Finish: action { assign Done to true }
+        }
+        """;
+
+    [Test]
+    [NotInParallel]
+    public async Task NestedChildAction_UsesForeignKeyMembership_AndRejectsNonMemberChild() {
+        var fixture = new PackOracleDomain("NestedRoute", NestedActionFixture, "/api/parents");
+        await using var oracle = await PackOracle.BootAsync(fixture);
+
+        foreach (var code in new[] { "p1", "p2" }) {
+            using var created = await oracle.Client.PostAsync("/api/parents",
+                new StringContent($$"""{"Code":"{{code}}"}""", Encoding.UTF8, "application/json"));
+            await Assert.That((int)created.StatusCode).IsEqualTo(201)
+                .Because(await created.Content.ReadAsStringAsync());
+        }
+        foreach (var (parent, child) in new[] { ("p1", "c1"), ("p2", "c2") }) {
+            using var added = await oracle.Client.PostAsync($"/api/parents/{parent}/addchild",
+                new StringContent($$"""{"Code":"{{child}}","Title":"t"}""", Encoding.UTF8, "application/json"));
+            await Assert.That((int)added.StatusCode).IsEqualTo(200)
+                .Because(await added.Content.ReadAsStringAsync());
+        }
+
+        using (var wrong = await oracle.Client.PostAsync("/api/parents/p1/children/c2/finish",
+            new StringContent("{}", Encoding.UTF8, "application/json"))) {
+            await Assert.That((int)wrong.StatusCode).IsEqualTo(404)
+                .Because(await wrong.Content.ReadAsStringAsync());
+        }
+        using (var right = await oracle.Client.PostAsync("/api/parents/p1/children/c1/finish",
+            new StringContent("{}", Encoding.UTF8, "application/json"))) {
+            await Assert.That((int)right.StatusCode).IsEqualTo(200)
+                .Because(await right.Content.ReadAsStringAsync());
+        }
+        var databasePath = oracle.DatabasePath
+            ?? throw new InvalidOperationException("the nested-route host created no database file");
+        using var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={databasePath};Mode=ReadOnly");
+        connection.Open();
+        string Done(string code) {
+            using var command = connection.CreateCommand();
+            command.CommandText = "SELECT Done FROM Children WHERE Code = $code";
+            command.Parameters.AddWithValue("$code", code);
+            return Convert.ToString(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) ?? "null";
+        }
+        await Assert.That(Done("c2")).IsEqualTo("0");
+        await Assert.That(Done("c1")).IsEqualTo("1");
+    }
+
+    private sealed record CycleChildDto(int Key);
+
+    private sealed record CycleParentDto(int Key, IReadOnlyList<CycleChildDto> Children) {
+        public CycleParentDto(int key, bool hasChildren)
+            : this(key, hasChildren ? [(CycleChildDto)null!] : []) { }
+    }
+
+    private static string CyclePlaceholderSql<TParent, TChild>(DbContext db, string foreignKey, string principalKey)
+        where TParent : class
+        where TChild : class =>
+        db.Set<TParent>().AsNoTracking()
+            .Select(parent => new CycleParentDto(
+                EF.Property<int>(parent, principalKey),
+                db.Set<TChild>().Any(child =>
+                    EF.Property<int>(child, foreignKey) == EF.Property<int>(parent, principalKey))))
+            .ToQueryString();
+
+    [Test]
+    public async Task CycleCollectionReadDto_UsesPresenceSubqueryWithoutWindow() {
+        const string dsl = """
+            domain NavCycleDto
+            uses sqlite
+            uses http
+            Parent: entity key(Id) {
+              Id: Text unique prefixed("par_")
+              Name: Text default("")
+              children: many Child
+              CountChildren: action require count children < 10 { }
+            }
+            Child: entity key(Id) {
+              Id: Text unique prefixed("chi_")
+              Name: Text default("")
+              parent: Parent
+              CheckParent: action require parent Name != "" { }
+            }
+            """;
+        var result = new HostCompilation(ProductCatalog.Create, ProductCatalog.ImplicitIds)
+            .AddHostId("http")
+            .Compile(dsl, CompileMode.All, DbmsPack.Sqlite);
+        await Assert.That(result.Success).IsTrue().Because(result.Errors is null ? "" : string.Join("; ", result.Errors));
+        var program = result.Files!.Single(file => file.FileName == "Program.cs").Source;
+        await Assert.That(program).Contains("public ParentReadDto(string v0, string v1, bool v2)");
+        await Assert.That(program).Contains("this.Children = (v2 ? [(ChildReadDto)null!] : []);");
+        await Assert.That(program).Contains("new ParentReadDto(__row.Parent.Id, __row.Parent.Name, __row.Parent.Children.Any())");
+        await Assert.That(program).DoesNotContain("Take(1)");
+        var diagnostics = CSharpCompilation.Create(
+            "NavCycleDtoHost",
+            result.Files!.Where(f => f.FileName.EndsWith(".cs", StringComparison.Ordinal))
+                .Select(f => CSharpSyntaxTree.ParseText(f.Source, path: f.FileName)),
+            RoslynReferences.Host,
+            new CSharpCompilationOptions(OutputKind.ConsoleApplication)).GetDiagnostics()
+            .Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error
+                && !string.Equals(d.Id, "CS0436", StringComparison.Ordinal)).ToList();
+        await Assert.That(diagnostics).IsEmpty().Because(string.Join("\n", diagnostics));
+
+        using var model = EfModel.Create(dsl, "NavCycleDto").EnsureSchema();
+        var sqlMethod = typeof(NavigationDirectionIntegrationTests)
+            .GetMethod(nameof(CyclePlaceholderSql), BindingFlags.Static | BindingFlags.NonPublic)!
+            .MakeGenericMethod(model.Entity("Parent").ClrType, model.Entity("Child").ClrType);
+        var sql = (string)sqlMethod.Invoke(null, [model.Db, "ParentPolyId", "PolyId"])!;
+        await Assert.That(sql).DoesNotContain("ROW_NUMBER");
+        await Assert.That(sql).Contains("EXISTS");
     }
 
     [Test]

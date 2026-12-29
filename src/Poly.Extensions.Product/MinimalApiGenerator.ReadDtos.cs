@@ -28,20 +28,53 @@ public sealed partial class MinimalApiGenerator {
             if (!readDtoNames.Add(ReadDtoTypeName(entity)))
                 continue;
             var properties = ReadDtoProperties(entity);
+            var collectionTargets = new Dictionary<string, Entity>(StringComparer.Ordinal);
+            foreach (var navigation in entity.Navigations) {
+                if (navigation.Cardinality is not (RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany)
+                    || DomainAccess.NavigationAccess(entity, new NamedTypeReference(navigation.Target.TypeName), _domain) != AccessModifier.Public)
+                    continue;
+                if (_entities.FirstOrDefault(e => string.Equals(e.Name, navigation.Target.TypeName, StringComparison.Ordinal)) is { } target)
+                    collectionTargets[DomainTypeMapping.ToPascalCase(navigation.Name)] = target;
+            }
             var constructorParams = new List<Parameter>();
             var assignments = new List<Node>();
+            var presenceParams = new List<Parameter>();
+            var presenceAssignments = new List<Node>();
             var dtoProperties = new List<PropertyDefinitionNode>();
             for (var i = 0; i < properties.Count; i++) {
                 var (name, type) = properties[i];
                 var paramName = $"v{i}";
                 constructorParams.Add(new Parameter(paramName, type));
                 assignments.Add(new Assignment(new Member(new ThisReference(), name), new Variable(paramName)));
+                if (collectionTargets.TryGetValue(name, out var target)) {
+                    presenceParams.Add(new Parameter(paramName, ClrTypeNode("bool")));
+                    var nullElement = new TypeCast(
+                        new NullForgiving(new Constant(null!)),
+                        new NamedTypeReference(ReadDtoTypeName(target)));
+                    var present = new CollectionExpression([new CollectionElement(nullElement)]);
+                    var absent = new CollectionExpression([]);
+                    presenceAssignments.Add(new Assignment(
+                        new Member(new ThisReference(), name),
+                        new Conditional(new Variable(paramName), present, absent)));
+                }
+                else {
+                    presenceParams.Add(new Parameter(paramName, type));
+                    presenceAssignments.Add(new Assignment(new Member(new ThisReference(), name), new Variable(paramName)));
+                }
                 dtoProperties.Add(new PropertyDefinitionNode(
                     name,
                     type,
                     Getter: new PropertyGetterDefinitionNode(),
                     AccessModifier: AccessModifier.Public));
             }
+            var constructors = new List<ConstructorDefinitionNode> {
+                new(constructorParams, new Block(assignments, variables: [])),
+            };
+            // A nested projection only needs to know whether a cyclic collection is non-empty: it cannot
+            // serialize the child back into its ancestor. A bool parameter keeps the serialized shape (one
+            // null placeholder when non-empty) without a ROW_NUMBER() window over the child table.
+            if (collectionTargets.Count > 0)
+                constructors.Add(new ConstructorDefinitionNode(presenceParams, new Block(presenceAssignments, variables: [])));
             var typeNames = new List<string> { entity.Name };
             foreach (var property in GetEffectiveProperties(entity))
                 typeNames.Add(property.Type.TypeName);
@@ -51,11 +84,7 @@ public sealed partial class MinimalApiGenerator {
                 typeNames.Add(stage.TypeName);
             dtoTypes.Add(new TypeDefinitionNode(
                 ReadDtoTypeName(entity),
-                Constructors: [
-                    new ConstructorDefinitionNode(
-                        constructorParams,
-                        new Block(assignments, variables: []))
-                ],
+                Constructors: constructors,
                 Properties: dtoProperties,
                 AccessModifier: DomainAccess.ForInfrastructure(_domain, typeNames)));
         }
@@ -139,7 +168,6 @@ public sealed partial class MinimalApiGenerator {
                 continue;
             var isCollection = navigation.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany;
             var navigationExpression = new Member(row, DomainTypeMapping.ToPascalCase(navigation.Name));
-            var targetDto = new NamedTypeReference(ReadDtoTypeName(target));
             var publicNavigation = IsReadableNavigation(entity, navigation);
             if (depth == 0) {
                 if (!publicNavigation) {
@@ -180,21 +208,13 @@ public sealed partial class MinimalApiGenerator {
             else if (isCollection) {
                 // The DTO still serializes this collection; an emitted collection with a cycle
                 // back to an ancestor is one null placeholder element, matching IgnoreCycles.
+                // The presence constructor turns the bool into that placeholder or an empty list.
                 if (IsEmittedNavigation(entity, navigation)
                     && ancestors.Any(a => string.Equals(a.Name, target.Name, StringComparison.Ordinal))) {
-                    var param = new Parameter($"__e{_readDtoProjectionLambda++}");
-                    var nullElement = new TypeCast(
-                        new NullForgiving(new Constant(null!)),
-                        targetDto);
-                    var selected = new Invoke(
-                        new Member(new Invoke(new Member(navigationExpression, "Take"), new Constant(1)), "Select"),
-                        new Lambda([param], nullElement));
-                    args.Add(new Invoke(new Member(selected, "ToList")));
+                    args.Add(new Invoke(new Member(navigationExpression, "Any")));
                 }
                 else {
-                    args.Add(new Invoke(new Member(new NamedTypeReference("System.Array"), "Empty")) {
-                        TypeArguments = [targetDto],
-                    });
+                    args.Add(new Constant(false));
                 }
             }
             else {

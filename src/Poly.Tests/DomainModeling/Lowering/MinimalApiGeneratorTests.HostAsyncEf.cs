@@ -1,3 +1,4 @@
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
@@ -50,7 +51,8 @@ public partial class MinimalApiGeneratorTests {
             .OfType<InvocationExpressionSyntax>()
             .Where(invocation => invocation.Expression is MemberAccessExpressionSyntax access
                 && SyncEfTerminals.Contains(access.Name.Identifier.ValueText, StringComparer.Ordinal)
-                && RootIdentifier(access.Expression) == "db")
+                && RootIdentifier(access.Expression) == "db"
+                && !IsInsideQueryProjection(invocation))
             .Select(invocation => invocation.ToString())
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)
@@ -73,6 +75,20 @@ public partial class MinimalApiGeneratorTests {
         await Assert.That(rendered).Contains("FirstOrDefaultAsync");
         await Assert.That(rendered).Contains("SaveChangesAsync");
         await Assert.That(rendered).Contains("AnyAsync");
+    }
+
+    /// <summary>A LINQ call inside an EF query lambda is part of the expression tree translated to SQL,
+    /// not a synchronous round trip on the client.</summary>
+    private static bool IsInsideQueryProjection(InvocationExpressionSyntax invocation) {
+        string[] queryOperators = ["Where", "Select", "SelectMany", "GroupJoin", "Join", "OrderBy", "OrderByDescending", "Any", "All"];
+        for (SyntaxNode? node = invocation.Parent; node is not null; node = node.Parent) {
+            if (node is LambdaExpressionSyntax lambda
+                && lambda.Parent is ArgumentSyntax { Parent: ArgumentListSyntax { Parent: InvocationExpressionSyntax outer } }
+                && outer.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: var name }
+                && queryOperators.Contains(name, StringComparer.Ordinal))
+                return true;
+        }
+        return false;
     }
 
     /// <summary>The innermost identifier of a receiver chain, through calls, member access and parentheses.</summary>

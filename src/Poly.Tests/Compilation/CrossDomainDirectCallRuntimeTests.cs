@@ -98,6 +98,13 @@ public sealed class CrossDomainDirectCallRuntimeTests {
             assign Count to 9
             invoke run.Guarded
           }
+          ForwardRun: action (run: EntitlementRef) {
+            invoke LocalForward(forward: run)
+          }
+          LocalForward: action (forward: EntitlementRef) {
+            assign TitleCopy to forward.Title
+            invoke forward.Touch
+          }
         }
         """;
 
@@ -383,6 +390,12 @@ public sealed class CrossDomainDirectCallRuntimeTests {
             new Dictionary<string, object?> { ["run"] = refArg });
         await Assert.That(pathRun.Succeeded).IsTrue().Because(pathRun.Message ?? "");
         await Assert.That(Value(simulator, "mcp", quota.InstanceId!, "TitleCopy")).IsEqualTo("ref");
+
+        var forwardRun = simulator.Invoke("mcp", quota.InstanceId!, "ForwardRun",
+            new Dictionary<string, object?> { ["run"] = refArg });
+        await Assert.That(forwardRun.Succeeded).IsTrue().Because(forwardRun.Message ?? "");
+        await Assert.That(Value(simulator, "mcp", quota.InstanceId!, "TitleCopy")).IsEqualTo("ref");
+        await Assert.That(Value(simulator, "billing", entitlement.InstanceId!, "Limit")).IsEqualTo(2L);
     }
 
     [Test]

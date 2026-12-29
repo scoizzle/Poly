@@ -170,6 +170,53 @@ public sealed class CrossDomainDirectCallCodegenTests {
     }
 
     [Test]
+    public async Task OutboundContractOperation_RemainsSurfaceExport_WithoutDeadOperationsInterface() {
+        const string Billing = """
+            domain Billing
+
+            public value ChargeRequest {
+              Amount: Number
+            }
+
+            public entity Ledger key(Id) {
+              Id: Text
+              public action Charge (request: ChargeRequest) { }
+            }
+            """;
+        const string Shop = """
+            domain Shop
+            uses billing
+
+            Order: entity {
+              Id: Text
+              Pay: action (request: ChargeRequest) { }
+            }
+            """;
+        var compiled = HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)
+            .Compile([
+                new WorkspaceDocument("billing.poly", Billing),
+                new WorkspaceDocument("shop.poly", Shop),
+            ]);
+        await Assert.That(compiled.Succeeded).IsTrue().Because(
+            string.Join("; ", compiled.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
+
+        var billing = compiled.Documents.Single(document => Path.GetFileName(document.File) == "billing.poly");
+        var contract = new Poly.DomainModeling.ContractFill.InternalDomainProducer().Produce(billing.Domain!);
+        var endpoint = contract.Endpoints.Single();
+        await Assert.That(endpoint.Name).IsEqualTo("Charge");
+        await Assert.That(endpoint.Kind).IsEqualTo(Poly.DomainModeling.Ontology.Contract.ContractEndpointKind.Operation);
+        await Assert.That(endpoint.Direction).IsEqualTo(Poly.DomainModeling.Ontology.Contract.ContractEndpointDirection.Outbound);
+
+        var plan = WorkspaceCSharpGenerator.Plan(compiled.Documents);
+        var contracts = plan.Files.Single(file => file.RelativePath == "Contracts/Billing.cs").Text;
+        await Assert.That(contracts).Contains("public readonly record struct ChargeRequest");
+        await Assert.That(contracts).DoesNotContain("IBillingOperations");
+        await Assert.That(contracts).DoesNotContain("is not bound in this workspace");
+        var aliases = WorkspaceCSharpGenerator.ContractAliasesByDomain(compiled.Documents);
+        await Assert.That(aliases.Values.SelectMany(map => map.Keys).Any(name => name.EndsWith("Operations", StringComparison.Ordinal))).IsFalse();
+    }
+
+    [Test]
     public async Task HttpHost_DirectCrossDomainAccess_KeepsAccessDependencyOptionalAndFailsClosedUnwired() {
         const string httpMcp = """
             domain Mcp

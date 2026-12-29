@@ -229,7 +229,7 @@ public sealed partial class DomainModuleLowering {
         var versionFieldName = ContractEventVersionNames.FieldName(entity);
         // The lowered module's host (the workspace simulator) observes contract events itself, so an
         // unwired handler is a success placeholder here; the C# printer replaces this private body with
-        // DomainFailure.MissingHandler (#1599), the same seam operation ports use (#1576).
+        // DomainFailure.MissingHandler (#1599), the same print seam event dispatch uses.
         var unwiredHandlerMethod = UnwiredContractEventHandlerMethodName(action.Name);
         if (!methods.Any(m => string.Equals(m.Name, unwiredHandlerMethod, StringComparison.Ordinal))) {
             Node successValue = returnType is NamedTypeReference { TypeArguments: { Count: 1 } typeArguments }

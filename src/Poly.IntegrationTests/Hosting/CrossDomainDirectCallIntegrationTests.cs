@@ -110,6 +110,12 @@ public sealed class CrossDomainDirectCallIntegrationTests {
           UseSeat: action (seat: SeatRef) {
             invoke seat.Use
           }
+          ForwardSeat: action (seat: SeatRef) {
+            invoke ApplySeat(forward: seat)
+          }
+          ApplySeat: action (forward: SeatRef) {
+            invoke forward.Use
+          }
           CheckSeat: action (seat: SeatRef) {
             assign Flag to seat.Available
           }
@@ -449,9 +455,14 @@ public sealed class CrossDomainDirectCallIntegrationTests {
                         seatChecked = await new QuotaActions(db, adapter, seatAdapter).CheckSeatAsync("q1", seat);
                     if (!seatChecked.IsSuccess)
                         throw new Exception("CheckSeat failed: " + seatChecked.ErrorMessage);
+                    DomainResult seatForwarded;
+                    using (var db = new McpDbContext(mcpOptions))
+                        seatForwarded = await new QuotaActions(db, adapter, seatAdapter).ForwardSeatAsync("q1", seat);
+                    if (!seatForwarded.IsSuccess)
+                        throw new Exception("ForwardSeat failed: " + seatForwarded.ErrorMessage);
                     using (var db = new BillingDbContext(billingOptions)) {
                         var used = db.Set<Seat>().Single(entity => entity.Org == "o1" && entity.Num == "n1").Used;
-                        if (used != 1)
+                        if (used != 2)
                             throw new Exception($"composite-key action did not persist: {used}");
                     }
 

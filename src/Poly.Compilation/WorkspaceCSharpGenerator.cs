@@ -951,52 +951,67 @@ public static class WorkspaceCSharpGenerator {
         return types;
     }
 
-    private static IReadOnlyList<string> RequiredAccessInterfaces(
-        DomainEntry entry, string entityName, string actionName) =>
-        entry.Catalog is null
-            ? []
-            : CrossDomainAccessPlan.Create(entry.Domain, ProducerTypes(entry))
-                .RequiredAccessInterfaces(entityName, actionName);
-
-    private static IReadOnlyList<string> RequiredAccessInterfacesFor(
-        DomainEntry entry, string entityName, IEnumerable<string> methodNames, IReadOnlyList<TypeDefinitionNode> types) {
+    private static TypeDefinitionNode? HandlerTypeNode(DomainEntry entry, string typeName) {
         if (entry.Catalog is null)
-            return [];
-        var plan = CrossDomainAccessPlan.Create(entry.Domain, types);
-        var names = new SortedSet<string>(StringComparer.Ordinal);
-        foreach (var methodName in methodNames)
-            foreach (var interfaceName in plan.RequiredAccessInterfaces(entityName, methodName))
-                names.Add(interfaceName);
-        return [.. names];
+            return null;
+        var fileName = $"{entry.Domain.Name}Handlers.cs";
+        foreach (var artifact in entry.Catalog.Artifacts) {
+            if (artifact.Descriptor.Id.Type != GeneratedTree.Type
+                || artifact.Descriptor.Id.Segments.Count != 2
+                || !string.Equals(artifact.Descriptor.Id.Segments[1], fileName, StringComparison.Ordinal))
+                continue;
+            if (artifact.Payload is not CompilationUnitNode unit)
+                continue;
+            return unit.Types.FirstOrDefault(type => string.Equals(type.Name, typeName, StringComparison.Ordinal));
+        }
+        return null;
     }
 
-    private static string DependencyParameterName(
-        DomainEntry entry, string entityName, string interfaceName, IReadOnlyList<TypeDefinitionNode> types) {
-        foreach (var type in types) {
-            if (!string.Equals(type.Name, entityName, StringComparison.Ordinal))
-                continue;
-            foreach (var method in type.Methods ?? []) {
-                foreach (var parameter in method.Parameters ?? []) {
-                    var typeName = parameter.TypeReference switch {
-                        OptionalTypeReference optional => optional.InnerType switch {
-                            NamedTypeReference n => n.TypeName,
-                            TypeReference t => t.TypeName,
-                            _ => null,
-                        },
-                        NamedTypeReference n => n.TypeName,
-                        TypeReference t => t.TypeName,
-                        _ => null,
-                    };
-                    if (string.Equals(typeName, interfaceName, StringComparison.Ordinal))
-                        return parameter.Name;
-                }
+    private static string? TypeNameOf(Poly.AbstractSyntax.Node? typeReference) => typeReference switch {
+        OptionalTypeReference optional => TypeNameOf(optional.InnerType),
+        NamedTypeReference named => named.TypeName,
+        TypeReference reference => reference.TypeName,
+        _ => null,
+    };
+
+    private static string HandlerDependencyType(DomainEntry producer, string interfaceName) {
+        foreach (var imported in producer.Domain.ImportedContracts) {
+            if (imported.EntitySurfaces.Any(surface =>
+                    string.Equals(CrossDomainPorts.InterfaceName(imported, surface), interfaceName, StringComparison.Ordinal))) {
+                var owner = OwnerNamespace(imported.Name);
+                return $"global::Poly.Generated.{Escape(owner)}.{Escape(interfaceName)}";
             }
         }
-        var stem = interfaceName.Length > 1 && interfaceName[0] == 'I' ? interfaceName[1..] : interfaceName;
-        return DomainTypeMapping.ToCamelCase(stem);
+        return $"global::{Escape(CSharpEmit.CSharpNamespace(producer.Domain))}.{Escape(interfaceName)}";
     }
 
-    private sealed record AccessDependency(string InterfaceName, string OwnerName);
+    private static IReadOnlyList<HandlerDependency> HandlerDependencies(DomainEntry producer, string typeName) {
+        var type = HandlerTypeNode(producer, typeName);
+        if (type?.Constructors is not { Count: > 0 } constructors)
+            return [];
+        var constructor = constructors[0];
+        if (constructor.Parameters is not { Count: > 0 } parameters)
+            return [];
+        var result = new List<HandlerDependency>();
+        foreach (var parameter in parameters) {
+            if (string.Equals(parameter.Name, "db", StringComparison.Ordinal))
+                continue;
+            if (TypeNameOf(parameter.TypeReference) is not { } interfaceName)
+                continue;
+            var optional = parameter.TypeReference is OptionalTypeReference || parameter.DefaultValue is not null;
+            result.Add(new HandlerDependency(
+                interfaceName,
+                HandlerDependencyType(producer, interfaceName),
+                parameter.Name,
+                optional));
+        }
+        return [.. result
+            .Where(dep => !dep.IsOptional)
+            .Concat(result.Where(dep => dep.IsOptional))];
+    }
+
+    private sealed record HandlerDependency(
+        string InterfaceName, string CSharpType, string ParameterName, bool IsOptional);
 
     private sealed record AccessAdapterEntry(
         DomainEntry Producer,
@@ -1006,9 +1021,8 @@ public static class WorkspaceCSharpGenerator {
         string OwnerName,
         string InterfaceName,
         string ClassName,
-        IReadOnlyList<AccessDependency> ActionDependencies,
-        IReadOnlyList<AccessDependency> QueryDependencies,
-        IReadOnlyDictionary<string, string> ParameterNames);
+        IReadOnlyList<HandlerDependency> ActionDependencies,
+        IReadOnlyList<HandlerDependency> QueryDependencies);
 
     private static List<AccessAdapterEntry> BuildAccessAdapters(
         IReadOnlyList<DomainEntry> domains,
@@ -1036,47 +1050,11 @@ public static class WorkspaceCSharpGenerator {
                     var owner = OwnerNamespace(ownerSurface.Name);
                     if (!seen.Add(owner + "\0" + interfaceName))
                         continue;
-                    var producerTypes = ProducerTypes(producer);
-                    var producerEntity = producer.Domain.Types.OfType<Entity>()
-                        .FirstOrDefault(entity => string.Equals(entity.Name, surface.Entity, StringComparison.Ordinal));
-                    var actionNames = producerEntity is null
-                        ? []
-                        : producerEntity.Actions
-                            .Concat(producerEntity.Stages.SelectMany(stage => stage.Actions))
-                            .Select(action => action.Name)
-                            .Distinct(StringComparer.Ordinal)
-                            .ToList();
-                    var policyNames = producerEntity is null
-                        ? []
-                        : producerEntity.Policies
-                            .Concat(producerEntity.Stages.SelectMany(stage => stage.Policies))
-                            .Where(policy => !policy.IsInlineGuard)
-                            .Select(policy => policy.Name)
-                            .Distinct(StringComparer.Ordinal)
-                            .OrderBy(name => name, StringComparer.Ordinal)
-                            .ToList();
-                    var dependencyOwners = new Dictionary<string, string>(StringComparer.Ordinal);
-                    foreach (var imported in producer.Domain.ImportedContracts) {
-                        foreach (var importedSurface in imported.EntitySurfaces)
-                            dependencyOwners[CrossDomainPorts.InterfaceName(imported, importedSurface)] =
-                                OwnerNamespace(imported.Name);
-                    }
-                    var actionDeps = RequiredAccessInterfacesFor(producer, surface.Entity, actionNames, producerTypes)
-                        .Select(name => new AccessDependency(name, dependencyOwners[name]))
-                        .ToList();
-                    var queryDeps = RequiredAccessInterfacesFor(producer, surface.Entity, policyNames, producerTypes)
-                        .Select(name => new AccessDependency(name, dependencyOwners[name]))
-                        .ToList();
-                    var parameterNames = actionDeps.Concat(queryDeps)
-                        .Select(dep => dep.InterfaceName)
-                        .Distinct(StringComparer.Ordinal)
-                        .ToDictionary(
-                            name => name,
-                            name => DependencyParameterName(producer, surface.Entity, name, producerTypes),
-                            StringComparer.Ordinal);
+                    var actionDeps = HandlerDependencies(producer, $"{surface.Entity}Actions");
+                    var queryDeps = HandlerDependencies(producer, $"{surface.Entity}Queries");
                     entries.Add(new AccessAdapterEntry(
                         producer, ownerSurface, surface, key, owner, interfaceName,
-                        AccessAdapterClassName(interfaceName), actionDeps, queryDeps, parameterNames));
+                        AccessAdapterClassName(interfaceName), actionDeps, queryDeps));
                 }
             }
         }
@@ -1111,23 +1089,24 @@ public static class WorkspaceCSharpGenerator {
         var interfaceType = $"global::Poly.Generated.{Escape(owner)}.{Escape(entry.InterfaceName)}";
         var needsActions = surface.Actions.Count > 0;
         var needsQueries = surface.Policies.Count > 0;
-        var actionDeps = entry.ActionDependencies;
-        var queryDeps = entry.QueryDependencies;
+        var actionDeps = needsActions ? entry.ActionDependencies : [];
+        var queryDeps = needsQueries ? entry.QueryDependencies : [];
         var allDeps = actionDeps.Concat(queryDeps)
-            .GroupBy(dep => dep.InterfaceName, StringComparer.Ordinal)
+            .GroupBy(dep => dep.ParameterName + "\0" + dep.InterfaceName, StringComparer.Ordinal)
             .Select(group => group.First())
-            .OrderBy(dep => dep.InterfaceName, StringComparer.Ordinal)
+            .OrderBy(dep => dep.IsOptional)
+            .ThenBy(dep => dep.ParameterName, StringComparer.Ordinal)
             .ToList();
-        string DepType(AccessDependency dep) =>
-            $"global::Poly.Generated.{Escape(dep.OwnerName)}.{Escape(dep.InterfaceName)}";
-        string DepParamName(AccessDependency dep) => Escape(entry.ParameterNames[dep.InterfaceName]);
+        string DepParamName(HandlerDependency dep) => Escape(dep.ParameterName);
+        string DepDeclaration(HandlerDependency dep) =>
+            $"{dep.CSharpType}{(dep.IsOptional ? "?" : "")} {DepParamName(dep)}{(dep.IsOptional ? " = null" : "")}";
         string CtorExtraParameters() => allDeps.Count == 0
             ? ""
-            : ", " + string.Join(", ", allDeps.Select(dep => $"{DepType(dep)} {DepParamName(dep)}"));
+            : ", " + string.Join(", ", allDeps.Select(DepDeclaration));
         string CtorExtraArguments() => allDeps.Count == 0
             ? ""
             : ", " + string.Join(", ", allDeps.Select(DepParamName));
-        string FactoryArgs(IReadOnlyList<AccessDependency> deps) =>
+        string FactoryArgs(IReadOnlyList<HandlerDependency> deps) =>
             string.Join(", ", new[] { "db" }.Concat(deps.Select(dep =>
                 $"{DepParamName(dep)}: {DepParamName(dep)}")));
         sb.AppendLine($"public sealed class {entry.ClassName} : {interfaceType}");
@@ -1202,9 +1181,19 @@ public static class WorkspaceCSharpGenerator {
             sb.AppendLine($"    public async Task<{resultType}> {Escape(CrossDomainPorts.ActionAsyncMethodName(action.Name))}({declarations})");
             sb.AppendLine("    {");
             sb.AppendLine("        using var db = _dbContextFactory();");
-            sb.AppendLine("        PolyRuntimeStorage.JoinAmbientTransaction(db);");
+            if (!action.IsReadOnly) {
+                sb.AppendLine($"        var transactionFailure = PolyRuntimeStorage.RequireAmbientTransaction(db, \"{EscapeString($"{surface.Entity}.{action.Name}")}\");");
+                sb.AppendLine("        if (transactionFailure is not null)");
+                sb.AppendLine($"            return {resultType}.Failure(transactionFailure);");
+            }
+            else {
+                sb.AppendLine("        PolyRuntimeStorage.JoinAmbientTransaction(db);");
+            }
             sb.AppendLine($"        var actions = _actionsFactory(db);");
-            sb.AppendLine($"        return await actions.{handlerName}({arguments}).ConfigureAwait(false);");
+            if (!action.IsReadOnly)
+                sb.AppendLine($"        return await PolyRuntimeStorage.RunEventTransactionAsync(db, async () => await actions.{handlerName}({arguments}).ConfigureAwait(false), ct).ConfigureAwait(false);");
+            else
+                sb.AppendLine($"        return await actions.{handlerName}({arguments}).ConfigureAwait(false);");
             sb.AppendLine("    }");
         }
         foreach (var field in surface.Fields
@@ -1414,24 +1403,30 @@ public static class WorkspaceCSharpGenerator {
             var actionMethodName = DomainTypeMapping.ToPascalCase(item.TargetAction!.Name);
             var missingMessage = $"Consumer domain '{item.Consumer.Domain.Name}' has no generated persistence action handler for '{item.TargetEntity!.Name}.{item.TargetAction!.Name}'.";
             if (item.Consumer.HasHandlers && !isStateless) {
-                var requiredInterfaces = RequiredAccessInterfaces(item.Consumer, item.TargetEntity!.Name, item.TargetAction!.Name);
+                var deps = HandlerDependencies(item.Consumer, $"{item.TargetEntity!.Name}Actions");
+                string DepDeclaration(HandlerDependency dep) =>
+                    $"{dep.CSharpType}{(dep.IsOptional ? "?" : "")} {Escape(dep.ParameterName)}{(dep.IsOptional ? " = null" : "")}";
+                string DepArgument(HandlerDependency dep) =>
+                    $"{Escape(dep.ParameterName)}: {Escape(dep.ParameterName)}";
+                var dependencyParameters = deps.Count == 0
+                    ? ""
+                    : ", " + string.Join(", ", deps.Select(DepDeclaration));
+                var factoryArguments = string.Join(", ", new[] { "db" }.Concat(deps.Select(DepArgument)));
                 sb.AppendLine($"    private readonly Func<{dbContextType}> _dbContextFactory;");
                 sb.AppendLine($"    private readonly Func<{dbContextType}, {actionsType}> _actionsFactory;");
                 sb.AppendLine();
-                if (requiredInterfaces.Count == 0) {
-                    sb.AppendLine($"    public {className}(Func<{dbContextType}> dbContextFactory)");
-                    sb.AppendLine($"        : this(dbContextFactory, db => new {actionsType}(db))");
-                    sb.AppendLine("    {");
-                    sb.AppendLine("        ArgumentNullException.ThrowIfNull(dbContextFactory);");
-                    sb.AppendLine("    }");
-                    sb.AppendLine();
-                    sb.AppendLine($"    public {className}(global::Microsoft.EntityFrameworkCore.DbContextOptions<{dbContextType}> options)");
-                    sb.AppendLine($"        : this(options, db => new {actionsType}(db))");
-                    sb.AppendLine("    {");
-                    sb.AppendLine("        ArgumentNullException.ThrowIfNull(options);");
-                    sb.AppendLine("    }");
-                    sb.AppendLine();
-                }
+                sb.AppendLine($"    public {className}(Func<{dbContextType}> dbContextFactory{dependencyParameters})");
+                sb.AppendLine($"        : this(dbContextFactory, db => new {actionsType}({factoryArguments}))");
+                sb.AppendLine("    {");
+                sb.AppendLine("        ArgumentNullException.ThrowIfNull(dbContextFactory);");
+                sb.AppendLine("    }");
+                sb.AppendLine();
+                sb.AppendLine($"    public {className}(global::Microsoft.EntityFrameworkCore.DbContextOptions<{dbContextType}> options{dependencyParameters})");
+                sb.AppendLine($"        : this(options, db => new {actionsType}({factoryArguments}))");
+                sb.AppendLine("    {");
+                sb.AppendLine("        ArgumentNullException.ThrowIfNull(options);");
+                sb.AppendLine("    }");
+                sb.AppendLine();
                 sb.AppendLine($"    public {className}(Func<{dbContextType}> dbContextFactory, Func<{dbContextType}, {actionsType}> actionsFactory)");
                 sb.AppendLine("    {");
                 sb.AppendLine("        ArgumentNullException.ThrowIfNull(dbContextFactory);");

@@ -811,7 +811,8 @@ public sealed partial class MinimalApiGenerator {
         var fields = new List<FieldDefinitionNode> {
             new("_db", dbType, IsReadOnly: true, AccessModifier: Poly.Introspection.AccessModifier.Private),
         };
-        foreach (var dependency in dependencies ?? []) {
+        foreach (var dependency in (dependencies ?? [])
+            .OrderBy(dependency => dependency.Required ? 0 : 1)) {
             Node type = dependency.Required
                 ? new NamedTypeReference(dependency.InterfaceName)
                 : new OptionalTypeReference(new NamedTypeReference(dependency.InterfaceName));

@@ -108,7 +108,9 @@ public sealed class CrossDomainDirectCallCodegenTests {
         await Assert.That(integration).Contains(
             "public sealed class BillingEntitlementAccessAdapter : global::Poly.Generated.Billing.IBillingEntitlementAccess");
         await Assert.That(integration).Contains("PolyRuntimeStorage.JoinAmbientTransaction(db);");
-        await Assert.That(integration).Contains("return await actions.BumpAsync(Id, ct).ConfigureAwait(false);");
+        await Assert.That(integration).Contains("PolyRuntimeStorage.RequireAmbientTransaction(db, \"Entitlement.Bump\");");
+        await Assert.That(integration).Contains(
+            "PolyRuntimeStorage.RunEventTransactionAsync(db, async () => await actions.BumpAsync(Id, ct).ConfigureAwait(false), ct)");
         await Assert.That(integration).Contains(
             "public async Task<DomainResult<string>> ReadTitleAsync(string Id, CancellationToken ct = default)");
         await Assert.That(integration).Contains(".Select(x => new { x.Title })");

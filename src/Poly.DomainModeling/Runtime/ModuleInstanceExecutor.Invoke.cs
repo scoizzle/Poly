@@ -75,6 +75,86 @@ public sealed partial class ModuleInstanceExecutor {
     }
 
     /// <summary>
+    /// Invokes a named non-action module method (for example the lowered consumer subscription
+    /// apply method) on a registered instance. Arguments bind by parameter name, storage ports
+    /// use the executor's journaled port, and a failure rolls the instance back.
+    /// </summary>
+    public ModuleOutcome InvokeModuleMethod(
+        ModuleInstance target, string methodName, IReadOnlyDictionary<string, object?>? args = null) {
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentException.ThrowIfNullOrEmpty(methodName);
+        lock (_gate) {
+            return TracedOperation("module", target.EntityName, methodName, () => {
+                SyncSubscriptionBodies();
+                _born.Clear();
+                RequireRegisteredInTransaction(target);
+                var method = FindMethod(target.EntityName, methodName, isStatic: false);
+                if (method is null)
+                    return ModuleOutcome.Fail(
+                        FailureKind.Argument,
+                        $"Module method '{methodName}' not found on entity '{target.EntityName}'.",
+                        $"{target.EntityName}.{methodName}");
+                var callArgs = BindModuleArguments(target.EntityName, methodName, method, args);
+                Ran ran;
+                try {
+                    ran = RequireRan(
+                        TryRun(target.EntityName, method, target.Bag, callArgs),
+                        $"Module method '{methodName}' on '{target.EntityName}' has an invoke chain too deep for the simulator to compile or run.");
+                }
+                catch (VmStackOverflowException) {
+                    throw HostDepthStop(
+                        $"Module method invoke depth exceeded while calling '{methodName}': the invoke chain is too deep for the simulator's value stack.",
+                        ModuleDepthStop.ValueStackSpent);
+                }
+                if (ran.Value is not IDictionary<string, object?> resultBag)
+                    throw new InvalidOperationException(
+                        $"Module method '{methodName}' on '{target.EntityName}' did not return a DomainResult.");
+                if (ReadResultFailure(resultBag) is { } failure)
+                    return ModuleOutcome.Fail(failure);
+                return ModuleOutcome.Ok(null, AdoptCreatedChildren());
+            });
+        }
+    }
+
+    private object?[] BindModuleArguments(
+        string entityName, string methodName, MethodDefinitionNode method, IReadOnlyDictionary<string, object?>? args) {
+        var parameters = method.Parameters ?? [];
+        var supplied = args ?? new Dictionary<string, object?>();
+        var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var callArgs = new object?[parameters.Count];
+        for (var i = 0; i < parameters.Count; i++) {
+            var parameter = parameters[i];
+            if (RuntimeSupport.IsStoragePort(parameter.TypeReference)) {
+                known.Add(parameter.Name);
+                callArgs[i] = TryValue(supplied, parameter.Name, out var given)
+                    && IsRecognizedStoragePort(given)
+                    ? given
+                    : _port;
+                continue;
+            }
+            known.Add(parameter.Name);
+            if (!TryValue(supplied, parameter.Name, out var raw)) {
+                if (parameter.TypeReference is OptionalTypeReference || parameter.DefaultValue is not null)
+                    callArgs[i] = null;
+                else
+                    throw HostArgument(
+                        $"Missing argument '{parameter.Name}' for module method '{methodName}' on '{entityName}'.",
+                        $"{entityName}.{methodName}");
+                continue;
+            }
+            callArgs[i] = CoerceValue(
+                parameter, null, raw, $"Argument '{parameter.Name}'", $"{entityName}.{methodName}");
+        }
+        foreach (var key in supplied.Keys) {
+            if (!known.Contains(key))
+                throw HostArgument(
+                    $"Unknown argument '{key}' for module method '{methodName}' on '{entityName}'.",
+                    $"{entityName}.{methodName}");
+        }
+        return callArgs;
+    }
+
+    /// <summary>
     /// Runs a stateless receiver-independent action (payload validation only) without registering or
     /// loading a receiver instance: the module body binds to an empty receiver bag. Fails closed when
     /// the named action is not stateless, so a stateful handler can never run against a missing row.

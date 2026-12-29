@@ -61,7 +61,8 @@ public static class WorkspaceCSharpGenerator {
                 HasGeneratedHandlers(unit),
                 unit.Analysis,
                 HasGeneratedDbContext(unit),
-                unit.Catalog))
+                unit.Catalog,
+                unit.SubscriptionHooks))
             .OrderBy(entry => entry.Domain.Name, StringComparer.Ordinal)
             .ToList();
         var surfaceIndex = BuildSurfaceIndex(domains);
@@ -888,6 +889,17 @@ public static class WorkspaceCSharpGenerator {
                 producerDomains.TryAdd(domain.Name, domain);
         }
         var asyncByProducer = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        foreach (var producerUnit in units) {
+            if (producerUnit.Domain is not { } hookProducer)
+                continue;
+            foreach (var hook in producerUnit.SubscriptionHooks) {
+                if (!string.Equals(hook.ProducerDomainName, hookProducer.Name, StringComparison.Ordinal))
+                    continue;
+                if (!asyncByProducer.TryGetValue(hookProducer.Name, out var hookHandlers))
+                    asyncByProducer[hookProducer.Name] = hookHandlers = new HashSet<string>(StringComparer.Ordinal);
+                hookHandlers.Add(SubscriptionHookFacts.InterfaceName(hook));
+            }
+        }
         foreach (var consumer in units) {
             if (consumer.Domain is not { } consumerDomain || consumer.Catalog is null)
                 continue;
@@ -934,7 +946,7 @@ public static class WorkspaceCSharpGenerator {
             units[index] = unit with {
                 Files = emitted.Files,
                 Catalog = emitted.Catalog,
-                AsyncContractEventHandlers = handlers,
+                AsyncContractEventHandlers = new HashSet<string>(handlers, StringComparer.Ordinal),
             };
         }
     }
@@ -1245,6 +1257,164 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine();
     }
 
+    private sealed record SubscriptionAdapterEntry(
+        SubscriptionHook Hook,
+        DomainEntry Producer,
+        DomainEntry Consumer,
+        string InterfaceName,
+        string ClassName,
+        IReadOnlyList<HandlerDependency> Dependencies);
+
+    private static List<SubscriptionAdapterEntry> BuildSubscriptionAdapters(
+        IReadOnlyList<DomainEntry> domains,
+        IReadOnlyDictionary<string, ImportedContract> surfaces) {
+        var entries = new List<SubscriptionAdapterEntry>();
+        var usedNames = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var producer in domains) {
+            foreach (var hook in (producer.SubscriptionHooks ?? [])
+                .Where(candidate => string.Equals(candidate.ProducerDomainName, producer.Domain.Name, StringComparison.Ordinal))
+                .OrderBy(candidate => SubscriptionHookFacts.InterfaceName(candidate), StringComparer.Ordinal)
+                .ThenBy(candidate => candidate.SubscriptionId, StringComparer.Ordinal)) {
+                var consumer = domains.FirstOrDefault(candidate =>
+                    string.Equals(candidate.Domain.Name, hook.ConsumerDomainName, StringComparison.Ordinal));
+                if (consumer is null)
+                    continue;
+                var interfaceName = SubscriptionHookFacts.InterfaceName(hook);
+                var baseName = AccessAdapterClassName(interfaceName);
+                var className = baseName;
+                for (var suffix = 2; !usedNames.Add(className); suffix++)
+                    className = $"{baseName}{suffix}";
+                entries.Add(new SubscriptionAdapterEntry(
+                    hook, producer, consumer, interfaceName, className,
+                    HandlerDependencies(consumer, $"{hook.ConsumerEntityName}Actions")));
+            }
+        }
+        return entries;
+    }
+
+    private static string SubscriptionFieldTypeText(
+        SubscriptionHookField field,
+        DomainEntry producer,
+        IReadOnlyDictionary<string, ImportedContract> surfaces) {
+        string baseType;
+        if (ContractValueShape.IsBuiltInClrType(field.TypeName)) {
+            baseType = ContractValueShape.ClrTypeName(field.TypeName);
+        }
+        else if (surfaces.Values.FirstOrDefault(surface =>
+                     string.Equals(surface.Name, producer.Domain.Name, StringComparison.Ordinal)
+                     || string.Equals(surface.SourceIdentifier, producer.Domain.Name, StringComparison.Ordinal))
+                 is { } ownSurface
+                 && (ownSurface.Enums.Any(candidate => string.Equals(candidate.Name, field.TypeName, StringComparison.Ordinal))
+                     || ownSurface.Types.Any(candidate => string.Equals(candidate.Name, field.TypeName, StringComparison.Ordinal))
+                     || ownSurface.EntityKeys.Any(candidate => string.Equals(candidate.ReferenceTypeName, field.TypeName, StringComparison.Ordinal)))) {
+            baseType = $"global::Poly.Generated.{Escape(OwnerNamespace(ownSurface.Name))}.{Escape(field.TypeName)}";
+        }
+        else if (producer.Domain.Types.OfType<EnumType>().Any(candidate =>
+                     string.Equals(candidate.Name, field.TypeName, StringComparison.Ordinal))
+                 || producer.Domain.Types.OfType<Poly.DomainModeling.Ontology.ValueType>().Any(candidate =>
+                     string.Equals(candidate.Name, field.TypeName, StringComparison.Ordinal))) {
+            baseType = $"global::{Escape(CSharpEmit.CSharpNamespace(producer.Domain))}.{Escape(field.TypeName)}";
+        }
+        else {
+            var contract = producer.Domain.ImportedContracts.FirstOrDefault(candidate =>
+                candidate.Enums.Any(enumType => string.Equals(enumType.Name, field.TypeName, StringComparison.Ordinal))
+                || candidate.Types.Any(type => string.Equals(type.Name, field.TypeName, StringComparison.Ordinal)));
+            baseType = contract is not null
+                ? $"global::Poly.Generated.{Escape(OwnerNamespace(contract.Name))}.{Escape(field.TypeName)}"
+                : ContractValueShape.ClrTypeName(field.TypeName);
+        }
+        return field.IsOptional ? baseType + "?" : baseType;
+    }
+
+    private static void EmitSubscriptionAdapter(
+        StringBuilder sb,
+        SubscriptionAdapterEntry entry,
+        IReadOnlyDictionary<string, ImportedContract> surfaces) {
+        var hook = entry.Hook;
+        var producerNamespace = $"global::{Escape(CSharpEmit.CSharpNamespace(entry.Producer.Domain))}";
+        var consumerNamespace = $"global::{Escape(CSharpEmit.CSharpNamespace(entry.Consumer.Domain))}";
+        var interfaceType = $"{producerNamespace}.{Escape(entry.InterfaceName)}";
+        var dbContextType = $"{consumerNamespace}.{Escape(entry.Consumer.Domain.Name)}DbContext";
+        var actionsType = $"{consumerNamespace}.{Escape(hook.ConsumerEntityName)}Actions";
+        var path = $"{hook.ConsumerEntityName}.{hook.RelationshipName}";
+        var consumerMethod = SubscriptionHookFacts.ConsumerActionMethodName(hook.SubscriptionId);
+        var fieldTypes = hook.CarriedFields.Select(field => SubscriptionFieldTypeText(field, entry.Producer, surfaces)).ToList();
+        var selfDependency = entry.Dependencies
+            .Where(dep => string.Equals(dep.CSharpType, interfaceType, StringComparison.Ordinal))
+            .Select(dep => dep.ParameterName)
+            .ToHashSet(StringComparer.Ordinal);
+        var externalDeps = entry.Dependencies
+            .Where(dep => !selfDependency.Contains(dep.ParameterName))
+            .ToList();
+        string Parameters(bool includeCt) {
+            var parts = new List<string> { "string aggregateId", "long version" };
+            for (var index = 0; index < fieldTypes.Count; index++)
+                parts.Add($"{fieldTypes[index]} {SubscriptionHookFacts.CarriedParameterName(index)}");
+            if (includeCt)
+                parts.Add("global::System.Threading.CancellationToken ct = default");
+            return string.Join(", ", parts);
+        }
+        string DepDeclaration(HandlerDependency dep) =>
+            $"{dep.CSharpType}{(dep.IsOptional ? "?" : "")} {Escape(dep.ParameterName)}{(dep.IsOptional ? " = null" : "")}";
+        string DepArgument(HandlerDependency dep) =>
+            $"{Escape(dep.ParameterName)}: {Escape(dep.ParameterName)}";
+        var extraParameters = externalDeps.Count == 0
+            ? ""
+            : ", " + string.Join(", ", externalDeps.Select(DepDeclaration));
+        var extraArguments = externalDeps.Count == 0
+            ? ""
+            : ", " + string.Join(", ", externalDeps.Select(DepArgument));
+        var actionArguments = new List<string> { "db" };
+        foreach (var dep in entry.Dependencies) {
+            actionArguments.Add(selfDependency.Contains(dep.ParameterName)
+                ? $"{Escape(dep.ParameterName)}: this"
+                : $"{Escape(dep.ParameterName)}: {FieldName(dep.ParameterName)}");
+        }
+        for (var index = 0; index < hook.CarriedFields.Count; index++)
+            actionArguments.Add(SubscriptionHookFacts.CarriedParameterName(index));
+
+        sb.AppendLine($"public sealed class {entry.ClassName} : {interfaceType}");
+        sb.AppendLine("{");
+        sb.AppendLine($"    private readonly Func<{dbContextType}> _dbContextFactory;");
+        foreach (var dep in externalDeps)
+            sb.AppendLine($"    private readonly {dep.CSharpType}{(dep.IsOptional ? "?" : "")} {FieldName(dep.ParameterName)};");
+        sb.AppendLine();
+        sb.AppendLine($"    public {entry.ClassName}(Func<{dbContextType}> dbContextFactory{extraParameters})");
+        sb.AppendLine("    {");
+        sb.AppendLine("        ArgumentNullException.ThrowIfNull(dbContextFactory);");
+        sb.AppendLine("        _dbContextFactory = dbContextFactory;");
+        foreach (var dep in externalDeps)
+            sb.AppendLine($"        {FieldName(dep.ParameterName)} = {Escape(dep.ParameterName)};");
+        sb.AppendLine("    }");
+        sb.AppendLine();
+        sb.AppendLine($"    public {entry.ClassName}(global::Microsoft.EntityFrameworkCore.DbContextOptions<{dbContextType}> options{extraParameters})");
+        sb.AppendLine($"        : this(() => new {dbContextType}(options){extraArguments})");
+        sb.AppendLine("    {");
+        sb.AppendLine("        ArgumentNullException.ThrowIfNull(options);");
+        sb.AppendLine("    }");
+        sb.AppendLine();
+        sb.AppendLine($"    public DomainResult Handle({Parameters(includeCt: false)})");
+        sb.AppendLine("    {");
+        sb.AppendLine($"        return WorkspaceContractResults.ToDomainResult(ContractCallResult.Failure(\"subscription adapter is async; use HandleAsync\", DomainFailureKind.MissingHandler));");
+        sb.AppendLine("    }");
+        sb.AppendLine();
+        sb.AppendLine($"    public async global::System.Threading.Tasks.Task<DomainResult> HandleAsync({Parameters(includeCt: true)})");
+        sb.AppendLine("    {");
+        sb.AppendLine("        if (Poly.Runtime.WorkspaceTransactionScope.CurrentTransaction is null)");
+        sb.AppendLine($"            return DomainResult.Failure(DomainFailure.Constraint(\"Subscription '{EscapeString(hook.SubscriptionId)}' requires the producer's ambient transaction; producer must run in its transaction so the subscription can commit atomically.\", \"{EscapeString(path)}\"));");
+        sb.AppendLine("        using var db = _dbContextFactory();");
+        sb.AppendLine($"        var transactionFailure = PolyRuntimeStorage.RequireAmbientTransaction(db, \"{EscapeString(path)}\");");
+        sb.AppendLine("        if (transactionFailure is not null)");
+        sb.AppendLine($"            return DomainResult.Failure(DomainFailure.Constraint(\"Subscription '{EscapeString(hook.SubscriptionId)}' cannot commit atomically with producer domain '{EscapeString(hook.ProducerDomainName)}': it could not join the producer's ambient transaction.\", \"{EscapeString(path)}\"));");
+        sb.AppendLine($"        var actions = new {actionsType}({string.Join(", ", actionArguments)});");
+        sb.AppendLine($"        return await actions.{consumerMethod}(aggregateId, version{(hook.CarriedFields.Count == 0 ? "" : ", " + string.Join(", ", hook.CarriedFields.Select((_, index) => SubscriptionHookFacts.CarriedParameterName(index))))}, ct).ConfigureAwait(false);");
+        sb.AppendLine("    }");
+        sb.AppendLine("}");
+        sb.AppendLine();
+    }
+
+    private static string FieldName(string parameterName) => "_" + Escape(parameterName).TrimStart('@');
+
     private static Dictionary<(string OwnerName, string Name, string PayloadType), string> EventDispatcherNames(
         IReadOnlyList<EventBindingEntry> eventBindings) {
         var keys = eventBindings
@@ -1277,6 +1447,7 @@ public static class WorkspaceCSharpGenerator {
         IReadOnlyDictionary<string, ImportedContract> surfaces,
         IReadOnlyList<EventBindingEntry> eventBindings) {
         var accessAdapters = BuildAccessAdapters(domains, surfaces);
+        var subscriptionAdapters = BuildSubscriptionAdapters(domains, surfaces);
         sb.AppendLine("// <auto-generated/>");
         sb.AppendLine();
         sb.AppendLine("#nullable enable");
@@ -1284,11 +1455,12 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine("using System;");
         if (accessAdapters.Any(adapter => adapter.Surface.Fields.Count > 0))
             sb.AppendLine("using System.Linq;");
-        if (accessAdapters.Count > 0)
+        if (accessAdapters.Count > 0 || subscriptionAdapters.Count > 0)
             sb.AppendLine("using System.Threading;");
-        if (accessAdapters.Count > 0)
+        if (accessAdapters.Count > 0 || subscriptionAdapters.Count > 0)
             sb.AppendLine("using System.Threading.Tasks;");
         if (accessAdapters.Count > 0
+            || subscriptionAdapters.Count > 0
             || eventBindings.Any(item => item.Consumer.HasHandlers && item.SubscriberPlan is { IsStateless: false }))
             sb.AppendLine("using Microsoft.EntityFrameworkCore;");
         sb.AppendLine("using Poly.Runtime;");
@@ -1303,6 +1475,9 @@ public static class WorkspaceCSharpGenerator {
 
         foreach (var adapter in accessAdapters)
             EmitAccessAdapter(sb, adapter);
+
+        foreach (var adapter in subscriptionAdapters)
+            EmitSubscriptionAdapter(sb, adapter, surfaces);
 
         foreach (var item in eventBindings) {
             EmitEventHandlerTargetClass(sb, item);
@@ -2107,5 +2282,6 @@ public static class WorkspaceCSharpGenerator {
 
     private sealed record DomainEntry(
         Domain Domain, string Id, bool HasHandlers = false, AnalysisResult? Analysis = null,
-        bool HasDbContext = false, ArtifactCatalog? Catalog = null);
+        bool HasDbContext = false, ArtifactCatalog? Catalog = null,
+        IReadOnlyList<SubscriptionHook>? SubscriptionHooks = null);
 }

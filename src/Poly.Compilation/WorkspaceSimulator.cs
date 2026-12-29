@@ -7,6 +7,7 @@ using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Meaning;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Contract;
+using Poly.DomainModeling.Ontology.Effects;
 using Poly.DomainModeling.Runtime;
 using Poly.Extensions.Storage;
 
@@ -51,6 +52,46 @@ public sealed record WorkspaceDeliveryTrace(
     ModuleFailure? Failure,
     string? Message);
 
+/// <summary>One subscriber-only subscription fact observed at a producer action/stage/creation boundary.</summary>
+public sealed record WorkspaceSubscriptionFact(
+    string FactId,
+    string SubscriptionId,
+    string ConsumerDomain,
+    string ConsumerEntity,
+    string? ConsumerStage,
+    string RelationshipName,
+    string ProducerDomain,
+    string ProducerEntity,
+    string ProducerKey,
+    long Version,
+    string ObservableKind,
+    string ObservableName,
+    IReadOnlyList<object?> CarriedValues,
+    IReadOnlyDictionary<string, object?> CarriedFields,
+    string IdempotencyKey,
+    long Sequence,
+    int Hop = 0) {
+    /// <summary>The producer aggregate key.</summary>
+    public string AggregateId => ProducerKey;
+    /// <summary>The producer entity name.</summary>
+    public string EntityName => ProducerEntity;
+}
+
+/// <summary>One receiver delivery attempted for a subscriber-only subscription fact.</summary>
+public sealed record WorkspaceSubscriptionDelivery(
+    string FactId,
+    string SubscriptionId,
+    string ProducerDomain,
+    string ProducerEntity,
+    string ProducerKey,
+    long Version,
+    string ConsumerDomain,
+    string ConsumerEntity,
+    string? InstanceId,
+    bool Succeeded,
+    ModuleFailure? Failure,
+    string? Message);
+
 /// <summary>A read-only, cycle-free snapshot of one simulator instance: scalar properties plus related instance ids.</summary>
 public sealed record WorkspaceInstanceSnapshot(
     string Domain,
@@ -73,6 +114,15 @@ public sealed record WorkspaceSimStep(
     object? Value = null) {
     /// <summary>True when the synchronous fail-fast handler fan-out stopped on a failed delivery (surface this on the step).</summary>
     public bool HasDeliveryFailure => Deliveries.Any(delivery => !delivery.Succeeded);
+
+    /// <summary>Subscription facts recorded by this step, in observation order.</summary>
+    public IReadOnlyList<WorkspaceSubscriptionFact> SubscriptionFacts { get; init; } = [];
+
+    /// <summary>Subscription deliveries attempted by this step, in delivery order.</summary>
+    public IReadOnlyList<WorkspaceSubscriptionDelivery> SubscriptionDeliveries { get; init; } = [];
+
+    /// <summary>True when a subscription receiver delivery failed and stopped the step.</summary>
+    public bool HasSubscriptionDeliveryFailure => SubscriptionDeliveries.Any(delivery => !delivery.Succeeded);
 }
 
 /// <summary>
@@ -92,9 +142,21 @@ public sealed class WorkspaceSimulator {
     private readonly IReadOnlyList<DomainState> _domains;
     private readonly Dictionary<string, DomainState> _byId;
     private readonly Queue<WorkspaceEvent> _externalRelayQueue = new();
+    private readonly Queue<WorkspaceSubscriptionFact> _externalSubscriptionRelayQueue = new();
     private Queue<WorkspaceEvent>? _dispatchQueue;
+    private Queue<WorkspaceSubscriptionFact>? _factDispatchQueue;
     private long _sequence;
     private long _eventSequence;
+    private long _factSequence;
+    private readonly List<WorkspaceSubscriptionFact> _recordedFacts = [];
+    private readonly List<WorkspaceSubscriptionDelivery> _subscriptionDeliveries = [];
+    private readonly List<WorkspaceSubscriptionFact> _pendingCrossDomainFacts = [];
+    private readonly List<WorkspaceSubscriptionFact> _deadLetteredFacts = [];
+    private HashSet<string>? _activeFactKeys;
+    private SubscriptionDispatchGroup? _activeSubscriptionGroup;
+    private HashSet<string>? _relayDeliveredKeys;
+    private const int SubscriptionCycleLimit = 1000;
+    private const int DeferredHopLimit = 64;
 
     private WorkspaceDeliveryMode _deliveryMode = WorkspaceDeliveryMode.Synchronous;
 
@@ -124,6 +186,9 @@ public sealed class WorkspaceSimulator {
     /// <summary>Events waiting in the explicit deferred external-relay queue (zero in synchronous mode).</summary>
     public int PendingEventCount => _externalRelayQueue.Count;
 
+    /// <summary>Subscription facts waiting in the explicit deferred external-relay queue.</summary>
+    public int PendingSubscriptionFactCount => _externalSubscriptionRelayQueue.Count;
+
     /// <summary>Every event observed so far, in observation order.</summary>
     public IReadOnlyList<WorkspaceEvent> RecordedEvents { get; }
 
@@ -133,6 +198,15 @@ public sealed class WorkspaceSimulator {
 
     /// <summary>Every delivery attempted so far, in delivery order.</summary>
     public IReadOnlyList<WorkspaceDeliveryTrace> Deliveries => _deliveries;
+
+    /// <summary>Every subscription fact observed so far, in observation order.</summary>
+    public IReadOnlyList<WorkspaceSubscriptionFact> RecordedSubscriptionFacts => _recordedFacts;
+
+    /// <summary>Every subscription receiver delivery attempted so far, in delivery order.</summary>
+    public IReadOnlyList<WorkspaceSubscriptionDelivery> SubscriptionDeliveries => _subscriptionDeliveries;
+
+    /// <summary>Deferred-relay subscription facts that exceeded the hop cap and were not delivered.</summary>
+    public IReadOnlyList<WorkspaceSubscriptionFact> DeadLetteredSubscriptionFacts => _deadLetteredFacts;
 
     public WorkspaceSimulator(WorkspaceCompileResult compiled) : this(RequireDocuments(compiled)) { }
 
@@ -174,38 +248,58 @@ public sealed class WorkspaceSimulator {
             return StepFailure("create", domain, null,
                 new ModuleFailure(FailureKind.Argument, $"Domain '{domain}' is not in the workspace.", null, null),
                 $"Domain '{domain}' is not in the workspace.");
-        // Snapshot before the executor registers the new instance, so a failing synchronous
-        // handler rolls the create back to "nothing happened" (#1578).
-        var snapshot = DeliveryMode == WorkspaceDeliveryMode.Synchronous ? CaptureWorkspace() : null;
-        ModuleOutcome outcome;
+        var snapshot = CaptureWorkspace();
+        var previousFactKeys = _activeFactKeys;
+        _activeFactKeys = new HashSet<string>(StringComparer.Ordinal);
         try {
-            outcome = state.Executor.Create(entityName, properties ?? new Dictionary<string, object?>());
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException) {
-            return StepFailure("create", state.Id, null,
-                new ModuleFailure(FailureKind.Argument, ex.Message, $"{entityName}.Create", null), ex.Message);
-        }
-        if (!outcome.Succeeded || outcome.Instance is not { } instance)
-            return StepFailure("create", state.Id, null, outcome.Failure, $"Failed to create '{entityName}'.");
-        state.CreatedInstances[instance.Id] = ++state.CreatedCount;
-        var events = RecordEvents(ObserveEvents(state, instance, "Create", new Dictionary<string, object?>(), stageBefore: null));
-        var deliveries = DeliveryMode == WorkspaceDeliveryMode.Synchronous && events.Count > 0
-            ? DispatchSynchronously(events)
-            : [];
-        var step = new WorkspaceSimStep("create", true, state.Id, instance.Id, null,
-            $"Instance '{instance.Id}' of '{entityName}' created.", events, deliveries, null);
-        if (deliveries.Any(delivery => !delivery.Succeeded)) {
-            RestoreWorkspace(snapshot!);
-            var failed = deliveries.First(delivery => !delivery.Succeeded);
-            return step with {
-                Succeeded = false,
-                InstanceId = null,
-                Failure = failed.Failure,
-                Message = failed.Message ?? "Event handler failed.",
-                Events = [],
+            ModuleOutcome outcome;
+            try {
+                outcome = state.Executor.Create(entityName, properties ?? new Dictionary<string, object?>());
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException) {
+                return StepFailure("create", state.Id, null,
+                    new ModuleFailure(FailureKind.Argument, ex.Message, $"{entityName}.Create", null), ex.Message);
+            }
+            if (!outcome.Succeeded || outcome.Instance is not { } instance)
+                return StepFailure("create", state.Id, null, outcome.Failure, $"Failed to create '{entityName}'.");
+            state.CreatedInstances[instance.Id] = ++state.CreatedCount;
+            var stageAfter = StageOf(state.Domain, instance);
+            var (observedFacts, factFailure) = ObserveCreateFacts(state, instance, stageAfter);
+            if (factFailure is not null) {
+                RestoreWorkspace(snapshot);
+                return StepFailure("create", state.Id, null, factFailure, factFailure.Message);
+            }
+            var recordedFacts = RecordSubscriptionFacts(observedFacts, queue: DeliveryMode == WorkspaceDeliveryMode.DeferredExternalRelay);
+            var events = RecordEvents(ObserveEvents(state, instance, "Create", new Dictionary<string, object?>(), stageBefore: null));
+            var deliveries = DeliveryMode == WorkspaceDeliveryMode.Synchronous
+                ? DispatchSynchronously(events, recordedFacts)
+                : new SynchronousDispatchResult([], []);
+            var step = new WorkspaceSimStep("create", true, state.Id, instance.Id, null,
+                $"Instance '{instance.Id}' of '{entityName}' created.", events, deliveries.Events, null) {
+                SubscriptionFacts = recordedFacts,
+                SubscriptionDeliveries = deliveries.Facts,
             };
+            var failedEvent = deliveries.Events.FirstOrDefault(delivery => !delivery.Succeeded);
+            var failedFact = deliveries.Facts.FirstOrDefault(delivery => !delivery.Succeeded);
+            if (failedEvent is not null || failedFact is not null) {
+                RestoreWorkspace(snapshot);
+                var failure = failedEvent?.Failure
+                    ?? failedFact?.Failure
+                    ?? new ModuleFailure(FailureKind.Constraint, failedEvent?.Message ?? failedFact?.Message ?? "Event handler failed.", null, null);
+                return step with {
+                    Succeeded = false,
+                    InstanceId = null,
+                    Failure = failure,
+                    Message = failedEvent?.Message ?? failedFact?.Message ?? "Event handler failed.",
+                    Events = [],
+                    SubscriptionFacts = [],
+                };
+            }
+            return step;
         }
-        return step;
+        finally {
+            _activeFactKeys = previousFactKeys;
+        }
     }
 
     /// <summary>
@@ -222,28 +316,45 @@ public sealed class WorkspaceSimulator {
                 new ModuleFailure(FailureKind.Argument, $"Domain '{domain}' is not in the workspace.", null, null),
                 $"Domain '{domain}' is not in the workspace.");
         var snapshot = CaptureWorkspace();
-        var step = InvokeCore(state, instanceId, actionName, args, triggerEvents: true);
-        if (!step.Succeeded) {
+        var previousFactKeys = _activeFactKeys;
+        _activeFactKeys = new HashSet<string>(StringComparer.Ordinal);
+        try {
+            var step = InvokeCore(state, instanceId, actionName, args, triggerEvents: true);
+            if (!step.Succeeded) {
+                RestoreWorkspace(snapshot);
+                return step;
+            }
+            if (DeliveryMode != WorkspaceDeliveryMode.Synchronous || _dispatchQueue is not null)
+                return step;
+            if (step.Events.Count == 0 && step.SubscriptionFacts.Count == 0)
+                return step;
+            var dispatched = DispatchSynchronously(step.Events, step.SubscriptionFacts);
+            var eventDeliveries = step.Deliveries.Concat(dispatched.Events).ToList();
+            var factDeliveries = step.SubscriptionDeliveries.Concat(dispatched.Facts).ToList();
+            var failedEvent = eventDeliveries.FirstOrDefault(delivery => !delivery.Succeeded);
+            var failedFact = factDeliveries.FirstOrDefault(delivery => !delivery.Succeeded);
+            if (failedEvent is null && failedFact is null) {
+                return step with {
+                    Deliveries = eventDeliveries,
+                    SubscriptionDeliveries = factDeliveries,
+                };
+            }
             RestoreWorkspace(snapshot);
-            return step;
+            return step with {
+                Succeeded = false,
+                Failure = failedEvent?.Failure
+                    ?? failedFact?.Failure
+                    ?? new ModuleFailure(FailureKind.Constraint, failedEvent?.Message ?? failedFact?.Message ?? "Event handler failed.", null, null),
+                Message = failedEvent?.Message ?? failedFact?.Message ?? "Event handler failed.",
+                Events = [],
+                SubscriptionFacts = [],
+                Deliveries = eventDeliveries,
+                SubscriptionDeliveries = factDeliveries,
+            };
         }
-        if (DeliveryMode != WorkspaceDeliveryMode.Synchronous || _dispatchQueue is not null)
-            return step;
-        if (step.Events.Count == 0)
-            return step;
-        var deliveries = DispatchSynchronously(step.Events);
-        if (!deliveries.Any(delivery => !delivery.Succeeded))
-            return step with { Deliveries = [.. step.Deliveries, .. deliveries] };
-        RestoreWorkspace(snapshot);
-        var failed = deliveries.First(delivery => !delivery.Succeeded);
-        return step with {
-            Succeeded = false,
-            Failure = failed.Failure ?? new ModuleFailure(
-                FailureKind.Constraint, failed.Message ?? "Event handler failed.", null, null),
-            Message = failed.Message ?? "Event handler failed.",
-            Events = [],
-            Deliveries = [.. step.Deliveries, .. deliveries],
-        };
+        finally {
+            _activeFactKeys = previousFactKeys;
+        }
     }
 
     private sealed record DomainSnapshot(
@@ -257,15 +368,21 @@ public sealed class WorkspaceSimulator {
         DomainSnapshot[] Domains,
         int RecordedCount,
         int DeliveryCount,
+        int RecordedFactCount,
+        int SubscriptionDeliveryCount,
         long Sequence,
-        long EventSequence);
+        long EventSequence,
+        long FactSequence);
 
     private WorkspaceSnapshot CaptureWorkspace() => new(
         [.. _domains.Select(state => state.Capture())],
         _recorded.Count,
         _deliveries.Count,
+        _recordedFacts.Count,
+        _subscriptionDeliveries.Count,
         _sequence,
-        _eventSequence);
+        _eventSequence,
+        _factSequence);
 
     private void RestoreWorkspace(WorkspaceSnapshot snapshot) {
         for (var index = 0; index < _domains.Count; index++)
@@ -274,68 +391,179 @@ public sealed class WorkspaceSimulator {
             _recorded.RemoveRange(snapshot.RecordedCount, _recorded.Count - snapshot.RecordedCount);
         if (_deliveries.Count > snapshot.DeliveryCount)
             _deliveries.RemoveRange(snapshot.DeliveryCount, _deliveries.Count - snapshot.DeliveryCount);
+        if (_recordedFacts.Count > snapshot.RecordedFactCount)
+            _recordedFacts.RemoveRange(snapshot.RecordedFactCount, _recordedFacts.Count - snapshot.RecordedFactCount);
+        if (_subscriptionDeliveries.Count > snapshot.SubscriptionDeliveryCount)
+            _subscriptionDeliveries.RemoveRange(snapshot.SubscriptionDeliveryCount,
+                _subscriptionDeliveries.Count - snapshot.SubscriptionDeliveryCount);
         _sequence = snapshot.Sequence;
         _eventSequence = snapshot.EventSequence;
+        _factSequence = snapshot.FactSequence;
     }
 
-    private IReadOnlyList<WorkspaceDeliveryTrace> DispatchSynchronously(IEnumerable<WorkspaceEvent> events) {
-        if (_dispatchQueue is not null)
+    private sealed record SynchronousDispatchResult(
+        IReadOnlyList<WorkspaceDeliveryTrace> Events,
+        IReadOnlyList<WorkspaceSubscriptionDelivery> Facts);
+
+    private SynchronousDispatchResult DispatchSynchronously(
+        IEnumerable<WorkspaceEvent> events,
+        IEnumerable<WorkspaceSubscriptionFact> facts) {
+        if (_dispatchQueue is not null || _factDispatchQueue is not null)
             throw new InvalidOperationException(
                 "Workspace dispatch is already active; nested synchronous delivery must flow through the active dispatch queue.");
         _dispatchQueue = new Queue<WorkspaceEvent>();
-        var attempts = new List<WorkspaceDeliveryTrace>();
+        _factDispatchQueue = new Queue<WorkspaceSubscriptionFact>();
+        var previousGroup = _activeSubscriptionGroup;
+        _activeSubscriptionGroup = new SubscriptionDispatchGroup();
+        var eventAttempts = new List<WorkspaceDeliveryTrace>();
+        var factAttempts = new List<WorkspaceSubscriptionDelivery>();
         try {
+            var ok = true;
             foreach (var workspaceEvent in events) {
-                if (!DispatchDepthFirst(workspaceEvent, attempts))
+                if (!DispatchEventDepthFirst(workspaceEvent, eventAttempts, factAttempts)) {
+                    ok = false;
                     break;
+                }
+            }
+            if (ok) {
+                foreach (var fact in facts) {
+                    if (!DispatchFactDepthFirst(fact, eventAttempts, factAttempts))
+                        break;
+                }
             }
         }
         finally {
             _dispatchQueue = null;
+            _factDispatchQueue = null;
+            _activeSubscriptionGroup = previousGroup;
         }
-        return attempts;
+        return new SynchronousDispatchResult(eventAttempts, factAttempts);
     }
 
     /// <summary>Delivers one event depth-first; returns false when a handler failed so the fan-out stops.</summary>
-    private bool DispatchDepthFirst(WorkspaceEvent workspaceEvent, List<WorkspaceDeliveryTrace> attempts) {
-        foreach (var (trace, nestedEvents) in Deliver(workspaceEvent)) {
+    private bool DispatchEventDepthFirst(
+        WorkspaceEvent workspaceEvent,
+        List<WorkspaceDeliveryTrace> eventAttempts,
+        List<WorkspaceSubscriptionDelivery> factAttempts) {
+        foreach (var (trace, nestedEvents, nestedFacts) in Deliver(workspaceEvent)) {
             _deliveries.Add(trace);
-            attempts.Add(trace);
+            eventAttempts.Add(trace);
             if (!trace.Succeeded)
                 return false;
             foreach (var nestedEvent in nestedEvents) {
-                if (!DispatchDepthFirst(nestedEvent, attempts))
+                if (!DispatchEventDepthFirst(nestedEvent, eventAttempts, factAttempts))
+                    return false;
+            }
+            foreach (var nestedFact in nestedFacts) {
+                if (!DispatchFactDepthFirst(nestedFact, eventAttempts, factAttempts))
                     return false;
             }
         }
         return true;
     }
 
-    private IReadOnlyList<WorkspaceDeliveryTrace> DispatchQueue(Queue<WorkspaceEvent> queue) {
+    /// <summary>Delivers one subscription fact depth-first; returns false when a receiver failed.</summary>
+    private bool DispatchFactDepthFirst(
+        WorkspaceSubscriptionFact fact,
+        List<WorkspaceDeliveryTrace> eventAttempts,
+        List<WorkspaceSubscriptionDelivery> factAttempts) {
+        foreach (var (trace, nestedEvents, nestedFacts) in DeliverSubscription(fact)) {
+            _subscriptionDeliveries.Add(trace);
+            factAttempts.Add(trace);
+            if (!trace.Succeeded)
+                return false;
+            foreach (var nestedEvent in nestedEvents) {
+                if (!DispatchEventDepthFirst(nestedEvent, eventAttempts, factAttempts))
+                    return false;
+            }
+            foreach (var nestedFact in nestedFacts) {
+                if (!DispatchFactDepthFirst(nestedFact, eventAttempts, factAttempts))
+                    return false;
+            }
+        }
+        return true;
+    }
+
+    private IReadOnlyList<WorkspaceDeliveryTrace> DispatchQueue(
+        Queue<WorkspaceEvent> queue,
+        Queue<WorkspaceSubscriptionFact> factQueue) {
         _dispatchQueue = queue;
+        _factDispatchQueue = factQueue;
+        var previousGroup = _activeSubscriptionGroup;
+        _activeSubscriptionGroup = new SubscriptionDispatchGroup();
+        var previousFactKeys = _activeFactKeys;
+        _activeFactKeys = new HashSet<string>(StringComparer.Ordinal);
+        var deliveredKeys = new HashSet<string>(StringComparer.Ordinal);
+        _relayDeliveredKeys = deliveredKeys;
         var attempts = new List<WorkspaceDeliveryTrace>();
         try {
-            while (queue.Count > 0) {
-                var workspaceEvent = queue.Dequeue();
-                foreach (var (trace, nestedEvents) in Deliver(workspaceEvent)) {
-                    _deliveries.Add(trace);
-                    attempts.Add(trace);
+            while (queue.Count > 0 || factQueue.Count > 0) {
+                while (queue.Count > 0) {
+                    var workspaceEvent = queue.Dequeue();
+                    foreach (var (trace, nestedEvents, nestedFacts) in Deliver(workspaceEvent)) {
+                        _deliveries.Add(trace);
+                        attempts.Add(trace);
+                        foreach (var nestedEvent in nestedEvents)
+                            queue.Enqueue(nestedEvent);
+                        foreach (var nestedFact in nestedFacts) {
+                            var record = recordedOrFact(nestedFact, hop: 1);
+                            factQueue.Enqueue(record);
+                        }
+                    }
+                }
+                if (factQueue.Count == 0)
+                    continue;
+                var fact = factQueue.Dequeue();
+                if (fact.Hop > DeferredHopLimit) {
+                    _deadLetteredFacts.Add(fact);
+                    var failure = new ModuleFailure(
+                        FailureKind.Cascade,
+                        $"subscription relay hop limit {DeferredHopLimit} exceeded for subscription '{fact.SubscriptionId}' on producer key '{fact.ProducerKey}'.",
+                        $"{fact.ConsumerEntity}.{fact.RelationshipName}", null);
+                    var deadTrace = new WorkspaceSubscriptionDelivery(
+                        fact.FactId, fact.SubscriptionId, fact.ProducerDomain, fact.ProducerEntity,
+                        fact.ProducerKey, fact.Version, fact.ConsumerDomain, fact.ConsumerEntity,
+                        null, false, failure, failure.Message);
+                    _subscriptionDeliveries.Add(deadTrace);
+                    continue;
+                }
+                foreach (var (trace, nestedEvents, nestedFacts) in DeliverSubscription(fact)) {
+                    _subscriptionDeliveries.Add(trace);
                     foreach (var nestedEvent in nestedEvents)
                         queue.Enqueue(nestedEvent);
+                    foreach (var nestedFact in nestedFacts) {
+                        var record = recordedOrFact(nestedFact, hop: fact.Hop + 1);
+                        factQueue.Enqueue(record);
+                    }
                 }
             }
         }
         finally {
             _dispatchQueue = null;
+            _factDispatchQueue = null;
+            _activeSubscriptionGroup = previousGroup;
+            _activeFactKeys = previousFactKeys;
+            _relayDeliveredKeys = null;
         }
         return attempts;
+
+        WorkspaceSubscriptionFact recordedOrFact(WorkspaceSubscriptionFact candidate, int hop) {
+            var adjusted = candidate with { Hop = hop };
+            if (adjusted.FactId.Length == 0) {
+                var recorded = RecordSubscriptionFacts([adjusted], queue: false);
+                return recorded.Count > 0 ? recorded[0] : adjusted;
+            }
+            return adjusted;
+        }
     }
 
     /// <summary>
     /// Delivers every event in the explicit deferred external-relay queue in FIFO order to
     /// matching consumer bindings in deterministic domain topological order then binding
     /// declaration order. Events a handler produces join the same dispatch and drain in the same
-    /// call. Only valid in <see cref="WorkspaceDeliveryMode.DeferredExternalRelay"/>; owned-domain
+    /// call. Subscription facts in the relay queue expand to their receiver rows with receiver
+    /// deduplication and a hop cap; facts past the cap are dead-lettered with a loud failure.
+    /// Only valid in <see cref="WorkspaceDeliveryMode.DeferredExternalRelay"/>; owned-domain
     /// synchronous mode has no relay queue and refuses this call.
     /// </summary>
     public IReadOnlyList<WorkspaceDeliveryTrace> Drain() {
@@ -343,12 +571,15 @@ public sealed class WorkspaceSimulator {
             throw new InvalidOperationException(
                 "Synchronous workspace delivery has no external relay queue; owned domains dispatch in context. " +
                 "Set DeliveryMode to DeferredExternalRelay to simulate an external/cross-service outbox relay.");
-        if (_dispatchQueue is not null)
+        if (_dispatchQueue is not null || _factDispatchQueue is not null)
             return [];
         var queue = new Queue<WorkspaceEvent>();
         while (_externalRelayQueue.Count > 0)
             queue.Enqueue(_externalRelayQueue.Dequeue());
-        return DispatchQueue(queue);
+        var factQueue = new Queue<WorkspaceSubscriptionFact>();
+        while (_externalSubscriptionRelayQueue.Count > 0)
+            factQueue.Enqueue(_externalSubscriptionRelayQueue.Dequeue());
+        return DispatchQueue(queue, factQueue);
     }
 
     /// <summary>Every instance currently held by one domain, in creation order.</summary>
@@ -504,10 +735,17 @@ public sealed class WorkspaceSimulator {
             state.Reset();
         }
         _externalRelayQueue.Clear();
+        _externalSubscriptionRelayQueue.Clear();
         _recorded.Clear();
         _deliveries.Clear();
+        _recordedFacts.Clear();
+        _subscriptionDeliveries.Clear();
+        _deadLetteredFacts.Clear();
+        _pendingCrossDomainEvents.Clear();
+        _pendingCrossDomainFacts.Clear();
         _sequence = 0;
         _eventSequence = 0;
+        _factSequence = 0;
     }
 
     private WorkspaceSimStep InvokeCore(
@@ -529,28 +767,52 @@ public sealed class WorkspaceSimulator {
         var stageBefore = StageOf(state.Domain, target);
 
         var crossBefore = _pendingCrossDomainEvents.Count;
+        var crossFactBefore = _pendingCrossDomainFacts.Count;
         ModuleOutcome outcome;
         try {
             outcome = RunLocalAction(state, target, actionName, declaredArgs);
         }
         catch {
             _pendingCrossDomainEvents.RemoveRange(crossBefore, _pendingCrossDomainEvents.Count - crossBefore);
+            _pendingCrossDomainFacts.RemoveRange(crossFactBefore, _pendingCrossDomainFacts.Count - crossFactBefore);
             throw;
         }
         var crossEvents = _pendingCrossDomainEvents.GetRange(
             crossBefore, _pendingCrossDomainEvents.Count - crossBefore);
         _pendingCrossDomainEvents.RemoveRange(crossBefore, _pendingCrossDomainEvents.Count - crossBefore);
+        var crossFacts = _pendingCrossDomainFacts.GetRange(
+            crossFactBefore, _pendingCrossDomainFacts.Count - crossFactBefore);
+        _pendingCrossDomainFacts.RemoveRange(crossFactBefore, _pendingCrossDomainFacts.Count - crossFactBefore);
         if (!outcome.Succeeded)
             return StepFailure("invoke", state.Id, instanceId, outcome.Failure, outcome.Error ?? "Action failed.");
         state.Revision++;
         if (ActionDispatchesContractEvent(state, target, actionName))
             state.AdvanceVersion(target.Id);
+        var stageAfter = StageOf(state.Domain, target);
+        var version = state.VersionOf(target.Id);
+        List<WorkspaceSubscriptionFact> ownFacts = [];
+        if (triggerEvents) {
+            var (observedFacts, factFailure) = ObserveActionFacts(
+                state, target, actionName, stageBefore, stageAfter, version, hop: 0);
+            if (factFailure is not null)
+                return StepFailure("invoke", state.Id, instanceId, factFailure, factFailure.Message);
+            ownFacts = observedFacts;
+        }
+        var factsToRecord = new List<WorkspaceSubscriptionFact>();
+        if (triggerEvents)
+            factsToRecord.AddRange(crossFacts);
+        factsToRecord.AddRange(ownFacts);
+        var recordedFacts = triggerEvents
+            ? RecordSubscriptionFacts(factsToRecord, queue: queueEvents)
+            : [];
         var observed = triggerEvents
             ? RecordEvents(crossEvents.Concat(ObserveEvents(state, target, actionName, declaredArgs, stageBefore)), queueEvents)
             : [];
         return new WorkspaceSimStep("invoke", true, state.Id, target.Id, null,
             $"Action '{actionName}' succeeded on '{target.EntityName}'.",
-            observed, [], outcome.Instance);
+            observed, [], outcome.Instance) {
+            SubscriptionFacts = recordedFacts,
+        };
     }
 
     private static bool ActionDispatchesContractEvent(
@@ -695,6 +957,15 @@ public sealed class WorkspaceSimulator {
         producer.Revision++;
         if (ActionDispatchesContractEvent(producer, instance, action.Name))
             producer.AdvanceVersion(instance.Id);
+        var stageAfter = StageOf(producer.Domain, instance);
+        var version = producer.VersionOf(instance.Id);
+        var (facts, factFailure) = ObserveActionFacts(
+            producer, instance, action.Name, stageBefore, stageAfter, version, hop: 0);
+        if (factFailure is not null)
+            return CrossDomainFailure(factFailure.Kind, factFailure.Message,
+                factFailure.ElementPath ?? path, factFailure.Guard);
+        foreach (var fact in facts)
+            _pendingCrossDomainFacts.Add(fact);
         foreach (var observed in ObserveEvents(producer, instance, action.Name, actionArgs, stageBefore))
             _pendingCrossDomainEvents.Add(observed);
         return action.ResultType is null
@@ -815,6 +1086,578 @@ public sealed class WorkspaceSimulator {
                 ["Guard"] = guard,
             },
         };
+
+    private sealed record LocalInvocationCandidate(
+        string ActionName,
+        IReadOnlyList<(ModuleInstance Target, string Signature)> Targets);
+
+    private sealed class SubscriptionDispatchGroup {
+        private readonly Dictionary<(string SubscriptionId, string ReceiverKey), int> _counts = new();
+
+        public bool TryEnter(string subscriptionId, string receiverKey, int limit, out string? message) {
+            var key = (subscriptionId, receiverKey);
+            _counts.TryGetValue(key, out var count);
+            count++;
+            _counts[key] = count;
+            if (count > limit) {
+                message = $"subscription cycle limit {limit} exceeded for subscription '{subscriptionId}' on receiver '{receiverKey}'.";
+                return false;
+            }
+            message = null;
+            return true;
+        }
+    }
+
+    private DomainState? FindDomainStateByName(string name) {
+        foreach (var state in _domains)
+            if (string.Equals(state.Domain.Name, name, StringComparison.Ordinal))
+                return state;
+        return null;
+    }
+
+    private (List<WorkspaceSubscriptionFact> Facts, ModuleFailure? Failure) ObserveCreateFacts(
+        DomainState producer, ModuleInstance target, string? stageAfter) =>
+        ObserveFiredSubscriptionFacts(
+            producer, target,
+            entry => entry.ObservableKind == SubscriptionObservableKind.Stage
+                && entry.FiresOnCreate
+                && stageAfter is not null
+                && string.Equals(entry.ObservableName, stageAfter, StringComparison.Ordinal),
+            version: 0, hop: 0);
+
+    private (List<WorkspaceSubscriptionFact> Facts, ModuleFailure? Failure) ObserveActionFacts(
+        DomainState producer,
+        ModuleInstance target,
+        string actionName,
+        string? stageBefore,
+        string? stageAfter,
+        long version,
+        int hop) =>
+        ObserveFiredSubscriptionFacts(
+            producer, target,
+            entry => (entry.ObservableKind == SubscriptionObservableKind.Action
+                    && string.Equals(entry.ObservableName, actionName, StringComparison.Ordinal))
+                || (entry.ObservableKind == SubscriptionObservableKind.Stage
+                    && stageAfter is not null
+                    && string.Equals(entry.ObservableName, stageAfter, StringComparison.Ordinal)
+                    && !string.Equals(stageBefore, stageAfter, StringComparison.Ordinal)),
+            version, hop);
+
+    private (List<WorkspaceSubscriptionFact> Facts, ModuleFailure? Failure) ObserveFiredSubscriptionFacts(
+        DomainState producer,
+        ModuleInstance target,
+        Func<SubscriptionPlanEntry, bool> fires,
+        long version,
+        int hop) {
+        var facts = new List<WorkspaceSubscriptionFact>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var consumer in _domains) {
+            foreach (var entry in consumer.SubscriptionPlanEntries) {
+                if (!string.Equals(entry.ProducerDomainName, producer.Domain.Name, StringComparison.Ordinal)
+                    || !string.Equals(entry.ProducerEntityName, target.EntityName, StringComparison.Ordinal))
+                    continue;
+                // Same-domain stage observables are still fired in-process by entity lowering.
+                if (entry.ObservableKind == SubscriptionObservableKind.Stage
+                    && string.Equals(entry.ConsumerDomainName, producer.Domain.Name, StringComparison.Ordinal))
+                    continue;
+                if (!fires(entry))
+                    continue;
+                var hasKey = TryResolveSubscriptionProducerKey(producer.Domain, target, out var key);
+                if (!hasKey) {
+                    if (entry.ReceiverRelationshipRequired)
+                        return ([], new ModuleFailure(
+                            FailureKind.Required,
+                            $"Producer key is required for subscription relationship '{entry.ConsumerEntityName}.{entry.RelationshipName}'.",
+                            $"{entry.ConsumerEntityName}.{entry.RelationshipName}", null));
+                    key = "";
+                }
+                var dedupe = CanonicalKey(entry.SubscriptionId, key, version);
+                if (!seen.Add(dedupe))
+                    continue;
+                var carriedValues = new List<object?>(entry.CarriedFields.Count);
+                var carriedFields = new Dictionary<string, object?>(StringComparer.Ordinal);
+                foreach (var name in entry.CarriedFields) {
+                    var value = ReadBagValue(target.Bag, name);
+                    carriedValues.Add(value);
+                    carriedFields[name] = value;
+                }
+                var idempotencyKey = CanonicalKey(producer.Id, entry.SubscriptionId, target.EntityName, key, version);
+                facts.Add(new WorkspaceSubscriptionFact(
+                    "",
+                    entry.SubscriptionId,
+                    entry.ConsumerDomainName,
+                    entry.ConsumerEntityName,
+                    entry.ConsumerStageName,
+                    entry.RelationshipName,
+                    entry.ProducerDomainName,
+                    entry.ProducerEntityName,
+                    key,
+                    version,
+                    entry.ObservableKind.ToString(),
+                    entry.ObservableName,
+                    carriedValues,
+                    carriedFields,
+                    idempotencyKey,
+                    0,
+                    hop));
+            }
+        }
+        return (facts, null);
+    }
+
+    private IReadOnlyList<WorkspaceSubscriptionFact> RecordSubscriptionFacts(
+        IEnumerable<WorkspaceSubscriptionFact> facts, bool queue = true) {
+        var recorded = new List<WorkspaceSubscriptionFact>();
+        _activeFactKeys ??= new HashSet<string>(StringComparer.Ordinal);
+        foreach (var candidate in facts) {
+            var dedupe = CanonicalKey(candidate.SubscriptionId, candidate.ProducerKey, candidate.Version);
+            if (!_activeFactKeys.Add(dedupe))
+                continue;
+            var sequence = ++_factSequence;
+            var factRecord = candidate with {
+                FactId = $"{candidate.IdempotencyKey}#{sequence}",
+                Sequence = sequence,
+            };
+            if (queue && DeliveryMode == WorkspaceDeliveryMode.DeferredExternalRelay)
+                _externalSubscriptionRelayQueue.Enqueue(factRecord);
+            _recordedFacts.Add(factRecord);
+            recorded.Add(factRecord);
+        }
+        return recorded;
+    }
+
+    private static bool TryResolveSubscriptionProducerKey(
+        Domain domain, ModuleInstance target, out string key) {
+        var entity = domain.Types.OfType<Entity>().FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, target.EntityName, StringComparison.Ordinal));
+        IReadOnlyList<string>? keyNames =
+            entity is { KeyProperties.Count: > 0 } ? entity.KeyProperties
+            : entity is not null && DirectRelationshipFacts.TryGetProperty(domain, entity, "Id", null, out _)
+                ? ["Id"]
+                : null;
+        if (keyNames is null || keyNames.Count == 0) {
+            key = "";
+            return false;
+        }
+        var parts = new List<string>(keyNames.Count);
+        foreach (var name in keyNames) {
+            var value = ReadBagValue(target.Bag, name);
+            var text = value is null ? "" : Convert.ToString(value, CultureInfo.InvariantCulture) ?? "";
+            if (text.Length == 0) {
+                key = "";
+                return false;
+            }
+            parts.Add(text);
+        }
+        key = string.Join(",", parts);
+        return key.Length > 0;
+    }
+
+    private static object? ReadBagValue(IDictionary<string, object?> bag, string name) {
+        if (bag.TryGetValue(name, out var value))
+            return value;
+        foreach (var pair in bag) {
+            if (string.Equals(pair.Key, name, StringComparison.OrdinalIgnoreCase))
+                return pair.Value;
+        }
+        return null;
+    }
+
+    private static string? BagText(IDictionary<string, object?> bag, string name) {
+        var value = ReadBagValue(bag, name);
+        return value is null ? null : Convert.ToString(value, CultureInfo.InvariantCulture);
+    }
+
+    private static string ProducerKeyFromBag(Domain domain, string entityName, IDictionary<string, object?> bag) {
+        var entity = domain.Types.OfType<Entity>().FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, entityName, StringComparison.Ordinal));
+        IReadOnlyList<string>? keyNames =
+            entity is { KeyProperties.Count: > 0 } ? entity.KeyProperties
+            : entity is not null && DirectRelationshipFacts.TryGetProperty(domain, entity, "Id", null, out _)
+                ? ["Id"]
+                : null;
+        if (keyNames is null || keyNames.Count == 0)
+            return "";
+        return string.Join(",", keyNames.Select(name => BagText(bag, name) ?? ""));
+    }
+
+    private static List<ModuleInstance> ResolveSubscriptionReceivers(
+        DomainState consumer, Entity entity, SubscriptionPlanEntry entry, string producerKey) {
+        if (!consumer.HasExecutor)
+            return [];
+        var instances = consumer.Executor.Instances
+            .Where(instance => string.Equals(instance.EntityName, entity.Name, StringComparison.Ordinal))
+            .ToList();
+        if (entry.ReceiverKeyPropertyName is { Length: > 0 } receiverKey) {
+            return [.. instances.Where(instance =>
+                string.Equals(BagText(instance.Bag, receiverKey), producerKey, StringComparison.Ordinal))];
+        }
+        var navigation = entity.Navigations.FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, entry.RelationshipName, StringComparison.Ordinal));
+        if (navigation is null)
+            return [];
+        return [.. instances.Where(instance =>
+            NavigationMatchesProducer(consumer.Domain, entity, instance, navigation, producerKey))];
+    }
+
+    private static bool NavigationMatchesProducer(
+        Domain domain,
+        Entity entity,
+        ModuleInstance instance,
+        Relationship navigation,
+        string producerKey) {
+        var collection = navigation.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany;
+        var names = collection
+            ? new[] { "_" + DomainTypeMapping.ToCamelCase(navigation.Name), DomainTypeMapping.ToPascalCase(navigation.Name) }
+            : new[] { DomainTypeMapping.ToPascalCase(navigation.Name), DomainTypeMapping.ToCamelCase(navigation.Name) };
+        object? raw = null;
+        foreach (var name in names) {
+            raw = ReadBagValue(instance.Bag, name);
+            if (raw is not null)
+                break;
+        }
+        return MatchesProducer(raw, domain, navigation.Target.TypeName, producerKey);
+    }
+
+    private static bool MatchesProducer(object? raw, Domain domain, string targetEntityName, string producerKey) {
+        if (raw is IDictionary<string, object?> bag)
+            return string.Equals(ProducerKeyFromBag(domain, targetEntityName, bag), producerKey, StringComparison.Ordinal);
+        if (raw is System.Collections.IEnumerable items and not string and not byte[]) {
+            foreach (var item in items)
+                if (item is IDictionary<string, object?> itemBag
+                    && string.Equals(ProducerKeyFromBag(domain, targetEntityName, itemBag), producerKey, StringComparison.Ordinal))
+                    return true;
+        }
+        return false;
+    }
+
+    private void AddCrossDomainPortArguments(
+        DomainState consumer, string entityName, string methodName, Dictionary<string, object?> args) {
+        foreach (var extra in consumer.Executor.ExtraParameters(entityName, methodName)) {
+            if (PortInterfaceName(extra.TypeReference) is not { } interfaceName)
+                continue;
+            if (FindCrossDomainInterface(consumer.Domain, interfaceName) is not { } target)
+                continue;
+            args[extra.Name] = new CrossDomainPort(this, consumer, target.Contract, target.Surface);
+        }
+    }
+
+    private static bool SameDomainStage(SubscriptionPlanEntry entry) =>
+        entry.ObservableKind == SubscriptionObservableKind.Stage
+        && string.Equals(entry.ConsumerDomainName, entry.ProducerDomainName, StringComparison.Ordinal);
+
+    private static IEnumerable<(string ActionName, string? TargetEntityName, string? RelationshipName)> InvokedActions(
+        Effect effect,
+        Domain domain,
+        Entity consumer) {
+        switch (effect) {
+            case InvokeActionEffect invoke:
+                yield return (invoke.ActionName, ResolveInvokeTargetEntity(domain, consumer, invoke.TargetRelationship), invoke.TargetRelationship);
+                break;
+            case ForEachInvokeEffect forEachInvoke:
+                yield return (forEachInvoke.ActionName,
+                    ResolveInvokeTargetEntity(domain, consumer, forEachInvoke.RelationshipName),
+                    forEachInvoke.RelationshipName);
+                break;
+            case ConditionalEffect conditional:
+                foreach (var nested in conditional.ThenEffects)
+                    foreach (var item in InvokedActions(nested, domain, consumer))
+                        yield return item;
+                if (conditional.ElseEffects is not null)
+                    foreach (var nested in conditional.ElseEffects)
+                        foreach (var item in InvokedActions(nested, domain, consumer))
+                            yield return item;
+                break;
+            case CompositeEffect composite:
+                foreach (var nested in composite.Effects)
+                    foreach (var item in InvokedActions(nested, domain, consumer))
+                        yield return item;
+                break;
+            case ForEachEffect forEach:
+                foreach (var nested in forEach.Body)
+                    foreach (var item in InvokedActions(nested, domain, consumer))
+                        yield return item;
+                break;
+        }
+    }
+
+    private static string? ResolveInvokeTargetEntity(Domain domain, Entity consumer, string? relationshipName) {
+        if (string.IsNullOrEmpty(relationshipName))
+            return consumer.Name;
+        var navigation = consumer.Navigations.FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, relationshipName, StringComparison.Ordinal));
+        if (navigation is null)
+            return null;
+        return domain.Types.OfType<Entity>().Any(candidate =>
+            string.Equals(candidate.Name, navigation.Target.TypeName, StringComparison.Ordinal))
+            ? navigation.Target.TypeName
+            : null;
+    }
+
+    private static List<ModuleInstance> RelatedTargetInstances(
+        DomainState state, ModuleInstance receiver, string relationshipName) {
+        var entity = state.Domain.Types.OfType<Entity>().FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, receiver.EntityName, StringComparison.Ordinal));
+        var navigation = entity?.Navigations.FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, relationshipName, StringComparison.Ordinal));
+        if (navigation is null || !state.HasExecutor)
+            return [];
+        var collection = navigation.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany;
+        var names = collection
+            ? new[] { "_" + DomainTypeMapping.ToCamelCase(navigation.Name), DomainTypeMapping.ToPascalCase(navigation.Name) }
+            : new[] { DomainTypeMapping.ToPascalCase(navigation.Name), DomainTypeMapping.ToCamelCase(navigation.Name) };
+        object? raw = null;
+        foreach (var name in names) {
+            raw = ReadBagValue(receiver.Bag, name);
+            if (raw is not null)
+                break;
+        }
+        var targets = new List<ModuleInstance>();
+        void Add(object? value) {
+            if (value is IDictionary<string, object?> bag && state.Executor.TryFind(bag, out var instance) && instance is not null)
+                targets.Add(instance);
+        }
+        if (raw is IDictionary<string, object?> single) {
+            Add(single);
+        }
+        else if (raw is System.Collections.IEnumerable items and not string and not byte[]) {
+            foreach (var item in items)
+                Add(item);
+        }
+        return targets;
+    }
+
+    private static string BagSignature(ModuleInstance instance) =>
+        string.Join("|", instance.Bag
+            .OrderBy(pair => pair.Key, StringComparer.Ordinal)
+            .Select(pair => $"{pair.Key}={Convert.ToString(pair.Value, CultureInfo.InvariantCulture)}"));
+
+    private static List<LocalInvocationCandidate> CollectLocalInvocationCandidates(
+        DomainState consumer, ModuleInstance receiver, Entity consumerEntity, SubscriptionPlanEntry entry) {
+        var candidates = new List<LocalInvocationCandidate>();
+        foreach (var action in InvokedActions(new CompositeEffect(entry.Effects), consumer.Domain, consumerEntity)) {
+            if (action.TargetEntityName is null)
+                continue;
+            var targets = new List<ModuleInstance>();
+            if (string.Equals(action.TargetEntityName, receiver.EntityName, StringComparison.Ordinal)) {
+                targets.Add(receiver);
+            }
+            else if (action.RelationshipName is { Length: > 0 }) {
+                targets.AddRange(RelatedTargetInstances(consumer, receiver, action.RelationshipName));
+            }
+            if (targets.Count == 0)
+                continue;
+            candidates.Add(new LocalInvocationCandidate(
+                action.ActionName,
+                [.. targets
+                    .GroupBy(target => target.Id, StringComparer.Ordinal)
+                    .Select(group => group.First())
+                    .Select(target => (target, BagSignature(target)))]));
+        }
+        return candidates;
+    }
+
+    private IEnumerable<(WorkspaceSubscriptionDelivery Trace, IReadOnlyList<WorkspaceEvent> NestedEvents, IReadOnlyList<WorkspaceSubscriptionFact> NestedFacts)> DeliverSubscription(
+        WorkspaceSubscriptionFact fact) {
+        var consumer = FindDomainStateByName(fact.ConsumerDomain);
+        if (consumer is null) {
+            var failure = new ModuleFailure(
+                FailureKind.MissingTarget,
+                $"Consumer domain '{fact.ConsumerDomain}' is not in the workspace.",
+                $"{fact.ConsumerEntity}.{fact.RelationshipName}", null);
+            yield return (FailureSubscriptionDelivery(fact, fact.ConsumerEntity, null, failure), [], []);
+            yield break;
+        }
+        var entry = consumer.SubscriptionPlanEntries.FirstOrDefault(candidate =>
+            string.Equals(candidate.SubscriptionId, fact.SubscriptionId, StringComparison.Ordinal));
+        if (entry is null) {
+            var failure = new ModuleFailure(
+                FailureKind.MissingHandler,
+                $"Subscription '{fact.SubscriptionId}' has no lowered consumer handler in domain '{fact.ConsumerDomain}'.",
+                $"{fact.ConsumerEntity}.{fact.RelationshipName}", null);
+            yield return (FailureSubscriptionDelivery(fact, fact.ConsumerEntity, null, failure), [], []);
+            yield break;
+        }
+        var consumerEntity = consumer.Domain.Types.OfType<Entity>().FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, entry.ConsumerEntityName, StringComparison.Ordinal));
+        if (!consumer.HasExecutor) {
+            yield return (SuccessSubscriptionDelivery(fact, entry.ConsumerEntityName, null,
+                $"No '{entry.ConsumerEntityName}' instances exist in domain '{consumer.Id}' for subscription '{entry.SubscriptionId}'; delivery is a no-op."), [], []);
+            yield break;
+        }
+        if (consumerEntity is null) {
+            var failure = new ModuleFailure(
+                FailureKind.MissingHandler,
+                $"Consumer entity '{entry.ConsumerEntityName}' is not in domain '{fact.ConsumerDomain}'.",
+                $"{fact.ConsumerEntity}.{fact.RelationshipName}", null);
+            yield return (FailureSubscriptionDelivery(fact, fact.ConsumerEntity, null, failure), [], []);
+            yield break;
+        }
+        if (string.IsNullOrEmpty(fact.ProducerKey)) {
+            if (entry.ReceiverRelationshipRequired) {
+                var failure = new ModuleFailure(
+                    FailureKind.Required,
+                    $"Producer key is required for subscription relationship '{entry.ConsumerEntityName}.{entry.RelationshipName}'.",
+                    $"{entry.ConsumerEntityName}.{entry.RelationshipName}", null);
+                yield return (FailureSubscriptionDelivery(fact, entry.ConsumerEntityName, null, failure), [], []);
+                yield break;
+            }
+            yield return (SuccessSubscriptionDelivery(fact, entry.ConsumerEntityName, null,
+                $"Empty producer key for optional subscription relationship '{entry.ConsumerEntityName}.{entry.RelationshipName}'; delivery is a no-op."), [], []);
+            yield break;
+        }
+        var receivers = OrderSubscriberTargets(consumer, consumerEntity,
+            ResolveSubscriptionReceivers(consumer, consumerEntity, entry, fact.ProducerKey));
+        if (receivers.Count == 0) {
+            yield return (SuccessSubscriptionDelivery(fact, entry.ConsumerEntityName, null,
+                $"No related '{entry.ConsumerEntityName}' rows matching {entry.RelationshipName} == {fact.ProducerKey} in domain '{consumer.Id}' for subscription '{entry.SubscriptionId}'; delivery is a no-op."), [], []);
+            yield break;
+        }
+        var applyMethodName = SubscriptionHookFacts.ApplyMethodName(entry.SubscriptionId);
+        foreach (var receiver in receivers) {
+            if (_relayDeliveredKeys is not null) {
+                var deliveredKey = CanonicalKey(fact.SubscriptionId, fact.ProducerKey, fact.Version, receiver.Id);
+                if (!_relayDeliveredKeys.Add(deliveredKey))
+                    continue;
+            }
+            var group = _activeSubscriptionGroup;
+            if (group is not null
+                && !group.TryEnter(fact.SubscriptionId, receiver.Id, SubscriptionCycleLimit, out var cycleMessage)) {
+                var failure = new ModuleFailure(FailureKind.Cascade, cycleMessage!,
+                    $"{entry.ConsumerEntityName}.{entry.RelationshipName}", null);
+                yield return (FailureSubscriptionDelivery(fact, receiver.EntityName, receiver.Id, failure), [], []);
+                yield break;
+            }
+            var stageBefore = StageOf(consumer.Domain, receiver);
+            var invocationCandidates = CollectLocalInvocationCandidates(consumer, receiver, consumerEntity, entry);
+            var applyArgs = new Dictionary<string, object?>(StringComparer.Ordinal);
+            for (var index = 0; index < entry.CarriedFields.Count; index++)
+                applyArgs[SubscriptionHookFacts.CarriedParameterName(index)] =
+                    index < fact.CarriedValues.Count ? fact.CarriedValues[index] : null;
+            AddCrossDomainPortArguments(consumer, receiver.EntityName, applyMethodName, applyArgs);
+            var crossEventBefore = _pendingCrossDomainEvents.Count;
+            var crossFactBefore = _pendingCrossDomainFacts.Count;
+            ModuleOutcome outcome;
+            try {
+                outcome = consumer.Executor.InvokeModuleMethod(receiver, applyMethodName, applyArgs);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException) {
+                outcome = new ModuleOutcome(false,
+                    new ModuleFailure(FailureKind.Argument, ex.Message, $"{receiver.EntityName}.{applyMethodName}", null),
+                    null, []);
+            }
+            var crossEvents = _pendingCrossDomainEvents.GetRange(
+                crossEventBefore, _pendingCrossDomainEvents.Count - crossEventBefore);
+            _pendingCrossDomainEvents.RemoveRange(crossEventBefore, _pendingCrossDomainEvents.Count - crossEventBefore);
+            var crossFacts = _pendingCrossDomainFacts.GetRange(
+                crossFactBefore, _pendingCrossDomainFacts.Count - crossFactBefore);
+            _pendingCrossDomainFacts.RemoveRange(crossFactBefore, _pendingCrossDomainFacts.Count - crossFactBefore);
+            if (!outcome.Succeeded) {
+                var failure = outcome.Failure ?? new ModuleFailure(
+                    FailureKind.Constraint,
+                    outcome.Error ?? "Subscription handler failed.",
+                    $"{receiver.EntityName}.{applyMethodName}", null);
+                yield return (FailureSubscriptionDelivery(fact, receiver.EntityName, receiver.Id, failure), [], []);
+                yield break;
+            }
+            consumer.Revision++;
+            var nestedEvents = crossEvents.Count == 0 ? [] : RecordEvents(crossEvents, queue: false);
+            var nestedRawFacts = new List<WorkspaceSubscriptionFact>();
+            foreach (var crossFact in crossFacts)
+                nestedRawFacts.Add(crossFact with { Hop = fact.Hop + 1 });
+
+            var stageAfter = StageOf(consumer.Domain, receiver);
+            var invoked = new List<(string ActionName, List<ModuleInstance> Targets)>();
+            foreach (var candidate in invocationCandidates) {
+                var changed = candidate.Targets
+                    .Where(item => !string.Equals(item.Signature, BagSignature(item.Target), StringComparison.Ordinal))
+                    .Select(item => item.Target)
+                    .ToList();
+                if (changed.Count > 0)
+                    invoked.Add((candidate.ActionName, changed));
+            }
+            var selfActions = invoked
+                .Where(item => item.Targets.Count == 1 && ReferenceEquals(item.Targets[0], receiver))
+                .Select(item => item.ActionName)
+                .ToHashSet(StringComparer.Ordinal);
+            ModuleFailure? nestedFailure = null;
+            if (stageAfter != stageBefore || selfActions.Count > 0) {
+                var nextVersion = consumer.VersionOf(receiver.Id) + 1;
+                var (selfFacts, selfFailure) = ObserveFiredSubscriptionFacts(
+                    consumer, receiver,
+                    candidate => (candidate.ObservableKind == SubscriptionObservableKind.Action
+                            && selfActions.Contains(candidate.ObservableName))
+                        || (candidate.ObservableKind == SubscriptionObservableKind.Stage
+                            && stageAfter is not null
+                            && !string.Equals(stageBefore, stageAfter, StringComparison.Ordinal)
+                            && string.Equals(candidate.ObservableName, stageAfter, StringComparison.Ordinal)),
+                    nextVersion, fact.Hop + 1);
+                if (selfFailure is not null) {
+                    nestedFailure = selfFailure;
+                }
+                else {
+                    if (selfFacts.Count > 0)
+                        consumer.AdvanceVersion(receiver.Id);
+                    nestedRawFacts.AddRange(selfFacts);
+                }
+            }
+            if (nestedFailure is null) {
+                foreach (var groupInvoke in invoked) {
+                    foreach (var target in groupInvoke.Targets) {
+                        if (ReferenceEquals(target, receiver))
+                            continue;
+                        var nextVersion = consumer.VersionOf(target.Id) + 1;
+                        var (actionFacts, actionFailure) = ObserveFiredSubscriptionFacts(
+                            consumer, target,
+                            candidate => candidate.ObservableKind == SubscriptionObservableKind.Action
+                                && string.Equals(candidate.ObservableName, groupInvoke.ActionName, StringComparison.Ordinal),
+                            nextVersion, fact.Hop + 1);
+                        if (actionFailure is not null) {
+                            nestedFailure = actionFailure;
+                            break;
+                        }
+                        if (actionFacts.Count > 0) {
+                            consumer.AdvanceVersion(target.Id);
+                            nestedRawFacts.AddRange(actionFacts);
+                        }
+                    }
+                    if (nestedFailure is not null)
+                        break;
+                }
+            }
+            if (nestedFailure is null) {
+                foreach (var created in outcome.CreatedChildren) {
+                    var createdStage = StageOf(consumer.Domain, created);
+                    var (createFacts, createFailure) = ObserveCreateFacts(consumer, created, createdStage);
+                    if (createFailure is not null) {
+                        nestedFailure = createFailure;
+                        break;
+                    }
+                    nestedRawFacts.AddRange(createFacts.Select(factRecord => factRecord with { Hop = fact.Hop + 1 }));
+                }
+            }
+            if (nestedFailure is not null) {
+                yield return (FailureSubscriptionDelivery(fact, receiver.EntityName, receiver.Id, nestedFailure), [], []);
+                yield break;
+            }
+            var recordedNested = nestedRawFacts.Count == 0
+                ? []
+                : RecordSubscriptionFacts(nestedRawFacts, queue: false);
+            yield return (SuccessSubscriptionDelivery(fact, receiver.EntityName, receiver.Id,
+                $"Subscription '{entry.SubscriptionId}' applied to '{receiver.EntityName}' '{receiver.Id}'."),
+                nestedEvents, recordedNested);
+        }
+    }
+
+    private static WorkspaceSubscriptionDelivery SuccessSubscriptionDelivery(
+        WorkspaceSubscriptionFact fact, string consumerEntity, string? instanceId, string message) =>
+        new(fact.FactId, fact.SubscriptionId, fact.ProducerDomain, fact.ProducerEntity, fact.ProducerKey,
+            fact.Version, fact.ConsumerDomain, consumerEntity, instanceId, true, null, message);
+
+    private static WorkspaceSubscriptionDelivery FailureSubscriptionDelivery(
+        WorkspaceSubscriptionFact fact, string consumerEntity, string? instanceId, ModuleFailure failure) =>
+        new(fact.FactId, fact.SubscriptionId, fact.ProducerDomain, fact.ProducerEntity, fact.ProducerKey,
+            fact.Version, fact.ConsumerDomain, consumerEntity, instanceId, false, failure, failure.Message);
 
     private IReadOnlyList<WorkspaceEvent> ObserveEvents(
         DomainState producer,
@@ -985,7 +1828,7 @@ public sealed class WorkspaceSimulator {
     /// matching the generated Host dispatcher and #1548). Zero related rows is a successful no-op.
     /// Only once every handler is present are the resolved plans delivered in order.
     /// </summary>
-    private IEnumerable<(WorkspaceDeliveryTrace Trace, IReadOnlyList<WorkspaceEvent> NestedEvents)> Deliver(WorkspaceEvent workspaceEvent) {
+    private IEnumerable<(WorkspaceDeliveryTrace Trace, IReadOnlyList<WorkspaceEvent> NestedEvents, IReadOnlyList<WorkspaceSubscriptionFact> NestedFacts)> Deliver(WorkspaceEvent workspaceEvent) {
         var plans = new List<EventDeliveryPlan>();
         var failures = new List<WorkspaceDeliveryTrace>();
         foreach (var consumer in _domains) {
@@ -1063,7 +1906,7 @@ public sealed class WorkspaceSimulator {
         }
         if (failures.Count > 0) {
             foreach (var failure in failures)
-                yield return (failure, []);
+                yield return (failure, [], []);
             yield break;
         }
         foreach (var plan in plans) {
@@ -1076,13 +1919,13 @@ public sealed class WorkspaceSimulator {
                         workspaceEvent.EventId, workspaceEvent.ProducerDomain, workspaceEvent.EventName,
                         plan.Consumer.Id, plan.Binding.Name, plan.Binding.ActionName, null, true, null,
                         $"Action '{plan.Binding.ActionName}' succeeded on '{plan.OwnerEntity}'."),
-                        []);
+                        [], []);
                 }
                 else {
                     yield return (DeliveryFailure(workspaceEvent, plan.Consumer, plan.Binding, plan.OwnerEntity, null,
                         outcome.Failure ?? new ModuleFailure(FailureKind.Constraint,
                             outcome.Error ?? "Handler failed.", $"{plan.OwnerEntity}.{plan.Binding.ActionName}", null)),
-                        []);
+                        [], []);
                     yield break;
                 }
                 continue;
@@ -1093,7 +1936,7 @@ public sealed class WorkspaceSimulator {
                     workspaceEvent.EventId, workspaceEvent.ProducerDomain, workspaceEvent.EventName,
                     plan.Consumer.Id, plan.Binding.Name, plan.Binding.ActionName, null, true, null,
                     $"No related '{plan.OwnerEntity}' rows matching {relationshipProperty} == {workspaceEvent.AggregateId} in domain '{plan.Consumer.Id}' for event '{workspaceEvent.EventName}'; delivery is a no-op."),
-                    []);
+                    [], []);
                 continue;
             }
             foreach (var target in plan.Targets) {
@@ -1104,12 +1947,12 @@ public sealed class WorkspaceSimulator {
                     yield return (new WorkspaceDeliveryTrace(
                         workspaceEvent.EventId, workspaceEvent.ProducerDomain, workspaceEvent.EventName,
                         plan.Consumer.Id, plan.Binding.Name, plan.Binding.ActionName, target.Id, true, null, step.Message),
-                        step.Events);
+                        step.Events, step.SubscriptionFacts);
                 }
                 else {
                     yield return (DeliveryFailure(workspaceEvent, plan.Consumer, plan.Binding, target.EntityName, target.Id,
                         step.Failure ?? new ModuleFailure(FailureKind.Constraint, step.Message ?? "Handler failed.", null, null)),
-                        step.Events);
+                        step.Events, step.SubscriptionFacts);
                     yield break;
                 }
             }
@@ -1305,6 +2148,16 @@ public sealed class WorkspaceSimulator {
         public Dictionary<string, long> CreatedInstances { get; } = new(StringComparer.Ordinal);
         public Dictionary<string, long> InstanceVersions { get; } = new(StringComparer.Ordinal);
         public long CreatedCount { get; set; }
+        private IReadOnlyList<SubscriptionPlanEntry>? _planEntries;
+        public IReadOnlyList<SubscriptionPlanEntry> SubscriptionPlanEntries => _planEntries ??= BuildPlanEntries();
+
+        private IReadOnlyList<SubscriptionPlanEntry> BuildPlanEntries() {
+            var metadata = Analysis.GetMetadata<DomainSubscriptionPlanMetadata>(Domain);
+            if (metadata is null || metadata.Entries.Count == 0)
+                return [];
+            return [.. metadata.Entries.Where(entry =>
+                DomainModuleLowering.SubscriptionPlanEntryLowerable(Domain, entry))];
+        }
 
         public void Reset() {
             Revision = 0;

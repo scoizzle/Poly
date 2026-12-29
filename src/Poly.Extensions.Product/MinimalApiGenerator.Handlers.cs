@@ -2148,6 +2148,8 @@ public sealed partial class MinimalApiGenerator {
 
     private bool IsContractInterface(string name) =>
         CrossDomainPlan.IsAccessInterface(name)
+        || RuntimeAnalysisCache.Session(_domain).Options.SubscriptionHooks.Any(hook =>
+            string.Equals(SubscriptionHookFacts.InterfaceName(hook), name, StringComparison.Ordinal))
         || _domain.ContractEvents.Any(declaration =>
             string.Equals($"I{declaration.Name}Handler", name, StringComparison.Ordinal));
 

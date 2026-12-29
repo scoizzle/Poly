@@ -70,9 +70,7 @@ public sealed partial class DbContextGenerator {
                     ?? throw new InvalidOperationException(
                         $"Subscription '{subscriber.Name}.{subscription.RelationshipName}' names a navigation the subscriber does not declare.");
                 if (!entitiesByName.TryGetValue(navigation.Target.TypeName, out var target))
-                    throw new InvalidOperationException(
-                        $"Subscription '{subscriber.Name}.{navigation.Name}' targets '{navigation.Target.TypeName}', "
-                        + $"which is not an entity in domain '{domain.Name}'; a cross-library subscription cannot be restored by this DbContext.");
+                    continue;
                 var key = (subscriber.Name, navigation.Name, target.Name);
                 if (!groups.TryGetValue(key, out var group)) {
                     group = (subscriber, target, navigation, []);

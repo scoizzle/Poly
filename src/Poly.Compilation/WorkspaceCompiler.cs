@@ -1,6 +1,10 @@
 using Poly.AbstractSyntax.Analysis;
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.ContractFill;
+using Poly.DomainModeling.Lowering;
+using Poly.DomainModeling.Ontology;
+using Poly.DomainModeling.Ontology.Constraints;
 using Poly.DomainModeling.Ontology.Contract;
 using Poly.Extensions.CSharp;
 using Poly.Extensions.Dsl;
@@ -128,6 +132,7 @@ public sealed class WorkspaceCompiler {
                 continue;
             }
 
+            node.CompileCatalog = workspaceCatalog;
             var options = _options with { Catalog = workspaceCatalog };
             var compiler = new PolyCompiler(workspaceCatalog, options, _frontEnd);
             var unit = produce
@@ -175,9 +180,164 @@ public sealed class WorkspaceCompiler {
         }
 
         var completed = results.Select(result => result!).ToList();
+        var hooks = ComposeSubscriptionHooks(completed);
+        for (var index = 0; index < completed.Count; index++)
+            completed[index] = completed[index] with { SubscriptionHooks = hooks };
+        if (hooks.Count > 0) {
+            foreach (var node in TopologicalOrder(nodes)) {
+                cancel.ThrowIfCancellationRequested();
+                var unit = completed[node.Index];
+                if (!unit.Succeeded || unit.Domain is not { } domain)
+                    continue;
+                var producerHooks = hooks
+                    .Where(hook => string.Equals(hook.ProducerDomainName, domain.Name, StringComparison.Ordinal))
+                    .ToList();
+                if (producerHooks.Count == 0)
+                    continue;
+                var catalog = node.CompileCatalog ?? workspaceCatalog;
+                var options = _options with {
+                    Catalog = catalog,
+                    SubscriptionHooks = producerHooks,
+                };
+                var compiler = new PolyCompiler(catalog, options, _frontEnd);
+                var recompiled = produce
+                    ? compiler.Compile(node.Source.Text, node.Source.File, cancel, target)
+                    : compiler.Analyze(node.Source.Text, node.Source.File, cancel, target);
+                completed[node.Index] = recompiled with { SubscriptionHooks = hooks };
+            }
+        }
         WorkspaceCSharpGenerator.ReprintAsyncContractEventProducers(completed);
         return new WorkspaceCompileResult(completed);
     }
+
+    private static IReadOnlyList<SubscriptionHook> ComposeSubscriptionHooks(IReadOnlyList<CompileResult> units) {
+        var byDomain = new Dictionary<string, CompileResult>(StringComparer.Ordinal);
+        foreach (var unit in units) {
+            if (unit.Domain is { } domain)
+                byDomain.TryAdd(domain.Name, unit);
+        }
+        var hooks = new List<SubscriptionHook>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var unit in units) {
+            if (unit.Domain is not { } consumerDomain || unit.Analysis is not { } consumerAnalysis)
+                continue;
+            var plan = consumerAnalysis.GetMetadata<DomainSubscriptionPlanMetadata>(consumerDomain);
+            if (plan is null || plan.Entries.Count == 0)
+                continue;
+            foreach (var entry in plan.Entries) {
+                if (!DomainModuleLowering.SubscriptionPlanEntryLowerable(consumerDomain, entry))
+                    continue;
+                // Legacy same-domain stage subscriptions are still dispatched in-process by entity lowering.
+                if (entry.ObservableKind == SubscriptionObservableKind.Stage
+                    && string.Equals(entry.ProducerDomainName, consumerDomain.Name, StringComparison.Ordinal))
+                    continue;
+                byDomain.TryGetValue(entry.ProducerDomainName, out var producerUnit);
+                var producerDomain = producerUnit?.Domain;
+                var carried = new List<SubscriptionHookField>(entry.CarriedFields.Count);
+                var resolved = true;
+                foreach (var name in entry.CarriedFields) {
+                    if (!TryResolveHookCarriedField(consumerDomain, producerDomain, producerUnit?.Analysis, entry, name,
+                            out var field)) {
+                        resolved = false;
+                        break;
+                    }
+                    carried.Add(field);
+                }
+                if (!resolved)
+                    continue;
+                var hook = new SubscriptionHook(
+                    entry.SubscriptionId,
+                    entry.ConsumerDomainName,
+                    entry.ConsumerEntityName,
+                    entry.ConsumerStageName,
+                    entry.RelationshipName,
+                    entry.ProducerDomainName,
+                    entry.ProducerEntityName,
+                    entry.ObservableKind,
+                    entry.ObservableName,
+                    entry.ProducerKeyPropertyName,
+                    carried);
+                if (seen.Add(hook.SubscriptionId))
+                    hooks.Add(hook);
+            }
+        }
+        return [.. hooks
+            .OrderBy(hook => hook.ProducerDomainName, StringComparer.Ordinal)
+            .ThenBy(hook => SubscriptionHookFacts.InterfaceName(hook), StringComparer.Ordinal)
+            .ThenBy(hook => hook.SubscriptionId, StringComparer.Ordinal)];
+    }
+
+    private static bool TryResolveHookCarriedField(
+        Domain consumerDomain,
+        Domain? producerDomain,
+        INodeMetadataProvider? producerAnalysis,
+        SubscriptionPlanEntry entry,
+        string name,
+        out SubscriptionHookField field) {
+        field = null!;
+        if (producerDomain is not null
+            && string.Equals(entry.ProducerDomainName, producerDomain.Name, StringComparison.Ordinal)) {
+            var producer = producerDomain.Types.OfType<Entity>().FirstOrDefault(entity =>
+                string.Equals(entity.Name, entry.ProducerEntityName, StringComparison.Ordinal));
+            if (producer is not null
+                && DirectRelationshipFacts.TryGetProperty(producerDomain, producer, name, producerAnalysis, out var property)) {
+                field = new SubscriptionHookField(
+                    property.Name,
+                    property.Type.TypeName,
+                    IsEnumType(producerDomain, consumerDomain, property.Type.TypeName),
+                    property.Constraints.OfType<OptionalConstraint>().Any());
+                return true;
+            }
+        }
+        foreach (var contract in consumerDomain.ImportedContracts) {
+            if (entry.ProducerContractName is { Length: > 0 } wantedContract
+                && !string.Equals(contract.Name, wantedContract, StringComparison.Ordinal)
+                && !string.Equals(contract.SourceIdentifier, wantedContract, StringComparison.Ordinal))
+                continue;
+            var surface = contract.EntitySurfaces.FirstOrDefault(candidate =>
+                string.Equals(candidate.Entity, entry.ProducerEntityName, StringComparison.Ordinal));
+            var contractField = surface?.Fields.FirstOrDefault(candidate =>
+                string.Equals(candidate.Name, name, StringComparison.Ordinal));
+            if (contractField is null)
+                continue;
+            field = new SubscriptionHookField(
+                contractField.Name,
+                contractField.TypeName,
+                IsEnumType(producerDomain, consumerDomain, contractField.TypeName),
+                contractField.IsOptional);
+            return true;
+        }
+        foreach (var contract in producerDomain?.ImportedContracts ?? []) {
+            if (entry.ProducerContractName is { Length: > 0 } wantedContract
+                && !string.Equals(contract.Name, wantedContract, StringComparison.Ordinal)
+                && !string.Equals(contract.SourceIdentifier, wantedContract, StringComparison.Ordinal))
+                continue;
+            var surface = contract.EntitySurfaces.FirstOrDefault(candidate =>
+                string.Equals(candidate.Entity, entry.ProducerEntityName, StringComparison.Ordinal));
+            var contractField = surface?.Fields.FirstOrDefault(candidate =>
+                string.Equals(candidate.Name, name, StringComparison.Ordinal));
+            if (contractField is null)
+                continue;
+            field = new SubscriptionHookField(
+                contractField.Name,
+                contractField.TypeName,
+                IsEnumType(producerDomain, consumerDomain, contractField.TypeName),
+                contractField.IsOptional);
+            return true;
+        }
+        return false;
+    }
+
+    private static bool IsEnumType(Domain? producerDomain, Domain consumerDomain, string typeName) =>
+        producerDomain is not null
+        && (producerDomain.Types.OfType<EnumType>().Any(candidate =>
+                string.Equals(candidate.Name, typeName, StringComparison.Ordinal))
+            || producerDomain.ImportedContracts.Any(contract => contract.Enums.Any(candidate =>
+                string.Equals(candidate.Name, typeName, StringComparison.Ordinal))))
+        || consumerDomain.Types.OfType<EnumType>().Any(candidate =>
+            string.Equals(candidate.Name, typeName, StringComparison.Ordinal))
+        || consumerDomain.ImportedContracts.Any(contract => contract.Enums.Any(candidate =>
+            string.Equals(candidate.Name, typeName, StringComparison.Ordinal)));
 
     private WorkspaceCompileResult TargetFailure(IReadOnlyList<WorkspaceDocument> documents, string message) {
         var units = documents.Select(document => new CompileResult(
@@ -430,6 +590,7 @@ public sealed class WorkspaceCompiler {
         public bool Invalid { get; set; }
         public List<CompileDiagnostic> GraphDiagnostics { get; } = [];
         public List<string> SiblingUses { get; } = [];
+        public LibraryCatalog? CompileCatalog { get; set; }
     }
 
     private sealed class SiblingDomainLibrary(string id, ImportedContract surface) : IDomainLibrary {

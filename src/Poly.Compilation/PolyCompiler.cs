@@ -37,6 +37,12 @@ public sealed record CompileResult(
     /// </summary>
     public IReadOnlySet<string> AsyncContractEventHandlers { get; init; } =
         new HashSet<string>(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Subscriber-only subscription hooks composed across the workspace, in deterministic order.
+    /// Producer domains lower their hook interfaces from these; hosts generate one adapter per hook.
+    /// </summary>
+    public IReadOnlyList<Poly.DomainModeling.Analysis.SubscriptionHook> SubscriptionHooks { get; init; } = [];
 }
 
 /// <summary>

@@ -5314,6 +5314,7 @@ Poly.DomainModeling.Lowering.StatelessActionFacts
 static Poly.DomainModeling.Lowering.StatelessActionFacts.EntityMethodName(string! actionName) -> string!
 static Poly.DomainModeling.Lowering.StatelessActionFacts.IsStateless(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Ontology.Entity! entity, Poly.DomainModeling.Ontology.Action! action) -> bool
 Poly.DomainModeling.Runtime.ModuleInstanceExecutor.InvokeStateless(string! entityName, string! actionName, System.Collections.Generic.IReadOnlyDictionary<string!, object?>? args = null) -> Poly.DomainModeling.Runtime.ModuleOutcome!
+Poly.DomainModeling.Runtime.ModuleInstanceExecutor.InvokeModuleMethod(Poly.DomainModeling.Runtime.ModuleInstance! target, string! methodName, System.Collections.Generic.IReadOnlyDictionary<string!, object?>? args = null) -> Poly.DomainModeling.Runtime.ModuleOutcome!
 Poly.DomainModeling.Analysis.ContractEventPayloadField
 Poly.DomainModeling.Analysis.ContractEventPayloadField.<Clone>$() -> Poly.DomainModeling.Analysis.ContractEventPayloadField!
 Poly.DomainModeling.Analysis.ContractEventPayloadField.ContractEventPayloadField(string! MemberName, string! DomainName, string! TypeName, bool IsEnum, string! SourceMemberName) -> void

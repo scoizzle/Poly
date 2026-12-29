@@ -58,7 +58,7 @@ public sealed record ImportedContract(
     /// external provider. This is a deployment fact, not part of <see cref="Fingerprint"/>:
     /// it decides whether a subscription commit group can join one producer transaction.
     /// </summary>
-    public string? StorageVendor { get; init; }
+    public string? StoreVendor { get; init; }
 
     /// <summary>
     /// SHA-256 of the surface and only the surface (spike #413 §3): endpoints, payloads,

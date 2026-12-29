@@ -5748,9 +5748,9 @@ Poly.DomainModeling.Compile.CatalogIndex.AsyncSubscriptionHookInterfaces.get -> 
 *REMOVED*static Poly.DomainModeling.Evolution.RemoveContractFieldMapChange.operator ==(Poly.DomainModeling.Evolution.RemoveContractFieldMapChange? left, Poly.DomainModeling.Evolution.RemoveContractFieldMapChange? right) -> bool
 *REMOVED*static Poly.DomainModeling.Ontology.Contract.ContractBinding.operator !=(Poly.DomainModeling.Ontology.Contract.ContractBinding? left, Poly.DomainModeling.Ontology.Contract.ContractBinding? right) -> bool
 *REMOVED*static Poly.DomainModeling.Ontology.Contract.ContractBinding.operator ==(Poly.DomainModeling.Ontology.Contract.ContractBinding? left, Poly.DomainModeling.Ontology.Contract.ContractBinding? right) -> bool
-Poly.DomainModeling.Ontology.Contract.ImportedContract.StorageVendor.get -> string?
-Poly.DomainModeling.Ontology.Contract.ImportedContract.StorageVendor.init -> void
+Poly.DomainModeling.Ontology.Contract.ImportedContract.StoreVendor.get -> string?
+Poly.DomainModeling.Ontology.Contract.ImportedContract.StoreVendor.init -> void
 Poly.DomainModeling.Compile.SessionOptions.AsyncSubscriptionHookInterfaces.get -> System.Collections.Generic.IReadOnlySet<string!>!
 Poly.DomainModeling.Compile.SessionOptions.AsyncSubscriptionHookInterfaces.init -> void
-Poly.DomainModeling.Evolution.AddImportedContractChange.StorageVendor.get -> string?
-Poly.DomainModeling.Evolution.AddImportedContractChange.StorageVendor.init -> void
+Poly.DomainModeling.Evolution.AddImportedContractChange.StoreVendor.get -> string?
+Poly.DomainModeling.Evolution.AddImportedContractChange.StoreVendor.init -> void

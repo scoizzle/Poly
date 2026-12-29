@@ -8,7 +8,7 @@ namespace Poly.DomainModeling.Analysis;
 /// storage have no concrete vendor. This is deliberately not a platform dependency: the
 /// identifiers are the extension ids a document lists beside <c>persistence</c>.
 /// </summary>
-internal static class StorageBoundaryFacts {
+internal static class CommitBoundaryFacts {
     private static readonly HashSet<string> ConcreteVendorIds = new(StringComparer.Ordinal) {
         "sqlite",
         "sqlserver",

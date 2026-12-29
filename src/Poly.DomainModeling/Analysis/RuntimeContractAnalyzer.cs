@@ -284,8 +284,8 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
         out string? boundaryReason,
         out string commitGroup) {
         var producer = $"{relation.ProducerDomainName}.{relation.ProducerEntityName}";
-        var consumerVendor = StorageBoundaryFacts.VendorOf(consumerDomain);
-        var producerVendor = relation.Contract?.StorageVendor;
+        var consumerVendor = CommitBoundaryFacts.VendorOf(consumerDomain);
+        var producerVendor = relation.Contract?.StoreVendor;
         string? reason = null;
         if (!relation.IsCrossDomain) {
             isBoundary = false;

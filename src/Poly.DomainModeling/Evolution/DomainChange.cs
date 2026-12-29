@@ -1128,7 +1128,7 @@ public sealed record AddImportedContractChange(
     public IReadOnlyList<ContractEntitySurface> EntitySurfaces { get; init; } = [];
 
     /// <summary>Producer storage vendor deployment fact carried from the seeded surface; not part of its fingerprint.</summary>
-    public string? StorageVendor { get; init; }
+    public string? StoreVendor { get; init; }
 
     /// <summary>Public entity names on the seeded surface. Surface metadata only; never merged into the caller.</summary>
     public IReadOnlyList<string> Entities { get; init; } = [];
@@ -1141,7 +1141,7 @@ public sealed record AddImportedContractChange(
             Entities = Entities,
             EntityKeys = EntityKeys,
             EntitySurfaces = EntitySurfaces,
-            StorageVendor = StorageVendor,
+            StoreVendor = StoreVendor,
         };
         context.ImportedContracts.Add(contract);
         context.ModifiedNodes.Add(contract);

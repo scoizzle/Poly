@@ -104,6 +104,8 @@ public partial class MinimalApiGeneratorTests {
               Code: Text
               lines: many Line
               note: Note optional
+              HasLines: policy { count lines >= 0 }
+              HasNote: policy { note Body != "" }
             }
             """);
         var program = Render(d);
@@ -144,6 +146,7 @@ public partial class MinimalApiGeneratorTests {
             public entity Account {
               Name: Text
               hq: owned Address optional
+              HasHq: policy { hq City != "" }
             }
             """);
         var route = HandlerOf(Render(d), "MapGet", "/api/accounts/{id}/hq");

@@ -452,6 +452,7 @@ public class AtomicityParityTests {
         Shelf: entity {
           Label: Text
           books: many Book
+          HasBooks: policy { count books >= 0 }
         }
         Book: entity {
           Code: Text
@@ -499,6 +500,7 @@ public class AtomicityParityTests {
         Book: entity {
           title: Text default("t")
           loans: many Loan
+          HasLoans: policy { count loans >= 0 }
         }
         Loan: entity {
           book: Book

@@ -111,8 +111,6 @@ internal class Section
         {
             return DomainResult<Section>.Failure(DomainFailure.Required("'hall' is required.", "Section.hall"));
         }
-        var __created = new Section(name, capacity, dayRate, __occupied, hall);
-        hall.AttachSections(__created);
-        return DomainResult<Section>.Success(__created);
+        return DomainResult<Section>.Success(new Section(name, capacity, dayRate, __occupied, hall));
     }
 }

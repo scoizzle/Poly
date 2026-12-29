@@ -122,6 +122,25 @@ public sealed partial class ModuleInstanceExecutor {
                 }
 
                 var instance = Register(entityName, bag);
+                // When the inverse navigation is absent from the module (a dropped parent
+                // collection), the create factory cannot attach it; the host links the paired
+                // inverse on its own bag so simulator create/link/unlink share one graph.
+                foreach (var nav in entity.Navigations) {
+                    if (nav.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany)
+                        continue;
+                    var supplied = values.FirstOrDefault(pair =>
+                        string.Equals(pair.Key, nav.Name, StringComparison.OrdinalIgnoreCase));
+                    if (supplied.Key is null || supplied.Value is null)
+                        continue;
+                    var pairedContract = ContractFor(nav.Name, entityName);
+                    if (pairedContract is null)
+                        continue;
+                    var resolvedTarget = ResolveEntityValue(nav.Target.TypeName, false, supplied.Value,
+                        $"Relationship '{nav.Name}'", $"{entityName}.{nav.Name}");
+                    if (resolvedTarget is IDictionary<string, object?> targetBag
+                        && _byBag.TryGetValue(targetBag, out var targetInstance))
+                        WirePairedInverse(pairedContract, instance, targetInstance);
+                }
                 foreach (var (nav, raw) in collectionValues) {
                     if (raw is null)
                         continue;

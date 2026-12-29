@@ -28,7 +28,7 @@ internal class Warehouse
     public long Capacity { get; private set; }
     public long SafetyStock { get; private set; }
     public TruckStatus Status { get; private set; }
-    public IReadOnlyList<Truck> Trucks
+    internal IReadOnlyList<Truck> Trucks
     {
         get => this._trucksView ?? (this._trucksView = this._trucks.AsReadOnly());
     }
@@ -36,7 +36,7 @@ internal class Warehouse
     internal void AttachTrucks(Truck child)
     {
         this._trucks.Add(child);
-        child.AttachWarehouse(this);
+        child.__SetWarehouse(this);
     }
     internal DomainResult AdjustCapacity(long delta)
     {

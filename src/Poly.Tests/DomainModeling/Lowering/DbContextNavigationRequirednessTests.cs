@@ -123,6 +123,7 @@ public class DbContextNavigationRequirednessTests {
           Label: Text
           parent: Node optional
           children: many Node via parent
+          HasChildren: policy { count children >= 0 }
         }
         """;
 

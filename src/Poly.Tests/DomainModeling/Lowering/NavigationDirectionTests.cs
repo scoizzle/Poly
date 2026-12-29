@@ -72,25 +72,38 @@ public sealed class NavigationDirectionTests {
     public async Task FourDirections_PublicNavigationSurfaceMatchesAuthoredReads() {
         using var model = EfModel.Create(DirectionsFixture, "NavDirections");
 
+        const BindingFlags any = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
         var parentOnlyOwner = model.Entity("ParentOnlyOwner").ClrType;
         var parentOnlyChild = model.Entity("ParentOnlyChild").ClrType;
         await Assert.That(HasPublicProperty(parentOnlyOwner, "Children")).IsTrue();
+        await Assert.That(parentOnlyOwner.GetMethod("AttachChildren", any)).IsNotNull();
         await Assert.That(HasPublicProperty(parentOnlyChild, "Parent")).IsFalse();
+        await Assert.That(parentOnlyChild.GetProperty("Parent", any)).IsNotNull();
+        await Assert.That(parentOnlyChild.GetMethod("AttachParent", any)).IsNull();
 
         var childOnlyOwner = model.Entity("ChildOnlyOwner").ClrType;
         var childOnlyChild = model.Entity("ChildOnlyChild").ClrType;
         await Assert.That(HasPublicProperty(childOnlyOwner, "Children")).IsFalse();
+        await Assert.That(childOnlyOwner.GetProperty("Children", any)).IsNull();
+        await Assert.That(childOnlyOwner.GetMethod("AttachChildren", any)).IsNull();
         await Assert.That(HasPublicProperty(childOnlyChild, "Owner")).IsTrue();
+        await Assert.That(childOnlyChild.GetMethod("AttachOwner", any)).IsNotNull();
 
         var bothOwner = model.Entity("BothOwner").ClrType;
         var bothChild = model.Entity("BothChild").ClrType;
         await Assert.That(HasPublicProperty(bothOwner, "Children")).IsTrue();
+        await Assert.That(bothOwner.GetMethod("AttachChildren", any)).IsNotNull();
         await Assert.That(HasPublicProperty(bothChild, "Owner")).IsTrue();
+        await Assert.That(bothChild.GetMethod("AttachOwner", any)).IsNotNull();
 
         var neitherOwner = model.Entity("NeitherOwner").ClrType;
         var neitherChild = model.Entity("NeitherChild").ClrType;
         await Assert.That(HasPublicProperty(neitherOwner, "Children")).IsFalse();
+        await Assert.That(neitherOwner.GetProperty("Children", any)).IsNull();
+        await Assert.That(neitherOwner.GetMethod("AttachChildren", any)).IsNull();
         await Assert.That(HasPublicProperty(neitherChild, "Owner")).IsFalse();
+        await Assert.That(neitherChild.GetProperty("Owner", any)).IsNotNull();
+        await Assert.That(neitherChild.GetMethod("AttachOwner", any)).IsNull();
     }
 
     [Test]
@@ -298,12 +311,94 @@ public sealed class NavigationDirectionTests {
                 var child = side.Create("Child", ("Name", "c"), ("owner", owner));
                 side.Use(child);
                 side.EvaluatePolicy("OwnerNamed");
-                side.Use(owner);
-                side.UseLinked("children");
+                side.UseLinked("owner");
             });
         await Assert.That(outcomes[3].State["OwnerNamed"]).IsEqualTo("True");
-        await Assert.That(outcomes[4].State["children"]).IsEqualTo("1");
-        await Assert.That(outcomes[5].State["Name"]).IsEqualTo("c");
+        await Assert.That(outcomes[4].State["Name"]).IsEqualTo("Pat");
+    }
+
+    [Test]
+    public async Task DroppedCollection_ReadDtoProjectsCorrelatedForeignKeySubquery() {
+        const string dsl = """
+            domain NavDroppedDto
+            uses sqlite
+            uses http
+
+            Parent: entity key(Id) {
+              Id: Text unique prefixed("par_")
+              Label: Text default("")
+              children: many Child
+            }
+            Child: entity key(Id) {
+              Id: Text unique prefixed("chi_")
+              Name: Text default("")
+              parent: Parent
+            }
+            """;
+        var result = new HostCompilation(ProductCatalog.Create, ProductCatalog.ImplicitIds)
+            .AddHostId("http")
+            .Compile(dsl, CompileMode.All, DbmsPack.Sqlite);
+        await Assert.That(result.Success).IsTrue().Because(result.Errors is null ? "" : string.Join("; ", result.Errors));
+        var program = result.Files!.Single(file => file.FileName == "Program.cs").Source;
+        await Assert.That(program).Contains("IReadOnlyList<ChildReadDto> Children");
+        await Assert.That(program).Contains("db.Children.Where(");
+        await Assert.That(program).Contains("Microsoft.EntityFrameworkCore.EF.Property<int>");
+        await Assert.That(program).DoesNotContain("__row.Children");
+        await Assert.That(program).DoesNotContain("__row.Parent");
+        await Assert.That(program).DoesNotContain("Include(");
+    }
+
+    [Test]
+    public async Task Directions_SimulatorLink_OnDroppedCollectionPairsKeptInverse() {
+        const string dsl = """
+            domain NavLinkParity
+
+            Owner: entity {
+              Name: Text default("")
+              children: many Child
+            }
+            Child: entity {
+              Name: Text default("")
+              owner: Owner optional
+              OwnerNamed: policy { owner Name != "" }
+            }
+            """;
+        var outcomes = await ParityScenario.FromDsl(dsl, "NavLinkDroppedCollection")
+            .AssertAgree(side => {
+                var owner = side.Create("Owner", ("Name", "Pat"));
+                var child = side.Create("Child", ("Name", "c"));
+                side.Use(owner);
+                side.Link("children", child);
+                side.Use(child);
+                side.EvaluatePolicy("OwnerNamed");
+            });
+        await Assert.That(outcomes[4].State["owner"]).IsEqualTo("1");
+        await Assert.That(outcomes[5].State["OwnerNamed"]).IsEqualTo("True");
+    }
+
+    [Test]
+    public async Task DroppedCollection_SimulatorLinkAndUnlinkMaintainKeptInverse() {
+        var (domain, _) = EvolvedDomain.FromDsl("""
+            domain NavExec
+            Owner: entity {
+              Name: Text default("")
+              children: many Child
+            }
+            Child: entity {
+              Name: Text default("")
+              owner: Owner optional
+            }
+            """);
+        var exec = ModuleExec.For(domain);
+        var owner = exec.Create("Owner", new Dictionary<string, object?> { ["Name"] = "Pat" }).Instance!;
+        var child = exec.Create("Child", new Dictionary<string, object?> { ["Name"] = "c" }).Instance!;
+
+        await Assert.That(exec.Link("children", owner, child).Succeeded).IsTrue();
+        await Assert.That(exec.LinkedTargets("children", owner).Single().Id).IsEqualTo(child.Id);
+        await Assert.That(exec.LinkedTargets("owner", child).Single().Id).IsEqualTo(owner.Id);
+        await Assert.That(exec.Unlink("children", owner, child).Succeeded).IsTrue();
+        await Assert.That(exec.LinkedTargets("children", owner)).IsEmpty();
+        await Assert.That(exec.LinkedTargets("owner", child)).IsEmpty();
     }
 
     private static string DbContextSource(string dsl) {

@@ -20,13 +20,13 @@ internal class Line
     public decimal UnitPrice { get; private set; }
     internal Crm.Product Product { get; private set; } = null!;
     internal Crm.Opportunity Opportunity { get; private set; } = null!;
-    internal void AttachProduct(Crm.Product child)
+    internal void __SetProduct(Crm.Product value)
     {
-        this.Product = child;
+        this.Product = value;
     }
-    internal void AttachOpportunity(Crm.Opportunity child)
+    internal void __SetOpportunity(Crm.Opportunity value)
     {
-        this.Opportunity = child;
+        this.Opportunity = value;
     }
     internal static DomainResult<Line> Create(long qty, decimal unitPrice, Crm.Product product, Crm.Opportunity opportunity)
     {

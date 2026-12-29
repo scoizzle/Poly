@@ -59,9 +59,9 @@ internal class Reservation
     {
         this.Folio = child;
     }
-    internal void AttachGuest(Hotel.Guest child)
+    internal void __SetGuest(Hotel.Guest value)
     {
-        this.Guest = child;
+        this.Guest = value;
     }
     internal void AttachRoom(Hotel.Room child)
     {
@@ -341,7 +341,7 @@ internal class Reservation
         var __created = new Reservation(partySize, nights, nightlyRate, maxOccupancy, checkInDate, checkOutDate, folio, guest, room);
         if (folio != null)
         {
-            folio.AttachReservation(__created);
+            folio.__SetReservation(__created);
         }
         guest.AttachReservations(__created);
         room.AttachStays(__created);

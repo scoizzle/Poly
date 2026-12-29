@@ -27,13 +27,13 @@ internal class WaitOffer
     internal University.Student Student { get; private set; } = null!;
     internal University.Section Section { get; private set; } = null!;
     public WaitOfferStage CurrentStage { get; private set; }
-    internal void AttachStudent(University.Student child)
+    internal void __SetStudent(University.Student value)
     {
-        this.Student = child;
+        this.Student = value;
     }
-    internal void AttachSection(University.Section child)
+    internal void __SetSection(University.Section value)
     {
-        this.Section = child;
+        this.Section = value;
     }
     internal DomainResult Seat()
     {

@@ -48,13 +48,13 @@ internal class Visit
     internal Clinic.Patient Patient { get; private set; } = null!;
     internal Doctor PrimaryDoctor { get; private set; } = null!;
     public VisitStage CurrentStage { get; private set; }
-    internal void AttachPatient(Clinic.Patient child)
+    internal void __SetPatient(Clinic.Patient value)
     {
-        this.Patient = child;
+        this.Patient = value;
     }
-    internal void AttachPrimaryDoctor(Doctor child)
+    internal void __SetPrimaryDoctor(Doctor value)
     {
-        this.PrimaryDoctor = child;
+        this.PrimaryDoctor = value;
     }
     internal static DomainFailure? __ValidateAssignDoctor(object? doctor)
     {

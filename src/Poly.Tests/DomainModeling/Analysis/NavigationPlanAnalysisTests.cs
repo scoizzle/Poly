@@ -192,5 +192,33 @@ public sealed class NavigationPlanAnalysisTests {
 
         await Assert.That(plan.IsUsed("Parent", "children")).IsFalse();
         await Assert.That(plan.IsUsed("Child", "parent")).IsFalse();
+        await Assert.That(plan.IsEmitted("Parent", "children")).IsFalse();
+        await Assert.That(plan.IsWriteOnly("Child", "parent")).IsTrue();
+        await Assert.That(plan.IsEmitted("Child", "parent")).IsTrue();
+    }
+
+    [Test]
+    public async Task Classification_CreateInWriteKeepsOnlyInternalWriteOnlyMembers() {
+        var plan = Plan("""
+            domain Writes
+
+            Owner: entity {
+              Name: Text default("")
+              children: many Child
+              Add: action (name: Text) {
+                create in children { Name: name }
+              }
+            }
+            Child: entity {
+              Name: Text default("")
+              owner: Owner
+            }
+            """);
+
+        await Assert.That(plan.IsUsed("Owner", "children")).IsFalse();
+        await Assert.That(plan.IsWriteOnly("Owner", "children")).IsTrue();
+        await Assert.That(plan.IsEmitted("Owner", "children")).IsTrue();
+        await Assert.That(plan.IsWriteOnly("Child", "owner")).IsTrue();
+        await Assert.That(plan.IsEmitted("Child", "owner")).IsTrue();
     }
 }

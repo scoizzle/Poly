@@ -1,6 +1,8 @@
 using System.Data.Common;
 using System.Reflection;
 
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 
@@ -74,6 +76,116 @@ public sealed class NavigationDirectionIntegrationTests {
 
     private static bool Succeeded(object result) =>
         (bool)result.GetType().GetProperty("IsSuccess")!.GetValue(result)!;
+
+
+    private static List<int> QueryDroppedCollection<TParent, TChild>(DbContext db, string foreignKey, string principalKey)
+        where TParent : class
+        where TChild : class {
+        return db.Set<TParent>().AsNoTracking()
+            .Select(parent => new {
+                Key = EF.Property<int>(parent, principalKey),
+                Children = db.Set<TChild>()
+                    .Where(child => EF.Property<int>(child, foreignKey) == EF.Property<int>(parent, principalKey))
+                    .Select(child => EF.Property<int>(child, principalKey))
+                    .ToList(),
+            })
+            .ToList()
+            .SelectMany(row => row.Children)
+            .ToList();
+    }
+
+    private static int QueryDroppedReference<TParent, TChild>(DbContext db, string foreignKey, string principalKey)
+        where TParent : class
+        where TChild : class {
+        return System.Linq.Enumerable.FirstOrDefault(
+            db.Set<TChild>().AsNoTracking()
+                .Select(child => System.Linq.Enumerable.FirstOrDefault(
+                    db.Set<TParent>()
+                        .Where(parent => EF.Property<int>(parent, principalKey) == EF.Property<int>(child, foreignKey))
+                        .Select(parent => EF.Property<int>(parent, principalKey)))));
+    }
+
+    [Test]
+    public async Task DroppedReference_ReadDtoShape_OneCorrelatedSqlQueryTranslates() {
+        using var model = EfModel.Create("""
+            domain NavRefDroppedInteg
+            uses sqlite
+
+            Parent: entity key(Id) {
+              Id: Text unique prefixed("par_")
+              children: many Child
+            }
+            Child: entity key(Id) {
+              Id: Text unique prefixed("chi_")
+              parent: Parent
+            }
+            """, "NavRefDroppedInteg").EnsureSchema();
+        var parent = GeneratedEntity.Create(model, "Parent", ("Id", "par_1"));
+        var child = GeneratedEntity.Create(model, "Child", ("Id", "chi_1"), ("parent", parent));
+        model.Db.AddRange(parent, child);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+        var method = typeof(NavigationDirectionIntegrationTests)
+            .GetMethod(nameof(QueryDroppedReference), BindingFlags.Static | BindingFlags.NonPublic)!
+            .MakeGenericMethod(model.Entity("Parent").ClrType, model.Entity("Child").ClrType);
+        var value = (int)method.Invoke(null, [model.Db, "ParentPolyId", "PolyId"])!;
+        await Assert.That(value).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task DroppedCollection_ReadDtoShape_OneCorrelatedSqlQueryTranslates() {
+        const string dsl = """
+            domain NavDroppedInteg
+            uses sqlite
+            uses http
+
+            Parent: entity key(Id) {
+              Id: Text unique prefixed("par_")
+              Label: Text default("")
+              children: many Child
+            }
+            Child: entity key(Id) {
+              Id: Text unique prefixed("chi_")
+              Name: Text default("")
+              parent: Parent
+            }
+            """;
+        var result = new HostCompilation(ProductCatalog.Create, ProductCatalog.ImplicitIds)
+            .AddHostId("http")
+            .Compile(dsl, CompileMode.All, DbmsPack.Sqlite);
+        await Assert.That(result.Success).IsTrue().Because(result.Errors is null ? "" : string.Join("; ", result.Errors));
+        var program = result.Files!.Single(file => file.FileName == "Program.cs").Source;
+        await Assert.That(program).Contains("IReadOnlyList<ChildReadDto> Children");
+        await Assert.That(program).Contains("Microsoft.EntityFrameworkCore.EF.Property<int>");
+        await Assert.That(program).DoesNotContain("__row.Children");
+        await Assert.That(program).DoesNotContain("Include(");
+        var diagnostics = CSharpCompilation.Create(
+            "NavDroppedIntegHost",
+            result.Files!.Where(f => f.FileName.EndsWith(".cs", StringComparison.Ordinal))
+                .Select(f => CSharpSyntaxTree.ParseText(f.Source, path: f.FileName)),
+            RoslynReferences.Host,
+            new CSharpCompilationOptions(OutputKind.ConsoleApplication)).GetDiagnostics()
+            .Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error
+                && !string.Equals(d.Id, "CS0436", StringComparison.Ordinal)).ToList();
+        await Assert.That(diagnostics).IsEmpty().Because(string.Join("\n", diagnostics));
+
+        using var model = EfModel.Create(dsl, "NavDroppedInteg").EnsureSchema();
+        await Assert.That(model.Entity("Parent").ClrType.GetProperty("Children",
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)).IsNull();
+        await Assert.That(model.Entity("Child").ClrType.GetMethod("AttachParent",
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)).IsNull();
+        var parent = GeneratedEntity.Create(model, "Parent", ("Id", "par_1"), ("Label", "p"));
+        var child = GeneratedEntity.Create(model, "Child", ("Id", "chi_1"), ("Name", "c"), ("parent", parent));
+        model.Db.AddRange(parent, child);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+
+        var method = typeof(NavigationDirectionIntegrationTests)
+            .GetMethod(nameof(QueryDroppedCollection), BindingFlags.Static | BindingFlags.NonPublic)!
+            .MakeGenericMethod(model.Entity("Parent").ClrType, model.Entity("Child").ClrType);
+        var value = (List<int>)method.Invoke(null, [model.Db, "ParentPolyId", "PolyId"])!;
+        await Assert.That(value.Count).IsEqualTo(1);
+    }
 
     private static string Scalar(EfModel model, string sql) {
         using var command = model.Connection.CreateCommand();

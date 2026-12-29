@@ -5662,3 +5662,7 @@ static Poly.DomainModeling.Analysis.NavigationPlanEntry.operator !=(Poly.DomainM
 static Poly.DomainModeling.Analysis.NavigationPlanEntry.operator ==(Poly.DomainModeling.Analysis.NavigationPlanEntry? left, Poly.DomainModeling.Analysis.NavigationPlanEntry? right) -> bool
 static Poly.DomainModeling.Analysis.NavigationPlanMetadata.operator !=(Poly.DomainModeling.Analysis.NavigationPlanMetadata? left, Poly.DomainModeling.Analysis.NavigationPlanMetadata? right) -> bool
 static Poly.DomainModeling.Analysis.NavigationPlanMetadata.operator ==(Poly.DomainModeling.Analysis.NavigationPlanMetadata? left, Poly.DomainModeling.Analysis.NavigationPlanMetadata? right) -> bool
+Poly.DomainModeling.Analysis.NavigationPlanEntry.WriteOnly.get -> bool
+Poly.DomainModeling.Analysis.NavigationPlanEntry.WriteOnly.init -> void
+Poly.DomainModeling.Analysis.NavigationPlanMetadata.IsEmitted(string! sourceEntityName, string! navigationName) -> bool
+Poly.DomainModeling.Analysis.NavigationPlanMetadata.IsWriteOnly(string! sourceEntityName, string! navigationName) -> bool

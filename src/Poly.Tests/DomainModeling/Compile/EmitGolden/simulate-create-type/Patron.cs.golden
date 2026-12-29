@@ -23,7 +23,7 @@ internal class Patron
     internal void AttachFines(Fine child)
     {
         this._fines.Add(child);
-        child.AttachPatron(this);
+        child.__SetPatron(this);
     }
     internal DomainResult<Fine> AssessByType()
     {

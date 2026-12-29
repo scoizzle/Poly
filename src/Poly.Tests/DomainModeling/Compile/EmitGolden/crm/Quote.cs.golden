@@ -30,20 +30,20 @@ internal class Quote
     public string Title { get; private set; } = default!;
     public decimal Amount { get; private set; }
     internal Crm.Opportunity Opportunity { get; private set; } = null!;
-    public IReadOnlyList<QuoteLine> Lines
+    internal IReadOnlyList<QuoteLine> Lines
     {
         get => this._linesView ?? (this._linesView = this._lines.AsReadOnly());
     }
     public QuoteStage CurrentStage { get; private set; }
-    internal void AttachOpportunity(Crm.Opportunity child)
+    internal void __SetOpportunity(Crm.Opportunity value)
     {
-        this.Opportunity = child;
+        this.Opportunity = value;
     }
     internal DomainResult<QuoteLine> CreateLines(long qty, decimal unitPrice, Product product) => QuoteLine.Create(qty, unitPrice, product, this);
     internal void AttachLines(QuoteLine child)
     {
         this._lines.Add(child);
-        child.AttachQuote(this);
+        child.__SetQuote(this);
     }
     internal static DomainFailure? __ValidateAddLine(object? sku)
     {

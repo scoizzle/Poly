@@ -126,6 +126,7 @@ public class ParityTests {
         Patron: entity {
           Name: Text
           fines: many Fine
+          HasFines: policy { count fines >= 0 }
           AssessByType: action {
             create Fine { Amount: 5 Reason: "TypeCreate" }
           }

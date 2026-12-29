@@ -16,9 +16,7 @@ internal enum PropertyStage
 internal class Property
 {
     private readonly List<Hall> _halls = new List<Hall>();
-    private readonly List<Room> _rooms = new List<Room>();
     private IReadOnlyList<Hall>? _hallsView;
-    private IReadOnlyList<Room>? _roomsView;
     private Property() { }
     private Property(string name, string city)
     {
@@ -32,21 +30,12 @@ internal class Property
     {
         get => this._hallsView ?? (this._hallsView = this._halls.AsReadOnly());
     }
-    internal IReadOnlyList<Room> Rooms
-    {
-        get => this._roomsView ?? (this._roomsView = this._rooms.AsReadOnly());
-    }
     public PropertyStage CurrentStage { get; private set; }
     internal DomainResult<Hall> CreateHalls(string name, long capacity, decimal dayRate, bool? occupied = default, bool? offline = default, long? busySections = default) => Hall.Create(name, capacity, dayRate, this, occupied, offline, busySections);
     internal void AttachHalls(Hall child)
     {
         this._halls.Add(child);
-        child.AttachProperty(this);
-    }
-    internal void AttachRooms(Room child)
-    {
-        this._rooms.Add(child);
-        child.AttachProperty(this);
+        child.__SetProperty(this);
     }
     internal static DomainFailure? __ValidateAddHall(string name)
     {

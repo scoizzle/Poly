@@ -20,6 +20,7 @@ public sealed class CollectionNavigationReadOnlyTests {
         }
         Cart: entity {
           lines: many Line
+          HasLines: policy { count lines >= 0 }
         }
         """;
 

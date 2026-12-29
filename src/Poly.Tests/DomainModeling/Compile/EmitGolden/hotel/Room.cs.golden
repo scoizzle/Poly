@@ -45,13 +45,13 @@ internal class Room
         get => this._staysView ?? (this._staysView = this._stays.AsReadOnly());
     }
     public RoomStage CurrentStage { get; private set; }
-    internal void AttachProperty(Hotel.Property child)
+    internal void __SetProperty(Hotel.Property value)
     {
-        this.Property = child;
+        this.Property = value;
     }
-    internal void AttachRoomType(Hotel.RoomType child)
+    internal void __SetRoomType(Hotel.RoomType value)
     {
-        this.RoomType = child;
+        this.RoomType = value;
     }
     internal void AttachStays(Reservation child)
     {
@@ -169,8 +169,6 @@ internal class Room
         {
             return DomainResult<Room>.Failure(DomainFailure.Required("'roomType' is required.", "Room.roomType"));
         }
-        var __created = new Room(number, floor, nightlyRate, maxOccupancy, __occupied, __dirty, __offline, property, roomType);
-        property.AttachRooms(__created);
-        return DomainResult<Room>.Success(__created);
+        return DomainResult<Room>.Success(new Room(number, floor, nightlyRate, maxOccupancy, __occupied, __dirty, __offline, property, roomType));
     }
 }

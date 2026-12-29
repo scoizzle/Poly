@@ -139,7 +139,7 @@ public sealed partial class DomainModuleLowering {
         // ── Notify dispatch and handlers ──────────────────────────
         var defersCreationNotifications = DefersCreationNotifications(entity, esm, postTransitionNotifyStages);
         AddSubscriptionRegistry(targetSubs, stageEnumTypeName, handlerNames, fields, methods,
-            defersCreationNotifications, domain, entity, provenance);
+            defersCreationNotifications, domain, entity, metadata, provenance);
         AddSubscriptionHandlers(entity, domain, metadata, esm, subscriberSubs, handlerNames,
             postTransitionNotifyStages, previousStageNotifyStages, stageEnumTypeName,
             subscriptionBodies, methods, provenance);
@@ -155,7 +155,7 @@ public sealed partial class DomainModuleLowering {
         // no-op Notify(string) (Fleet dogfood).
 
         // ── InitializeSubscriptions — for post-load subscription wiring ──
-        AddSubscriptionInitializer(subscriberSubs, methods, domain, entity, provenance);
+        AddSubscriptionInitializer(subscriberSubs, methods, domain, entity, metadata, provenance);
 
         if (DirectRelationshipFacts.GetProperties(domain, entity, metadata).Any(p => p.Constraints.OfType<UniqueConstraint>().Any())) {
             methods.Add(EnsureUniqueAssignMethod(entity, domain, metadata));

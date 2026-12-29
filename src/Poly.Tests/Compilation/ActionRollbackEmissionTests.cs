@@ -131,6 +131,7 @@ public sealed class ActionRollbackEmissionTests {
         Product: entity key(Id) {
           Id: Text unique prefixed("prod_")
           sold: many Line
+          HasSold: policy { count sold >= 0 }
         }
 
         Line: entity key(Id) {

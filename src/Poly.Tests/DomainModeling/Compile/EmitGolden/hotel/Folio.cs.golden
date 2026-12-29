@@ -24,9 +24,9 @@ internal class Folio
     public decimal Balance { get; private set; }
     internal Hotel.Reservation Reservation { get; private set; } = null!;
     public FolioStage CurrentStage { get; private set; }
-    internal void AttachReservation(Hotel.Reservation child)
+    internal void __SetReservation(Hotel.Reservation value)
     {
-        this.Reservation = child;
+        this.Reservation = value;
     }
     internal DomainResult PostRoomNight(decimal amount)
     {

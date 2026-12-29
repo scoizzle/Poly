@@ -116,13 +116,13 @@ public sealed partial class MinimalApiGenerator {
     }
 
     /// <summary>The EF projection expression <c>new {Entity}ReadDto(...)</c> for one row.</summary>
-    private Node ReadDtoProjection(Entity entity, Node row, int depth, IReadOnlyList<Entity> ancestors) {
+    private Node ReadDtoProjection(Entity entity, Node row, int depth, IReadOnlyList<Entity> ancestors, Node db) {
         var dto = new NamedTypeReference(ReadDtoTypeName(entity));
-        var args = ReadDtoProjectionArguments(entity, row, depth, ancestors);
+        var args = ReadDtoProjectionArguments(entity, row, depth, ancestors, db);
         return new New(dto, [.. args]);
     }
 
-    private List<Node> ReadDtoProjectionArguments(Entity entity, Node row, int depth, IReadOnlyList<Entity> ancestors) {
+    private List<Node> ReadDtoProjectionArguments(Entity entity, Node row, int depth, IReadOnlyList<Entity> ancestors, Node db) {
         var args = new List<Node>();
         foreach (var property in GetEffectiveProperties(entity)) {
             if (!IsPublicReadDtoProperty(entity, property))
@@ -138,29 +138,36 @@ public sealed partial class MinimalApiGenerator {
             var isCollection = navigation.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany;
             var navigationExpression = new Member(row, DomainTypeMapping.ToPascalCase(navigation.Name));
             var targetDto = new NamedTypeReference(ReadDtoTypeName(target));
+            var publicNavigation = IsPublicNavigation(entity, navigation);
             if (depth == 0) {
+                if (!publicNavigation) {
+                    args.Add(isCollection
+                        ? CorrelatedCollectionQuery(entity, navigation, target, row, db, depth, ancestors)
+                        : CorrelatedReferenceQuery(entity, navigation, target, row, db, depth, ancestors, navigation.IsRequiredToOne()));
+                    continue;
+                }
                 if (isCollection) {
                     var param = new Parameter($"__e{_readDtoProjectionLambda++}");
                     var itemRow = new Variable(param.Name);
-                    var child = ReadDtoProjection(target, itemRow, 1, [.. ancestors, entity]);
+                    var child = ReadDtoProjection(target, itemRow, 1, [.. ancestors, entity], db);
                     var selected = new Invoke(
                         new Member(navigationExpression, "Select"),
                         new Lambda([param], child));
                     args.Add(new Invoke(new Member(selected, "ToList")));
                 }
                 else if (navigation.IsRequiredToOne()) {
-                    args.Add(ReadDtoProjection(target, navigationExpression, 1, [.. ancestors, entity]));
+                    args.Add(ReadDtoProjection(target, navigationExpression, 1, [.. ancestors, entity], db));
                 }
                 else {
                     var present = new Conditional(
                         new Equal(navigationExpression, new Constant(null!)),
                         new Constant(null!),
-                        ReadDtoProjection(target, navigationExpression, 1, [.. ancestors, entity]));
+                        ReadDtoProjection(target, navigationExpression, 1, [.. ancestors, entity], db));
                     args.Add(present);
                 }
             }
             else if (isCollection) {
-                if (ancestors.Any(a => string.Equals(a.Name, target.Name, StringComparison.Ordinal))) {
+                if (publicNavigation && ancestors.Any(a => string.Equals(a.Name, target.Name, StringComparison.Ordinal))) {
                     var param = new Parameter($"__e{_readDtoProjectionLambda++}");
                     var nullElement = new TypeCast(
                         new NullForgiving(new Constant(null!)),
@@ -195,13 +202,15 @@ public sealed partial class MinimalApiGenerator {
         Entity entity,
         Node source,
         Node rowPredicate,
-        IReadOnlyList<Entity>? ancestors = null) {
+        IReadOnlyList<Entity>? ancestors = null,
+        Node? db = null) {
         var row = new Variable("__row");
+        var database = db ?? new Variable("db");
         Node query = new Invoke(new Member(source, "AsNoTracking"));
         query = new Invoke(new Member(query, "Where"),
             new Lambda([new Parameter("__row")], rowPredicate));
         query = new Invoke(new Member(query, "Select"),
-            new Lambda([new Parameter("__row")], ReadDtoProjection(entity, row, 0, ancestors ?? [])));
+            new Lambda([new Parameter("__row")], ReadDtoProjection(entity, row, 0, ancestors ?? [], database)));
         return ConfiguredAwait(new Invoke(new Member(query, "FirstOrDefaultAsync")));
     }
 
@@ -209,14 +218,16 @@ public sealed partial class MinimalApiGenerator {
         Entity entity,
         Node source,
         Node? rowPredicate = null,
-        IReadOnlyList<Entity>? ancestors = null) {
+        IReadOnlyList<Entity>? ancestors = null,
+        Node? db = null) {
         var row = new Variable("__row");
+        var database = db ?? new Variable("db");
         Node query = new Invoke(new Member(source, "AsNoTracking"));
         if (rowPredicate is not null)
             query = new Invoke(new Member(query, "Where"),
                 new Lambda([new Parameter("__row")], rowPredicate));
         query = new Invoke(new Member(query, "Select"),
-            new Lambda([new Parameter("__row")], ReadDtoProjection(entity, row, 0, ancestors ?? [])));
+            new Lambda([new Parameter("__row")], ReadDtoProjection(entity, row, 0, ancestors ?? [], database)));
         return ConfiguredAwait(new Invoke(new Member(query, "ToListAsync")));
     }
 }

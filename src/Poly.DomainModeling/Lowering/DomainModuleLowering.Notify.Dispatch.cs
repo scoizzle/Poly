@@ -1,3 +1,4 @@
+using Poly.AbstractSyntax.Analysis;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Ontology;
@@ -19,10 +20,11 @@ public sealed partial class DomainModuleLowering {
     /// </summary>
     private static void AddSubscriberRegistrationNodes(
         List<SubscriptionInfo>? subscriberSubs,
-        List<Node> bodyNodes) {
+        List<Node> bodyNodes,
+        INodeMetadataProvider? metadata = null) {
         if (subscriberSubs is { Count: > 0 }) {
             foreach (var group in subscriberSubs
-                         .Where(SubscriptionUsesRegistry)
+                         .Where(info => SubscriptionUsesRegistry(info, metadata))
                          .GroupBy(s => s.Relationship.Name)) {
                 var rel = group.First().Relationship;
                 var pascalNavName = ToPascalCase(rel.Name);
@@ -77,9 +79,10 @@ public sealed partial class DomainModuleLowering {
     /// pairing rule covers paired singular/collection links; a many-to-many pair has two collection ends
     /// and pairs through the declared <c>via</c> or the one navigation pointing back.
     /// </summary>
-    internal static Relationship? SubscriptionInverse(Entity source, Relationship relationship, Entity target) {
+    internal static Relationship? SubscriptionInverse(Entity source, Relationship relationship, Entity target,
+        INodeMetadataProvider? metadata = null) {
         if (CreateInWiring.Inverse(source, relationship, target) is { } paired)
-            return paired;
+            return IsNavigationEmitted(metadata, target, paired) ? paired : null;
         if (!CreateInWiring.IsCollection(relationship))
             return null;
         var self = string.Equals(source.Name, target.Name, StringComparison.Ordinal);
@@ -91,12 +94,14 @@ public sealed partial class DomainModuleLowering {
                 || string.Equals(relationship.Inverse, n.Name, StringComparison.Ordinal)
                 || string.Equals(n.Inverse, relationship.Name, StringComparison.Ordinal))
             .ToList();
+        Relationship? resolved;
         if (relationship.Inverse is { Length: > 0 } declared)
-            return candidates.FirstOrDefault(n => string.Equals(n.Name, declared, StringComparison.Ordinal));
-        var declaring = candidates.Where(n => string.Equals(n.Inverse, relationship.Name, StringComparison.Ordinal)).ToList();
-        if (declaring.Count == 1)
-            return declaring[0];
-        return candidates.Count == 1 ? candidates[0] : null;
+            resolved = candidates.FirstOrDefault(n => string.Equals(n.Name, declared, StringComparison.Ordinal));
+        else {
+            var declaring = candidates.Where(n => string.Equals(n.Inverse, relationship.Name, StringComparison.Ordinal)).ToList();
+            resolved = declaring.Count == 1 ? declaring[0] : candidates.Count == 1 ? candidates[0] : null;
+        }
+        return resolved is not null && IsNavigationEmitted(metadata, target, resolved) ? resolved : null;
     }
 
     /// <summary>
@@ -106,8 +111,8 @@ public sealed partial class DomainModuleLowering {
     /// walks that navigation (<c>this.Document</c>), so the registry field, register method
     /// and registration walk are dead and are not emitted.
     /// </summary>
-    private static bool SubscriptionUsesRegistry(SubscriptionInfo info) =>
-        SubscriptionInverse(info.SourceEntity, info.Relationship, info.TargetEntity) is null;
+    private static bool SubscriptionUsesRegistry(SubscriptionInfo info, INodeMetadataProvider? metadata = null) =>
+        SubscriptionInverse(info.SourceEntity, info.Relationship, info.TargetEntity, metadata) is null;
 
     /// <summary>Printed notify-cascade bound. Nested calls past this throw instead of overflowing the stack.</summary>
     private const int MaxNotifyDepth = 16;
@@ -164,6 +169,7 @@ public sealed partial class DomainModuleLowering {
         IReadOnlyDictionary<SubscriptionInfo, string>? handlerNames,
         List<FieldDefinitionNode> fields, List<MethodDefinitionNode> methods,
         bool defersCreationNotifications, Domain domain, Entity entity,
+        INodeMetadataProvider? metadata = null,
         LoweringProvenance? provenance = null) {
         // ── Target entity: subscription registry ──────────────────
         // One registry field + register method per (relationship, stage, subscriber)
@@ -175,7 +181,7 @@ public sealed partial class DomainModuleLowering {
                 .GroupBy(i => (i.StageName, i.SourceEntity.Name, i.Relationship.Name))
                 .Select(g => g.ToList())
                 .ToList();
-            foreach (var infos in groups.Where(infos => SubscriptionUsesRegistry(infos[0]))) {
+            foreach (var infos in groups.Where(infos => SubscriptionUsesRegistry(infos[0], metadata))) {
                 var srcType = new NamedTypeReference(infos[0].SourceEntity.Name);
                 var fieldName = SubscriberRegistryFieldName(infos[0]);
                 var paramName = "subscriber";
@@ -281,7 +287,7 @@ public sealed partial class DomainModuleLowering {
                     // never runs the tracked hook that fills the registry, but relationship fixup still fills
                     // the inverse navigation. A one-way relationship has no inverse to walk, so it keeps the
                     // tracked registry path restored by InitializeSubscriptions.
-                    var inverse = SubscriptionInverse(infos[0].SourceEntity, infos[0].Relationship, entity);
+                    var inverse = SubscriptionInverse(infos[0].SourceEntity, infos[0].Relationship, entity, metadata);
                     if (inverse is not null) {
                         var inverseMember = new Member(new ThisReference(), ToPascalCase(inverse.Name));
                         if (CreateInWiring.IsCollection(inverse)) {
@@ -351,11 +357,12 @@ public sealed partial class DomainModuleLowering {
     /// </summary>
     private static void AddSubscriptionInitializer(
         List<SubscriptionInfo>? subscriberSubs, List<MethodDefinitionNode> methods,
-        Domain domain, Entity entity, LoweringProvenance? provenance = null) {
+        Domain domain, Entity entity, INodeMetadataProvider? metadata = null,
+        LoweringProvenance? provenance = null) {
         // ── InitializeSubscriptions — for post-load subscription wiring ──
         if (subscriberSubs is { Count: > 0 }) {
             var initBody = new List<Node>();
-            AddSubscriberRegistrationNodes(subscriberSubs, initBody);
+            AddSubscriberRegistrationNodes(subscriberSubs, initBody, metadata);
             if (initBody.Count > 0) {
                 var body = new Block(initBody);
                 methods.Add(new MethodDefinitionNode(

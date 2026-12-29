@@ -668,6 +668,7 @@ public sealed class WorkspaceCodegenWave5Tests {
               Id: Text unique prefixed("role_")
               label: Text
               principal: Principal
+              HasPrincipal: policy { principal Id != "" }
             }
             """;
         var compiled = Compile(("mcp.poly", source));

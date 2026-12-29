@@ -20,13 +20,13 @@ internal class QuoteLine
     public decimal UnitPrice { get; private set; }
     internal Crm.Product Product { get; private set; } = null!;
     internal Crm.Quote Quote { get; private set; } = null!;
-    internal void AttachProduct(Crm.Product child)
+    internal void __SetProduct(Crm.Product value)
     {
-        this.Product = child;
+        this.Product = value;
     }
-    internal void AttachQuote(Crm.Quote child)
+    internal void __SetQuote(Crm.Quote value)
     {
-        this.Quote = child;
+        this.Quote = value;
     }
     internal static DomainResult<QuoteLine> Create(long qty, decimal unitPrice, Crm.Product product, Crm.Quote quote)
     {

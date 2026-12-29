@@ -41,9 +41,9 @@ internal class EventHold
     public Hotel.Hall Hall { get; private set; } = null!;
     public Hotel.Section? Section { get; private set; }
     public EventHoldStage CurrentStage { get; private set; }
-    internal void AttachGuest(Hotel.Guest child)
+    internal void __SetGuest(Hotel.Guest value)
     {
-        this.Guest = child;
+        this.Guest = value;
     }
     internal void AttachHall(Hotel.Hall child)
     {

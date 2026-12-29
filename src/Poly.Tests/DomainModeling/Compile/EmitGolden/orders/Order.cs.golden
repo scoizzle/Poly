@@ -3,7 +3,6 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using Poly.Runtime;
 
 namespace Logistics;
@@ -19,8 +18,6 @@ internal enum OrderStage
 
 internal class Order
 {
-    private readonly List<OrderItem> _items = new List<OrderItem>();
-    private IReadOnlyList<OrderItem>? _itemsView;
     private Order() { }
     private Order(decimal total, decimal discount, OrderState state, Logistics.Customer customer, string cancelReason)
     {
@@ -52,19 +49,10 @@ internal class Order
     public OrderState State { get; private set; }
     public string CancelReason { get; private set; } = default!;
     internal Logistics.Customer Customer { get; private set; } = null!;
-    internal IReadOnlyList<OrderItem> Items
-    {
-        get => this._itemsView ?? (this._itemsView = this._items.AsReadOnly());
-    }
     public OrderStage CurrentStage { get; private set; }
-    internal void AttachCustomer(Logistics.Customer child)
+    internal void __SetCustomer(Logistics.Customer value)
     {
-        this.Customer = child;
-    }
-    internal void AttachItems(OrderItem child)
-    {
-        this._items.Add(child);
-        child.AttachOrder(this);
+        this.Customer = value;
     }
     internal static DomainFailure? __ValidateCancel(string reason)
     {

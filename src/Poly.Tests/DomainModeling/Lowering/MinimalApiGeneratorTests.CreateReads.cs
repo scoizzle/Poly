@@ -40,6 +40,7 @@ public partial class MinimalApiGeneratorTests {
             Patron: entity {
               Email: Text unique
               loans: many Loan via borrower
+              HasLoans: policy { count loans >= 0 }
             }
             Loan: entity {
               Code: Text unique

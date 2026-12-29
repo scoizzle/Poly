@@ -14,6 +14,7 @@ public class CreateCollectionInverseParityTests {
           Email: Text
           manager: Employee optional
           reports: many Employee via manager
+          HasReports: policy { count reports >= 0 }
         }
         """;
 

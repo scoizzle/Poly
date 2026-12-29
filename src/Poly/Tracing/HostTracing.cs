@@ -16,8 +16,20 @@ internal sealed record HostTracingOptions(
     string? TraceFile,
     bool IncludeVm,
     bool UseOtlp,
-    string ServiceName) {
+    string ServiceName,
+    bool TraceFileIsDefault = false) {
     public static HostTracingOptions Disabled { get; } = new(false, null, false, false, "poly");
+
+    /// <summary>
+    /// Directory for the default trace file: the per-user local application data directory
+    /// (<c>poly/traces</c>), falling back to the temp directory when no user directory is available.
+    /// </summary>
+    internal static string DefaultTraceDirectory() {
+        var root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (string.IsNullOrWhiteSpace(root))
+            root = Path.GetTempPath();
+        return Path.Combine(root, "poly", "traces");
+    }
 
     public static HostTracingOptions FromParseResult(
         System.CommandLine.ParseResult parseResult,
@@ -37,7 +49,8 @@ internal sealed record HostTracingOptions(
         bool cliTrace,
         string? cliFile,
         bool cliVm,
-        Func<string, string?>? environment = null) {
+        Func<string, string?>? environment = null,
+        string? defaultTraceDirectory = null) {
         string? GetEnvironment(string key) =>
             environment is null ? Environment.GetEnvironmentVariable(key) : environment(key);
         var envTrace = Truthy(GetEnvironment("POLY_TRACE"));
@@ -63,8 +76,13 @@ internal sealed record HostTracingOptions(
             && exporterAllowsOtlp
             && (!string.IsNullOrWhiteSpace(endpoint)
                 || exporters.Any(static item => string.Equals(item, "otlp", StringComparison.OrdinalIgnoreCase)));
-        if (enabled && traceFile is null && !useOtlp)
-            traceFile = $"poly-trace-{Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture)}.jsonl";
+        var traceFileIsDefault = false;
+        if (enabled && traceFile is null && !useOtlp) {
+            traceFile = Path.Combine(
+                defaultTraceDirectory ?? DefaultTraceDirectory(),
+                $"poly-trace-{Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture)}.jsonl");
+            traceFileIsDefault = true;
+        }
 
         var service = GetEnvironment("OTEL_SERVICE_NAME");
         if (string.IsNullOrWhiteSpace(service))
@@ -77,7 +95,8 @@ internal sealed record HostTracingOptions(
             traceFile is null ? null : Path.GetFullPath(traceFile),
             includeVm,
             useOtlp,
-            service);
+            service,
+            traceFileIsDefault);
     }
 
     private static bool Truthy(string? value) =>
@@ -108,8 +127,11 @@ internal sealed class HostTracing : IDisposable {
             return DisabledInstance;
 
         TraceFileListener? file = null;
-        if (options.TraceFile is { } path)
+        if (options.TraceFile is { } path) {
             file = TraceFileListener.Create(path, options.IncludeVm, stderr);
+            if (file is not null && options.TraceFileIsDefault)
+                stderr.WriteLine($"poly: tracing to {path}");
+        }
 
         TracerProvider? provider = null;
         if (options.UseOtlp) {

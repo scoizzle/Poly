@@ -81,7 +81,9 @@ public class PolyTracingProcessTests {
                     rows = [];
                 }
             }
-            if (rows.Any(row => row["name"]?.GetValue<string>() == "mcp.poly_guide"))
+            if (rows.Any(row => row["name"]?.GetValue<string>() == "mcp.poly_guide")
+                && rows.Any(row => row["type"]?.GetValue<string>() == "summary"
+                    && row["rootName"]?.GetValue<string>() == "mcp.poly_guide"))
                 break;
             await Task.Delay(50, cancellationToken);
         }
@@ -124,6 +126,91 @@ public class PolyTracingProcessTests {
             && row["parent"]?.GetValue<string>() == simulateId);
         await Assert.That(scenario).IsNotNull();
         await Assert.That(scenario!["tags"]?["steps"]?.GetValue<int>()).IsEqualTo(1);
+
+        // The tool root's summary is already in the file while the MCP process is still running.
+        var guideSummary = rows.FirstOrDefault(row => row["type"]?.GetValue<string>() == "summary"
+            && row["rootName"]?.GetValue<string>() == "mcp.poly_guide");
+        await Assert.That(guideSummary).IsNotNull();
+        await Assert.That(guideSummary!["traceId"]?.GetValue<string>()).IsEqualTo(guideSpan!["traceId"]?.GetValue<string>());
+        await Assert.That(guideSummary["slowest"]!.AsArray().All(item => item!["tags"] is JsonObject)).IsTrue();
+        await Assert.That(guideSummary["byName"]!.AsArray().Any(item =>
+            item!["name"]?.GetValue<string>() == "mcp.poly_guide"
+            && item["count"]?.GetValue<long>() == 1)).IsTrue();
+    }
+
+    [Test]
+    [Timeout(180_000)]
+    public async Task Mcp_WorkspaceCompileAndSimulate_WriteWorkspaceAndSimulateSpansAndPerRootSummaries(CancellationToken cancellationToken) {
+        var dir = HostingTestSupport.TempDir();
+        var workspaceDir = Path.Combine(dir, "ws");
+        Directory.CreateDirectory(workspaceDir);
+        await File.WriteAllTextAsync(
+            Path.Combine(workspaceDir, "thing.poly"),
+            "domain TracedWs\nThing: entity {\n  Name: Text\n}\n",
+            cancellationToken);
+        var trace = Path.Combine(dir, "mcp-workspace.jsonl");
+        using var host = await PolyProcess.McpAsync(TimeSpan.FromSeconds(30), cancellationToken, options: ["--trace", "--trace-file", trace]);
+        await host.InitializeAsync();
+
+        var workspaceAnswer = await host.ToolAsync("poly_workspace", new JsonObject { ["path"] = workspaceDir });
+        var workspace = workspaceAnswer["state"]!["workspace"]!.GetValue<string>();
+        await Assert.That(workspaceAnswer["ok"]?.GetValue<bool>()).IsTrue().Because(workspaceAnswer.ToJsonString());
+        var simulate = await host.ToolAsync("poly_simulate", new JsonObject {
+            ["workspace"] = workspace,
+            ["steps"] = new JsonArray(JsonNode.Parse("""{"op":"create","entity":"Thing","properties":{"Name":"a"}}""")!),
+        });
+        await Assert.That(simulate["ok"]?.GetValue<bool>()).IsTrue().Because(simulate.ToJsonString());
+
+        List<JsonObject> rows = [];
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (DateTime.UtcNow < deadline) {
+            try {
+                rows = File.ReadLines(trace).Select(line => JsonNode.Parse(line)!.AsObject()).ToList();
+            }
+            catch (IOException) {
+                rows = [];
+            }
+            if (rows.Any(row => row["type"]?.GetValue<string>() == "summary"
+                    && row["rootName"]?.GetValue<string>() == "mcp.poly_simulate"))
+                break;
+            await Task.Delay(50, cancellationToken);
+        }
+
+        var workspaceRoot = rows.FirstOrDefault(row => row["name"]?.GetValue<string>() == "mcp.poly_workspace"
+            && row["parent"] is null);
+        var simulateRoot = rows.FirstOrDefault(row => row["name"]?.GetValue<string>() == "mcp.poly_simulate"
+            && row["parent"] is null);
+        await Assert.That(workspaceRoot).IsNotNull();
+        await Assert.That(simulateRoot).IsNotNull();
+
+        var workspaceSpan = rows.FirstOrDefault(row => row["name"]?.GetValue<string>() == "compile.workspace"
+            && row["parent"]?.GetValue<string>() == workspaceRoot!["spanId"]!.GetValue<string>());
+        await Assert.That(workspaceSpan).IsNotNull();
+        await Assert.That(workspaceSpan!["tags"]?["documents"]?.GetValue<int>()).IsEqualTo(1);
+        await Assert.That(workspaceSpan["tags"]?["domains"]?.GetValue<int>()).IsEqualTo(1);
+        await Assert.That(workspaceSpan["tags"]?["failed"]?.GetValue<bool>()).IsFalse();
+
+        var simulateId = simulateRoot!["spanId"]!.GetValue<string>();
+        var simulateSpan = rows.FirstOrDefault(row => row["name"]?.GetValue<string>() == "simulate"
+            && row["parent"]?.GetValue<string>() == simulateId);
+        await Assert.That(simulateSpan).IsNotNull();
+        await Assert.That(simulateSpan!["tags"]?["steps"]?.GetValue<int>()).IsEqualTo(1);
+        await Assert.That(simulateSpan["tags"]?["domains"]?.GetValue<int>()).IsEqualTo(1);
+        await Assert.That(simulateSpan["tags"]?["step.results"]?.GetValue<int>() ?? -1).IsGreaterThanOrEqualTo(1);
+
+        var summaries = rows.Where(row => row["type"]?.GetValue<string>() == "summary").ToList();
+        var workspaceSummary = summaries.FirstOrDefault(row => row["rootName"]?.GetValue<string>() == "mcp.poly_workspace");
+        var simulateSummary = summaries.FirstOrDefault(row => row["rootName"]?.GetValue<string>() == "mcp.poly_simulate");
+        await Assert.That(workspaceSummary).IsNotNull();
+        await Assert.That(simulateSummary).IsNotNull();
+        await Assert.That(workspaceSummary!["traceId"]?.GetValue<string>()).IsEqualTo(workspaceRoot["traceId"]?.GetValue<string>());
+        await Assert.That(simulateSummary!["traceId"]?.GetValue<string>()).IsEqualTo(simulateRoot["traceId"]?.GetValue<string>());
+        await Assert.That(workspaceSummary["byName"]!.AsArray().Any(item =>
+            item!["name"]?.GetValue<string>() == "compile.workspace"
+            && item["count"]?.GetValue<long>() == 1)).IsTrue();
+        await Assert.That(simulateSummary["byName"]!.AsArray().Any(item =>
+            item!["name"]?.GetValue<string>() == "simulate"
+            && item["count"]?.GetValue<long>() == 1)).IsTrue();
     }
 
 

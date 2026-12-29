@@ -58,7 +58,7 @@ internal static class PolyCommand {
         root.Options.Add(new HelpOption());
         root.Options.Add(new Option<bool>("--version") { Description = "Print the Poly version, commit and build information." });
         trace = new Option<bool>("--trace") {
-            Description = "Enable coarse ActivitySource tracing (env: POLY_TRACE=1). Writes poly-trace-<pid>.jsonl unless --trace-file or OTLP env is set.",
+            Description = "Enable coarse ActivitySource tracing (env: POLY_TRACE=1). Writes poly-trace-<pid>.jsonl under the per-user poly/traces directory and prints its path on stderr unless --trace-file or OTLP env is set.",
             Recursive = true,
         };
         traceFile = new Option<string?>("--trace-file") {

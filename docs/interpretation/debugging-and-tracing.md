@@ -40,9 +40,14 @@ POLY_TRACE=1 POLY_TRACE_FILE=./traces/mcp.jsonl poly mcp
 ```
 
 With `--trace` or `POLY_TRACE=1` and no file or OTLP endpoint, spans are written to
-`poly-trace-<pid>.jsonl` in the current directory (unique per process, so a
-concurrent `poly mcp` and CLI run do not share a file; a trace file opened by one process is
-shared for reading only, and a second writer reports a warning on stderr and leaves it intact). Tracing output is never written to stdout;
+`poly-trace-<pid>.jsonl` under the per-user local application data directory
+(`~/Library/Application Support/poly/traces` on macOS, `$XDG_DATA_HOME/poly/traces` on Unix,
+`%LOCALAPPDATA%\poly\traces` on Windows, with the temp directory as fallback), never the
+current working directory; the path is printed once on
+stderr. The filename is unique per process, so a concurrent `poly mcp` and CLI run do not share
+a file. A trace file opened by one process is shared for reading only: writers take an exclusive
+lock before truncating (the temporary lock file is removed on release), and a second writer
+reports a warning on stderr and leaves the file intact. Tracing output is never written to stdout;
 MCP stdio stays clean.
 
 The existing VM stmt/call/statement tracing on `Poly.Interpretation.Vm` is **not**
@@ -97,27 +102,33 @@ Fields are `name`, `traceId`, `spanId`, `parent` (parent span id, absent for a r
 `kind`, `startTime`, `durationMs`, `status` (`ok` or `error`), an optional
 `statusDescription`, `tags`, an optional `events` array (for example an `exception`
 event with `exception.type` / `exception.message`), and `type: "span"`. Failures set
-`status` to `error`. The last line is a compact summary with `type: "summary"`:
+`status` to `error`.
+
+A summary line with `type: "summary"` is written whenever a root span ends: one per CLI
+command, and for a long-lived `poly mcp` one after each tool call while the process is still
+running. A summary carries the root's `traceId`, `rootName` and `rootSpanId`, the trace's
+`spanCount` and `totalMs`, the ten `slowest` spans with their `tags` (so `pass.name` and `domain`
+are visible without joining against span lines), and `byName` totals:
 
 ```json
-{"type":"summary","spanCount":63,"slowest":[{"name":"cli.check","traceId":"...","spanId":"...","durationMs":489.654}]}
+{"traceId":"...","rootName":"cli.check","rootSpanId":"...","spanCount":63,"totalMs":489.654,"slowest":[{"name":"compile.analysis.pass","traceId":"...","spanId":"...","durationMs":11.966,"tags":{"pass.name":"DomainStructuralDomainAnalyzer","domain":"shop"}}],"byName":[{"name":"compile.analysis.pass","count":24,"totalMs":180.2},{"name":"cli.check","count":1,"totalMs":489.654}],"type":"summary"}
 ```
 
-The file is written as spans stop and flushed so an agent can read it while `poly mcp`
-is still running; the summary line is appended when the process exits. With `--trace-vm`,
-statement events can make the file large because each span line is flushed as it stops.
-Inspect the slowest spans directly:
+`byName` is grouped by span name with `count` and `totalMs` (sum across all spans with that
+name in the trace), sorted by total time. Any trace still open at disposal gets a summary
+without `rootName`/`rootSpanId`. With `--trace-vm`, statement events can make the file large
+because each span line is flushed as it stops. Inspect the trace file directly:
 
 ```bash
-# Show the summary line
-tail -n 1 poly-trace-*.jsonl | jq '{spanCount, slowest}'
+# Show each summary line (one per root trace)
+jq 'select(.type == "summary") | {rootName, spanCount, totalMs, slowest, byName}' <trace-file>
 
 # Show the slowest compile stages
-jq -r 'select(.type != "summary") | [.durationMs, .name, (.tags.domain // .tags["pass.name"] // .tags.command // .tags["tool.name"] // "")] | @tsv' poly-trace-*.jsonl \
+jq -r 'select(.type != "summary") | [.durationMs, .name, (.tags.domain // .tags["pass.name"] // .tags.command // .tags["tool.name"] // "")] | @tsv' <trace-file> \
   | sort -nr | head -15
 
 # Find failed spans and exceptions
-jq 'select(.status == "error") | {name, statusDescription, tags, events}' poly-trace-*.jsonl
+jq 'select(.status == "error") | {name, statusDescription, tags, events}' <trace-file>
 ```
 
 ### Span shape

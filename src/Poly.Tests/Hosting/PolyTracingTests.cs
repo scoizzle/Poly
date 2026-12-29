@@ -54,12 +54,16 @@ public class PolyTracingTests {
         var trace = HostTracingOptions.Create(true, null, false, Env());
         await Assert.That(trace.Enabled).IsTrue();
         await Assert.That(Path.GetFileName(trace.TraceFile)).IsEqualTo($"poly-trace-{Environment.ProcessId}.jsonl");
+        await Assert.That(Path.GetDirectoryName(trace.TraceFile)).IsEqualTo(HostTracingOptions.DefaultTraceDirectory());
+        await Assert.That(trace.TraceFileIsDefault).IsTrue();
+        await Assert.That(trace.TraceFile!.StartsWith(Environment.CurrentDirectory + Path.DirectorySeparatorChar, StringComparison.Ordinal)).IsFalse();
         await Assert.That(trace.IncludeVm).IsFalse();
         await Assert.That(trace.UseOtlp).IsFalse();
 
         var file = HostTracingOptions.Create(false, "custom.jsonl", false, Env());
         await Assert.That(file.Enabled).IsTrue();
         await Assert.That(file.TraceFile).IsEqualTo(Path.GetFullPath("custom.jsonl"));
+        await Assert.That(file.TraceFileIsDefault).IsFalse();
 
         var env = HostTracingOptions.Create(false, null, false, Env(("POLY_TRACE", "1"), ("POLY_TRACE_FILE", "env.jsonl")));
         await Assert.That(env.Enabled).IsTrue();
@@ -107,6 +111,91 @@ public class PolyTracingTests {
 
     [Test]
     [NotInParallel]
+    public async Task DefaultTraceFile_IsInUserDirectory_AndPathIsPrintedOnceOnStderr() {
+        var dir = HostingTestSupport.TempDir();
+        var options = HostTracingOptions.Create(true, null, false, Env(), dir);
+        await Assert.That(options.TraceFileIsDefault).IsTrue();
+        await Assert.That(options.TraceFile).IsEqualTo(Path.GetFullPath(
+            Path.Combine(dir, $"poly-trace-{Environment.ProcessId}.jsonl")));
+        var stderr = new StringWriter();
+        using (var tracing = HostTracing.Start(options, stderr)) {
+            using var span = PolyTracing.Source.StartActivity("test.span");
+            await Assert.That(span).IsNotNull();
+        }
+        var occurrences = stderr.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries)
+            .Count(line => line.Contains(options.TraceFile!, StringComparison.Ordinal));
+        await Assert.That(occurrences).IsEqualTo(1);
+        await Assert.That(File.Exists(options.TraceFile!)).IsTrue();
+    }
+
+    [Test]
+    [NotInParallel]
+    public async Task TraceFile_CreatesNoLockFiles() {
+        var before = Directory.EnumerateFiles(Path.GetTempPath(), "poly-trace-*.lock")
+            .ToHashSet(StringComparer.Ordinal);
+        var dir = HostingTestSupport.TempDir();
+        var trace = Path.Combine(dir, "nolock.jsonl");
+        using (var tracing = HostTracing.Start(new HostTracingOptions(true, trace, false, false, "poly"), new StringWriter())) {
+            using var span = PolyTracing.Source.StartActivity("test.span");
+            await Assert.That(span).IsNotNull();
+        }
+        var after = Directory.EnumerateFiles(Path.GetTempPath(), "poly-trace-*.lock")
+            .ToHashSet(StringComparer.Ordinal);
+        await Assert.That(after.Except(before).ToList()).IsEmpty();
+    }
+
+    [Test]
+    [NotInParallel]
+    public async Task MultiRootTrace_WritesSummaryWithTagsAndTotalsPerRootAsEachEnds() {
+        var dir = HostingTestSupport.TempDir();
+        var trace = Path.Combine(dir, "roots.jsonl");
+        using var tracing = HostTracing.Start(new HostTracingOptions(true, trace, false, false, "poly"), new StringWriter());
+
+        using (var root = PolyTracing.StartRoot("mcp.", "one", "tool.name", "one")) {
+            using (var document = PolyTracing.Start("compile.document")) {
+                document?.SetTag("domain", "One");
+                using var pass = PolyTracing.Start("compile.analysis.pass");
+                pass?.SetTag("pass.name", "DomainStructural");
+                pass?.SetTag("domain", "One");
+            }
+        }
+
+        // The root ended while the host process (and the listener) is still alive.
+        var firstRows = ReadTrace(trace);
+        var firstSummary = firstRows.Last();
+        await Assert.That(firstSummary["type"]?.GetValue<string>()).IsEqualTo("summary");
+        await Assert.That(firstSummary["rootName"]?.GetValue<string>()).IsEqualTo("mcp.one");
+        await Assert.That(firstSummary["traceId"]?.GetValue<string>()).IsNotEmpty();
+        await Assert.That(firstSummary["spanCount"]?.GetValue<long>()).IsEqualTo(3);
+        var slowest = firstSummary["slowest"]!.AsArray();
+        await Assert.That(slowest.Count).IsEqualTo(3);
+        await Assert.That(slowest.All(item => item!["tags"] is JsonObject)).IsTrue();
+        var passEntry = slowest.First(item => item!["name"]?.GetValue<string>() == "compile.analysis.pass")!;
+        await Assert.That(passEntry["tags"]!.AsObject().ContainsKey("pass.name")).IsTrue();
+        await Assert.That(TagString(passEntry.AsObject(), "pass.name")).IsEqualTo("DomainStructural");
+        await Assert.That(TagString(passEntry.AsObject(), "domain")).IsEqualTo("One");
+        var totals = firstSummary["byName"]!.AsArray();
+        var passTotal = totals.Single(item => item!["name"]?.GetValue<string>() == "compile.analysis.pass")!;
+        await Assert.That(passTotal["count"]?.GetValue<long>()).IsEqualTo(1);
+        await Assert.That(passTotal["totalMs"]!.GetValue<double>()).IsGreaterThanOrEqualTo(0);
+        await Assert.That(totals.Sum(item => item!["count"]!.GetValue<long>())).IsEqualTo(3);
+        await Assert.That(firstSummary["totalMs"]!.GetValue<double>()).IsGreaterThanOrEqualTo(0);
+
+        using (var root = PolyTracing.StartRoot("mcp.", "two", "tool.name", "two")) {
+            using var child = PolyTracing.Start("query.analyze");
+            child?.SetTag("path", "a.cs");
+        }
+        var secondRows = ReadTrace(trace);
+        var summaries = secondRows.Where(row => row["type"]?.GetValue<string>() == "summary").ToList();
+        await Assert.That(summaries.Count).IsEqualTo(2);
+        await Assert.That(summaries[1]["rootName"]?.GetValue<string>()).IsEqualTo("mcp.two");
+        await Assert.That(summaries[1]["slowest"]!.AsArray().Count).IsEqualTo(2);
+        await Assert.That(summaries[1]["byName"]!.AsArray().Select(item => item!["name"]!.GetValue<string>()).ToList())
+            .IsEquivalentTo(["mcp.two", "query.analyze"]);
+    }
+
+    [Test]
+    [NotInParallel]
     public async Task VmSource_IsCapturedOnlyWhenTraceVmEnabled() {
         var dir = HostingTestSupport.TempDir();
         var withoutVm = Path.Combine(dir, "without-vm.jsonl");
@@ -147,6 +236,22 @@ public class PolyTracingTests {
         await Assert.That(slowest.Count).IsGreaterThan(0);
         var slowestDurations = slowest.Select(item => item!["durationMs"]!.GetValue<double>()).ToList();
         await Assert.That(slowestDurations.SequenceEqual(slowestDurations.OrderByDescending(duration => duration))).IsTrue();
+        await Assert.That(slowest.All(item => item!["tags"] is JsonObject)).IsTrue();
+        var slowestPasses = slowest
+            .Where(item => item!["name"]?.GetValue<string>() == "compile.analysis.pass")
+            .ToList();
+        foreach (var item in slowestPasses) {
+            await Assert.That(TagString(item!.AsObject(), "pass.name")).IsNotEmpty();
+            await Assert.That(TagString(item!.AsObject(), "domain")).IsEqualTo("Shop");
+        }
+        var root = Span(spans, "cli.check")!;
+        await Assert.That(summary["rootName"]?.GetValue<string>()).IsEqualTo("cli.check");
+        await Assert.That(summary["traceId"]?.GetValue<string>()).IsEqualTo(root["traceId"]?.GetValue<string>());
+        var byName = summary["byName"]!.AsArray();
+        var analysisPassTotal = byName.Single(item => item!["name"]?.GetValue<string>() == "compile.analysis.pass")!;
+        await Assert.That(analysisPassTotal["count"]?.GetValue<long>()).IsEqualTo(Spans(spans, "compile.analysis.pass").Count);
+        await Assert.That(analysisPassTotal["totalMs"]!.GetValue<double>()).IsGreaterThanOrEqualTo(0);
+        await Assert.That(byName.Sum(item => item!["count"]!.GetValue<long>())).IsEqualTo(spans.Count);
 
         var names = spans.Select(span => span["name"]!.GetValue<string>()).ToHashSet();
         foreach (var expected in new[] {
@@ -156,7 +261,6 @@ public class PolyTracingTests {
         })
             await Assert.That(names.Contains(expected)).IsTrue().Because($"missing span {expected}; have {string.Join(", ", names)}");
 
-        var root = Span(spans, "cli.check")!;
         await Assert.That(ParentOf(root)).IsNull();
         await Assert.That(TagString(root, "command")).IsEqualTo("check");
         await Assert.That(TagInt(root, "exit_code")).IsEqualTo(0);

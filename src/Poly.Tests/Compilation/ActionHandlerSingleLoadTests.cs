@@ -80,7 +80,7 @@ public sealed class ActionHandlerSingleLoadTests {
 
         await Assert.That(method).DoesNotContain("blocked by guard 'status");
         await Assert.That(method).DoesNotContain("blocked by guard 'none entries");
-        await Assert.That(method).Contains("var result = entity.__AddWithFacts(label, new LedgerAddFacts(loaded.NoEntriesCodeIsLabel));");
+        await Assert.That(method).Contains("var result = entity.__AddWithFacts(label, new LedgerAddFacts(loaded.NoEntriesCode));");
         await Assert.That(method).Contains("if (!result.IsSuccess)");
         await Assert.That(source).DoesNotContain("GuardState");
     }
@@ -128,7 +128,7 @@ public sealed class ActionHandlerSingleLoadTests {
         inspect = inspect[..inspect.IndexOf("\n    }\n", StringComparison.Ordinal)];
         await Assert.That(inspect).Contains(", x.Entries.Any())");
         await Assert.That(inspect).DoesNotContain(".Count");
-        await Assert.That(inspect).Contains("var result = entity.__InspectWithFacts(label, new LedgerInspectFacts(loaded.NoEntriesCodeIsLabel, loaded.AnyEntries));");
+        await Assert.That(inspect).Contains("var result = entity.__InspectWithFacts(label, new LedgerInspectFacts(loaded.NoEntriesCode, loaded.AnyEntries));");
         await Assert.That(inspect).DoesNotContain(".Include(");
         // A body that changes the collection it reads loads it, and the entity method computes every aggregate
         // over those rows: no redundant subquery.

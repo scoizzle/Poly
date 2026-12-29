@@ -97,6 +97,10 @@ public sealed partial class MinimalApiGenerator {
             var shape = new Dictionary<string, Node>(StringComparer.Ordinal);
             foreach (var property in definition.Properties ?? [])
                 shape[property.Name] = property.MemberType;
+            foreach (var parameter in definition.PrimaryConstructorParameters ?? []) {
+                if (parameter.TypeReference is not null)
+                    shape.TryAdd(parameter.Name, parameter.TypeReference);
+            }
             return shape;
         }
         if (factsParameter is null)

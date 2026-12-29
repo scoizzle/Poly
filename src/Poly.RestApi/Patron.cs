@@ -165,7 +165,7 @@ internal class Patron
             return DomainResult.Failure(DomainFailure.Stage("'Reinstate' requires stage 'Suspended' on entity 'Patron'.", "Patron.Reinstate", "Suspended"));
         }
         {
-            if (facts.AnyLoansStatusIsOverdue)
+            if (facts.AnyLoansStatus)
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Reinstate' blocked by policy 'HasOverdueLoans'.", "Patron.Reinstate", "HasOverdueLoans"));
             }

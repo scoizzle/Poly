@@ -639,7 +639,7 @@ public static class ActionAggregateFacts {
         /// properties, scalar action parameters, enum members and literals, and a policy-scoped body never reads a
         /// name that is also an action parameter, so equal text is equal meaning in every scope.
         /// </summary>
-        private static string Shape(DomainExpression expression) {
+        private string Shape(DomainExpression expression) {
             var (kind, relationship, _) = Describe(expression);
             var (body, bare) = expression switch {
                 Comparison comparison when TryGetEmptinessTest(comparison, out var count, out _) => (count.Body, false),
@@ -657,23 +657,23 @@ public static class ActionAggregateFacts {
             return string.Join("\u0001", kind.ToString(), relationship, detail);
         }
 
-        private static (ActionAggregateFactKind Kind, string Relationship, string Stem) Describe(DomainExpression expression) =>
+        private (ActionAggregateFactKind Kind, string Relationship, string Stem) Describe(DomainExpression expression) =>
             expression switch {
                 Comparison comparison when TryGetEmptinessTest(comparison, out var tested, out var nonEmpty) => nonEmpty
                     ? (ActionAggregateFactKind.Any, tested.RelationshipName,
-                        "any" + DomainTypeMapping.ToPascalCase(tested.RelationshipName) + PredicateStem(tested.Body))
+                        "any" + DomainTypeMapping.ToPascalCase(tested.RelationshipName) + PredicateStem(tested.Body, tested.RelationshipName))
                     : (ActionAggregateFactKind.None, tested.RelationshipName,
-                        "no" + DomainTypeMapping.ToPascalCase(tested.RelationshipName) + PredicateStem(tested.Body)),
+                        "no" + DomainTypeMapping.ToPascalCase(tested.RelationshipName) + PredicateStem(tested.Body, tested.RelationshipName)),
                 CountExpr { Body: null } count => (ActionAggregateFactKind.Count, count.RelationshipName,
                     DomainTypeMapping.ToPascalCase(count.RelationshipName) + "Count"),
                 CountExpr count => (ActionAggregateFactKind.Count, count.RelationshipName,
-                    DomainTypeMapping.ToPascalCase(count.RelationshipName) + PredicateStem(count.Body) + "Count"),
+                    DomainTypeMapping.ToPascalCase(count.RelationshipName) + PredicateStem(count.Body, count.RelationshipName) + "Count"),
                 AnyExpr any => (ActionAggregateFactKind.Any, any.RelationshipName,
-                    "any" + DomainTypeMapping.ToPascalCase(any.RelationshipName) + PredicateStem(any.Body)),
+                    "any" + DomainTypeMapping.ToPascalCase(any.RelationshipName) + PredicateStem(any.Body, any.RelationshipName)),
                 NoneExpr none => (ActionAggregateFactKind.None, none.RelationshipName,
-                    "no" + DomainTypeMapping.ToPascalCase(none.RelationshipName) + PredicateStem(none.Body)),
+                    "no" + DomainTypeMapping.ToPascalCase(none.RelationshipName) + PredicateStem(none.Body, none.RelationshipName)),
                 AllExpr all => (ActionAggregateFactKind.All, all.RelationshipName,
-                    "all" + DomainTypeMapping.ToPascalCase(all.RelationshipName) + PredicateStem(all.Body)),
+                    "all" + DomainTypeMapping.ToPascalCase(all.RelationshipName) + PredicateStem(all.Body, all.RelationshipName)),
                 SumExpr sum => (ActionAggregateFactKind.Sum, sum.RelationshipName,
                     DomainTypeMapping.ToPascalCase(sum.RelationshipName) + DomainTypeMapping.ToPascalCase(sum.PropertyName) + "Sum"),
                 _ => throw new System.Diagnostics.UnreachableException(
@@ -681,25 +681,66 @@ public static class ActionAggregateFacts {
             };
 
         /// <summary>
-        /// The predicate part of a fact's semantic name: the printed body's identifiers and
-        /// literals in Pascal words, so distinct predicates over one collection get distinct
-        /// readable names instead of a numbered suffix.
+        /// The concise predicate part of a fact's semantic name: up to two row-property (or
+        /// predicate-function) names read by the predicate, in walk order, in Pascal words.
+        /// Callers disambiguate structurally different predicates with the ordinary numeric
+        /// suffix, so the common case stays short and reads like a hand-written member name.
         /// </summary>
-        private static string PredicateStem(DomainExpression? body) {
+        private string PredicateStem(DomainExpression? body, string relationshipName) {
             if (body is null)
                 return "";
-            var text = StructuralExpressionPrinter.PrintExpression(body);
-            var builder = new System.Text.StringBuilder(text.Length);
-            var upperNext = true;
-            foreach (var character in text) {
-                if (!char.IsLetterOrDigit(character)) {
-                    upperNext = true;
-                    continue;
-                }
-                builder.Append(upperNext ? char.ToUpperInvariant(character) : character);
-                upperNext = false;
+            var target = Target(relationshipName);
+            var subjects = new List<string>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            void Add(string name) {
+                if (subjects.Count >= 2)
+                    return;
+                var pascal = DomainTypeMapping.ToPascalCase(name);
+                if (pascal.Length > 0 && seen.Add(pascal))
+                    subjects.Add(pascal);
             }
-            return builder.ToString();
+            void Walk(DomainExpression expression) {
+                if (subjects.Count >= 2)
+                    return;
+                switch (expression) {
+                    case PropertyAccess property:
+                        if (_scalarParameters?.ContainsKey(property.Name) != true
+                            && target is not null
+                            && DirectRelationshipFacts.TryGetProperty(domain, target, property.Name, analysis, out _))
+                            Add(property.Name);
+                        return;
+                    case FunctionCall function:
+                        Add(function.Name);
+                        return;
+                    case ParameterAccess:
+                        return;
+                    default:
+                        foreach (var child in expression.Children.OfType<DomainExpression>())
+                            Walk(child);
+                        return;
+                }
+            }
+            Walk(body);
+            if (subjects.Count == 0) {
+                void WalkAnyName(DomainExpression expression) {
+                    if (subjects.Count >= 2)
+                        return;
+                    switch (expression) {
+                        case PropertyAccess property:
+                            Add(property.Name);
+                            return;
+                        case ParameterAccess parameter:
+                            Add(parameter.Name);
+                            return;
+                        default:
+                            foreach (var child in expression.Children.OfType<DomainExpression>())
+                                WalkAnyName(child);
+                            return;
+                    }
+                }
+                WalkAnyName(body);
+            }
+            return string.Concat(subjects);
         }
     }
 

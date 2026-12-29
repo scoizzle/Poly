@@ -11,11 +11,4 @@ public enum ServiceLevel
     Overnight = 2
 }
 
-internal readonly struct OrderSubmitFacts
-{
-    public OrderSubmitFacts(bool anyLines)
-    {
-        this.AnyLines = anyLines;
-    }
-    public bool AnyLines { get; }
-}
+internal readonly record struct OrderSubmitFacts(bool AnyLines);

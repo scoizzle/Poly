@@ -238,7 +238,7 @@ public sealed class Wave9GuardOrderIntegrationTests {
         await Assert.That(entityLoad).IsGreaterThan(validationCall);
         await Assert.That(add).DoesNotContain("'Start'");
         await Assert.That(add).DoesNotContain("GuardState(");
-        await Assert.That(add).Contains("entity.__AddWithFacts(window, label, new LedgerAddFacts(loaded.NoEntriesCodeIsLabel))");
+        await Assert.That(add).Contains("entity.__AddWithFacts(window, label, new LedgerAddFacts(loaded.NoEntriesCode))");
 
         var scenario = ParityScenario.FromDsl(
             PayloadAfterStateGuardFixture.Replace("uses sqlite", "uses persistence", StringComparison.Ordinal),

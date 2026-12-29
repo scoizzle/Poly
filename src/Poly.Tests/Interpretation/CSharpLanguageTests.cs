@@ -178,6 +178,12 @@ public class CSharpLanguageTests {
     public async Task Read_GoldenFile_AgreesWithRoslyn_AndRoundTrips(string path) {
         var text = (await File.ReadAllTextAsync(path)).Replace("\r\n", "\n");
         await Assert.That(SyntaxErrors(text)).IsEmpty().Because(Path.GetFileName(path));
+        if (text.Contains(" record struct ", StringComparison.Ordinal)) {
+            // The reader refuses record structs by design; only the generated writer emits them.
+            var refusal = Assert.Throws<FormatException>(() => CSharpLanguage.Read(text));
+            await Assert.That(refusal!.Message).Contains("record struct is not supported");
+            return;
+        }
         var unit = CSharpLanguage.Read(text);
 
         var tree = CSharpSyntaxTree.ParseText(text);

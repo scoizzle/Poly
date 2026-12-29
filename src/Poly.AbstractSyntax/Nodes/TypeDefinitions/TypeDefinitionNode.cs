@@ -46,6 +46,10 @@ public sealed record TypeDefinitionNode(
     /// <summary>True when the declaration carries <c>sealed</c>.</summary>
     public bool IsSealed { get; init; }
 
+    /// <summary>True when a <see cref="TypeDeclarationForm.Record"/> is a <c>readonly record struct</c>.
+    /// The reader rejects record structs; only a generated writer emits this form.</summary>
+    public bool IsRecordStruct { get; init; }
+
     /// <summary>True when the declaration carries <c>static</c> (a static class: no instances, no derivation).</summary>
     public bool IsStatic { get; init; }
 

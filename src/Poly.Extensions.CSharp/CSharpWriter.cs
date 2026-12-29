@@ -1107,9 +1107,10 @@ public sealed class CSharpWriter {
             throw new InvalidOperationException($"Cannot print type '{typeDef.Name}' declared as {form}.");
 
         var attrs = AttributesText(typeDef.Attributes, indent);
+        var isRecordStruct = form is TypeDeclarationForm.Record && typeDef.IsRecordStruct;
         var mods = (AccessModifierText(typeDef.AccessModifier)
             + (typeDef.IsStatic ? "static " : "")
-            + (form is TypeDeclarationForm.Struct ? "readonly " : typeDef.IsSealed ? "sealed " : "")).Trim();
+            + (form is TypeDeclarationForm.Struct || isRecordStruct ? "readonly " : typeDef.IsSealed ? "sealed " : "")).Trim();
         sb.Append(attrs);
 
         if (form is TypeDeclarationForm.Enum) {
@@ -1155,10 +1156,14 @@ public sealed class CSharpWriter {
             || (!isStruct && typeDef.EffectiveSemantics.HasValueEquality);
         if (isRecord && !TypeDefinitionHasBody(typeDef)) {
             sb.Append(Pad(indent));
-            sb.AppendLine(Render(nested ? "member" : "type-decl",
-                nested ? "nested-record" : "record-semi", TypeNameFill(typeDef.Name), null, mods,
-                GenericParamsText(typeDef.GenericParameters), PrimaryParamsText(typeDef.PrimaryConstructorParameters),
-                LineageText(typeDef)));
+            sb.AppendLine(isRecordStruct
+                ? Render("type-decl", "record-struct-semi", TypeNameFill(typeDef.Name), null, mods,
+                    GenericParamsText(typeDef.GenericParameters), PrimaryParamsText(typeDef.PrimaryConstructorParameters),
+                    LineageText(typeDef))
+                : Render(nested ? "member" : "type-decl",
+                    nested ? "nested-record" : "record-semi", TypeNameFill(typeDef.Name), null, mods,
+                    GenericParamsText(typeDef.GenericParameters), PrimaryParamsText(typeDef.PrimaryConstructorParameters),
+                    LineageText(typeDef)));
             return;
         }
 
@@ -1186,7 +1191,7 @@ public sealed class CSharpWriter {
 
         sb.Append(Pad(indent));
         sb.AppendLine(isRecord
-            ? Render("type-decl", "record", TypeNameFill(typeDef.Name),
+            ? Render("type-decl", isRecordStruct ? "record-struct" : "record", TypeNameFill(typeDef.Name),
                 null, mods, GenericParamsText(typeDef.GenericParameters),
                 PrimaryParamsText(typeDef.PrimaryConstructorParameters), LineageText(typeDef), bodyText)
             : isStruct
@@ -1632,6 +1637,12 @@ public sealed class CSharpWriter {
                 return Render("expr-primary", "new", TypeText(@new.Type), ArgsText(@new.Arguments));
             case TargetTypedNew targetTypedNew:
                 return Render("expr-primary", "new-target", ArgsText(targetTypedNew.Arguments));
+            case AnonymousObjectCreation anonymousObject: {
+                    var members = string.Join(", ", anonymousObject.Members.Select(member =>
+                        $"{EscapeIdent(member.Name)} = {Expr(member.Value)}"));
+                    return Render("expr-primary", "anonymous-object",
+                        Fills.Of(("open", " {"), ("close", " }")), " " + members);
+                }
             case CollectionExpression collectionExpression:
                 return Render("expr-primary", "collection",
                     Fills.Of(("open", "["), ("close", "]")),

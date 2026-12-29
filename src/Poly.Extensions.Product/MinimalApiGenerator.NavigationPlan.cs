@@ -120,7 +120,7 @@ public sealed partial class MinimalApiGenerator {
         query = new Invoke(new Member(query, "Select"),
             new Lambda([new Parameter(childRow.Name)],
                 ReadDtoProjection(target, childRow, depth + 1, [.. ancestors, owner], db)));
-        return new Invoke(new Member(new NamedTypeReference("System.Linq.Enumerable"), "ToList"), query);
+        return new Invoke(new Member(query, "ToList"));
     }
 
     private Node CorrelatedReferenceQuery(

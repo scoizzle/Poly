@@ -54,9 +54,9 @@ public sealed class PolicyAggregateFactParityTests {
         var factsStart = source.IndexOf("DomainResult __ReviewWithFacts(", StringComparison.Ordinal);
         var facts = source[factsStart..source.IndexOf("\n    }\n", factsStart, StringComparison.Ordinal)];
         await Assert.That(facts).Contains("__ReviewWithFacts(ProjectionResultReviewFacts facts)");
-        await Assert.That(facts).Contains("facts.MappingRowsEmitsColumnIsTrueCount");
-        await Assert.That(facts).Contains("facts.ExcludedRowsFactPresentIsTrueCount");
-        await Assert.That(facts).Contains("facts.NoMappingRowsEmitsColumnIsFalse");
+        await Assert.That(facts).Contains("facts.MappingRowsEmitsColumnCount");
+        await Assert.That(facts).Contains("facts.ExcludedRowsFactPresentCount");
+        await Assert.That(facts).Contains("facts.NoMappingRowsEmitsColumn");
         await Assert.That(facts).DoesNotContain("__ResultOfColumnAccounting");
         await Assert.That(facts).DoesNotContain("this.MappingRows");
         await Assert.That(facts).Contains(

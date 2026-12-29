@@ -677,7 +677,7 @@ public sealed class HandlerRuntimeIntegrationTests {
         await Assert.That(evaluate).Contains(".Include(x => x.Entitlement)");
         // Notes is the one collection branch left, so one statement suffices.
         await Assert.That(evaluate).DoesNotContain(".AsSplitQuery()");
-        await Assert.That(evaluate).Contains("entity.__EvaluateWithFacts(new ProfileEvaluateFacts(loaded.NoPreconditionsBlockedIsTrue))");
+        await Assert.That(evaluate).Contains("entity.__EvaluateWithFacts(new ProfileEvaluateFacts(loaded.NoPreconditionsBlocked))");
         await Assert.That(evaluate).DoesNotContain(".Include(x => x.Profiles)");
     }
 

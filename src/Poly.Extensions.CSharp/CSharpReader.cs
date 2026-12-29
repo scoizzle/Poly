@@ -275,6 +275,9 @@ public static class CSharpReader {
                 ValidateModifiers(modifiers, "enum declaration", [.. AccessModifierKinds]);
             else if (isInterface)
                 ValidateModifiers(modifiers, "interface declaration", [.. AccessModifierKinds]);
+            else if (match.PatternName is "record-struct" or "record-struct-semi") {
+                ValidateModifiers(modifiers, "record struct declaration", [.. AccessModifierKinds, "readonly"]);
+            }
             else if (match.PatternName == "struct") {
                 ValidateModifiers(modifiers, "struct declaration", [.. AccessModifierKinds, "readonly"]);
                 if (!modifiers.Readonly) {
@@ -1385,6 +1388,20 @@ public static class CSharpReader {
             return assignments;
         }
 
+        private IReadOnlyList<AnonymousObjectMember> FoldAnonymousMembers(
+            MatchResult<CSharpToken, CSharpTokenKind> list) {
+            var members = new List<AnonymousObjectMember>();
+            foreach (var child in list.Children) {
+                var member = string.Equals(child.RuleName, "anonymous-member", StringComparison.Ordinal)
+                    ? child
+                    : child.Children[0];
+                members.Add(new AnonymousObjectMember(
+                    Capture(member, "name"),
+                    FoldExpr(member.Children[0])));
+            }
+            return members;
+        }
+
         private IReadOnlyList<CollectionElement> FoldCollectionElements(
             MatchResult<CSharpToken, CSharpTokenKind>? list) {
             if (list is null)
@@ -1768,6 +1785,8 @@ public static class CSharpReader {
                     return new New(FoldType(match.Children[0]), [.. FoldArgList(match.Children[1])]);
                 case "new-array":
                     return new NewArray(FoldType(match.Children[0]), FoldExpr(match.Children[1]));
+                case "anonymous-object":
+                    return new AnonymousObjectCreation(FoldAnonymousMembers(match.Children[0]));
                 case "lambda-ident": {
                         var parameter = new Parameter(Capture(match, "param"));
                         var body = FoldExpr(match.Children[^1]);

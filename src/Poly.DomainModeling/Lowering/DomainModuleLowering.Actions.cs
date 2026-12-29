@@ -188,32 +188,21 @@ public sealed partial class DomainModuleLowering {
     /// body reads, in declaration order, then the aggregates in plan order.
     /// </summary>
     /// <summary>
-    /// The per-action facts struct emitted for <paramref name="actionName"/>: one value type
-    /// with semantic property names and a constructor taking each fact value.
+    /// The per-action facts record emitted for <paramref name="actionName"/>: one positional
+    /// <c>readonly record struct</c> whose primary-constructor parameters are the fact properties.
     /// </summary>
     private static TypeDefinitionNode BuildActionFactsType(
         string typeName, IReadOnlyList<ActionAggregateFact> facts, List<TypeDefinitionNode>? types) {
         var parameters = new List<Parameter>();
-        var assignments = new List<Node>();
-        var properties = new List<PropertyDefinitionNode>();
-        foreach (var fact in facts) {
-            var propertyName = DomainTypeMapping.ToPascalCase(fact.ParameterName);
-            var type = AggregateFactType(fact);
-            parameters.Add(new Parameter(fact.ParameterName, type));
-            assignments.Add(new Assignment(
-                new Member(new ThisReference(), propertyName),
-                new Parameter(fact.ParameterName, type)));
-            properties.Add(new PropertyDefinitionNode(
-                propertyName,
-                type,
-                Getter: new PropertyGetterDefinitionNode()));
-        }
+        foreach (var fact in facts)
+            parameters.Add(new Parameter(DomainTypeMapping.ToPascalCase(fact.ParameterName), AggregateFactType(fact)));
         var definition = new TypeDefinitionNode(
             typeName,
-            Properties: properties,
-            Constructors: [new ConstructorDefinitionNode(Parameters: parameters, Body: new Block(assignments))],
-            Form: TypeDeclarationForm.Struct,
-            AccessModifier: AccessModifier.Internal);
+            PrimaryConstructorParameters: parameters,
+            Form: TypeDeclarationForm.Record,
+            AccessModifier: AccessModifier.Internal) {
+            IsRecordStruct = true,
+        };
         types?.Add(definition);
         return definition;
     }

@@ -123,7 +123,7 @@ internal sealed class PatronActions
             return DomainResult.Failure(DomainFailure.MissingTarget("Patron not found.", "Patron.email"));
         }
         var entity = loaded.Entity;
-        var result = entity.__ReinstateWithFacts(new PatronReinstateFacts(loaded.AnyLoansStatusIsOverdue));
+        var result = entity.__ReinstateWithFacts(new PatronReinstateFacts(loaded.AnyLoansStatus));
         if (!result.IsSuccess)
         {
             return result;
@@ -133,7 +133,7 @@ internal sealed class PatronActions
         return (failure == null ? result : DomainResult.Failure(failure));
     }
 
-    private sealed record ReinstateLoad(Patron Entity, bool AnyLoansStatusIsOverdue);
+    private sealed record ReinstateLoad(Patron Entity, bool AnyLoansStatus);
 }
 
 internal sealed class PatronQueries

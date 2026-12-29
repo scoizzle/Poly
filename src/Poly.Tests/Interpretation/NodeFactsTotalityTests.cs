@@ -57,7 +57,7 @@ public class NodeFactsTotalityTests {
     [Test]
     public async Task StateEffectKinds_AreTheExpectedSet() {
         string[] expected = [
-            nameof(Assignment), nameof(Return), nameof(WhileLoop), nameof(DoWhileLoop), nameof(ForLoop),
+            nameof(Assignment), nameof(AnonymousObjectCreation), nameof(Return), nameof(WhileLoop), nameof(DoWhileLoop), nameof(ForLoop),
             nameof(CollectionExpression), nameof(TargetTypedNew), nameof(SwitchExpression),
             nameof(BreakStatement), nameof(ContinueStatement), nameof(GotoStatement),
             nameof(LabelDeclaration), nameof(IndexAccess), nameof(Member), nameof(New),

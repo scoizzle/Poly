@@ -267,7 +267,7 @@ public sealed partial class MinimalApiGenerator {
     /// <summary>
     /// Adds an explicit join per dropped to-one navigation the read DTO exposes. A required reference
     /// is an inner <c>Join</c>; an optional reference is a <c>GroupJoin</c> + <c>SelectMany(DefaultIfEmpty)</c>.
-    /// The join pair is a <c>ValueTuple</c> so EF translates it as a transparent scope instead of a
+    /// The join pair is an anonymous object so EF translates it as a transparent scope instead of a
     /// correlated object projection, which SQLite translates as a window over the whole target table.
     /// </summary>
     private (Node Query, IReadOnlyList<string> RowPath, IReadOnlyDictionary<string, IReadOnlyList<string>> NavigationPaths)
@@ -284,9 +284,9 @@ public sealed partial class MinimalApiGenerator {
         if (dropped.Count == 0)
             return (query, [], new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal));
 
+        const string currentMember = "Current";
         var rowPath = new List<string>();
         var navigationPaths = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-        Node currentType = new NamedTypeReference(VisibleType(entity.Name));
         for (var i = 0; i < dropped.Count; i++) {
             var (navigation, target) = (dropped[i].Navigation, dropped[i].Target!);
             var (foreignKey, principalKey, clrType, ownerIsPrincipal) = NavigationKeyInfo(entity, navigation, target);
@@ -302,51 +302,51 @@ public sealed partial class MinimalApiGenerator {
                 : EfProperty(clrType, new Variable(innerParameter.Name), principalKey);
             var outerLambda = new Lambda([leftParameter], outerKey);
             var innerLambda = new Lambda([innerParameter], innerKey);
-            var targetType = new NamedTypeReference(VisibleType(target.Name));
+            var navigationMember = DomainTypeMapping.ToPascalCase(navigation.Name);
+            if (string.Equals(navigationMember, currentMember, StringComparison.Ordinal))
+                navigationMember = "Target";
 
             if (navigation.IsRequiredToOne()) {
-                var tupleType = ReadDtoTupleType(currentType, targetType);
                 var leftResult = new Parameter($"__l{i}");
                 var rightResult = new Parameter($"__p{i}");
-                var pair = new New(tupleType, new Variable(leftResult.Name), new Variable(rightResult.Name));
+                var pair = new AnonymousObjectCreation([
+                    new AnonymousObjectMember(currentMember, new Variable(leftResult.Name)),
+                    new AnonymousObjectMember(navigationMember, new Variable(rightResult.Name)),
+                ]);
                 query = new Invoke(new Member(query, "Join"), innerSet, outerLambda, innerLambda,
                     new Lambda([leftResult, rightResult], pair));
-                currentType = tupleType;
             }
             else {
-                var groupType = ReadDtoTupleType(currentType,
-                    new NamedTypeReference("IEnumerable", "System.Collections.Generic", [targetType]));
                 var pairParameter = new Parameter($"__l{i}");
                 var rightsParameter = new Parameter($"__r{i}");
-                var groupPair = new New(groupType, new Variable(pairParameter.Name), new Variable(rightsParameter.Name));
+                var groupPair = new AnonymousObjectCreation([
+                    new AnonymousObjectMember(currentMember, new Variable(pairParameter.Name)),
+                    new AnonymousObjectMember(navigationMember, new Variable(rightsParameter.Name)),
+                ]);
                 query = new Invoke(new Member(query, "GroupJoin"), innerSet, outerLambda, innerLambda,
                     new Lambda([pairParameter, rightsParameter], groupPair));
                 var collectionParameter = new Parameter($"__g{i}");
                 var defaultIfEmpty = new Invoke(
-                    new Member(new Member(new Variable(collectionParameter.Name), "Item2"), "DefaultIfEmpty"));
+                    new Member(new Member(new Variable(collectionParameter.Name), navigationMember), "DefaultIfEmpty"));
                 var leftResult = new Parameter($"__h{i}");
                 var rightResult = new Parameter($"__p{i}");
-                var tupleType = ReadDtoTupleType(currentType, new OptionalTypeReference(targetType));
-                var pair = new New(tupleType,
-                    new Member(new Variable(leftResult.Name), "Item1"),
-                    new Variable(rightResult.Name));
+                var pair = new AnonymousObjectCreation([
+                    new AnonymousObjectMember(currentMember, new Member(new Variable(leftResult.Name), currentMember)),
+                    new AnonymousObjectMember(navigationMember, new Variable(rightResult.Name)),
+                ]);
                 query = new Invoke(new Member(query, "SelectMany"),
                     new Lambda([collectionParameter], defaultIfEmpty),
                     new Lambda([leftResult, rightResult], pair));
-                currentType = tupleType;
             }
 
-            rowPath.Insert(0, "Item1");
+            rowPath.Insert(0, currentMember);
             foreach (var path in navigationPaths.Values)
-                path.Insert(0, "Item1");
-            navigationPaths[navigation.Name] = ["Item2"];
+                path.Insert(0, currentMember);
+            navigationPaths[navigation.Name] = [navigationMember];
         }
         return (query, rowPath,
             navigationPaths.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<string>)pair.Value, StringComparer.Ordinal));
     }
-
-    private static NamedTypeReference ReadDtoTupleType(Node first, Node second) =>
-        new("ValueTuple", "System", [first, second]);
 
     private static Node ReadDtoPath(string parameterName, IReadOnlyList<string> path) {
         Node node = new Variable(parameterName);

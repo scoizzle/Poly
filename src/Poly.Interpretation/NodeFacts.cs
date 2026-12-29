@@ -102,6 +102,7 @@ public static class NodeFacts {
         ArgumentNullException.ThrowIfNull(node);
         return node switch {
             Add => Fact<Add>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Throws),
+            AnonymousObjectCreation => Fact<AnonymousObjectCreation>(Producers.Writer | Producers.Reader, NodeEffect.Allocate),
             And => Inert<And>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid),
             Assignment => Fact<Assignment>(Producers.Vm | Producers.Writer | Producers.Reader | Producers.Mermaid, NodeEffect.Write),
             Comment => Inert<Comment>(Producers.Vm | Producers.Writer | Producers.Reader),

@@ -2240,3 +2240,33 @@ Poly.AbstractSyntax.Nodes.TypeDefinitionNode.BlankLineBetweenMembers.get -> bool
 Poly.AbstractSyntax.Nodes.TypeDefinitionNode.BlankLineBetweenMembers.init -> void
 Poly.AbstractSyntax.Nodes.PropertyDefinitionNode.IsRequired.get -> bool
 Poly.AbstractSyntax.Nodes.PropertyDefinitionNode.IsRequired.init -> void
+Poly.AbstractSyntax.Nodes.AnonymousObjectCreation
+Poly.AbstractSyntax.Nodes.AnonymousObjectCreation.AnonymousObjectCreation(System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.AnonymousObjectMember!>! Members) -> void
+Poly.AbstractSyntax.Nodes.AnonymousObjectCreation.Deconstruct(out System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.AnonymousObjectMember!>! Members) -> void
+Poly.AbstractSyntax.Nodes.AnonymousObjectCreation.Equals(Poly.AbstractSyntax.Nodes.AnonymousObjectCreation? other) -> bool
+Poly.AbstractSyntax.Nodes.AnonymousObjectCreation.Members.get -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.AnonymousObjectMember!>!
+Poly.AbstractSyntax.Nodes.AnonymousObjectCreation.Members.init -> void
+Poly.AbstractSyntax.Nodes.AnonymousObjectMember
+Poly.AbstractSyntax.Nodes.AnonymousObjectMember.<Clone>$() -> Poly.AbstractSyntax.Nodes.AnonymousObjectMember!
+Poly.AbstractSyntax.Nodes.AnonymousObjectMember.AnonymousObjectMember(string! Name, Poly.AbstractSyntax.Node! Value) -> void
+Poly.AbstractSyntax.Nodes.AnonymousObjectMember.Deconstruct(out string! Name, out Poly.AbstractSyntax.Node! Value) -> void
+Poly.AbstractSyntax.Nodes.AnonymousObjectMember.Equals(Poly.AbstractSyntax.Nodes.AnonymousObjectMember? other) -> bool
+Poly.AbstractSyntax.Nodes.AnonymousObjectMember.Name.get -> string!
+Poly.AbstractSyntax.Nodes.AnonymousObjectMember.Name.init -> void
+Poly.AbstractSyntax.Nodes.AnonymousObjectMember.Value.get -> Poly.AbstractSyntax.Node!
+Poly.AbstractSyntax.Nodes.AnonymousObjectMember.Value.init -> void
+Poly.AbstractSyntax.Nodes.TypeDefinitionNode.IsRecordStruct.get -> bool
+Poly.AbstractSyntax.Nodes.TypeDefinitionNode.IsRecordStruct.init -> void
+override Poly.AbstractSyntax.Nodes.AnonymousObjectCreation.<Clone>$() -> Poly.AbstractSyntax.Nodes.AnonymousObjectCreation!
+override Poly.AbstractSyntax.Nodes.AnonymousObjectCreation.Children.get -> System.Collections.Generic.IEnumerable<Poly.AbstractSyntax.Node!>!
+override Poly.AbstractSyntax.Nodes.AnonymousObjectCreation.Equals(object? obj) -> bool
+override Poly.AbstractSyntax.Nodes.AnonymousObjectCreation.GetHashCode() -> int
+override Poly.AbstractSyntax.Nodes.AnonymousObjectCreation.ToString() -> string!
+override Poly.AbstractSyntax.Nodes.AnonymousObjectMember.ToString() -> string!
+static Poly.AbstractSyntax.Nodes.AnonymousObjectCreation.operator !=(Poly.AbstractSyntax.Nodes.AnonymousObjectCreation? left, Poly.AbstractSyntax.Nodes.AnonymousObjectCreation? right) -> bool
+static Poly.AbstractSyntax.Nodes.AnonymousObjectCreation.operator ==(Poly.AbstractSyntax.Nodes.AnonymousObjectCreation? left, Poly.AbstractSyntax.Nodes.AnonymousObjectCreation? right) -> bool
+static Poly.AbstractSyntax.Nodes.AnonymousObjectMember.operator !=(Poly.AbstractSyntax.Nodes.AnonymousObjectMember? left, Poly.AbstractSyntax.Nodes.AnonymousObjectMember? right) -> bool
+static Poly.AbstractSyntax.Nodes.AnonymousObjectMember.operator ==(Poly.AbstractSyntax.Nodes.AnonymousObjectMember? left, Poly.AbstractSyntax.Nodes.AnonymousObjectMember? right) -> bool
+override sealed Poly.AbstractSyntax.Nodes.AnonymousObjectCreation.Equals(Poly.AbstractSyntax.Nodes.Expression? other) -> bool
+override Poly.AbstractSyntax.Nodes.AnonymousObjectMember.Equals(object? obj) -> bool
+override Poly.AbstractSyntax.Nodes.AnonymousObjectMember.GetHashCode() -> int

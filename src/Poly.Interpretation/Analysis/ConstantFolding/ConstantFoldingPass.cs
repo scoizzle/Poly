@@ -283,7 +283,7 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
             // Lambda invocation with constant arguments
             Invoke invoke => FoldInvocation(context, invoke, parameterValues),
 
-            Assignment or Comment or AttributeNode or AttributedNode => FoldResult.NotFoldable,
+            Assignment or AnonymousObjectCreation or Comment or AttributeNode or AttributedNode => FoldResult.NotFoldable,
             Await or BaseConstructorInvocationNode or Block or BreakStatement => FoldResult.NotFoldable,
             CollectionExpression or CollectionTypeReference or CompilationUnitNode or ConstructorDefinitionNode or ContinueStatement => FoldResult.NotFoldable,
             Default or DoWhileLoop or FieldDefinitionNode or ForEachLoop => FoldResult.NotFoldable,

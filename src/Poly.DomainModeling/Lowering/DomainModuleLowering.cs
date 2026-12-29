@@ -150,7 +150,8 @@ public sealed partial class DomainModuleLowering {
 
         // ── Private constructor + public static Create factory ─────
         var ctors = AddCreateFactory(entity, domain, metadata, esm, stageEnumTypeName,
-            postTransitionNotifyStages, previousStageNotifyStages, subscriberSubs, methods, provenance);
+            postTransitionNotifyStages, previousStageNotifyStages, subscriberSubs, methods, provenance,
+            subscriptionHooks: subscriptionHooks);
 
         // Generated C# fans out via Notify{Stage}Subscribers; do not emit a
         // no-op Notify(string) (Fleet dogfood).

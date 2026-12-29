@@ -778,6 +778,590 @@ public sealed class WorkspaceSubscriptionTests {
     }
 
     [Test]
+    public async Task HostSubscriptionAdapter_ConditionalCycle_StopsThroughGuardAndSucceeds() {
+        var compiled = CompileDocs(("cycle.poly", ConditionalCycle));
+        const string probe = """
+            using System;
+            using System.Linq;
+            using System.Threading.Tasks;
+            using Microsoft.Data.Sqlite;
+            using Microsoft.EntityFrameworkCore;
+            using Cycle;
+            using Poly.Generated.Host;
+
+            namespace SubscriptionProbe;
+            public static class Probe
+            {
+                private static void ExecuteScript(SqliteConnection connection, string script)
+                {
+                    using var command = connection.CreateCommand();
+                    command.CommandText = script;
+                    command.ExecuteNonQuery();
+                }
+
+                public static async Task<string> Execute()
+                {
+                    using var connection = new SqliteConnection("Data Source=:memory:");
+                    connection.Open();
+                    var options = new DbContextOptionsBuilder<CycleDbContext>().UseSqlite(connection).Options;
+                    using (var setup = new CycleDbContext(options))
+                        ExecuteScript(connection, setup.Database.GenerateCreateScript());
+
+                    var adapter = new Isub_Cycle_A_b_action_PingSubscriberAdapter(options);
+                    using (var db = new CycleDbContext(options))
+                    {
+                        var bActions = new BActions(db, adapter);
+                        var aActions = new AActions(db, adapter);
+                        var b = await bActions.CreateAsync("b1");
+                        if (!b.IsSuccess) return "create b failed: " + b.ErrorMessage;
+                        var a = await aActions.CreateAsync("a1", "b1", null);
+                        if (!a.IsSuccess) return "create a failed: " + a.ErrorMessage;
+                        var ping = await bActions.PingAsync("b1");
+                        if (!ping.IsSuccess)
+                            return "ping failed: " + ping.Error?.Kind + " " + ping.ErrorMessage;
+                    }
+                    using (var verify = new CycleDbContext(options))
+                        return verify.As.Single().Count == 2L ? "ok" : "a.count=" + verify.As.Single().Count;
+                }
+            }
+            """;
+        var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
+        var task = (Task<string>)assembly.GetType("SubscriptionProbe.Probe")!.GetMethod("Execute")!.Invoke(null, null)!;
+        await Assert.That(await task).IsEqualTo("ok");
+    }
+
+    [Test]
+    public async Task HostSubscriptionAdapter_NonTerminatingCycle_ExceedsBackstopAndRollsBack() {
+        var compiled = CompileDocs(("cycle.poly", NonTerminatingCycle));
+        const string probe = """
+            using System;
+            using System.Linq;
+            using System.Threading.Tasks;
+            using Microsoft.Data.Sqlite;
+            using Microsoft.EntityFrameworkCore;
+            using Cycle;
+            using Poly.Generated.Host;
+            using Poly.Runtime;
+
+            namespace SubscriptionProbe;
+            public static class Probe
+            {
+                private static void ExecuteScript(SqliteConnection connection, string script)
+                {
+                    using var command = connection.CreateCommand();
+                    command.CommandText = script;
+                    command.ExecuteNonQuery();
+                }
+
+                public static async Task<string> Execute()
+                {
+                    using var connection = new SqliteConnection("Data Source=:memory:");
+                    connection.Open();
+                    var options = new DbContextOptionsBuilder<CycleDbContext>().UseSqlite(connection).Options;
+                    using (var setup = new CycleDbContext(options))
+                        ExecuteScript(connection, setup.Database.GenerateCreateScript());
+
+                    var adapter = new Isub_Cycle_A_b_action_PingSubscriberAdapter(options);
+                    using (var db = new CycleDbContext(options))
+                    {
+                        var bActions = new BActions(db, adapter);
+                        var aActions = new AActions(db, adapter);
+                        var b = await bActions.CreateAsync("b1");
+                        if (!b.IsSuccess) return "create b failed: " + b.ErrorMessage;
+                        var a = await aActions.CreateAsync("a1", "b1");
+                        if (!a.IsSuccess) return "create a failed: " + a.ErrorMessage;
+                        var ping = await bActions.PingAsync("b1");
+                        if (ping.IsSuccess)
+                            return "ping should have failed";
+                        if (ping.Error?.Kind != DomainFailureKind.Cascade)
+                            return "wrong failure kind: " + ping.Error?.Kind;
+                        if (!(ping.Error?.Message ?? "").Contains("subscription cycle limit"))
+                            return "wrong failure message: " + ping.Error?.Message;
+                    }
+                    using (var verify = new CycleDbContext(options))
+                    {
+                        if (verify.Bs.Single().Count != 0L)
+                            return "b.count=" + verify.Bs.Single().Count;
+                    }
+                    return "ok";
+                }
+            }
+            """;
+        var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
+        var task = (Task<string>)assembly.GetType("SubscriptionProbe.Probe")!.GetMethod("Execute")!.Invoke(null, null)!;
+        await Assert.That(await task).IsEqualTo("ok");
+    }
+
+    [Test]
+    public async Task HostSubscriptionAdapter_CreationInSubscribedInitialStage_FiresConsumer() {
+        const string consumer = """
+            domain Consumer
+            uses sqlite
+            uses producer
+
+            Tracker: entity key(Id) {
+              Id: Text
+              run: Run optional
+              flag: Boolean default(false)
+              when run Draft { assign flag to true }
+            }
+            """;
+        var compiled = CompileDocs(("producer.poly", StagedProducer), ("consumer.poly", consumer));
+        const string probe = """
+            using System;
+            using System.Linq;
+            using System.Threading.Tasks;
+            using Microsoft.Data.Sqlite;
+            using Microsoft.EntityFrameworkCore;
+            using Poly.Generated.Host;
+            using Producer;
+            using Consumer;
+
+            namespace SubscriptionProbe;
+            public static class Probe
+            {
+                private static void ExecuteScript(SqliteConnection connection, string script)
+                {
+                    using var command = connection.CreateCommand();
+                    command.CommandText = script;
+                    command.ExecuteNonQuery();
+                }
+
+                public static async Task<string> Execute()
+                {
+                    using var connection = new SqliteConnection("Data Source=:memory:");
+                    connection.Open();
+                    var producerOptions = new DbContextOptionsBuilder<ProducerDbContext>().UseSqlite(connection).Options;
+                    var consumerOptions = new DbContextOptionsBuilder<ConsumerDbContext>().UseSqlite(connection).Options;
+                    using (var setup = new ProducerDbContext(producerOptions))
+                        ExecuteScript(connection, setup.Database.GenerateCreateScript());
+                    using (var setup = new ConsumerDbContext(consumerOptions))
+                        ExecuteScript(connection, setup.Database.GenerateCreateScript());
+
+                    using (var consumerDb = new ConsumerDbContext(consumerOptions))
+                    {
+                        var tracker = await new TrackerActions(consumerDb).CreateAsync("t1", "r1", false);
+                        if (!tracker.IsSuccess) return "create tracker failed: " + tracker.ErrorMessage;
+                    }
+                    var adapter = new Isub_Consumer_Tracker_run_stage_DraftSubscriberAdapter(consumerOptions);
+                    using (var producerDb = new ProducerDbContext(producerOptions))
+                    {
+                        var run = await new RunActions(producerDb, adapter).CreateAsync("r1");
+                        if (!run.IsSuccess) return "create run failed: " + run.Error?.Kind + " " + run.ErrorMessage;
+                    }
+                    using (var verify = new ConsumerDbContext(consumerOptions))
+                        return verify.Trackers.Single().Flag ? "ok" : "consumer did not fire";
+                }
+            }
+            """;
+        var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
+        var task = (Task<string>)assembly.GetType("SubscriptionProbe.Probe")!.GetMethod("Execute")!.Invoke(null, null)!;
+        await Assert.That(await task).IsEqualTo("ok");
+    }
+
+    [Test]
+    public async Task HostSubscriptionAdapter_CreationInUnsubscribedStage_DoesNotFireConsumer() {
+        const string consumer = """
+            domain Consumer
+            uses sqlite
+            uses producer
+
+            Tracker: entity key(Id) {
+              Id: Text
+              run: Run optional
+              flag: Boolean default(false)
+              when run Published { assign flag to true }
+            }
+            """;
+        var compiled = CompileDocs(("producer.poly", StagedProducer), ("consumer.poly", consumer));
+        const string probe = """
+            using System;
+            using System.Linq;
+            using System.Threading.Tasks;
+            using Microsoft.Data.Sqlite;
+            using Microsoft.EntityFrameworkCore;
+            using Poly.Generated.Host;
+            using Producer;
+            using Consumer;
+
+            namespace SubscriptionProbe;
+            public static class Probe
+            {
+                private static void ExecuteScript(SqliteConnection connection, string script)
+                {
+                    using var command = connection.CreateCommand();
+                    command.CommandText = script;
+                    command.ExecuteNonQuery();
+                }
+
+                public static async Task<string> Execute()
+                {
+                    using var connection = new SqliteConnection("Data Source=:memory:");
+                    connection.Open();
+                    var producerOptions = new DbContextOptionsBuilder<ProducerDbContext>().UseSqlite(connection).Options;
+                    var consumerOptions = new DbContextOptionsBuilder<ConsumerDbContext>().UseSqlite(connection).Options;
+                    using (var setup = new ProducerDbContext(producerOptions))
+                        ExecuteScript(connection, setup.Database.GenerateCreateScript());
+                    using (var setup = new ConsumerDbContext(consumerOptions))
+                        ExecuteScript(connection, setup.Database.GenerateCreateScript());
+
+                    using (var consumerDb = new ConsumerDbContext(consumerOptions))
+                    {
+                        var tracker = await new TrackerActions(consumerDb).CreateAsync("t1", "r1", false);
+                        if (!tracker.IsSuccess) return "create tracker failed: " + tracker.ErrorMessage;
+                    }
+                    using (var producerDb = new ProducerDbContext(producerOptions))
+                    {
+                        var run = await new RunActions(producerDb).CreateAsync("r1");
+                        if (!run.IsSuccess) return "create run failed: " + run.Error?.Kind + " " + run.ErrorMessage;
+                    }
+                    using (var verify = new ConsumerDbContext(consumerOptions))
+                        return verify.Trackers.Single().Flag ? "consumer fired in unsubscribed stage" : "ok";
+                }
+            }
+            """;
+        var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
+        var task = (Task<string>)assembly.GetType("SubscriptionProbe.Probe")!.GetMethod("Execute")!.Invoke(null, null)!;
+        await Assert.That(await task).IsEqualTo("ok");
+    }
+
+    [Test]
+    public async Task HostSubscriptionAdapter_SubscriptionWriteEnforcesStageRequire_AndSimulatorAgrees() {
+        const string producer = """
+            domain Producer
+            uses sqlite
+
+            public entity Run key(Id) {
+              Id: Text
+              public action Touch { }
+            }
+            """;
+        const string consumer = """
+            domain Consumer
+            uses sqlite
+            uses producer
+
+            Tracker: entity key(Id) {
+              Id: Text
+              run: Run optional
+              flagged: Boolean default(false)
+              NotFlagged: policy { flagged is false }
+              Open: stage require NotFlagged { }
+              when run Touch { assign flagged to true }
+            }
+            """;
+        var compiled = CompileDocs(("producer.poly", producer), ("consumer.poly", consumer));
+
+        var simulator = new WorkspaceSimulator(compiled);
+        var simRun = simulator.Create("producer", "Run", new Dictionary<string, object?> { ["Id"] = "r1" });
+        var simTracker = simulator.Create("consumer", "Tracker", new Dictionary<string, object?> { ["Id"] = "t1", ["runId"] = "r1" });
+        await Assert.That(simRun.Succeeded && simTracker.Succeeded).IsTrue().Because($"{simRun.Message} | {simTracker.Message}");
+        var simTouch = simulator.Invoke("producer", simRun.InstanceId!, "Touch");
+        await Assert.That(simTouch.Succeeded).IsFalse();
+        await Assert.That(simTouch.Failure?.Kind).IsEqualTo(Poly.DomainModeling.Lowering.FailureKind.Policy);
+        await Assert.That(BoolProperty(simulator, "consumer", simTracker.InstanceId!, "flagged")).IsFalse();
+
+        const string probe = """
+            using System;
+            using System.Linq;
+            using System.Threading.Tasks;
+            using Microsoft.Data.Sqlite;
+            using Microsoft.EntityFrameworkCore;
+            using Poly.Generated.Host;
+            using Poly.Runtime;
+            using Producer;
+            using Consumer;
+
+            namespace SubscriptionProbe;
+            public static class Probe
+            {
+                private static void ExecuteScript(SqliteConnection connection, string script)
+                {
+                    using var command = connection.CreateCommand();
+                    command.CommandText = script;
+                    command.ExecuteNonQuery();
+                }
+
+                public static async Task<string> Execute()
+                {
+                    using var connection = new SqliteConnection("Data Source=:memory:");
+                    connection.Open();
+                    var producerOptions = new DbContextOptionsBuilder<ProducerDbContext>().UseSqlite(connection).Options;
+                    var consumerOptions = new DbContextOptionsBuilder<ConsumerDbContext>().UseSqlite(connection).Options;
+                    using (var setup = new ProducerDbContext(producerOptions))
+                        ExecuteScript(connection, setup.Database.GenerateCreateScript());
+                    using (var setup = new ConsumerDbContext(consumerOptions))
+                        ExecuteScript(connection, setup.Database.GenerateCreateScript());
+
+                    using (var producerDb = new ProducerDbContext(producerOptions))
+                    using (var consumerDb = new ConsumerDbContext(consumerOptions))
+                    {
+                        var run = await new RunActions(producerDb).CreateAsync("r1");
+                        if (!run.IsSuccess) return "create run failed: " + run.ErrorMessage;
+                        var tracker = await new TrackerActions(consumerDb).CreateAsync("t1", "r1", false);
+                        if (!tracker.IsSuccess) return "create tracker failed: " + tracker.Error?.Kind + " " + tracker.ErrorMessage;
+                    }
+                    var adapter = new Isub_Consumer_Tracker_run_action_TouchSubscriberAdapter(consumerOptions);
+                    using (var producerDb = new ProducerDbContext(producerOptions))
+                    {
+                        var touch = await new RunActions(producerDb, adapter).TouchAsync("r1");
+                        if (touch.IsSuccess) return "touch should have failed";
+                        if (touch.Error?.Kind != DomainFailureKind.Policy)
+                            return "wrong failure kind: " + touch.Error?.Kind;
+                    }
+                    using (var verify = new ConsumerDbContext(consumerOptions))
+                        return verify.Trackers.Single().Flagged ? "subscriber was not rolled back" : "ok";
+                }
+            }
+            """;
+        var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
+        var task = (Task<string>)assembly.GetType("SubscriptionProbe.Probe")!.GetMethod("Execute")!.Invoke(null, null)!;
+        await Assert.That(await task).IsEqualTo("ok");
+    }
+
+    [Test]
+    public async Task SubscriptionVersion_ActionAndStageObservablesShareOneVersion_AndPersistAcrossReload() {
+        const string producer = """
+            domain Producer
+            uses sqlite
+
+            public entity Run key(Id) {
+              Id: Text
+              Draft: stage {
+                public action Go { transition to Published }
+              }
+              Published: stage { }
+            }
+            """;
+        const string consumer = """
+            domain Consumer
+            uses sqlite
+            uses producer
+
+            Tracker: entity key(Id) {
+              Id: Text
+              run: Run optional
+              seen: Number default(0)
+              publishedSeen: Boolean default(false)
+              when run Go { assign seen to seen + 1 }
+              when run Published { assign publishedSeen to true }
+            }
+            """;
+        var compiled = CompileDocs(("producer.poly", producer), ("consumer.poly", consumer));
+
+        var simulator = new WorkspaceSimulator(compiled);
+        var simRun = simulator.Create("producer", "Run", new Dictionary<string, object?> { ["Id"] = "r1" });
+        var simTracker = simulator.Create("consumer", "Tracker", new Dictionary<string, object?> { ["Id"] = "t1", ["runId"] = "r1" });
+        await Assert.That(simRun.Succeeded && simTracker.Succeeded).IsTrue().Because($"{simRun.Message} | {simTracker.Message}");
+        var simGo = simulator.Invoke("producer", simRun.InstanceId!, "Go");
+        await Assert.That(simGo.Succeeded).IsTrue().Because(simGo.Message ?? "");
+        await Assert.That(simGo.SubscriptionFacts.Count).IsEqualTo(2);
+        await Assert.That(simGo.SubscriptionFacts.All(fact => fact.Version == 1L)).IsTrue();
+        await Assert.That(Convert.ToInt64(simulator.FindInstance("consumer", simTracker.InstanceId!)!.Properties["seen"])).IsEqualTo(1L);
+        await Assert.That(BoolProperty(simulator, "consumer", simTracker.InstanceId!, "publishedSeen")).IsTrue();
+
+        const string probe = """
+            using System;
+            using System.Linq;
+            using System.Reflection;
+            using System.Threading.Tasks;
+            using Microsoft.Data.Sqlite;
+            using Microsoft.EntityFrameworkCore;
+            using Poly.Generated.Host;
+            using Producer;
+            using Consumer;
+
+            namespace SubscriptionProbe;
+            public static class Probe
+            {
+                private static void ExecuteScript(SqliteConnection connection, string script)
+                {
+                    using var command = connection.CreateCommand();
+                    command.CommandText = script;
+                    command.ExecuteNonQuery();
+                }
+
+                public static async Task<string> Execute()
+                {
+                    using var connection = new SqliteConnection("Data Source=:memory:");
+                    connection.Open();
+                    var producerOptions = new DbContextOptionsBuilder<ProducerDbContext>().UseSqlite(connection).Options;
+                    var consumerOptions = new DbContextOptionsBuilder<ConsumerDbContext>().UseSqlite(connection).Options;
+                    using (var setup = new ProducerDbContext(producerOptions))
+                        ExecuteScript(connection, setup.Database.GenerateCreateScript());
+                    using (var setup = new ConsumerDbContext(consumerOptions))
+                        ExecuteScript(connection, setup.Database.GenerateCreateScript());
+
+                    using (var consumerDb = new ConsumerDbContext(consumerOptions))
+                    {
+                        var tracker = await new TrackerActions(consumerDb).CreateAsync("t1", "r1", 0, false);
+                        if (!tracker.IsSuccess) return "create tracker failed: " + tracker.ErrorMessage;
+                    }
+                    var assembly = typeof(RunActions).Assembly;
+                    var adapters = assembly.GetTypes()
+                        .Where(type => type.Namespace == "Poly.Generated.Host" && type.Name.EndsWith("SubscriberAdapter", StringComparison.Ordinal))
+                        .Select(type => Activator.CreateInstance(type, consumerOptions)!)
+                        .ToList();
+                    using (var producerDb = new ProducerDbContext(producerOptions))
+                    {
+                        var ctor = typeof(RunActions).GetConstructors().OrderByDescending(c => c.GetParameters().Length).First();
+                        var args = ctor.GetParameters().Select(parameter =>
+                            parameter.ParameterType == typeof(ProducerDbContext)
+                                ? (object)producerDb
+                                : adapters.Single(adapter => parameter.ParameterType.IsInstanceOfType(adapter))).ToArray();
+                        var actions = (RunActions)ctor.Invoke(args);
+                        var created = await actions.CreateAsync("r1");
+                        if (!created.IsSuccess) return "create run failed: " + created.ErrorMessage;
+                        var go = await actions.GoAsync("r1");
+                        if (!go.IsSuccess) return "go failed: " + go.Error?.Kind + " " + go.ErrorMessage;
+                    }
+                    using (var verifyConsumer = new ConsumerDbContext(consumerOptions))
+                    {
+                        var tracker = verifyConsumer.Trackers.Single();
+                        if (tracker.Seen != 1L || !tracker.PublishedSeen)
+                            return "consumer state mismatch";
+                    }
+                    using var command = connection.CreateCommand();
+                    command.CommandText = "SELECT SubscriptionVersion FROM Runs";
+                    var version = Convert.ToInt64(command.ExecuteScalar());
+                    return version == 1L ? "ok" : "version=" + version;
+                }
+            }
+            """;
+        var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
+        var task = (Task<string>)assembly.GetType("SubscriptionProbe.Probe")!.GetMethod("Execute")!.Invoke(null, null)!;
+        await Assert.That(await task).IsEqualTo("ok");
+    }
+
+    [Test]
+    public async Task HostSubscriptionAdapter_NestedCrossDomainStageSubscription_ContinuesDepthFirst() {
+        const string midDomain = """
+            domain Mid
+            uses sqlite
+            uses producer
+
+            public entity Mid key(Id) {
+              Id: Text
+              run: Run optional
+              Draft: stage {
+                when run Publish { transition to Observed }
+              }
+              Observed: stage { }
+            }
+            """;
+        const string leafDomain = """
+            domain Leaf
+            uses sqlite
+            uses mid
+
+            LeafTracker: entity key(Id) {
+              Id: Text
+              mid: Mid optional
+              flag: Boolean default(false)
+              when mid Observed { assign flag to true }
+            }
+            """;
+        var compiled = CompileDocs(("producer.poly", Producer), ("mid.poly", midDomain), ("leaf.poly", leafDomain));
+        const string probe = """
+            using System;
+            using System.Linq;
+            using System.Threading.Tasks;
+            using Microsoft.Data.Sqlite;
+            using Microsoft.EntityFrameworkCore;
+            using Poly.Generated.Host;
+            using Producer;
+            using Mid;
+            using Leaf;
+
+            namespace SubscriptionProbe;
+            public static class Probe
+            {
+                private static void ExecuteScript(SqliteConnection connection, string script)
+                {
+                    using var command = connection.CreateCommand();
+                    command.CommandText = script;
+                    command.ExecuteNonQuery();
+                }
+
+                public static async Task<string> Execute()
+                {
+                    using var connection = new SqliteConnection("Data Source=:memory:");
+                    connection.Open();
+                    var producerOptions = new DbContextOptionsBuilder<ProducerDbContext>().UseSqlite(connection).Options;
+                    var midOptions = new DbContextOptionsBuilder<MidDbContext>().UseSqlite(connection).Options;
+                    var leafOptions = new DbContextOptionsBuilder<LeafDbContext>().UseSqlite(connection).Options;
+                    using (var setup = new ProducerDbContext(producerOptions))
+                        ExecuteScript(connection, setup.Database.GenerateCreateScript());
+                    using (var setup = new MidDbContext(midOptions))
+                        ExecuteScript(connection, setup.Database.GenerateCreateScript());
+                    using (var setup = new LeafDbContext(leafOptions))
+                        ExecuteScript(connection, setup.Database.GenerateCreateScript());
+
+                    var leafAdapter = new Isub_Leaf_LeafTracker_mid_stage_ObservedSubscriberAdapter(leafOptions);
+                    var midAdapter = new Isub_Mid_Mid_Draft_run_action_PublishSubscriberAdapter(midOptions, leafAdapter);
+                    using (var producerDb = new ProducerDbContext(producerOptions))
+                    using (var midDb = new MidDbContext(midOptions))
+                    using (var leafDb = new LeafDbContext(leafOptions))
+                    {
+                        var run = await new RunActions(producerDb, midAdapter).CreateAsync("r1");
+                        if (!run.IsSuccess) return "create run failed: " + run.ErrorMessage;
+                        var mid = await new MidActions(midDb, leafAdapter).CreateAsync("m1", "r1");
+                        if (!mid.IsSuccess) return "create mid failed: " + mid.ErrorMessage;
+                        var leaf = await new LeafTrackerActions(leafDb).CreateAsync("l1", "m1", false);
+                        if (!leaf.IsSuccess) return "create leaf failed: " + leaf.ErrorMessage;
+                    }
+                    using (var producerDb = new ProducerDbContext(producerOptions))
+                    {
+                        var publish = await new RunActions(producerDb, midAdapter).PublishAsync("r1");
+                        if (!publish.IsSuccess)
+                            return "publish failed: " + publish.Error?.Kind + " " + publish.ErrorMessage;
+                    }
+                    using (var verifyMid = new MidDbContext(midOptions))
+                    using (var verifyLeaf = new LeafDbContext(leafOptions))
+                    {
+                        if (verifyMid.Mids.Single().CurrentStage.ToString() != "Observed")
+                            return "mid stage=" + verifyMid.Mids.Single().CurrentStage;
+                        if (!verifyLeaf.LeafTrackers.Single().Flag)
+                            return "leaf did not fire";
+                    }
+                    return "ok";
+                }
+            }
+            """;
+        var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
+        var task = (Task<string>)assembly.GetType("SubscriptionProbe.Probe")!.GetMethod("Execute")!.Invoke(null, null)!;
+        await Assert.That(await task).IsEqualTo("ok");
+    }
+
+    [Test]
+    public async Task Workspace_SameDomainStageSubscription_EmitsNoDeadPublicHandlerOrDuplicateApply() {
+        const string authoring = """
+            domain Authoring
+            uses sqlite
+
+            Document: entity key(Id) {
+              Id: Text
+              revision: Number default(1)
+              proposals: many Proposal
+              when proposals Accepted { assign revision to revision + 1 }
+            }
+
+            Proposal: entity key(Id) {
+              Id: Text
+              document: Document via proposals
+              Open: stage {
+                Accept: action { transition to Accepted }
+              }
+              Accepted: stage { }
+            }
+            """;
+        var compiled = CompileDocs(("authoring.poly", authoring));
+        var (_, files) = CompileWorkspaceAssembly(compiled);
+        await Assert.That(files["Authoring/Document.cs"]).DoesNotContain("__ApplySubscription");
+        await Assert.That(files["Authoring/AuthoringHandlers.cs"]).DoesNotContain("__Subscription_");
+    }
+
+    [Test]
     public async Task HostSubscriptionAdapter_RequiredRelationshipEmptyKeyFailsRequired() {
         const string requiredConsumer = """
             domain Consumer

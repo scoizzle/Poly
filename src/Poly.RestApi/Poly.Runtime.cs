@@ -301,7 +301,7 @@ public static class DateTimeInstant
     public static DateTime? ToUtc(DateTime? value) => (value.HasValue ? DateTimeInstant.ToUtc(value.Value) : null);
 }
 
-/// <summary>Ambient storage transaction shared by synchronous cross-domain event propagation.</summary>
+/// <summary>Ambient storage transaction shared by synchronous cross-domain subscription propagation.</summary>
 public sealed class WorkspaceTransactionScope : System.IDisposable
 {
     private static readonly System.Threading.AsyncLocal<System.Data.Common.DbTransaction?> Current = new();
@@ -327,6 +327,119 @@ public sealed class WorkspaceTransactionScope : System.IDisposable
         var scope = new WorkspaceTransactionScope(Current.Value);
         Current.Value = transaction;
         return scope;
+    }
+
+    public void Dispose() {
+        if (_disposed)
+            return;
+        _disposed = true;
+        Current.Value = _previous;
+    }
+}
+
+/// <summary>
+/// Ambient per-group subscription guard: counts receiver occurrences per (subscriptionId, receiverKey)
+/// and coalesces duplicate deliveries of the same (subscriptionId, producerKey, version, receiverKey)
+/// fact within one synchronous subscription group.
+/// </summary>
+public sealed class WorkspaceSubscriptionGroup : System.IDisposable
+{
+    private sealed class State
+    {
+        public System.Collections.Generic.Dictionary<(string SubscriptionId, string ReceiverKey), int> Counts { get; } = new();
+        public System.Collections.Generic.HashSet<string> Delivered { get; } = new(StringComparer.Ordinal);
+    }
+
+    private static readonly System.Threading.AsyncLocal<State?> Current = new();
+    private readonly State _state;
+    private readonly bool _owner;
+    private bool _disposed;
+
+    private WorkspaceSubscriptionGroup(State state, bool owner) {
+        _state = state;
+        _owner = owner;
+    }
+
+    /// <summary>Enters the active subscription group, or starts a new one for this execution flow.</summary>
+    public static WorkspaceSubscriptionGroup Enter() {
+        if (Current.Value is { } active)
+            return new WorkspaceSubscriptionGroup(active, false);
+        var state = new State();
+        Current.Value = state;
+        return new WorkspaceSubscriptionGroup(state, true);
+    }
+
+    /// <summary>Records one receiver occurrence; returns a Cascade failure once the cycle limit is exceeded.</summary>
+    public DomainFailure? TryEnter(string subscriptionId, string receiverKey, int limit, string? elementPath = null) {
+        System.ArgumentNullException.ThrowIfNull(subscriptionId);
+        System.ArgumentNullException.ThrowIfNull(receiverKey);
+        var key = (subscriptionId, receiverKey);
+        _state.Counts.TryGetValue(key, out var count);
+        count++;
+        _state.Counts[key] = count;
+        if (count > limit)
+            return DomainFailure.Cascade(
+                $"subscription cycle limit {limit} exceeded for subscription '{subscriptionId}' on receiver '{receiverKey}'.",
+                elementPath);
+        return null;
+    }
+
+    /// <summary>Marks a delivered fact; returns false when the same fact was already delivered in this group.</summary>
+    public bool TryRecordDelivery(string subscriptionId, string producerKey, long version, string receiverKey) {
+        System.ArgumentNullException.ThrowIfNull(subscriptionId);
+        System.ArgumentNullException.ThrowIfNull(producerKey);
+        System.ArgumentNullException.ThrowIfNull(receiverKey);
+        return _state.Delivered.Add(KeyCodec.Canonical(subscriptionId, producerKey, version, receiverKey));
+    }
+
+    public void Dispose() {
+        if (_disposed || !_owner)
+            return;
+        _disposed = true;
+        Current.Value = null;
+    }
+}
+
+/// <summary>
+/// Ambient active DbContexts shared by nested subscription delivery in one execution flow.
+/// A nested same-domain subscription reuses the active producer context so it sees uncommitted
+/// changes and tracking state; disposal remains with the creator.
+/// </summary>
+public sealed class WorkspaceDbContextScope : System.IDisposable
+{
+    private static readonly System.Threading.AsyncLocal<System.Collections.Generic.List<Microsoft.EntityFrameworkCore.DbContext>?> Current = new();
+    private readonly System.Collections.Generic.List<Microsoft.EntityFrameworkCore.DbContext>? _previous;
+    private bool _disposed;
+
+    private WorkspaceDbContextScope(System.Collections.Generic.List<Microsoft.EntityFrameworkCore.DbContext>? previous) {
+        _previous = previous;
+    }
+
+    /// <summary>The active DbContexts in this execution flow, oldest first.</summary>
+    public static System.Collections.Generic.IReadOnlyList<Microsoft.EntityFrameworkCore.DbContext> Active =>
+        Current.Value is { } active ? active : System.Array.Empty<Microsoft.EntityFrameworkCore.DbContext>();
+
+    /// <summary>The most recently active context of type <typeparamref name="T"/>, or null.</summary>
+    public static T? TryGet<T>() where T : Microsoft.EntityFrameworkCore.DbContext {
+        if (Current.Value is not { } active)
+            return null;
+        for (var index = active.Count - 1; index >= 0; index--)
+            if (active[index] is T match)
+                return match;
+        return null;
+    }
+
+    /// <summary>Adds <paramref name="db"/> to the ambient active contexts; disposing restores the previous set.</summary>
+    public static WorkspaceDbContextScope Enter(Microsoft.EntityFrameworkCore.DbContext db) {
+        System.ArgumentNullException.ThrowIfNull(db);
+        var previous = Current.Value;
+        var next = previous is null
+            ? new System.Collections.Generic.List<Microsoft.EntityFrameworkCore.DbContext>()
+            : new System.Collections.Generic.List<Microsoft.EntityFrameworkCore.DbContext>(previous);
+        if (!next.Exists(candidate => System.Object.ReferenceEquals(candidate, db)))
+            next.Add(db);
+        Current.Value = next;
+        return new WorkspaceDbContextScope(previous);
     }
 
     public void Dispose() {
@@ -539,6 +652,33 @@ public static class PolyRuntimeStorage
     }
 
     /// <summary>
+    /// Saves pending changes on every active ambient DbContext inside the current transaction so a
+    /// cross-domain subscriber opening a fresh context for the same database sees producer writes.
+    /// </summary>
+    public static async System.Threading.Tasks.Task<DomainFailure?> FlushAmbientContextsAsync(System.Threading.CancellationToken ct) {
+        foreach (var context in WorkspaceDbContextScope.Active) {
+            if (!context.ChangeTracker.HasChanges())
+                continue;
+            try {
+                await context.SaveChangesAsync(ct).ConfigureAwait(false);
+            }
+            catch (Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException) {
+                context.ChangeTracker.Clear();
+                return DomainFailure.Conflict("Concurrency conflict while flushing the active workspace context before subscription dispatch; retry it.");
+            }
+            catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) {
+                context.ChangeTracker.Clear();
+                return DomainFailure.Constraint("Saving the active workspace context before subscription dispatch failed: " + (ex.InnerException?.Message ?? ex.Message));
+            }
+            catch (System.Exception) {
+                context.ChangeTracker.Clear();
+                throw;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>
     /// The atomicity guard for a direct cross-domain mutation: when a caller transaction is
     /// ambient, the producer context must join it before any write, so a later caller failure
     /// rolls back both sides. Returns a typed failure when the producer cannot join (different
@@ -589,17 +729,20 @@ public static class PolyRuntimeStorage
         var ambient = WorkspaceTransactionScope.CurrentTransaction;
         if (ambient != null) {
             EnlistAmbientTransaction(db, ambient);
+            using var contextScope = WorkspaceDbContextScope.Enter(db);
             return body();
         }
         var callerTransaction = db.Database.CurrentTransaction;
         if (callerTransaction != null) {
-            using (var callerScope = WorkspaceTransactionScope.Enter(callerTransaction.GetDbTransaction())) {
+            using (var callerScope = WorkspaceTransactionScope.Enter(callerTransaction.GetDbTransaction()))
+            using (var contextScope = WorkspaceDbContextScope.Enter(db)) {
                 return body();
             }
         }
         var transaction = db.Database.BeginTransaction();
         var scope = WorkspaceTransactionScope.Enter(transaction.GetDbTransaction());
         try {
+            using var contextScope = WorkspaceDbContextScope.Enter(db);
             var result = body();
             if (!result.IsSuccess) {
                 RollbackSharedTransaction(transaction);
@@ -634,17 +777,20 @@ public static class PolyRuntimeStorage
         var ambient = WorkspaceTransactionScope.CurrentTransaction;
         if (ambient != null) {
             EnlistAmbientTransaction(db, ambient);
+            using var contextScope = WorkspaceDbContextScope.Enter(db);
             return await body().ConfigureAwait(false);
         }
         var callerTransaction = db.Database.CurrentTransaction;
         if (callerTransaction != null) {
-            using (var callerScope = WorkspaceTransactionScope.Enter(callerTransaction.GetDbTransaction())) {
+            using (var callerScope = WorkspaceTransactionScope.Enter(callerTransaction.GetDbTransaction()))
+            using (var contextScope = WorkspaceDbContextScope.Enter(db)) {
                 return await body().ConfigureAwait(false);
             }
         }
         var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
         var scope = WorkspaceTransactionScope.Enter(transaction.GetDbTransaction());
         try {
+            using var contextScope = WorkspaceDbContextScope.Enter(db);
             var result = await body().ConfigureAwait(false);
             if (!result.IsSuccess) {
                 await RollbackSharedTransactionAsync(transaction).ConfigureAwait(false);

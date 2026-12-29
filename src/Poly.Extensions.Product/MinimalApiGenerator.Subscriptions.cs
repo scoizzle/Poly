@@ -27,7 +27,12 @@ public sealed partial class MinimalApiGenerator {
             .Where(entry =>
                 string.Equals(entry.ConsumerDomainName, _domain.Name, StringComparison.Ordinal)
                 && string.Equals(entry.ConsumerEntityName, entity.Name, StringComparison.Ordinal)
-                && DomainModuleLowering.SubscriptionPlanEntryLowerable(_domain, entry))
+                && DomainModuleLowering.SubscriptionPlanEntryLowerable(_domain, entry)
+                // A workspace keeps same-domain stage subscriptions on the existing in-process
+                // notification path; no host subscription adapter or duplicate public handler exists.
+                && !(DomainAccess.WorkspaceDomainApi(_domain)
+                    && entry.ObservableKind == SubscriptionObservableKind.Stage
+                    && string.Equals(entry.ProducerDomainName, _domain.Name, StringComparison.Ordinal)))
             .ToList() ?? [];
 
     private SubscriptionCarriedField ResolveSubscriptionCarriedField(SubscriptionPlanEntry entry, string name) {
@@ -298,6 +303,10 @@ public sealed partial class MinimalApiGenerator {
         executeUpdateStatement = null;
         if (entry.ConsumerStageName is not null)
             return false;
+        // Any stage requirement/policy (an entity stage invariant) needs the lowered Apply body's
+        // post-state check, so a bulk ExecuteUpdate must fall back to the row-wise path.
+        if (entity.Policies.Count != 0 || entity.Stages.Any(stage => stage.Policies.Count != 0))
+            return false;
         if (!TryCollectSubscriptionBulkAssignments(entity, store, entry, fields, out var assignments) || assignments.Count == 0)
             return false;
         var row = new Variable("x");
@@ -338,6 +347,68 @@ public sealed partial class MinimalApiGenerator {
         return true;
     }
 
+    private Node SubscriptionReceiverKey(Entity entity, StorageEntity store, Node row) {
+        var routeKey = RouteKeyFor(store);
+        Node keyExpr;
+        if (routeKey.Property is { } keyProperty) {
+            keyExpr = new Member(row, keyProperty.Name);
+        }
+        else {
+            var entryCall = new Invoke(new Member(Db, "Entry"), row);
+            keyExpr = new Member(
+                new Invoke(
+                    new Member(entryCall, "Property"),
+                    new Constant(DbContextGenerator.ShadowKeyName(entity, store))) {
+                    TypeArguments = [ClrTypeNode(routeKey.ClrType)],
+                },
+                "CurrentValue");
+        }
+        var text = new Invoke(
+            new Member(new TypeReference("System.Convert"), "ToString"),
+            keyExpr,
+            InvariantCulture());
+        return new SN.Coalesce(text, new Constant(""));
+    }
+
+    private static List<Node> SubscriptionRowGuardNodes(
+        Entity entity,
+        SubscriptionPlanEntry entry,
+        Node row,
+        Node aggregateId,
+        Node version,
+        Node group,
+        Node domainResultType,
+        Node receiverKey,
+        Node delivered,
+        Node cycleFailure,
+        Node receiverKeyExpression) => [
+        new Assignment(receiverKey, receiverKeyExpression),
+        new Assignment(
+            delivered,
+            new Invoke(
+                new Member(group, "TryRecordDelivery"),
+                new Constant(entry.SubscriptionId),
+                aggregateId,
+                version,
+                receiverKey)),
+        new IfStatement(
+            new SN.Not(delivered),
+            new Block([new ContinueStatement()])),
+        new Assignment(
+            cycleFailure,
+            new Invoke(
+                new Member(group, "TryEnter"),
+                new Constant(entry.SubscriptionId),
+                receiverKey,
+                new Constant(1000),
+                new Constant($"{entity.Name}.{entry.RelationshipName}"))),
+        new IfStatement(
+            new NotEqual(cycleFailure, new Constant(null!)),
+            new Block([new Return(new Invoke(
+                new Member(domainResultType, "Failure"),
+                new NullForgiving(cycleFailure)))])),
+    ];
+
     private MethodDefinitionNode? BuildSubscriptionHandlerMethod(
         Entity entity,
         SubscriptionPlanEntry entry,
@@ -362,6 +433,8 @@ public sealed partial class MinimalApiGenerator {
 
         var nodes = new List<Node>();
         var locals = new List<Node>();
+        var groupVar = new Variable("__subscriptionGroup");
+        var versionNode = new Variable("version");
         var failureVar = new Variable("failure") {
             DeclaredType = new OptionalTypeReference(new NamedTypeReference("DomainFailure", "Poly.Runtime")),
         };
@@ -418,9 +491,16 @@ public sealed partial class MinimalApiGenerator {
                     new Block([load])));
             }
             var trackedPredicate = SubscriptionReceiverPredicate(entity, entry, trackedEntityVar, aggregateId)!;
+            var trackedKeyVar = new Variable("trackedReceiverKey");
+            var trackedDeliveredVar = new Variable("trackedDelivered");
+            var trackedCycleFailureVar = new Variable("trackedCycleFailure");
             trackedBody.Add(new IfStatement(
                 new SN.Not(trackedPredicate),
                 new Block([new ContinueStatement()])));
+            trackedBody.AddRange(SubscriptionRowGuardNodes(
+                entity, entry, trackedEntityVar, aggregateId, versionNode, groupVar, domainResultType,
+                trackedKeyVar, trackedDeliveredVar, trackedCycleFailureVar,
+                SubscriptionReceiverKey(entity, store, trackedEntityVar)));
             trackedBody.Add(new Assignment(trackedChangedVar, new Constant(true)));
             trackedBody.Add(new Assignment(
                 trackedResultVar,
@@ -432,7 +512,8 @@ public sealed partial class MinimalApiGenerator {
             var trackedLoop = new ForEachLoop(
                 trackedEntryVar,
                 trackedEntriesVar,
-                new Block(trackedBody, [trackedEntityVar, trackedResultVar]));
+                new Block(trackedBody,
+                    [trackedEntityVar, trackedResultVar, trackedKeyVar, trackedDeliveredVar, trackedCycleFailureVar]));
             var relationalBody = new List<Node> {
                 new Assignment(trackedChangedVar, new Constant(false)),
                 new Assignment(
@@ -483,43 +564,63 @@ public sealed partial class MinimalApiGenerator {
             new Equal(new Member(entitiesVar, "Count"), new Constant(0)),
             new Block([new Return(SuccessExpression(domainResultType, true))])));
 
-        var orderedVar = new Variable("ordered");
-        locals.Add(orderedVar);
         var routeKey = RouteKeyFor(store);
-        Node orderByCall;
-        if (routeKey.Property is { } keyProperty) {
-            var selector = new Lambda([new Parameter("o")], new Member(new Variable("o"), keyProperty.Name));
-            orderByCall = string.Equals(routeKey.ClrType, "string", StringComparison.Ordinal)
-                ? new Invoke(new Member(entitiesVar, "OrderBy"), selector,
-                    new Member(new TypeReference("System.StringComparer"), "Ordinal"))
-                : new Invoke(new Member(entitiesVar, "OrderBy"), selector);
+        Node ReceiverKeyOf(Node row) {
+            if (routeKey.Property is { } keyProperty)
+                return new Member(row, keyProperty.Name);
+            var entryCall = new Invoke(new Member(Db, "Entry"), row);
+            return new Member(
+                new Invoke(
+                    new Member(entryCall, "Property"),
+                    new Constant(DbContextGenerator.ShadowKeyName(entity, store))) {
+                    TypeArguments = [ClrTypeNode(routeKey.ClrType)],
+                },
+                "CurrentValue");
+        }
+        var first = new Variable("a");
+        var second = new Variable("b");
+        Node compare;
+        if (string.Equals(routeKey.ClrType, "string", StringComparison.Ordinal)) {
+            compare = new Invoke(
+                new Member(new Member(new NamedTypeReference("System.StringComparer"), "Ordinal"), "Compare"),
+                ReceiverKeyOf(first),
+                ReceiverKeyOf(second));
         }
         else {
-            var oVar = new Variable("o");
-            var entryCall = new Invoke(new Member(Db, "Entry"), oVar);
-            var propertyValue = new Invoke(
-                new Member(entryCall, "Property"),
-                new Constant(DbContextGenerator.ShadowKeyName(entity, store))) {
-                TypeArguments = [ClrTypeNode(routeKey.ClrType)],
-            };
-            orderByCall = new Invoke(
-                new Member(entitiesVar, "OrderBy"),
-                new Lambda([new Parameter("o")], new Member(propertyValue, "CurrentValue")));
+            compare = new Invoke(
+                new Member(
+                    new Member(
+                        new NamedTypeReference("System.Collections.Generic.Comparer", TypeArguments: [ClrTypeNode(routeKey.ClrType)]),
+                        "Default"),
+                    "Compare"),
+                ReceiverKeyOf(first),
+                ReceiverKeyOf(second));
         }
-        nodes.Add(new Assignment(orderedVar, new Invoke(new Member(orderByCall, "ToList"))));
+        nodes.Add(new Invoke(
+            new Member(entitiesVar, "Sort"),
+            new Lambda([new Parameter("a"), new Parameter("b")], compare)
+        ));
 
         var loopEntityVar = new Variable("entity");
         var loopResultVar = new Variable("rowResult");
-        var loopBody = new List<Node> {
-            new Assignment(
-                loopResultVar,
-                AwaitIfAsync(entity.Name, applyMethodName,
-                    new Invoke(new Member(loopEntityVar, applyMethodName), [.. applyArgs]))),
-            new IfStatement(
-                new SN.Not(new Member(loopResultVar, "IsSuccess")),
-                new Block([new Return(loopResultVar)])),
-        };
-        nodes.Add(new ForEachLoop(loopEntityVar, orderedVar, new Block(loopBody, [loopResultVar])));
+        var loopReceiverKeyVar = new Variable("rowReceiverKey");
+        var loopDeliveredVar = new Variable("rowDelivered");
+        var loopCycleFailureVar = new Variable("rowCycleFailure");
+        var loopBody = new List<Node>();
+        loopBody.AddRange(SubscriptionRowGuardNodes(
+            entity, entry, loopEntityVar, aggregateId, versionNode, groupVar, domainResultType,
+            loopReceiverKeyVar, loopDeliveredVar, loopCycleFailureVar,
+            SubscriptionReceiverKey(entity, store, loopEntityVar)));
+        loopBody.Add(new Assignment(
+            loopResultVar,
+            AwaitIfAsync(entity.Name, applyMethodName,
+                new Invoke(new Member(loopEntityVar, applyMethodName), [.. applyArgs]))));
+        loopBody.Add(new IfStatement(
+            new SN.Not(new Member(loopResultVar, "IsSuccess")),
+            new Block([new Return(loopResultVar)])));
+        nodes.Add(new ForEachLoop(loopEntityVar, entitiesVar,
+            new Block(loopBody,
+                [loopResultVar, loopReceiverKeyVar, loopDeliveredVar, loopCycleFailureVar])));
 
         if (!EffectsAreReadOnly(entry.Effects)) {
             if (!usesFailure)
@@ -535,14 +636,11 @@ public sealed partial class MinimalApiGenerator {
             SubscriptionHookFacts.ConsumerActionMethodName(entry.SubscriptionId),
             taskType,
             parameters,
-            new Block(nodes, locals),
+            new UsingStatement(
+                new Assignment(groupVar, new Invoke(
+                    new Member(new NamedTypeReference("WorkspaceSubscriptionGroup", "Poly.Runtime"), "Enter"))),
+                new Block(nodes, locals)),
             IsAsync: true);
-        return method with {
-            Attributes = [
-                new AttributeNode(
-                    "System.Diagnostics.CodeAnalysis.SuppressMessage(\"Style\", \"IDE0060:Remove unused parameter\", Justification = \"Generated subscription handler signature carries version for adapter parity.\")",
-                    [])
-            ],
-        };
+        return method;
     }
 }

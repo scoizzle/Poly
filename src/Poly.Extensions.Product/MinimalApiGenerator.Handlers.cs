@@ -201,13 +201,25 @@ public sealed partial class MinimalApiGenerator {
         _actionLoadRecords.Clear();
         _actionLoadRecordNames.Clear();
         _actionLoadRecordNames.Add($"{entity.Name}Actions");
-        if (createsDirectly && BuildCreateHandlerMethod(entity, dbContextName) is { } createMethod)
-            methods.Add(createMethod);
         var subscriptionEntries = SubscriptionPlanEntriesFor(entity);
         var dependencyCalls = new List<(string MethodName, IReadOnlySet<string> Authored)>(
             actions.Select(action => (
                 action.Name,
                 (IReadOnlySet<string>)action.Parameters.Select(parameter => parameter.Name).ToHashSet(StringComparer.Ordinal))));
+        if (createsDirectly && DomainModuleLowering.EntityCreateDispatchesSubscriptionHook(_domain, entity)) {
+            var createModule = ModuleMethod(entity, "Create");
+            var createAuthored = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var parameter in createModule?.Parameters ?? []) {
+                if (string.Equals(parameter.Name, "db", StringComparison.Ordinal)
+                    || IsStoragePortType(parameter.TypeReference))
+                    continue;
+                if (ContractInterfaceName(parameter.TypeReference) is { } interfaceName
+                    && IsContractInterface(interfaceName))
+                    continue;
+                createAuthored.Add(parameter.Name);
+            }
+            dependencyCalls.Add(("Create", createAuthored));
+        }
         foreach (var entry in subscriptionEntries) {
             var authored = new HashSet<string>(StringComparer.Ordinal);
             for (var index = 0; index < entry.CarriedFields.Count; index++)
@@ -215,6 +227,8 @@ public sealed partial class MinimalApiGenerator {
             dependencyCalls.Add((SubscriptionHookFacts.ApplyMethodName(entry.SubscriptionId), authored));
         }
         var dependencies = CollectContractDependencies(entity, dependencyCalls);
+        if (createsDirectly && BuildCreateHandlerMethod(entity, dbContextName, dependencies) is { } createMethod)
+            methods.Add(createMethod);
         foreach (var action in actions) {
             if (BuildActionHandlerMethod(entity, action, dbContextName, dependencies) is { } method)
                 methods.Add(method);
@@ -316,7 +330,8 @@ public sealed partial class MinimalApiGenerator {
     private Parameter CancellationTokenParameter() =>
         new("ct", new NamedTypeReference(CancellationTokenTypeName), new Default());
 
-    private MethodDefinitionNode? BuildCreateHandlerMethod(Entity entity, string dbContextName) {
+    private MethodDefinitionNode? BuildCreateHandlerMethod(Entity entity, string dbContextName,
+        IReadOnlyDictionary<string, ContractDependency> dependencies) {
         var store = GetStorageEntity(entity);
         var key = RouteKeyFor(store);
         var plan = CreateHandlerPlanFor(entity);
@@ -337,7 +352,7 @@ public sealed partial class MinimalApiGenerator {
                 ? new Variable(entityRef.LocalName)
                 : new Constant(null!);
         }
-        var callArgs = BuildCreateCallArgs(entity, Scalar, Link, passAllScalars: true)
+        var callArgs = BuildCreateCallArgs(entity, Scalar, Link, passAllScalars: true, dependencies)
             .Select(arg => arg is Variable { Name: "db" } ? (Node)Db : arg)
             .ToList();
         var resultVar = new Variable("result");
@@ -407,11 +422,26 @@ public sealed partial class MinimalApiGenerator {
             new Equal(failureVar, new Constant(null!)),
             resultVar,
             new Invoke(new Member(resultType, "Failure"), failureVar))));
+        List<Node> bodyLocals = [.. locals, resultVar, failureVar];
+        if (DomainModuleLowering.EntityCreateDispatchesSubscriptionHook(_domain, entity)) {
+            var lambda = new Lambda([], new Block(nodes, bodyLocals)) { IsAsync = true };
+            var call = new Invoke(
+                new Member(new NamedTypeReference("PolyRuntimeStorage", "Poly.Runtime"), "RunEventTransactionAsync"),
+                [Db, lambda, new Variable("ct")]) {
+                TypeArguments = [new NamedTypeReference(entity.Name)],
+            };
+            return new MethodDefinitionNode(
+                CreateHandlerMethodName(entity),
+                new NamedTypeReference(TaskTypeName, TypeArguments: [resultType]),
+                parameters,
+                new Block([new Return(ConfiguredAwait(call))]),
+                IsAsync: true);
+        }
         return new MethodDefinitionNode(
             CreateHandlerMethodName(entity),
             new NamedTypeReference(TaskTypeName, TypeArguments: [resultType]),
             parameters,
-            new Block(nodes, [.. locals, resultVar, failureVar]),
+            new Block(nodes, bodyLocals),
             IsAsync: true);
     }
 
@@ -444,6 +474,9 @@ public sealed partial class MinimalApiGenerator {
         if (method?.Parameters is { Count: > 0 } moduleParameters) {
             foreach (var parameter in moduleParameters) {
                 if (string.Equals(parameter.Name, "db", StringComparison.Ordinal) || IsStoragePortType(parameter.TypeReference))
+                    continue;
+                if (ContractInterfaceName(parameter.TypeReference) is { } interfaceName
+                    && IsContractInterface(interfaceName))
                     continue;
                 refSlots.TryGetValue(parameter.Name, out var slot);
                 raw.Add((parameter.Name, parameter.TypeReference, slot));

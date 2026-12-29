@@ -53,6 +53,18 @@ public sealed partial class DomainModuleLowering {
             || (hook.ObservableKind == SubscriptionObservableKind.Stage
                 && variants.Any(variant => ActionReachesStage(variant, hook.ObservableName))))];
 
+    private static IReadOnlyList<SubscriptionHook> SubscriptionHooksForCreate(
+        IReadOnlyList<SubscriptionHook> hooks, Entity entity) =>
+        entity.InitialStage is { } initial
+            ? [.. hooks.Where(hook =>
+                hook.ObservableKind == SubscriptionObservableKind.Stage
+                && string.Equals(hook.ObservableName, initial.Name, StringComparison.Ordinal))]
+            : [];
+
+    /// <summary>True when creating this entity fires at least one subscriber-only subscription hook.</summary>
+    public static bool EntityCreateDispatchesSubscriptionHook(Domain domain, Entity entity) =>
+        SubscriptionHooksForCreate(SubscriptionHooksForEntity(domain, entity), entity).Count > 0;
+
     /// <summary>
     /// True when lowering dispatches at least one subscriber-only subscription hook from this
     /// action on this entity.
@@ -260,7 +272,12 @@ public sealed partial class DomainModuleLowering {
         foreach (var entry in plan.Entries) {
             if (!string.Equals(entry.ConsumerDomainName, domain.Name, StringComparison.Ordinal)
                 || !string.Equals(entry.ConsumerEntityName, entity.Name, StringComparison.Ordinal)
-                || !SubscriptionPlanEntryLowerable(domain, entry))
+                || !SubscriptionPlanEntryLowerable(domain, entry)
+                // A workspace keeps same-domain stage entries on the existing in-process
+                // notification path; no duplicate Apply method is lowered for them.
+                || (DomainAccess.WorkspaceDomainApi(domain)
+                    && entry.ObservableKind == SubscriptionObservableKind.Stage
+                    && string.Equals(entry.ProducerDomainName, domain.Name, StringComparison.Ordinal)))
                 continue;
             var fields = ResolveSubscriptionCarriedFields(domain, metadata, entry);
             var parameters = new List<Parameter>();
@@ -308,20 +325,57 @@ public sealed partial class DomainModuleLowering {
                 handlerBody = new Block([]);
             }
 
-            if (entry.ConsumerStageName is { Length: > 0 } consumerStage && stageEnumTypeName is not null) {
-                var stageGate = new IfStatement(
+            var domainResultType = new NamedTypeReference("DomainResult");
+            var methodName = SubscriptionHookFacts.ApplyMethodName(entry.SubscriptionId);
+            // A subscription write that transitions the receiver into a subscribed stage fires
+            // that stage's producer hook, sharing the one new version for this mutation.
+            var applyHooks = entry.Effects.Count == 0
+                ? []
+                : SubscriptionHooksForEntity(domain, entity)
+                    .Where(hook => hook.ObservableKind == SubscriptionObservableKind.Stage
+                        && EffectsReachStage(entry.Effects, hook.ObservableName))
+                    .ToList();
+            var dispatch = BuildSubscriptionDispatch(
+                domain, entity, action: null, applyHooks, new ThisReference(), domainResultType,
+                stageEnumTypeName, $"{entity.Name}.{methodName}", metadata, methods, dispatchName: methodName);
+
+            var stageGate = entry.ConsumerStageName is { Length: > 0 } consumerStage && stageEnumTypeName is not null
+                ? new IfStatement(
                     new NotEqual(
                         new Member(new ThisReference(), "CurrentStage"),
                         new Member(new NamedTypeReference(stageEnumTypeName), consumerStage)),
-                    new Block([DomainResultSuccess()]));
-                handlerBody = Prefixed([stageGate], handlerBody);
+                    new Block([DomainResultSuccess()]))
+                : null;
+
+            var bodyNodes = new List<Node>();
+            var bodyLocals = new List<Node>();
+            bodyNodes.AddRange(dispatch.Prologue);
+            if (stageGate is not null)
+                bodyNodes.Add(stageGate);
+            if (handlerBody is Block effectsBlock) {
+                bodyNodes.AddRange(effectsBlock.Nodes);
+                bodyLocals.AddRange(effectsBlock.Variables);
+            }
+            else {
+                bodyNodes.Add(handlerBody);
             }
 
-            handlerBody = WithSuccessTail(handlerBody);
-            var methodName = SubscriptionHookFacts.ApplyMethodName(entry.SubscriptionId);
+            // Commit-time guarantees: a subscription write is judged by the stage it lands in,
+            // just like an action post-state, so stage requirements and policies cannot be bypassed.
+            bodyNodes.AddRange(StagePolicyGuards(
+                action: null, entity, policyStageName: null, stageEnumTypeName,
+                subject: new ThisReference(),
+                messageSuffix: stage => $" It would leave stage '{stage.Name}' invalid.",
+                resultType: domainResultType,
+                failureReturn: spec => FailureLowering.Return(domainResultType, spec),
+                domain, metadata, actionNameOverride: methodName));
+            bodyNodes.AddRange(dispatch.Success);
+            bodyLocals.AddRange(dispatch.Locals);
+
+            handlerBody = WithSuccessTail(new Block(bodyNodes, bodyLocals));
             methods.Add(new MethodDefinitionNode(
                 methodName,
-                new NamedTypeReference("DomainResult"),
+                domainResultType,
                 Parameters: parameters.Count > 0 ? parameters : null,
                 Body: handlerBody,
                 AccessModifier: AccessModifier.Internal));

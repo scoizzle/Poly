@@ -637,17 +637,17 @@ public sealed class WorkspaceSimulator {
         if (!outcome.Succeeded)
             return StepFailure("invoke", state.Id, instanceId, outcome.Failure, outcome.Error ?? "Action failed.");
         state.Revision++;
-        if (ActionDispatchesSubscription(state, target, actionName))
-            state.AdvanceVersion(target.Id);
         var stageAfter = StageOf(state.Domain, target);
-        var version = state.VersionOf(target.Id);
+        var nextVersion = state.VersionOf(target.Id) + 1;
         List<WorkspaceSubscriptionFact> ownFacts = [];
         if (triggerSubscriptions) {
             var (observedFacts, factFailure) = ObserveActionFacts(
-                state, target, actionName, stageBefore, stageAfter, version, hop: 0);
+                state, target, actionName, stageBefore, stageAfter, nextVersion, hop: 0);
             if (factFailure is not null)
                 return StepFailure("invoke", state.Id, instanceId, factFailure, factFailure.Message);
             ownFacts = observedFacts;
+            if (ownFacts.Count > 0)
+                state.AdvanceVersion(target.Id);
         }
         var factsToRecord = new List<WorkspaceSubscriptionFact>();
         if (triggerSubscriptions)
@@ -794,15 +794,15 @@ public sealed class WorkspaceSimulator {
             return CrossDomainFailure(failure.Kind, failure.Message, failure.ElementPath ?? path, failure.Guard);
         }
         producer.Revision++;
-        if (ActionDispatchesSubscription(producer, instance, action.Name))
-            producer.AdvanceVersion(instance.Id);
         var stageAfter = StageOf(producer.Domain, instance);
-        var version = producer.VersionOf(instance.Id);
+        var nextVersion = producer.VersionOf(instance.Id) + 1;
         var (facts, factFailure) = ObserveActionFacts(
-            producer, instance, action.Name, stageBefore, stageAfter, version, hop: 0);
+            producer, instance, action.Name, stageBefore, stageAfter, nextVersion, hop: 0);
         if (factFailure is not null)
             return CrossDomainFailure(factFailure.Kind, factFailure.Message,
                 factFailure.ElementPath ?? path, factFailure.Guard);
+        if (facts.Count > 0)
+            producer.AdvanceVersion(instance.Id);
         foreach (var fact in facts)
             _pendingCrossDomainFacts.Add(fact);
         return action.ResultType is null

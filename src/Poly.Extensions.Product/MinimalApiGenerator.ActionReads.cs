@@ -226,7 +226,11 @@ public sealed partial class MinimalApiGenerator {
             var boundKeys = new List<string>();
             if (entry.PeerBinding is { Length: > 0 } peerBinding)
                 boundKeys.Add(peerBinding);
-            if (entry.RelationshipName is { Length: > 0 } relationshipName)
+            // A local receiver relationship is a navigation the Apply body may traverse
+            // (for example `invoke b.Ping`); scan it onto `this` so the host loads it.
+            // Imported contract targets have no local navigation to load.
+            if (entry.RelationshipName is { Length: > 0 } relationshipName
+                && !_entities.ContainsKey(entry.ProducerEntityName))
                 boundKeys.Add(relationshipName);
             var peerRoot = Root("__peer", entry.ProducerEntityName);
             var previous = new Dictionary<string, ScanContext?>(StringComparer.Ordinal);

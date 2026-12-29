@@ -448,15 +448,18 @@ public sealed partial class MinimalApiGenerator {
     /// puts it, so it is woven into the slot arguments rather than appended.
     /// </summary>
     private List<Node> BuildCreateCallArgs(Entity entity, Func<Property, Node> scalar, Func<CreateSlot, Node>? link = null,
-        bool passAllScalars = false) {
+        bool passAllScalars = false, IReadOnlyDictionary<string, ContractDependency>? dependencies = null) {
         var declared = BuildCreateArgs(entity, scalar, link, passAllScalars);
         var slotsByName = GetCreateSlots(entity)
             .GroupBy(slot => DomainTypeMapping.ToCamelCase(slot.Name), StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
-        var method = RuntimeAnalysisCache.Session(_domain).ConstraintCompilers.Count == 0
-            ? null
-            : ModuleMethod(entity, "Create");
-        if (method?.Parameters is not { Count: > 0 } parameters)
+        var method = ModuleMethod(entity, "Create");
+        var needsModule = RuntimeAnalysisCache.Session(_domain).ConstraintCompilers.Count > 0
+            || (method?.Parameters is { Count: > 0 } candidateParameters
+                && candidateParameters.Any(parameter =>
+                    ContractInterfaceName(parameter.TypeReference) is { } interfaceName
+                    && IsContractInterface(interfaceName)));
+        if (!needsModule || method?.Parameters is not { Count: > 0 } parameters)
             return [.. declared.Values];
 
         var result = new List<Node>(parameters.Count);
@@ -479,11 +482,20 @@ public sealed partial class MinimalApiGenerator {
                 result.Add(argument);
                 continue;
             }
-            if (!string.Equals(parameter.Name, "db", StringComparison.Ordinal))
-                throw new InvalidOperationException(
-                    $"Create on '{entity.Name}' requires contributed parameter '{parameter.Name}', "
-                    + "which the host cannot supply.");
-            result.Add(new Variable("db"));
+            if (string.Equals(parameter.Name, "db", StringComparison.Ordinal)) {
+                result.Add(new Variable("db"));
+                continue;
+            }
+            if (ContractInterfaceName(parameter.TypeReference) is { } interfaceName
+                && IsContractInterface(interfaceName)
+                && dependencies is not null
+                && dependencies.TryGetValue(interfaceName, out var dependency)) {
+                result.Add(new Variable(dependency.FieldName));
+                continue;
+            }
+            throw new InvalidOperationException(
+                $"Create on '{entity.Name}' requires contributed parameter '{parameter.Name}', "
+                + "which the host cannot supply.");
         }
         return result;
     }

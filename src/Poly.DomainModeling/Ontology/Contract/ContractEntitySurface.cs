@@ -30,4 +30,13 @@ public sealed record ContractEntitySurface(
     string Entity,
     IReadOnlyList<ContractEntityAction> Actions,
     IReadOnlyList<ContractEntityField> Fields,
-    IReadOnlyList<string> Policies);
+    IReadOnlyList<string> Policies) {
+    /// <summary>
+    /// The public entity's stage names in declaration order. Exported so a cross-domain
+    /// subscriber can resolve a stage-entry observable against the imported public surface.
+    /// </summary>
+    public IReadOnlyList<string> Stages { get; init; } = [];
+
+    /// <summary>The public entity's designated initial stage name, when it has stages.</summary>
+    public string? InitialStage { get; init; }
+}

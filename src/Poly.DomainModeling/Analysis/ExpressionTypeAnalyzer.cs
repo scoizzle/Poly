@@ -218,9 +218,38 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
 
     /// <summary>A subscription's effects read its peer binder (<c>when Rel Stage as o</c>) as the relationship's target.</summary>
     private static Dictionary<string, string> PeerScope(
-        AnalysisContext context, string entityName, Dictionary<string, string> props, StageSubscription subscription) =>
-        WithBinder(props, subscription.PeerBinding,
-            subscription.PeerBinding is null ? null : ResolveRelationshipTargetTypeName(context, entityName, subscription.RelationshipName));
+        AnalysisContext context, string entityName, Dictionary<string, string> props, StageSubscription subscription) {
+        if (subscription.PeerBinding is not { Length: > 0 } binder)
+            return props;
+        var targetTypeName = ResolveRelationshipTargetTypeName(context, entityName, subscription.RelationshipName);
+        var domain = context.GetTypeLookup()?.Domain;
+        var owner = domain?.Types.OfType<Entity>().FirstOrDefault(entity =>
+            string.Equals(entity.Name, entityName, StringComparison.Ordinal));
+        if (domain is not null && owner is not null
+            && owner.Navigations.FirstOrDefault(navigation =>
+                string.Equals(navigation.Name, subscription.RelationshipName, StringComparison.Ordinal)) is { } relationship
+            && DirectRelationshipFacts.TryResolveTarget(domain, relationship, out var contract, out var key)) {
+            var surface = contract.EntitySurfaces.FirstOrDefault(candidate =>
+                string.Equals(candidate.Entity, key.Entity, StringComparison.Ordinal));
+            if (surface is not null) {
+                string? derivedName = null;
+                if (DirectRelationshipFacts.TryResolveDerivedKey(domain, relationship, context, out var derived))
+                    derivedName = derived.Property.Name;
+                var target = new CrossDomainAccessTarget(
+                    key.Entity,
+                    contract,
+                    key,
+                    surface,
+                    CrossDomainAccessSourceKind.Relationship,
+                    relationship.Name,
+                    derivedName,
+                    null,
+                    key.KeyFields);
+                return WithBinder(props, binder, targetTypeName ?? key.Entity, target);
+            }
+        }
+        return WithBinder(props, binder, targetTypeName);
+    }
 
     private static Dictionary<string, string>? ParamsOf(Action action) =>
         action.Parameters.Count > 0
@@ -600,6 +629,14 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
         error = null;
         if (context.GetTypeLookup()?.Domain is not { } domain || props is not EntityScope scope)
             return CrossDomainRootStatus.NotCrossDomain;
+        if (scope.CrossDomainBinders.TryGetValue(rootName, out var binderTarget)) {
+            if (binderTarget.Surface is null) {
+                error = $"Imported entity '{binderTarget.Entity}' from contract '{binderTarget.Contract.Name}' exports no direct-call surface; cannot read '{rootName}'.";
+                return CrossDomainRootStatus.UnsupportedImportedTarget;
+            }
+            target = binderTarget;
+            return CrossDomainRootStatus.Resolved;
+        }
         if (IsLocalScopeShadow(props, parameters, rootName))
             return CrossDomainRootStatus.NotCrossDomain;
         var status = CrossDomainAccess.ResolveRoot(domain, scope.Entity, parameters, rootName, out var resolved, out error);

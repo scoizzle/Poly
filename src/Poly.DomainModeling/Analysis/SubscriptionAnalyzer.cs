@@ -201,7 +201,7 @@ internal sealed class SubscriptionAnalyzer : INodeAnalyzer {
         if (subscription.StageNames.Count == 0) {
             context.ReportError(
                 subscription,
-                "Stage subscription must target at least one stage name.",
+                "Stage subscription must target at least one stage or action name.",
                 DomainModelDiagnosticCodes.SubscriptionContractMismatch);
             return;
         }
@@ -210,7 +210,7 @@ internal sealed class SubscriptionAnalyzer : INodeAnalyzer {
             if (string.IsNullOrWhiteSpace(sn)) {
                 context.ReportError(
                     subscription,
-                    "Stage subscription contains an empty stage name.",
+                    "Stage subscription contains an empty stage or action name.",
                     DomainModelDiagnosticCodes.SubscriptionContractMismatch);
             }
         }
@@ -223,12 +223,8 @@ internal sealed class SubscriptionAnalyzer : INodeAnalyzer {
         }
 
         // ── Relationship resolution ──────────────────────────────
-        // amu-w1-3: catalog/RLM name resolve (no domain.Relationships scan).
-        var relLookup = ResolveRelationshipLookup(context, domain);
-        if (relLookup is null) return; // bag unavailable — skip (no false positive)
-        var relationship = relLookup.TryGetRelationship(entity.Name, subscription.RelationshipName, out var rel)
-            ? rel
-            : null;
+        var relationship = entity.Navigations.FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, subscription.RelationshipName, StringComparison.Ordinal));
 
         if (relationship is null) {
             context.ReportError(
@@ -239,46 +235,95 @@ internal sealed class SubscriptionAnalyzer : INodeAnalyzer {
             return;
         }
 
-        // ── Target entity resolution ─────────────────────────────
-        if (!lookup.Types.TryGetValue(relationship.Target.TypeName, out var targetType) || targetType is not Entity targetEntity) {
-            context.ReportError(
-                subscription,
-                $"Stage subscription targets entity '{relationship.Target.TypeName}' via relationship " +
-                $"'{subscription.RelationshipName}', but that entity does not exist in the domain.",
-                DomainModelDiagnosticCodes.SubscriptionContractMismatch);
+        if (!SubscriptionPlanFacts.TryResolveRelationship(
+                domain, entity, subscription.RelationshipName, context, out var relation)) {
+            if (relation is not null && !string.IsNullOrWhiteSpace(relation.Error)) {
+                context.ReportError(
+                    subscription,
+                    relation.Error,
+                    DomainModelDiagnosticCodes.SubscriptionContractMismatch);
+            }
+            else {
+                context.ReportError(
+                    subscription,
+                    $"Stage subscription targets entity '{relationship.Target.TypeName}' via relationship " +
+                    $"'{subscription.RelationshipName}', but that entity does not exist in the domain.",
+                    DomainModelDiagnosticCodes.SubscriptionContractMismatch);
+            }
             return;
         }
 
-        // ── Target stage existence ───────────────────────────────
-        foreach (var stageName in subscription.StageNames) {
-            if (!targetEntity.Stages.Any(s => string.Equals(s.Name, stageName, StringComparison.Ordinal))) {
-                context.ReportError(
-                    subscription,
-                    $"Stage subscription references stage '{stageName}' on entity '{targetEntity.Name}' " +
-                    $"via relationship '{subscription.RelationshipName}', but that stage does not exist on the target entity. " +
-                    $"Available stages: {string.Join(", ", targetEntity.Stages.Select(s => s.Name))}",
-                    DomainModelDiagnosticCodes.SubscriptionContractMismatch);
+        // ── Observable resolution: each name is a stage entry or action completion ──
+        var resolvedStages = new List<string>();
+        foreach (var observableName in subscription.StageNames.Distinct(StringComparer.Ordinal)) {
+            if (string.IsNullOrWhiteSpace(observableName))
+                continue;
+            var resolved = SubscriptionPlanFacts.ResolveObservable(domain, relation, entity, observableName);
+            switch (resolved.Status) {
+                case SubscriptionObservableStatus.Ambiguous:
+                    context.ReportError(
+                        subscription,
+                        $"Subscription observable '{observableName}' on target entity '{relation.ProducerEntityName}' " +
+                        $"via relationship '{subscription.RelationshipName}' is ambiguous: it names both a stage and an action. " +
+                        "Rename one so a stage entry and an action completion cannot collide.",
+                        DomainModelDiagnosticCodes.SubscriptionObservableAmbiguous);
+                    break;
+                case SubscriptionObservableStatus.Resolved when resolved.Kind == SubscriptionObservableKind.Stage:
+                    resolvedStages.Add(observableName);
+                    break;
+                case SubscriptionObservableStatus.Resolved:
+                    break;
+                case SubscriptionObservableStatus.WrongEntity:
+                    context.ReportError(
+                        subscription,
+                        $"Subscription observable '{observableName}' does not exist on target entity " +
+                        $"'{relation.ProducerEntityName}' via relationship '{subscription.RelationshipName}'; " +
+                        $"it exists on entity '{resolved.WrongEntityName}'. Watch the entity the relationship actually reaches.",
+                        DomainModelDiagnosticCodes.SubscriptionObservableWrongEntity);
+                    break;
+                default:
+                    if (!relation.IsCrossDomain && relation.LocalTarget is { } localTarget
+                        && relation.ActionNames.Count == 0) {
+                        context.ReportError(
+                            subscription,
+                            $"Stage subscription references stage '{observableName}' on entity '{localTarget.Name}' " +
+                            $"via relationship '{subscription.RelationshipName}', but that stage does not exist on the target entity. " +
+                            $"Available stages: {string.Join(", ", localTarget.Stages.Select(s => s.Name))}",
+                            DomainModelDiagnosticCodes.SubscriptionContractMismatch);
+                    }
+                    else {
+                        var available = relation.StageNames.Concat(relation.ActionNames)
+                            .Distinct(StringComparer.Ordinal).ToList();
+                        context.ReportError(
+                            subscription,
+                            $"Subscription observable '{observableName}' does not exist on target entity " +
+                            $"'{relation.ProducerEntityName}' via relationship '{subscription.RelationshipName}'. " +
+                            $"Available observables: {string.Join(", ", available)}",
+                            DomainModelDiagnosticCodes.SubscriptionObservableNotFound);
+                    }
+                    break;
             }
         }
 
         // ── Never-entered stages (#616): syntactic, not reachability ──
-        // Only stages that exist on the target (a missing one is already DMSS003 above).
-        var initialName = targetEntity.InitialStage?.Name;
-        var neverEntered = subscription.StageNames
-            .Distinct(StringComparer.Ordinal)
-            .Where(n => targetEntity.Stages.Any(s => string.Equals(s.Name, n, StringComparison.Ordinal))
-                && !string.Equals(n, initialName, StringComparison.Ordinal)
-                && !EntityStructureAnalyzer.TransitionsTo(targetEntity, n))
-            .ToList();
-        if (neverEntered.Count > 0) {
-            var names = string.Join(", ", neverEntered.Select(n => $"'{n}'"));
-            context.ReportWarning(
-                subscription,
-                $"Stage subscription '{subscription.RelationshipName}' watches {names} on entity " +
-                $"'{targetEntity.Name}', but nothing transitions into {(neverEntered.Count == 1 ? "that stage" : "those stages")} " +
-                $"and {(neverEntered.Count == 1 ? "it is not" : "none is")} the initial stage ('{initialName}') — " +
-                $"the handler can never fire for {names}.",
-                DomainModelDiagnosticCodes.SubscriptionToNeverEnteredStage);
+        // Only local target entities carry transition information; a missing observable is already
+        // reported above.
+        if (relation.LocalTarget is { } targetEntity && resolvedStages.Count > 0) {
+            var initialName = targetEntity.InitialStage?.Name;
+            var neverEntered = resolvedStages
+                .Where(n => !string.Equals(n, initialName, StringComparison.Ordinal)
+                    && !EntityStructureAnalyzer.TransitionsTo(targetEntity, n))
+                .ToList();
+            if (neverEntered.Count > 0) {
+                var names = string.Join(", ", neverEntered.Select(n => $"'{n}'"));
+                context.ReportWarning(
+                    subscription,
+                    $"Stage subscription '{subscription.RelationshipName}' watches {names} on entity " +
+                    $"'{targetEntity.Name}', but nothing transitions into {(neverEntered.Count == 1 ? "that stage" : "those stages")} " +
+                    $"and {(neverEntered.Count == 1 ? "it is not" : "none is")} the initial stage ('{initialName}') — " +
+                    $"the handler can never fire for {names}.",
+                    DomainModelDiagnosticCodes.SubscriptionToNeverEnteredStage);
+            }
         }
 
         // ── Quantifier vs cardinality (fail-closed: reject, don't warn) ──
@@ -297,7 +342,7 @@ internal sealed class SubscriptionAnalyzer : INodeAnalyzer {
         var subscriberRelNames = new HashSet<string>(
             entity.Navigations.Select(n => n.Name),
             StringComparer.Ordinal);
-        ValidateSubscriptionEffectBindings(context, subscription, entity, targetEntity, subscriberRelNames);
+        ValidateSubscriptionEffectBindings(context, subscription, entity, relation, subscriberRelNames);
     }
 
     /// <summary>
@@ -329,12 +374,15 @@ internal sealed class SubscriptionAnalyzer : INodeAnalyzer {
         AnalysisContext context,
         StageSubscription subscription,
         Entity subscriberEntity,
-        Entity targetEntity,
+        SubscriptionRelationshipResolution relation,
         HashSet<string> subscriberRelNames) {
         if (subscription.Effects.Count == 0) return;
 
         var subscriberProps = PropertyNames(context, subscriberEntity);
-        var targetProps = PropertyNames(context, targetEntity);
+        var targetProps = relation.LocalTarget is { } localTarget
+            ? PropertyNames(context, localTarget)
+            : new HashSet<string>(relation.FieldNames, StringComparer.Ordinal);
+        var targetEntityName = relation.ProducerEntityName;
         var peerBinding = subscription.PeerBinding;
         // #509: a bare name can be an enum member used as a value, not a property read.
         var enumValues = EnumValues.Of(context);
@@ -342,7 +390,7 @@ internal sealed class SubscriptionAnalyzer : INodeAnalyzer {
         foreach (var effect in subscription.Effects) {
             var flags = new SubBindingFlags();
             CollectPropertyAccesses(effect, subscriberEntity, peerBinding, subscriberRelNames, flags, enumValues,
-                targetEntity.Name, subscriberEntity.Name);
+                targetEntityName, subscriberEntity.Name);
 
             if (flags.UsesLegacyEvent) {
                 context.ReportError(
@@ -389,7 +437,7 @@ internal sealed class SubscriptionAnalyzer : INodeAnalyzer {
                         context.ReportWarning(
                             subscription,
                             $"Subscription effect references peer property '{propName}' via binder " +
-                            $"'{peerBinding}' on target entity '{targetEntity.Name}', but that property " +
+                            $"'{peerBinding}' on target entity '{targetEntityName}', but that property " +
                             $"does not exist. " +
                             Available(targetProps),
                             DomainModelDiagnosticCodes.SubscriptionEffectBinding);
@@ -548,6 +596,23 @@ internal sealed class SubscriptionAnalyzer : INodeAnalyzer {
                     flags.SubscriberRefs.Add(pa.Name);
                 }
                 break;
+            case MemberAccess ma: {
+                    var rootName = MemberAccessRootName(ma);
+                    if (peerBinding is { Length: > 0 }
+                        && string.Equals(rootName, peerBinding, StringComparison.Ordinal)) {
+                        if (ma.Target is PropertyAccess or ParameterAccess)
+                            flags.PeerRefs.Add(ma.MemberName);
+                        else
+                            flags.NestedPeerPath = true;
+                        return;
+                    }
+                    if (rootName is not null && subscriberRelNames.Contains(rootName))
+                        return;
+                    if (ma.Target is DomainExpression memberTarget)
+                        CollectFromExpression(memberTarget, peerBinding, subscriberRelNames, flags, enumValues,
+                            subscriberEntityTypeName, peerEntityTypeName, enumHint);
+                    return;
+                }
             case RelationshipNavigation rn:
                 if (string.Equals(rn.RelationshipName, SubscriptionEventAccess.RelationshipName, StringComparison.Ordinal)) {
                     flags.UsesLegacyEvent = true;
@@ -560,6 +625,12 @@ internal sealed class SubscriptionAnalyzer : INodeAnalyzer {
                         flags.NestedPeerPath = true;
                     else if (rn.TargetProperty is PropertyAccess peerPa)
                         flags.PeerRefs.Add(peerPa.Name);
+                    else if (rn.TargetProperty is MemberAccess peerMember) {
+                        if (peerMember.Target is PropertyAccess or ParameterAccess)
+                            flags.PeerRefs.Add(peerMember.MemberName);
+                        else
+                            flags.NestedPeerPath = true;
+                    }
                     else if (rn.TargetProperty is Comparison peerCmp && peerCmp.Left is PropertyAccess peerLeft) {
                         // `p payloadKind is Replace`: the peer property is the path leaf; the
                         // right operand resolves on the peer entity first, then the subscriber.
@@ -641,6 +712,13 @@ internal sealed class SubscriptionAnalyzer : INodeAnalyzer {
             subscriberEntityTypeName, peerEntityTypeName, enumHint);
     }
 
+    private static string? MemberAccessRootName(DomainExpression expr) => expr switch {
+        PropertyAccess property => property.Name,
+        ParameterAccess parameter => parameter.Name,
+        MemberAccess member => MemberAccessRootName(member.Target),
+        _ => null,
+    };
+
     private static void CollectPeerScalars(DomainExpression expr, SubBindingFlags flags) {
         switch (expr) {
             case PropertyAccess pa:
@@ -669,7 +747,7 @@ internal sealed class SubscriptionAnalyzer : INodeAnalyzer {
         // relationship lookup (ResolveRelationshipLookup returns null): skipped silently,
         // unreachable in practice and fail-closed here.
         var resolvable = subscriptions.Where(sub => Resolves(context, domain, lookup, entity, sub)).ToList();
-        foreach (var group in resolvable.GroupBy(CanonicalKey, StringComparer.Ordinal)) {
+        foreach (var group in resolvable.GroupBy(SubscriptionPlanFacts.HandlerKey, StringComparer.Ordinal)) {
             var members = group.ToList();
             if (members.Count < 2) continue;
             var handlers = members.Count == 2 ? "Both run" : $"All {members.Count} handlers run";
@@ -679,6 +757,17 @@ internal sealed class SubscriptionAnalyzer : INodeAnalyzer {
                 $"{SubscriptionKey(members[0])} is declared {members.Count} times. " +
                 $"{handlers}, in declaration order — nothing is removed.",
                 DomainModelDiagnosticCodes.SubscriptionDuplicateHandler);
+
+            foreach (var identical in members.GroupBy(SubscriptionPlanFacts.StructuralKey, StringComparer.Ordinal)) {
+                var same = identical.ToList();
+                if (same.Count < 2) continue;
+                context.ReportError(
+                    same[1],
+                    $"Duplicate 'when' handler in {scope} of entity '{entity.Name}' repeats " +
+                    $"{SubscriptionKey(same[0])} with structurally identical effects. " +
+                    "Remove the duplicate or change one handler's effects.",
+                    DomainModelDiagnosticCodes.SubscriptionDuplicateObservable);
+            }
         }
     }
 
@@ -687,22 +776,15 @@ internal sealed class SubscriptionAnalyzer : INodeAnalyzer {
         if (string.IsNullOrWhiteSpace(sub.RelationshipName) || sub.StageNames.Count == 0
             || sub.StageNames.Any(string.IsNullOrWhiteSpace) || !Enum.IsDefined(sub.Quantifier))
             return false;
-        var relLookup = ResolveRelationshipLookup(context, domain);
-        return relLookup is not null
-            && relLookup.TryGetRelationship(entity.Name, sub.RelationshipName, out var relationship)
-            && lookup.Types.TryGetValue(relationship.Target.TypeName, out var target)
-            && target is Entity targetEntity
-            && sub.StageNames.All(name => targetEntity.Stages.Any(s => string.Equals(s.Name, name, StringComparison.Ordinal)))
-            && (sub.Quantifier == StageSubscriptionQuantifier.Each
-                || relationship.Cardinality is not (RelationshipCardinality.OneToOne or RelationshipCardinality.ManyToOne));
+        if (!SubscriptionPlanFacts.TryResolveRelationship(domain, entity, sub.RelationshipName, context, out var relation))
+            return false;
+        if (sub.Quantifier != StageSubscriptionQuantifier.Each
+            && relation.Relationship.Cardinality is RelationshipCardinality.OneToOne or RelationshipCardinality.ManyToOne)
+            return false;
+        return sub.StageNames.All(name =>
+            SubscriptionPlanFacts.ResolveObservable(domain, relation, entity, name).Status
+                == SubscriptionObservableStatus.Resolved);
     }
-
-    private static string CanonicalKey(StageSubscription sub) =>
-        string.Join("\u001f", [
-            sub.RelationshipName,
-            sub.Quantifier.ToString(),
-            sub.PeerBinding ?? "",
-            .. sub.StageNames.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)]);
 
     private static string SubscriptionKey(StageSubscription sub) =>
         $"{sub.RelationshipName} -> {string.Join("/", sub.StageNames)} ({sub.Quantifier}" +

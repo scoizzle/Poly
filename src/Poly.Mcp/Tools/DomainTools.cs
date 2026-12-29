@@ -110,6 +110,7 @@ internal sealed record AnalysisData(
     [property: JsonPropertyName("aggregateRootCount")] int AggregateRootCount = 0,
     [property: JsonPropertyName("aggregates")] IReadOnlyList<AggregateFact>? Aggregates = null,
     [property: JsonPropertyName("subscriptionPlans")] IReadOnlyList<SubscriptionPlanFact>? SubscriptionPlans = null,
+    [property: JsonPropertyName("commitGroups")] IReadOnlyList<CommitGroupFact>? CommitGroups = null,
     [property: JsonPropertyName("diagnosticFacts")] IReadOnlyList<DiagnosticFact>? DiagnosticFacts = null,
     [property: JsonPropertyName("actionInvariants")] IReadOnlyList<ActionInvariantFact>? ActionInvariants = null,
     [property: JsonPropertyName("guardClosedProperties")] IReadOnlyList<GuardClosedFact>? GuardClosedProperties = null
@@ -186,7 +187,44 @@ internal sealed record SubscriptionPlanFact(
     [property: JsonPropertyName("stageName")] string? StageName,
     [property: JsonPropertyName("relationshipName")] string RelationshipName,
     [property: JsonPropertyName("targetStageNames")] IReadOnlyList<string> TargetStageNames,
-    [property: JsonPropertyName("quantifiers")] IReadOnlyList<string> Quantifiers
+    [property: JsonPropertyName("quantifiers")] IReadOnlyList<string> Quantifiers,
+    [property: JsonPropertyName("targetActionNames")] IReadOnlyList<string>? TargetActionNames = null,
+    [property: JsonPropertyName("observableKinds")] IReadOnlyList<string>? ObservableKinds = null,
+    [property: JsonPropertyName("observableNames")] IReadOnlyList<string>? ObservableNames = null,
+    [property: JsonPropertyName("producerEntityNames")] IReadOnlyList<string>? ProducerEntityNames = null,
+    [property: JsonPropertyName("receiverKeyPropertyNames")] IReadOnlyList<string>? ReceiverKeyPropertyNames = null,
+    [property: JsonPropertyName("carriedFields")] IReadOnlyList<string>? CarriedFields = null,
+    [property: JsonPropertyName("commitGroups")] IReadOnlyList<string>? CommitGroups = null,
+    [property: JsonPropertyName("firesOnCreate")] bool FiresOnCreate = false,
+    [property: JsonPropertyName("isBoundary")] bool IsBoundary = false,
+    [property: JsonPropertyName("boundaryReasons")] IReadOnlyList<string>? BoundaryReasons = null
+);
+
+/// <summary>One inferred commit group rooted at a producer observable and its inline subscriber steps.</summary>
+internal sealed record CommitGroupFact(
+    [property: JsonPropertyName("commitGroup")] string CommitGroup,
+    [property: JsonPropertyName("producerDomainName")] string ProducerDomainName,
+    [property: JsonPropertyName("producerEntityName")] string ProducerEntityName,
+    [property: JsonPropertyName("producerContractName")] string? ProducerContractName,
+    [property: JsonPropertyName("observableKind")] string ObservableKind,
+    [property: JsonPropertyName("observableName")] string ObservableName,
+    [property: JsonPropertyName("isBoundary")] bool IsBoundary,
+    [property: JsonPropertyName("boundaryReason")] string? BoundaryReason,
+    [property: JsonPropertyName("subscriberSteps")] IReadOnlyList<CommitGroupStepFact> SubscriberSteps
+);
+
+internal sealed record CommitGroupStepFact(
+    [property: JsonPropertyName("subscriptionId")] string SubscriptionId,
+    [property: JsonPropertyName("consumerDomainName")] string ConsumerDomainName,
+    [property: JsonPropertyName("consumerEntityName")] string ConsumerEntityName,
+    [property: JsonPropertyName("consumerStageName")] string? ConsumerStageName,
+    [property: JsonPropertyName("relationshipName")] string RelationshipName,
+    [property: JsonPropertyName("observableKind")] string ObservableKind,
+    [property: JsonPropertyName("observableName")] string ObservableName,
+    [property: JsonPropertyName("peerBinding")] string? PeerBinding,
+    [property: JsonPropertyName("carriedFields")] IReadOnlyList<string> CarriedFields,
+    [property: JsonPropertyName("firesOnCreate")] bool FiresOnCreate,
+    [property: JsonPropertyName("commitGroup")] string CommitGroup
 );
 
 /// <summary>
@@ -427,29 +465,90 @@ internal sealed class QueryTool(ISessionStore store, ILogger<QueryTool> logger) 
 
         // Stages (and entity-level subscriptions) with non-empty dispatch plans —
         // SubscriptionDispatchPlanMetadata published by RuntimeContractAnalyzer.
+        var domainPlan = state.LatestAnalysis.GetMetadata<DomainSubscriptionPlanMetadata>(state.Domain);
+        var planEntries = domainPlan?.Entries ?? [];
+        SubscriptionPlanFact PlanFact(
+            string entityName, string? stageName, string relName,
+            IReadOnlyList<SubscriptionDispatchPlanEntry> entries) {
+            var matching = planEntries.Where(entry =>
+                    string.Equals(entry.ConsumerEntityName, entityName, StringComparison.Ordinal)
+                    && string.Equals(entry.ConsumerStageName, stageName, StringComparison.Ordinal)
+                    && string.Equals(entry.RelationshipName, relName, StringComparison.Ordinal))
+                .ToList();
+            var receiverKeys = matching
+                .Select(entry => entry.ReceiverKeyPropertyName)
+                .Where(key => !string.IsNullOrEmpty(key))
+                .Select(key => key!)
+                .Distinct(StringComparer.Ordinal).OrderBy(key => key, StringComparer.Ordinal).ToList();
+            var boundaryReasons = matching
+                .Select(entry => entry.BoundaryReason)
+                .Where(reason => !string.IsNullOrEmpty(reason))
+                .Select(reason => reason!)
+                .Distinct(StringComparer.Ordinal).OrderBy(reason => reason, StringComparer.Ordinal).ToList();
+            return new SubscriptionPlanFact(
+                entityName,
+                stageName,
+                relName,
+                entries.SelectMany(e => e.StageNames).Distinct().OrderBy(s => s, StringComparer.Ordinal).ToList(),
+                entries.Select(e => e.Quantifier.ToString()).Distinct().OrderBy(q => q, StringComparer.Ordinal).ToList(),
+                TargetActionNames: entries.SelectMany(e => e.ActionNames).Distinct().OrderBy(s => s, StringComparer.Ordinal).ToList() is { Count: > 0 } actions ? actions : null,
+                ObservableKinds: matching.Select(entry => entry.ObservableKind.ToString()).Distinct().OrderBy(k => k, StringComparer.Ordinal).ToList() is { Count: > 0 } kinds ? kinds : null,
+                ObservableNames: matching.Select(entry => entry.ObservableName).Distinct().OrderBy(n => n, StringComparer.Ordinal).ToList() is { Count: > 0 } names ? names : null,
+                ProducerEntityNames: matching.Select(entry => entry.ProducerEntityName).Distinct().OrderBy(n => n, StringComparer.Ordinal).ToList() is { Count: > 0 } producers ? producers : null,
+                ReceiverKeyPropertyNames: receiverKeys.Count > 0 ? receiverKeys : null,
+                CarriedFields: matching.SelectMany(entry => entry.CarriedFields).Distinct().OrderBy(f => f, StringComparer.Ordinal).ToList() is { Count: > 0 } fields ? fields : null,
+                CommitGroups: matching.Select(entry => entry.CommitGroup).Distinct().OrderBy(g => g, StringComparer.Ordinal).ToList() is { Count: > 0 } groups ? groups : null,
+                FiresOnCreate: matching.Any(entry => entry.FiresOnCreate),
+                IsBoundary: matching.Any(entry => entry.IsBoundary),
+                BoundaryReasons: boundaryReasons.Count > 0 ? boundaryReasons : null);
+        }
+
         var subscriptionPlans = new List<SubscriptionPlanFact>();
         foreach (var entity in state.Domain.Types.OfType<Entity>()) {
             var entityPlan = state.LatestAnalysis.GetMetadata<SubscriptionDispatchPlanMetadata>(entity);
             if (entityPlan is not null) {
                 foreach (var (relName, entries) in entityPlan.ByRelationshipName) {
-                    subscriptionPlans.Add(new SubscriptionPlanFact(
-                        entity.Name, null, relName,
-                        entries.SelectMany(e => e.StageNames).Distinct().OrderBy(s => s, StringComparer.Ordinal).ToList(),
-                        entries.Select(e => e.Quantifier.ToString()).Distinct().OrderBy(q => q, StringComparer.Ordinal).ToList()));
+                    subscriptionPlans.Add(PlanFact(entity.Name, null, relName, entries));
                 }
             }
             foreach (var stage in entity.Stages) {
                 var stagePlan = state.LatestAnalysis.GetMetadata<SubscriptionDispatchPlanMetadata>(stage);
                 if (stagePlan is not null) {
                     foreach (var (relName, entries) in stagePlan.ByRelationshipName) {
-                        subscriptionPlans.Add(new SubscriptionPlanFact(
-                            entity.Name, stage.Name, relName,
-                            entries.SelectMany(e => e.StageNames).Distinct().OrderBy(s => s, StringComparer.Ordinal).ToList(),
-                            entries.Select(e => e.Quantifier.ToString()).Distinct().OrderBy(q => q, StringComparer.Ordinal).ToList()));
+                        subscriptionPlans.Add(PlanFact(entity.Name, stage.Name, relName, entries));
                     }
                 }
             }
         }
+
+        // Commit groups: one producer root observable with ordered inline subscriber steps.
+        var commitGroups = planEntries
+            .GroupBy(entry => entry.CommitGroup, StringComparer.Ordinal)
+            .Select(group => {
+                var first = group.First();
+                return new CommitGroupFact(
+                    CommitGroup: group.Key,
+                    ProducerDomainName: first.ProducerDomainName,
+                    ProducerEntityName: first.ProducerEntityName,
+                    ProducerContractName: first.ProducerContractName,
+                    ObservableKind: first.ObservableKind.ToString(),
+                    ObservableName: first.ObservableName,
+                    IsBoundary: group.Any(entry => entry.IsBoundary),
+                    BoundaryReason: group.Select(entry => entry.BoundaryReason).FirstOrDefault(reason => !string.IsNullOrEmpty(reason)),
+                    SubscriberSteps: group.Select(entry => new CommitGroupStepFact(
+                        entry.SubscriptionId,
+                        entry.ConsumerDomainName,
+                        entry.ConsumerEntityName,
+                        entry.ConsumerStageName,
+                        entry.RelationshipName,
+                        entry.ObservableKind.ToString(),
+                        entry.ObservableName,
+                        entry.PeerBinding,
+                        entry.CarriedFields,
+                        entry.FiresOnCreate,
+                        entry.CommitGroup)).ToList());
+            })
+            .ToList();
 
         var actionInvariants = new List<ActionInvariantFact>();
         var guardClosed = new List<GuardClosedFact>();
@@ -481,6 +580,7 @@ internal sealed class QueryTool(ISessionStore store, ILogger<QueryTool> logger) 
             AggregateRootCount: aggregates.Count,
             Aggregates: aggregates.Count > 0 ? aggregates : null,
             SubscriptionPlans: subscriptionPlans.Count > 0 ? subscriptionPlans : null,
+            CommitGroups: commitGroups.Count > 0 ? commitGroups : null,
             DiagnosticFacts: summary.Findings?.Select(f => new DiagnosticFact(
                 f.Severity, f.Code, f.ElementPath, f.Message)).ToList() is { Count: > 0 } facts ? facts : null,
             ActionInvariants: actionInvariants.Count > 0 ? actionInvariants : null,

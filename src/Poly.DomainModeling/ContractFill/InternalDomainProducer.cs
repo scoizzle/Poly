@@ -321,7 +321,10 @@ public sealed class InternalDomainProducer {
                 .Select(p => p.Name)
                 .OrderBy(n => n, StringComparer.Ordinal)
                 .ToList();
-            surfaces.Add(new ContractEntitySurface(entity.Name, actions, fields, policies));
+            surfaces.Add(new ContractEntitySurface(entity.Name, actions, fields, policies) {
+                Stages = [.. entity.Stages.Select(stage => stage.Name)],
+                InitialStage = entity.InitialStage?.Name,
+            });
         }
         return surfaces;
     }

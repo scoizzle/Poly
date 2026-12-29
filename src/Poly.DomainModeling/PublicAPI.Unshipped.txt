@@ -5621,3 +5621,104 @@ static Poly.DomainModeling.Lowering.CrossDomainPorts.MissingTargetPath(Poly.Doma
 Poly.DomainModeling.Compile.ArtifactCatalog.AsyncContractEventHandlers.get -> System.Collections.Generic.IReadOnlySet<string!>!
 Poly.DomainModeling.Compile.ArtifactCatalog.AsyncContractEventHandlers.set -> void
 Poly.DomainModeling.Compile.CatalogIndex.AsyncContractEventHandlers.get -> System.Collections.Generic.IReadOnlySet<string!>!
+Poly.DomainModeling.Analysis.DomainSubscriptionPlanMetadata.Entries.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.SubscriptionPlanEntry!>!
+Poly.DomainModeling.Analysis.DomainSubscriptionPlanMetadata.Entries.init -> void
+Poly.DomainModeling.Analysis.SubscriptionObservableKind.Stage = 0 -> Poly.DomainModeling.Analysis.SubscriptionObservableKind
+Poly.DomainModeling.Analysis.SubscriptionObservableKind.Action = 1 -> Poly.DomainModeling.Analysis.SubscriptionObservableKind
+Poly.DomainModeling.Analysis.SubscriptionObservablePlan.Kind.get -> Poly.DomainModeling.Analysis.SubscriptionObservableKind
+Poly.DomainModeling.Analysis.SubscriptionObservablePlan.FiresOnCreate.get -> bool
+Poly.DomainModeling.Analysis.SubscriptionObservablePlan.Kind.init -> void
+Poly.DomainModeling.Analysis.SubscriptionObservablePlan.FiresOnCreate.init -> void
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.SubscriptionId.get -> string!
+Poly.DomainModeling.Analysis.DomainSubscriptionPlanMetadata
+override Poly.DomainModeling.Analysis.DomainSubscriptionPlanMetadata.ToString() -> string!
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.SubscriptionId.init -> void
+static Poly.DomainModeling.Analysis.DomainSubscriptionPlanMetadata.operator !=(Poly.DomainModeling.Analysis.DomainSubscriptionPlanMetadata? left, Poly.DomainModeling.Analysis.DomainSubscriptionPlanMetadata? right) -> bool
+static Poly.DomainModeling.Analysis.DomainSubscriptionPlanMetadata.operator ==(Poly.DomainModeling.Analysis.DomainSubscriptionPlanMetadata? left, Poly.DomainModeling.Analysis.DomainSubscriptionPlanMetadata? right) -> bool
+Poly.DomainModeling.Analysis.SubscriptionObservableKind
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.ConsumerDomainName.get -> string!
+override Poly.DomainModeling.Analysis.DomainSubscriptionPlanMetadata.GetHashCode() -> int
+override Poly.DomainModeling.Analysis.DomainSubscriptionPlanMetadata.Equals(object? obj) -> bool
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.ConsumerEntityName.get -> string!
+Poly.DomainModeling.Analysis.DomainSubscriptionPlanMetadata.Equals(Poly.DomainModeling.Analysis.DomainSubscriptionPlanMetadata? other) -> bool
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.ConsumerDomainName.init -> void
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.ConsumerEntityName.init -> void
+Poly.DomainModeling.Analysis.SubscriptionObservablePlan.Name.get -> string!
+Poly.DomainModeling.Analysis.DomainSubscriptionPlanMetadata.<Clone>$() -> Poly.DomainModeling.Analysis.DomainSubscriptionPlanMetadata!
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.RelationshipName.get -> string!
+Poly.DomainModeling.Analysis.DomainSubscriptionPlanMetadata.Deconstruct(out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.SubscriptionPlanEntry!>! Entries) -> void
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.RelationshipName.init -> void
+Poly.DomainModeling.Analysis.SubscriptionObservablePlan.Name.init -> void
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.ProducerDomainName.get -> string!
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.ProducerContractName.get -> string?
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.ProducerDomainName.init -> void
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.ProducerContractName.init -> void
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.ProducerEntityName.get -> string!
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.ObservableKind.get -> Poly.DomainModeling.Analysis.SubscriptionObservableKind
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.ObservableName.get -> string!
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.ObservableKind.init -> void
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.ObservableName.init -> void
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.ProducerEntityName.init -> void
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.ProducerKeyPropertyName.get -> string!
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.ReceiverKeyPropertyName.get -> string?
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.ReceiverRelationshipRequired.get -> bool
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.ReceiverKeyPropertyName.init -> void
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.ConsumerStageName.get -> string?
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.PeerBinding.get -> string?
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.ReceiverRelationshipRequired.init -> void
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.ProducerKeyPropertyName.init -> void
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.Quantifier.get -> Poly.DomainModeling.Ontology.StageSubscriptionQuantifier
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.ConsumerStageName.init -> void
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.Effects.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Effect!>!
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.CarriedFields.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.PeerBinding.init -> void
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.CarriedFields.init -> void
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.Effects.init -> void
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.Quantifier.init -> void
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.IsStateless.get -> bool
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.FiresOnCreate.get -> bool
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.IsBoundary.get -> bool
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.CommitGroup.get -> string!
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.IsBoundary.init -> void
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.CommitGroup.init -> void
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.BoundaryReason.get -> string?
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.IsStateless.init -> void
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.FiresOnCreate.init -> void
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.RequiresCycleBackstop.get -> bool
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.CycleTerminationProven.get -> bool
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.RequiresCycleBackstop.init -> void
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.CycleTerminationProven.init -> void
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.BoundaryReason.init -> void
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.SpanningInvariantDetail.get -> string?
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.SpanningInvariantConflict.get -> bool
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.SpanningInvariantDetail.init -> void
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.SpanningInvariantConflict.init -> void
+Poly.DomainModeling.Analysis.SubscriptionObservablePlan
+override Poly.DomainModeling.Analysis.SubscriptionObservablePlan.ToString() -> string!
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry
+static Poly.DomainModeling.Analysis.SubscriptionObservablePlan.operator !=(Poly.DomainModeling.Analysis.SubscriptionObservablePlan? left, Poly.DomainModeling.Analysis.SubscriptionObservablePlan? right) -> bool
+static Poly.DomainModeling.Analysis.SubscriptionObservablePlan.operator ==(Poly.DomainModeling.Analysis.SubscriptionObservablePlan? left, Poly.DomainModeling.Analysis.SubscriptionObservablePlan? right) -> bool
+override Poly.DomainModeling.Analysis.SubscriptionPlanEntry.ToString() -> string!
+static Poly.DomainModeling.Analysis.SubscriptionPlanEntry.operator !=(Poly.DomainModeling.Analysis.SubscriptionPlanEntry? left, Poly.DomainModeling.Analysis.SubscriptionPlanEntry? right) -> bool
+override Poly.DomainModeling.Analysis.SubscriptionObservablePlan.GetHashCode() -> int
+override Poly.DomainModeling.Analysis.SubscriptionObservablePlan.Equals(object? obj) -> bool
+static Poly.DomainModeling.Analysis.SubscriptionPlanEntry.operator ==(Poly.DomainModeling.Analysis.SubscriptionPlanEntry? left, Poly.DomainModeling.Analysis.SubscriptionPlanEntry? right) -> bool
+Poly.DomainModeling.Analysis.SubscriptionObservablePlan.Equals(Poly.DomainModeling.Analysis.SubscriptionObservablePlan? other) -> bool
+override Poly.DomainModeling.Analysis.SubscriptionPlanEntry.GetHashCode() -> int
+override Poly.DomainModeling.Analysis.SubscriptionPlanEntry.Equals(object? obj) -> bool
+Poly.DomainModeling.Analysis.SubscriptionObservablePlan.<Clone>$() -> Poly.DomainModeling.Analysis.SubscriptionObservablePlan!
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.Equals(Poly.DomainModeling.Analysis.SubscriptionPlanEntry? other) -> bool
+Poly.DomainModeling.Analysis.SubscriptionObservablePlan.Deconstruct(out Poly.DomainModeling.Analysis.SubscriptionObservableKind Kind, out string! Name, out bool FiresOnCreate) -> void
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.<Clone>$() -> Poly.DomainModeling.Analysis.SubscriptionPlanEntry!
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.Deconstruct(out string! SubscriptionId, out string! ConsumerDomainName, out string! ConsumerEntityName, out string? ConsumerStageName, out string! RelationshipName, out string! ProducerDomainName, out string? ProducerContractName, out string! ProducerEntityName, out Poly.DomainModeling.Analysis.SubscriptionObservableKind ObservableKind, out string! ObservableName, out string! ProducerKeyPropertyName, out string? ReceiverKeyPropertyName, out bool ReceiverRelationshipRequired, out string? PeerBinding, out Poly.DomainModeling.Ontology.StageSubscriptionQuantifier Quantifier, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Effect!>! Effects, out System.Collections.Generic.IReadOnlyList<string!>! CarriedFields, out bool IsStateless, out bool FiresOnCreate, out string! CommitGroup, out bool IsBoundary, out string? BoundaryReason, out bool RequiresCycleBackstop, out bool CycleTerminationProven, out bool SpanningInvariantConflict, out string? SpanningInvariantDetail) -> void
+Poly.DomainModeling.Ontology.Contract.ContractEntitySurface.Stages.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.DomainModeling.Ontology.Contract.ContractEntitySurface.Stages.init -> void
+Poly.DomainModeling.Ontology.Contract.ContractEntitySurface.InitialStage.init -> void
+Poly.DomainModeling.Ontology.Contract.ContractEntitySurface.InitialStage.get -> string?
+Poly.DomainModeling.Analysis.SubscriptionDispatchPlanEntry.ActionNames.get -> System.Collections.Generic.IReadOnlySet<string!>!
+Poly.DomainModeling.Analysis.SubscriptionDispatchPlanEntry.ActionNames.init -> void
+Poly.DomainModeling.Analysis.SubscriptionDispatchPlanEntry.Observables.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.SubscriptionObservablePlan!>!
+Poly.DomainModeling.Analysis.SubscriptionDispatchPlanEntry.Observables.init -> void
+Poly.DomainModeling.Analysis.SubscriptionObservablePlan.SubscriptionObservablePlan(Poly.DomainModeling.Analysis.SubscriptionObservableKind Kind, string! Name, bool FiresOnCreate) -> void
+Poly.DomainModeling.Analysis.DomainSubscriptionPlanMetadata.DomainSubscriptionPlanMetadata(System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.SubscriptionPlanEntry!>! Entries) -> void
+Poly.DomainModeling.Analysis.SubscriptionPlanEntry.SubscriptionPlanEntry(string! SubscriptionId, string! ConsumerDomainName, string! ConsumerEntityName, string? ConsumerStageName, string! RelationshipName, string! ProducerDomainName, string? ProducerContractName, string! ProducerEntityName, Poly.DomainModeling.Analysis.SubscriptionObservableKind ObservableKind, string! ObservableName, string! ProducerKeyPropertyName, string? ReceiverKeyPropertyName, bool ReceiverRelationshipRequired, string? PeerBinding, Poly.DomainModeling.Ontology.StageSubscriptionQuantifier Quantifier, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Effect!>! Effects, System.Collections.Generic.IReadOnlyList<string!>! CarriedFields, bool IsStateless, bool FiresOnCreate, string! CommitGroup, bool IsBoundary, string? BoundaryReason, bool RequiresCycleBackstop, bool CycleTerminationProven, bool SpanningInvariantConflict, string? SpanningInvariantDetail) -> void

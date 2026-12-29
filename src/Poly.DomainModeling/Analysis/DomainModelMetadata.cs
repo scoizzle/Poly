@@ -159,7 +159,69 @@ public sealed record SubscriptionDispatchPlanEntry(
     IReadOnlySet<string> StageNames,
     IReadOnlyList<Effect> Effects,
     string? PeerBinding = null
-);
+) {
+    /// <summary>Observable names that resolved to an action completion (never a stage entry).</summary>
+    public IReadOnlySet<string> ActionNames { get; init; } = new HashSet<string>(StringComparer.Ordinal);
+
+    /// <summary>Resolved observables in declaration order, stage or action, with create-time firing.</summary>
+    public IReadOnlyList<SubscriptionObservablePlan> Observables { get; init; } = [];
+}
+
+/// <summary>What kind of producer observable a subscription watches.</summary>
+public enum SubscriptionObservableKind {
+    /// <summary>Entry into a producer entity stage.</summary>
+    Stage,
+    /// <summary>Successful completion of a producer entity action.</summary>
+    Action,
+}
+
+/// <summary>One resolved subscription observable on the producer entity.</summary>
+public sealed record SubscriptionObservablePlan(
+    SubscriptionObservableKind Kind,
+    string Name,
+    bool FiresOnCreate);
+
+/// <summary>
+/// The subscriber-only subscription plan published on <see cref="Domain"/> by analysis: one
+/// entry per resolved producer observable, in deterministic declaration order. Runtime and
+/// inspection consume this shared plan rather than re-resolving relationship targets or
+/// peer-field reads.
+/// </summary>
+public sealed record DomainSubscriptionPlanMetadata(
+    IReadOnlyList<SubscriptionPlanEntry> Entries
+) : IAnalysisMetadata;
+
+/// <summary>
+/// One resolved subscription observable plus its receiver binding, carried fields, inferred
+/// commit group, cycle-termination facts, and boundary classification.
+/// </summary>
+public sealed record SubscriptionPlanEntry(
+    string SubscriptionId,
+    string ConsumerDomainName,
+    string ConsumerEntityName,
+    string? ConsumerStageName,
+    string RelationshipName,
+    string ProducerDomainName,
+    string? ProducerContractName,
+    string ProducerEntityName,
+    SubscriptionObservableKind ObservableKind,
+    string ObservableName,
+    string ProducerKeyPropertyName,
+    string? ReceiverKeyPropertyName,
+    bool ReceiverRelationshipRequired,
+    string? PeerBinding,
+    StageSubscriptionQuantifier Quantifier,
+    IReadOnlyList<Effect> Effects,
+    IReadOnlyList<string> CarriedFields,
+    bool IsStateless,
+    bool FiresOnCreate,
+    string CommitGroup,
+    bool IsBoundary,
+    string? BoundaryReason,
+    bool RequiresCycleBackstop,
+    bool CycleTerminationProven,
+    bool SpanningInvariantConflict,
+    string? SpanningInvariantDetail);
 
 public sealed record MutationTargetIndexMetadata(
     IReadOnlyDictionary<string, DomainType> TypesByName,

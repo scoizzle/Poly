@@ -382,6 +382,26 @@ internal static class DomainModelDiagnosticCodes {
     /// stage declaration, so a stage nobody watches stays silent.
     /// </summary>
     public const string SubscriptionToNeverEnteredStage = "DMSS007";
+    /// <summary>
+    /// A subscription observable name resolves both to a stage of the relationship target and to
+    /// one of its actions. Ambiguous observables are refused.
+    /// </summary>
+    public const string SubscriptionObservableAmbiguous = "DMSS008";
+    /// <summary>
+    /// A subscription observable name resolves to neither a stage nor an action on the
+    /// relationship target entity.
+    /// </summary>
+    public const string SubscriptionObservableNotFound = "DMSS009";
+    /// <summary>
+    /// A subscription observable name exists on a different entity than the relationship target,
+    /// so the relation does not carry the state the subscription claims to watch.
+    /// </summary>
+    public const string SubscriptionObservableWrongEntity = "DMSS010";
+    /// <summary>
+    /// Two subscriptions in one receiver scope name the same relationship/observable and have
+    /// structurally identical effects; duplicate delivery is refused.
+    /// </summary>
+    public const string SubscriptionDuplicateObservable = "DMSS011";
 
     // General system diagnostics
     public const string RuleCoverage = "DMSYS001";

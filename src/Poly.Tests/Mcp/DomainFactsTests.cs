@@ -102,6 +102,57 @@ public class DomainFactsTests {
     }
 
     [Test]
+    public async Task GetDomainAnalysis_SubscriptionCommitGroups_AreSerializedWithObservablesAndCarriedFields() {
+        var (sessionId, _) = McpTestTools.Store.Create("SubPlan");
+        var dsl = McpTestTools.Surface.Define(sessionId, """
+            domain Demo
+
+            Run: entity {
+              Id: Text
+              Title: Text
+              Draft: stage {
+                PublishDraft: action { transition to Published }
+              }
+              Published: stage { }
+            }
+
+            Tracker: entity {
+              draftRecorded: Boolean default(false)
+              titleCopy: Text default("")
+              run: Run optional
+              when run PublishDraft as r {
+                assign draftRecorded to true
+                assign titleCopy to r Title
+              }
+            }
+            """);
+        if (!dsl.Success)
+            throw new InvalidOperationException(string.Join("; ", dsl.Findings.Select(f => f.Message).Concat([dsl.Summary])));
+        var response = McpTestTools.Query.GetDomainAnalysis(sessionId);
+        await Assert.That(response.Success).IsTrue();
+        var data = (AnalysisData)response.Data!;
+        await Assert.That(data.SubscriptionPlans).IsNotNull();
+        var plan = data.SubscriptionPlans!.Single(p => p.RelationshipName == "run");
+        await Assert.That(plan.ObservableKinds).Contains("Action");
+        await Assert.That(plan.ObservableNames).Contains("PublishDraft");
+        await Assert.That(plan.ProducerEntityNames).Contains("Run");
+        await Assert.That(plan.CarriedFields).Contains("Title");
+        await Assert.That(plan.CommitGroups).Contains("inline:Demo.Run.PublishDraft");
+        await Assert.That(data.CommitGroups).IsNotNull();
+        var group = data.CommitGroups!.Single(g => g.CommitGroup == "inline:Demo.Run.PublishDraft");
+        await Assert.That(group.ObservableKind).IsEqualTo("Action");
+        await Assert.That(group.ObservableName).IsEqualTo("PublishDraft");
+        await Assert.That(group.SubscriberSteps.Single().ConsumerEntityName).IsEqualTo("Tracker");
+        await Assert.That(group.SubscriberSteps.Single().CarriedFields).Contains("Title");
+
+        var json = JsonSerializer.Serialize(response);
+        await Assert.That(json).Contains("\"commitGroups\":[");
+        await Assert.That(json).Contains("inline:Demo.Run.PublishDraft");
+        await Assert.That(json).Contains("\"carriedFields\":[");
+        await Assert.That(json).Contains("\"observableKind\":\"Action\"");
+    }
+
+    [Test]
     public async Task EntitiesWithoutActions_ProduceNoInvariantFacts() {
         var (sessionId, _) = McpTestTools.Store.Create("NoActions");
         var dsl = McpTestTools.Surface.Define(sessionId, """

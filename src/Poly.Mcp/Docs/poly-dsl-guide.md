@@ -1380,14 +1380,44 @@ Submit: action
 }
 ```
 
-## 7. Stage Subscriptions
+## 7. Subscriptions (Stage and Action Observables)
 
 ```
-"when" ["any"|"all"] relationship-name stage-name ("," stage-name)* ["as" binder-name] "{" effect* "}"
+"when" ["any"|"all"] relationship-name observable-name ("," observable-name)* ["as" binder-name] "{" effect* "}"
 ```
+
+Subscriptions are subscriber-only. Producers never declare, name, or publish events: a
+subscriber writes `when <relationship> <Action|Stage> [as peer] { ... }`, where each
+observable name resolves against the **relationship target entity** as either a stage
+entry or an action completion. Both forms use the same handler body; the subscriber reads
+the related entity's post-completion/post-entry state through the optional peer binder
+(`as peer`, e.g. `peer Field` or `peer.Field`). The observable name is ambiguous and
+refused when the target entity declares both a stage and an action with that name.
+
+- **Same-domain target:** the target is a local entity; a stage observable is one of its
+  stages, and an action observable is an entity or stage action with that name.
+- **Cross-domain target:** the relationship is an existing singular, non-owned direct
+  relationship to an imported public keyed entity (the derived receiver key is stored,
+  e.g. `runId` for `run: Proposal optional`). The target must be public on the imported
+  contract; the action must be public on that entity's surface, and stages resolve
+  against the public entity's exported stage names. Peer reads resolve against the
+  contract's public fields.
+- **Refusals:** a missing observable, an observable that lives on a different entity
+  than the relationship target, and an ambiguous stage/action name are analysis errors.
+  A duplicate subscription on the same receiver entity/stage, relationship and
+  observables with structurally identical effects is refused; different effects still
+  warn `DMSS006` and both run in declaration order.
+- **Create time:** creating an instance reports its initial stage entry; a subscription
+  to that stage records create-time firing (other stage entries and action completions
+  fire when that entry/completion happens).
+- **Migrated example:** watching an action completion instead of the removed producer
+  event/bind form is simply `when run PublishDraft { assign draftRecorded to true }`.
+  The old `event` declaration and `bind` forms still parse in this slice but are
+  temporary and will be removed; new models should use subscriptions only.
 
 Subscriptions trigger when a related entity (reachable via the named relationship /
-navigation property on the **subscriber**) enters one of the listed stages.
+navigation property on the **subscriber**) enters one of the listed stages or completes
+one of the listed actions.
 
 ### Quantifier (optional: `any` / `all`)
 

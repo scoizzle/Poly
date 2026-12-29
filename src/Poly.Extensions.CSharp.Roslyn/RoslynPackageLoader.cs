@@ -92,7 +92,7 @@ internal static class RoslynPackageLoader {
             new CSharpCompilationOptions(output, allowUnsafe: true, nullableContextOptions: settings.Nullable));
     }
 
-    private static AssemblyMetadata? LoadReference(string path, out string code) {
+    internal static AssemblyMetadata? LoadReference(string path, out string code) {
         code = "not-an-assembly";
         try {
             // Into memory, so a build can replace the file while it is read.

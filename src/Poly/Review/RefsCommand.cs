@@ -1,23 +1,25 @@
 using System.CommandLine;
 using System.CommandLine.Help;
-using System.Text;
-using System.Text.Json;
 
-using Poly.Extensions.CSharp.Roslyn;
 using Poly.Hosting.Conversions;
 
 namespace Poly.Hosting.Review;
 
-/// <summary><c>poly refs</c>: declaration, reference and call sites for one C# symbol in a package.</summary>
+/// <summary>
+/// <c>poly refs</c>: declaration, grouped references, callers, tests, dependent projects and coverage for one C# symbol
+/// across a file, solution, project or directory.
+/// </summary>
 internal static class RefsCommand {
     internal static Command Create() {
         var command = new Command("refs",
-            "Find declarations, references and call sites of a C# symbol in a file, project or directory.");
+            "Find a C# symbol's declaration, references grouped by project/file/member, call sites, tests that reference it, "
+            + "dependent projects and what was not covered, in a file, solution (.slnx), project (.csproj) or directory. "
+            + "Ambiguous names return their candidates instead of choosing one.");
         command.Options.Add(new HelpOption());
 
         var symbol = PolyCommand.PathArgument(command, "symbol",
             "The symbol name, qualified member (Type.Member) or signature (Type.Member(int)).");
-        var path = PolyCommand.PathArgument(command, "path", "A C# file, .csproj or directory.");
+        var path = PolyCommand.PathArgument(command, "path", "A C# file, .slnx solution, .csproj project or directory.");
         command.Arguments.Add(symbol);
         command.Arguments.Add(path);
 
@@ -42,21 +44,34 @@ internal static class RefsCommand {
                 (symbolValue, pathValue) = (pathValue, symbolValue);
             }
             try {
-                var input = new PackageInput(pathValue) {
-                    Language = PackageInput.CSharp,
-                    Framework = PolyCommand.LastValue(parseResult, framework),
-                    References = parseResult.GetValue(references) ?? [],
-                    LangVersion = PolyCommand.LastValue(parseResult, langVersion),
-                    Defines = parseResult.GetValue(defines) ?? [],
-                };
-                var request = await ReviewCommandSupport.CSharpRequestAsync(input, cancellationToken);
-                var answer = CSharpReviewQueries.References(request, symbolValue, cancellationToken);
-                var hits = parseResult.GetValue(callers)
-                    ? [.. answer.References.Where(static hit => hit.Kind == "call")]
-                    : answer.References;
-                stdout.Write(ReviewCommandSupport.Format(parseResult, format) == ReviewCommandSupport.JsonFormat
-                    ? Json(answer, hits)
-                    : Text(answer, hits));
+                var request = new ImpactQueryRequest(
+                    symbolValue, pathValue,
+                    PolyCommand.LastValue(parseResult, framework),
+                    parseResult.GetValue(references) ?? [],
+                    PolyCommand.LastValue(parseResult, langVersion),
+                    parseResult.GetValue(defines) ?? [],
+                    parseResult.GetValue(callers));
+                var result = await new ImpactQueries().RunAsync(request, cancellationToken);
+                var json = ReviewCommandSupport.Format(parseResult, format) == ReviewCommandSupport.JsonFormat;
+                if (result.Status != "resolved") {
+                    if (result.Mode == "workspace") {
+                        if (json) {
+                            stdout.Write(ImpactReport.Json(result));
+                        }
+                        else {
+                            var message = ImpactReport.Text(result).TrimEnd('\n');
+                            stderr.WriteLine($"poly: {message}");
+                        }
+                        return 1;
+                    }
+                    var candidates = result.Candidates.Count == 0
+                        ? "" : $" Did you mean: {string.Join(", ", result.Candidates)}?";
+                    var reason = result.Status == "ambiguous"
+                        ? $"symbol '{result.Query}' is ambiguous{candidates.Replace(" Did you mean: ", ": ")}. Use a qualified name or signature."
+                        : $"symbol '{result.Query}' was not found in the package.{candidates}";
+                    return ReviewCommandSupport.UsageError(stderr, reason);
+                }
+                stdout.Write(json ? ImpactReport.Json(result) : ImpactReport.Text(result));
                 return 0;
             }
             catch (KeyNotFoundException ex) {
@@ -77,41 +92,5 @@ internal static class RefsCommand {
             }
         });
         return command;
-    }
-
-    private static string Json(CSharpReferenceAnswer answer, IReadOnlyList<CSharpReferenceHit> hits) =>
-        JsonSerializer.Serialize(new {
-            query = answer.Query,
-            symbol = answer.Symbol,
-            symbolKind = answer.SymbolKind,
-            count = hits.Count,
-            references = hits.Select(static hit => new {
-                file = hit.File,
-                line = hit.Line,
-                column = hit.Column,
-                endLine = hit.EndLine,
-                endColumn = hit.EndColumn,
-                kind = hit.Kind,
-                text = hit.Text,
-                member = hit.Member,
-            }),
-        }, Poly.Hosting.Analyze.AnalyzeReport.JsonOptions) + "\n";
-
-    private static string Text(CSharpReferenceAnswer answer, IReadOnlyList<CSharpReferenceHit> hits) {
-        var text = new StringBuilder();
-        if (hits.Count == 0) {
-            text.Append("no references for ").Append(answer.Symbol).Append('\n');
-            return text.ToString();
-        }
-        foreach (var hit in hits) {
-            if (hit.Kind == "declaration (metadata)") {
-                text.Append($"declaration (metadata) {hit.File}\n");
-                continue;
-            }
-            text.Append($"{hit.File}:{hit.Line}:{hit.Column}  {hit.Kind}  {answer.Symbol}")
-                .Append(hit.Member is null ? "" : $"  in {hit.Member}")
-                .Append('\n');
-        }
-        return text.ToString();
     }
 }

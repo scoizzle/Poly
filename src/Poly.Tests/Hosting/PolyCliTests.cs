@@ -467,7 +467,7 @@ public class PolyCliTests {
         var run = Run(["check", dir, "--warn-as-error"]);
 
         await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err + run.Out);
-        await Assert.That(run.Out).IsEmpty();
+        await Assert.That(run.Out).Contains("poly: checked 2 input(s): no diagnostics.");
     }
 
     [Test]
@@ -676,7 +676,7 @@ public class PolyCliTests {
         try {
             var (exit, stdout, _) = Run(["check", name]);
             await Assert.That(exit).IsEqualTo(0);
-            await Assert.That(stdout).IsEmpty();
+            await Assert.That(stdout).Contains("poly: checked 1 input(s):");
         }
         finally {
             File.Delete(name);
@@ -761,6 +761,108 @@ public class PolyCliTests {
 
         await Assert.That(exit).IsEqualTo(1);
         await Assert.That(stdout).Contains("DMEFF011");
+    }
+
+    [Test]
+    public async Task Build_ShortOutAlias_IsTheSameAsOut() {
+        var dir = HostingTestSupport.TempDir();
+        var path = Write(dir, "orders.poly", HostingTestSupport.Orders);
+        var outDir = Path.Combine(dir, "short-out");
+
+        var run = Run(["build", path, "-o", outDir]);
+
+        await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err + run.Out);
+        await Assert.That(File.Exists(Path.Combine(outDir, "Orders", "Order.cs"))).IsTrue();
+    }
+
+    [Test]
+    public async Task Check_TextSuccess_PrintsCheckedLineWithWarnings() {
+        var dir = HostingTestSupport.TempDir();
+        var path = Write(dir, "hotel.poly", HostingTestSupport.Hotel());
+
+        var run = Run(["check", path]);
+
+        await Assert.That(run.Exit).IsEqualTo(0);
+        await Assert.That(run.Out).Contains("poly: checked 1 input(s): no errors, ");
+        await Assert.That(run.Out).Contains("warning(s).");
+        var json = Run(["check", path, "--format", "json"]);
+        await Assert.That(json.Out).DoesNotContain("poly: checked");
+    }
+
+    [Test]
+    public async Task UnknownOptions_AreNamedAndSuggestTheNearestOption() {
+        var dir = HostingTestSupport.TempDir();
+        var path = Write(dir, "orders.poly", HostingTestSupport.Orders);
+        var outDir = Path.Combine(dir, "out");
+
+        var typo = Run(["build", path, "--ou", outDir]);
+        await Assert.That(typo.Exit).IsEqualTo(1);
+        await Assert.That(typo.Out).IsEmpty();
+        await Assert.That(typo.Err).Contains("Unknown option '--ou'");
+        await Assert.That(typo.Err).Contains("--out");
+
+        var shortOption = Run(["build", path, "--out", outDir, "-x"]);
+        await Assert.That(shortOption.Exit).IsEqualTo(1);
+        await Assert.That(shortOption.Err).Contains("Unknown option '-x'");
+        await Assert.That(Directory.Exists(outDir)).IsFalse();
+    }
+
+    [Test]
+    public async Task Simulate_InvalidSeed_IsAUsageErrorWithoutAStackTrace() {
+        var dir = HostingTestSupport.TempDir();
+        var path = Write(dir, "orders.poly", HostingTestSupport.UniquelessOrders);
+        var help = Run(["simulate", "--help"]).Out;
+        await Assert.That(help).DoesNotContain("omit:");
+        await Assert.That(help).Contains("implicit set");
+
+        var omit = Run(["simulate", path, "--steps", "[]", "--seed", "omit"]);
+        await Assert.That(omit.Exit).IsEqualTo(1);
+        await Assert.That(omit.Err).Contains("Unknown seed 'omit'");
+        await Assert.That(omit.Err).Contains("authoring");
+        await Assert.That(omit.Err).Contains("language");
+        await Assert.That(omit.Err).DoesNotContain("unexpected failure");
+        await Assert.That(omit.Err).DoesNotContain("   at ");
+
+        var valid = Run(["simulate", path, "--steps", "[]", "--seed", "language"]);
+        await Assert.That(valid.Exit).IsEqualTo(0).Because(valid.Err + valid.Out);
+    }
+
+    [Test]
+    public async Task Simulate_StepsBareFilePath_NamesTheAtFileForm() {
+        var dir = HostingTestSupport.TempDir();
+        var path = Write(dir, "orders.poly", HostingTestSupport.Orders);
+        var stepsPath = Write(dir, "steps.json", "[]");
+
+        var bare = Run(["simulate", path, "--steps", stepsPath]);
+        await Assert.That(bare.Exit).IsEqualTo(1);
+        await Assert.That(bare.Err).Contains($"@{stepsPath}");
+
+        var invalid = Run(["simulate", path, "--steps", "notjson"]);
+        await Assert.That(invalid.Exit).IsEqualTo(1);
+        await Assert.That(invalid.Err).Contains("@file");
+
+        var atFile = Run(["simulate", path, "--steps", "@" + stepsPath]);
+        await Assert.That(atFile.Exit).IsEqualTo(0).Because(atFile.Err + atFile.Out);
+    }
+
+    [Test]
+    public async Task Build_HttpHost_SuccessSummary_NamesDotnetRoot() {
+        var dir = HostingTestSupport.TempDir();
+        var path = Write(dir, "hosted.poly", "domain Hosted\nuses http\nuses persistence\n\nItem: entity {\n  Name: Text\n}\n");
+        var outDir = Path.Combine(dir, "out");
+
+        var run = Run(["build", path, "--out", outDir]);
+
+        await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err + run.Out);
+        await Assert.That(run.Out).Contains("DOTNET_ROOT");
+    }
+
+    [Test]
+    public async Task Eval_NegativeSnippet_IsAValueNotAnUnknownOption() {
+        var run = Run(["eval", "--expr", "-1", "--format", "json"]);
+
+        await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err + run.Out);
+        await Assert.That(JsonNode.Parse(run.Out)!["value"]!.ToString()).IsEqualTo("-1");
     }
 
     private static List<string> SnapshotTree(string root) {

@@ -110,6 +110,13 @@ public sealed partial class DomainResolver {
                     Current.Line, Current.Col);
             isOptional = true;
             Advance();
+            if (AtViaClause()) {
+                var inverse = Peek(1).Kind == TokenKind.Identifier ? Peek(1).Name() : "<inverse>";
+                throw GrammarError.Error(
+                    $"'via' must come before 'optional' on navigation '{name}': write "
+                    + $"'{name}: {targetType} via {inverse} optional'.",
+                    Current.Line, Current.Col);
+            }
         }
         else if (owned && cardinality == RelationshipCardinality.OneToOne) {
             throw GrammarError.Error(

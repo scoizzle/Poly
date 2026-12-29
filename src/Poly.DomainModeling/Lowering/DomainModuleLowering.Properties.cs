@@ -45,6 +45,7 @@ public sealed partial class DomainModuleLowering {
         return new TypeDefinitionNode(
             valueType.Name,
             Properties: props,
+            Form: Poly.AbstractSyntax.Nodes.TypeDeclarationForm.Record,
             Semantics: Syntactic.TypeDefinitionSemantics.ImmutableValue,
             AccessModifier: access
         );

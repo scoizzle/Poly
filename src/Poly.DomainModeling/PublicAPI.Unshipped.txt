@@ -5038,7 +5038,6 @@ Poly.DomainModeling.Compile.PackageRequirement.Version.get -> string!
 Poly.DomainModeling.Compile.PackageRequirement.Version.init -> void
 static Poly.DomainModeling.Compile.PackageRequirement.operator !=(Poly.DomainModeling.Compile.PackageRequirement? left, Poly.DomainModeling.Compile.PackageRequirement? right) -> bool
 static Poly.DomainModeling.Compile.PackageRequirement.operator ==(Poly.DomainModeling.Compile.PackageRequirement? left, Poly.DomainModeling.Compile.PackageRequirement? right) -> bool
-
 *REMOVED*Poly.DomainModeling.Evolution.AddContractFieldMapChange.AddContractFieldMapChange(string! BindingName, Poly.DomainModeling.Ontology.Contract.ContractFieldMap! FieldMap) -> void
 *REMOVED*Poly.DomainModeling.Evolution.AddContractFieldMapChange.Deconstruct(out string! BindingName, out Poly.DomainModeling.Ontology.Contract.ContractFieldMap! FieldMap) -> void
 *REMOVED*Poly.DomainModeling.Evolution.AddContractFieldMapChange.FieldMap.get -> Poly.DomainModeling.Ontology.Contract.ContractFieldMap!
@@ -5308,10 +5307,8 @@ static Poly.DomainModeling.Ontology.Contract.ContractValueShape.Members(Poly.Dom
 static Poly.DomainModeling.Ontology.Contract.ContractValueShape.Members(Poly.DomainModeling.Ontology.ValueType! valueType, System.Func<string!, bool>! isEnum) -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Contract.ContractValueMember!>!
 static Poly.DomainModeling.Ontology.Contract.ContractValueShape.PropertyName(string! domainName) -> string!
 static Poly.DomainModeling.Ontology.StructuralExpressionPrinter.PrintExpression(Poly.DomainModeling.Ontology.DomainExpression! expression) -> string!
-
 Poly.DomainModeling.Lowering.ValuePayloadGuardWriter
 static Poly.DomainModeling.Lowering.ValuePayloadGuardWriter.Guards(Poly.DomainModeling.Ontology.Entity! entity, Poly.DomainModeling.Ontology.Action! action, Poly.DomainModeling.Ontology.Domain! domain, Poly.AbstractSyntax.Analysis.INodeMetadataProvider! analysis, Poly.AbstractSyntax.Node! actionResultType) -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Node!>!
-
 static Poly.DomainModeling.Lowering.DomainModuleLowering.ActionDispatchesContractEventHook(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Ontology.Entity! entity, string! actionName) -> bool
 Poly.DomainModeling.Lowering.StatelessActionFacts
 static Poly.DomainModeling.Lowering.StatelessActionFacts.EntityMethodName(string! actionName) -> string!
@@ -5614,3 +5611,9 @@ static Poly.DomainModeling.Lowering.CrossDomainPorts.PolicyAsyncMethodName(strin
 static Poly.DomainModeling.Lowering.CrossDomainPorts.MethodParameters(Poly.DomainModeling.Ontology.Contract.ContractEntityKey! key, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Contract.ContractActionParameter!>! actionParameters) -> System.Collections.Generic.IReadOnlyList<(string! Name, string! TypeName)>!
 Poly.DomainModeling.Runtime.ModuleInstanceExecutor.ExtraParameters(string! entityName, string! actionName) -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.Parameter!>!
 Poly.DomainModeling.Compile.CatalogIndex.AllTypes() -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.TypeDefinitionNode!>!
+Poly.DomainModeling.Lowering.DateTimeShapeWalker
+static Poly.DomainModeling.Lowering.DateTimeShapeWalker.DateTimePaths(Poly.DomainModeling.Ontology.Domain! domain, string? typeName) -> System.Collections.Generic.IReadOnlyList<System.Collections.Generic.IReadOnlyList<string!>!>!
+static Poly.DomainModeling.Lowering.DateTimeShapeWalker.DateTimePaths(System.Collections.Generic.IEnumerable<Poly.DomainModeling.Ontology.ValueType!>! typeUniverse, string? typeName) -> System.Collections.Generic.IReadOnlyList<System.Collections.Generic.IReadOnlyList<string!>!>!
+static Poly.DomainModeling.Lowering.DateTimeShapeWalker.IsDateTimeType(string? typeName) -> bool
+static Poly.DomainModeling.Lowering.DateTimeShapeWalker.NormalizeValue(Poly.DomainModeling.Ontology.Domain! domain, string? typeName, Poly.AbstractSyntax.Node! value) -> Poly.AbstractSyntax.Node?
+static Poly.DomainModeling.Lowering.DateTimeShapeWalker.ToUtc(Poly.AbstractSyntax.Node! value) -> Poly.AbstractSyntax.Node!

@@ -16,10 +16,8 @@ internal static class DeadCommand {
             "Report unreachable stages, subscriptions that can never fire, and never-assigned properties in .poly domains.");
         command.Options.Add(new HelpOption());
 
-        var paths = new Argument<string[]>("paths") {
-            Description = "A .poly file or a directory of *.poly files. With no path and piped stdin, stdin is one document.",
-            Arity = ArgumentArity.ZeroOrMore,
-        };
+        var paths = PolyCommand.PathsArgument(command, "paths",
+            "A .poly file or a directory of *.poly files. With no path and piped stdin, stdin is one document.");
         command.Arguments.Add(paths);
         var format = PolyCommand.FormatOption("Output format: text or json (default text).");
         command.Options.Add(format);

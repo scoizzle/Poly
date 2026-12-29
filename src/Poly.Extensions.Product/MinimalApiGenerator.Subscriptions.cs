@@ -654,6 +654,15 @@ public sealed partial class MinimalApiGenerator {
                     new Member(new NamedTypeReference("WorkspaceSubscriptionGroup", "Poly.Runtime"), "Enter"))),
                 new Block(nodes, locals)),
             IsAsync: true);
+        if (executeUpdate is null) {
+            method = method with {
+                Attributes = [
+                    new AttributeNode(
+                        "System.Diagnostics.CodeAnalysis.SuppressMessage(\"Style\", \"IDE0060:Remove unused parameter\", Justification = \"Generated subscription handler takes checkTracked for host adapter parity; the row-wise path always loads tracked rows.\")",
+                        [])
+                ],
+            };
+        }
         return method;
     }
 }

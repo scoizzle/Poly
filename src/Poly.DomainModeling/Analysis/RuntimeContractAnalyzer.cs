@@ -430,32 +430,49 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
         ObservableNode trigger,
         string domainName,
         string targetEntityName,
-        string targetStageName) =>
-        trigger.Kind != SubscriptionObservableKind.Stage
-        || !string.Equals(trigger.Domain, domainName, StringComparison.Ordinal)
-        || !string.Equals(trigger.Entity, targetEntityName, StringComparison.Ordinal)
-        || !string.Equals(trigger.Name, targetStageName, StringComparison.Ordinal);
+        string targetStageName,
+        string? consumerEntityName = null,
+        string? consumerStageName = null) {
+        // A stage-scoped consumer only remains active while its own entity occupies the gate
+        // stage; a transition of that same entity to another stage disables the subscription.
+        if (consumerStageName is { Length: > 0 } gate
+            && consumerEntityName is { Length: > 0 } gateEntity
+            && string.Equals(gateEntity, targetEntityName, StringComparison.Ordinal)
+            && string.Equals(domainName, trigger.Domain, StringComparison.Ordinal))
+            return !string.Equals(gate, targetStageName, StringComparison.Ordinal);
+        return trigger.Kind != SubscriptionObservableKind.Stage
+            || !string.Equals(trigger.Domain, domainName, StringComparison.Ordinal)
+            || !string.Equals(trigger.Entity, targetEntityName, StringComparison.Ordinal)
+            || !string.Equals(trigger.Name, targetStageName, StringComparison.Ordinal);
+    }
 
     private static bool EffectsChangeStageMembership(
         IReadOnlyList<Effect> effects,
         ObservableNode trigger,
         string domainName,
-        string targetEntityName) {
+        string targetEntityName,
+        string? consumerEntityName = null,
+        string? consumerStageName = null) {
         foreach (var effect in effects) {
             switch (effect) {
                 case StageTransitionEffect transition when StageTransitionChangesMembership(
-                    trigger, domainName, targetEntityName, transition.TargetStage.StageName):
+                    trigger, domainName, targetEntityName, transition.TargetStage.StageName,
+                    consumerEntityName, consumerStageName):
                     return true;
                 case ConditionalEffect conditional
-                    when EffectsChangeStageMembership(conditional.ThenEffects, trigger, domainName, targetEntityName)
+                    when EffectsChangeStageMembership(conditional.ThenEffects, trigger, domainName, targetEntityName,
+                            consumerEntityName, consumerStageName)
                         || (conditional.ElseEffects is not null
-                            && EffectsChangeStageMembership(conditional.ElseEffects, trigger, domainName, targetEntityName)):
+                            && EffectsChangeStageMembership(conditional.ElseEffects, trigger, domainName, targetEntityName,
+                                consumerEntityName, consumerStageName)):
                     return true;
                 case CompositeEffect composite
-                    when EffectsChangeStageMembership(composite.Effects, trigger, domainName, targetEntityName):
+                    when EffectsChangeStageMembership(composite.Effects, trigger, domainName, targetEntityName,
+                        consumerEntityName, consumerStageName):
                     return true;
                 case ForEachEffect forEach
-                    when EffectsChangeStageMembership(forEach.Body, trigger, domainName, targetEntityName):
+                    when EffectsChangeStageMembership(forEach.Body, trigger, domainName, targetEntityName,
+                        consumerEntityName, consumerStageName):
                     return true;
             }
         }
@@ -479,7 +496,8 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
                     allEffects,
                     consumer,
                     StageTransitionChangesMembership(
-                        trigger, domain.Name, consumer.Name, transition.TargetStage.StageName)));
+                        trigger, domain.Name, consumer.Name, transition.TargetStage.StageName,
+                        entry.ConsumerEntityName, entry.ConsumerStageName)));
                 break;
             case InvokeActionEffect invoke: {
                     Entity? targetEntity = consumer;
@@ -494,7 +512,8 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
                                 var crossEffects = allEffects;
                                 addEdge(new SubscriptionEdge(trigger, to, crossEffects, consumer,
                                     EffectsChangeStageMembership(
-                                        crossEffects, trigger, domain.Name, consumer.Name)));
+                                        crossEffects, trigger, domain.Name, consumer.Name,
+                                        entry.ConsumerEntityName, entry.ConsumerStageName)));
                                 return;
                             }
                             targetEntity = relation.LocalTarget;
@@ -515,7 +534,8 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
                             invoke.ActionName),
                         effects,
                         targetEntity,
-                        EffectsChangeStageMembership(effects, trigger, domain.Name, targetEntity.Name)));
+                        EffectsChangeStageMembership(effects, trigger, domain.Name, targetEntity.Name,
+                            entry.ConsumerEntityName, entry.ConsumerStageName)));
                     break;
                 }
             case ForEachInvokeEffect forEachInvoke:
@@ -528,7 +548,8 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
                             forEachInvoke.ActionName),
                         allEffects,
                         iteratedTarget,
-                        EffectsChangeStageMembership(allEffects, trigger, domain.Name, iteratedTarget.Name)));
+                        EffectsChangeStageMembership(allEffects, trigger, domain.Name, iteratedTarget.Name,
+                            entry.ConsumerEntityName, entry.ConsumerStageName)));
                 }
                 break;
             case ConditionalEffect conditional:

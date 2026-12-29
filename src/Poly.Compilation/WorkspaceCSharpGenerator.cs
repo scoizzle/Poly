@@ -1500,6 +1500,7 @@ public static class WorkspaceCSharpGenerator {
             }
 
             void EmitAggregateHandleAsync(bool isAsync, Action<StringBuilder> writeBody) {
+                sb.AppendLine("    [global::System.Diagnostics.CodeAnalysis.SuppressMessage(\"Style\", \"IDE0060:Remove unused parameter\", Justification = \"Generated aggregate event-handler signature implements the domain contract interface.\")]");
                 sb.Append(isAsync
                     ? "    public async global::System.Threading.Tasks.Task<DomainResult> HandleAsync(string aggregateId, long version"
                     : "    public global::System.Threading.Tasks.Task<DomainResult> HandleAsync(string aggregateId, long version");

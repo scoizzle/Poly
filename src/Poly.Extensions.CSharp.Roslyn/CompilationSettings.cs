@@ -22,7 +22,9 @@ internal sealed record CompilationSettings(
     internal const string AssemblyNameOption = "AssemblyName";
     internal const string BuildPropertiesOption = "BuildProperties";
 
-    public static CompilationSettings Read(SourcePackageRequest request) {
+    public static CompilationSettings Read(SourcePackageRequest request) => Read(request.Options);
+
+    public static CompilationSettings Read(IReadOnlyDictionary<string, string> options) {
         var language = LanguageVersion.Preview;
         var nullable = NullableContextOptions.Enable;
         var (symbols, usings, includeExplicit, output) = (Array.Empty<string>(), "", false, (OutputKind?)null);
@@ -33,7 +35,7 @@ internal sealed record CompilationSettings(
         var rootNamespace = "";
         var assemblyName = "";
         IReadOnlyDictionary<string, string> buildProperties = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var (name, value) in request.Options) {
+        foreach (var (name, value) in options) {
             switch (name) {
                 case RoslynCSharpFrontEnd.LangVersionOption:
                     if (!LanguageVersionFacts.TryParse(value, out language))
@@ -93,10 +95,10 @@ internal sealed record CompilationSettings(
                     }
                     break;
                 default:
-                    throw new ArgumentException($"C# has no option '{name}'.", nameof(request));
+                    throw new ArgumentException($"C# has no option '{name}'.", "request");
             }
 
-            ArgumentException Invalid() => new($"'{value}' is not a value of the option '{name}'.", nameof(request));
+            ArgumentException Invalid() => new($"'{value}' is not a value of the option '{name}'.", "request");
         }
         return new(new CSharpParseOptions(language, preprocessorSymbols: symbols), nullable, usings, includeExplicit, output,
             generators, additionalFiles, excludedInputs, unsupported, rootNamespace, assemblyName, buildProperties);

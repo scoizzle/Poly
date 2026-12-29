@@ -49,23 +49,30 @@ public sealed partial class ModuleInstanceExecutor {
                             relationshipName, contract.TargetEntityName, contract.SourceEntityName),
                         $"{source.EntityName}.{relationshipName}");
 
-                if (IsToMany(contract)) {
-                    var field = CollectionField(contract);
-                    if (source.Bag.TryGetValue(field, out var raw) && raw is IList list)
-                        list.Add(target.Bag);
-                    else
-                        source.Bag[field] = new List<object> { target.Bag };
-                }
-                else {
-                    if (LinkedTargetsOf(contract, source).Any())
-                        return LinkFailure(
-                            Relationship.LinkViolationMessage(relationshipName),
-                            $"{source.EntityName}.{relationshipName}");
-                    source.Bag[SingularField(contract)] = target.Bag;
+                var sourceEmitted = IsNavigationEmitted(contract);
+                if (sourceEmitted) {
+                    if (IsToMany(contract)) {
+                        var field = CollectionField(contract);
+                        if (source.Bag.TryGetValue(field, out var raw) && raw is IList list)
+                            list.Add(target.Bag);
+                        else
+                            source.Bag[field] = new List<object> { target.Bag };
+                    }
+                    else {
+                        if (LinkedTargetsOf(contract, source).Any())
+                            return LinkFailure(
+                                Relationship.LinkViolationMessage(relationshipName),
+                                $"{source.EntityName}.{relationshipName}");
+                        source.Bag[SingularField(contract)] = target.Bag;
+                    }
                 }
                 // A paired navigation is wired on both sides (#572): the two hosts agree, so notify-time
-                // resolution through the target's inverse navigation sees the same graph.
-                WirePairedInverse(contract, source, target);
+                // resolution through the target's inverse navigation sees the same graph. A dropped
+                // source member writes only the kept inverse edge, like the printed host's link.
+                if (sourceEmitted)
+                    WirePairedInverse(contract, source, target);
+                else
+                    WireDroppedSourceInverse(contract, source, target);
                 foreach (var field in SubscriberFields(contract))
                     AddSubscriber(target.Bag, field, source.Bag);
                 return ModuleOutcome.Ok(change: LinkChange.Linked);
@@ -272,6 +279,26 @@ public sealed partial class ModuleInstanceExecutor {
         target.Bag[DomainTypeMapping.ToPascalCase(inverse.Name)] = source.Bag;
     }
 
+    private void WireDroppedSourceInverse(RelationshipContract contract, ModuleInstance source, ModuleInstance target) {
+        if (PairedInverse(contract) is not { } inverse)
+            return;
+        if (CreateInWiring.IsCollection(inverse)) {
+            var field = "_" + DomainTypeMapping.ToCamelCase(inverse.Name);
+            if (target.Bag.TryGetValue(field, out var raw) && raw is IList list) {
+                foreach (var item in list) {
+                    if (ReferenceEquals(item, source.Bag))
+                        return;
+                }
+                list.Add(source.Bag);
+            }
+            else {
+                target.Bag[field] = new List<object> { source.Bag };
+            }
+            return;
+        }
+        target.Bag[DomainTypeMapping.ToPascalCase(inverse.Name)] = source.Bag;
+    }
+
     private void ClearPairedInverse(RelationshipContract contract, ModuleInstance source, ModuleInstance target) {
         if (PairedInverse(contract) is not { } inverse)
             return;
@@ -313,6 +340,9 @@ public sealed partial class ModuleInstanceExecutor {
         }
     }
 
+    private bool IsNavigationEmitted(RelationshipContract contract) =>
+        _analysis.GetModuleMetadata<NavigationPlanMetadata>()?.IsEmitted(contract.SourceEntityName, contract.Name) ?? true;
+
     private bool IsLinkedCore(RelationshipContract contract, ModuleInstance source, ModuleInstance target) =>
         LinkedTargetsOf(contract, source).Any(found => ReferenceEquals(found.Bag, target.Bag));
 
@@ -325,7 +355,7 @@ public sealed partial class ModuleInstanceExecutor {
             if (item is not null && _byBag.TryGetValue(item, out var found) && seen.Add(found.Bag))
                 yield return found;
         }
-        if (PairedInverse(contract) is not { } inverse)
+        if (IsNavigationEmitted(contract) || PairedInverse(contract) is not { } inverse)
             yield break;
         foreach (var owner in _order) {
             if (!string.Equals(owner.EntityName, contract.TargetEntityName, StringComparison.Ordinal))

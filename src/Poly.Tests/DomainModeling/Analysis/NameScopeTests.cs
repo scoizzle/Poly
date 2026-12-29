@@ -453,6 +453,9 @@ public sealed class NameScopeTests {
             "_notifyDepth",
             "EnterNotifyCascade",
             "ExitNotifyCascade",
+            // Dropped Group.owner means the subscription on Owner.groups resolves through a registry.
+            "RegisterOwnerGroupsLiveSubscriber",
+            "_ownerGroupsLiveSubscribers",
             // #630: the creation-time notification record and its replay are emitted only when a
             // watched target's initial stage has entry effects; this Group's initial stage has none.
         };
@@ -735,10 +738,16 @@ public sealed class NameScopeTests {
         emitted.UnionWith(typeDef.Methods?.Select(m => m.Name) ?? []);
         emitted.UnionWith(typeDef.Fields?.Select(f => f.Name) ?? []);
 
+        var plan = analysis.GetModuleMetadata<NavigationPlanMetadata>();
+        var unreadAttachRows = group.Navigations
+            .Where(nav => plan is not null && !plan.IsUsed(group.Name, nav.Name))
+            .Select(nav => $"Attach{DomainTypeMapping.ToPascalCase(nav.Name)}")
+            .ToHashSet(StringComparer.Ordinal);
         var memberRows = ReservedNames.ForEntity(group, domain)
             .Where(static row => row.Kind == ReservedKind.GeneratedMember)
             .Select(static row => row.Name)
             .Distinct(StringComparer.Ordinal)
+            .Where(name => !unreadAttachRows.Contains(name))
             .ToList();
         var missing = memberRows.Where(name => !emitted.Contains(name)).ToList();
         await Assert.That(string.Join(",", missing)).IsEqualTo("");

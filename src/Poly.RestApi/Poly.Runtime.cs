@@ -1266,7 +1266,7 @@ public abstract class PolyDbContext : Microsoft.EntityFrameworkCore.DbContext
     /// context), so a minted-id collision returns the typed Unique failure instead of retrying with
     /// an id the external handler already observed.
     /// </summary>
-    public bool AllowMintedIdRetry { get; set; } = true;
+    internal bool AllowMintedIdRetry { get; set; } = true;
 
     /// <summary>True when <paramref name="transaction"/> is active on this context's database target; a provider-aware generated context overrides this for same-target enlistment across connections.</summary>
     public virtual bool CanJoinSharedTransaction(System.Data.Common.DbTransaction transaction) =>

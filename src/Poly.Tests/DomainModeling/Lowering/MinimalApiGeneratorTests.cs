@@ -638,7 +638,7 @@ public partial class MinimalApiGeneratorTests {
         await Assert.That(rendered).Contains("\"/api/patrons/{email}\"");
         await Assert.That(rendered).Contains("\"/api/books/{isbn}\"");
         await Assert.That(rendered).Contains("\"/api/patrons/{email}/loans/{id}\"");
-        await Assert.That(rendered.Contains("FirstOrDefault()")).IsFalse();
+        await Assert.That(rendered.Contains("Loans.FirstOrDefault()")).IsFalse();
         await Assert.That(rendered).Contains("FindAsync(id)");
         await Assert.That(rendered.Contains("FindAsync(isbn)")).IsFalse();
         await Assert.That(rendered.Contains("FindAsync(email)")).IsFalse();

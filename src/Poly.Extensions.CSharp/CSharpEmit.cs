@@ -399,9 +399,9 @@ public static class CSharpEmit {
             private bool _allowMintedIdRetry = true;
 
             /// <summary>
-            /// False after a request dispatched a contract event handler (which can write through another
-            /// context), so a minted-id collision returns the typed Unique failure instead of retrying with
-            /// an id the external handler already observed.
+            /// False after a request dispatched a subscription hook or cross-domain handler (which can
+            /// write through another context), so a minted-id collision returns the typed Unique failure
+            /// instead of retrying with an id another writer already observed.
             /// </summary>
             internal bool AllowMintedIdRetry => _allowMintedIdRetry;
 

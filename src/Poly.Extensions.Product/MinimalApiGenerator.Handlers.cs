@@ -365,6 +365,8 @@ public sealed partial class MinimalApiGenerator {
             TypeArguments: [new NamedTypeReference(entity.Name)]);
         var locals = new List<Node>();
         var nodes = new List<Node>();
+        if (DomainModuleLowering.EntityCreateDispatchesSubscriptionHook(_domain, entity))
+            nodes.Add(new Invoke(new Member(Db, "DisableMintedIdRetry")));
         var createReads = plan.EntityRefs.Count == 0 ? null : ReadsOfCreate(entity);
         if (createReads is not null) {
             var loadedRoots = new HashSet<string>(StringComparer.Ordinal) { "this" };

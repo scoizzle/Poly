@@ -955,6 +955,92 @@ public sealed class SubscriptionHostIntegrationTests {
 
     [Test]
     [Timeout(600_000)]
+    public async Task BuiltHostSubscription_CreateHookCollision_DoesNotRetryMintedId(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        const string producer = """
+            domain Producer
+            uses sqlite
+
+            public entity Run key(Id) {
+              Id: Text unique prefixed("run_")
+              Draft: stage {
+                public action Publish { transition to Published }
+              }
+              Published: stage { }
+            }
+            """;
+        const string consumer = """
+            domain Consumer
+            uses sqlite
+            uses producer
+
+            Tracker: entity key(Id) {
+              Id: Text
+              run: Run optional
+              flag: Boolean default(false)
+              when run Draft { assign flag to true }
+            }
+            """;
+        var compiled = Compile(
+            ("producer.poly", producer),
+            ("consumer.poly", consumer));
+        var probe = ProbeUsings + "using Consumer;\nusing Producer;\n" + ProbeSupport + """
+            public static class Probe
+            {
+                private sealed class SqliteException(string message) : Exception(message)
+                {
+                    public int SqliteExtendedErrorCode { get; } = 2067;
+                }
+
+                private sealed class FailRunSave : Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesInterceptor
+                {
+                    public int Attempts { get; private set; }
+
+                    public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int>> SavingChangesAsync(
+                        Microsoft.EntityFrameworkCore.Diagnostics.DbContextEventData eventData,
+                        Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int> result,
+                        CancellationToken cancellationToken = default)
+                    {
+                        Attempts++;
+                        throw new DbUpdateException("save failed",
+                            new SqliteException("SQLite Error 19: 'UNIQUE constraint failed: Runs.id'."));
+                    }
+                }
+
+                public static async Task<string> Execute()
+                {
+                    using var connection = new SqliteConnection("Data Source=:memory:");
+                    connection.Open();
+                    var interceptor = new FailRunSave();
+                    var producerOptions = new DbContextOptionsBuilder<ProducerDbContext>()
+                        .UseSqlite(connection).AddInterceptors(interceptor).Options;
+                    var consumerOptions = new DbContextOptionsBuilder<ConsumerDbContext>()
+                        .UseSqlite(connection).Options;
+                    using (var setup = new ProducerDbContext(producerOptions))
+                        ProbeSupport.ExecuteScript(connection, setup.Database.GenerateCreateScript());
+                    using (var setup = new ConsumerDbContext(consumerOptions))
+                        ProbeSupport.ExecuteScript(connection, setup.Database.GenerateCreateScript());
+
+                    var assembly = typeof(Run).Assembly;
+                    var adapters = ProbeSupport.SubscriberAdapters(assembly, consumerOptions);
+                    using var db = new ProducerDbContext(producerOptions);
+                    var actions = ProbeSupport.Construct(typeof(RunActions), db, adapters.ToArray());
+                    var run = await ProbeSupport.InvokeTaskAsync(actions, "CreateAsync");
+                    if (ProbeSupport.Succeeded(run))
+                        return "create unexpectedly retried and succeeded";
+                    if (ProbeSupport.FailureKind(run) != "Unique")
+                        return "failure kind was " + ProbeSupport.FailureKind(run);
+                    if (interceptor.Attempts != 1)
+                        return "save was retried " + interceptor.Attempts + " times";
+                    return "ok";
+                }
+            }
+            """;
+        await Assert.That(await RunProbe(compiled, probe)).IsEqualTo("ok");
+    }
+
+    [Test]
+    [Timeout(600_000)]
     public async Task BuiltHostSubscription_CycleBackstopExceedsAndRollsBack(CancellationToken cancellationToken) {
         _ = cancellationToken;
         const string cycle = """

@@ -212,6 +212,7 @@ public class Item3LowerPopulateTests {
             Patron: entity {
               Name: Text
               fines: many Fine
+              HasFines: policy { count fines >= 0 }
             }
             Fine: entity {
               Amount: Number

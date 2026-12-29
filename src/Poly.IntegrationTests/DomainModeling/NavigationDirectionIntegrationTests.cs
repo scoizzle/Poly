@@ -97,13 +97,16 @@ public sealed class NavigationDirectionIntegrationTests {
     private static int QueryDroppedReference<TParent, TChild>(DbContext db, string foreignKey, string principalKey)
         where TParent : class
         where TChild : class {
-        return System.Linq.Enumerable.FirstOrDefault(
-            db.Set<TChild>().AsNoTracking()
-                .Select(child => System.Linq.Enumerable.FirstOrDefault(
-                    db.Set<TParent>()
-                        .Where(parent => EF.Property<int>(parent, principalKey) == EF.Property<int>(child, foreignKey))
-                        .Select(parent => EF.Property<int>(parent, principalKey)))));
+        var query = db.Set<TChild>().AsNoTracking()
+            .Select(child => db.Set<TParent>()
+                .Where(parent => EF.Property<int>(parent, principalKey) == EF.Property<int>(child, foreignKey))
+                .Select(parent => EF.Property<int>(parent, principalKey))
+                .FirstOrDefault());
+        NavigationDirectionIntegrationTests.LastDroppedReferenceSql = query.ToQueryString();
+        return query.FirstOrDefault();
     }
+
+    internal static string? LastDroppedReferenceSql { get; set; }
 
     [Test]
     public async Task DroppedReference_ReadDtoShape_OneCorrelatedSqlQueryTranslates() {
@@ -130,6 +133,7 @@ public sealed class NavigationDirectionIntegrationTests {
             .MakeGenericMethod(model.Entity("Parent").ClrType, model.Entity("Child").ClrType);
         var value = (int)method.Invoke(null, [model.Db, "ParentPolyId", "PolyId"])!;
         await Assert.That(value).IsEqualTo(1);
+        await Assert.That(LastDroppedReferenceSql).DoesNotContain("ROW_NUMBER");
     }
 
     private static bool QueryDroppedPrincipalReference<TPrincipal, TChild>(DbContext db, string foreignKey, string principalKey)

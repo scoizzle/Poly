@@ -17,16 +17,17 @@ internal enum LoanStage
 
 internal class Loan
 {
+    private List<Patron>? _patronLoansOverdueSubscribers;
+    private List<Patron>? _patronLoansReturnedSubscribers;
     private List<string>? __pendingStageNotifications;
     private bool __deferringStageNotifications;
     private int _notifyDepth;
     private Loan() { }
-    private Loan(DateTime dueDate, long timesRenewed, Library.Book book, Patron borrower)
+    private Loan(DateTime dueDate, long timesRenewed, Library.Book book)
     {
         this.DueDate = DateTimeInstant.ToUtc(dueDate);
         this.TimesRenewed = timesRenewed;
         this.Book = book;
-        this.Borrower = borrower;
         this.CurrentStage = LoanStage.Active;
     }
     public string? Status { get; private set; }
@@ -35,16 +36,7 @@ internal class Loan
     public DateTime? ReturnedAt { get; private set; }
     public long TimesRenewed { get; private set; }
     internal Library.Book Book { get; private set; } = null!;
-    internal Patron Borrower { get; private set; } = null!;
     public LoanStage CurrentStage { get; private set; }
-    internal void __SetBook(Library.Book value)
-    {
-        this.Book = value;
-    }
-    internal void __SetBorrower(Patron value)
-    {
-        this.Borrower = value;
-    }
     internal DomainResult Renew()
     {
         if (this.CurrentStage != LoanStage.Active)
@@ -92,6 +84,36 @@ internal class Loan
         }
         return DomainResult.Failure(DomainFailure.Stage("'Return' is not valid for the current stage on entity 'Loan'.", "Loan.Return"));
     }
+    internal void RegisterPatronLoansOverdueSubscriber(Patron subscriber)
+    {
+        if (this._patronLoansOverdueSubscribers == null)
+        {
+            this._patronLoansOverdueSubscribers = new List<Patron>();
+        }
+        foreach (var __existing in this._patronLoansOverdueSubscribers)
+        {
+            if (object.ReferenceEquals(__existing, subscriber))
+            {
+                return;
+            }
+        }
+        this._patronLoansOverdueSubscribers.Add(subscriber);
+    }
+    internal void RegisterPatronLoansReturnedSubscriber(Patron subscriber)
+    {
+        if (this._patronLoansReturnedSubscribers == null)
+        {
+            this._patronLoansReturnedSubscribers = new List<Patron>();
+        }
+        foreach (var __existing in this._patronLoansReturnedSubscribers)
+        {
+            if (object.ReferenceEquals(__existing, subscriber))
+            {
+                return;
+            }
+        }
+        this._patronLoansReturnedSubscribers.Add(subscriber);
+    }
     internal DomainResult NotifyOverdueSubscribers()
     {
         var __depth = this.EnterNotifyCascade("Overdue");
@@ -102,12 +124,15 @@ internal class Loan
                 this.__DeferStageNotification("Overdue");
                 return DomainResult.Success();
             }
-            if (this.Borrower is { } __subscriber0)
+            if (this._patronLoansOverdueSubscribers != null)
             {
-                var __handlerResult1 = __subscriber0.WhenEachLoanOverdue();
-                if (!__handlerResult1.IsSuccess)
+                foreach (var __sub0 in this._patronLoansOverdueSubscribers)
                 {
-                    return __handlerResult1;
+                    var __handlerResult1 = __sub0.WhenEachLoanOverdue();
+                    if (!__handlerResult1.IsSuccess)
+                    {
+                        return __handlerResult1;
+                    }
                 }
             }
         }
@@ -127,12 +152,15 @@ internal class Loan
                 this.__DeferStageNotification("Returned");
                 return DomainResult.Success();
             }
-            if (this.Borrower is { } __subscriber0)
+            if (this._patronLoansReturnedSubscribers != null)
             {
-                var __handlerResult1 = __subscriber0.WhenEachLoanReturned();
-                if (!__handlerResult1.IsSuccess)
+                foreach (var __sub0 in this._patronLoansReturnedSubscribers)
                 {
-                    return __handlerResult1;
+                    var __handlerResult1 = __sub0.WhenEachLoanReturned();
+                    if (!__handlerResult1.IsSuccess)
+                    {
+                        return __handlerResult1;
+                    }
                 }
             }
         }
@@ -205,7 +233,7 @@ internal class Loan
         {
             return DomainResult<Loan>.Failure(DomainFailure.Required("'borrower' is required.", "Loan.borrower"));
         }
-        var __created = new Loan(__dueDate, __timesRenewed, book, borrower);
+        var __created = new Loan(__dueDate, __timesRenewed, book);
         var __entry = __created.__EnterInitialStage();
         if (!__entry.IsSuccess)
         {

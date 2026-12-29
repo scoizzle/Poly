@@ -33,6 +33,7 @@ public sealed class TypeShadowingEmitTests {
           Id: Text
           revision: Number default(0)
           revisions: many Revision
+          HasRevisions: policy { count revisions >= 0 }
           AddRevision: action -> Revision {
             create in revisions { Number: 1 }
           }
@@ -41,6 +42,7 @@ public sealed class TypeShadowingEmitTests {
         public entity Revision {
           Number: Number
           owner: Document
+          HasOwner: policy { owner is not null }
         }
         """;
 

@@ -898,6 +898,7 @@ public sealed class WorkspaceCodegenWave5Tests {
             Page: entity key(Id) {
               Id: Text unique
               entries: many Entry
+              HasEntries: policy { count entries > 0 }
               Add: action (body: Text) -> Entry {
                 create in entries { Body: body }
               }

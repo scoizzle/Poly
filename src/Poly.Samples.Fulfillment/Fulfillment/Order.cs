@@ -45,15 +45,9 @@ public class Order
         this.Customer = child;
     }
     internal DomainResult<OrderLine> CreateLines(long quantity, decimal unitPrice, StockItem item) => OrderLine.Create(quantity, unitPrice, item, this);
-    internal DomainResult AttachLines(OrderLine child)
+    internal void AttachLines(OrderLine child)
     {
-        if (child.Order != this)
-        {
-            return DomainResult.Failure(DomainFailure.Link("Cannot add a link on 'lines': the owned 'OrderLine' already has an owner ('Order'), so another 'Order' cannot own it.", "Order.lines"));
-        }
         this._lines.Add(child);
-        child.__SetOrder(this);
-        return DomainResult.Success();
     }
     internal static DomainFailure? __ValidateAddLine(object? item)
     {

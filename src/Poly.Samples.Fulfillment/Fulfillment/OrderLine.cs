@@ -13,27 +13,21 @@ public enum OrderLineStage
 
 public class OrderLine
 {
-    private OrderLine(long quantity, decimal unitPrice, StockItem item, Fulfillment.Order order)
+    private OrderLine(long quantity, decimal unitPrice, StockItem item)
     {
         this.Quantity = quantity;
         this.UnitPrice = unitPrice;
         this.Item = item;
-        this.Order = order;
         this.CurrentStage = OrderLineStage.Priced;
     }
     public long Quantity { get; private set; }
     public decimal UnitPrice { get; private set; }
     public decimal Amount { get; private set; }
     public StockItem Item { get; private set; } = null!;
-    internal Fulfillment.Order Order { get; private set; } = null!;
     public OrderLineStage CurrentStage { get; private set; }
     internal void AttachItem(StockItem child)
     {
         this.Item = child;
-    }
-    internal void __SetOrder(Fulfillment.Order value)
-    {
-        this.Order = value;
     }
     internal DomainResult Reserve()
     {
@@ -241,7 +235,7 @@ public class OrderLine
         }
         return DomainResult.Success();
     }
-    internal static DomainResult<OrderLine> Create(long quantity, decimal unitPrice, StockItem item, Fulfillment.Order order)
+    internal static DomainResult<OrderLine> Create(long quantity, decimal unitPrice, StockItem item, Order order)
     {
         if (item == null)
         {
@@ -251,7 +245,7 @@ public class OrderLine
         {
             return DomainResult<OrderLine>.Failure(DomainFailure.Required("'order' is required.", "OrderLine.order"));
         }
-        var __created = new OrderLine(quantity, unitPrice, item, order);
+        var __created = new OrderLine(quantity, unitPrice, item);
         var __entry = __created.__EnterInitialStage();
         if (!__entry.IsSuccess)
         {
@@ -278,13 +272,7 @@ public class OrderLine
                 }
             }
         }
-        {
-            var __attach = order.AttachLines(__created);
-            if (!__attach.IsSuccess)
-            {
-                return DomainResult<OrderLine>.Failure(__attach.Error!);
-            }
-        }
+        order.AttachLines(__created);
         return DomainResult<OrderLine>.Success(__created);
     }
 }

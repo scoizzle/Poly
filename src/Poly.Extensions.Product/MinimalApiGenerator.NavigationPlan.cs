@@ -136,7 +136,7 @@ public sealed partial class MinimalApiGenerator {
         query = new Invoke(new Member(query, "Select"),
             new Lambda([new Parameter(principalRow.Name)],
                 ReadDtoProjection(target, principalRow, depth + 1, [.. ancestors, owner], db)));
-        Node first = new Invoke(new Member(new NamedTypeReference("System.Linq.Enumerable"), "FirstOrDefault"), query);
+        Node first = new Invoke(new Member(query, "FirstOrDefault"));
         return required ? new NullForgiving(first) : first;
     }
 

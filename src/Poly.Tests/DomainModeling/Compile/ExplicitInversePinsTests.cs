@@ -186,6 +186,7 @@ public sealed class ExplicitInversePinsTests {
             Paper: entity {
               Title: Text
               trs: many Tr via Tracks
+              HasTrs: policy { count trs >= 0 }
               A: stage {
                 Advance: action { transition to B }
               }

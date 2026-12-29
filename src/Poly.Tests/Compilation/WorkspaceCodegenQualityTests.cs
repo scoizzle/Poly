@@ -199,6 +199,7 @@ public sealed class WorkspaceCodegenQualityTests {
               subtitle: Text optional
               slug: Text unique
               entries: many Entry
+              HasEntries: policy { count entries > 0 }
               public action Read (query: Text) { }
               public action Rename (title: Text) { assign title to title }
             }

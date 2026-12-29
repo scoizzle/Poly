@@ -224,7 +224,7 @@ internal sealed class LoanActions
 
     public async Task<DomainResult> MarkOverdueAsync(int id, CancellationToken ct = default)
     {
-        var entity = await _db.Loans.Include(x => x.Borrower).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        var entity = await _db.Loans.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
             return DomainResult.Failure(DomainFailure.MissingTarget("Loan not found.", "Loan.id"));
@@ -241,7 +241,7 @@ internal sealed class LoanActions
 
     public async Task<DomainResult> ReturnAsync(int id, CancellationToken ct = default)
     {
-        var entity = await _db.Loans.Include(x => x.Borrower).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        var entity = await _db.Loans.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
             return DomainResult.Failure(DomainFailure.MissingTarget("Loan not found.", "Loan.id"));
@@ -268,7 +268,7 @@ internal sealed class FineActions
 
     public async Task<DomainResult> PayAsync(int id, CancellationToken ct = default)
     {
-        var entity = await _db.Fines.Include(x => x.Patron).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        var entity = await _db.Fines.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
             return DomainResult.Failure(DomainFailure.MissingTarget("Fine not found.", "Fine.id"));
@@ -285,7 +285,7 @@ internal sealed class FineActions
 
     public async Task<DomainResult> WaiveAsync(int id, CancellationToken ct = default)
     {
-        var entity = await _db.Fines.Include(x => x.Patron).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        var entity = await _db.Fines.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
             return DomainResult.Failure(DomainFailure.MissingTarget("Fine not found.", "Fine.id"));

@@ -76,13 +76,14 @@ internal class Patron
     internal void AttachLoans(Loan child)
     {
         this._loans.Add(child);
-        child.__SetBorrower(this);
+        child.RegisterPatronLoansOverdueSubscriber(this);
+        child.RegisterPatronLoansReturnedSubscriber(this);
     }
     internal DomainResult<Fine> CreateFines(long amount, string reason, DateTime? dateIssued = default) => Fine.Create(amount, reason, this, dateIssued);
     internal void AttachFines(Fine child)
     {
         this._fines.Add(child);
-        child.__SetPatron(this);
+        child.RegisterPatronFinesResolvedSubscriber(this);
     }
     internal static DomainFailure? __ValidateCheckOut(object? book)
     {
@@ -249,6 +250,23 @@ internal class Patron
         }
         var __currentBorrowCount = currentBorrowCount ?? 0L;
         var __outstandingFines = outstandingFines ?? 0L;
-        return DomainResult<Patron>.Success(new Patron(name, email, __memberSince, __status, maxItems, __currentBorrowCount, __outstandingFines));
+        var __created = new Patron(name, email, __memberSince, __status, maxItems, __currentBorrowCount, __outstandingFines);
+        __created.InitializeSubscriptions();
+        return DomainResult<Patron>.Success(__created);
+    }
+    internal void InitializeSubscriptions()
+    {
+        foreach (var target in this.Loans)
+        {
+            target.RegisterPatronLoansOverdueSubscriber(this);
+        }
+        foreach (var target in this.Loans)
+        {
+            target.RegisterPatronLoansReturnedSubscriber(this);
+        }
+        foreach (var target in this.Fines)
+        {
+            target.RegisterPatronFinesResolvedSubscriber(this);
+        }
     }
 }

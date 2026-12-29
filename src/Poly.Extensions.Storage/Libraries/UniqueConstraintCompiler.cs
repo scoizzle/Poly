@@ -38,82 +38,25 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
     bool IConstraintCompiler.NeedsContribution(ConstraintCompileRequest request) {
         ArgumentNullException.ThrowIfNull(request);
         _ = request.RequireStorage();
-        return !IsPolyMinted(request.Property);
+        // Create-time uniqueness is enforced by the database unique index at save (or the
+        // simulator/InMemory commit check); the module emits no create-time Exists probe.
+        return false;
     }
 
     public ConstraintContribution Compile(ConstraintCompileRequest request) {
         ArgumentNullException.ThrowIfNull(request);
         var storage = request.RequireStorage();
-        var portType = StoragePortType;
-        var text = request.TypeReference(typeof(string));
-
-        var entityName = Qualify(request.Domain?.Name ?? request.StorageModel?.DomainName, storage.Name);
-        _qualifiedEntities[request.Entity.Name] = entityName;
-        var minted = IsPolyMinted(request.Property);
-        var propertyName = request.Property.Name;
-        var parameterName = DomainTypeMapping.ToCamelCase(propertyName);
-        // The value Create has settled on: the effective-value local of a Required, Defaulted,
-        // ActionInitialized or Generated property, the parameter of an Optional one. The local
-        // exists in both the public Create and the action-state factory; the slot kind is the
-        // entity structure's (an action-initialized defaulted slot is non-optional here).
-        var created = request.ParameterOn("Create");
-        var parameter = created ?? new Parameter(parameterName, text);
-        var slotKind = EntityStructureFacts.SlotKindFor(request.Property);
-        var value = DomainModuleLowering.CreateValueOf(request.Property, parameter);
-        // The port value is the value itself for a Text and its string form otherwise. A slot's
-        // parameter is `T?`; the presence guard below narrows it to `T`, so the argument is clean
-        // and no nullable value is dereferenced (#634).
-        var valueType = parameter.TypeReference is OptionalTypeReference optional ? optional.InnerType : parameter.TypeReference;
-        var column = storage.Columns.FirstOrDefault(c => string.Equals(c.Name, propertyName, StringComparison.Ordinal));
-        Node portValue = column is null
-            ? (IsString(valueType) ? value : new Invoke(new Member(value, "ToString")))
-            : CanonicalKeyValue(value, KeyCastType(column, request), column.ClrTypeName);
-
-        var methodName = "ExistsWith" + Poly.DomainModeling.Meaning.DomainTypeMapping.ToPascalCase(propertyName);
-        var existsDb = new Parameter("db", portType);
-        var existsValue = new Parameter(parameterName, text);
-        var exists = new MethodDefinitionNode(
-            methodName,
-            request.TypeReference(typeof(bool)),
-            Parameters: [existsDb, existsValue],
-            Body: new Block([
-                new Return(PortCall(
-                    existsDb, "Exists",
-                    new Constant(entityName),
-                    new Constant(propertyName),
-                    existsValue))
-            ]),
-            IsStatic: true);
-
-        var db = new Parameter("db", portType);
-        var failureType = new NamedTypeReference(
-            "DomainResult", TypeArguments: [new NamedTypeReference(request.Entity.Name)]);
-        Node? guard = minted ? null : new IfStatement(
-            new Invoke(new Member(new NamedTypeReference(request.Entity.Name), methodName), db, portValue),
-            new Block([
-                FailureCalls.Return(failureType, FailureKind.Unique, new Constant(Violation(request.Entity.Name, propertyName)), $"{request.Entity.Name}.{propertyName}")
-            ]));
-        // An absent optional value is not a key: it is not checked, so any number of instances may
-        // omit it and no null is ever probed (#611, #634). A Required or Defaulted slot's value
-        // cannot be null here; its own check has already refused a missing one.
-        if (guard is not null
-            && created is not null
-            && slotKind == CreateSlotKind.Optional) {
-            var present = new NotEqual(value, new Constant(null));
-            guard = new IfStatement(present, new Block([guard]));
-        }
-
-        // The port parameter is implied only when the guard actually probes it; a minted
-        // identity emits no guard and no ExistsWith method, so threading db would leave an
-        // unused parameter on Create and every caller.
+        _qualifiedEntities[request.Entity.Name] = Qualify(request.Domain?.Name ?? request.StorageModel?.DomainName, storage.Name);
+        // No create-time guard: uniqueness is enforced at save by the unique index (or the
+        // simulator/InMemory commit check), so the module needs no ExistsWith method or db parameter.
         return new ConstraintContribution(
             LibraryId,
             request.Entity.Name,
             new ConstraintAnchor.Create(),
-            guard is null ? [] : [guard],
             [],
-            guard is null ? [] : [new ImpliedParameter("db", portType, ThreadToCallers: true)],
-            guard is null ? null : [exists]);
+            [],
+            [],
+            []);
     }
 
     private static string Qualify(string? domainName, string entityName) =>

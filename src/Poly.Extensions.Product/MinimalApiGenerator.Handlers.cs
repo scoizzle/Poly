@@ -2227,11 +2227,35 @@ public sealed partial class MinimalApiGenerator {
                 ? new Invoke(new Member(source, "AsNoTracking"))
                 : source;
         }
-        var collectionBranches = new HashSet<string>(StringComparer.Ordinal);
+        var collectionBranches = new Dictionary<string, int?>(StringComparer.Ordinal);
+        var maxJoinDepth = 1;
+        var columnWidth = _storageLookup.TryGetValue(rootEntity, out var rootStore) ? rootStore.Columns.Count : 1;
+        var countedEntities = new HashSet<string>(StringComparer.Ordinal) { rootEntity };
+        void AddWidth(string? entityName) {
+            if (entityName is null || !countedEntities.Add(entityName))
+                return;
+            if (_storageLookup.TryGetValue(entityName, out var store))
+                columnWidth += store.Columns.Count;
+        }
+        void AddBranch(string key, int? bound, int depth) {
+            if (collectionBranches.TryGetValue(key, out var existing)) {
+                if (existing is null || bound is null)
+                    collectionBranches[key] = null;
+                else
+                    collectionBranches[key] = Math.Max(existing.Value, bound.Value);
+            }
+            else {
+                collectionBranches[key] = bound;
+            }
+            maxJoinDepth = Math.Max(maxJoinDepth, depth);
+        }
         foreach (var path in paths) {
             for (var i = 0; i < path.Count; i++) {
-                if (path[i].IsCollection)
-                    collectionBranches.Add(i + ":" + string.Join('/', path.Take(i + 1).Select(step => step.Navigation)));
+                AddWidth(path[i].TargetEntity);
+                if (!path[i].IsCollection)
+                    continue;
+                var depth = path.Take(i + 1).Count(step => step.IsCollection);
+                AddBranch(i + ":" + string.Join('/', path.Take(i + 1).Select(step => step.Navigation)), null, depth);
             }
         }
         var query = source;
@@ -2250,11 +2274,13 @@ public sealed partial class MinimalApiGenerator {
             }
             query = current;
         }
-        var singleRowBranches = 0;
         foreach (var include in guardIncludes ?? []) {
-            collectionBranches.Add("0:" + include.Navigation);
-            if (include.TakeBound is Constant { Value: int and <= 1 })
-                singleRowBranches++;
+            int? takeBound = include.TakeBound is Constant { Value: int bound } ? bound
+                : include.TakeBound is Constant { Value: long longBound } ? (int)Math.Min(int.MaxValue, longBound)
+                : null;
+            AddBranch("0:" + include.Navigation, takeBound, 1);
+            if (FindStorageNavigation(_storageLookup.GetValueOrDefault(rootEntity), include.Navigation) is { } guardNav)
+                AddWidth(guardNav.TargetEntityName);
             var lambdaParam = new Parameter("x");
             Node body = new Member(new Variable("x"), include.Navigation);
             if (include.Predicate is not null) {
@@ -2267,9 +2293,13 @@ public sealed partial class MinimalApiGenerator {
                 new Member(query, "Include"),
                 new Lambda([lambdaParam], body));
         }
-        // A collection read of at most one row joins without multiplying the other branches' rows, so
-        // the route load stays one SQL statement unless two branches can each return many rows.
-        if (collectionBranches.Count - singleRowBranches >= 2)
+        // Adaptive single-vs-split choice from collection branch count, fan-out bounds, join depth
+        // and selected column width; the thresholds live in QueryShapePlanner.
+        if (QueryShapePlanner.ShouldSplit(
+                collectionBranches.Count,
+                [.. collectionBranches.Values],
+                maxJoinDepth,
+                columnWidth))
             query = new Invoke(new Member(query, "AsSplitQuery"));
         else if (collectionBranches.Count >= 2)
             query = new Invoke(new Member(query, "AsSingleQuery"));

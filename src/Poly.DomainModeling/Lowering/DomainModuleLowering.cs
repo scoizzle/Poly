@@ -130,7 +130,7 @@ public sealed partial class DomainModuleLowering {
         var quantifierHelpers = new QuantifierHelperSink();
         AddActionMethods(entity, methods, stageEnumTypeName, postTransitionNotifyStages,
             previousStageNotifyStages, domain, metadata, provenance, contractEventHooks,
-            quantifierHelpers, targetSubs);
+            quantifierHelpers, targetSubs, typeDefs);
 
         // ── Policies as bool methods ──────────────────────────────
         AddPolicyMethods(entity, domain, metadata, methods, policyBodies, provenance, quantifierHelpers);

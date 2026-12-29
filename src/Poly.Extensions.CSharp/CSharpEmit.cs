@@ -491,6 +491,13 @@ public static class CSharpEmit {
                 System.Threading.CancellationToken ct,
                 string[] uniqueColumns,
                 string[] uniqueIndexes) {
+                if (IsInMemory(db)) {
+                    var inMemoryFailure = await InMemoryUniqueFailureAsync(db, uniqueColumns, uniqueIndexes, ct).ConfigureAwait(false);
+                    if (inMemoryFailure != null) {
+                        db.ChangeTracker.Clear();
+                        return inMemoryFailure;
+                    }
+                }
                 try {
                     await db.SaveChangesAsync(ct).ConfigureAwait(false);
                     return null;
@@ -514,6 +521,13 @@ public static class CSharpEmit {
                 object? key,
                 string[] uniqueColumns,
                 string[] uniqueIndexes) {
+                if (IsInMemory(db)) {
+                    var inMemoryFailure = InMemoryUniqueFailure(db, uniqueColumns, uniqueIndexes);
+                    if (inMemoryFailure != null) {
+                        db.ChangeTracker.Clear();
+                        return inMemoryFailure;
+                    }
+                }
                 try {
                     db.SaveChanges();
                     return null;
@@ -529,6 +543,189 @@ public static class CSharpEmit {
                     db.ChangeTracker.Clear();
                     throw;
                 }
+            }
+
+            private static bool IsInMemory(Microsoft.EntityFrameworkCore.DbContext db) =>
+                string.Equals(db.Database.ProviderName, "Microsoft.EntityFrameworkCore.InMemory", System.StringComparison.Ordinal);
+
+            private static async System.Threading.Tasks.Task<DomainFailure?> InMemoryUniqueFailureAsync(
+                Microsoft.EntityFrameworkCore.DbContext db, string[] uniqueColumns, string[] uniqueIndexes,
+                System.Threading.CancellationToken ct) {
+                var pending = InMemoryPendingUniques(db, uniqueColumns, uniqueIndexes, out var duplicateFailure);
+                if (duplicateFailure != null)
+                    return duplicateFailure;
+                var exists = typeof(PolyRuntimeStorage).GetMethod(nameof(InMemoryExistsAsync),
+                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+                foreach (var candidate in pending) {
+                    var task = (System.Threading.Tasks.Task<bool>)exists.MakeGenericMethod(candidate.Type.ClrType).Invoke(
+                        null, [db, candidate.Properties, candidate.Values, candidate.Entity, ct])!;
+                    if (await task.ConfigureAwait(false))
+                        return candidate.Failure;
+                }
+                return null;
+            }
+
+            private static DomainFailure? InMemoryUniqueFailure(
+                Microsoft.EntityFrameworkCore.DbContext db, string[] uniqueColumns, string[] uniqueIndexes) {
+                var pending = InMemoryPendingUniques(db, uniqueColumns, uniqueIndexes, out var duplicateFailure);
+                if (duplicateFailure != null)
+                    return duplicateFailure;
+                var exists = typeof(PolyRuntimeStorage).GetMethod(nameof(InMemoryExists),
+                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+                foreach (var candidate in pending) {
+                    if ((bool)exists.MakeGenericMethod(candidate.Type.ClrType).Invoke(
+                        null, [db, candidate.Properties, candidate.Values, candidate.Entity])!)
+                        return candidate.Failure;
+                }
+                return null;
+            }
+
+            private sealed record InMemoryCandidate(
+                Microsoft.EntityFrameworkCore.Metadata.IEntityType Type,
+                Microsoft.EntityFrameworkCore.Metadata.IProperty[] Properties,
+                object?[] Values,
+                object Entity,
+                DomainFailure Failure);
+
+            private static System.Collections.Generic.List<InMemoryCandidate> InMemoryPendingUniques(
+                Microsoft.EntityFrameworkCore.DbContext db, string[] uniqueColumns, string[] uniqueIndexes,
+                out DomainFailure? duplicateFailure) {
+                duplicateFailure = null;
+                var pending = new System.Collections.Generic.List<InMemoryCandidate>();
+                var seen = new System.Collections.Generic.Dictionary<string, object>();
+                foreach (var entry in db.ChangeTracker.Entries()) {
+                    if (entry.State != Microsoft.EntityFrameworkCore.EntityState.Added
+                        && entry.State != Microsoft.EntityFrameworkCore.EntityState.Modified)
+                        continue;
+                    var entityType = db.Model.FindEntityType(entry.Entity.GetType());
+                    if (entityType is null)
+                        continue;
+                    foreach (var index in entityType.GetIndexes()) {
+                        if (!index.IsUnique)
+                            continue;
+                        var indexProperties = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.OfType<Microsoft.EntityFrameworkCore.Metadata.IProperty>(index.Properties));
+                        var values = new object?[indexProperties.Length];
+                        var usable = true;
+                        var keyBuilder = new System.Text.StringBuilder();
+                        keyBuilder.Append(entityType.Name).Append('|').Append(indexProperties.Length).Append('|');
+                        foreach (var property in indexProperties)
+                            keyBuilder.Append(property.Name).Append('|');
+                        for (var i = 0; i < indexProperties.Length; i++) {
+                            var value = entry.Property(indexProperties[i].Name).CurrentValue;
+                            values[i] = value;
+                            if (value is null) {
+                                usable = false;
+                                break;
+                            }
+                            keyBuilder.Append(System.Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture)).Append('|');
+                        }
+                        if (!usable)
+                            continue;
+                        var failure = InMemoryFailureFor(entityType, index, uniqueColumns, uniqueIndexes);
+                        var identityKey = keyBuilder.ToString();
+                        if (seen.TryGetValue(identityKey, out var first) && !System.Object.ReferenceEquals(first, entry.Entity)) {
+                            duplicateFailure = failure;
+                            return pending;
+                        }
+                        seen[identityKey] = entry.Entity;
+                        pending.Add(new InMemoryCandidate(entityType, indexProperties, values, entry.Entity, failure));
+                    }
+                }
+                return pending;
+            }
+
+            private static DomainFailure InMemoryFailureFor(
+                Microsoft.EntityFrameworkCore.Metadata.IEntityType type,
+                Microsoft.EntityFrameworkCore.Metadata.IIndex index,
+                string[] uniqueColumns, string[] uniqueIndexes) {
+                var table = type.GetTableName() ?? type.ClrType.Name;
+                var indexProperties = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.OfType<Microsoft.EntityFrameworkCore.Metadata.IProperty>(index.Properties));
+                var columns = new string[indexProperties.Length];
+                for (var i = 0; i < indexProperties.Length; i++) {
+                    var property = indexProperties[i];
+                    var storeObject = Microsoft.EntityFrameworkCore.Metadata.StoreObjectIdentifier.Create(property.DeclaringType, Microsoft.EntityFrameworkCore.Metadata.StoreObjectType.Table);
+                    columns[i] = (storeObject is { } store ? property.GetColumnName(store) : null) ?? property.Name;
+                }
+                for (var i = 0; i + 4 < uniqueColumns.Length; i += 5) {
+                    if (!string.Equals(uniqueColumns[i], table, System.StringComparison.Ordinal))
+                        continue;
+                    if (columns.Length == 1
+                        && (string.Equals(uniqueColumns[i + 1], columns[0], System.StringComparison.Ordinal)
+                            || string.Equals(uniqueColumns[i + 2], columns[0], System.StringComparison.Ordinal)))
+                        return DomainFailure.Unique(uniqueColumns[i + 4], uniqueColumns[i + 3]);
+                    if (columns.Length > 1
+                        && string.Equals(uniqueColumns[i + 2], System.String.Join(", ", columns), System.StringComparison.Ordinal))
+                        return DomainFailure.Unique(uniqueColumns[i + 4], uniqueColumns[i + 3]);
+                }
+                for (var i = 0; i + 3 < uniqueIndexes.Length; i += 4) {
+                    if (!string.Equals(uniqueIndexes[i], table, System.StringComparison.Ordinal))
+                        continue;
+                    var keyColumns = uniqueIndexes[i + 1].Split(',');
+                    if (keyColumns.Length != columns.Length)
+                        continue;
+                    var matched = true;
+                    foreach (var column in columns)
+                        if (System.Array.IndexOf(keyColumns, column) < 0) { matched = false; break; }
+                    if (matched)
+                        return DomainFailure.Unique(uniqueIndexes[i + 3], uniqueIndexes[i + 2]);
+                }
+                var names = string.Join(", ", System.Linq.Enumerable.Select(indexProperties, property => property.Name));
+                var path = indexProperties.Length == 1 ? $"{type.ClrType.Name}.{indexProperties[0].Name}" : type.ClrType.Name;
+                return DomainFailure.Unique(
+                    $"Unique constraint violated: '{names}' value is already used on another '{type.ClrType.Name}'.",
+                    path);
+            }
+
+            private static async System.Threading.Tasks.Task<bool> InMemoryExistsAsync<T>(
+                Microsoft.EntityFrameworkCore.DbContext db,
+                Microsoft.EntityFrameworkCore.Metadata.IProperty[] properties,
+                object?[] values,
+                object? exclude,
+                System.Threading.CancellationToken ct) where T : class {
+                var parameter = System.Linq.Expressions.Expression.Parameter(typeof(T), "row");
+                System.Linq.Expressions.Expression? body = null;
+                for (var i = 0; i < properties.Length; i++) {
+                    var propertyCall = System.Linq.Expressions.Expression.Call(
+                        typeof(Microsoft.EntityFrameworkCore.EF).GetMethod("Property", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)!
+                            .MakeGenericMethod(properties[i].ClrType),
+                        parameter,
+                        System.Linq.Expressions.Expression.Constant(properties[i].Name));
+                    var equal = System.Linq.Expressions.Expression.Equal(
+                        propertyCall, System.Linq.Expressions.Expression.Constant(values[i], properties[i].ClrType));
+                    body = body is null ? equal : System.Linq.Expressions.Expression.AndAlso(body, equal);
+                }
+                var predicate = System.Linq.Expressions.Expression.Lambda<System.Func<T, bool>>(body!, parameter);
+                var query = System.Linq.Queryable.Where(db.Set<T>(), predicate);
+                var rows = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ToListAsync(query, ct).ConfigureAwait(false);
+                foreach (var row in rows)
+                    if (!System.Object.ReferenceEquals(row, exclude))
+                        return true;
+                return false;
+            }
+
+            private static bool InMemoryExists<T>(
+                Microsoft.EntityFrameworkCore.DbContext db,
+                Microsoft.EntityFrameworkCore.Metadata.IProperty[] properties,
+                object?[] values,
+                object? exclude) where T : class {
+                var parameter = System.Linq.Expressions.Expression.Parameter(typeof(T), "row");
+                System.Linq.Expressions.Expression? body = null;
+                for (var i = 0; i < properties.Length; i++) {
+                    var propertyCall = System.Linq.Expressions.Expression.Call(
+                        typeof(Microsoft.EntityFrameworkCore.EF).GetMethod("Property", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)!
+                            .MakeGenericMethod(properties[i].ClrType),
+                        parameter,
+                        System.Linq.Expressions.Expression.Constant(properties[i].Name));
+                    var equal = System.Linq.Expressions.Expression.Equal(
+                        propertyCall, System.Linq.Expressions.Expression.Constant(values[i], properties[i].ClrType));
+                    body = body is null ? equal : System.Linq.Expressions.Expression.AndAlso(body, equal);
+                }
+                var predicate = System.Linq.Expressions.Expression.Lambda<System.Func<T, bool>>(body!, parameter);
+                var query = System.Linq.Queryable.Where(db.Set<T>(), predicate);
+                foreach (var row in System.Linq.Enumerable.ToList(query))
+                    if (!System.Object.ReferenceEquals(row, exclude))
+                        return true;
+                return false;
             }
 
             private static DomainFailure? MapUpdateFailure(

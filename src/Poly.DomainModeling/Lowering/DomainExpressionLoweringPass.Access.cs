@@ -68,8 +68,8 @@ public sealed partial class DomainExpressionLoweringPass {
     protected override LoweredExpression Literal(Literal l)
         => LoweredExpression.Of(new Constant(l.Value));
 
-    protected override LoweredExpression OwnedAccess(OwnedAccess oa)
-        => Route(oa.Inner, new Member(_currentSubject, ResolveName(oa.OwnedName)));
+    protected override LoweredExpression OwnedAccess(OwnedAccess oa) =>
+        AggregateFact(oa) ?? Route(oa.Inner, new Member(_currentSubject, ResolveName(oa.OwnedName)));
 
     /// <summary>
     /// Lowers one create/create-in initializer value. A bare name is explicitly bound to the

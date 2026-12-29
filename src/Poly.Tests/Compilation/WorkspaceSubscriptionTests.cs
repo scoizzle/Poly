@@ -1,6 +1,7 @@
 using System.Reflection;
 
 using Poly.Compilation;
+using Poly.DomainModeling.Analysis;
 using Poly.Extensions.Product;
 using Poly.Tests.Hosting;
 using Poly.Tests.TestHelpers;
@@ -1847,6 +1848,72 @@ public sealed class WorkspaceSubscriptionTests {
         await Assert.That(simulator.PendingSubscriptionFactCount).IsEqualTo(0);
         await Assert.That(Convert.ToInt64(simulator.FindInstance("consumer", tracker.InstanceId!)!.Properties["Count"]))
             .IsEqualTo(2L);
+    }
+
+    [Test]
+    public async Task Simulator_BoundarySubscription_DeadLettersFailingFactAtAttemptCapAndReleasesKey() {
+        const string failingConsumer = """
+            domain Consumer
+            uses sqlserver
+            uses producer
+
+            Tracker: entity key(Id) {
+              Id: Text length(1, 64)
+              run: Run optional
+              Count: Number default(0)
+              Blocked: Boolean default(false)
+              Allowed: policy { not Blocked }
+              Check: action require Allowed { }
+              Block: action { assign Blocked to true }
+              Unblock: action { assign Blocked to false }
+              when run Published {
+                assign Count to Count + 1
+                invoke Check
+              }
+            }
+            """;
+        var compiled = CompileDocs(("producer.poly", BoundaryProducer), ("consumer.poly", failingConsumer));
+        var simulator = new WorkspaceSimulator(compiled);
+        var run = simulator.Create("producer", "Run", new Dictionary<string, object?> { ["Id"] = "r1" });
+        var tracker = simulator.Create("consumer", "Tracker", new Dictionary<string, object?> {
+            ["Id"] = "t1", ["runId"] = "r1",
+        });
+        await Assert.That(run.Succeeded && tracker.Succeeded).IsTrue()
+            .Because($"{run.Message} | {tracker.Message}");
+        var block = simulator.Invoke("consumer", tracker.InstanceId!, "Block");
+        await Assert.That(block.Succeeded).IsTrue().Because(block.Message ?? "");
+        var first = simulator.Invoke("producer", run.InstanceId!, "Publish");
+        var reopen = simulator.Invoke("producer", run.InstanceId!, "Reopen");
+        var second = simulator.Invoke("producer", run.InstanceId!, "Publish");
+        await Assert.That(first.Succeeded && reopen.Succeeded && second.Succeeded).IsTrue()
+            .Because($"{first.Message} | {reopen.Message} | {second.Message}");
+        await Assert.That(simulator.PendingSubscriptionFactCount).IsEqualTo(2);
+
+        for (var attempt = 1; attempt <= SubscriptionOutboxFacts.MaxAttempts; attempt++) {
+            var drained = simulator.Drain();
+            await Assert.That(drained.Any(delivery => !delivery.Succeeded && delivery.Version == 1L)).IsTrue();
+            await Assert.That(simulator.DeadLetteredSubscriptionFacts.Count)
+                .IsEqualTo(attempt == SubscriptionOutboxFacts.MaxAttempts ? 1 : 0);
+        }
+        var dead = simulator.DeadLetteredSubscriptionFacts.Single();
+        await Assert.That(dead.Version).IsEqualTo(1L);
+        await Assert.That(dead.ProducerKey).IsEqualTo("r1");
+        await Assert.That(simulator.SubscriptionDeliveries.Any(delivery =>
+            !delivery.Succeeded && delivery.Version == 1L
+            && delivery.Failure?.Kind == Poly.DomainModeling.Lowering.FailureKind.Cascade)).IsTrue();
+        await Assert.That(simulator.PendingSubscriptionFactCount).IsEqualTo(1);
+        await Assert.That(Convert.ToInt64(simulator.FindInstance("consumer", tracker.InstanceId!)!.Properties["Count"]))
+            .IsEqualTo(0L);
+
+        var unblock = simulator.Invoke("consumer", tracker.InstanceId!, "Unblock");
+        await Assert.That(unblock.Succeeded).IsTrue().Because(unblock.Message ?? "");
+        var retried = simulator.Drain();
+        await Assert.That(retried.Count).IsEqualTo(1);
+        await Assert.That(retried[0].Succeeded).IsTrue();
+        await Assert.That(retried[0].Version).IsEqualTo(2L);
+        await Assert.That(simulator.PendingSubscriptionFactCount).IsEqualTo(0);
+        await Assert.That(Convert.ToInt64(simulator.FindInstance("consumer", tracker.InstanceId!)!.Properties["Count"]))
+            .IsEqualTo(1L);
     }
 
     [Test]

@@ -2213,4 +2213,183 @@ public sealed class SubscriptionHostIntegrationTests {
             """;
         await Assert.That(await RunProbe(compiled, probe)).IsEqualTo("ok");
     }
+
+    [Test]
+    [Timeout(600_000)]
+    public async Task BuiltHostBoundarySubscription_StrayCancellationRecordsAttemptsAndDeadLettersAtCap(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        const string producer = """
+            domain Producer
+            uses sqlite
+
+            public entity Run key(Id) {
+              Id: Text
+              Title: Text default("")
+              Draft: stage {
+                public action Publish { transition to Published }
+              }
+              Published: stage {
+                Reopen: action { transition to Draft }
+              }
+            }
+            """;
+        const string consumer = """
+            domain Consumer
+            uses altstore
+            uses producer
+
+            Tracker: entity key(Id) {
+              Id: Text length(1, 64)
+              run: Run optional
+              seen: Text length(0, 128) default("")
+              when run Published as r { assign seen to r Title }
+            }
+            """;
+        var catalog = ProductCatalog.Catalog.With(new AltStoreLibrary());
+        var compiled = HostCompilation.CreateWorkspaceCompiler(catalog, ProductCatalog.ImplicitIds)
+            .Compile([
+                new WorkspaceDocument("producer.poly", producer),
+                new WorkspaceDocument("consumer.poly", consumer),
+            ]);
+        if (!compiled.Succeeded)
+            throw new InvalidOperationException(string.Join("; ",
+                compiled.Diagnostics.Where(d => d.IsError).Select(d => $"{d.Code}: {d.Message}")));
+        var probe = ProbeUsings + "using Consumer;\nusing Producer;\n" + ProbeSupport + """
+            public static class Probe
+            {
+                private sealed class StrayCancellationInterceptor : Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesInterceptor
+                {
+                    public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int>> SavingChangesAsync(
+                        Microsoft.EntityFrameworkCore.Diagnostics.DbContextEventData eventData,
+                        Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int> result,
+                        CancellationToken cancellationToken = default)
+                    {
+                        if (eventData.Context is { } context
+                            && context.ChangeTracker.Entries<SubscriptionInboxEntry>()
+                                .Any(entry => entry.Entity.ProducerKey == "a"))
+                            throw new TaskCanceledException("downstream timeout");
+                        return base.SavingChangesAsync(eventData, result, cancellationToken);
+                    }
+                }
+
+                public static async Task<string> Execute()
+                {
+                    var directory = System.IO.Path.Combine(
+                        System.IO.Path.GetTempPath(), "poly_outbox_cancel_" + Guid.NewGuid().ToString("N"));
+                    System.IO.Directory.CreateDirectory(directory);
+                    try
+                    {
+                        var producerOptions = new DbContextOptionsBuilder<ProducerDbContext>()
+                            .UseSqlite("Data Source=" + System.IO.Path.Combine(directory, "producer.sqlite")).Options;
+                        var consumerOptions = new DbContextOptionsBuilder<ConsumerDbContext>()
+                            .UseSqlite("Data Source=" + System.IO.Path.Combine(directory, "consumer.sqlite")).Options;
+                        var interceptedConsumerOptions = new DbContextOptionsBuilder<ConsumerDbContext>()
+                            .UseSqlite("Data Source=" + System.IO.Path.Combine(directory, "consumer.sqlite"))
+                            .AddInterceptors(new StrayCancellationInterceptor())
+                            .Options;
+                        using (var setup = new ProducerDbContext(producerOptions)) setup.Database.EnsureCreated();
+                        using (var setup = new ConsumerDbContext(consumerOptions)) setup.Database.EnsureCreated();
+                        using (var producerSeed = new ProducerDbContext(producerOptions))
+                        using (var consumerSeed = new ConsumerDbContext(consumerOptions))
+                        {
+                            foreach (var (id, title) in new[] { ("a", "bad"), ("b", "good") })
+                            {
+                                var run = Run.Create(id: id, title: title, db: producerSeed);
+                                if (!run.IsSuccess) return "seed run " + id + ": " + run.ErrorMessage;
+                                producerSeed.Runs.Add(run.Value);
+                            }
+                            foreach (var (id, runId) in new[] { ("tA", "a"), ("tB", "b") })
+                            {
+                                var tracker = Tracker.Create(id: id, runId: runId, db: consumerSeed);
+                                if (!tracker.IsSuccess) return "seed tracker " + id + ": " + tracker.ErrorMessage;
+                                consumerSeed.Trackers.Add(tracker.Value);
+                            }
+                            producerSeed.SaveChanges();
+                            consumerSeed.SaveChanges();
+                        }
+
+                        var assembly = typeof(Run).Assembly;
+                        var adapterType = assembly.GetTypes().Single(type =>
+                            type.Namespace == "Poly.Generated.Host"
+                            && type.Name.EndsWith("SubscriberAdapter", StringComparison.Ordinal));
+                        var adapter = adapterType.GetConstructor(new[] {
+                            typeof(DbContextOptions<ProducerDbContext>),
+                            typeof(DbContextOptions<ConsumerDbContext>),
+                        })!.Invoke(new object[] { producerOptions, interceptedConsumerOptions });
+                        var channel = (ISubscriptionOutboxChannel)adapter;
+
+                        async Task Publish(string runId)
+                        {
+                            using var db = new ProducerDbContext(producerOptions);
+                            var actions = ProbeSupport.Construct(typeof(RunActions), db, adapter);
+                            var publish = await ProbeSupport.InvokeTaskAsync(actions, "PublishAsync", runId);
+                            if (!ProbeSupport.Succeeded(publish))
+                                throw new InvalidOperationException("publish " + runId + ": " + ProbeSupport.ErrorMessage(publish));
+                        }
+
+                        await Publish("a");
+                        await Publish("b");
+
+                        const int attempts = 10;
+                        for (var attempt = 1; attempt <= attempts; attempt++)
+                        {
+                            var threw = false;
+                            try
+                            {
+                                await channel.DrainAsync();
+                            }
+                            catch (TaskCanceledException)
+                            {
+                                threw = true;
+                            }
+                            if (!threw) return "attempt " + attempt + " did not propagate the stray cancellation";
+                            using var producerDb = new ProducerDbContext(producerOptions);
+                            var row = producerDb.SubscriptionOutbox.Single(candidate => candidate.ProducerKey == "a");
+                            if (row.Attempts != attempt)
+                                return $"attempt {attempt} recorded {row.Attempts}";
+                            if (string.IsNullOrEmpty(row.LastError))
+                                return "attempt " + attempt + " did not record LastError";
+                            if (row.Delivered)
+                                return "failed cancellation delivery marked row delivered";
+                            if (attempt < attempts && row.DeadLettered)
+                                return "row dead-lettered before the attempt cap";
+                            if (attempt == attempts && !row.DeadLettered)
+                                return "row was not dead-lettered at the attempt cap";
+                        }
+                        using (var consumerDb = new ConsumerDbContext(consumerOptions))
+                        {
+                            if (consumerDb.Trackers.Single(row => row.Id == "tA").Seen != "")
+                                return "failed consumer delivery was not rolled back";
+                            if (consumerDb.Trackers.Single(row => row.Id == "tB").Seen != "")
+                                return "later key delivered before the poisoned key dead-lettered";
+                        }
+
+                        var final = await channel.DrainAsync();
+                        if (final.Count != 1 || !final[0].Succeeded || final[0].ProducerKey != "b")
+                            return "poisoned key release did not deliver b: count=" + final.Count;
+                        using (var producerDb = new ProducerDbContext(producerOptions))
+                        {
+                            if (!producerDb.SubscriptionOutbox.Single(row => row.ProducerKey == "b").Delivered)
+                                return "b row not delivered after poisoned key dead-lettered";
+                            var bad = producerDb.SubscriptionOutbox.Single(row => row.ProducerKey == "a");
+                            if (!bad.DeadLettered || bad.Delivered)
+                                return "poisoned a row state changed unexpectedly";
+                        }
+                        using (var consumerDb = new ConsumerDbContext(consumerOptions))
+                        {
+                            if (consumerDb.Trackers.Single(row => row.Id == "tB").Seen != "good")
+                                return "b receiver was not updated";
+                        }
+                        return "ok";
+                    }
+                    finally
+                    {
+                        try { System.IO.Directory.Delete(directory, recursive: true); }
+                        catch (System.IO.IOException) { }
+                    }
+                }
+            }
+            """;
+        await Assert.That(await RunProbe(compiled, probe)).IsEqualTo("ok");
+    }
 }

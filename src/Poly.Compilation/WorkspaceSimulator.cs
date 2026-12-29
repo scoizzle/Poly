@@ -121,11 +121,11 @@ public sealed class WorkspaceSimulator {
     private readonly List<WorkspaceSubscriptionDelivery> _subscriptionDeliveries = [];
     private readonly List<WorkspaceSubscriptionFact> _pendingCrossDomainFacts = [];
     private readonly List<WorkspaceSubscriptionFact> _deadLetteredFacts = [];
+    private readonly Dictionary<(string SubscriptionId, string ProducerKey, long Version), int> _subscriptionFactAttempts = [];
     private HashSet<string>? _activeFactKeys;
     private SubscriptionDispatchGroup? _activeSubscriptionGroup;
     private HashSet<string>? _relayDeliveredKeys;
     private const int SubscriptionCycleLimit = 1000;
-    private const int DeferredHopLimit = 64;
 
     private WorkspaceDeliveryMode _deliveryMode = WorkspaceDeliveryMode.Synchronous;
 
@@ -448,11 +448,11 @@ public sealed class WorkspaceSimulator {
                     deferred.Add(fact);
                     continue;
                 }
-                if (fact.Hop > DeferredHopLimit) {
+                if (fact.Hop > SubscriptionOutboxFacts.HopLimit) {
                     _deadLetteredFacts.Add(fact);
                     var failure = new ModuleFailure(
                         FailureKind.Cascade,
-                        $"subscription relay hop limit {DeferredHopLimit} exceeded for subscription '{fact.SubscriptionId}' on producer key '{fact.ProducerKey}'.",
+                        $"subscription relay hop limit {SubscriptionOutboxFacts.HopLimit} exceeded for subscription '{fact.SubscriptionId}' on producer key '{fact.ProducerKey}'.",
                         $"{fact.ConsumerEntity}.{fact.RelationshipName}", null);
                     var deadTrace = new WorkspaceSubscriptionDelivery(
                         fact.FactId, fact.SubscriptionId, fact.ProducerDomain, fact.ProducerEntity,
@@ -482,6 +482,28 @@ public sealed class WorkspaceSimulator {
                 foreach (var attempt in factAttempts) {
                     _subscriptionDeliveries.Add(attempt);
                     attempts.Add(attempt);
+                }
+                var attemptKey = (fact.SubscriptionId, fact.ProducerKey, fact.Version);
+                var attemptCount = _subscriptionFactAttempts.GetValueOrDefault(attemptKey) + 1;
+                _subscriptionFactAttempts[attemptKey] = attemptCount;
+                if (attemptCount >= SubscriptionOutboxFacts.MaxAttempts) {
+                    _deadLetteredFacts.Add(fact);
+                    var lastAttempt = factAttempts.LastOrDefault();
+                    var lastFailure = lastAttempt?.Failure;
+                    var lastMessage = lastAttempt?.Message ?? lastFailure?.Message ?? "Subscription delivery failed.";
+                    var deadMessage = lastMessage + $" (dead-lettered after {attemptCount} attempts)";
+                    var deadFailure = new ModuleFailure(
+                        FailureKind.Cascade,
+                        deadMessage,
+                        lastFailure?.ElementPath ?? $"{fact.ConsumerEntity}.{fact.RelationshipName}",
+                        lastFailure?.Guard);
+                    var deadTrace = new WorkspaceSubscriptionDelivery(
+                        fact.FactId, fact.SubscriptionId, fact.ProducerDomain, fact.ProducerEntity,
+                        fact.ProducerKey, fact.Version, fact.ConsumerDomain, fact.ConsumerEntity,
+                        null, false, deadFailure, deadMessage);
+                    _subscriptionDeliveries.Add(deadTrace);
+                    attempts.Add(deadTrace);
+                    continue;
                 }
                 blockedProducerKeys.Add((fact.SubscriptionId, fact.ProducerKey));
                 deferred.Add(fact);
@@ -666,6 +688,7 @@ public sealed class WorkspaceSimulator {
         _recordedFacts.Clear();
         _subscriptionDeliveries.Clear();
         _deadLetteredFacts.Clear();
+        _subscriptionFactAttempts.Clear();
         _pendingCrossDomainFacts.Clear();
         _factSequence = 0;
     }

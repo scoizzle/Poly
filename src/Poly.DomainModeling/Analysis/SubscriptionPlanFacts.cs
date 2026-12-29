@@ -221,7 +221,7 @@ internal static class SubscriptionPlanFacts {
         if (relation.StageNames.Count > 0)
             return relation.StageNames[0];
         return actionName.EndsWith("Draft", StringComparison.Ordinal) && actionName.Length > "Draft".Length
-            ? actionName["Draft".Length..]
+            ? actionName[..^"Draft".Length]
             : "Published";
     }
 

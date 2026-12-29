@@ -1397,7 +1397,7 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine("                        }");
         sb.AppendLine("                    }");
         sb.AppendLine("                }");
-        sb.AppendLine("                catch (OperationCanceledException)");
+        sb.AppendLine("                catch (OperationCanceledException) when (ct.IsCancellationRequested)");
         sb.AppendLine("                {");
         sb.AppendLine("                    throw;");
         sb.AppendLine("                }");
@@ -1410,7 +1410,13 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine("                        row.DeadLettered = true;");
         sb.AppendLine($"                        row.LastError = ex.Message + \" (dead-lettered after \" + row.Attempts + \" attempts)\";");
         sb.AppendLine("                    }");
-        sb.AppendLine("                    await producerDb.SaveChangesAsync(CancellationToken.None).ConfigureAwait(false);");
+        sb.AppendLine("                    try");
+        sb.AppendLine("                    {");
+        sb.AppendLine("                        await producerDb.SaveChangesAsync(CancellationToken.None).ConfigureAwait(false);");
+        sb.AppendLine("                    }");
+        sb.AppendLine("                    catch");
+        sb.AppendLine("                    {");
+        sb.AppendLine("                    }");
         sb.AppendLine("                    throw;");
         sb.AppendLine("                }");
         sb.AppendLine("                if (result.IsSuccess)");

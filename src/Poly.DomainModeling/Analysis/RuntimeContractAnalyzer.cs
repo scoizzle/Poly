@@ -308,7 +308,7 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
             isBoundary = true;
             reason = $"Subscription '{subscriptionId}' cannot commit atomically in one transaction: " +
                 $"producer '{producer}' uses storage vendor '{producerVendor}' but consumer domain '{consumerDomain.Name}' uses storage vendor '{consumerVendor}'. " +
-                "The commit group crosses a storage boundary; deliver it through an explicit external relay/outbox boundary instead of an inline transaction.";
+                "The commit group crosses a storage boundary; the compiler routes delivery through the generated subscription outbox instead of an inline transaction.";
         }
         else {
             isBoundary = false;

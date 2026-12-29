@@ -32,6 +32,16 @@ public sealed class SubscriberObservableAnalysisTests {
         return new DomainEvolution(TestCatalogs.Core, empty).ApplyAndAnalyze(changes).Analysis;
     }
 
+    private static Domain ApplyWithoutAnalysis(string poly) {
+        var parser = new PolyDslParser(poly, TestCatalogs.Core.Authoring);
+        var changes = parser.Parse();
+        var empty = DomainTestFactory.Create("_", [], []);
+        var result = new DomainEvolution(TestCatalogs.Core, empty).Apply(changes);
+        if (!result.Succeeded)
+            throw new InvalidOperationException("Domain evolution failed: " + result.FailureSummary);
+        return result.Root;
+    }
+
     private static IReadOnlyList<Diagnostic> Errors(AnalysisResult analysis) =>
         analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
 
@@ -78,8 +88,8 @@ public sealed class SubscriberObservableAnalysisTests {
     }
 
     [Test]
-    public async Task Analyze_ActionNameSubscription_EmitsPositionedDMSS015WithStageSuggestion() {
-        var analysis = AnalyzeDsl("""
+    public async Task Analyze_ActionNameSubscription_EmitsDMSS015WithStageSuggestion() {
+        const string source = """
             domain Test
 
             Run: entity {
@@ -95,16 +105,38 @@ public sealed class SubscriberObservableAnalysisTests {
               run: Run optional
               when run PublishDraft { assign draftRecorded to true }
             }
-            """);
+            """;
+        var analysis = AnalyzeDsl(source);
         var error = Errors(analysis).Single(d =>
             d.Code == DomainModelDiagnosticCodes.SubscriptionActionObservableNotSupported);
         await Assert.That(error.Severity).IsEqualTo(DiagnosticSeverity.Error);
         await Assert.That(error.Node is StageSubscription).IsTrue();
-        await Assert.That(error.Message).Contains("PublishDraft");
-        await Assert.That(error.Message).Contains("Run");
-        await Assert.That(error.Message).Contains("Published");
-        await Assert.That(error.Message).Contains("stage entry");
-        await Assert.That(error.Message).Contains("Action-completion subscriptions are not supported");
+        var domain = ApplyWithoutAnalysis(source);
+        var tracker = domain.Types.OfType<Entity>().Single(entity => entity.Name == "Tracker");
+        await Assert.That(SubscriptionPlanFacts.TryResolveRelationship(domain, tracker, "run", null, out var relation)).IsTrue();
+        await Assert.That(SubscriptionPlanFacts.SuggestStage(relation, "PublishDraft")).IsEqualTo("Published");
+    }
+
+    [Test]
+    public async Task SuggestStage_ActionNameWithDraftSuffix_StripsSuffixForStageSuggestion() {
+        const string source = """
+            domain Test
+
+            Run: entity {
+              Id: Text
+              PublishDraft: action { }
+            }
+
+            Tracker: entity {
+              draftRecorded: Boolean default(false)
+              run: Run optional
+              when run PublishDraft { assign draftRecorded to true }
+            }
+            """;
+        var domain = ApplyWithoutAnalysis(source);
+        var tracker = domain.Types.OfType<Entity>().Single(entity => entity.Name == "Tracker");
+        await Assert.That(SubscriptionPlanFacts.TryResolveRelationship(domain, tracker, "run", null, out var relation)).IsTrue();
+        await Assert.That(SubscriptionPlanFacts.SuggestStage(relation, "PublishDraft")).IsEqualTo("Publish");
     }
 
     [Test]

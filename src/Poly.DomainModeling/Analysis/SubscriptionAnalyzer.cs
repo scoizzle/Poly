@@ -286,20 +286,27 @@ internal sealed class SubscriptionAnalyzer : INodeAnalyzer {
                 default:
                     if (!relation.IsCrossDomain && relation.LocalTarget is { } localTarget
                         && relation.ActionNames.Count == 0) {
+                        var localStages = localTarget.Stages.Select(s => s.Name).ToList();
+                        var localStageHint = localStages.Count == 0
+                            ? "The target entity declares no stages."
+                            : $"Available stages: {string.Join(", ", localStages)}";
                         context.ReportError(
                             subscription,
                             $"Stage subscription references stage '{observableName}' on entity '{localTarget.Name}' " +
                             $"via relationship '{subscription.RelationshipName}', but that stage does not exist on the target entity. " +
-                            $"Available stages: {string.Join(", ", localTarget.Stages.Select(s => s.Name))}",
+                            localStageHint,
                             DomainModelDiagnosticCodes.SubscriptionContractMismatch);
                     }
                     else {
                         var available = relation.StageNames.Distinct(StringComparer.Ordinal).ToList();
+                        var stageHint = available.Count == 0
+                            ? "The target entity declares no stages."
+                            : $"Available stages: {string.Join(", ", available)}";
                         context.ReportError(
                             subscription,
                             $"Subscription observable '{observableName}' does not exist on target entity " +
                             $"'{relation.ProducerEntityName}' via relationship '{subscription.RelationshipName}'. " +
-                            $"Available stages: {string.Join(", ", available)}",
+                            stageHint,
                             DomainModelDiagnosticCodes.SubscriptionObservableNotFound);
                     }
                     break;

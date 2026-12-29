@@ -383,8 +383,8 @@ internal static class DomainModelDiagnosticCodes {
     /// </summary>
     public const string SubscriptionToNeverEnteredStage = "DMSS007";
     /// <summary>
-    /// A subscription observable name resolves to neither a stage nor an action on the
-    /// relationship target entity.
+    /// A subscription observable name does not resolve to any stage on the relationship
+    /// target entity.
     /// </summary>
     public const string SubscriptionObservableNotFound = "DMSS009";
     /// <summary>

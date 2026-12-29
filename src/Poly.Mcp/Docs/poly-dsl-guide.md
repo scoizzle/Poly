@@ -420,7 +420,7 @@ transition into (e.g. `when run Publish` suggests modeling a `Published` stage a
 `when run Published`). A cross-domain subscription relationship must be a singular,
 non-owned direct relationship to an imported public keyed entity; the derived receiver key
 is stored (`<relationshipName><KeyFieldName>`, e.g. `runId`) and a malformed relationship,
-unknown stage or action name (`DMSS015`) fails closed. `WorkspaceCompiler`
+unknown stage name (`DMSS009`) or action name (`DMSS015`) fails closed. `WorkspaceCompiler`
 composes `SubscriptionHook` descriptors and passes them through
 `SessionOptions.SubscriptionHooks`; producer lowering emits one async hook interface per
 subscription named from its identity components, e.g.

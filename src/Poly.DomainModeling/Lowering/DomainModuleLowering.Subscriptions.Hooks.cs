@@ -177,16 +177,17 @@ public sealed partial class DomainModuleLowering {
         var aggregateIdVar = new Variable("__subAggregateId") { DeclaredType = TypeReference.To(typeof(string)) };
         locals.Add(aggregateIdVar);
         success.Add(new Assignment(aggregateIdVar, BuildAggregateIdNode(domain, entity, analysis, subject)));
+        Node? requiredKeyGuard = null;
         if (IsRequiredAggregateKey(domain, entity, analysis)) {
             var empty = new Poly.AbstractSyntax.Nodes.Or(
                 new Equal(aggregateIdVar, new Constant(null)),
                 new Equal(new Member(aggregateIdVar, "Length"), new Constant(0)));
-            success.Add(new IfStatement(empty, new Block([
+            requiredKeyGuard = new IfStatement(empty, new Block([
                 FailureLowering.Return(returnType, new FailureLowering.Spec(
                     FailureKind.Required,
                     new Constant($"Aggregate key is required for {entity.Name}.{actionName}."),
                     callerPath)),
-            ])));
+            ]));
         }
         var subIndex = 0;
         var versionMember = new Member(new ThisReference(), versionFieldName);
@@ -249,18 +250,34 @@ public sealed partial class DomainModuleLowering {
             versionMember,
             new Poly.AbstractSyntax.Nodes.Add(versionMember, new Constant(1L)));
         if (groups.Any(group => group.Condition is null)) {
+            if (requiredKeyGuard is not null)
+                success.Add(requiredKeyGuard);
             success.Add(versionIncrement);
             foreach (var (condition, groupNodes) in groups)
                 success.AddRange(condition is null ? groupNodes : [new IfStatement(condition, new Block(groupNodes))]);
         }
-        else if (groups.Count > 0) {
+        else if (groups.Count == 1) {
+            var single = new List<Node>();
+            if (requiredKeyGuard is not null)
+                single.Add(requiredKeyGuard);
+            single.Add(versionIncrement);
+            single.AddRange(groups[0].Nodes);
+            success.Add(new IfStatement(groups[0].Condition!, new Block(single)));
+        }
+        else if (groups.Count > 1) {
             Node combined = groups[0].Condition!;
             for (var index = 1; index < groups.Count; index++)
                 combined = new Poly.AbstractSyntax.Nodes.Or(combined, groups[index].Condition!);
-            var guardedGroups = new List<Node> { versionIncrement };
+            var guardedGroups = new List<Node>();
+            if (requiredKeyGuard is not null)
+                guardedGroups.Add(requiredKeyGuard);
+            guardedGroups.Add(versionIncrement);
             foreach (var (condition, groupNodes) in groups)
                 guardedGroups.Add(new IfStatement(condition!, new Block(groupNodes)));
             success.Add(new IfStatement(combined, new Block(guardedGroups)));
+        }
+        else if (requiredKeyGuard is not null) {
+            success.Add(requiredKeyGuard);
         }
         if (stageBefore is null)
             prologue.Clear();

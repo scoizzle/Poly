@@ -195,13 +195,13 @@ public sealed class WorkspaceCodegenWave3Tests {
                 public static string Run()
                 {
                     var port = new Port();
-                    var proposal = Must(Proposal.Create(id: "p1", db: port));
+                    var proposal = Must(Proposal.Create(id: "p1"));
                     var failing = new Failing();
                     var failed = proposal.Accept(new AcceptedPayload { Id = "p1" }, failing);
                     if (failed.IsSuccess || failed.ErrorMessage != "downstream unavailable" || failing.Calls != 1)
                         return $"failing handler was not propagated: calls={failing.Calls}";
                     // Standard unit of work: the failed action is not saved; a fresh aggregate retries cleanly.
-                    var fresh = Must(Proposal.Create(id: "p2", db: port));
+                    var fresh = Must(Proposal.Create(id: "p2"));
                     var succeeding = new Succeeding();
                     var retried = fresh.Accept(new AcceptedPayload { Id = "p2" }, succeeding);
                     if (!retried.IsSuccess || succeeding.Calls != 1 || !fresh.Accepted
@@ -562,7 +562,7 @@ public sealed class WorkspaceCodegenWave3Tests {
                         seed.Set<Sink>().Add(Must(Sink.Create(id: "p1", pingerId: "p1", tag: "hello")));
                         seed.SaveChanges();
                     }
-                    var pinger = Must(Pinger.Create(id: "p1", db: port));
+                    var pinger = Must(Pinger.Create(id: "p1"));
                     var dispatcher = new ProducerPingedEventDispatcher()
                     {
                         AlphaBindAlphaHandler = new AlphaBindAlphaEventHandler(alphaOptions).Handle,
@@ -685,7 +685,7 @@ public sealed class WorkspaceCodegenWave3Tests {
                         seed.Set<Sink>().Add(Must(Sink.Create(id: "t1", tapperId: "t1", tag: "x")));
                         seed.SaveChanges();
                     }
-                    var tapper = Must(Tapper.Create(id: "t1", db: port));
+                    var tapper = Must(Tapper.Create(id: "t1"));
                     var dispatcher = new MarkerProducerTappedEventDispatcher()
                     {
                         MarkerConsumerBindSinkHandler = new MarkerConsumerBindSinkEventHandler(options).Handle,

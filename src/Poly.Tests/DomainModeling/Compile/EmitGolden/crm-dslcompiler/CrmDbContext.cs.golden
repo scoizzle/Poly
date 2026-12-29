@@ -2,15 +2,12 @@
 
 #nullable enable
 
-using System;
-using System.Collections.Generic;
-using System.Linq;
 using Microsoft.EntityFrameworkCore;
 using Poly.Runtime;
 
 namespace Crm;
 
-internal class CrmDbContext : PolyDbContext, IStoragePort
+internal class CrmDbContext : PolyDbContext
 {
     public CrmDbContext(DbContextOptions<CrmDbContext> options) : base(options) { }
     public DbSet<Site> Sites
@@ -211,43 +208,5 @@ internal class CrmDbContext : PolyDbContext, IStoragePort
         modelBuilder.Entity<Line>().HasOne(e => e.Opportunity).WithMany(i => i.Lines).IsRequired().OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<QuoteLine>().HasOne(e => e.Product).WithMany().IsRequired().OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<QuoteLine>().HasOne(e => e.Quote).WithMany(i => i.Lines).IsRequired().OnDelete(DeleteBehavior.Restrict);
-    }
-    public bool Exists(string entity, string property, string value)
-    {
-        ArgumentNullException.ThrowIfNull(entity, nameof(entity));
-        ArgumentNullException.ThrowIfNull(property, nameof(property));
-        ArgumentNullException.ThrowIfNull(value, nameof(value));
-        if (entity == "Crm.Contact")
-        {
-            if (property == "Email")
-            {
-                return this.Contacts.Any(e => e.Email == value);
-            }
-            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Contact'.", "property");
-        }
-        if (entity == "Crm.Lead")
-        {
-            if (property == "Email")
-            {
-                return this.Leads.Any(e => e.Email == value);
-            }
-            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Lead'.", "property");
-        }
-        if (entity == "Crm.Product")
-        {
-            if (property == "Sku")
-            {
-                return this.Products.Any(e => e.Sku == value);
-            }
-            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Product'.", "property");
-        }
-        throw new ArgumentException("Unknown entity '" + entity + "'.", "entity");
-    }
-    public bool ExistsKey(string entity, IReadOnlyList<string> properties, IReadOnlyList<string> values)
-    {
-        ArgumentNullException.ThrowIfNull(entity, nameof(entity));
-        ArgumentNullException.ThrowIfNull(properties, nameof(properties));
-        ArgumentNullException.ThrowIfNull(values, nameof(values));
-        throw new ArgumentException("Unknown entity '" + entity + "'.", "entity");
     }
 }

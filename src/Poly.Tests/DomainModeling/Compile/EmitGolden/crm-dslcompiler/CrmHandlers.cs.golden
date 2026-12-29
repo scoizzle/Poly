@@ -21,7 +21,7 @@ internal sealed class ProductActions
 
     public async Task<DomainResult<Product>> CreateAsync(string sku, string name, decimal listPrice, CancellationToken ct = default)
     {
-        var result = Product.Create(sku!, name!, listPrice, _db);
+        var result = Product.Create(sku!, name!, listPrice);
         if (!result.IsSuccess)
         {
             return result;
@@ -48,7 +48,7 @@ internal sealed class LeadActions
         {
             return DomainResult<Lead>.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id"));
         }
-        var result = Lead.Create(name!, email!, company!, _db, account);
+        var result = Lead.Create(name!, email!, company!, account);
         if (!result.IsSuccess)
         {
             return result;
@@ -178,7 +178,7 @@ internal sealed class AccountActions
         {
             return DomainResult<Contact>.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id"));
         }
-        var result = entity.AddContact(name, email, _db);
+        var result = entity.AddContact(name, email);
         if (!result.IsSuccess)
         {
             return result;
@@ -205,7 +205,7 @@ internal sealed class AccountActions
         {
             return DomainResult<Contact>.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id"));
         }
-        var result = entity.ConvertLead(lead, _db);
+        var result = entity.ConvertLead(lead);
         if (!result.IsSuccess)
         {
             return result;
@@ -492,7 +492,7 @@ internal sealed class OpportunityActions
             return DomainResult.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id"));
         }
         var entity = loaded.Entity;
-        var result = entity.__CommitWithFacts(loaded.AnyLines);
+        var result = entity.__CommitWithFacts(new OpportunityCommitFacts(loaded.AnyLines));
         if (!result.IsSuccess)
         {
             return result;
@@ -812,7 +812,9 @@ internal static class CrmHandlerSupport
 
     private static readonly string[] UniqueIndexes = [];
 
-    internal static Task<DomainFailure?> SaveAsync(DbContext db, string entity, object? key, CancellationToken ct) => PolyRuntimeStorage.SaveAsync(db, entity, key, ct, UniqueColumns, UniqueIndexes);
+    private static readonly string[] MintedColumns = [];
 
-    internal static DomainFailure? Save(DbContext db, string entity, object? key) => PolyRuntimeStorage.Save(db, entity, key, UniqueColumns, UniqueIndexes);
+    internal static Task<DomainFailure?> SaveAsync(DbContext db, string entity, object? key, CancellationToken ct) => PolyRuntimeStorage.SaveAsync(db, entity, key, ct, UniqueColumns, UniqueIndexes, MintedColumns);
+
+    internal static DomainFailure? Save(DbContext db, string entity, object? key) => PolyRuntimeStorage.Save(db, entity, key, UniqueColumns, UniqueIndexes, MintedColumns);
 }

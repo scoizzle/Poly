@@ -30,41 +30,40 @@ public class UniqueSimulatePrintAgreeTests {
         """;
 
     [Test]
-    public async Task DuplicateCreate_FailsWithTheSameMessageInSimulateAndPrintedGuard() {
+    public async Task DuplicateCreate_SimulatorFailsAtCommit_AndPrintedModuleEmitsNoCreateProbe() {
         var (domain, analysis, session) = Evolve(Dsl);
         var exec = ModuleExec.For(domain);
 
-        // Simulator: the host indexes unique keys from the live entity bags, so both
-        // creates in one action and a duplicate across actions fail with the domain message.
+        // Simulator: the host checks uniqueness at the end of the unit of work, so a duplicate
+        // across actions fails with the typed Unique failure and the transaction restores.
         var lotEntity = domain.Types.OfType<Entity>().First(e => e.Name == "Lot");
         var lot = exec.Create((lotEntity).Name, new Dictionary<string, object?>()).Instance!;
         var first = exec.Invoke(lot, "Issue", new Dictionary<string, object?> { ["code"] = "A" });
         var second = exec.Invoke(lot, "Issue", new Dictionary<string, object?> { ["code"] = "A" });
         var third = exec.Invoke(lot, "Issue", new Dictionary<string, object?> { ["code"] = "B" });
 
-        // Print: compile the same lowered module and invoke the action with a minimal
-        // IStoragePort fake. The module probes Exists and leaves the database unique index
-        // as the write-time authority, so no key is recorded on the fake.
+        // Print: the lowered module emits no create-time probe; the database unique index is the
+        // host's create-time authority, so the module itself accepts the duplicate.
         var module = session.Lower(domain, analysis.RequireClean());
         var source = new CSharpGenerator().Generate(module);
+        await Assert.That(source).DoesNotContain("ExistsWithCode");
+        await Assert.That(source).DoesNotContain("db.Exists(");
         var assembly = WhenAnySimulatePrintAgreeTests.CompileGenerated(source, "UniqueParity");
-        var taken = new HashSet<(string Entity, string Property, string Value)> { ("Lab.Widget", "Code", "A") };
-        var port = PrintedSupport.NewPort(assembly, (entity, property, value) => taken.Contains((entity, property, value)));
-        var printedLot = WhenAnySimulatePrintAgreeTests.CreateEntity(assembly, "Lot", ("db", port));
-        var printedSecond = Invoke(printedLot, "Issue", ("code", "A"), ("db", port));
-        var printedThird = Invoke(printedLot, "Issue", ("code", "B"), ("db", port));
+        var printedLot = WhenAnySimulatePrintAgreeTests.CreateEntity(assembly, "Lot");
+        var printedSecond = Invoke(printedLot, "Issue", ("code", "A"));
+        var printedThird = Invoke(printedLot, "Issue", ("code", "B"));
 
         await Assert.That(first.Succeeded).IsTrue();
         await Assert.That(second.Succeeded).IsFalse();
         await Assert.That(third.Succeeded).IsTrue();
-        await Assert.That(Success(printedSecond)).IsFalse();
+        await Assert.That(Success(printedSecond)).IsTrue();
         await Assert.That(Success(printedThird)).IsTrue();
-        await Assert.That(Message(printedSecond)).IsEqualTo(second.Error);
         await Assert.That(second.Error).Contains("Unique constraint violated");
+        await Assert.That(exec.LinkedTargets("widgets", lot).Count).IsEqualTo(2);
     }
 
     [Test]
-    public async Task NestedSecondCreate_FailsBeforeSaveInSimulateAndPrintedGuard() {
+    public async Task NestedSecondCreate_SimulatorFailsAtCommitAndRollsBack_PrintedModuleEmitsNoProbe() {
         var (domain, analysis, session) = Evolve(Dsl);
         var exec = ModuleExec.For(domain);
 
@@ -74,18 +73,18 @@ public class UniqueSimulatePrintAgreeTests {
 
         var module = session.Lower(domain, analysis.RequireClean());
         var source = new CSharpGenerator().Generate(module);
+        await Assert.That(source).DoesNotContain("ExistsWithCode");
+        await Assert.That(source).DoesNotContain("db.Exists(");
         var assembly = WhenAnySimulatePrintAgreeTests.CompileGenerated(source, "UniqueParityNested");
-        var port = PrintedSupport.NewPort(assembly, (entity, property, value) =>
-            entity == "Lab.Widget" && property == "Code" && value == "A");
-        var printedLot = WhenAnySimulatePrintAgreeTests.CreateEntity(assembly, "Lot", ("db", port));
-        var printed = Invoke(printedLot, "Double", ("code", "A"), ("db", port));
+        var printedLot = WhenAnySimulatePrintAgreeTests.CreateEntity(assembly, "Lot");
+        var printed = Invoke(printedLot, "Double", ("code", "A"));
 
-        // The simulator detects the first child created in the same action before the second
-        // create; the printed guard refuses when the host reports the key already present.
+        // Both creates enter one unit of work; the simulator's commit-time check refuses the
+        // duplicate and restores the transaction, while the module carries no create probe.
         await Assert.That(simulate.Succeeded).IsFalse();
-        await Assert.That(Success(printed)).IsFalse();
-        await Assert.That(Message(printed)).IsEqualTo(simulate.Error);
         await Assert.That(simulate.Error).Contains("Unique constraint violated");
+        await Assert.That(exec.LinkedTargets("widgets", lot)).IsEmpty();
+        await Assert.That(Success(printed)).IsTrue();
     }
 
     [Test]
@@ -128,7 +127,7 @@ public class UniqueSimulatePrintAgreeTests {
         var assembly = WhenAnySimulatePrintAgreeTests.CompileGenerated(source, "UniqueAssignParity");
         var taken = new HashSet<(string Entity, string Property, string Value)>();
         var port = PrintedSupport.NewPort(assembly, (entity, property, value) => taken.Contains((entity, property, value)));
-        var printedFirst = WhenAnySimulatePrintAgreeTests.CreateEntity(assembly, "Widget", ("code", "A"), ("db", port));
+        var printedFirst = WhenAnySimulatePrintAgreeTests.CreateEntity(assembly, "Widget", ("code", "A"));
         var printedSelf = Invoke(printedFirst, "Relabel", ("code", "A"), ("db", port));
         taken.Add(("Lab.Widget", "Code", "C"));
         var printedCollide = Invoke(printedFirst, "Relabel", ("code", "C"), ("db", port));

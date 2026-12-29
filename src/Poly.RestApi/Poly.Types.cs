@@ -30,3 +30,12 @@ public enum PremiumTier
     Gold = 1,
     Platinum = 2
 }
+
+internal readonly struct PatronReinstateFacts
+{
+    public PatronReinstateFacts(bool anyLoansStatusIsOverdue)
+    {
+        this.AnyLoansStatusIsOverdue = anyLoansStatusIsOverdue;
+    }
+    public bool AnyLoansStatusIsOverdue { get; }
+}

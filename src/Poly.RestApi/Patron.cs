@@ -157,15 +157,15 @@ internal class Patron
         this.Status = PatronStatus.Closed;
         return DomainResult.Success();
     }
-    internal DomainResult Reinstate() => this.__ReinstateWithFacts(this.__AnyLoans0());
-    internal DomainResult __ReinstateWithFacts(bool anyLoans)
+    internal DomainResult Reinstate() => this.__ReinstateWithFacts(new PatronReinstateFacts(this.__AnyLoans0()));
+    internal DomainResult __ReinstateWithFacts(PatronReinstateFacts facts)
     {
         if (this.CurrentStage != PatronStage.Suspended)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Reinstate' requires stage 'Suspended' on entity 'Patron'.", "Patron.Reinstate", "Suspended"));
         }
         {
-            if (anyLoans)
+            if (facts.AnyLoansStatusIsOverdue)
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Reinstate' blocked by policy 'HasOverdueLoans'.", "Patron.Reinstate", "HasOverdueLoans"));
             }
@@ -219,7 +219,7 @@ internal class Patron
         this.OutstandingFines = __arithLeft0 - __arithRight1;
         return DomainResult.Success();
     }
-    internal static DomainResult<Patron> Create(string name, string email, long maxItems, IStoragePort db, DateOnly? memberSince = default, PatronStatus? status = default, long? currentBorrowCount = default, long? outstandingFines = default)
+    internal static DomainResult<Patron> Create(string name, string email, long maxItems, DateOnly? memberSince = default, PatronStatus? status = default, long? currentBorrowCount = default, long? outstandingFines = default)
     {
         if (name == null)
         {
@@ -249,11 +249,6 @@ internal class Patron
         }
         var __currentBorrowCount = currentBorrowCount ?? 0L;
         var __outstandingFines = outstandingFines ?? 0L;
-        if (Patron.ExistsWithEmail(db, email))
-        {
-            return DomainResult<Patron>.Failure(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Patron'.", "Patron.Email"));
-        }
         return DomainResult<Patron>.Success(new Patron(name, email, __memberSince, __status, maxItems, __currentBorrowCount, __outstandingFines));
     }
-    public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("Library.Patron", "Email", email);
 }

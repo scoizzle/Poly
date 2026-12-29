@@ -387,11 +387,11 @@ public class PolyCliTests {
 
     /// <summary>
     /// C-03 R1: a document that lists no <c>uses</c> loads the implicit set
-    /// <c>[storage, persistence]</c>, so <c>unique</c> is the storage-port guard in the
-    /// module's own body and the wired catalog writes the DbContext.
+    /// <c>[storage, persistence]</c>, so <c>unique</c> is a database unique index with save-time
+    /// mapping (no create-time probe) and the wired catalog writes the DbContext.
     /// </summary>
     [Test]
-    public async Task Build_NoUsesUniqueProperty_EmitsTheStoragePortGuard() {
+    public async Task Build_NoUsesUniqueProperty_EmitsTheDatabaseUniqueIndex() {
         var dir = HostingTestSupport.TempDir();
         var path = Write(dir, "orders.poly", HostingTestSupport.Orders);
         var outDir = Path.Combine(dir, "out");
@@ -399,9 +399,12 @@ public class PolyCliTests {
         await Assert.That(exit).IsEqualTo(0);
 
         var order = File.ReadAllText(Path.Combine(outDir, "Orders", "Order.cs"));
-        await Assert.That(order).Contains("ExistsWithNumber");
-        await Assert.That(order).Contains("Unique constraint violated");
-        await Assert.That(File.Exists(Path.Combine(outDir, "Orders", "OrdersDbContext.cs"))).IsTrue();
+        await Assert.That(order).DoesNotContain("ExistsWithNumber");
+        await Assert.That(order).DoesNotContain("db.Exists(");
+        var dbContext = File.ReadAllText(Path.Combine(outDir, "Orders", "OrdersDbContext.cs"));
+        await Assert.That(dbContext).Contains("b.HasIndex(x => x.Number).IsUnique()");
+        var handlers = File.ReadAllText(Path.Combine(outDir, "Orders", "OrdersHandlers.cs"));
+        await Assert.That(handlers).Contains("Unique constraint violated: 'Number' value is already used on another 'Order'.");
     }
 
     /// <summary>

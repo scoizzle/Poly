@@ -18,7 +18,7 @@ internal class Book
     public string Title { get; private set; } = default!;
     public string Isbn { get; private set; } = default!;
     public long Copies { get; private set; }
-    internal static DomainResult<Book> Create(string title, string isbn, IStoragePort db, long? copies = default)
+    internal static DomainResult<Book> Create(string title, string isbn, long? copies = default)
     {
         if (title == null)
         {
@@ -37,11 +37,6 @@ internal class Book
         {
             return DomainResult<Book>.Failure(DomainFailure.Range("'Copies' must be <= 1000.", "Book.Copies"));
         }
-        if (Book.ExistsWithIsbn(db, isbn))
-        {
-            return DomainResult<Book>.Failure(DomainFailure.Unique("Unique constraint violated: 'Isbn' value is already used on another 'Book'.", "Book.Isbn"));
-        }
         return DomainResult<Book>.Success(new Book(title, isbn, __copies));
     }
-    public static bool ExistsWithIsbn(IStoragePort db, string isbn) => db.Exists("Library.Book", "Isbn", isbn);
 }

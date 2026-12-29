@@ -170,20 +170,22 @@ public sealed class CompositeKeyIntegrationTests {
         await Assert.That(singleKeyIndexes[0].Properties.Select(property => property.Name).ToList())
             .IsEquivalentTo(new[] { "Code" });
 
+        // No action assigns a unique property in this fixture, so the context implements no storage
+        // port; the database unique index refuses the duplicate at save.
+        await Assert.That(model.Db.GetType().GetMethod("Exists")).IsNull();
         var single = GeneratedEntity.Create(model, "SingleKeyOnly", ("Code", "k1"));
         model.Db.Add(single);
         await model.Db.SaveChangesAsync();
-        var exists = model.Db.GetType().GetMethod("Exists")!;
-        await Assert.That((bool)exists.Invoke(model.Db, ["KeyIndexes.SingleKeyOnly", "Code", "k1"])!).IsTrue();
-        await Assert.That((bool)exists.Invoke(model.Db, ["KeyIndexes.SingleKeyOnly", "Code", "missing"])!).IsFalse();
-        Exception? compositeExists = null;
+        var duplicate = GeneratedEntity.Create(model, "SingleKeyOnly", ("Code", "k1"));
+        model.Db.Add(duplicate);
+        Exception? refused = null;
         try {
-            exists.Invoke(model.Db, ["KeyIndexes.Composite", "First", "k1"]);
+            await model.Db.SaveChangesAsync();
         }
-        catch (TargetInvocationException ex) {
-            compositeExists = ex.InnerException;
+        catch (DbUpdateException ex) {
+            refused = ex;
         }
-        await Assert.That(compositeExists).IsTypeOf<ArgumentException>();
+        await Assert.That(refused).IsTypeOf<DbUpdateException>();
     }
 
     [Test]
@@ -212,7 +214,7 @@ public sealed class CompositeKeyIntegrationTests {
             await Assert.That(Succeeded(duplicate)).IsFalse();
             await Assert.That(FailureKindOf(duplicate)).IsEqualTo("Unique");
             await Assert.That(FailureText(duplicate, "ElementPath"))
-                .IsEqualTo("CrossDomainReferenceLedger.Record.CrossDomainReference");
+                .IsEqualTo("CrossDomainReference");
             await Assert.That(FailureText(duplicate, "Message")).Contains("Unique constraint violated:");
             await Assert.That(FailureText(duplicate, "Message")).Contains("CrossDomainReference");
         }
@@ -240,7 +242,7 @@ public sealed class CompositeKeyIntegrationTests {
             await Assert.That(FailureKindOf(duplicate)).IsEqualTo("Unique");
             await Assert.That(FailureText(duplicate, "Message"))
                 .IsEqualTo("Unique constraint violated: 'caller, callee' value is already used on another 'Ref'.");
-            await Assert.That(FailureText(duplicate, "ElementPath")).IsEqualTo("Ledger.Record.Ref");
+            await Assert.That(FailureText(duplicate, "ElementPath")).IsEqualTo("Ref");
         }
         await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Refs")).IsEqualTo("1");
 
@@ -248,26 +250,23 @@ public sealed class CompositeKeyIntegrationTests {
             var refType = model.Assembly.GetTypes().Single(type => type.Name == "Ref");
             var directCreate = refType.GetMethod("Create",
                 BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!;
-            var made = directCreate.Invoke(null, ["a", "b", direct])!;
-            await Assert.That(Succeeded(made)).IsFalse();
-            await Assert.That(FailureKindOf(made)).IsEqualTo("Unique");
-            await Assert.That(FailureText(made, "Message"))
-                .IsEqualTo("Unique constraint violated: 'caller, callee' value is already used on another 'Ref'.");
-            await Assert.That(FailureText(made, "ElementPath")).IsEqualTo("Ref");
+            var made = directCreate.Invoke(null, ["a", "b"])!;
+            await Assert.That(Succeeded(made)).IsTrue();
+            await Assert.That(directCreate.GetParameters().Any(parameter =>
+                parameter.ParameterType.Name == "IStoragePort")).IsFalse();
 
             var ledgerType = model.Assembly.GetTypes().Single(type => type.Name == "Ledger");
             var ledgerCreate = ledgerType.GetMethod("Create",
                 BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!;
-            var other = ledgerCreate.Invoke(null, ["led_2", direct])!;
+            var other = ledgerCreate.Invoke(null, ["led_2"])!;
             await Assert.That(Succeeded(other)).IsTrue();
             var otherLedger = other.GetType().GetProperty("Value")!.GetValue(other)!;
             var record = ledgerType.GetMethod("Record",
                 BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!;
-            var directAction = record.Invoke(otherLedger, ["a", "b", direct])!;
-            await Assert.That(Succeeded(directAction)).IsFalse();
-            await Assert.That(FailureKindOf(directAction)).IsEqualTo("Unique");
-            await Assert.That(FailureText(directAction, "Message"))
-                .IsEqualTo("Unique constraint violated: 'caller, callee' value is already used on another 'Ref'.");
+            var directAction = record.Invoke(otherLedger, ["a", "b"])!;
+            await Assert.That(Succeeded(directAction)).IsTrue();
+            await Assert.That(record.GetParameters().Any(parameter =>
+                parameter.ParameterType.Name == "IStoragePort")).IsFalse();
         }
 
         using (var third = model.NewContext()) {

@@ -42,7 +42,7 @@ internal class Instructor
         this.CurrentStage = InstructorStage.Ready;
         return DomainResult.Success();
     }
-    internal static DomainResult<Instructor> Create(string name, string email, IStoragePort db)
+    internal static DomainResult<Instructor> Create(string name, string email)
     {
         if (name == null)
         {
@@ -56,11 +56,6 @@ internal class Instructor
         {
             return DomainResult<Instructor>.Failure(DomainFailure.Pattern("'Email' does not match the required pattern.", "Instructor.Email"));
         }
-        if (Instructor.ExistsWithEmail(db, email))
-        {
-            return DomainResult<Instructor>.Failure(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Instructor'.", "Instructor.Email"));
-        }
         return DomainResult<Instructor>.Success(new Instructor(name, email));
     }
-    public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("University.Instructor", "Email", email);
 }

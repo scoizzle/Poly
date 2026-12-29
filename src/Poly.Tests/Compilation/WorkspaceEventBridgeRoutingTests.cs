@@ -561,7 +561,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                     using (var seed = new ProducerDbContext(producerOptions))
                     {
                         seed.Database.EnsureCreated();
-                        seed.Set<global::Producer.Run>().Add(Must(global::Producer.Run.Create("run_abc", seed)));
+                        seed.Set<global::Producer.Run>().Add(Must(global::Producer.Run.Create("run_abc")));
                         seed.SaveChanges();
                     }
 
@@ -603,7 +603,7 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                     }
                     using (var db = new ProducerDbContext(producerOptions))
                     {
-                        var run = Must(global::Producer.Run.Create("anything", db));
+                        var run = Must(global::Producer.Run.Create("anything"));
                         db.Set<global::Producer.Run>().Add(run);
                         db.SaveChanges();
                         var actions = new RunActions(db, dispatcher);
@@ -1353,8 +1353,8 @@ public sealed class WorkspaceEventBridgeRoutingTests {
                     {
                         seed.Database.EnsureCreated();
                         // Created out of key order: "b" before "a".
-                        seed.Set<Row>().Add(Must(Row.Create(id: "b", db: seed, runId: runId)));
-                        seed.Set<Row>().Add(Must(Row.Create(id: "a", db: seed, runId: runId)));
+                        seed.Set<Row>().Add(Must(Row.Create(id: "b", runId: runId)));
+                        seed.Set<Row>().Add(Must(Row.Create(id: "a", runId: runId)));
                         seed.SaveChanges();
                     }
 

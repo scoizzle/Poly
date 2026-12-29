@@ -189,7 +189,7 @@ internal class Guest
         this.EventCount = __arithLeft0 + __arithRight1;
         return DomainResult.Success();
     }
-    internal static DomainResult<Guest> Create(string name, string email, string phone, IStoragePort db, long? stayCount = default, long? nightCount = default, long? eventCount = default)
+    internal static DomainResult<Guest> Create(string name, string email, string phone, long? stayCount = default, long? nightCount = default, long? eventCount = default)
     {
         if (name == null)
         {
@@ -218,11 +218,6 @@ internal class Guest
         var __stayCount = stayCount ?? 0L;
         var __nightCount = nightCount ?? 0L;
         var __eventCount = eventCount ?? 0L;
-        if (Guest.ExistsWithEmail(db, email))
-        {
-            return DomainResult<Guest>.Failure(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Guest'.", "Guest.Email"));
-        }
         return DomainResult<Guest>.Success(new Guest(name, email, phone, __stayCount, __nightCount, __eventCount));
     }
-    public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("Hotel.Guest", "Email", email);
 }

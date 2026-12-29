@@ -26,7 +26,7 @@ internal class PremiumPatron
     public bool IsLoyal() => this.RewardPoints >= 100L;
     public bool HasPriority() => this.PriorityAccess;
     public bool UnlimitedItems() => this.Tier == PremiumTier.Platinum || this.PriorityAccess;
-    internal static DomainResult<PremiumPatron> Create(string name, string email, long rewardPoints, bool priorityAccess, IStoragePort db, PremiumTier? tier = default)
+    internal static DomainResult<PremiumPatron> Create(string name, string email, long rewardPoints, bool priorityAccess, PremiumTier? tier = default)
     {
         if (name == null)
         {
@@ -45,11 +45,6 @@ internal class PremiumPatron
         {
             return DomainResult<PremiumPatron>.Failure(DomainFailure.Enum(string.Concat("'", __tier, "' is not a valid member of PremiumTier for property 'Tier'."), "PremiumPatron.Tier"));
         }
-        if (PremiumPatron.ExistsWithEmail(db, email))
-        {
-            return DomainResult<PremiumPatron>.Failure(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'PremiumPatron'.", "PremiumPatron.Email"));
-        }
         return DomainResult<PremiumPatron>.Success(new PremiumPatron(name, email, rewardPoints, __tier, priorityAccess));
     }
-    public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("Library.PremiumPatron", "Email", email);
 }

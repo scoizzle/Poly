@@ -119,7 +119,7 @@ public class UniqueSurvivesExportTests {
     /// depend on whether the source wrote <c>uses persistence</c>.
     /// </summary>
     [Test]
-    public async Task Export_PrintsTheSameUniqueGuardWhetherOrNotPersistenceIsAuthored() {
+    public async Task Export_PrintsTheSameModuleWhetherOrNotPersistenceIsAuthored() {
         const string Body = """
             Agent: entity {
               Handle: Text unique
@@ -140,9 +140,10 @@ public class UniqueSurvivesExportTests {
         var implicitSource = implicitExport.Content;
         var explicitSource = explicitExport.Content;
 
-        await Assert.That(implicitSource).Contains("ExistsWithHandle")
-            .Because("the printed Create must carry the module's unique guard, not a stub");
-        await Assert.That(explicitSource).Contains("ExistsWithHandle");
+        await Assert.That(implicitSource).Contains("Handle");
+        await Assert.That(implicitSource).DoesNotContain("ExistsWithHandle")
+            .Because("create emits no unique probe; the database unique index enforces it at save");
+        await Assert.That(explicitSource).DoesNotContain("ExistsWithHandle");
         await Assert.That(Normalise(implicitSource)).IsEqualTo(Normalise(explicitSource))
             .Because("the MCP overlay makes `uses persistence` implicit, so the export must not depend on it");
     }

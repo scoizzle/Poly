@@ -221,7 +221,7 @@ internal class Student
         this.LastGrade = done.Grade;
         return DomainResult.Success();
     }
-    internal static DomainResult<Student> Create(string name, string email, IStoragePort db, long? maxCredits = default, long? openCredits = default, long? holds = default, long? completions = default, long? lastGrade = default)
+    internal static DomainResult<Student> Create(string name, string email, long? maxCredits = default, long? openCredits = default, long? holds = default, long? completions = default, long? lastGrade = default)
     {
         if (name == null)
         {
@@ -248,11 +248,6 @@ internal class Student
         var __holds = holds ?? 0L;
         var __completions = completions ?? 0L;
         var __lastGrade = lastGrade ?? 0L;
-        if (Student.ExistsWithEmail(db, email))
-        {
-            return DomainResult<Student>.Failure(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Student'.", "Student.Email"));
-        }
         return DomainResult<Student>.Success(new Student(name, email, __maxCredits, __openCredits, __holds, __completions, __lastGrade));
     }
-    public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("University.Student", "Email", email);
 }

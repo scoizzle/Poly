@@ -8,8 +8,8 @@ using Poly.Tests.TestHelpers;
 namespace Poly.Tests.Compilation;
 
 /// <summary>
-/// #1665: a declared key property that already carries an explicit unique constraint emits one
-/// synchronous uniqueness probe on root Create, not two identical Any queries.
+/// #1665: a declared key property that already carries an explicit unique constraint emits no
+/// create-time uniqueness probe; the database unique index is the save-time authority.
 /// </summary>
 public sealed class UniqueProbeDedupTests {
     private const string Billing = """
@@ -123,7 +123,7 @@ public sealed class UniqueProbeDedupTests {
     }
 
     [Test]
-    public async Task DeclaredKeyWithExplicitUnique_EmitsOneRootCreateProbe() {
+    public async Task DeclaredKeyWithExplicitUnique_EmitsNoRootCreateProbe() {
         var compiled = Compile(("billing.poly", Billing), ("mcp.poly", Mcp));
         const string probe = """
             namespace DedupProbe;
@@ -138,14 +138,14 @@ public sealed class UniqueProbeDedupTests {
         }) {
             var create = Factory(files[file], entity);
             await Assert.That(create).IsNotEmpty().Because(file);
-            await Assert.That(Count(create, "ExistsWithId(")).IsEqualTo(1).Because(file);
+            await Assert.That(Count(create, "ExistsWithId(")).IsEqualTo(0).Because(file);
             await Assert.That(Count(create, "db.Exists(")).IsEqualTo(0).Because(file);
         }
 
         var plain = Factory(files["Billing/Plain.cs"], "Plain");
-        await Assert.That(Count(plain, "db.Exists(")).IsEqualTo(1).Because("declared keys without unique keep one probe");
+        await Assert.That(Count(plain, "db.Exists(")).IsEqualTo(0).Because("declared keys emit no create-time probe");
         var pair = Factory(files["Billing/Pair.cs"], "Pair");
-        await Assert.That(Count(pair, "db.ExistsKey(")).IsEqualTo(1).Because("composite keys keep one probe");
+        await Assert.That(Count(pair, "db.ExistsKey(")).IsEqualTo(0).Because("composite keys emit no create-time probe");
         await Assert.That(Count(pair, "db.Exists(")).IsEqualTo(0).Because("composite keys do not add a scalar probe");
     }
 }

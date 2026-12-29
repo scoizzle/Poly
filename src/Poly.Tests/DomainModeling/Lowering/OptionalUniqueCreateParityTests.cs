@@ -64,7 +64,9 @@ public class OptionalUniqueCreateParityTests {
 
         await Assert.That(string.Join("\n", errors.Select(e => e.ToString()))).IsEqualTo("");
         var create = ExportedCSharp.ExtractMethod(cs, "DomainResult<Thing> Create(");
-        await Assert.That(create).Contains("if (tag != null)");
+        await Assert.That(create).DoesNotContain("if (tag != null)");
         await Assert.That(create).DoesNotContain("tag.ToString()");
+        await Assert.That(create).DoesNotContain("ExistsWithTag");
+        await Assert.That(create).DoesNotContain("db.Exists");
     }
 }

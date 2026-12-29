@@ -17,3 +17,12 @@ public record ChargeRequest
     public required long Amount { get; init; }
     public required string Currency { get; init; }
 }
+
+internal readonly struct OpportunityCommitFacts
+{
+    public OpportunityCommitFacts(bool anyLines)
+    {
+        this.AnyLines = anyLines;
+    }
+    public bool AnyLines { get; }
+}

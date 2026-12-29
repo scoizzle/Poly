@@ -73,6 +73,8 @@ public sealed class HandlerRuntimeIntegrationTests {
 
         Account: entity key(Id) {
           Id: Text unique length(1, 40)
+          Code: Text unique default("code")
+          Rename: action (code: Text) { assign Code to code }
         }
         """;
 
@@ -228,8 +230,10 @@ public sealed class HandlerRuntimeIntegrationTests {
         using var verify = model.NewContext();
         var reloaded = GeneratedEntity.Find(model, verify, "PeriodWindow", 1);
         await Assert.That(Flag(reloaded, "recorded")).IsTrue();
-        await Assert.That(Sources.Value["SimplerHandlers.cs"]).Contains(
-            ".Include(x => x.Entitlement).SingleOrDefaultAsync(x => x.Id == id");
+        var handlers = Sources.Value["SimplerHandlers.cs"];
+        await Assert.That(handlers).Contains(
+            ".Select(x => new RecordInWindowLoad(x, !x.Entitlement.Closed))");
+        await Assert.That(handlers).DoesNotContain(".Include(x => x.Entitlement)");
     }
 
     [Test]
@@ -673,7 +677,7 @@ public sealed class HandlerRuntimeIntegrationTests {
         await Assert.That(evaluate).Contains(".Include(x => x.Entitlement)");
         // Notes is the one collection branch left, so one statement suffices.
         await Assert.That(evaluate).DoesNotContain(".AsSplitQuery()");
-        await Assert.That(evaluate).Contains("entity.__EvaluateWithFacts(loaded.NoPreconditions)");
+        await Assert.That(evaluate).Contains("entity.__EvaluateWithFacts(new ProfileEvaluateFacts(loaded.NoPreconditionsBlockedIsTrue))");
         await Assert.That(evaluate).DoesNotContain(".Include(x => x.Profiles)");
     }
 

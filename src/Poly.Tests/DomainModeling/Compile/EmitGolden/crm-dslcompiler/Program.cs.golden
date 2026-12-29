@@ -26,8 +26,6 @@ builder.Services.ConfigureHttpJsonOptions(options => {
 
 builder.Services.AddDbContext<CrmDbContext>(options => options.UseSqlite("Data Source=crm.db"));
 
-builder.Services.AddScoped<IStoragePort, CrmDbContext>();
-
 builder.Services.AddScoped<ProductActions>();
 
 builder.Services.AddScoped<LeadActions>();
@@ -1319,12 +1317,12 @@ static async System.Threading.Tasks.Task SeedAsync(CrmDbContext db)
     {
         return;
     }
-    var productResult = Crm.Product.Create("XXXXXXXX", "Sample", 1, db);
+    var productResult = Crm.Product.Create("XXXXXXXX", "Sample", 1);
     if (productResult.IsSuccess)
     {
         db.Add(productResult.Value);
     }
-    var leadResult = Crm.Lead.Create("Sample", "user@test.com", "Sample", db, null);
+    var leadResult = Crm.Lead.Create("Sample", "user@test.com", "Sample", null);
     if (leadResult.IsSuccess)
     {
         db.Add(leadResult.Value);

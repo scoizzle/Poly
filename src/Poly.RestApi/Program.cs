@@ -26,8 +26,6 @@ builder.Services.ConfigureHttpJsonOptions(options => {
 
 builder.Services.AddDbContext<LibraryDbContext>(options => options.UseSqlite("Data Source=library.db"));
 
-builder.Services.AddScoped<IStoragePort, LibraryDbContext>();
-
 builder.Services.AddScoped<BookActions>();
 
 builder.Services.AddScoped<PatronActions>();
@@ -487,17 +485,17 @@ static async System.Threading.Tasks.Task SeedAsync(LibraryDbContext db)
     {
         return;
     }
-    var bookResult = Library.Book.Create("Sample", "Sample", "XXXXXXXXXX", 1, Library.Genre.Fiction, db);
+    var bookResult = Library.Book.Create("Sample", "Sample", "XXXXXXXXXX", 1, Library.Genre.Fiction);
     if (bookResult.IsSuccess)
     {
         db.Add(bookResult.Value);
     }
-    var patronResult = Library.Patron.Create("Sample", "user@test.com", 10, db, null, null, null, null);
+    var patronResult = Library.Patron.Create("Sample", "user@test.com", 10, null, null, null, null);
     if (patronResult.IsSuccess)
     {
         db.Add(patronResult.Value);
     }
-    var premiumPatronResult = Library.PremiumPatron.Create("Sample", "user@test.com", 1, false, db, null);
+    var premiumPatronResult = Library.PremiumPatron.Create("Sample", "user@test.com", 1, false, null);
     if (premiumPatronResult.IsSuccess)
     {
         db.Add(premiumPatronResult.Value);

@@ -341,9 +341,9 @@ public sealed class WorkspaceCodegenWave5Tests {
                     if (quotaParams.Contains("used") || quotaParams.Contains("seeded"))
                         return "QuotaMeter.Create still accepts used/seeded: " + string.Join(",", quotaParams);
 
-                    var tenant = Must(Tenant.Create(id: "ten_a", db: port));
-                    var other = Must(Tenant.Create(id: "ten_b", db: port));
-                    var principal = Must(Principal.Create(id: "prin_1", kind: PrincipalKind.Human, role: Role.Owner, tenant: tenant, db: port));
+                    var tenant = Must(Tenant.Create(id: "ten_a"));
+                    var other = Must(Tenant.Create(id: "ten_b"));
+                    var principal = Must(Principal.Create(id: "prin_1", kind: PrincipalKind.Human, role: Role.Owner, tenant: tenant));
 
                     // #1596: cross-tenant authorization cannot be forged; the action's denial is the only path.
                     var denied = Must(principal.Authorize(AuthorizationAction.Apply, other));
@@ -368,7 +368,7 @@ public sealed class WorkspaceCodegenWave5Tests {
                         return $"action-created QuotaMeter had forged state used={opened.Used} seeded={opened.Seeded}";
 
                     // #1596: PolyRun is minted only through RunStore.Mint, which enforces capacity and attests.
-                    var store = Must(RunStore.Create(id: "rs1", capacity: 1L, db: port));
+                    var store = Must(RunStore.Create(id: "rs1", capacity: 1L));
                     var first = Must(store.Mint("p1"));
                     if (!first.Attested || store.Runs.Count != 1)
                         return "Mint did not attest the first run";
@@ -383,13 +383,13 @@ public sealed class WorkspaceCodegenWave5Tests {
 
                     // Predicate policies stay predicates: `require not Full` must not refuse a valid new Booking,
                     // and a bare null-presence policy must not refuse a valid Coupon.
-                    var booking = Must(Booking.Create(id: "b1", capacity: 2L, db: port));
+                    var booking = Must(Booking.Create(id: "b1", capacity: 2L));
                     if (!booking.Book().IsSuccess || !booking.Book().IsSuccess)
                         return "Booking.Book failed before capacity";
                     var full = booking.Book();
                     if (full.IsSuccess || full.Error?.Guard != "Full")
                         return "Booking.Book did not stop at capacity";
-                    _ = Must(Coupon.Create(id: "c1", db: port));
+                    _ = Must(Coupon.Create(id: "c1"));
 
                     return "ok";
                 }
@@ -457,7 +457,7 @@ public sealed class WorkspaceCodegenWave5Tests {
                         if (type.GetInterfaces().Any(i => i.Name == "IActionScoped"))
                             return $"{type.Name} still implements IActionScoped";
                     }
-                    var tenant = Must(Tenant.Create(id: "ten_a", db: new Port()));
+                    var tenant = Must(Tenant.Create(id: "ten_a"));
                     if (tenant.Id != "ten_a")
                         return "entity state was not set";
                     return "ok";
@@ -546,7 +546,7 @@ public sealed class WorkspaceCodegenWave5Tests {
                     using (var seed = new AuthoringDbContext(authoringOptions))
                     {
                         seed.Database.EnsureCreated();
-                        seed.Set<Proposal>().Add(Must(Proposal.Create(id: "p1", db: seed)));
+                        seed.Set<Proposal>().Add(Must(Proposal.Create(id: "p1")));
                         seed.SaveChanges();
                     }
                     using (var db = new AuthoringDbContext(authoringOptions))
@@ -579,7 +579,7 @@ public sealed class WorkspaceCodegenWave5Tests {
                     using (var seed = new DecompositionDbContext(decompositionOptions))
                     {
                         seed.Database.EnsureCreated();
-                        seed.Set<DecompositionRun>().Add(Must(DecompositionRun.Create(id: "d1", db: seed)));
+                        seed.Set<DecompositionRun>().Add(Must(DecompositionRun.Create(id: "d1")));
                         seed.SaveChanges();
                     }
                     using (var db = new DecompositionDbContext(decompositionOptions))
@@ -609,7 +609,7 @@ public sealed class WorkspaceCodegenWave5Tests {
                     using (var seed = new ParityDbContext(parityOptions))
                     {
                         seed.Database.EnsureCreated();
-                        seed.Set<ParityReport>().Add(Must(ParityReport.Create(id: "r1", db: seed)));
+                        seed.Set<ParityReport>().Add(Must(ParityReport.Create(id: "r1")));
                         seed.SaveChanges();
                     }
                     using (var db = new ParityDbContext(parityOptions))
@@ -938,7 +938,7 @@ public sealed class WorkspaceCodegenWave5Tests {
                 public static string Run()
                 {
                     IStoragePort port = new ProbePort();
-                    var page = Must(Page.Create(id: "pg_1", db: port));
+                    var page = Must(Page.Create(id: "pg_1"));
                     var viewField = typeof(Page).GetField("_entriesView", BindingFlags.NonPublic | BindingFlags.Instance)!;
                     if (viewField.GetValue(page) is not null)
                         return "view wrapper was allocated in the constructor";

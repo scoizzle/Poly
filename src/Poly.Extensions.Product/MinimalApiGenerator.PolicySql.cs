@@ -557,9 +557,20 @@ public sealed partial class MinimalApiGenerator {
             var text = Translate(length.Arguments[0], entityName, subject);
             if (text.Kind != SqlValueKind.String)
                 return false;
+            var dialect = _gen._storageModel.Dialect;
+            if (!dialect.SupportsProviderSensitiveStringSql)
+                return false;
+            if (dialect.StringEqualityPushdown == StorageStringEqualityPushdown.BinaryCollationWithLengthGuard
+                && !text.Utf16StringLengthSql)
+                return false;
+            // Length lowers over `(value ?? "")`, so an absent optional string is empty in C#.
             Node node = empty.Value
-                ? new Equal(text.Node, new Constant(""))
-                : new NotEqual(text.Node, new Constant(""));
+                ? (text.Nullable
+                    ? (Node)new SN.Or(new Equal(text.Node, new Constant(null!)), new Equal(text.Node, new Constant("")))
+                    : new Equal(text.Node, new Constant("")))
+                : (text.Nullable
+                    ? (Node)new SN.And(new NotEqual(text.Node, new Constant(null!)), new NotEqual(text.Node, new Constant("")))
+                    : new NotEqual(text.Node, new Constant("")));
             result = new SqlValue(node, SqlValueKind.Boolean, false);
             return true;
         }

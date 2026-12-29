@@ -258,10 +258,10 @@ public sealed class WorkspaceCodegenWave10Tests {
                 public static string Run()
                 {
                     var port = new Port();
-                    var tenant = Must(Tenant.Create(id: "t1", db: port));
-                    var other = Must(Tenant.Create(id: "t2", db: port));
-                    var entitlement = Must(Entitlement.Create(id: "e1", limit: 10, tenant: tenant, db: port));
-                    var ledger = Must(UsageLedger.Create(id: "l1", meter: Meter.Documents, tenant: tenant, entitlement: entitlement, db: port));
+                    var tenant = Must(Tenant.Create(id: "t1"));
+                    var other = Must(Tenant.Create(id: "t2"));
+                    var entitlement = Must(Entitlement.Create(id: "e1", limit: 10, tenant: tenant));
+                    var ledger = Must(UsageLedger.Create(id: "l1", meter: Meter.Documents, tenant: tenant, entitlement: entitlement));
                     typeof(UsageLedger).GetProperty("Entitlement")!.GetSetMethod(true)!.Invoke(ledger, new object?[] { null });
 
                     var record = ledger.RecordUsage(1);
@@ -378,11 +378,11 @@ public sealed class WorkspaceCodegenWave10Tests {
                 public static async Task<string> Run()
                 {
                     var port = new Port();
-                    var profile = Must(DeploymentProfile.Create(id: "d1", db: port));
+                    var profile = Must(DeploymentProfile.Create(id: "d1"));
                     var cutover = Check(await profile.AskCutover(null, null!), "DeploymentProfile.AskCutover", "'request' is required.");
                     if (cutover != "ok") return cutover;
 
-                    var parent = Must(Parent.Create(id: "p1", db: port));
+                    var parent = Must(Parent.Create(id: "p1"));
                     var flow = Check(parent.Flow(null), "Parent.Flow", "'detail' is required.");
                     if (flow != "ok") return flow;
                     if (parent.Last != "") return "null flow-through mutated Last";
@@ -476,15 +476,15 @@ public sealed class WorkspaceCodegenWave10Tests {
                 public static string Run()
                 {
                     var port = new Port();
-                    var tenant = Must(Tenant.Create(id: "t1", active: true, db: port));
+                    var tenant = Must(Tenant.Create(id: "t1", active: true));
 
-                    var inactive = Must(Ledger.Create(id: "l1", tenant: tenant, db: port));
+                    var inactive = Must(Ledger.Create(id: "l1", tenant: tenant));
                     ClearTenant(inactive);
                     var touchInactive = inactive.Touch();
                     if (!touchInactive.IsSuccess)
                         return $"inactive stage failed: {touchInactive.Error?.Kind}/{touchInactive.Error?.ElementPath}";
 
-                    var active = Must(Ledger.Create(id: "l2", tenant: tenant, db: port));
+                    var active = Must(Ledger.Create(id: "l2", tenant: tenant));
                     var activate = active.Activate();
                     if (!activate.IsSuccess) return $"activate failed: {activate.Error?.Kind}/{activate.Error?.ElementPath}";
                     ClearTenant(active);
@@ -568,8 +568,8 @@ public sealed class WorkspaceCodegenWave10Tests {
                 public static string Run()
                 {
                     var port = new Port();
-                    var tenant = Must(Tenant.Create(id: "t1", db: port));
-                    var note = Must(Note.Create(id: "n1", tenant: tenant, db: port));
+                    var tenant = Must(Tenant.Create(id: "t1"));
+                    var note = Must(Note.Create(id: "n1", tenant: tenant));
                     ClearTenant(note);
 
                     var skipped = note.CopyIf(false);

@@ -283,6 +283,7 @@ public class ModuleTraceTests {
         Ticket: entity {
           Code: Text unique
           N: Number default(0)
+          Relabel: action (code: Text) { assign Code to code }
         }
         """;
 
@@ -291,11 +292,14 @@ public class ModuleTraceTests {
         const string secret = "CUSTOMER-SECRET";
         var (domain, _, _) = EvolvedDomain.Executable(PortLab);
         var executor = new ModuleInstanceExecutor(domain, new VmTraceOptions { IncludeValues = true });
+        var created = executor.Create("Ticket", new Dictionary<string, object?> { ["Code"] = "A" });
+        await Assert.That(created.Succeeded).IsTrue().Because(created.Error ?? "");
         using var capture = VmTraceCapture.Start();
 
-        var created = executor.Create("Ticket", new Dictionary<string, object?> { ["Code"] = secret });
+        // Assign-time uniqueness keeps the storage-port probe; create leaves uniqueness to save.
+        var invoked = executor.Invoke(created.Instance!, "Relabel", new Dictionary<string, object?> { ["code"] = secret });
 
-        await Assert.That(created.Succeeded).IsTrue().Because(created.Error ?? "");
+        await Assert.That(invoked.Succeeded).IsTrue().Because(invoked.Error ?? "");
         var guardStatements = capture.All
             .Where(activity => activity.Name == "vm.run")
             .SelectMany(activity => activity.Events.Where(evt => evt.Name == "statement"))
@@ -304,7 +308,7 @@ public class ModuleTraceTests {
         await Assert.That(guardStatements).IsNotEmpty().Because(capture.Dump());
         await Assert.That(guardStatements.Any(evt => evt.Tag("local.code") is not null
             && evt.Tag("local.db") is not null)).IsTrue().Because(capture.Dump());
-        await Assert.That(guardStatements.Any(evt => Equals(evt.Tag("element.path"), "Ticket.Create"))).IsTrue()
+        await Assert.That(guardStatements.Any(evt => Equals(evt.Tag("element.path"), "Ticket.Relabel"))).IsTrue()
             .Because(capture.Dump());
     }
 

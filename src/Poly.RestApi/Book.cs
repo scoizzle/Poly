@@ -23,7 +23,7 @@ internal class Book
     public string ISBN { get; private set; } = default!;
     public long Pages { get; private set; }
     public Library.Genre Genre { get; private set; }
-    internal static DomainResult<Book> Create(string title, string author, string isbn, long pages, Library.Genre genre, IStoragePort db)
+    internal static DomainResult<Book> Create(string title, string author, string isbn, long pages, Library.Genre genre)
     {
         if (title == null)
         {
@@ -57,11 +57,6 @@ internal class Book
         {
             return DomainResult<Book>.Failure(DomainFailure.Enum(string.Concat("'", genre, "' is not a valid member of Genre for property 'Genre'."), "Book.Genre"));
         }
-        if (Book.ExistsWithISBN(db, isbn))
-        {
-            return DomainResult<Book>.Failure(DomainFailure.Unique("Unique constraint violated: 'ISBN' value is already used on another 'Book'.", "Book.ISBN"));
-        }
         return DomainResult<Book>.Success(new Book(title, author, isbn, pages, genre));
     }
-    public static bool ExistsWithISBN(IStoragePort db, string isbn) => db.Exists("Library.Book", "ISBN", isbn);
 }

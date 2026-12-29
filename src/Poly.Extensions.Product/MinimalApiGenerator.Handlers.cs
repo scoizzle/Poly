@@ -2323,15 +2323,18 @@ public sealed partial class MinimalApiGenerator {
     private sealed record UniqueIndexCandidate(
         string Table, string[] KeyColumns, string ElementPath, string Violation);
 
+    private sealed record MintedColumnCandidate(
+        string Entity, string Table, string DbColumn, string Property, string Violation, string Prefix, string Form);
+
     private IReadOnlyList<UniqueColumnCandidate> AllUniqueColumns() {
         var result = new List<UniqueColumnCandidate>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var entity in _entities) {
             if (!_storageLookup.TryGetValue(entity.Name, out var store))
                 continue;
-            // A Poly-minted identity (prefixed or default(Guid)) is generated, never supplied by a
-            // caller, so its database unique index is not a user-facing unique failure.
-            foreach (var column in store.Columns.Where(column => column.IsUnique && !DbContextGenerator.IsPolyMinted(column))) {
+            // Minted identities are included too: a collision the database reports still maps to a
+            // typed Unique failure once bounded minted-id retries are spent.
+            foreach (var column in store.Columns.Where(column => column.IsUnique)) {
                 if (!seen.Add(entity.Name + "." + column.Name))
                     continue;
                 result.Add(new UniqueColumnCandidate(
@@ -2342,11 +2345,36 @@ public sealed partial class MinimalApiGenerator {
             // unique it has a metadata entry above; never add a duplicate.
             if (store.KeyIndex is { Columns.Count: 1 } singleKey) {
                 var column = singleKey.Columns[0];
-                if (!DbContextGenerator.IsPolyMinted(column)
-                    && !column.IsUnique && seen.Add(entity.Name + "." + column.Name))
+                if (!column.IsUnique && seen.Add(entity.Name + "." + column.Name))
                     result.Add(new UniqueColumnCandidate(
                         entity.Name, column.Name, store.TableName, column.ColumnName,
                         UniqueConstraintCompiler.Violation(entity.Name, column.Name)));
+            }
+        }
+        return result;
+    }
+
+    private IReadOnlyList<MintedColumnCandidate> AllMintedColumns() {
+        var result = new List<MintedColumnCandidate>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entity in _entities) {
+            if (!_storageLookup.TryGetValue(entity.Name, out var store))
+                continue;
+            foreach (var column in store.Columns) {
+                if (!DbContextGenerator.IsPolyMinted(column))
+                    continue;
+                var unique = column.IsUnique
+                    || (store.KeyIndex is { IsUnique: true } key
+                        && key.Columns.Any(candidate => string.Equals(candidate.Name, column.Name, StringComparison.Ordinal)));
+                if (!unique || !seen.Add(entity.Name + "." + column.Name))
+                    continue;
+                var prefixed = column.Constraints.OfType<Poly.DomainModeling.Ontology.Constraints.PrefixedConstraint>()
+                    .FirstOrDefault();
+                result.Add(new MintedColumnCandidate(
+                    entity.Name, store.TableName, column.ColumnName, column.Name,
+                    UniqueConstraintCompiler.Violation(entity.Name, column.Name),
+                    prefixed?.Prefix ?? "",
+                    prefixed is not null ? "prefixed" : "guid"));
             }
         }
         return result;
@@ -2406,6 +2434,7 @@ public sealed partial class MinimalApiGenerator {
         var failureType = new OptionalTypeReference(new NamedTypeReference("DomainFailure", "Poly.Runtime"));
         var columns = AllUniqueColumns();
         var indexes = AllUniqueIndexes();
+        var minted = AllMintedColumns();
 
         // Unique metadata is flattened into string arrays instead of nested record/class types: the
         // per-domain support stays a single class holding only its own metadata, while the generic
@@ -2441,6 +2470,25 @@ public sealed partial class MinimalApiGenerator {
             IsReadOnly: true,
             AccessModifier: Poly.Introspection.AccessModifier.Private);
 
+        var mintedElements = new List<CollectionElement>();
+        foreach (var entry in minted) {
+            mintedElements.Add(new CollectionElement(new Constant(entry.Entity)));
+            mintedElements.Add(new CollectionElement(new Constant(entry.Table)));
+            mintedElements.Add(new CollectionElement(new Constant(entry.DbColumn)));
+            mintedElements.Add(new CollectionElement(new Constant(entry.Property)));
+            mintedElements.Add(new CollectionElement(new Constant($"{entry.Entity}.{entry.Property}")));
+            mintedElements.Add(new CollectionElement(new Constant(entry.Violation)));
+            mintedElements.Add(new CollectionElement(new Constant(entry.Prefix)));
+            mintedElements.Add(new CollectionElement(new Constant(entry.Form)));
+        }
+        var mintedColumnsField = new FieldDefinitionNode(
+            "MintedColumns",
+            new TypeReference("string[]"),
+            DefaultValue: new CollectionExpression(mintedElements),
+            IsStatic: true,
+            IsReadOnly: true,
+            AccessModifier: Poly.Introspection.AccessModifier.Private);
+
         var methods = new List<MethodDefinitionNode> {
             BuildSharedSaveMethod(stringType, failureType),
             BuildSharedSaveSyncMethod(stringType, failureType),
@@ -2450,7 +2498,7 @@ public sealed partial class MinimalApiGenerator {
             HandlerSupportName(),
             Constructors: null,
             Methods: methods,
-            Fields: [uniqueColumnsField, uniqueIndexesField],
+            Fields: [uniqueColumnsField, uniqueIndexesField, mintedColumnsField],
             AccessModifier: Poly.Introspection.AccessModifier.Internal) {
             IsStatic = true,
             BlankLineBetweenMembers = true,
@@ -2466,7 +2514,7 @@ public sealed partial class MinimalApiGenerator {
         var call = new Invoke(
             new Member(new NamedTypeReference("PolyRuntimeStorage", "Poly.Runtime"), "SaveAsync"),
             [new Variable("db"), new Variable("entity"), new Variable("key"), new Variable("ct"),
-             new Variable("UniqueColumns"), new Variable("UniqueIndexes")]);
+             new Variable("UniqueColumns"), new Variable("UniqueIndexes"), new Variable("MintedColumns")]);
         return new MethodDefinitionNode(
             "SaveAsync",
             new NamedTypeReference("Task", TypeArguments: [failureType]),
@@ -2484,7 +2532,7 @@ public sealed partial class MinimalApiGenerator {
         var call = new Invoke(
             new Member(new NamedTypeReference("PolyRuntimeStorage", "Poly.Runtime"), "Save"),
             [new Variable("db"), new Variable("entity"), new Variable("key"),
-             new Variable("UniqueColumns"), new Variable("UniqueIndexes")]);
+             new Variable("UniqueColumns"), new Variable("UniqueIndexes"), new Variable("MintedColumns")]);
         return new MethodDefinitionNode(
             "Save",
             failureType,

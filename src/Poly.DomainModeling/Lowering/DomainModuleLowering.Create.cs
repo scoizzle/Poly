@@ -496,7 +496,7 @@ public sealed partial class DomainModuleLowering {
     }
 
     /// <summary>
-    /// A generated identity slot: the factory mints <c>prefix + Guid.NewGuid().ToString("N")</c>
+    /// A generated identity slot: the factory mints <c>prefix + Guid.CreateVersion7().ToString("N")</c>
     /// into the effective-value local before construction and checks the property's other
     /// value constraints on it. The value is not a caller parameter.
     /// </summary>
@@ -530,14 +530,14 @@ public sealed partial class DomainModuleLowering {
         return local;
     }
 
-    /// <summary>The create-time mint expression: <c>string.Concat(prefix, Guid.NewGuid().ToString("N"))</c>.</summary>
+    /// <summary>The create-time mint expression: <c>string.Concat(prefix, Guid.CreateVersion7().ToString("N"))</c>.</summary>
     private static Node MintPrefixedId(string prefix) =>
         new Invoke(
             new Member(TypeReference.To<string>(), "Concat"),
             new Constant(prefix),
             new Invoke(
                 new Member(
-                    new Invoke(new Member(TypeReference.To<Guid>(), "NewGuid")), "ToString"),
+                    new Invoke(new Member(TypeReference.To<Guid>(), "CreateVersion7")), "ToString"),
                 new Constant("N")));
 
     /// <summary>

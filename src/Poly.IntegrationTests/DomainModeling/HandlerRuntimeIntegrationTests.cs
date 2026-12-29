@@ -932,7 +932,7 @@ public sealed class HandlerRuntimeIntegrationTests {
         """;
 
     [Test]
-    public async Task UniqueMetadata_OmitsMintedIdentitiesAndKeepsUserUniqueColumns() {
+    public async Task UniqueMetadata_IncludesMintedIdentitiesAndKeepsUserUniqueColumns() {
         using var model = EfModel.Create(MintedUniqueFixture, "MintedUnique").EnsureSchema();
         var support = model.Assembly.GetTypes().Single(type => type.Name == "BillingHandlerSupport");
         var columns = (string[])support.GetField("UniqueColumns",
@@ -942,9 +942,21 @@ public sealed class HandlerRuntimeIntegrationTests {
         for (var i = 0; i < columns.Length; i += 5)
             entries.Add((columns[i], columns[i + 1], columns[i + 2]));
         await Assert.That(entries).IsEquivalentTo([
+            ("Accounts", "id", "Id"),
             ("Accounts", "email", "Email"),
+            ("Tokens", "id", "Id"),
             ("Tokens", "code", "Code"),
             ("Naturals", "code", "Code"),
+        ]);
+
+        var minted = (string[])support.GetField("MintedColumns",
+            BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+        await Assert.That(minted.Length % 8).IsEqualTo(0);
+        await Assert.That(minted).IsEquivalentTo([
+            "Account", "Accounts", "id", "Id", "Account.Id",
+            "Unique constraint violated: 'Id' value is already used on another 'Account'.", "acct_", "prefixed",
+            "Token", "Tokens", "id", "Id", "Token.Id",
+            "Unique constraint violated: 'Id' value is already used on another 'Token'.", "", "guid",
         ]);
     }
 

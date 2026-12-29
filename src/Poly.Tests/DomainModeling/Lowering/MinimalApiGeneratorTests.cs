@@ -1418,6 +1418,7 @@ public partial class MinimalApiGeneratorTests {
         await Assert.That(CountOf(handlers, "internal static class THandlerSupport")).IsEqualTo(1);
         await Assert.That(handlers).Contains("UniqueColumns");
         await Assert.That(handlers).Contains("UniqueIndexes");
+        await Assert.That(handlers).Contains("MintedColumns");
         var runtime = Poly.Extensions.CSharp.CSharpEmit.RuntimeSource();
         await Assert.That(CountOf(runtime, "public static class PolyRuntimeStorage")).IsEqualTo(1);
         await Assert.That(CountOf(runtime, "await db.SaveChangesAsync(ct)")).IsEqualTo(1);

@@ -1543,6 +1543,186 @@ public class ReviewCommandTests {
             .IsEquivalentTo(new[] { "App/App.csproj" }).Because(run.Out);
     }
 
+    private static string TooComplexSource(string extra) {
+        var deep = new System.Text.StringBuilder("class Deep { void M(int x) { ");
+        for (var i = 0; i < 600; i++)
+            deep.Append("if (x > ").Append(i).Append(") { ");
+        deep.Append("x++; ");
+        for (var i = 0; i < 600; i++)
+            deep.Append("} ");
+        deep.Append("} ").Append(extra).Append(" }");
+        return deep.ToString();
+    }
+
+    [Test]
+    public async Task Refs_Solution_FluentChainDocumentIsSearchedAndComplete() {
+        var dir = HostingTestSupport.TempDir();
+        Write(dir, "Lib/Lib.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+            </Project>
+            """);
+        var chain = new System.Text.StringBuilder("new Chain()");
+        for (var i = 0; i < 260; i++)
+            chain.Append(".Step()");
+        Write(dir, "Lib/Chain.cs", $"namespace L; public class Chain {{ public Chain Step() => this; public static Chain Build() => {chain}; }}");
+        Write(dir, "App/App.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+              <ItemGroup><ProjectReference Include="../Lib/Lib.csproj" /></ItemGroup>
+            </Project>
+            """);
+        Write(dir, "App/Use.cs", "using L; public class Use { public Chain Make() => Chain.Build(); }");
+        var solution = Write(dir, "Test.slnx", """
+            <Solution><Project Path="Lib/Lib.csproj" /><Project Path="App/App.csproj" /></Solution>
+            """);
+
+        var run = Run(["refs", "L.Chain.Step", solution, "--format", "json"]);
+
+        await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err);
+        var json = JsonNode.Parse(run.Out)!;
+        await Assert.That((bool)json["coverage"]!["complete"]!).IsTrue().Because(run.Out);
+        await Assert.That((string)json["declaration"]!["file"]!).IsEqualTo("Chain.cs");
+        await Assert.That(json["references"]!.AsArray().Count(static hit => (string)hit!["kind"]! == "call")).IsEqualTo(260);
+    }
+
+    [Test]
+    public async Task Refs_Solution_TooComplexDocumentWithoutQueryText_IsNotAGap() {
+        var dir = HostingTestSupport.TempDir();
+        var solution = ImpactSolution(dir);
+        Write(dir, "App/DeepNoise.cs", TooComplexSource(""));
+
+        var run = Run(["refs", "Lib.Target.Value", solution, "--format", "json"]);
+
+        await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err);
+        var json = JsonNode.Parse(run.Out)!;
+        await Assert.That((bool)json["coverage"]!["complete"]!).IsTrue().Because(run.Out);
+    }
+
+    [Test]
+    public async Task Refs_Solution_TooComplexDocumentReferencingQuery_IsAGap() {
+        var dir = HostingTestSupport.TempDir();
+        var solution = ImpactSolution(dir);
+        Write(dir, "App/DeepUse.cs", "using Lib;\n" + TooComplexSource("public int Run() => Target.Value(1);"));
+
+        var run = Run(["refs", "Lib.Target.Value", solution, "--format", "json"]);
+
+        await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err);
+        var json = JsonNode.Parse(run.Out)!;
+        await Assert.That((bool)json["coverage"]!["complete"]!).IsFalse().Because(run.Out);
+        await Assert.That(json["coverage"]!["entries"]!.AsArray().Any(entry =>
+            (string)entry!["code"]! == "too-complex" && (string)entry["file"]! == "App/DeepUse.cs")).IsTrue().Because(run.Out);
+        await Assert.That(json["references"]!.AsArray().Any(hit =>
+            (string)hit!["file"]! == "DeepUse.cs")).IsFalse().Because(run.Out);
+    }
+
+    [Test]
+    public async Task Refs_Solution_TooComplexDocumentReferencingTargetThroughAlias_IsAGap() {
+        var dir = HostingTestSupport.TempDir();
+        Write(dir, "Lib/Lib.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+            </Project>
+            """);
+        Write(dir, "Lib/Target.cs", "namespace L; public class Target { public static int Value(int x) => x; }");
+        Write(dir, "App/App.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+              <ItemGroup>
+                <Using Include="L.Target" Alias="G" />
+                <ProjectReference Include="../Lib/Lib.csproj" />
+              </ItemGroup>
+            </Project>
+            """);
+        Write(dir, "App/DeepAlias.cs", TooComplexSource("public int Run() => G.Value(1);"));
+        var solution = Write(dir, "Test.slnx", """
+            <Solution><Project Path="Lib/Lib.csproj" /><Project Path="App/App.csproj" /></Solution>
+            """);
+
+        var run = Run(["refs", "L.Target", solution, "--format", "json"]);
+
+        await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err);
+        var json = JsonNode.Parse(run.Out)!;
+        await Assert.That((bool)json["coverage"]!["complete"]!).IsFalse().Because(run.Out);
+        await Assert.That(json["coverage"]!["entries"]!.AsArray().Any(entry =>
+            (string)entry!["code"]! == "too-complex" && (string)entry["file"]! == "App/DeepAlias.cs")).IsTrue().Because(run.Out);
+    }
+
+    [Test]
+    public async Task Refs_Solution_TooComplexDocumentReferencingTargetThroughSourceGlobalAlias_IsAGap() {
+        var dir = HostingTestSupport.TempDir();
+        Write(dir, "Lib/Lib.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+            </Project>
+            """);
+        Write(dir, "Lib/Target.cs", "namespace L; public class Target { public static int Value(int x) => x; }");
+        Write(dir, "App/App.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+              <ItemGroup><ProjectReference Include="../Lib/Lib.csproj" /></ItemGroup>
+            </Project>
+            """);
+        Write(dir, "App/Aliases.cs", "global using G = L.Target;");
+        Write(dir, "App/DeepAlias.cs", TooComplexSource("public int Run() => G.Value(1);"));
+        var solution = Write(dir, "Test.slnx", """
+            <Solution><Project Path="Lib/Lib.csproj" /><Project Path="App/App.csproj" /></Solution>
+            """);
+
+        var run = Run(["refs", "L.Target", solution, "--format", "json"]);
+
+        await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err);
+        var json = JsonNode.Parse(run.Out)!;
+        await Assert.That((bool)json["coverage"]!["complete"]!).IsFalse().Because(run.Out);
+        await Assert.That(json["coverage"]!["entries"]!.AsArray().Any(entry =>
+            (string)entry!["code"]! == "too-complex" && (string)entry["file"]! == "App/DeepAlias.cs")).IsTrue().Because(run.Out);
+    }
+
+    [Test]
+    public async Task Refs_Solution_SourceGlobalAliasReferencesAreSearched() {
+        var dir = HostingTestSupport.TempDir();
+        Write(dir, "Lib/Lib.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+            </Project>
+            """);
+        Write(dir, "Lib/Target.cs", "namespace L; public class Target { public static int Value(int x) => x; }");
+        Write(dir, "App/App.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+              <ItemGroup><ProjectReference Include="../Lib/Lib.csproj" /></ItemGroup>
+            </Project>
+            """);
+        Write(dir, "App/Aliases.cs", "global using G = L.Target;");
+        Write(dir, "App/Use.cs", "public class Use { public int Run() => G.Value(1); public G Field = null!; }");
+        var solution = Write(dir, "Test.slnx", """
+            <Solution><Project Path="Lib/Lib.csproj" /><Project Path="App/App.csproj" /></Solution>
+            """);
+
+        var run = Run(["refs", "L.Target", solution, "--format", "json"]);
+
+        await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err);
+        var json = JsonNode.Parse(run.Out)!;
+        await Assert.That(json["references"]!.AsArray().Any(hit =>
+            (string)hit!["file"]! == "Use.cs" && (string)hit["kind"]! == "type")).IsTrue().Because(run.Out);
+    }
+
+    [Test]
+    public async Task Refs_Solution_TooComplexDocumentDeclaringQueriedSymbol_RemainsAGapWhenNotFound() {
+        var dir = HostingTestSupport.TempDir();
+        var solution = ImpactSolution(dir);
+        Write(dir, "App/DeepDeclare.cs", TooComplexSource("public class Hidden { public static int Ping() => 1; }"));
+
+        var run = Run(["refs", "Hidden.Ping", solution, "--format", "json"]);
+
+        await Assert.That(run.Exit).IsEqualTo(1);
+        var json = JsonNode.Parse(run.Out)!;
+        await Assert.That((string)json["status"]!).IsEqualTo("notFound");
+        await Assert.That((bool)json["coverage"]!["complete"]!).IsFalse().Because(run.Out);
+        await Assert.That(json["coverage"]!["entries"]!.AsArray().Any(entry =>
+            (string)entry!["code"]! == "too-complex" && (string)entry["file"]! == "App/DeepDeclare.cs")).IsTrue().Because(run.Out);
+    }
+
     [Test]
     public async Task Refs_Solution_RecordPositionalPropertyFindsPropertyUse() {
         var dir = HostingTestSupport.TempDir();

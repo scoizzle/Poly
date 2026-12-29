@@ -25,15 +25,15 @@ public sealed class Wave12DirectRelationshipGenerationTests {
         domain EventProducer
         uses sqlite
 
-        public value FiredPayload { note: Text }
-
         public entity Run key(Id) {
           Id: Text unique prefixed("run_")
           fired: Boolean default(false)
-          public action Fire (note: Text) { assign fired to true }
+          LastNote: Text default("")
+          public action Fire (note: Text) {
+            assign fired to true
+            assign LastNote to note
+          }
         }
-
-        Fired: event FiredPayload on Run.Fire
         """;
 
     private static WorkspaceCompileResult CompileRaw(params (string File, string Source)[] documents) =>
@@ -174,24 +174,17 @@ public sealed class Wave12DirectRelationshipGenerationTests {
               Id: Text unique prefixed("proj_")
               run: Run optional
               fired: Boolean default(false)
-              OnFired: action (request: FiredPayload) {
+              when run Fire {
                 assign fired to true
               }
             }
-
-            ObserveFired: bind EventProducer Fired to OnFired request
             """;
         var compiled = Compile(("eventproducer.poly", EventProducer), ("consumer.poly", consumer));
         var plan = WorkspaceCSharpGenerator.Plan(compiled.Documents);
         var integration = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceIntegration.cs").Text;
         var dbContext = DbContextSource(compiled, "Consumer");
 
-        await Assert.That(integration).Contains("db.Database.SetDbConnection(tx.Connection!, false);");
-        await Assert.That(integration).Contains("db.Database.UseTransaction(tx);");
-        await Assert.That(integration).Contains("else if (db.CanJoinSharedTransaction(tx))");
-        await Assert.That(integration).DoesNotContain("sharedDb");
-        await Assert.That(integration).DoesNotContain("CreateSharedTransactionOptions");
-        await Assert.That(integration).DoesNotContain("sharedActions");
+        await Assert.That(integration).Contains("PolyRuntimeStorage.RequireAmbientTransaction(db");
         await Assert.That(dbContext).Contains("public override bool CanJoinSharedTransaction");
         await Assert.That(dbContext).Contains("WorkspaceTransactionDatabase.IsSameTarget(\"sqlite\", this.Database.GetDbConnection(), transaction)");
         await Assert.That(dbContext).DoesNotContain("CreateSharedTransactionOptions");
@@ -209,8 +202,6 @@ public sealed class Wave12DirectRelationshipGenerationTests {
             domain EventProducer
             uses sqlserver
 
-            public value FiredPayload { note: Text }
-
             public entity Run key(Id) {
               Id: Text unique length(1, 64) prefixed("run_")
               fired: Boolean default(false)
@@ -220,8 +211,6 @@ public sealed class Wave12DirectRelationshipGenerationTests {
                 assign LastNote to note
               }
             }
-
-            Fired: event FiredPayload on Run.Fire
             """;
         const string consumer = """
             domain Consumer
@@ -233,21 +222,18 @@ public sealed class Wave12DirectRelationshipGenerationTests {
               run: Run optional
               fired: Boolean default(false)
               LastNote: Text default("")
-              OnFired: action (request: FiredPayload) {
+              when run Fire as p {
                 assign fired to true
-                assign LastNote to request.note
+                assign LastNote to p LastNote
               }
             }
-
-            ObserveFired: bind EventProducer Fired to OnFired request
             """;
         var compiled = Compile(("eventproducer.poly", producer), ("consumer.poly", consumer));
         var plan = WorkspaceCSharpGenerator.Plan(compiled.Documents);
         var integration = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceIntegration.cs").Text;
         var dbContext = DbContextSource(compiled, "Consumer");
 
-        await Assert.That(integration).Contains("else if (db.CanJoinSharedTransaction(tx))");
-        await Assert.That(integration).Contains("db.Database.SetDbConnection(tx.Connection!, false);");
+        await Assert.That(integration).Contains("PolyRuntimeStorage.RequireAmbientTransaction(db");
         await Assert.That(dbContext).Contains("public override bool CanJoinSharedTransaction");
         await Assert.That(dbContext).Contains("WorkspaceTransactionDatabase.IsSameTarget(\"sqlserver\", this.Database.GetDbConnection(), transaction)");
     }
@@ -258,15 +244,11 @@ public sealed class Wave12DirectRelationshipGenerationTests {
             domain EventProducer
             uses persistence
 
-            public value FiredPayload { note: Text }
-
             public entity Run key(Id) {
               Id: Text unique prefixed("run_")
               fired: Boolean default(false)
               public action Fire (note: Text) { assign fired to true }
             }
-
-            Fired: event FiredPayload on Run.Fire
             """;
         const string consumer = """
             domain Consumer
@@ -277,19 +259,17 @@ public sealed class Wave12DirectRelationshipGenerationTests {
               Id: Text unique prefixed("proj_")
               run: Run optional
               fired: Boolean default(false)
-              OnFired: action (request: FiredPayload) {
+              when run Fire {
                 assign fired to true
               }
             }
-
-            ObserveFired: bind EventProducer Fired to OnFired request
             """;
         var compiled = Compile(("eventproducer.poly", producer), ("consumer.poly", consumer));
         var plan = WorkspaceCSharpGenerator.Plan(compiled.Documents);
         var integration = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceIntegration.cs").Text;
         var dbContext = DbContextSource(compiled, "Consumer");
 
-        await Assert.That(integration).Contains("ReferenceEquals(db.Database.GetDbConnection(), tx.Connection)");
+        await Assert.That(integration).Contains("PolyRuntimeStorage.RequireAmbientTransaction(db");
         await Assert.That(integration).DoesNotContain("CanJoinSharedTransaction");
         await Assert.That(integration).DoesNotContain("SetDbConnection");
         await Assert.That(dbContext).DoesNotContain("CanJoinSharedTransaction");

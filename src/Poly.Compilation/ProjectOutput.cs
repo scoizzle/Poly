@@ -138,7 +138,7 @@ public sealed class ProjectOutput {
                     && unit.Analysis is { } analysis && unit.Session is { } domainSession
                     && unit.Catalog is { } catalog) {
                     var scaffoldingText = domainSession.PrintScaffoldingWithout(
-                        domain, analysis, catalog, workspace.ContractOwnedTypeNames, unit.AsyncContractEventHandlers);
+                        domain, analysis, catalog, workspace.ContractOwnedTypeNames, unit.AsyncSubscriptionHookInterfaces);
                     if (string.Equals(scaffoldingText.Trim(), "#nullable enable", StringComparison.Ordinal))
                         outputs.RemoveAt(typesIndex);
                     else

@@ -84,7 +84,7 @@ public sealed partial class MinimalApiGenerator {
         _crossDomainPlan ??= CrossDomainAccessPlan.Create(
             _domain,
             _catalog?.AllTypes() ?? [],
-            _catalog?.AsyncContractEventHandlers ?? new HashSet<string>(StringComparer.Ordinal));
+            _catalog?.AsyncSubscriptionHookInterfaces ?? new HashSet<string>(StringComparer.Ordinal));
 
     private bool IsAsyncEntityMethod(string entityName, string methodName) =>
         CrossDomainPlan.IsAsync(entityName, methodName);

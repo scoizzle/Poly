@@ -95,436 +95,6 @@ public sealed partial class MinimalApiGenerator {
         return names;
     }
 
-    private sealed record EventActionSubscription(
-        ContractBinding Binding,
-        ContractEventSubscriberPlan Plan,
-        Poly.DomainModeling.Ontology.Action Definition,
-        IReadOnlyList<Poly.DomainModeling.Ontology.Action> Variants);
-
-    private EventActionSubscription? FindEventActionSubscription(Entity entity, BehaviorAction action) {
-        if (!DomainAccess.WorkspaceDomainApi(_domain))
-            return null;
-        foreach (var binding in _domain.ContractBindings) {
-            if (!string.Equals(binding.ActionName, action.Name, StringComparison.Ordinal))
-                continue;
-            var contract = _domain.ImportedContracts.FirstOrDefault(candidate =>
-                string.Equals(candidate.Name, binding.ContractName, StringComparison.Ordinal));
-            if (contract is null)
-                continue;
-            var endpoint = contract.Endpoints.FirstOrDefault(candidate =>
-                candidate.Kind == ContractEndpointKind.Event
-                && (string.Equals(candidate.Name, binding.EndpointName, StringComparison.Ordinal)
-                    || string.Equals(candidate.SourceName ?? candidate.Name, binding.EndpointName, StringComparison.Ordinal)));
-            if (endpoint is null)
-                continue;
-            var variants = entity.Actions
-                .Concat(entity.Stages.SelectMany(stage => stage.Actions))
-                .Where(candidate => string.Equals(candidate.Name, action.Name, StringComparison.Ordinal))
-                .ToList();
-            if (variants.Count == 0)
-                continue;
-            var plan = ContractEventSubscriberAnalysis.Analyze(_domain, binding, entity, variants, _analysis);
-            if (!plan.IsStateless && (plan.Relationship is null || plan.RelationshipError is not null)) {
-                throw new InvalidOperationException(
-                    $"Event binding '{binding.Name}' on domain '{_domain.Name}' does not resolve a direct relationship for stateful action '{entity.Name}.{action.Name}'; analysis must reject it before generation.");
-            }
-            return new EventActionSubscription(binding, plan, variants[0], variants);
-        }
-        return null;
-    }
-
-    private Node InternalEventDtoType(ContractBinding binding) =>
-        new NamedTypeReference(InternalEventFacts.InternalEventTypeName(_domain, binding));
-
-    private Poly.DomainModeling.Ontology.ValueType? FindSubscriberPayloadType(ContractBinding binding, string payloadTypeName) {
-        var contract = _domain.ImportedContracts.FirstOrDefault(candidate =>
-            string.Equals(candidate.Name, binding.ContractName, StringComparison.Ordinal));
-        return contract?.Types.FirstOrDefault(type => string.Equals(type.Name, payloadTypeName, StringComparison.Ordinal))
-            ?? _domain.Types.OfType<Poly.DomainModeling.Ontology.ValueType>().FirstOrDefault(type =>
-                string.Equals(type.Name, payloadTypeName, StringComparison.Ordinal));
-    }
-
-    private Node BuildPublicPayloadFromInternalEvent(
-        ContractBinding binding,
-        ContractEventSubscriberPlan plan,
-        Poly.DomainModeling.Ontology.Action definition,
-        Node internalEvent) {
-        var payloadTypeName = definition.Parameters.FirstOrDefault(parameter =>
-                string.Equals(parameter.Name, binding.LocalParameterName, StringComparison.Ordinal))?.Type.TypeName
-            ?? plan.PayloadTypeName;
-        var payloadType = HandlerParameterType(payloadTypeName);
-        var valueType = FindSubscriberPayloadType(binding, plan.PayloadTypeName);
-        if (valueType is null || plan.Fields.Count == 0)
-            return new Default(payloadType);
-        var assignments = new List<WithMemberAssignment>();
-        foreach (var property in valueType.Properties) {
-            var field = plan.Fields.FirstOrDefault(candidate =>
-                    string.Equals(candidate.SourceMemberName, property.Name, StringComparison.Ordinal))
-                ?? plan.Fields.FirstOrDefault(candidate =>
-                    string.Equals(candidate.DomainName, property.Name, StringComparison.Ordinal));
-            if (field is null)
-                continue;
-            Node value = new Member(internalEvent, field.MemberName);
-            if (Poly.DomainModeling.Lowering.DateTimeShapeWalker.IsDateTimeType(property.Type.TypeName))
-                value = Poly.DomainModeling.Lowering.DateTimeShapeWalker.ToUtc(value);
-            else if (Poly.DomainModeling.Lowering.DateTimeShapeWalker.NormalizeValue(_domain, property.Type.TypeName, value) is { } normalized)
-                value = normalized;
-            assignments.Add(new WithMemberAssignment(
-                ContractValueShape.PropertyName(property.Name),
-                value));
-        }
-        return assignments.Count == 0
-            ? new Default(payloadType)
-            : new WithExpression(new Default(payloadType), assignments);
-    }
-
-    private static Node DefaultArgument() => new NullForgiving(new Default());
-
-    private static AttributeNode SuppressUnusedPayloadParameter() => new(
-        "System.Diagnostics.CodeAnalysis.SuppressMessage(\"Style\", \"IDE0060:Remove unused parameter\", Justification = \"Generated internal event-handler signature carries the internal propagation payload.\")",
-        []);
-
-    private static AttributeNode SuppressUnreadAuthoredParameters(IReadOnlyList<string> names) => new(
-        "System.Diagnostics.CodeAnalysis.SuppressMessage(\"Style\", \"IDE0060:Remove unused parameter\", Justification = "
-        + $"\"Public DSL action signature preserves authored parameter(s): {string.Join(", ", names)}.\")",
-        []);
-
-    private MethodDefinitionNode? BuildStatelessEventHandlerMethod(
-        Entity entity, BehaviorAction action, EventActionSubscription subscription) {
-        var definition = subscription.Definition;
-        var binding = subscription.Binding;
-        var publicPayload = BuildPublicPayloadFromInternalEvent(
-            binding, subscription.Plan, definition, new Variable("payload"));
-        var arguments = new List<Node>();
-        foreach (var parameter in action.Parameters)
-            arguments.Add(string.Equals(parameter.Name, binding.LocalParameterName, StringComparison.Ordinal)
-                ? publicPayload
-                : DefaultArgument());
-        var call = new Invoke(
-            new Member(new NamedTypeReference(entity.Name), StatelessActionFacts.EntityMethodName(definition.Name)),
-            [.. arguments]);
-        var method = new MethodDefinitionNode(
-            $"__Event{DomainTypeMapping.ToPascalCase(action.Name)}",
-            new NamedTypeReference("DomainResult", "Poly.Runtime"),
-            [new Parameter("payload", InternalEventDtoType(binding))],
-            new Block([new Return(call)]),
-            IsStatic: true,
-            AccessModifier: Poly.Introspection.AccessModifier.Public);
-        return subscription.Plan.Fields.Count == 0
-            ? method with { Attributes = [SuppressUnusedPayloadParameter()] }
-            : method;
-    }
-
-    private static Node SuccessExpression(Node returnType, bool isVoid) => isVoid
-        ? new Invoke(new Member(returnType, "Success"))
-        : new Invoke(new Member(returnType, "Success"), new NullForgiving(new Default()));
-
-    private MethodDefinitionNode? BuildInternalEventStatefulMethod(
-        Entity entity,
-        BehaviorAction action,
-        EventActionSubscription subscription,
-        IReadOnlyDictionary<string, ContractDependency> dependencies) {
-        var definition = subscription.Definition;
-        var binding = subscription.Binding;
-        var plan = subscription.Plan;
-        var isVoid = action.IsVoid || action.ResultTypeName is null;
-        var returnType = isVoid
-            ? new NamedTypeReference("DomainResult", "Poly.Runtime")
-            : new NamedTypeReference("DomainResult", "Poly.Runtime",
-                TypeArguments: [HandlerParameterType(action.ResultTypeName!)]);
-        var taskType = new NamedTypeReference(TaskTypeName, TypeArguments: [returnType]);
-        var takenNames = new HashSet<string>(StringComparer.Ordinal) {
-            "payload", "ct", "db", "result", "entity", "entities", "failure", "x",
-        };
-        foreach (var parameter in action.Parameters)
-            takenNames.Add(parameter.Name);
-        var aggregateIdName = "aggregateId";
-        for (var suffix = 2; !takenNames.Add(aggregateIdName); suffix++)
-            aggregateIdName = $"aggregateId{suffix}";
-        var aggregateId = new Variable(aggregateIdName);
-        var parameters = new List<Parameter> {
-            new("payload", InternalEventDtoType(binding)),
-            new(aggregateIdName, ClrTypeNode("string")),
-            CancellationTokenParameter(),
-        };
-        var locals = new List<Node>();
-        var nodes = new List<Node>();
-        var carriedFields = InternalEventFacts.CarriedPayloadFieldNames(plan);
-        var payloadName = binding.LocalParameterName;
-        var canUseAuthoredPayloadName = payloadName is not ("payload" or "ct" or "db" or "result" or "entity" or "entities" or "failure" or "x");
-        var publicPayload = new Variable(canUseAuthoredPayloadName ? payloadName : "__publicPayload");
-        locals.Add(publicPayload);
-        nodes.Add(new Assignment(publicPayload,
-            BuildPublicPayloadFromInternalEvent(binding, plan, definition, new Variable("payload"))));
-        if (canUseAuthoredPayloadName) {
-            // ValuePayloadGuardWriter references the authored payload parameter name; use it as the
-            // local so the pre-query guard preamble and the entity action variant guard the same fields.
-            nodes.AddRange(ValuePayloadGuardWriter.Guards(
-                entity, definition, _domain, _analysis, returnType, carriedFields));
-        }
-
-        var store = GetStorageEntity(entity);
-        var key = RouteKeyFor(store);
-        var internalActionMethodName = InternalEventFacts.EntityActionMethodName(action.Name);
-        var crossMutates = MayMutateAcrossDomain(entity.Name, internalActionMethodName);
-        var sharesTransaction = DomainModuleLowering.ActionDispatchesContractEventHook(_domain, entity, action.Name)
-            || crossMutates;
-        // A pure scalar-assign stateful event action has no row-dependent guards, no stage transition,
-        // no created/linked graph and no event hook, so the relational host can apply it as one set-based
-        // UPDATE instead of loading every related row to change a flag. The statement only writes the
-        // assigned columns and increments the concurrency token from the current row, so it cannot
-        // overwrite a concurrent writer's columns and a stale tracked writer still loses on its token.
-        if (!sharesTransaction
-            && TryBuildBulkInternalEventStatefulUpdate(entity, action, subscription, store, aggregateId, out var bulkStatement)) {
-            nodes.Add(new IfStatement(
-                new Invoke(new Member(new Member(Db, "Database"), "IsRelational")),
-                new Block([
-                    bulkStatement!,
-                    new Return(SuccessExpression(returnType, isVoid)),
-                ])));
-        }
-        if (sharesTransaction)
-            nodes.Add(JoinAmbientTransactionCall());
-        Node query = DbMember(Pluralizer.Pluralize(entity.Name));
-        var relationship = plan.Relationship
-            ?? throw new InvalidOperationException(
-                $"Event binding '{binding.Name}' on domain '{_domain.Name}' has no direct relationship for stateful action '{entity.Name}.{action.Name}'.");
-        Node condition = new Equal(
-            new Member(new Variable("x"), relationship.ConsumerPropertyName),
-            aggregateId);
-        query = new Invoke(new Member(query, "Where"),
-            new Lambda([new Parameter("x")], condition));
-        var reads = ReadsOf(entity, action);
-        var thisReads = reads.Roots.FirstOrDefault(root => root.Name == "this")?.Children ?? [];
-        query = BuildLoadedQuery(query, entity.Name, thisReads,
-            noTracking: IsReadOnlyBehaviorAction(entity, action));
-        Node keyExpression = key.Property is { } keyProperty
-            ? new Member(new Variable("x"), keyProperty.Name)
-            : new Invoke(new Member(new NamedTypeReference("Microsoft.EntityFrameworkCore.EF"), "Property"),
-                new Variable("x"), new Constant(DbContextGenerator.ShadowKeyName(entity, store))) {
-                TypeArguments = [ClrTypeNode(key.ClrType)],
-            };
-        query = new Invoke(new Member(query, "OrderBy"),
-            new Lambda([new Parameter("x")], keyExpression));
-        _handlersNeedLinq = true;
-        var entities = new Variable("entities");
-        locals.Add(entities);
-        nodes.Add(new Assignment(entities, ConfiguredAwait(new Invoke(
-            new Member(query, "ToListAsync"), new Variable("ct")))));
-        nodes.Add(new IfStatement(
-            new Equal(new Member(entities, "Count"), new Constant(0)),
-            new Block([new Return(SuccessExpression(returnType, isVoid))])));
-
-        var actionNodes = new List<Node>();
-        var actionLocals = new List<Node>();
-        var authored = new Dictionary<string, Node>(StringComparer.Ordinal);
-        foreach (var parameter in action.Parameters) {
-            authored[parameter.Name] = string.Equals(parameter.Name, binding.LocalParameterName, StringComparison.Ordinal)
-                ? (Node)publicPayload
-                : DefaultArgument();
-        }
-        if (TryBuildActionInvokeArguments(entity, action, authored, dependencies) is not { } invokeArgs)
-            return null;
-        var entityVariable = new Variable("entity");
-        var resultVariable = new Variable("result");
-        var loopBody = new Block([
-            new Assignment(resultVariable, AwaitIfAsync(entity.Name, internalActionMethodName, new Invoke(
-                new Member(entityVariable, internalActionMethodName),
-                [.. invokeArgs]))),
-            new IfStatement(
-                new Poly.AbstractSyntax.Nodes.Not(new Member(resultVariable, "IsSuccess")),
-                new Block([new Return(resultVariable)])),
-        ], [resultVariable]);
-        actionNodes.Add(new ForEachLoop(entityVariable, entities, loopBody));
-
-        if (!IsActionReadOnly(entity, action) || crossMutates) {
-            var failure = new Variable("failure") {
-                DeclaredType = new OptionalTypeReference(new NamedTypeReference("DomainFailure", "Poly.Runtime")),
-            };
-            if (sharesTransaction)
-                actionLocals.Add(failure);
-            else
-                locals.Add(failure);
-            actionNodes.Add(new Assignment(failure, SharedSaveCall(entity, new Constant(null!), new Variable("ct"))));
-            actionNodes.Add(new IfStatement(
-                new NotEqual(failure, new Constant(null!)),
-                new Block([new Return(new Invoke(new Member(returnType, "Failure"), failure))])));
-        }
-        actionNodes.Add(new Return(SuccessExpression(returnType, isVoid)));
-        if (sharesTransaction) {
-            var lambda = new Lambda([], new Block(actionNodes, actionLocals)) { IsAsync = true };
-            var call = new Invoke(
-                new Member(new NamedTypeReference("PolyRuntimeStorage", "Poly.Runtime"), "RunEventTransactionAsync"),
-                [Db, lambda, new Variable("ct")]);
-            if (!isVoid)
-                call = call with { TypeArguments = [HandlerParameterType(action.ResultTypeName!)] };
-            nodes.Add(new Return(ConfiguredAwait(call)));
-        }
-        else {
-            nodes.AddRange(actionNodes);
-        }
-        var method = new MethodDefinitionNode(
-            $"__Event{DomainTypeMapping.ToPascalCase(action.Name)}Async",
-            taskType,
-            parameters,
-            new Block(nodes, locals),
-            IsAsync: true);
-        return plan.Fields.Count == 0
-            ? method with { Attributes = [SuppressUnusedPayloadParameter()] }
-            : method;
-    }
-
-    private MethodDefinitionNode? BuildInternalEventStatefulSyncMethod(
-        Entity entity,
-        BehaviorAction action,
-        EventActionSubscription subscription,
-        IReadOnlyDictionary<string, ContractDependency> dependencies) {
-        var definition = subscription.Definition;
-        var binding = subscription.Binding;
-        var plan = subscription.Plan;
-        var isVoid = action.IsVoid || action.ResultTypeName is null;
-        var returnType = isVoid
-            ? new NamedTypeReference("DomainResult", "Poly.Runtime")
-            : new NamedTypeReference("DomainResult", "Poly.Runtime",
-                TypeArguments: [HandlerParameterType(action.ResultTypeName!)]);
-        var takenNames = new HashSet<string>(StringComparer.Ordinal) {
-            "payload", "db", "result", "entity", "entities", "failure", "x",
-        };
-        foreach (var parameter in action.Parameters)
-            takenNames.Add(parameter.Name);
-        var aggregateIdName = "aggregateId";
-        for (var suffix = 2; !takenNames.Add(aggregateIdName); suffix++)
-            aggregateIdName = $"aggregateId{suffix}";
-        var aggregateId = new Variable(aggregateIdName);
-        var parameters = new List<Parameter> {
-            new("payload", InternalEventDtoType(binding)),
-            new(aggregateIdName, ClrTypeNode("string")),
-        };
-        var locals = new List<Node>();
-        var nodes = new List<Node>();
-        var carriedFields = InternalEventFacts.CarriedPayloadFieldNames(plan);
-        var payloadName = binding.LocalParameterName;
-        var canUseAuthoredPayloadName = payloadName is not ("payload" or "db" or "result" or "entity" or "entities" or "failure" or "x");
-        var publicPayload = new Variable(canUseAuthoredPayloadName ? payloadName : "__publicPayload");
-        locals.Add(publicPayload);
-        nodes.Add(new Assignment(publicPayload,
-            BuildPublicPayloadFromInternalEvent(binding, plan, definition, new Variable("payload"))));
-        if (canUseAuthoredPayloadName) {
-            nodes.AddRange(ValuePayloadGuardWriter.Guards(
-                entity, definition, _domain, _analysis, returnType, carriedFields));
-        }
-
-        var syncActionMethodName = InternalEventFacts.EntityActionMethodName(action.Name);
-        if (IsAsyncEntityMethod(entity.Name, syncActionMethodName)) {
-            var asyncFailure = new Invoke(new Member(returnType, "Failure"),
-                new Invoke(new Member(new NamedTypeReference("DomainFailure", "Poly.Runtime"), "Constraint"),
-                    new Constant($"Event action '{entity.Name}.{action.Name}' is asynchronous; use the async event handler."),
-                    new Constant($"{entity.Name}.{action.Name}")));
-            var unsupported = new MethodDefinitionNode(
-                $"__Event{DomainTypeMapping.ToPascalCase(action.Name)}",
-                returnType,
-                parameters,
-                new Block([new Return(asyncFailure)]));
-            return unsupported with {
-                Attributes = [
-                    new AttributeNode(
-                        "System.Diagnostics.CodeAnalysis.SuppressMessage(\"Style\", \"IDE0060:Remove unused parameter\", Justification = \"Generated synchronous event entry refuses an async cross-domain action; HandleAsync runs it.\")",
-                        [])
-                ],
-            };
-        }
-        var store = GetStorageEntity(entity);
-        var key = RouteKeyFor(store);
-        var sharesTransaction = DomainModuleLowering.ActionDispatchesContractEventHook(_domain, entity, action.Name);
-        if (sharesTransaction)
-            nodes.Add(JoinAmbientTransactionCall());
-        Node query = DbMember(Pluralizer.Pluralize(entity.Name));
-        var relationship = plan.Relationship
-            ?? throw new InvalidOperationException(
-                $"Event binding '{binding.Name}' on domain '{_domain.Name}' has no direct relationship for stateful action '{entity.Name}.{action.Name}'.");
-        Node condition = new Equal(
-            new Member(new Variable("x"), relationship.ConsumerPropertyName),
-            aggregateId);
-        query = new Invoke(new Member(query, "Where"),
-            new Lambda([new Parameter("x")], condition));
-        var reads = ReadsOf(entity, action);
-        var thisReads = reads.Roots.FirstOrDefault(root => root.Name == "this")?.Children ?? [];
-        query = BuildLoadedQuery(query, entity.Name, thisReads,
-            noTracking: IsReadOnlyBehaviorAction(entity, action));
-        Node keyExpression = key.Property is { } keyProperty
-            ? new Member(new Variable("x"), keyProperty.Name)
-            : new Invoke(new Member(new NamedTypeReference("Microsoft.EntityFrameworkCore.EF"), "Property"),
-                new Variable("x"), new Constant(DbContextGenerator.ShadowKeyName(entity, store))) {
-                TypeArguments = [ClrTypeNode(key.ClrType)],
-            };
-        query = new Invoke(new Member(query, "OrderBy"),
-            new Lambda([new Parameter("x")], keyExpression));
-        _handlersNeedLinq = true;
-        var entities = new Variable("entities");
-        locals.Add(entities);
-        nodes.Add(new Assignment(entities, new Invoke(new Member(query, "ToList"))));
-        nodes.Add(new IfStatement(
-            new Equal(new Member(entities, "Count"), new Constant(0)),
-            new Block([new Return(SuccessExpression(returnType, isVoid))])));
-
-        var actionNodes = new List<Node>();
-        var actionLocals = new List<Node>();
-        var authored = new Dictionary<string, Node>(StringComparer.Ordinal);
-        foreach (var parameter in action.Parameters) {
-            authored[parameter.Name] = string.Equals(parameter.Name, binding.LocalParameterName, StringComparison.Ordinal)
-                ? (Node)publicPayload
-                : DefaultArgument();
-        }
-        if (TryBuildActionInvokeArguments(entity, action, authored, dependencies) is not { } invokeArgs)
-            return null;
-        var entityVariable = new Variable("entity");
-        var resultVariable = new Variable("result");
-        var loopBody = new Block([
-            new Assignment(resultVariable, new Invoke(
-                new Member(entityVariable, InternalEventFacts.EntityActionMethodName(action.Name)),
-                [.. invokeArgs])),
-            new IfStatement(
-                new Poly.AbstractSyntax.Nodes.Not(new Member(resultVariable, "IsSuccess")),
-                new Block([new Return(resultVariable)])),
-        ], [resultVariable]);
-        actionNodes.Add(new ForEachLoop(entityVariable, entities, loopBody));
-
-        if (!IsActionReadOnly(entity, action)) {
-            var failure = new Variable("failure") {
-                DeclaredType = new OptionalTypeReference(new NamedTypeReference("DomainFailure", "Poly.Runtime")),
-            };
-            if (sharesTransaction)
-                actionLocals.Add(failure);
-            else
-                locals.Add(failure);
-            actionNodes.Add(new Assignment(failure, SharedSaveCallSync(entity, new Constant(null!))));
-            actionNodes.Add(new IfStatement(
-                new NotEqual(failure, new Constant(null!)),
-                new Block([new Return(new Invoke(new Member(returnType, "Failure"), failure))])));
-        }
-        actionNodes.Add(new Return(SuccessExpression(returnType, isVoid)));
-        if (sharesTransaction) {
-            var lambda = new Lambda([], new Block(actionNodes, actionLocals));
-            var call = new Invoke(
-                new Member(new NamedTypeReference("PolyRuntimeStorage", "Poly.Runtime"), "RunEventTransaction"),
-                [Db, lambda]);
-            if (!isVoid)
-                call = call with { TypeArguments = [HandlerParameterType(action.ResultTypeName!)] };
-            nodes.Add(new Return(call));
-        }
-        else {
-            nodes.AddRange(actionNodes);
-        }
-        var method = new MethodDefinitionNode(
-            $"__Event{DomainTypeMapping.ToPascalCase(action.Name)}",
-            returnType,
-            parameters,
-            new Block(nodes, locals));
-        return plan.Fields.Count == 0
-            ? method with { Attributes = [SuppressUnusedPayloadParameter()] }
-            : method;
-    }
-
     private static Invoke JoinAmbientTransactionCall() =>
         new(new Member(new NamedTypeReference("PolyRuntimeStorage", "Poly.Runtime"), "JoinAmbientTransaction"), Db);
 
@@ -536,71 +106,18 @@ public sealed partial class MinimalApiGenerator {
             .Distinct(StringComparer.Ordinal)
             .OrderBy(name => name, StringComparer.Ordinal)];
 
-    private sealed record BulkAssignment(string PropertyName, Node ValueNode, StorageColumn Column);
+    private static Node DefaultArgument() => new NullForgiving(new Default());
 
-    private bool TryBuildBulkInternalEventStatefulUpdate(
-        Entity entity,
-        BehaviorAction action,
-        EventActionSubscription subscription,
-        StorageEntity store,
-        Node aggregateId,
-        out Node? statement) {
-        statement = null;
-        if (subscription.Variants.Count != 1 || action.StageName is not null)
-            return false;
-        var definition = subscription.Definition;
-        if (definition.Policies.Count != 0
-            || entity.Stages.Any(stage => stage.Policies.Count != 0)
-            || !(action.IsVoid || action.ResultTypeName is null))
-            return false;
-        if (!TryCollectBulkAssignments(entity, store, definition.Effects, out var assignments) || assignments.Count == 0)
-            return false;
-        var relationship = subscription.Plan.Relationship;
-        if (relationship is null)
-            return false;
-        var row = new Variable("x");
-        Node condition = new Equal(new Member(row, relationship.ConsumerPropertyName), aggregateId);
-        Node? changed = null;
-        foreach (var assignment in assignments) {
-            if (BulkPropertyDiffers(assignment) is not { } differs)
-                return false;
-            changed = changed is null ? differs : new SN.Or(changed, differs);
-        }
-        // SaveChanges leaves an entity untouched (and its concurrency token unchanged) when an
-        // assignment writes the value it already holds. Restrict the set-based update to rows where
-        // at least one assigned column actually changes, so the Version bump matches modified rows.
-        if (changed is not null)
-            condition = new SN.And(condition, changed);
-        Node query = DbMember(Pluralizer.Pluralize(entity.Name));
-        query = new Invoke(new Member(query, "Where"),
-            new Lambda([new Parameter("x")], condition));
-        var setCalls = new Parameter("s");
-        Node chain = new Variable("s");
-        foreach (var assignment in assignments) {
-            var propertyRow = new Variable("x");
-            Node property = new Member(propertyRow, assignment.PropertyName);
-            chain = new Invoke(new Member(chain, "SetProperty"),
-                new Lambda([new Parameter("x")], property),
-                assignment.ValueNode);
-        }
-        // SaveChanges bumps every modified tracked row's shadow concurrency token from OriginalValue + 1;
-        // the set-based path bumps the same column from its current value in the same statement.
-        var versionExpression = new Invoke(
-            new Member(new NamedTypeReference("Microsoft.EntityFrameworkCore.EF"), "Property"),
-            new Variable("x"),
-            new Constant(VersionPropertyNameForHandlers())) {
-            TypeArguments = [TypeReference.To(typeof(long))],
-        };
-        chain = new Invoke(new Member(chain, "SetProperty"),
-            new Lambda([new Parameter("x")], versionExpression),
-            new Lambda([new Parameter("x")],
-                new Poly.AbstractSyntax.Nodes.Add(versionExpression, new Constant(1L))));
-        statement = ConfiguredAwait(new Invoke(
-            new Member(query, "ExecuteUpdateAsync"),
-            new Lambda([setCalls], chain),
-            new Variable("ct")));
-        return true;
-    }
+    private static AttributeNode SuppressUnreadAuthoredParameters(IReadOnlyList<string> names) => new(
+        "System.Diagnostics.CodeAnalysis.SuppressMessage(\"Style\", \"IDE0060:Remove unused parameter\", Justification = "
+        + $"\"Public DSL action signature preserves authored parameter(s): {string.Join(", ", names)}.\")",
+        []);
+
+    private static Node SuccessExpression(Node returnType, bool isVoid) => isVoid
+        ? new Invoke(new Member(returnType, "Success"))
+        : new Invoke(new Member(returnType, "Success"), new NullForgiving(new Default()));
+
+    private sealed record BulkAssignment(string PropertyName, Node ValueNode, StorageColumn Column);
 
     private Node? BulkPropertyDiffers(BulkAssignment assignment) {
         var row = new Variable("x");
@@ -624,72 +141,6 @@ public sealed partial class MinimalApiGenerator {
             return comparison;
         }
         return new NotEqual(property, assignment.ValueNode);
-    }
-
-    private bool TryCollectBulkAssignments(
-        Entity entity,
-        StorageEntity store,
-        IReadOnlyList<Effect> effects,
-        out List<BulkAssignment> assignments) {
-        var collected = new List<BulkAssignment>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        if (effects.Count == 0 || !Collect(effects)) {
-            assignments = [];
-            return false;
-        }
-        assignments = collected;
-        return true;
-
-        bool Collect(IReadOnlyList<Effect> current) {
-            foreach (var effect in current) {
-                switch (effect) {
-                    case CompositeEffect composite:
-                        if (!Collect(composite.Effects))
-                            return false;
-                        break;
-                    case AssignEffect assign:
-                        if (assign.Target is not PropertyAccess target)
-                            return false;
-                        if (!TryGetEffectiveProperty(entity, target.Name, out var property)) {
-                            var match = GetEffectiveProperties(entity).FirstOrDefault(candidate =>
-                                string.Equals(candidate.Name, target.Name, StringComparison.OrdinalIgnoreCase));
-                            if (match is null)
-                                return false;
-                            property = match;
-                        }
-                        if (!seen.Add(property.Name))
-                            return false;
-                        if (property.Constraints.OfType<Poly.DomainModeling.Ontology.Constraints.UniqueConstraint>().Any()
-                            || property.Constraints.Any(constraint => constraint is
-                                Poly.DomainModeling.Ontology.Constraints.RangeConstraint
-                                or Poly.DomainModeling.Ontology.Constraints.LengthConstraint
-                                or Poly.DomainModeling.Ontology.Constraints.PatternConstraint
-                                or Poly.DomainModeling.Ontology.Constraints.EqualityConstraint))
-                            return false;
-                        var column = store.Columns.FirstOrDefault(candidate =>
-                            ReferenceEquals(candidate.Source, property)
-                            || string.Equals(candidate.Source.Name, property.Name, StringComparison.OrdinalIgnoreCase)
-                            || string.Equals(candidate.Name, property.Name, StringComparison.OrdinalIgnoreCase));
-                        if (column is null || column.IsEnum || column.IsUnique)
-                            return false;
-                        if (store.KeyIndex is { Columns: var keyColumns }
-                            && keyColumns.Any(key => ReferenceEquals(key, column)
-                                || ReferenceEquals(key.Source, property)
-                                || string.Equals(key.Name, property.Name, StringComparison.OrdinalIgnoreCase)))
-                            return false;
-                        if (store.StagePropertyName is { } stageProperty
-                            && string.Equals(stageProperty, property.Name, StringComparison.OrdinalIgnoreCase))
-                            return false;
-                        if (BulkAssignedValueNode(column, assign.Value) is not { } valueNode)
-                            return false;
-                        collected.Add(new BulkAssignment(DomainTypeMapping.ToPascalCase(property.Name), valueNode, column));
-                        break;
-                    default:
-                        return false;
-                }
-            }
-            return true;
-        }
     }
 
     private static Node? BulkAssignedValueNode(StorageColumn column, DomainExpression expression) {
@@ -769,20 +220,6 @@ public sealed partial class MinimalApiGenerator {
                 methods.Add(method);
             if (Refusal is not null)
                 return null;
-            if (FindEventActionSubscription(entity, action) is { } subscription) {
-                if (subscription.Plan.IsStateless) {
-                    if (BuildStatelessEventHandlerMethod(entity, action, subscription) is { } statelessMethod)
-                        methods.Add(statelessMethod);
-                }
-                else {
-                    if (BuildInternalEventStatefulMethod(entity, action, subscription, dependencies) is { } eventMethod)
-                        methods.Add(eventMethod);
-                    if (BuildInternalEventStatefulSyncMethod(entity, action, subscription, dependencies) is { } syncEventMethod)
-                        methods.Add(syncEventMethod);
-                }
-                if (Refusal is not null)
-                    return null;
-            }
         }
         var compositeKey = DeclaredCompositeKey(entity);
         if (compositeKey is { Count: > 1 }) {
@@ -1209,7 +646,7 @@ public sealed partial class MinimalApiGenerator {
         }
         var entityVar = new Variable("entity");
         var crossMutates = MayMutateAcrossDomain(entity.Name, action.Name);
-        var sharesTransaction = DomainModuleLowering.ActionDispatchesContractEventHook(_domain, entity, action.Name)
+        var sharesTransaction = DomainModuleLowering.ActionDispatchesSubscriptionHook(_domain, entity, action.Name)
             || crossMutates;
         var actionNodes = new List<Node>();
         var actionLocals = new List<Node>();
@@ -2149,9 +1586,7 @@ public sealed partial class MinimalApiGenerator {
     private bool IsContractInterface(string name) =>
         CrossDomainPlan.IsAccessInterface(name)
         || RuntimeAnalysisCache.Session(_domain).Options.SubscriptionHooks.Any(hook =>
-            string.Equals(SubscriptionHookFacts.InterfaceName(hook), name, StringComparison.Ordinal))
-        || _domain.ContractEvents.Any(declaration =>
-            string.Equals($"I{declaration.Name}Handler", name, StringComparison.Ordinal));
+            string.Equals(SubscriptionHookFacts.InterfaceName(hook), name, StringComparison.Ordinal));
 
     private void RefuseUnsupportedHandlerParameter(Entity entity, string actionName, string parameterName) {
         var action = entity.Actions
@@ -2501,7 +1936,7 @@ public sealed partial class MinimalApiGenerator {
             .ToList();
         if (definitions.Count == 0)
             return true;
-        if (EntityActionContractEventWrites(entity, actionName))
+        if (EntityActionSubscriptionWrites(entity, actionName))
             return true;
         foreach (var definition in definitions) {
             if (EffectsMutate(entity, definition.Effects, binders, visiting))
@@ -2510,13 +1945,8 @@ public sealed partial class MinimalApiGenerator {
         return false;
     }
 
-    private bool EntityActionContractEventWrites(Entity entity, string actionName) =>
-        DomainModuleLowering.ActionDispatchesSubscriptionHook(_domain, entity, actionName)
-        || _domain.ContractEvents.Any(declaration =>
-            string.Equals(declaration.EntityName, entity.Name, StringComparison.Ordinal)
-            && ContractEventDeclaration.Resolve(_domain, declaration) is { Kind: ContractEventObservableKind.Action } resolved
-            && resolved.Action is { } eventAction
-            && string.Equals(eventAction.Name, actionName, StringComparison.Ordinal));
+    private bool EntityActionSubscriptionWrites(Entity entity, string actionName) =>
+        DomainModuleLowering.ActionDispatchesSubscriptionHook(_domain, entity, actionName);
 
     private bool EffectsMutate(Entity entity, IEnumerable<Effect> effects,
         IReadOnlyDictionary<string, string>? binders, HashSet<(string Entity, string Action)> visiting) {

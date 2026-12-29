@@ -15,7 +15,7 @@ using Poly.Interpretation;
 namespace Poly.DomainModeling.Lowering;
 
 // Subscriber-only subscription plan: producer hook interfaces/dispatch and the consumer's
-// per-subscription effect method. Existing ContractEvents lowering stays separate.
+// per-subscription effect method.
 public sealed partial class DomainModuleLowering {
     internal sealed record ResolvedSubscriptionField(
         string Name,
@@ -174,8 +174,8 @@ public sealed partial class DomainModuleLowering {
 
     /// <summary>
     /// True when a subscriber-only plan entry lowers with carried scalar peer fields alone.
-    /// Legacy event-DSL subscriptions that use the peer binder as a whole entity (for example a
-    /// create initializer <c>proposal: p</c>) stay on the existing notification-handler path only.
+    /// Only scalar peer fields are supported; the peer binder as a whole entity and trigger
+    /// action parameters are not lowerable subscription forms.
     /// </summary>
     public static bool SubscriptionPlanEntryLowerable(Domain domain, SubscriptionPlanEntry entry) {
         ArgumentNullException.ThrowIfNull(domain);
@@ -217,7 +217,7 @@ public sealed partial class DomainModuleLowering {
             }
             if (expression is PropertyAccess property && IsBinderName(property.Name))
                 return false;
-            if (expression is ParameterAccess parameter && IsBinderName(parameter.Name))
+            if (expression is ParameterAccess)
                 return false;
             foreach (var child in expression.Children.OfType<DomainExpression>()) {
                 if (!Supported(child))

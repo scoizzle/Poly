@@ -911,21 +911,18 @@ P	sweep:effects|action|X.Go|add	err EDIT_NAME_COLLISION
 P	sweep:effects|policy|Y.Ok|replace	ok identical=Y delta=0 sha=2F29736B996B
 P	sweep:effects|policy|Y.Ok|remove	ok identical=- delta=-23 sha=2D20B515B128
 P	sweep:effects|policy|Y.Ok|add	err EDIT_NAME_COLLISION
-P	sweep:toplevel|value|V|replace	ok identical=Y delta=0 sha=33D03CB0EFAE
-P	sweep:toplevel|value|V|remove	ok identical=- delta=-31 sha=513E12530745
+P	sweep:toplevel|value|V|replace	ok identical=Y delta=0 sha=35D39234B01F
+P	sweep:toplevel|value|V|remove	ok identical=- delta=-31 sha=D472A20DDFFA
 P	sweep:toplevel|value|V|add	err EDIT_NAME_COLLISION
-P	sweep:toplevel|contract|C|replace	ok identical=Y delta=0 sha=33D03CB0EFAE
-P	sweep:toplevel|contract|C|remove	ok identical=- delta=-107 sha=9F282021FC4A
+P	sweep:toplevel|contract|C|replace	ok identical=Y delta=0 sha=35D39234B01F
+P	sweep:toplevel|contract|C|remove	ok identical=- delta=-111 sha=9927439FB7D4
 P	sweep:toplevel|contract|C|add	err EDIT_NAME_COLLISION
-P	sweep:toplevel|entity|X|replace	ok identical=Y delta=0 sha=33D03CB0EFAE
-P	sweep:toplevel|entity|X|remove	ok identical=- delta=-68 sha=538C1BA494A1
+P	sweep:toplevel|entity|X|replace	ok identical=Y delta=0 sha=35D39234B01F
+P	sweep:toplevel|entity|X|remove	ok identical=- delta=-68 sha=7ED0D9CE76F2
 P	sweep:toplevel|entity|X|add	err EDIT_NAME_COLLISION
-P	sweep:toplevel|action|X.Go|replace	ok identical=Y delta=0 sha=33D03CB0EFAE
-P	sweep:toplevel|action|X.Go|remove	ok identical=- delta=-24 sha=9AA6097C419A
+P	sweep:toplevel|action|X.Go|replace	ok identical=Y delta=0 sha=35D39234B01F
+P	sweep:toplevel|action|X.Go|remove	ok identical=- delta=-24 sha=0C63A3610547
 P	sweep:toplevel|action|X.Go|add	err EDIT_NAME_COLLISION
-P	sweep:toplevel|bind|B|replace	ok identical=Y delta=0 sha=33D03CB0EFAE
-P	sweep:toplevel|bind|B|remove	ok identical=- delta=-20 sha=3912D3756DAE
-P	sweep:toplevel|bind|B|add	err EDIT_NAME_COLLISION
 P	sweep:expressions|uses|uses:temporal|replace	ok identical=Y delta=0 sha=9C7B8B6E5806
 P	sweep:expressions|uses|uses:temporal|remove	err EDIT_NOT_ADDRESSABLE
 P	sweep:expressions|uses|uses:temporal|add	err EDIT_NAME_COLLISION

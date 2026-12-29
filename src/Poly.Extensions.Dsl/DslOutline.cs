@@ -195,7 +195,7 @@ public sealed class DslOutline {
     }
 
     private sealed class Builder(string text, List<DslToken> tokens) : IDisposable {
-        private static readonly HashSet<string> TopKinds = ["entity", "enum", "value", "contract", "bind"];
+        private static readonly HashSet<string> TopKinds = ["entity", "enum", "value", "contract"];
 
         private readonly int[] _match = MatchBraces(tokens);
 

@@ -7,49 +7,11 @@ using Poly.Tests.TestHelpers;
 namespace Poly.Tests.Compilation;
 
 /// <summary>
-/// Wave 7B workspace-level idioms: a bound event handler reads value payload members with dotted
-/// access in its guard and action (M9), the dead action-state factory is not emitted when no
-/// action creates the entity (L11), and contract/codegen enums print explicit ordinals (L17).
+/// Wave 7B workspace-level idioms: a peer-binder subscription can read peer properties in its
+/// guard and effects, the dead action-state factory is not emitted when no action creates the
+/// entity (L11), and contract/codegen enums print explicit ordinals (L17).
 /// </summary>
 public sealed class WorkspaceCodegenWave7BTests {
-    private const string Authoring = """
-        domain Authoring
-
-        public value RevisionSeen {
-          documentId: Text
-          revision: Number
-        }
-
-        public entity Proposal key(Id) {
-          Id: Text
-          Open: stage {
-            public action Accept (request: RevisionSeen) { transition to Accepted }
-          }
-          Accepted: stage { }
-        }
-
-        RevisionAccepted: event RevisionSeen on Proposal.Accepted
-        """;
-
-    private const string RealtimeDotted = """
-        domain Realtime
-        uses authoring
-
-        Feed: entity key(Id) {
-          Id: Text
-          proposal: Proposal optional
-          DocumentId: Text default("")
-          Total: Number default(0)
-          LastDocument: Text default("")
-          Accepted: action (request: RevisionSeen) require request.revision > 0 {
-            assign Total to request.revision
-            assign LastDocument to request.documentId
-          }
-        }
-
-        ObserveRevision: bind Authoring RevisionAccepted to Accepted request
-        """;
-
     private static WorkspaceCompiler Compiler() =>
         HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds);
 
@@ -108,75 +70,6 @@ public sealed class WorkspaceCodegenWave7BTests {
             files.Add((Path.GetRelativePath(directory, path), File.ReadAllText(path)));
         files.Add(("Wave7BProbe.cs", probeSource));
         return ExportedCSharp.CompileAndLoad(files);
-    }
-
-    [Test]
-    public async Task BoundEventPayload_DottedReadInGuardAndAction_RunsSimulatorAndPrintedCsharp() {
-        var compiled = Compile(("authoring.poly", Authoring), ("realtime.poly", RealtimeDotted));
-        var feedSource = FileOf(compiled, "Realtime", "Feed.cs");
-        await Assert.That(feedSource).Contains("if (!(request.Revision > 0L))");
-        await Assert.That(feedSource).Contains("this.Total = request.Revision;");
-        await Assert.That(feedSource).Contains("var __assignValue0 = request.DocumentId;");
-        await Assert.That(feedSource).Contains("this.LastDocument = __assignValue0;");
-        await Assert.That(feedSource).DoesNotContain("= request.revision");
-        await Assert.That(feedSource).DoesNotContain("= request.documentId");
-
-        var simulator = new WorkspaceSimulator(compiled);
-        var proposal = simulator.Create("authoring", "Proposal", new Dictionary<string, object?> { ["Id"] = "p1" });
-        var feed = simulator.Create("realtime", "Feed", new Dictionary<string, object?> { ["Id"] = "p1", ["proposalId"] = "p1", ["DocumentId"] = "doc_1" });
-        await Assert.That(proposal.Succeeded && feed.Succeeded).IsTrue();
-        var accepted = simulator.Invoke("authoring", proposal.InstanceId!, "Accept", new Dictionary<string, object?> {
-            ["request"] = new Dictionary<string, object?> { ["documentId"] = "doc_1", ["revision"] = 42L },
-        });
-        await Assert.That(accepted.Succeeded).IsTrue().Because(accepted.Message ?? "");
-        await Assert.That(accepted.Deliveries.Count).IsEqualTo(1);
-        await Assert.That(accepted.Deliveries[0].Succeeded).IsTrue().Because(accepted.Deliveries[0].Message ?? "");
-        var consumer = simulator.FindInstance("realtime", feed.InstanceId!)!;
-        await Assert.That(Convert.ToString(consumer.Properties["Total"])).IsEqualTo("42");
-        await Assert.That(Convert.ToString(consumer.Properties["LastDocument"])).IsEqualTo("doc_1");
-
-        // A handler guard failure refuses the whole synchronous step and rolls the producer back.
-        var secondProposal = simulator.Create("authoring", "Proposal", new Dictionary<string, object?> { ["Id"] = "p2" });
-        var secondFeed = simulator.Create("realtime", "Feed", new Dictionary<string, object?> { ["Id"] = "p2", ["proposalId"] = "p2", ["DocumentId"] = "doc_2" });
-        await Assert.That(secondProposal.Succeeded && secondFeed.Succeeded).IsTrue();
-        var rejected = simulator.Invoke("authoring", secondProposal.InstanceId!, "Accept", new Dictionary<string, object?> {
-            ["request"] = new Dictionary<string, object?> { ["documentId"] = "doc_2", ["revision"] = 0L },
-        });
-        await Assert.That(rejected.Succeeded).IsFalse();
-        await Assert.That(rejected.Deliveries.Count).IsEqualTo(1);
-        await Assert.That(rejected.Deliveries[0].Succeeded).IsFalse();
-        await Assert.That(rejected.Deliveries[0].Failure!.Kind).IsEqualTo(FailureKind.Policy);
-        await Assert.That(simulator.FindInstance("authoring", secondProposal.InstanceId!)!.Stage).IsEqualTo("Open");
-        await Assert.That(Convert.ToString(simulator.FindInstance("realtime", secondFeed.InstanceId!)!.Properties["Total"]))
-            .IsEqualTo("0");
-
-        var assembly = CompileWorkspaceAssembly(compiled, """
-            using System;
-            using Poly.Generated.Authoring;
-            using Poly.Runtime;
-            using Realtime;
-
-            namespace Wave7BProbe;
-            public static class Probe
-            {
-                public static string Run()
-                {
-                    var created = Feed.Create("f1", proposalId: "p1");
-                    if (!created.IsSuccess) return "create failed: " + created.ErrorMessage;
-                    var feed = created.Value;
-                    var rejected = feed.Accepted(new RevisionSeen { DocumentId = "doc", Revision = 0 });
-                    if (rejected.IsSuccess || rejected.Error?.Kind != DomainFailureKind.Policy)
-                        return "dotted guard did not fail closed";
-                    var accepted = feed.Accepted(new RevisionSeen { DocumentId = "doc", Revision = 42 });
-                    if (!accepted.IsSuccess) return "accepted failed: " + accepted.ErrorMessage;
-                    if (feed.Total != 42 || feed.LastDocument != "doc")
-                        return $"dotted action wrong: total={feed.Total} document={feed.LastDocument}";
-                    return "ok";
-                }
-            }
-            """);
-        var result = assembly.GetType("Wave7BProbe.Probe")!.GetMethod("Run")!.Invoke(null, null);
-        await Assert.That(result).IsEqualTo("ok");
     }
 
     [Test]

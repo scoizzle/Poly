@@ -35,7 +35,7 @@ public sealed record CompileResult(
     /// Contract-event handler interfaces whose producer dispatch was printed async because a bound
     /// subscriber action needs an async host. Empty for ordinary synchronous events.
     /// </summary>
-    public IReadOnlySet<string> AsyncContractEventHandlers { get; init; } =
+    public IReadOnlySet<string> AsyncSubscriptionHookInterfaces { get; init; } =
         new HashSet<string>(StringComparer.Ordinal);
 
     /// <summary>

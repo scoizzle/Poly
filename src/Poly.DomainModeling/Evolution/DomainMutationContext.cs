@@ -40,10 +40,6 @@ internal sealed class DomainMutationContext {
 
     public List<ImportedContract> ImportedContracts { get; }
 
-    public List<ContractBinding> ContractBindings { get; }
-
-    public List<ContractEventDeclaration> ContractEvents { get; }
-
     public List<string> Extensions { get; }
 
     public List<DomainFunction> Functions { get; }
@@ -92,8 +88,6 @@ internal sealed class DomainMutationContext {
         DomainName = source.Name;
         Types = new List<DomainType>(source.Types);
         ImportedContracts = new List<ImportedContract>(source.ImportedContracts);
-        ContractBindings = new List<ContractBinding>(source.ContractBindings);
-        ContractEvents = new List<ContractEventDeclaration>(source.ContractEvents);
         Extensions = new List<string>(source.Extensions);
         Functions = new List<DomainFunction>(source.Functions);
         NotUnderstood = source.NotUnderstood;
@@ -102,8 +96,6 @@ internal sealed class DomainMutationContext {
 
     public Domain ToDomain() => new Domain(DomainName, Types) {
         ImportedContracts = ImportedContracts,
-        ContractBindings = ContractBindings,
-        ContractEvents = ContractEvents,
         Extensions = Extensions,
         Functions = Functions,
         NotUnderstood = NotUnderstood,
@@ -187,11 +179,6 @@ internal sealed class DomainMutationContext {
                 Navigations = e.Navigations.Select(r =>
                     string.Equals(r.Name, name, StringComparison.Ordinal) ? Evolve(r, transform) : r).ToList()
             }, notFoundMessage);
-
-    public void UpdateContractBinding(
-        string name, Func<ContractBinding, ContractBinding> transform, string notFoundMessage) =>
-        ReplaceInList(ContractBindings, b => string.Equals(b.Name, name, StringComparison.Ordinal),
-            b => transform(b), notFoundMessage);
 
     // ── Append-child helpers (coh-v1: dedupe near-identical Append shapes) ──
 

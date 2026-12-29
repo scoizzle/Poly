@@ -835,7 +835,7 @@ public static class DomainSessionEmitExtensions {
     private const string EntityType = "entity";
     private const string ScaffoldingType = "scaffolding";
 
-    private static readonly IReadOnlySet<string> EmptyAsyncEventHandlerInterfaces =
+    private static readonly IReadOnlySet<string> EmptyAsyncSubscriptionInterfaces =
         new HashSet<string>(StringComparer.Ordinal);
 
     /// <summary>
@@ -865,24 +865,23 @@ public static class DomainSessionEmitExtensions {
     /// </summary>
     public static EmitResult EmitToCatalog(
         this DomainSession session, Domain domain, CleanAnalysis analysis) =>
-        EmitToCatalog(session, domain, analysis, EmptyAsyncEventHandlerInterfaces);
+        EmitToCatalog(session, domain, analysis, EmptyAsyncSubscriptionInterfaces);
 
     /// <summary>
     /// Like <see cref="EmitToCatalog(DomainSession, Domain, CleanAnalysis)"/>, but marks the named
-    /// contract-event handler interfaces as async so their producer dispatches await
-    /// <c>HandleAsync</c>. Workspace compilation supplies the interfaces whose subscriber action
-    /// needs an async host (a direct cross-domain call); ordinary synchronous events keep the
-    /// unchanged synchronous dispatch.
+    /// subscription hook interfaces as async so their producer dispatches await
+    /// <c>HandleAsync</c>. Workspace compilation supplies the subscription hook interfaces that
+    /// run through async host adapters.
     /// </summary>
     public static EmitResult EmitToCatalog(
         this DomainSession session,
         Domain domain,
         CleanAnalysis analysis,
-        IReadOnlySet<string> asyncEventHandlerInterfaces) {
+        IReadOnlySet<string> asyncSubscriptionInterfaces) {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(analysis);
-        ArgumentNullException.ThrowIfNull(asyncEventHandlerInterfaces);
+        ArgumentNullException.ThrowIfNull(asyncSubscriptionInterfaces);
         session.RequireCoreLoaded();
         var ns = CSharpEmit.CSharpNamespace(domain);
         var files = new List<(string FileName, string Source)>();
@@ -891,12 +890,12 @@ public static class DomainSessionEmitExtensions {
             return new EmitResult([], attempt.Catalog, attempt.Errors);
         var writer = attempt.Writer;
         var catalog = attempt.Catalog;
-        catalog.AsyncContractEventHandlers = asyncEventHandlerInterfaces;
+        catalog.AsyncSubscriptionHookInterfaces = asyncSubscriptionInterfaces;
         // Files come in registration order: entities in domain order, then the scaffolding.
         // Snapshot first: registering a file appends to the catalog being enumerated.
         var entityTrees = catalog.Artifacts.Where(a => a.Descriptor.Id.Type == EntityType).ToList();
         var accessPlan = CrossDomainAccessPlan.Create(
-            domain, [.. entityTrees.SelectMany(TypesOf)], asyncEventHandlerInterfaces);
+            domain, [.. entityTrees.SelectMany(TypesOf)], asyncSubscriptionInterfaces);
         foreach (var tree in entityTrees) {
             var entityName = tree.Descriptor.Id.Segments[^1];
             // Host top-level statements are global Program, so an entity of that name keeps its
@@ -1056,16 +1055,16 @@ public static class DomainSessionEmitExtensions {
     }
 
     internal static TypeDefinitionNode PrintType(TypeDefinitionNode type) =>
-        PruneDeadPrivateMethods(RewriteUnwiredContractEventHandlers(
+        PruneDeadPrivateMethods(RewriteUnwiredSubscriptionHandlers(
             RewriteQuantifierHelpers(PrintTypeCore(type))));
 
-    /// <summary>#1599: the lowered placeholder for an unwired workspace contract event handler returns success
-    /// so the simulator host can dispatch the event itself; the printed C# replaces it with the fail-closed
+    /// <summary>#1599: the lowered placeholder for an unwired workspace subscription handler returns success
+    /// so the simulator host can dispatch the subscription itself; the printed C# replaces it with the fail-closed
     /// <c>DomainFailure.MissingHandler</c> return (the action wrapper's <c>finally</c> rolls the scope back).</summary>
-    private static TypeDefinitionNode RewriteUnwiredContractEventHandlers(TypeDefinitionNode type) {
+    private static TypeDefinitionNode RewriteUnwiredSubscriptionHandlers(TypeDefinitionNode type) {
         if (type.Methods is not { Count: > 0 } methods)
             return type;
-        const string prefix = "__UnwiredContractEventHandler_";
+        const string prefix = "__UnwiredSubscriptionHandler_";
         var changed = false;
         var rewritten = new List<MethodDefinitionNode>(methods.Count);
         foreach (var method in methods) {
@@ -1078,7 +1077,7 @@ public static class DomainSessionEmitExtensions {
             var path = $"{type.Name}.{actionName}";
             var missing = new Invoke(
                 new Member(new TypeReference("Poly.Runtime.DomainFailure"), "MissingHandler"),
-                new Constant($"No contract event handler is wired for {path}."),
+                new Constant($"No subscription handler is wired for {path}."),
                 new Constant(path));
             var failure = new Invoke(new Member(method.ReturnType, "Failure"), missing);
             rewritten.Add(method with { Body = new Block([new Return(failure)]) });
@@ -1423,12 +1422,12 @@ public static class DomainSessionEmitExtensions {
         AnalysisResult analysis,
         ArtifactCatalog catalog,
         IReadOnlySet<string> excludedTypeNames) =>
-        PrintScaffoldingWithout(session, domain, analysis, catalog, excludedTypeNames, EmptyAsyncEventHandlerInterfaces);
+        PrintScaffoldingWithout(session, domain, analysis, catalog, excludedTypeNames, EmptyAsyncSubscriptionInterfaces);
 
     /// <summary>
     /// Like <see cref="PrintScaffoldingWithout(DomainSession, Domain, AnalysisResult, ArtifactCatalog, IReadOnlySet{string})"/>,
-    /// preserving the async contract-event handler interfaces printed for a workspace whose event
-    /// subscriber carries a direct cross-domain call.
+    /// preserving the async subscription hook interfaces printed for a workspace whose subscription
+    /// handler runs through async host adapters.
     /// </summary>
     public static string PrintScaffoldingWithout(
         this DomainSession session,
@@ -1436,13 +1435,13 @@ public static class DomainSessionEmitExtensions {
         AnalysisResult analysis,
         ArtifactCatalog catalog,
         IReadOnlySet<string> excludedTypeNames,
-        IReadOnlySet<string> asyncEventHandlerInterfaces) {
+        IReadOnlySet<string> asyncSubscriptionInterfaces) {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(analysis);
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(excludedTypeNames);
-        ArgumentNullException.ThrowIfNull(asyncEventHandlerInterfaces);
+        ArgumentNullException.ThrowIfNull(asyncSubscriptionInterfaces);
         session.RequireCoreLoaded();
         var ns = CSharpEmit.CSharpNamespace(domain);
         var compiled = session.Compile(domain, analysis.RequireClean());
@@ -1452,7 +1451,7 @@ public static class DomainSessionEmitExtensions {
         var accessPlan = CrossDomainAccessPlan.Create(
             domain,
             [.. catalog.Artifacts.Where(artifact => artifact.Descriptor.Id.Type == ScaffoldingType).SelectMany(TypesOf)],
-            asyncEventHandlerInterfaces);
+            asyncSubscriptionInterfaces);
         var types = TypesOf(scaffolding)
             .Where(type => !excludedTypeNames.Contains(type.Name))
             .Select(accessPlan.TransformType)

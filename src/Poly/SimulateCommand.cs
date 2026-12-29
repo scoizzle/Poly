@@ -150,20 +150,24 @@ internal static class SimulateCommand {
                         instanceId = step.InstanceId,
                         message = step.Message,
                         failure = step.Failure,
-                        events = step.Events.Select(observed => new {
-                            eventId = observed.EventId,
-                            producerDomain = observed.ProducerDomain,
-                            eventName = observed.EventName,
-                            payloadType = observed.PayloadType,
-                            idempotencyKey = observed.IdempotencyKey,
-                            payload = observed.Payload,
+                        subscriptionFacts = step.SubscriptionFacts.Select(fact => new {
+                            subscriptionId = fact.SubscriptionId,
+                            producerDomain = fact.ProducerDomain,
+                            producerEntity = fact.ProducerEntity,
+                            producerKey = fact.ProducerKey,
+                            version = fact.Version,
+                            observableKind = fact.ObservableKind,
+                            observableName = fact.ObservableName,
+                            idempotencyKey = fact.IdempotencyKey,
                         }),
-                        deliveries = step.Deliveries.Select(delivery => new {
-                            eventId = delivery.EventId,
-                            eventName = delivery.EventName,
+                        subscriptionDeliveries = step.SubscriptionDeliveries.Select(delivery => new {
+                            subscriptionId = delivery.SubscriptionId,
+                            producerDomain = delivery.ProducerDomain,
+                            producerEntity = delivery.ProducerEntity,
+                            producerKey = delivery.ProducerKey,
+                            version = delivery.Version,
                             consumerDomain = delivery.ConsumerDomain,
-                            binding = delivery.Binding,
-                            handlerAction = delivery.HandlerAction,
+                            consumerEntity = delivery.ConsumerEntity,
                             instanceId = delivery.InstanceId,
                             ok = delivery.Succeeded,
                             failure = delivery.Failure,
@@ -198,8 +202,8 @@ internal static class SimulateCommand {
         string? InstanceId,
         string Message,
         ModuleFailure? Failure,
-        IReadOnlyList<WorkspaceEvent> Events,
-        IReadOnlyList<WorkspaceDeliveryTrace> Deliveries);
+        IReadOnlyList<WorkspaceSubscriptionFact> SubscriptionFacts,
+        IReadOnlyList<WorkspaceSubscriptionDelivery> SubscriptionDeliveries);
 
     private static List<StepView> Run(WorkspaceSimulator simulator, JsonElement steps) {
         var trace = new List<StepView>();
@@ -262,8 +266,8 @@ internal static class SimulateCommand {
         var failed = deliveries.Count(delivery => !delivery.Succeeded);
         return new StepView(index, "drain", true, domain, null,
             deliveries.Count == 0
-                ? "No pending external relay events."
-                : $"Delivered {deliveries.Count - failed} handler(s); {failed} failed.",
+                ? "No pending external relay subscription facts."
+                : $"Delivered {deliveries.Count - failed} receiver(s); {failed} failed.",
             null, [], deliveries);
     }
 
@@ -311,9 +315,9 @@ internal static class SimulateCommand {
     }
 
     private static StepView FromStep(int index, string op, WorkspaceSimStep step) =>
-        new(index, op, step.Succeeded && !step.HasDeliveryFailure, step.Domain, step.InstanceId,
-            step.HasDeliveryFailure ? $"{step.Message} Handler delivery failed." : step.Message ?? "",
-            step.Failure, step.Events, step.Deliveries);
+        new(index, op, step.Succeeded && !step.HasSubscriptionDeliveryFailure, step.Domain, step.InstanceId,
+            step.HasSubscriptionDeliveryFailure ? $"{step.Message} Subscription delivery failed." : step.Message ?? "",
+            step.Failure, step.SubscriptionFacts, step.SubscriptionDeliveries);
 
     private static StepView Failure(int index, string op, string domain, string? instanceId, string message) =>
         new(index, op, false, domain, instanceId, message, null, [], []);
@@ -354,13 +358,13 @@ internal static class SimulateCommand {
             lines.Add($"{step.Index}: {step.Op} [{step.Domain}] {(step.Ok ? "ok" : "failed")}: {step.Message}");
             if (step.Failure is { } failure)
                 lines.Add($"   failure {failure.Kind} at {failure.ElementPath ?? "-"}: {failure.Message}");
-            foreach (var observed in step.Events) {
-                lines.Add($"   event {observed.ProducerDomain}.{observed.EventName} id={observed.EventId} " +
-                    $"key={observed.IdempotencyKey}");
+            foreach (var fact in step.SubscriptionFacts) {
+                lines.Add($"   subscription {fact.SubscriptionId} {fact.ProducerDomain}.{fact.ProducerEntity} " +
+                    $"key={fact.ProducerKey} version={fact.Version} id={fact.FactId}");
             }
-            foreach (var delivery in step.Deliveries) {
-                lines.Add($"   delivery {delivery.ProducerDomain}.{delivery.EventName} -> " +
-                    $"{delivery.ConsumerDomain}.{delivery.HandlerAction} ({delivery.Binding}) " +
+            foreach (var delivery in step.SubscriptionDeliveries) {
+                lines.Add($"   delivery {delivery.SubscriptionId} -> " +
+                    $"{delivery.ConsumerDomain}.{delivery.ConsumerEntity} " +
                     $"instance={delivery.InstanceId ?? "-"} {(delivery.Succeeded ? "ok" : "failed")}" +
                     (delivery.Message is null ? "" : $": {delivery.Message}"));
             }

@@ -346,11 +346,6 @@ internal sealed class SubscriptionAnalyzer : INodeAnalyzer {
     }
 
     /// <summary>
-    /// Validates subscription effect bindings: subscriber props, optional peer binder
-    /// (<c>as name</c> → scalar <c>name Prop</c>), reject legacy event, unbound peer-like
-    /// roots, peer l-values, and nested peer path-prefix (F1–F4, F7).
-    /// </summary>
-    /// <summary>
     /// A peer binder prints as the generated handler's parameter, so a binder of a name the handler body calls from
     /// expression position shadows it (<see cref="ReservedNames.TryReservedAsPeerBinder"/>): the same
     /// <see cref="DomainModelDiagnosticCodes.ReservedMemberName"/> rule as an action parameter.
@@ -392,11 +387,11 @@ internal sealed class SubscriptionAnalyzer : INodeAnalyzer {
             CollectPropertyAccesses(effect, subscriberEntity, peerBinding, subscriberRelNames, flags, enumValues,
                 targetEntityName, subscriberEntity.Name);
 
-            if (flags.UsesLegacyEvent) {
+            if (flags.UsesPeerAsValue) {
                 context.ReportError(
                     subscription,
-                    "Subscription effects must not use 'event' / 'event.Prop'. " +
-                    "Declare a peer binder: when Rel Stage as name { … name Prop … }.",
+                    "Subscription effects cannot use the peer binder as a whole entity. " +
+                    "Only carried scalar peer fields are supported (for example 'when Rel Stage as p { assign x to p Field }').",
                     DomainModelDiagnosticCodes.SubscriptionEffectBinding);
             }
 
@@ -463,9 +458,9 @@ internal sealed class SubscriptionAnalyzer : INodeAnalyzer {
     private sealed class SubBindingFlags {
         public HashSet<string> SubscriberRefs { get; } = new(StringComparer.Ordinal);
         public HashSet<string> PeerRefs { get; } = new(StringComparer.Ordinal);
-        public bool UsesLegacyEvent;
         public string? UnboundPeerRoot;
         public bool NestedPeerPath;
+        public bool UsesPeerAsValue;
     }
 
     /// <summary>
@@ -581,18 +576,21 @@ internal sealed class SubscriptionAnalyzer : INodeAnalyzer {
         string? peerEntityTypeName,
         string? enumHint = null) {
         switch (expr) {
+            case ParameterAccess parameter:
+                if (peerBinding is { Length: > 0 }
+                    && string.Equals(parameter.Name, peerBinding, StringComparison.Ordinal)) {
+                    flags.UsesPeerAsValue = true;
+                    break;
+                }
+                break;
             case PropertyAccess pa:
                 if (peerBinding is { Length: > 0 }
                     && string.Equals(pa.Name, peerBinding, StringComparison.Ordinal)) {
-                    // A bare peer binder is the peer instance itself (e.g. a navigation
-                    // initializer `proposal: p`), not a subscriber property read.
+                    // A bare peer binder is the peer instance itself, which is not a carried scalar field.
+                    flags.UsesPeerAsValue = true;
                     break;
                 }
-                if (pa.Name.StartsWith(SubscriptionEventAccess.Prefix, StringComparison.Ordinal)
-                    || string.Equals(pa.Name, SubscriptionEventAccess.RelationshipName, StringComparison.Ordinal)) {
-                    flags.UsesLegacyEvent = true;
-                }
-                else if (enumValues?.IsValue(pa.Name, enumHint) != true) {
+                if (enumValues?.IsValue(pa.Name, enumHint) != true) {
                     flags.SubscriberRefs.Add(pa.Name);
                 }
                 break;
@@ -614,11 +612,6 @@ internal sealed class SubscriptionAnalyzer : INodeAnalyzer {
                     return;
                 }
             case RelationshipNavigation rn:
-                if (string.Equals(rn.RelationshipName, SubscriptionEventAccess.RelationshipName, StringComparison.Ordinal)) {
-                    flags.UsesLegacyEvent = true;
-                    return;
-                }
-
                 if (peerBinding is { Length: > 0 }
                     && string.Equals(rn.RelationshipName, peerBinding, StringComparison.Ordinal)) {
                     if (rn.TargetProperty is RelationshipNavigation)

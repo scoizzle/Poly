@@ -26,7 +26,7 @@ ProjectionResult: entity key(Id) {
   hasDdl: Boolean default(false)
   revision: Number range(1,)
   domainName: Text default("")
-  draft: DecompositionRun optional
+  run: DecompositionRun optional
   gateStamp: Text length(0, 1024) default("")
   mappingDigest: Text length(0, 64) default("")
   catalogColumns: Number range(0,) default(0)
@@ -136,13 +136,14 @@ ProjectionResult: entity key(Id) {
     }
   }
 
-  // Cross-domain Decomposition event seam: a ProjectionResult holds a direct
-  // relationship to its DecompositionRun whose derived stored key is draftId.
+  // Cross-domain Decomposition subscription: a ProjectionResult holds a direct
+  // relationship to its DecompositionRun whose derived stored key is runId,
+  // and records a published draft when DecompositionRun.PublishDraft completes.
   // ApplyReview requires the draft record and carries the key-based Authoring
   // DocumentRef payload.
   DraftLinked: policy { draftRecorded }
 
-  OnDraftRecorded: action (request: DraftRecordedPayload) {
+  when run PublishDraft {
     assign draftRecorded to true
   }
 
@@ -251,4 +252,3 @@ MappingReview: entity key(Id) {
   }
 }
 
-ObserveDraftRecorded: bind Decomposition DraftRecorded to OnDraftRecorded request

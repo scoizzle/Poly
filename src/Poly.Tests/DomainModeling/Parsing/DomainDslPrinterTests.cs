@@ -243,42 +243,30 @@ public sealed class DomainDslPrinterTests {
         await Assert.That(enumOrder).IsTrue();
         await Assert.That(valueOrder).IsTrue();
         await Assert.That(entityOrder).IsTrue();
-        await Assert.That(result.Root.ContractBindings.Count).IsEqualTo(0);
     }
 
     [Test]
-    public async Task Print_ContractsAndBindings_KeepModelOrder() {
+    public async Task Print_Contracts_KeepModelOrder() {
         var (_, text) = Generate("""
             domain D
             Zed: contract internal zed v1 {
               ZReq: value {
                 Amount: Number
               }
-              Charge: outbound event ZReq
+              Charge: outbound operation ZReq
             }
             Alpha: contract internal alpha v1 {
               AReq: value {
                 Amount: Number
               }
-              Charge: outbound event AReq
+              Charge: outbound operation AReq
             }
-            Deal: entity {
-              Amount: Number
-              PayZ: action (request: ZReq) {
-              }
-              PayA: action (request: AReq) {
-              }
-            }
-            ZedBind: bind Zed Charge to PayZ request
-            AlphaBind: bind Alpha Charge to PayA request
             """);
 
         await Assert.That(text.IndexOf("Zed: contract", StringComparison.Ordinal)).IsGreaterThan(-1);
         await Assert.That(text.IndexOf("Zed: contract", StringComparison.Ordinal))
             .IsLessThan(text.IndexOf("Alpha: contract", StringComparison.Ordinal));
-        await Assert.That(text.IndexOf("ZedBind:", StringComparison.Ordinal)).IsGreaterThan(-1);
-        await Assert.That(text.IndexOf("ZedBind:", StringComparison.Ordinal))
-            .IsLessThan(text.IndexOf("AlphaBind:", StringComparison.Ordinal));
+        await Assert.That(text).DoesNotContain("bind");
     }
 
     [Test]

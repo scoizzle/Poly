@@ -27,7 +27,7 @@ public sealed class ArtifactCatalog {
     /// emission. Host contributors consult it so their generated action wrappers await the same
     /// entity methods the printer made async.
     /// </summary>
-    public IReadOnlySet<string> AsyncContractEventHandlers { get; set; } =
+    public IReadOnlySet<string> AsyncSubscriptionHookInterfaces { get; set; } =
         new HashSet<string>(StringComparer.Ordinal);
 
     internal void AttachTo(DomainSession session) {

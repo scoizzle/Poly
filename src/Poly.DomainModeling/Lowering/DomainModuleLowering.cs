@@ -102,9 +102,9 @@ public sealed partial class DomainModuleLowering {
         AddNavigationMembers(entity, domain, domainRelationships, metadata, subscriberSubs,
             props, fields, methods);
         var subscriptionHooks = SubscriptionHooksForEntity(domain, entity);
-        if (ContractEventHooks(domain, entity).Count > 0 || subscriptionHooks.Count > 0)
+        if (subscriptionHooks.Count > 0)
             fields.Add(new FieldDefinitionNode(
-                ContractEventVersionNames.FieldName(entity),
+                SubscriptionVersionNames.FieldName(entity),
                 TypeReference.To(typeof(long)),
                 AccessModifier: AccessModifier.Private));
 
@@ -122,15 +122,13 @@ public sealed partial class DomainModuleLowering {
                 .ToHashSet(StringComparer.Ordinal);
         }
 
-        var contractEventHooks = ContractEventHooks(domain, entity);
-
         // ── Actions as void methods ───────────────────────────────
         // Same action name on multiple stages is one C# method that dispatches on
         // CurrentStage. Emitting one method per stage produced illegal duplicate members
         // (FieldService WorkOrder.Cancel on Draft/Scheduled/Blocked).
         var quantifierHelpers = new QuantifierHelperSink();
         AddActionMethods(entity, methods, stageEnumTypeName, postTransitionNotifyStages,
-            previousStageNotifyStages, domain, metadata, provenance, contractEventHooks,
+            previousStageNotifyStages, domain, metadata, provenance,
             quantifierHelpers, targetSubs, subscriptionHooks);
 
         // ── Policies as bool methods ──────────────────────────────

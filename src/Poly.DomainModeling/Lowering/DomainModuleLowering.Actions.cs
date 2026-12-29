@@ -21,7 +21,6 @@ public sealed partial class DomainModuleLowering {
         IReadOnlySet<string>? previousStageNotifyStages,
         Domain domain, INodeMetadataProvider analysis,
         LoweringProvenance? provenance = null,
-        IReadOnlyList<ContractEventHook>? contractEventHooks = null,
         QuantifierHelperSink? quantifierHelpers = null,
         IReadOnlyList<SubscriptionInfo>? targetSubs = null,
         IReadOnlyList<SubscriptionHook>? subscriptionHooks = null) {
@@ -34,49 +33,21 @@ public sealed partial class DomainModuleLowering {
 
         foreach (var group in variants.GroupBy(v => v.Action.Name, StringComparer.Ordinal)) {
             var items = group.ToList();
-            var subscriberPlan = DomainAccess.WorkspaceDomainApi(domain)
-                ? InternalEventFacts.SubscriberPlanForAction(domain, entity, group.Key, [.. items.Select(v => v.Action)])
-                : null;
-            var carriedFields = subscriberPlan is null ? null : InternalEventFacts.CarriedPayloadFieldNames(subscriberPlan);
-            var internalVariantName = subscriberPlan is { IsStateless: false }
-                ? InternalEventFacts.EntityActionMethodName(group.Key)
-                : null;
             if (items.Count == 1) {
                 var (action, source) = items[0];
                 AddActionMethod(entity, action, methods, stageEnumTypeName,
                     postTransitionNotifyStages, previousStageNotifyStages,
                     source, domain, analysis, provenance: provenance,
-                    contractEventHooks: contractEventHooks, quantifierHelpers: quantifierHelpers,
+                    quantifierHelpers: quantifierHelpers,
                     targetSubs: targetSubs,
                     subscriptionHooks: subscriptionHooks,
-                    statelessHelperGuardFields: carriedFields,
                     validateArguments: true);
-                if (internalVariantName is not null) {
-                    AddActionMethod(entity, action, methods, stageEnumTypeName,
-                        postTransitionNotifyStages, previousStageNotifyStages,
-                        source, domain, analysis, provenance: provenance,
-                        contractEventHooks: contractEventHooks, quantifierHelpers: quantifierHelpers,
-                        targetSubs: targetSubs,
-                        subscriptionHooks: subscriptionHooks,
-                        payloadGuardFields: carriedFields,
-                        methodNameOverride: internalVariantName,
-                        internalEventVariant: true);
-                }
                 continue;
             }
 
             AddStageDispatchedActionMethod(entity, items, methods, stageEnumTypeName,
                 postTransitionNotifyStages, previousStageNotifyStages, domain, analysis, provenance,
-                contractEventHooks, quantifierHelpers, targetSubs, subscriptionHooks: subscriptionHooks);
-            if (internalVariantName is not null) {
-                AddStageDispatchedActionMethod(entity, items, methods, stageEnumTypeName,
-                    postTransitionNotifyStages, previousStageNotifyStages, domain, analysis, provenance,
-                    contractEventHooks, quantifierHelpers, targetSubs,
-                    subscriptionHooks: subscriptionHooks,
-                    payloadGuardFields: carriedFields,
-                    methodNameOverride: internalVariantName,
-                    internalEventVariant: true);
-            }
+                quantifierHelpers, targetSubs, subscriptionHooks: subscriptionHooks);
         }
     }
 
@@ -93,19 +64,11 @@ public sealed partial class DomainModuleLowering {
         string? sourceStageName, Domain domain,
         INodeMetadataProvider analysis,
         AccessModifier? access = null, LoweringProvenance? provenance = null,
-        IReadOnlyList<ContractEventHook>? contractEventHooks = null,
         QuantifierHelperSink? quantifierHelpers = null,
         IReadOnlyList<SubscriptionInfo>? targetSubs = null,
-        IReadOnlySet<string>? payloadGuardFields = null,
-        IReadOnlySet<string>? statelessHelperGuardFields = null,
-        string? methodNameOverride = null,
-        bool internalEventVariant = false,
         bool validateArguments = false,
         IReadOnlyList<SubscriptionHook>? subscriptionHooks = null) {
         var isVoid = action.Result is not { Members.Count: > 0 };
-        var hooks = contractEventHooks is null
-            ? []
-            : HooksForAction(contractEventHooks, action);
         var subHooks = subscriptionHooks is null
             ? []
             : SubscriptionHooksForAction(subscriptionHooks, action);
@@ -124,7 +87,7 @@ public sealed partial class DomainModuleLowering {
                 entity, action, validationPlan, actionResultType, domain, analysis));
         // The primary action method of a uniquely defined action may lower its body into a facts method that takes
         // the aggregates its guards and conditions read as parameters (ActionAggregateFacts).
-        var factCandidates = methodNameOverride is null && !internalEventVariant && validateArguments && hooks.Count == 0
+        var factCandidates = validateArguments
             ? ActionAggregateFacts.Candidates(domain, entity, action, analysis)
             : [];
         var factParameters = factCandidates.Count == 0
@@ -138,7 +101,7 @@ public sealed partial class DomainModuleLowering {
             postTransitionNotifyStages, previousStageNotifyStages,
             loweringSourceStage: sourceStageName, guardSourceStage: sourceStageName,
             domain, analysis, isVoid, quantifierHelpers: quantifierHelpers,
-            valuePayloadGuardFields: payloadGuardFields, argumentValidation: validationPlan,
+            argumentValidation: validationPlan,
             aggregateFacts: factParameters);
         var realizedFacts = new List<ActionAggregateFact>();
         if (factParameters is not null) {
@@ -148,7 +111,7 @@ public sealed partial class DomainModuleLowering {
         }
         var actionPath = LoweringSourceLocations.Path(domain, action);
         var actionLocation = LoweringSourceLocations.ForAction(action);
-        var methodName = methodNameOverride ?? action.Name;
+        var methodName = action.Name;
         provenance?.AddMethod(entity.Name, methodName, actionPath, actionLocation);
         provenance?.AddMethod(entity.Name, ActionBodyPrefix + methodName, actionPath, actionLocation);
         provenance?.AnchorSubtree(body, actionPath, actionLocation);
@@ -168,30 +131,9 @@ public sealed partial class DomainModuleLowering {
         var mappedParameters = action.Parameters
             .Select(p => new Parameter(p.Name, MapDomainTypeRef(p.Type, domain, analysis)))
             .ToList();
-        if (!internalEventVariant && DomainAccess.WorkspaceDomainApi(domain)
-            && StatelessActionFacts.IsStateless(domain, entity, action)) {
-            // Receiver-independent payload validation: emit the same body as a static invoker beside
-            // the unchanged instance method, so the Host event bridge can run it with no target row.
-            // The instance method stays the key-addressed action/VM entry and keeps its inline guards.
-            // The static invoker is the internal-event entry, so it guards only carried payload fields.
-            var helperName = StatelessActionFacts.EntityMethodName(action.Name);
-            var helperBody = body;
-            if (statelessHelperGuardFields is not null) {
-                helperBody = BuildFullActionBody(entity, action, stageEnumTypeName,
-                    postTransitionNotifyStages, previousStageNotifyStages,
-                    loweringSourceStage: sourceStageName, guardSourceStage: sourceStageName,
-                    domain, analysis, isVoid, quantifierHelpers: quantifierHelpers,
-                    valuePayloadGuardFields: statelessHelperGuardFields);
-            }
-            AddScopedActionMethods(methods, helperName, returnType, mappedParameters, helperBody,
-                AccessModifier.Internal,
-                staticReceiver: new NamedTypeReference(entity.Name));
-            provenance?.AddMethod(entity.Name, helperName, actionPath, actionLocation);
-        }
-        var dispatch = BuildContractEventDispatch(
-            domain, entity, action, hooks, mappedParameters, new ThisReference(), returnType,
-            stageEnumTypeName, $"{entity.Name}.{action.Name}", analysis, methods,
-            trackVersion: hooks.Count > 0, subscriptionHooks: subHooks);
+        var dispatch = BuildSubscriptionDispatch(
+            domain, entity, action, subHooks, new ThisReference(), returnType,
+            stageEnumTypeName, $"{entity.Name}.{action.Name}", analysis, methods);
         if (realizedFacts.Count > 0) {
             var factsMethodName = ActionAggregateFacts.MethodName(methodName);
             provenance?.AddMethod(entity.Name, factsMethodName, actionPath, actionLocation);
@@ -213,11 +155,9 @@ public sealed partial class DomainModuleLowering {
         AddScopedActionMethods(methods, methodName, returnType,
             mappedParameters,
             body,
-            internalEventVariant
-                ? AccessModifier.Internal
-                : DomainAccess.Demote(
-                    access ?? DomainAccess.ForAction(domain, action), domain,
-                    [.. action.Parameters.Select(p => MapDomainTypeRef(p.Type, domain, analysis)), returnType]),
+            DomainAccess.Demote(
+                access ?? DomainAccess.ForAction(domain, action), domain,
+                [.. action.Parameters.Select(p => MapDomainTypeRef(p.Type, domain, analysis)), returnType]),
             prologue: dispatch.Prologue,
             success: dispatch.Success,
             extraLocals: dispatch.Locals);
@@ -397,12 +337,8 @@ public sealed partial class DomainModuleLowering {
         IReadOnlySet<string>? previousStageNotifyStages,
         Domain domain, INodeMetadataProvider analysis,
         LoweringProvenance? provenance = null,
-        IReadOnlyList<ContractEventHook>? contractEventHooks = null,
         QuantifierHelperSink? quantifierHelpers = null,
         IReadOnlyList<SubscriptionInfo>? targetSubs = null,
-        IReadOnlySet<string>? payloadGuardFields = null,
-        string? methodNameOverride = null,
-        bool internalEventVariant = false,
         IReadOnlyList<SubscriptionHook>? subscriptionHooks = null) {
         var representative = variants[0].Action;
         var paramSignature = DomainAnalysis.ParameterSignature(representative);
@@ -440,10 +376,6 @@ public sealed partial class DomainModuleLowering {
             if (sourceStage is null)
                 entityLevel = action;
         }
-        var hooks = contractEventHooks is null
-            ? []
-            : HooksForAction(contractEventHooks, representative.Name, [.. variants.Select(variant => variant.Action)]);
-        var hasActionHooks = hooks.Count > 0;
         var subHooks = subscriptionHooks is null
             ? []
             : SubscriptionHooksForAction(subscriptionHooks, representative.Name, [.. variants.Select(variant => variant.Action)]);
@@ -466,10 +398,9 @@ public sealed partial class DomainModuleLowering {
                 stageEnumTypeName, postTransitionNotifyStages, previousStageNotifyStages,
                 sourceStageName: null, domain, analysis,
                 access: ActionGroupAccess(domain, variants), provenance: provenance,
-                contractEventHooks: contractEventHooks, quantifierHelpers: quantifierHelpers,
+                quantifierHelpers: quantifierHelpers,
                 targetSubs: targetSubs, subscriptionHooks: subscriptionHooks,
-                payloadGuardFields: payloadGuardFields,
-                methodNameOverride: methodNameOverride, internalEventVariant: internalEventVariant);
+                validateArguments: true);
             return;
         }
 
@@ -512,7 +443,7 @@ public sealed partial class DomainModuleLowering {
                 postTransitionNotifyStages, previousStageNotifyStages,
                 loweringSourceStage: group.Stages[0], guardSourceStage: null,
                 domain, analysis, IsVoidAction(group.Action), names, ResultOverride(group.Action),
-                quantifierHelpers, valuePayloadGuardFields: payloadGuardFields);
+                quantifierHelpers);
             provenance?.AnchorSubtree(
                 branchBody,
                 LoweringSourceLocations.Path(domain, group.Action),
@@ -530,7 +461,7 @@ public sealed partial class DomainModuleLowering {
                 postTransitionNotifyStages, previousStageNotifyStages,
                 loweringSourceStage: null, guardSourceStage: null,
                 domain, analysis, IsVoidAction(entityLevel), names, ResultOverride(entityLevel),
-                quantifierHelpers, valuePayloadGuardFields: payloadGuardFields);
+                quantifierHelpers);
             provenance?.AnchorNodes(
                 tail.Nodes,
                 LoweringSourceLocations.Path(domain, entityLevel),
@@ -552,19 +483,16 @@ public sealed partial class DomainModuleLowering {
         var mappedParameters = representative.Parameters
             .Select(p => new Parameter(p.Name, MapDomainTypeRef(p.Type, domain, analysis)))
             .ToList();
-        var dispatch = BuildContractEventDispatch(
-            domain, entity, representative, hooks, mappedParameters, new ThisReference(), returnType,
-            stageEnumTypeName, $"{entity.Name}.{representative.Name}", analysis, methods,
-            trackVersion: hasActionHooks, subscriptionHooks: subHooks);
-        var methodName = methodNameOverride ?? representative.Name;
+        var dispatch = BuildSubscriptionDispatch(
+            domain, entity, representative, subHooks, new ThisReference(), returnType,
+            stageEnumTypeName, $"{entity.Name}.{representative.Name}", analysis, methods);
+        var methodName = representative.Name;
         AddScopedActionMethods(methods, methodName, returnType,
             mappedParameters,
             new Block(nodes, locals),
-            internalEventVariant
-                ? AccessModifier.Internal
-                : DomainAccess.Demote(
-                    ActionGroupAccess(domain, variants), domain,
-                    [.. representative.Parameters.Select(p => MapDomainTypeRef(p.Type, domain, analysis)), returnType]),
+            DomainAccess.Demote(
+                ActionGroupAccess(domain, variants), domain,
+                [.. representative.Parameters.Select(p => MapDomainTypeRef(p.Type, domain, analysis)), returnType]),
             prologue: dispatch.Prologue.Count == 0 ? null : dispatch.Prologue,
             success: dispatch.Success.Count == 0 ? null : dispatch.Success,
             extraLocals: dispatch.Locals.Count == 0 ? null : dispatch.Locals);

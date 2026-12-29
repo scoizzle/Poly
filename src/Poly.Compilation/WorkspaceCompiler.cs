@@ -206,7 +206,7 @@ public sealed class WorkspaceCompiler {
                 completed[node.Index] = recompiled with { SubscriptionHooks = hooks };
             }
         }
-        WorkspaceCSharpGenerator.ReprintAsyncContractEventProducers(completed);
+        WorkspaceCSharpGenerator.ReprintAsyncSubscriptionProducers(completed);
         return new WorkspaceCompileResult(completed);
     }
 

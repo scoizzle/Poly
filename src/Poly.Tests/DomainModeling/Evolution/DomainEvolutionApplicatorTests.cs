@@ -1483,24 +1483,21 @@ public class DomainEvolutionApplicatorTests {
     }
 
     [Test]
-    public async Task Apply_RemoveImportedContractChange_RemovesContractAndBindings() {
+    public async Task Apply_RemoveImportedContractChange_RemovesContract() {
         var contract = new ImportedContract("CrmContract", ContractSourceKind.ExternalProvider, "crm://api/ticket", "v1", []);
-        var binding = new ContractBinding("MyBinding", "CrmContract", "GetTicket", "SomeAction", "param", []);
         var start = DomainTestFactory.Create("Test", [], []) with {
-            ImportedContracts = [contract],
-            ContractBindings = [binding]
+            ImportedContracts = [contract]
         };
         var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([new RemoveImportedContractChange("CrmContract")]);
         await Assert.That(result.Succeeded).IsTrue();
         await Assert.That(result.Root.ImportedContracts).IsEmpty();
-        await Assert.That(result.Root.ContractBindings).IsEmpty();
     }
 
     [Test]
     public async Task Apply_AddContractEndpointChange_AddsEndpoint() {
         var contract = new ImportedContract("CrmContract", ContractSourceKind.ExternalProvider, "crm://api/ticket", "v1", []);
         var start = DomainTestFactory.Create("Test", [], []) with { ImportedContracts = [contract] };
-        var endpoint = new ContractEndpoint("GetTicket", ContractEndpointKind.Event, ContractEndpointDirection.Outbound, new DomainTypeReference("Number"));
+        var endpoint = new ContractEndpoint("GetTicket", ContractEndpointKind.Operation, ContractEndpointDirection.Outbound, new DomainTypeReference("Number"));
         var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([new AddContractEndpointChange("CrmContract", endpoint)]);
         await Assert.That(result.Succeeded).IsTrue();
         var updated = result.Root.ImportedContracts.Single(c => c.Name == "CrmContract");
@@ -1510,82 +1507,13 @@ public class DomainEvolutionApplicatorTests {
 
     [Test]
     public async Task Apply_RemoveContractEndpointChange_RemovesEndpoint() {
-        var endpoint = new ContractEndpoint("GetTicket", ContractEndpointKind.Event, ContractEndpointDirection.Outbound, new DomainTypeReference("Number"));
+        var endpoint = new ContractEndpoint("GetTicket", ContractEndpointKind.Operation, ContractEndpointDirection.Outbound, new DomainTypeReference("Number"));
         var contract = new ImportedContract("CrmContract", ContractSourceKind.ExternalProvider, "crm://api/ticket", "v1", [endpoint]);
         var start = DomainTestFactory.Create("Test", [], []) with { ImportedContracts = [contract] };
         var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([new RemoveContractEndpointChange("CrmContract", "GetTicket")]);
         await Assert.That(result.Succeeded).IsTrue();
         var updated = result.Root.ImportedContracts.Single(c => c.Name == "CrmContract");
         await Assert.That(updated.Endpoints).IsEmpty();
-    }
-
-    [Test]
-    public async Task Apply_AddContractBindingChange_AddsBinding() {
-        var textPrimitive = new PrimitiveType("Text", PrimitiveSemantics.Text, []);
-        var endpoint = new ContractEndpoint("GetTicket", ContractEndpointKind.Event, ContractEndpointDirection.Outbound, new DomainTypeReference("Text"));
-        var contract = new ImportedContract("CrmContract", ContractSourceKind.ExternalProvider, "crm://api", "v1", [endpoint]);
-        var action = new Poly.DomainModeling.Ontology.Action("SomeAction", InvocationResult.Void,
-            [new Property("input", new DomainTypeReference("Text"), [])], [], []);
-        var entity = new Entity("MyEntity", [new Property("Name", new DomainTypeReference("Text"), [])], [action], [], []);
-        var start = DomainTestFactory.Create("Test", [entity, textPrimitive], []) with {
-            ImportedContracts = [contract],
-            ContractBindings = []
-        };
-        var change = new AddContractBindingChange("MyBinding", "CrmContract", "GetTicket", "SomeAction", "input");
-        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([change]);
-        await Assert.That(result.Succeeded).IsTrue();
-        await Assert.That(result.Root.ContractBindings.Count).IsEqualTo(1);
-        await Assert.That(result.Root.ContractBindings[0].ContractName).IsEqualTo("CrmContract");
-    }
-
-    [Test]
-    public async Task Apply_RemoveContractBindingChange_RemovesBinding() {
-        var binding = new ContractBinding("MyBinding", "CrmContract", "GetTicket", "SomeAction", "input", []);
-        var start = DomainTestFactory.Create("Test", [], []) with { ContractBindings = [binding] };
-        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([new RemoveContractBindingChange("MyBinding")]);
-        await Assert.That(result.Succeeded).IsTrue();
-        await Assert.That(result.Root.ContractBindings).IsEmpty();
-    }
-
-    [Test]
-    public async Task Apply_AddContractFieldMapChange_AddsFieldMap() {
-        var textPrimitive = new PrimitiveType("Text", PrimitiveSemantics.Text, []);
-        var endpoint = new ContractEndpoint("GetTicket", ContractEndpointKind.Event, ContractEndpointDirection.Outbound, new DomainTypeReference("Text"));
-        var contract = new ImportedContract("CrmContract", ContractSourceKind.ExternalProvider, "crm://api", "v1", [endpoint]);
-        var action = new Poly.DomainModeling.Ontology.Action("SomeAction", InvocationResult.Void,
-            [new Property("input", new DomainTypeReference("Text"), [])], [], []);
-        var entity = new Entity("MyEntity", [new Property("Name", new DomainTypeReference("Text"), [])], [action], [], []);
-        var binding = new ContractBinding("MyBinding", "CrmContract", "GetTicket", "SomeAction", "input", []);
-        var start = DomainTestFactory.Create("Test", [entity, textPrimitive], []) with {
-            ImportedContracts = [contract],
-            ContractBindings = [binding]
-        };
-        var fieldMap = new ContractFieldMap("remoteId", "localId");
-        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([new AddContractFieldMapChange("MyBinding", fieldMap)]);
-        await Assert.That(result.Succeeded).IsTrue();
-        var updated = result.Root.ContractBindings.Single(b => b.Name == "MyBinding");
-        await Assert.That(updated.FieldMaps.Count).IsEqualTo(1);
-        await Assert.That(updated.FieldMaps[0].RemoteFieldName).IsEqualTo("remoteId");
-    }
-
-    [Test]
-    public async Task Apply_RemoveContractFieldMapChange_RemovesFieldMap() {
-        var textPrimitive = new PrimitiveType("Text", PrimitiveSemantics.Text, []);
-        var endpoint = new ContractEndpoint("GetTicket", ContractEndpointKind.Event, ContractEndpointDirection.Outbound, new DomainTypeReference("Text"));
-        var contract = new ImportedContract("CrmContract", ContractSourceKind.ExternalProvider, "crm://api", "v1", [endpoint]);
-        var action = new Poly.DomainModeling.Ontology.Action("SomeAction", InvocationResult.Void,
-            [new Property("input", new DomainTypeReference("Text"), [])], [], []);
-        var entity = new Entity("MyEntity", [new Property("Name", new DomainTypeReference("Text"), [])], [action], [], []);
-        var fieldMap = new ContractFieldMap("remoteId", "localId");
-        var binding = new ContractBinding("MyBinding", "CrmContract", "GetTicket", "SomeAction", "input", [fieldMap]);
-        var start = DomainTestFactory.Create("Test", [entity, textPrimitive], []) with {
-            ImportedContracts = [contract],
-            ContractBindings = [binding]
-        };
-        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([new RemoveContractFieldMapChange("MyBinding", "remoteId")]);
-        await Assert.That(result.Succeeded).IsTrue();
-        var updated = result.Root.ContractBindings.Single(b => b.Name == "MyBinding");
-        await Assert.That(updated.FieldMaps).IsEmpty();
     }
 
     [Test]
@@ -1606,123 +1534,6 @@ public class DomainEvolutionApplicatorTests {
         var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([]);
         await Assert.That(result.Succeeded).IsFalse();
         await Assert.That(result.FailureSummary).Contains("missing a version");
-    }
-
-    [Test]
-    public async Task Apply_ContractIntegrationAnalyzer_DetectsMissingContractForBinding() {
-        var textPrimitive = new PrimitiveType("Text", PrimitiveSemantics.Text, []);
-        var binding = new ContractBinding("MyBinding", "NonExistentContract", "GetTicket", "SomeAction", "input", []);
-        var start = DomainTestFactory.Create("Test", [textPrimitive], []) with { ContractBindings = [binding] };
-        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([]);
-        await Assert.That(result.Succeeded).IsFalse();
-        await Assert.That(result.FailureSummary).Contains("not registered");
-    }
-
-    [Test]
-    public async Task Apply_ContractIntegrationAnalyzer_DetectsMissingEndpointOnBinding() {
-        var textPrimitive = new PrimitiveType("Text", PrimitiveSemantics.Text, []);
-        var contract = new ImportedContract("CrmContract", ContractSourceKind.ExternalProvider, "crm://api", "v1", []);
-        var binding = new ContractBinding("MyBinding", "CrmContract", "NonExistentEndpoint", "SomeAction", "input", []);
-        var start = DomainTestFactory.Create("Test", [textPrimitive], []) with {
-            ImportedContracts = [contract],
-            ContractBindings = [binding]
-        };
-        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([]);
-        await Assert.That(result.Succeeded).IsFalse();
-        await Assert.That(result.FailureSummary).Contains("does not belong");
-    }
-
-    [Test]
-    public async Task Apply_ContractIntegrationAnalyzer_DetectsMissingAction() {
-        var textPrimitive = new PrimitiveType("Text", PrimitiveSemantics.Text, []);
-        var endpoint = new ContractEndpoint("GetTicket", ContractEndpointKind.Event, ContractEndpointDirection.Outbound, new DomainTypeReference("Text"));
-        var contract = new ImportedContract("CrmContract", ContractSourceKind.ExternalProvider, "crm://api", "v1", [endpoint]);
-        var binding = new ContractBinding("MyBinding", "CrmContract", "GetTicket", "NonExistentAction", "input", []);
-        var start = DomainTestFactory.Create("Test", [textPrimitive], []) with {
-            ImportedContracts = [contract],
-            ContractBindings = [binding]
-        };
-        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([]);
-        await Assert.That(result.Succeeded).IsFalse();
-        await Assert.That(result.FailureSummary).Contains("not found");
-    }
-
-    [Test]
-    public async Task Apply_ContractIntegrationAnalyzer_DetectsMissingParameter() {
-        var textPrimitive = new PrimitiveType("Text", PrimitiveSemantics.Text, []);
-        var endpoint = new ContractEndpoint("GetTicket", ContractEndpointKind.Event, ContractEndpointDirection.Outbound, new DomainTypeReference("Text"));
-        var contract = new ImportedContract("CrmContract", ContractSourceKind.ExternalProvider, "crm://api", "v1", [endpoint]);
-        var action = new Poly.DomainModeling.Ontology.Action("MyAction", InvocationResult.Void,
-            [new Property("something", new DomainTypeReference("Text"), [])], [], []);
-        var entity = new Entity("MyEntity", [new Property("Name", new DomainTypeReference("Text"), [])], [action], [], []);
-        var binding = new ContractBinding("MyBinding", "CrmContract", "GetTicket", "MyAction", "missingParam", []);
-        var start = DomainTestFactory.Create("Test", [entity, textPrimitive], []) with {
-            ImportedContracts = [contract],
-            ContractBindings = [binding]
-        };
-        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([]);
-        await Assert.That(result.Succeeded).IsFalse();
-        await Assert.That(result.FailureSummary).Contains("missingParam");
-    }
-
-    [Test]
-    public async Task Apply_ContractIntegrationAnalyzer_DetectsTypeMismatch() {
-        var textPrimitive = new PrimitiveType("Text", PrimitiveSemantics.Text, []);
-        var ticketDataPrimitive = new PrimitiveType("TicketData", PrimitiveSemantics.Text, []);
-        var endpoint = new ContractEndpoint("GetTicket", ContractEndpointKind.Event, ContractEndpointDirection.Outbound, new DomainTypeReference("TicketData"));
-        var contract = new ImportedContract("CrmContract", ContractSourceKind.ExternalProvider, "crm://api", "v1", [endpoint]);
-        var action = new Poly.DomainModeling.Ontology.Action("MyAction", InvocationResult.Void,
-            [new Property("input", new DomainTypeReference("Text"), [])], [], []);
-        var entity = new Entity("MyEntity", [new Property("Name", new DomainTypeReference("Text"), [])], [action], [], []);
-        var binding = new ContractBinding("MyBinding", "CrmContract", "GetTicket", "MyAction", "input", []);
-        var start = DomainTestFactory.Create("Test", [entity, textPrimitive, ticketDataPrimitive], []) with {
-            ImportedContracts = [contract],
-            ContractBindings = [binding]
-        };
-        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([]);
-        await Assert.That(result.Succeeded).IsFalse();
-        await Assert.That(result.FailureSummary).Contains("incompatible");
-    }
-
-    [Test]
-    public async Task ContractDomainObject_SupportsTreeWalk() {
-        var textPrimitive = new PrimitiveType("Text", PrimitiveSemantics.Text, []);
-        var endpoint = new ContractEndpoint("GetTicket", ContractEndpointKind.Event, ContractEndpointDirection.Outbound, new DomainTypeReference("Text"));
-        var contract = new ImportedContract("CrmContract", ContractSourceKind.ExternalProvider, "crm://api", "v1", [endpoint]);
-        var binding = new ContractBinding("MyBinding", "CrmContract", "GetTicket", "SomeAction", "input", [
-            new ContractFieldMap("remoteId", "localId")
-        ]);
-        var domain = DomainTestFactory.Create("Test", [textPrimitive], []) with {
-            ImportedContracts = [contract],
-            ContractBindings = [binding]
-        };
-
-        var children = domain.Children.ToArray();
-        await Assert.That(children).Contains(contract);
-        await Assert.That(children).Contains(binding);
-
-        var contractChildren = contract.Children.ToArray();
-        await Assert.That(contractChildren).Contains(endpoint);
-    }
-
-    [Test]
-    public async Task Apply_ValidContractIntegration_PassesAnalysis() {
-        var textPrimitive = new PrimitiveType("Text", PrimitiveSemantics.Text, []);
-        var endpoint = new ContractEndpoint("GetTicket", ContractEndpointKind.Event, ContractEndpointDirection.Outbound, new DomainTypeReference("Text"));
-        var contract = new ImportedContract("CrmContract", ContractSourceKind.ExternalProvider, "crm://api/ticket", "v1", [endpoint]);
-        var action = new Poly.DomainModeling.Ontology.Action("MyAction", InvocationResult.Void,
-            [new Property("input", new DomainTypeReference("Text"), [])], [], []);
-        var entity = new Entity("MyEntity", [new Property("Name", new DomainTypeReference("Text"), [])], [action], [], []);
-        var binding = new ContractBinding("MyBinding", "CrmContract", "GetTicket", "MyAction", "input", [
-            new ContractFieldMap("remoteId", "localId")
-        ]);
-        var start = DomainTestFactory.Create("Test", [entity, textPrimitive], []) with {
-            ImportedContracts = [contract],
-            ContractBindings = [binding]
-        };
-
-        var result = new DomainEvolution(TestCatalogs.Core, start).ApplyAndAnalyze([]);
-        await Assert.That(result.Succeeded).IsTrue();
     }
 
     [Test]

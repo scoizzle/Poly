@@ -120,31 +120,6 @@ public sealed class SubscriberLoaderCodegenTests {
         Note: entity { Text: Text }
         """;
 
-    private const string SharedTransactionWatch = """
-        domain WatchTx
-        uses sqlite
-
-        public value FiredPayload { note: Text }
-
-        public entity Target key(Id) {
-          Id: Text unique prefixed("tgt_")
-          Note: Text optional
-          Open: stage {
-            public action Fire (note: Text) { transition to Done }
-          }
-          Done: stage { }
-        }
-
-        Owner: entity {
-          Id: Text unique prefixed("own_")
-          Count: Number default(0)
-          targets: many Target
-          when targets Done { assign Count to Count + 1 }
-        }
-
-        TargetFired: event FiredPayload on Target.Fire
-        """;
-
     private const string WatchCreatedTarget = """
         domain WatchCreate
         uses sqlite
@@ -251,42 +226,6 @@ public sealed class SubscriberLoaderCodegenTests {
         var handlers = FileSource(CascadeToOneWay, "CascadeToWatchHandlers.cs");
         var go = MethodSource(handlers, "GoAsync(", "\n    }\n");
         await Assert.That(go).Contains("CascadeToWatchSubscriberLoader.LoadAsync(_db, \"\", \"D.Items\", ct)");
-    }
-
-    [Test]
-    public async Task SharedEventTransaction_LoadsSubscribersInsideTransactionBeforeEntityAction() {
-        var compiled = HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)
-            .Compile([new WorkspaceDocument("watchtx.poly", SharedTransactionWatch)]);
-        await Assert.That(compiled.Succeeded).IsTrue().Because(
-            string.Join("; ", compiled.Diagnostics.Select(diagnostic => $"{diagnostic.Code}: {diagnostic.Message}")));
-        var unit = compiled.Documents.Single(document => Path.GetFileName(document.File) == "watchtx.poly");
-        var handlers = unit.Files.Single(file => file.FileName.EndsWith("Handlers.cs", StringComparison.Ordinal)).Source;
-        var fire = MethodSource(handlers, "FireAsync(", "\n    }\n");
-        var query = fire.IndexOf(".SingleOrDefaultAsync", StringComparison.Ordinal);
-        var transaction = fire.IndexOf("RunEventTransactionAsync", StringComparison.Ordinal);
-        var loader = fire.IndexOf("WatchTxSubscriberLoader.LoadAsync(_db, \"Owner.Targets\", \"\", ct)", StringComparison.Ordinal);
-        var action = fire.IndexOf("entity.Fire(", StringComparison.Ordinal);
-        await Assert.That(query).IsGreaterThanOrEqualTo(0);
-        await Assert.That(transaction).IsGreaterThan(query);
-        await Assert.That(loader).IsGreaterThan(transaction);
-        await Assert.That(action).IsGreaterThan(loader);
-    }
-
-    [Test]
-    public async Task SharedEventTransaction_JoinsAmbientTransactionBeforeRootLoad() {
-        var compiled = HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)
-            .Compile([new WorkspaceDocument("watchtx.poly", SharedTransactionWatch)]);
-        await Assert.That(compiled.Succeeded).IsTrue().Because(
-            string.Join("; ", compiled.Diagnostics.Select(diagnostic => $"{diagnostic.Code}: {diagnostic.Message}")));
-        var unit = compiled.Documents.Single(document => Path.GetFileName(document.File) == "watchtx.poly");
-        var handlers = unit.Files.Single(file => file.FileName.EndsWith("Handlers.cs", StringComparison.Ordinal)).Source;
-        var fire = MethodSource(handlers, "FireAsync(", "\n    }\n");
-        var join = fire.IndexOf("PolyRuntimeStorage.JoinAmbientTransaction(_db);", StringComparison.Ordinal);
-        var query = fire.IndexOf(".SingleOrDefaultAsync", StringComparison.Ordinal);
-        var transaction = fire.IndexOf("RunEventTransactionAsync", StringComparison.Ordinal);
-        await Assert.That(join).IsGreaterThanOrEqualTo(0);
-        await Assert.That(query).IsGreaterThan(join);
-        await Assert.That(transaction).IsGreaterThan(query);
     }
 
     [Test]

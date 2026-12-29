@@ -126,7 +126,6 @@ public class ParityTests {
         Patron: entity {
           Name: Text
           fines: many Fine
-          HasFines: policy { count fines >= 0 }
           AssessByType: action {
             create Fine { Amount: 5 Reason: "TypeCreate" }
           }
@@ -533,8 +532,6 @@ public class ParityTests {
               Name: Text
               parent: Account optional
               children: many Account
-              HasChildren: policy { count children >= 0 }
-              ParentNamed: policy { parent Name != "" }
               Active: stage {
                 AddChild: action { create in children { Name: "x" } }
               }
@@ -548,7 +545,8 @@ public class ParityTests {
         await Assert.That(outcomes[0].State["children"]).IsEqualTo("0");
         await Assert.That(outcomes[1].State["children"]).IsEqualTo("1");
         await Assert.That(outcomes[1].State["parent"]).IsEqualTo("0");
-        await Assert.That(outcomes[2].State["parent"]).IsEqualTo("1");
+        // The unread parent member is dropped; the create-in still links the write-only children collection.
+        await Assert.That(outcomes[2].State["parent"]).IsEqualTo("0");
         await Assert.That(outcomes[2].State["children"]).IsEqualTo("0");
     }
 
@@ -560,8 +558,6 @@ public class ParityTests {
               Name: Text
               parent: Account optional
               children: many Account via parent
-              HasChildren: policy { count children >= 0 }
-              ParentNamed: policy { parent Name != "" }
               Active: stage {
                 AddParent: action { create in parent { Name: "x" } }
               }
@@ -575,10 +571,9 @@ public class ParityTests {
         await Assert.That(outcomes[0].State["parent"]).IsEqualTo("0");
         await Assert.That(outcomes[1].State["parent"]).IsEqualTo("1");
         await Assert.That(outcomes[1].State["children"]).IsEqualTo("0");
-        // The new parent must not point back at the root (a cycle); the declared
-        // pair puts the root in its collection instead.
+        // The unread children collection is dropped; the write-only parent reference stays emitted.
         await Assert.That(outcomes[2].State["parent"]).IsEqualTo("0");
-        await Assert.That(outcomes[2].State["children"]).IsEqualTo("1");
+        await Assert.That(outcomes[2].State["children"]).IsEqualTo("0");
     }
 
     /// <summary>
@@ -699,12 +694,10 @@ public class ParityTests {
             Order: entity {
               Code: Text
               items: many Item
-              HasItems: policy { count items >= 0 }
             }
             Item: entity {
               Name: Text
               order: Order optional
-              HasOrder: policy { order Code != "" }
               Active: stage {
                 Add: action { create in order { Code: "x" } }
               }
@@ -717,7 +710,8 @@ public class ParityTests {
                 side.UseLinked("order");
             });
         await Assert.That(outcomes[2].State["order"]).IsEqualTo("1");
-        await Assert.That(outcomes[3].State["items"]).IsEqualTo("1");
+        // Order.items is unread and dropped; the write-only Item.order reference is what stays.
+        await Assert.That(outcomes[3].State["items"]).IsEqualTo("0");
     }
 
     [Test]

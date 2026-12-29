@@ -19,7 +19,6 @@ internal static class InitialEntryDomains {
           Total: Number range(0, 5) default(0)
           kids: many Kid
           leaves: many Leaf
-          HasLeaves: policy { count leaves >= 0 }
           Make: action { create in kids { } }
           Bump: action { assign Total to Total + 1 }
           {{holderMembers}}
@@ -27,7 +26,6 @@ internal static class InitialEntryDomains {
         Leaf: entity {
           Amount: Number range(0, 10) default(1)
           owner: Holder via leaves optional
-          OwnerPresent: policy { owner Total >= 0 }
         }
         Kid: entity {
           holder: Holder via kids optional

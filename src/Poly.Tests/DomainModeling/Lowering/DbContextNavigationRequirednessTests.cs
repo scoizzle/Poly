@@ -123,8 +123,6 @@ public class DbContextNavigationRequirednessTests {
           Label: Text
           parent: Node optional
           children: many Node via parent
-          HasChildren: policy { count children >= 0 }
-          ParentNamed: policy { parent Label != "" }
         }
         """;
 
@@ -278,14 +276,15 @@ public class DbContextNavigationRequirednessTests {
     }
 
     [Test]
-    public async Task SelfReference_ParentAndChildrenVia_IsOneForeignKey_Optional() {
+    public async Task SelfReference_DroppedChildrenKeepsWriteOnlyParentAsOneForeignKey_Optional() {
         using var m = await Build(SelfTree);
         var keys = m.Entity("Node").GetForeignKeys().ToList();
         await Assert.That(keys.Count).IsEqualTo(1);
         await Assert.That(keys[0].IsRequired).IsFalse();
         await Assert.That(keys[0].DeleteBehavior).IsEqualTo(DeleteBehavior.ClientSetNull);
         await Assert.That(keys[0].DependentToPrincipal!.Name).IsEqualTo("Parent");
-        await Assert.That(keys[0].PrincipalToDependent!.Name).IsEqualTo("Children");
+        // Children is an unread collection, so the entity drops it and EF maps only the write-only Parent.
+        await Assert.That(keys[0].PrincipalToDependent).IsNull();
     }
 
     // ── fail closed ──────────────────────────────────────────────────────────────────────────────────
@@ -545,7 +544,6 @@ public class DbContextNavigationRequirednessTests {
           Id: Text unique prefixed("link_")
           docId: Text
           doc: DomainDocument via binding
-          DocPresent: policy { doc Id != "" }
         }
         Holder: entity key(Id) {
           Id: Text unique prefixed("hold_")
@@ -602,10 +600,14 @@ public class DbContextNavigationRequirednessTests {
         m.Db.ChangeTracker.Clear();
 
         using var context = m.NewContext();
-        var loaded = GeneratedEntity.LoadWithInclude(m, context, "ReferenceLink", "Doc");
+        // ReferenceLink.doc is unread and dropped; the scalar FK DocId remains the user-visible link.
+        var loaded = GeneratedEntity.LoadSingle(m, context, "ReferenceLink");
         await Assert.That(GeneratedEntity.Property(loaded, "DocId")).IsEqualTo("doc_1");
-        var reloadedDocument = GeneratedEntity.Property(loaded, "Doc")!;
-        await Assert.That(GeneratedEntity.Property(reloadedDocument, "Id")).IsEqualTo("doc_1");
+        await Assert.That(GeneratedEntity.Type(m, "ReferenceLink").GetProperty("Doc",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic)).IsNull();
+        var documentWithBinding = GeneratedEntity.LoadWithInclude(m, context, "DomainDocument", "Binding");
+        var binding = GeneratedEntity.Property(documentWithBinding, "Binding")!;
+        await Assert.That(GeneratedEntity.Property(binding, "DocId")).IsEqualTo("doc_1");
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────────────────────────────

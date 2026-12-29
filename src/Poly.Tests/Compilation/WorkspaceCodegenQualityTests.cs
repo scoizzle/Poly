@@ -156,7 +156,6 @@ public sealed class WorkspaceCodegenQualityTests {
               subtitle: Text optional
               slug: Text unique
               entries: many Entry
-              HasEntries: policy { count entries > 0 }
               public action Read (query: Text) { }
               public action Rename (title: Text) { assign title to title }
             }
@@ -179,11 +178,10 @@ public sealed class WorkspaceCodegenQualityTests {
         await Assert.That(page).DoesNotContain("ExistsWithSlug(");
         await Assert.That(page).DoesNotContain("ExistsWithslug");
         await Assert.That(Source("PagesDbContext.cs")).Contains("b.HasIndex(x => x.Slug).IsUnique()");
-        await Assert.That(page).Contains("private IReadOnlyList<Entry>? _entriesView;");
-        await Assert.That(page).DoesNotContain("private readonly IReadOnlyList<Entry> _entriesView;");
-        await Assert.That(page).Contains("get => this._entriesView ?? (this._entriesView = this._entries.AsReadOnly());");
-        await Assert.That(page.Split("AsReadOnly").Length - 1).IsEqualTo(1);
-        await Assert.That(page).DoesNotContain("get => new List<Entry>(this._entries)");
+        // The unread one-way collection navigation is dropped, so no collection field or view remains.
+        await Assert.That(page).DoesNotContain("Entries");
+        await Assert.That(page).DoesNotContain("_entriesView");
+        await Assert.That(page).DoesNotContain("AsReadOnly");
         await Assert.That(page).DoesNotContain("System.Collections.IList");
         await Assert.That(page).DoesNotContain("!(");
         await Assert.That(page).DoesNotContain("this._entries.Clear();");

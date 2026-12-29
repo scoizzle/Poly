@@ -11,7 +11,7 @@ public sealed class CatalogIndexTests {
         Patron: entity {
           Name: Text
           fines: many Fine
-          HasFines: policy { count fines >= 0 }
+          AddFine: action { create in fines { Amount: 1 } }
           Active: stage {
             AssessByType: action { }
           }
@@ -99,6 +99,7 @@ public sealed class CatalogIndexTests {
         var expected = PropertyOn(index.Tree("Patron")!, "Fines");
 
         await Assert.That(index.Navigation("Patron", "Fines")).IsSameReferenceAs(expected);
+        await Assert.That(expected.AccessModifier).IsEqualTo(Poly.Introspection.AccessModifier.Internal);
     }
 
     [Test]

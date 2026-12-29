@@ -223,7 +223,6 @@ public class OptionalRequirednessTests {
               Name: Text
               assignedTasks: many ReqViaTask via assignedTo
               reviewTasks: many ReqViaTask via reviewedBy
-              HasAssignedTasks: policy { count assignedTasks >= 0 }
               Assign: action (reviewer: ReqViaPerson) {
                 create in assignedTasks { Title: "t" reviewedBy: reviewer }
               }
@@ -232,8 +231,6 @@ public class OptionalRequirednessTests {
               Title: Text
               assignedTo: ReqViaPerson
               reviewedBy: ReqViaPerson
-              AssignedPresent: policy { assignedTo Name != "" }
-              ReviewedPresent: policy { reviewedBy Name != "" }
             }
             """;
         await Assert.That(Diagnose(Dsl)).IsEmpty();
@@ -245,7 +242,9 @@ public class OptionalRequirednessTests {
             side.UseLinked("assignedTasks");
         });
         await Assert.That(outcomes[3].Success).IsTrue();
-        await Assert.That(outcomes[4].State["assignedTo"]).IsEqualTo("1");
+        await Assert.That(outcomes[3].State["assignedTasks"]).IsEqualTo("1");
+        // The plan drops the unread assignedTo member; the write-only reviewedBy back-reference stays emitted.
+        await Assert.That(outcomes[4].State["assignedTo"]).IsEqualTo("0");
         await Assert.That(outcomes[4].State["reviewedBy"]).IsEqualTo("1");
     }
 

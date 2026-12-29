@@ -107,8 +107,6 @@ public partial class MinimalApiGeneratorTests {
               Code: Text
               lines: many Line
               note: Note optional
-              HasLines: policy { count lines >= 0 }
-              HasNote: policy { note Body != "" }
             }
             """);
         var program = Render(d);
@@ -117,14 +115,18 @@ public partial class MinimalApiGeneratorTests {
 
         await Assert.That(detail).Contains("AsNoTracking()");
         await Assert.That(detail).Contains("new OrderReadDto(");
-        await Assert.That(detail).Contains("__row.Lines.Select(");
-        await Assert.That(detail).Contains("new LineReadDto(");
+        // The unread Lines collection is dropped from the entity but projected by its FK.
+        await Assert.That(detail).Contains("db.Lines.Where(");
+        await Assert.That(detail).Contains("new LineReadDto(__c1.Qty)");
+        await Assert.That(detail).DoesNotContain("__row.Lines");
         await Assert.That(detail).Contains("new NoteReadDto(");
         await Assert.That(detail.Contains("LoadAsync")).IsFalse();
 
         await Assert.That(list).Contains("AsNoTracking()");
         await Assert.That(list).Contains("new OrderReadDto(");
-        await Assert.That(list).Contains("__row.Lines.Select(");
+        await Assert.That(list).Contains("db.Lines.Where(");
+        await Assert.That(list).Contains("new LineReadDto(__c1.Qty)");
+        await Assert.That(list).DoesNotContain("__row.Lines");
         await Assert.That(list).Contains("new NoteReadDto(");
         await Assert.That(list.Contains("LoadAsync")).IsFalse();
 
@@ -149,7 +151,6 @@ public partial class MinimalApiGeneratorTests {
             public entity Account {
               Name: Text
               hq: owned Address optional
-              HasHq: policy { hq City != "" }
             }
             """);
         var route = HandlerOf(Render(d), "MapGet", "/api/accounts/{id}/hq");

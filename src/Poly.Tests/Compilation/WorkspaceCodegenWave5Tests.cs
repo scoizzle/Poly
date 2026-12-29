@@ -437,7 +437,6 @@ public sealed class WorkspaceCodegenWave5Tests {
               Id: Text unique prefixed("role_")
               label: Text
               principal: Principal
-              HasPrincipal: policy { principal Id != "" }
             }
             """;
         var compiled = Compile(("mcp.poly", source));
@@ -447,7 +446,7 @@ public sealed class WorkspaceCodegenWave5Tests {
         await Assert.That(principal).Contains("public bool SameTenant() => this.Tenant.Id == \"t1\";");
         await Assert.That(principal).DoesNotContain("this.Tenant != null");
         var role = FileOf(compiled, "Mcp", "RoleEntry.cs");
-        await Assert.That(role).Contains("public Mcp.Principal Principal { get; private set; } = null!;");
+        await Assert.That(role).Contains("internal Mcp.Principal Principal { get; private set; } = null!;");
     }
 
     [Test]
@@ -653,7 +652,6 @@ public sealed class WorkspaceCodegenWave5Tests {
             Page: entity key(Id) {
               Id: Text unique
               entries: many Entry
-              HasEntries: policy { count entries > 0 }
               Add: action (body: Text) -> Entry {
                 create in entries { Body: body }
               }
@@ -699,7 +697,10 @@ public sealed class WorkspaceCodegenWave5Tests {
                     var viewField = typeof(Page).GetField("_entriesView", BindingFlags.NonPublic | BindingFlags.Instance)!;
                     if (viewField.GetValue(page) is not null)
                         return "view wrapper was allocated in the constructor";
-                    var property = typeof(Page).GetProperty("Entries")!;
+                    var property = typeof(Page).GetProperty("Entries",
+                        BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!;
+                    if (property.GetMethod is not { IsAssembly: true })
+                        return "write-only collection navigation was not emitted internal";
                     var first = property.GetValue(page)!;
                     var second = property.GetValue(page)!;
                     if (!ReferenceEquals(first, second))

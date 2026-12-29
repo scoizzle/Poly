@@ -169,7 +169,6 @@ public sealed class Wave7BCodegenIdiomsTests {
             Group: entity {
               Label: Text
               owner: Owner optional
-              OwnerPresent: policy { owner Label != "" }
               Draft: stage { }
               Live: stage { }
             }

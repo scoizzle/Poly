@@ -120,8 +120,6 @@ public sealed class CSharpExportCompileTests {
           Total: Number default(0)
           lines: many Line
           main: Line
-          MainPresent: policy { main Qty > 0 }
-          HasLines: policy { count lines >= 0 }
           AddLine: action (qty: Number) {
             create in lines { Qty: qty }
           }
@@ -186,14 +184,14 @@ public sealed class CSharpExportCompileTests {
     }
 
     [Test]
-    public async Task Export_WhenInternalEntityRelatesToInternalEntity_NavigationStaysPublicCreateIsInternalAndCompile() {
+    public async Task Export_WhenInternalEntityRelatesToInternalEntity_WriteOnlyNavigationsAreInternalCreateIsInternalAndCompile() {
         var e = Export(InternalOrderInternalLine);
 
         await Assert.That(e.Type("Order").DeclaredAccessibility).IsEqualTo(Accessibility.Internal);
         await Assert.That(e.Type("Line").DeclaredAccessibility).IsEqualTo(Accessibility.Internal);
         var order = e.Type("Order");
-        await Assert.That(order.GetMembers("Lines").Single().DeclaredAccessibility).IsEqualTo(Accessibility.Public);
-        await Assert.That(order.GetMembers("Main").Single().DeclaredAccessibility).IsEqualTo(Accessibility.Public);
+        await Assert.That(order.GetMembers("Lines").Single().DeclaredAccessibility).IsEqualTo(Accessibility.Internal);
+        await Assert.That(order.GetMembers("Main").Single().DeclaredAccessibility).IsEqualTo(Accessibility.Internal);
         var creates = order.GetMembers().OfType<IMethodSymbol>()
             .Where(m => m.Name.StartsWith("Create", StringComparison.Ordinal)).ToArray();
         await Assert.That(creates.Length).IsGreaterThan(0);
@@ -344,23 +342,22 @@ public sealed class CSharpExportCompileTests {
             Line: entity {
               Qty: Number range(1, 100)
               order: Order via lines
-              HasOrder: policy { order Code != "" }
             }
 
             public entity Order {
               Code: Text unique length(3, 8)
               lines: many owned Line
-              HasLines: policy { count lines >= 0 }
               public action AddLine (qty: Number) { create in lines { Qty: qty } }
             }
             """);
 
         await Assert.That(e.Type("Order").GetMembers("Lines").Single().DeclaredAccessibility).IsEqualTo(Accessibility.Internal);
-        await Assert.That(e.Type("Line").GetMembers("Order").Single().DeclaredAccessibility).IsEqualTo(Accessibility.Public);
+        // Line.order is unread and dropped; the write-only collection maps with an unnamed inverse.
+        await Assert.That(e.Type("Line").GetMembers("Order")).IsEmpty();
         // #526: Create no longer takes the internal Line collection, so it exposes no internal type and stays public.
         await Assert.That(e.Methods("Order", "Create").Single().DeclaredAccessibility).IsEqualTo(Accessibility.Public);
         await Assert.That(e.Methods("Order", "CreateLines").Single().DeclaredAccessibility).IsEqualTo(Accessibility.Internal);
-        await Assert.That(DbContextText(e)).Contains("b.HasMany(e => e.Lines).WithOne(i => i.Order)");
+        await Assert.That(DbContextText(e)).Contains("b.HasMany(e => e.Lines).WithOne()");
         await Assert.That(e.Diagnostics).IsEmpty();
     }
 
@@ -375,21 +372,20 @@ public sealed class CSharpExportCompileTests {
             Order: entity {
               Code: Text unique length(3, 8)
               lines: many Line
-              HasLines: policy { count lines >= 0 }
             }
 
             public entity Line {
               Qty: Number range(1, 100)
               order: Order
-              HasOrder: policy { order Code != "" }
             }
             """);
 
         await Assert.That(e.Type("Line").GetMembers("Order").Single().DeclaredAccessibility).IsEqualTo(Accessibility.Internal);
-        await Assert.That(e.Type("Order").GetMembers("Lines").Single().DeclaredAccessibility).IsEqualTo(Accessibility.Public);
+        // Order.lines is an unread collection and is dropped; only the write-only Line.order remains.
+        await Assert.That(e.Type("Order").GetMembers("Lines")).IsEmpty();
         await Assert.That(e.Methods("Line", "Create").Single().DeclaredAccessibility).IsEqualTo(Accessibility.Internal);
         var db = DbContextText(e);
-        await Assert.That(db).Contains("b.HasOne(e => e.Order).WithMany(i => i.Lines)");
+        await Assert.That(db).Contains("b.HasOne(e => e.Order).WithMany()");
         await Assert.That(e.Diagnostics).IsEmpty();
     }
 
@@ -415,11 +411,11 @@ public sealed class CSharpExportCompileTests {
             {{owner}} {
               Code: Text unique length(3, 8)
               lines: many Line
-              HasLines: policy { count lines >= 0 }
             }
             """);
 
-        await Assert.That(e.Type("Order").GetMembers("Lines").Single().DeclaredAccessibility).IsEqualTo(Accessibility.Public);
+        // An unread one-way collection is dropped from the entity and mapped through a shadow FK only.
+        await Assert.That(e.Type("Order").GetMembers("Lines")).IsEmpty();
         var db = DbContextText(e);
         await Assert.That(db).DoesNotContain("b.HasMany(");
         await Assert.That(db).DoesNotContain("b.HasOne(");
@@ -430,7 +426,7 @@ public sealed class CSharpExportCompileTests {
     [Arguments("public entity", "public entity")]
     [Arguments("", "")]
     [Arguments("", "public entity")]
-    public async Task Export_WhenSingularNavigationIsNotPublicOwnerToInternalTarget_EmitsNoExplicitMapping(string ownerHeader, string targetHeader) {
+    public async Task Export_WhenSingularNavigationIsNotPublicOwnerToInternalTarget_EmitsExplicitMappingForWriteOnlyNavigation(string ownerHeader, string targetHeader) {
         var owner = ownerHeader.Length == 0 ? "Order: entity" : ownerHeader + " Order";
         var target = targetHeader.Length == 0 ? "Receipt: entity" : targetHeader + " Receipt";
         var e = ExportHost($$"""
@@ -445,14 +441,13 @@ public sealed class CSharpExportCompileTests {
             {{owner}} {
               Code: Text unique length(3, 8)
               receipt: one Receipt
-              ReceiptPresent: policy { receipt Note != "" }
             }
             """);
 
-        await Assert.That(e.Type("Order").GetMembers("Receipt").Single().DeclaredAccessibility).IsEqualTo(Accessibility.Public);
+        await Assert.That(e.Type("Order").GetMembers("Receipt").Single().DeclaredAccessibility).IsEqualTo(Accessibility.Internal);
         var db = DbContextText(e);
+        await Assert.That(db).Contains("b.HasOne(e => e.Receipt).WithMany()");
         await Assert.That(db).DoesNotContain("b.HasMany(");
-        await Assert.That(db).DoesNotContain("b.HasOne(");
         await Assert.That(e.Diagnostics).IsEmpty();
     }
 
@@ -481,7 +476,6 @@ public sealed class CSharpExportCompileTests {
               Code: Text unique length(3, 8)
               Total: Number default(0)
               lines: many Line
-              HasLines: policy { count lines >= 0 }
               Pay: action (bill: Money) { assign Total to Total + 1 }
             }
             """);
@@ -490,9 +484,10 @@ public sealed class CSharpExportCompileTests {
         await Assert.That(e.AllText).Contains($"namespace {domainName};");
         // By metadata name: a referenced assembly may declare its own global `Program`.
         var ownerType = e.Compilation.GetTypeByMetadataName($"{domainName}.{owner}")!;
-        await Assert.That(ownerType.GetMembers("Lines").Single().DeclaredAccessibility).IsEqualTo(Accessibility.Internal);
+        // The unread collection is dropped from the entity and mapped through the shadow FK.
+        await Assert.That(ownerType.GetMembers("Lines")).IsEmpty();
         await Assert.That(ownerType.GetMembers("Pay").OfType<IMethodSymbol>().Single().DeclaredAccessibility).IsEqualTo(Accessibility.Internal);
-        await Assert.That(db).Contains("b.HasMany(e => e.Lines).WithOne()");
+        await Assert.That(db).Contains("HasOne<");
         await Assert.That(e.AllText).Contains($"internal class {domainName}DbContext");
         await Assert.That(e.AllText).Contains("internal record PayDto");
         await Assert.That(e.Diagnostics).IsEmpty();

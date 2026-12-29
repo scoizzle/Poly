@@ -115,9 +115,15 @@ public sealed class WorkspaceSubscriptionTests {
         var integration = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceIntegration.cs").Text;
         await Assert.That(integration).Contains("SubscriberAdapter");
         await Assert.That(integration).Contains("HandleAsync(string aggregateId, long version");
+        await Assert.That(integration).Contains(
+            "public async global::System.Threading.Tasks.Task<DomainResult> HandleAsync(string aggregateId, long version, global::System.Threading.CancellationToken ct = default)");
+        await Assert.That(integration).Contains(
+            "return await actions.ApplyTrackerRunPublishedAsync(aggregateId, version, ct, checkTracked: !ownsDb).ConfigureAwait(false);");
+        await Assert.That(integration).DoesNotContain("GetAwaiter().GetResult()");
         var (_, files) = CompileWorkspaceAssembly(compiled);
         var producerTypes = files["Producer/Poly.Types.cs"];
-        await Assert.That(producerTypes).Contains("HandleAsync(");
+        await Assert.That(producerTypes).Contains(
+            "Task<DomainResult> HandleAsync(string aggregateId, long version, CancellationToken ct = default);");
         await Assert.That(producerTypes).DoesNotContain("IHandler");
         await Assert.That(files["Producer/ProducerHandlers.cs"]).Contains("Subscriber");
         await Assert.That(files["Host/WorkspaceHost.cs"]).DoesNotContain("EventDispatcher");
@@ -168,6 +174,10 @@ public sealed class WorkspaceSubscriptionTests {
             """;
         var (assembly, files) = CompileWorkspaceAssembly(compiled, probe);
         await Assert.That(files["Producer/ProducerHandlers.cs"]).Contains(", ct)");
+        await Assert.That(files["Producer/Run.cs"]).Contains("CancellationToken ct = default");
+        await Assert.That(files["Producer/Run.cs"]).Contains("await ");
+        await Assert.That(files["Producer/Run.cs"]).Contains("HandleAsync(");
+        await Assert.That(files["Producer/Run.cs"]).Contains(", ct)");
         var result = assembly.GetType("SubscriptionProbe.Probe")!.GetMethod("Execute")!.Invoke(null, null) as string;
         await Assert.That(result).IsEqualTo("ok");
     }

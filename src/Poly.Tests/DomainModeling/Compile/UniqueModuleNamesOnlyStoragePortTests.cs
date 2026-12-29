@@ -34,28 +34,33 @@ public class UniqueModuleNamesOnlyStoragePortTests {
     }
 
     [Test]
-    public async Task Create_WhenPortHasTheKey_DoesNotProbeAndLeavesUniquenessToSave() {
+    public async Task Create_WhenKeyAlreadyExists_AcceptsAndLeavesUniquenessToSave() {
         var assembly = WhenAnySimulatePrintAgreeTests.CompileGenerated(Lower(Dsl), "UniqueOnlyPortCreate");
-        var port = new RecordingPort();
-        port.Seed("Lab.Widget", "Code", "A");
-
         var type = assembly.GetType("Widget")!;
-        var result = ExportedCSharp.InvokeCreate(type, ("code", "A"));
+        var create = type.GetMethods(PrintedMembers.Any)
+            .Single(m => m.Name == "Create" && m.IsStatic);
+        // Create takes no IStoragePort, so there is no probe path to touch.
+        await Assert.That(create.GetParameters().Any(p =>
+            string.Equals(p.ParameterType.FullName, "Poly.Runtime.IStoragePort", StringComparison.Ordinal))).IsFalse();
+        var first = ExportedCSharp.InvokeCreate(type, ("code", "A"));
+        var second = ExportedCSharp.InvokeCreate(type, ("code", "A"));
 
-        await Assert.That(Success(result)).IsTrue();
-        await Assert.That(port.ExistsCalls).IsEmpty();
+        await Assert.That(Success(first)).IsTrue();
+        await Assert.That(Success(second)).IsTrue();
     }
 
     [Test]
     public async Task Create_WhenKeyIsFree_DoesNotProbeOrRecordOnThePort() {
         var assembly = WhenAnySimulatePrintAgreeTests.CompileGenerated(Lower(Dsl), "UniqueOnlyPortFree");
-        var port = new RecordingPort();
-
         var type = assembly.GetType("Widget")!;
+        var create = type.GetMethods(PrintedMembers.Any)
+            .Single(m => m.Name == "Create" && m.IsStatic);
+        await Assert.That(create.GetParameters().Any(p =>
+            string.Equals(p.ParameterType.FullName, "Poly.Runtime.IStoragePort", StringComparison.Ordinal))).IsFalse();
         var result = ExportedCSharp.InvokeCreate(type, ("code", "A"));
 
         await Assert.That(Success(result)).IsTrue();
-        await Assert.That(port.ExistsCalls).IsEmpty();
+        await Assert.That(create.ReturnType.FullName).Contains("DomainResult");
     }
 
     [Test]

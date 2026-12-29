@@ -1,3 +1,5 @@
+using Poly.Compilation;
+using Poly.Extensions.Product;
 using Poly.Extensions.Storage;
 namespace Poly.Tests.Mcp;
 
@@ -63,6 +65,7 @@ public class UniqueSurvivesExportTests {
         await Assert.That(duplicate.Ok).IsFalse()
             .Because("an export before the executor exists must not leave it lowering without the unique check");
         await Assert.That(duplicate.Summary).Contains("Unique constraint");
+        await Assert.That(duplicate.Summary).Contains("Handle");
     }
 
     /// <summary>
@@ -109,6 +112,7 @@ public class UniqueSurvivesExportTests {
         await Assert.That(duplicate.Ok).IsFalse()
             .Because("two exports around a create must not leave the executor on a lower without the unique check");
         await Assert.That(duplicate.Summary).Contains("Unique constraint");
+        await Assert.That(duplicate.Summary).Contains("Handle");
     }
 
     /// <summary>
@@ -140,12 +144,19 @@ public class UniqueSurvivesExportTests {
         var implicitSource = implicitExport.Content;
         var explicitSource = explicitExport.Content;
 
-        await Assert.That(implicitSource).Contains("Handle");
+        await Assert.That(implicitSource).Contains("public string Handle { get; private set; }");
         await Assert.That(implicitSource).DoesNotContain("ExistsWithHandle")
             .Because("create emits no unique probe; the database unique index enforces it at save");
         await Assert.That(explicitSource).DoesNotContain("ExistsWithHandle");
         await Assert.That(Normalise(implicitSource)).IsEqualTo(Normalise(explicitSource))
             .Because("the MCP overlay makes `uses persistence` implicit, so the export must not depend on it");
+
+        // Save-time uniqueness for the exported model: the generated DbContext maps Handle as a unique index.
+        var host = new HostCompilation(ProductCatalog.Create, ProductCatalog.ImplicitIds).Compile(
+            $"domain Alpha\nuses sqlite\nuses persistence\n{Body}", CompileMode.All, DbmsPack.Sqlite);
+        await Assert.That(host.Success).IsTrue().Because(host.Errors is null ? "" : string.Join("; ", host.Errors));
+        var dbContext = host.Files!.Single(file => file.FileName.EndsWith("DbContext.cs", StringComparison.Ordinal)).Source;
+        await Assert.That(dbContext).Contains("b.HasIndex(x => x.Handle).IsUnique()");
     }
 
     /// <summary>

@@ -48,7 +48,6 @@ public sealed class WorkspaceCodegenAtomicityTests {
           Id: Text unique prefixed("feed_")
           closed: Boolean default(false)
           entries: many PresenceEntry
-          HasEntries: policy { count entries >= 0 }
 
           Close: action () require not closed { assign closed to true }
           Join: action () -> PresenceEntry { create in entries { } }
@@ -229,8 +228,11 @@ public sealed class WorkspaceCodegenAtomicityTests {
 
                     var feed = Must(DocumentFeed.Create());
                     var entry = Must(feed.Join());
-                    if (feed.Entries.Count != 1)
-                        return "join did not add entry";
+                    if (!ReferenceEquals(entry.Document, feed))
+                        return "join did not link the entry to its document";
+                    if (typeof(DocumentFeed).GetProperty("Entries",
+                        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic) is not null)
+                        return "dropped DocumentFeed.entries navigation was still emitted";
                     if (!feed.Close().IsSuccess || !feed.Closed)
                         return "close failed";
                     var leave = entry.Leave();

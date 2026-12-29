@@ -34,12 +34,10 @@ public partial class MinimalApiGeneratorTests {
         Patron: entity {
           Email: Text unique
           loans: many Loan
-          HasLoans: policy { count loans > 0 }
         }
         Loan: entity {
           Days: Number unique
           borrower: Patron via loans
-          HasBorrower: policy { borrower Email != "" }
         }
         """;
 

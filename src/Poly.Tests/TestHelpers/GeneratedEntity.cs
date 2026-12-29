@@ -84,6 +84,9 @@ public static class GeneratedEntity {
     public static void InitializeSubscriptions(object entity) =>
         entity.GetType().GetMethod("InitializeSubscriptions", AnyInstance)!.Invoke(entity, null);
 
+    public static IReadOnlyList<object> LoadAll(EfModel model, DbContext db, string entityName) =>
+        ((IEnumerable)Set(model, db, Type(model, entityName))).Cast<object>().ToList();
+
     public static object LoadSingle(EfModel model, DbContext db, string entityName) =>
         ((IEnumerable)Set(model, db, Type(model, entityName))).Cast<object>().Single();
 

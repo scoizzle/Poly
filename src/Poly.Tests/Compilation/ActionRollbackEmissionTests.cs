@@ -131,7 +131,6 @@ public sealed class ActionRollbackEmissionTests {
         Product: entity key(Id) {
           Id: Text unique prefixed("prod_")
           sold: many Line
-          HasSold: policy { count sold >= 0 }
         }
 
         Line: entity key(Id) {
@@ -139,7 +138,6 @@ public sealed class ActionRollbackEmissionTests {
           Qty: Number range(1, 100)
           cart: Cart
           product: Product
-          ProductRef: policy { product Id != "" }
         }
         """;
 
@@ -681,8 +679,14 @@ public sealed class ActionRollbackEmissionTests {
                         if (cart.Lines.Count != 1)
                             return $"plain action did not retain {cart.Lines.Count} lines";
                     }
-                    if (product.Sold.Count != 2)
-                        return $"plain action did not retain {product.Sold.Count} sold lines";
+                    var soldLines = shop.Carts.SelectMany(cart => cart.Lines).ToList();
+                    if (soldLines.Count != 2)
+                        return $"plain action did not retain {soldLines.Count} sold lines";
+                    if (soldLines.Any(line => !ReferenceEquals(line.Product, product)))
+                        return "plain action did not retain the sold lines' product link";
+                    if (typeof(Product).GetProperty("Sold",
+                        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic) is not null)
+                        return "unread Product.sold navigation was not dropped";
                     return "ok";
                 }
             }

@@ -277,7 +277,6 @@ public partial class MinimalApiGeneratorTests {
               Id: Text unique
               Title: Text
               notes: many Note
-              HasNotes: policy { count notes >= 0 }
               Open: stage { Close: action { transition to Done } }
               Done: stage { }
             }
@@ -301,7 +300,9 @@ public partial class MinimalApiGeneratorTests {
         foreach (var handler in new[] { detail, list }) {
             await Assert.That(handler).Contains("new TicketReadDto(");
             await Assert.That(handler).Contains("__row.CurrentStage");
-            await Assert.That(handler).Contains("new NoteReadDto(__e");
+            // The dropped Notes navigation is still projected by foreign key in one query.
+            await Assert.That(handler).Contains("db.Notes.Where(");
+            await Assert.That(handler).Contains("new NoteReadDto(__c");
             await Assert.That(handler).Contains(".CurrentStage");
         }
     }

@@ -188,6 +188,12 @@ public sealed class SubscriptionHookTests {
                 }
             }
             """;
+        await Assert.That(source).Contains(
+            "Task<DomainResult> HandleAsync(string aggregateId, long version, string carried0, CancellationToken ct = default);");
+        await Assert.That(source).Contains("CancellationToken ct = default");
+        await Assert.That(source).Contains("await ");
+        await Assert.That(source).Contains("HandleAsync(");
+        await Assert.That(source).Contains(", ct)");
         var assembly = CompileAndLoad("ProducerHookProbe", [source, probe]);
         var runner = assembly.GetType("HookProbe.Runner")!;
         var task = (Task<string>)runner.GetMethod("Execute")!.Invoke(null, null)!;

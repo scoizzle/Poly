@@ -183,7 +183,6 @@ public class ContributedMethodTests {
         Proposal: entity {
           Note: Text optional
           document: Document
-          DocumentPresent: policy { document Code != "" }
           Open: stage { Accept: action { transition to Accepted } }
           Accepted: stage { }
         }

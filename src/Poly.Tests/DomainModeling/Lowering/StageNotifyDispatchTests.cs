@@ -50,7 +50,6 @@ public class StageNotifyDispatchTests {
             domain Workshop
             Widget: entity {
               bin: Bin via widgets optional
-              HasBin: policy { bin is not null }
               Draft: stage {
                 Go: action { transition to Active }
               }
@@ -93,8 +92,6 @@ public class StageNotifyDispatchTests {
             Widget: entity {
               binViaExtras: Bin via extras optional
               bin: Bin via widgets optional
-              HasBin: policy { bin is not null }
-              HasBinViaExtras: policy { binViaExtras is not null }
               Draft: stage {
                 Go: action { transition to Active }
               }

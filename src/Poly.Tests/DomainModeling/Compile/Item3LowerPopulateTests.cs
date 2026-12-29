@@ -212,7 +212,7 @@ public class Item3LowerPopulateTests {
             Patron: entity {
               Name: Text
               fines: many Fine
-              HasFines: policy { count fines >= 0 }
+              AddFine: action { create in fines { Amount: 1 } }
             }
             Fine: entity {
               Amount: Number
@@ -227,6 +227,7 @@ public class Item3LowerPopulateTests {
             .SelectMany(t => t.Properties ?? [])
             .Single(p => p.Name == "Fines");
         await Assert.That(index.Navigation("Patron", "Fines")).IsSameReferenceAs(fines);
+        await Assert.That(fines.AccessModifier).IsEqualTo(Poly.Introspection.AccessModifier.Internal);
     }
 
     [Test]

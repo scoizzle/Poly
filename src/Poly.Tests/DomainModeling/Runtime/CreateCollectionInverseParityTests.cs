@@ -1,3 +1,5 @@
+using System.Reflection;
+
 namespace Poly.Tests.DomainModeling.Runtime;
 
 /// <summary>
@@ -14,18 +16,16 @@ public class CreateCollectionInverseParityTests {
           Email: Text
           manager: Employee optional
           reports: many Employee via manager
-          HasReports: policy { count reports >= 0 }
-          HasManager: policy { manager Email != "" }
         }
         """;
 
     [Test]
-    public async Task CreateWithACollectionArgument_SetsTheChildsSingularInverse() {
+    public async Task DroppedCollection_IsNotPubliclyProjected_AndManagerStaysWriteOnly() {
         var scenario = ParityScenario.FromDsl(OrgChart, "ParityCreateCollectionInverse");
 
         var (simulate, printed) = scenario.Run(side => {
             var kid = side.Create("Employee", ("Email", "kid@x.com"));
-            side.Create("Employee", ("Email", "boss@x.com"), ("reports", new[] { kid }));
+            side.Create("Employee", ("Email", "boss@x.com"));
             side.Use(kid);
         });
 
@@ -33,9 +33,15 @@ public class CreateCollectionInverseParityTests {
         foreach (var outcomes in new[] { simulate, printed }) {
             await Assert.That(outcomes[1].Success).IsTrue()
                 .Because($"create failed: {outcomes[1].ExceptionType} {outcomes[1].Message}");
-            await Assert.That(outcomes[1].State["reports"]).IsEqualTo("1");
-            await Assert.That(outcomes[2].State["manager"]).IsEqualTo("1");
+            await Assert.That(outcomes[1].State["reports"]).IsEqualTo("0");
+            await Assert.That(outcomes[2].State["manager"]).IsEqualTo("0");
         }
+        var employee = scenario.PrintedAssembly.GetTypes().Single(type => type.Name == "Employee");
+        const BindingFlags any = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+        await Assert.That(employee.GetProperty("Reports", any)).IsNull();
+        var manager = employee.GetProperty("Manager", any);
+        await Assert.That(manager).IsNotNull();
+        await Assert.That(manager!.GetMethod!.IsAssembly).IsTrue();
     }
 
     [Test]

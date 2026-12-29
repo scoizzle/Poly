@@ -246,6 +246,7 @@ public class DbContextConcurrencyTests {
           Id: Text unique prefixed("ln_")
           basket: Basket
           product: Product
+          BasketOpen: policy { basket closed == false }
         }
         """;
 
@@ -264,6 +265,7 @@ public class DbContextConcurrencyTests {
           Id: Text unique prefixed("doc_")
           unreadable: Boolean default(false)
           shard: Shard
+          ShardActive: policy { shard deleted == false }
           IsUnreadable: policy { unreadable }
           FailLoad: action { assign unreadable to true }
         }
@@ -279,6 +281,7 @@ public class DbContextConcurrencyTests {
           isComplete: Boolean default(false)
           problems: many CoverageProblem
           entries: many CoverageEntry
+          HasProblems: policy { count problems >= 0 }
           CompleteHasNoProblems: policy { not isComplete or count problems == 0 }
           CompleteHasNoUnaccounted: policy { not isComplete or count entries where state == "Unmapped" == 0 }
           MarkComplete: action require CompleteHasNoUnaccounted { assign isComplete to true }
@@ -292,6 +295,7 @@ public class DbContextConcurrencyTests {
           Id: Text unique prefixed("cprob_")
           kind: Text
           report: CoverageReport
+          ReportRef: policy { report revision > 0 }
         }
 
         CoverageEntry: entity key(Id) {
@@ -393,6 +397,7 @@ public class DbContextConcurrencyTests {
           Id: Text unique
           Name: Text default("")
           principals: many Principal
+          HasPrincipals: policy { count principals >= 0 }
           AddPrincipal: action (pid: Text) -> Principal {
             create in principals { Id: pid }
           }
@@ -401,6 +406,7 @@ public class DbContextConcurrencyTests {
         Principal: entity {
           Id: Text unique
           tenant: Tenant
+          TenantNamed: policy { tenant Name != "" }
           decisions: many AuthDecision
           Authorize: action (allowed: Boolean) {
             create in decisions { Allowed: allowed }
@@ -425,6 +431,8 @@ public class DbContextConcurrencyTests {
           isComplete: Boolean default(false)
           document: Document
           problems: many CoverageProblem
+          DocumentRef: policy { document Id != "" }
+          HasProblems: policy { count problems >= 0 }
           CompleteHasNoProblems: policy { not isComplete or count problems == 0 }
           MarkComplete: action { assign isComplete to true }
           AddProblem: action (kind: Text) -> CoverageProblem {
@@ -436,6 +444,7 @@ public class DbContextConcurrencyTests {
           Id: Text unique prefixed("cprob_")
           kind: Text
           report: CoverageReport
+          ReportRef: policy { report isComplete == false or report isComplete == true }
         }
         """;
 

@@ -16,21 +16,15 @@ internal enum ActivityStage
 internal class Activity
 {
     private Activity() { }
-    private Activity(string subject, DateOnly dueOn, Crm.Opportunity opportunity)
+    private Activity(string subject, DateOnly dueOn)
     {
         this.Subject = subject;
         this.DueOn = dueOn;
-        this.Opportunity = opportunity;
         this.CurrentStage = ActivityStage.Open;
     }
     public string Subject { get; private set; } = default!;
     public DateOnly DueOn { get; private set; }
-    internal Crm.Opportunity Opportunity { get; private set; } = null!;
     public ActivityStage CurrentStage { get; private set; }
-    internal void __SetOpportunity(Crm.Opportunity value)
-    {
-        this.Opportunity = value;
-    }
     internal DomainResult Snooze()
     {
         if (this.CurrentStage != ActivityStage.Open)
@@ -49,7 +43,7 @@ internal class Activity
         this.CurrentStage = ActivityStage.Done;
         return DomainResult.Success();
     }
-    internal static DomainResult<Activity> Create(string subject, Crm.Opportunity opportunity, DateOnly? dueOn = default)
+    internal static DomainResult<Activity> Create(string subject, Opportunity opportunity, DateOnly? dueOn = default)
     {
         if (subject == null)
         {
@@ -60,7 +54,7 @@ internal class Activity
         {
             return DomainResult<Activity>.Failure(DomainFailure.Required("'opportunity' is required.", "Activity.opportunity"));
         }
-        var __created = new Activity(subject, __dueOn, opportunity);
+        var __created = new Activity(subject, __dueOn);
         opportunity.AttachActivities(__created);
         return DomainResult<Activity>.Success(__created);
     }

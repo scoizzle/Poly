@@ -21,6 +21,7 @@ public sealed class ExplicitInversePinsTests {
         Loan: entity {
           Code: Text
           __BORROWER__
+          BorrowerPresent: policy { borrower Flag != "" }
           Draft: stage {
             Overdue: action { transition to Overdue }
           }

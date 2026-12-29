@@ -79,6 +79,14 @@ public sealed partial class EffectLoweringPass {
                 new Syntactic.Not(new Member(resultVar, "IsSuccess")),
                 new Block([FailCreate(resultVar)]))
         };
+        var relationship = _entity.Navigations.FirstOrDefault(nav =>
+            string.Equals(nav.Name, relationshipName, StringComparison.Ordinal));
+        if (relationship is not null
+            && DomainModuleLowering.CapturesCreatedChild(_entity, relationship,
+                _analysis.GetModuleMetadata<NavigationPlanMetadata>())) {
+            nodes.Add(new Invoke(new Member(Subject, "__RecordCreated"),
+                new Member(resultVar, "Value")));
+        }
         if (_context.ActionResultType is NamedTypeReference { TypeArguments.Count: > 0 }) {
             var valueVar = _names.Next("created");
             locals.Add(valueVar);

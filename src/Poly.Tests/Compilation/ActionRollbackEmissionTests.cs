@@ -139,6 +139,7 @@ public sealed class ActionRollbackEmissionTests {
           Qty: Number range(1, 100)
           cart: Cart
           product: Product
+          ProductRef: policy { product Id != "" }
         }
         """;
 

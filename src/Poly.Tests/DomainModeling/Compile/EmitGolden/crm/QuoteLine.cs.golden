@@ -9,26 +9,16 @@ namespace Crm;
 internal class QuoteLine
 {
     private QuoteLine() { }
-    private QuoteLine(long qty, decimal unitPrice, Crm.Product product, Crm.Quote quote)
+    private QuoteLine(long qty, decimal unitPrice, Crm.Product product)
     {
         this.Qty = qty;
         this.UnitPrice = unitPrice;
         this.Product = product;
-        this.Quote = quote;
     }
     public long Qty { get; private set; }
     public decimal UnitPrice { get; private set; }
     internal Crm.Product Product { get; private set; } = null!;
-    internal Crm.Quote Quote { get; private set; } = null!;
-    internal void __SetProduct(Crm.Product value)
-    {
-        this.Product = value;
-    }
-    internal void __SetQuote(Crm.Quote value)
-    {
-        this.Quote = value;
-    }
-    internal static DomainResult<QuoteLine> Create(long qty, decimal unitPrice, Crm.Product product, Crm.Quote quote)
+    internal static DomainResult<QuoteLine> Create(long qty, decimal unitPrice, Crm.Product product, Quote quote)
     {
         if (qty < 1L)
         {
@@ -54,8 +44,6 @@ internal class QuoteLine
         {
             return DomainResult<QuoteLine>.Failure(DomainFailure.Required("'quote' is required.", "QuoteLine.quote"));
         }
-        var __created = new QuoteLine(qty, unitPrice, product, quote);
-        quote.AttachLines(__created);
-        return DomainResult<QuoteLine>.Success(__created);
+        return DomainResult<QuoteLine>.Success(new QuoteLine(qty, unitPrice, product));
     }
 }

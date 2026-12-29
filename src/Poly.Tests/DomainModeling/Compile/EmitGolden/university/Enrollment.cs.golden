@@ -3,6 +3,7 @@
 #nullable enable
 
 using System;
+using System.Collections.Generic;
 using Poly.Runtime;
 
 namespace University;
@@ -17,30 +18,26 @@ internal enum EnrollmentStage
 
 internal class Enrollment
 {
+    private List<Student>? _studentEnrollmentsDroppedSubscribers;
+    private List<Student>? _studentEnrollmentsCompletedSubscribers;
     private int _notifyDepth;
     private Enrollment() { }
-    private Enrollment(DateOnly enrolledOn, DateOnly dueDate, long grade, University.Section section, University.Student student)
+    private Enrollment(DateOnly enrolledOn, DateOnly dueDate, long grade, University.Section section)
     {
         this.EnrolledOn = enrolledOn;
         this.DueDate = dueDate;
         this.Grade = grade;
         this.Section = section;
-        this.Student = student;
         this.CurrentStage = EnrollmentStage.Pending;
     }
     public DateOnly EnrolledOn { get; private set; }
     public DateOnly DueDate { get; private set; }
     public long Grade { get; private set; }
     public University.Section Section { get; private set; } = null!;
-    internal University.Student Student { get; private set; } = null!;
     public EnrollmentStage CurrentStage { get; private set; }
     internal void AttachSection(University.Section child)
     {
         this.Section = child;
-    }
-    internal void __SetStudent(University.Student value)
-    {
-        this.Student = value;
     }
     internal DomainResult Confirm()
     {
@@ -136,17 +133,50 @@ internal class Enrollment
     }
     public bool SectionFull() => this.Section.SeatsTaken >= 1L;
     public bool IsPassing() => this.Grade >= 70L;
+    internal void RegisterStudentEnrollmentsDroppedSubscriber(Student subscriber)
+    {
+        if (this._studentEnrollmentsDroppedSubscribers == null)
+        {
+            this._studentEnrollmentsDroppedSubscribers = new List<Student>();
+        }
+        foreach (var __existing in this._studentEnrollmentsDroppedSubscribers)
+        {
+            if (object.ReferenceEquals(__existing, subscriber))
+            {
+                return;
+            }
+        }
+        this._studentEnrollmentsDroppedSubscribers.Add(subscriber);
+    }
+    internal void RegisterStudentEnrollmentsCompletedSubscriber(Student subscriber)
+    {
+        if (this._studentEnrollmentsCompletedSubscribers == null)
+        {
+            this._studentEnrollmentsCompletedSubscribers = new List<Student>();
+        }
+        foreach (var __existing in this._studentEnrollmentsCompletedSubscribers)
+        {
+            if (object.ReferenceEquals(__existing, subscriber))
+            {
+                return;
+            }
+        }
+        this._studentEnrollmentsCompletedSubscribers.Add(subscriber);
+    }
     internal DomainResult NotifyDroppedSubscribers()
     {
         var __depth = this.EnterNotifyCascade("Dropped");
         try
         {
-            if (this.Student is { } __subscriber0)
+            if (this._studentEnrollmentsDroppedSubscribers != null)
             {
-                var __handlerResult1 = __subscriber0.WhenEachEnrollmentDropped();
-                if (!__handlerResult1.IsSuccess)
+                foreach (var __sub0 in this._studentEnrollmentsDroppedSubscribers)
                 {
-                    return __handlerResult1;
+                    var __handlerResult1 = __sub0.WhenEachEnrollmentDropped();
+                    if (!__handlerResult1.IsSuccess)
+                    {
+                        return __handlerResult1;
+                    }
                 }
             }
             if (this.Section is { } __subscriber2)
@@ -169,17 +199,20 @@ internal class Enrollment
         var __depth = this.EnterNotifyCascade("Completed");
         try
         {
-            if (this.Student is { } __subscriber0)
+            if (this._studentEnrollmentsCompletedSubscribers != null)
             {
-                var __handlerResult1 = __subscriber0.WhenEachEnrollmentCompleted();
-                if (!__handlerResult1.IsSuccess)
+                foreach (var __sub0 in this._studentEnrollmentsCompletedSubscribers)
                 {
-                    return __handlerResult1;
-                }
-                var __handlerResult2 = __subscriber0.WhenEachEnrollmentCompleted(this);
-                if (!__handlerResult2.IsSuccess)
-                {
-                    return __handlerResult2;
+                    var __handlerResult1 = __sub0.WhenEachEnrollmentCompleted();
+                    if (!__handlerResult1.IsSuccess)
+                    {
+                        return __handlerResult1;
+                    }
+                    var __handlerResult2 = __sub0.WhenEachEnrollmentCompleted(this);
+                    if (!__handlerResult2.IsSuccess)
+                    {
+                        return __handlerResult2;
+                    }
                 }
             }
         }
@@ -209,7 +242,7 @@ internal class Enrollment
         }
         return DomainResult.Success();
     }
-    internal static DomainResult<Enrollment> Create(University.Section section, University.Student student, DateOnly? enrolledOn = default, DateOnly? dueDate = default, long? grade = default)
+    internal static DomainResult<Enrollment> Create(University.Section section, Student student, DateOnly? enrolledOn = default, DateOnly? dueDate = default, long? grade = default)
     {
         var __enrolledOn = enrolledOn ?? DateOnly.FromDateTime(DateTime.UtcNow);
         var __dueDate = dueDate ?? DateOnly.FromDateTime(DateTime.UtcNow);
@@ -230,7 +263,7 @@ internal class Enrollment
         {
             return DomainResult<Enrollment>.Failure(DomainFailure.Required("'student' is required.", "Enrollment.student"));
         }
-        var __created = new Enrollment(__enrolledOn, __dueDate, __grade, section, student);
+        var __created = new Enrollment(__enrolledOn, __dueDate, __grade, section);
         section.AttachEnrollments(__created);
         student.AttachEnrollments(__created);
         return DomainResult<Enrollment>.Success(__created);

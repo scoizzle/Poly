@@ -130,7 +130,6 @@ sealed class SimulateSide(Domain domain, IReadOnlySet<string>? recordedException
         foreach (var nav in model.Navigations) {
             var emitted = NavigationPlan(model.Name, nav.Name).Emitted;
             state[nav.Name] = !emitted
-                && nav.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany
                 ? "0"
                 : _exec.LinkedTargets(nav.Name, instance).Count.ToString();
         }
@@ -578,8 +577,7 @@ sealed class PrintedSide(Domain domain, Assembly assembly, IReadOnlySet<string>?
     protected override Dictionary<string, string?> StateOf(object entity, Entity model) {
         var state = model.Properties.ToDictionary(p => p.Name, p => Read(entity, p.Name)?.ToString());
         foreach (var nav in model.Navigations) {
-            if (!NavigationPlan(model.Name, nav.Name).Emitted
-                && nav.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany) {
+            if (!NavigationPlan(model.Name, nav.Name).Emitted) {
                 state[nav.Name] = "0";
                 continue;
             }

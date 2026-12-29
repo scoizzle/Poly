@@ -45,6 +45,7 @@ public partial class MinimalApiGeneratorTests {
             Loan: entity {
               Code: Text unique
               borrower: Patron
+              HasBorrower: policy { borrower Email != "" }
             }
             """);
         var entities = compile.Domain.Types.OfType<Poly.DomainModeling.Ontology.Entity>().ToDictionary(e => e.Name);

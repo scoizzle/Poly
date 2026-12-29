@@ -65,7 +65,7 @@ public class OverloadSweepTests {
     /// </summary>
     private static readonly (string Identity, string Why)[] ExplainedAdditions = [
         ("System.Object.ReferenceEquals(System.Object,System.Object)",
-         "Navigation plan: an unread inverse collection is no longer emitted, so subscription registration uses the registry path whose duplicate guard binds object.ReferenceEquals."),
+         "Navigation plan drops unread child references, so subscriptions whose inverse navigation is dropped resolve their subscriber through the tracked registry, which deduplicates by reference identity."),
     ];
 
     /// <summary>

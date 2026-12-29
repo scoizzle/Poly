@@ -46,7 +46,8 @@ internal class Student
     internal void AttachEnrollments(Enrollment child)
     {
         this._enrollments.Add(child);
-        child.__SetStudent(this);
+        child.RegisterStudentEnrollmentsDroppedSubscriber(this);
+        child.RegisterStudentEnrollmentsCompletedSubscriber(this);
     }
     internal static DomainFailure? __ValidateEnroll(object? offering)
     {
@@ -248,6 +249,19 @@ internal class Student
         var __holds = holds ?? 0L;
         var __completions = completions ?? 0L;
         var __lastGrade = lastGrade ?? 0L;
-        return DomainResult<Student>.Success(new Student(name, email, __maxCredits, __openCredits, __holds, __completions, __lastGrade));
+        var __created = new Student(name, email, __maxCredits, __openCredits, __holds, __completions, __lastGrade);
+        __created.InitializeSubscriptions();
+        return DomainResult<Student>.Success(__created);
+    }
+    internal void InitializeSubscriptions()
+    {
+        foreach (var target in this.Enrollments)
+        {
+            target.RegisterStudentEnrollmentsDroppedSubscriber(this);
+        }
+        foreach (var target in this.Enrollments)
+        {
+            target.RegisterStudentEnrollmentsCompletedSubscriber(this);
+        }
     }
 }

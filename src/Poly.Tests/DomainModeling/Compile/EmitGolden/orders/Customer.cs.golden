@@ -28,7 +28,6 @@ internal class Customer
     internal void AttachOrders(Order child)
     {
         this._orders.Add(child);
-        child.__SetCustomer(this);
     }
     internal DomainResult ShipAll()
     {

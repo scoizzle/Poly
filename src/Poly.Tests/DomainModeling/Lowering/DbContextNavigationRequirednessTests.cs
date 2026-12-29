@@ -124,6 +124,7 @@ public class DbContextNavigationRequirednessTests {
           parent: Node optional
           children: many Node via parent
           HasChildren: policy { count children >= 0 }
+          ParentNamed: policy { parent Label != "" }
         }
         """;
 
@@ -544,6 +545,7 @@ public class DbContextNavigationRequirednessTests {
           Id: Text unique prefixed("link_")
           docId: Text
           doc: DomainDocument via binding
+          DocPresent: policy { doc Id != "" }
         }
         Holder: entity key(Id) {
           Id: Text unique prefixed("hold_")

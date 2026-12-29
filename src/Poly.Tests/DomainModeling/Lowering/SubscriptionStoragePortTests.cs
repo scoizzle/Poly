@@ -107,6 +107,7 @@ public class SubscriptionStoragePortTests {
         uses persistence
         Document: entity {
           proposals: many Proposal
+          HasProposals: policy { count proposals >= 0 }
           Add: action (note: Text) -> Proposal { create in proposals { Note: note } }
           Open: stage { Close: action { transition to Closed } }
           Closed: stage { }

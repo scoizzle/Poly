@@ -265,8 +265,14 @@ public sealed partial class DbContextGenerator {
                 chain = key;
             }
             else {
-                chain = new Invoke(new Member(chain, "HasForeignKey"), new Constant(foreignKeyName));
-                chain = new Invoke(new Member(chain, "HasPrincipalKey"), new Constant(keyName));
+                var fk = new Invoke(new Member(chain, "HasForeignKey"), new Constant(foreignKeyName));
+                var principalTypeName = nav.IsCollection ? entity.Name : nav.TargetEntityName;
+                if (!manyFromDependent)
+                    fk = fk with { TypeArguments = [new TypeReference(anchorEntity.Name)] };
+                var key = new Invoke(new Member(fk, "HasPrincipalKey"), new Constant(keyName));
+                if (!manyFromDependent)
+                    key = key with { TypeArguments = [new TypeReference(principalTypeName)] };
+                chain = key;
             }
         }
         else {

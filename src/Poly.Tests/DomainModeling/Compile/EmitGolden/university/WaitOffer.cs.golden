@@ -3,6 +3,7 @@
 #nullable enable
 
 using System;
+using System.Collections.Generic;
 using Poly.Runtime;
 
 namespace University;
@@ -16,25 +17,17 @@ internal enum WaitOfferStage
 
 internal class WaitOffer
 {
+    private List<Section>? _sectionWaitlistOfferedSubscribers;
+    private List<Section>? _sectionWaitlistCancelledSubscribers;
     private int _notifyDepth;
     private WaitOffer() { }
-    private WaitOffer(University.Student student, University.Section section)
+    private WaitOffer(University.Student student)
     {
         this.Student = student;
-        this.Section = section;
         this.CurrentStage = WaitOfferStage.Queued;
     }
     internal University.Student Student { get; private set; } = null!;
-    internal University.Section Section { get; private set; } = null!;
     public WaitOfferStage CurrentStage { get; private set; }
-    internal void __SetStudent(University.Student value)
-    {
-        this.Student = value;
-    }
-    internal void __SetSection(University.Section value)
-    {
-        this.Section = value;
-    }
     internal DomainResult Seat()
     {
         if (this.CurrentStage != WaitOfferStage.Queued)
@@ -64,17 +57,50 @@ internal class WaitOffer
         }
         return DomainResult.Failure(DomainFailure.Stage("'Cancel' is not valid for the current stage on entity 'WaitOffer'.", "WaitOffer.Cancel"));
     }
+    internal void RegisterSectionWaitlistOfferedSubscriber(Section subscriber)
+    {
+        if (this._sectionWaitlistOfferedSubscribers == null)
+        {
+            this._sectionWaitlistOfferedSubscribers = new List<Section>();
+        }
+        foreach (var __existing in this._sectionWaitlistOfferedSubscribers)
+        {
+            if (object.ReferenceEquals(__existing, subscriber))
+            {
+                return;
+            }
+        }
+        this._sectionWaitlistOfferedSubscribers.Add(subscriber);
+    }
+    internal void RegisterSectionWaitlistCancelledSubscriber(Section subscriber)
+    {
+        if (this._sectionWaitlistCancelledSubscribers == null)
+        {
+            this._sectionWaitlistCancelledSubscribers = new List<Section>();
+        }
+        foreach (var __existing in this._sectionWaitlistCancelledSubscribers)
+        {
+            if (object.ReferenceEquals(__existing, subscriber))
+            {
+                return;
+            }
+        }
+        this._sectionWaitlistCancelledSubscribers.Add(subscriber);
+    }
     internal DomainResult NotifyOfferedSubscribers()
     {
         var __depth = this.EnterNotifyCascade("Offered");
         try
         {
-            if (this.Section is { } __subscriber0)
+            if (this._sectionWaitlistOfferedSubscribers != null)
             {
-                var __handlerResult1 = __subscriber0.WhenAnyWaitOfferOffered();
-                if (!__handlerResult1.IsSuccess)
+                foreach (var __sub0 in this._sectionWaitlistOfferedSubscribers)
                 {
-                    return __handlerResult1;
+                    var __handlerResult1 = __sub0.WhenAnyWaitOfferOffered();
+                    if (!__handlerResult1.IsSuccess)
+                    {
+                        return __handlerResult1;
+                    }
                 }
             }
         }
@@ -89,12 +115,15 @@ internal class WaitOffer
         var __depth = this.EnterNotifyCascade("Cancelled");
         try
         {
-            if (this.Section is { } __subscriber0)
+            if (this._sectionWaitlistCancelledSubscribers != null)
             {
-                var __handlerResult1 = __subscriber0.WhenAllWaitOfferCancelled(__previousStage);
-                if (!__handlerResult1.IsSuccess)
+                foreach (var __sub0 in this._sectionWaitlistCancelledSubscribers)
                 {
-                    return __handlerResult1;
+                    var __handlerResult1 = __sub0.WhenAllWaitOfferCancelled(__previousStage);
+                    if (!__handlerResult1.IsSuccess)
+                    {
+                        return __handlerResult1;
+                    }
                 }
             }
         }
@@ -104,7 +133,7 @@ internal class WaitOffer
         }
         return DomainResult.Success();
     }
-    internal static DomainResult<WaitOffer> Create(University.Student student, University.Section section)
+    internal static DomainResult<WaitOffer> Create(University.Student student, Section section)
     {
         if (student == null)
         {
@@ -114,7 +143,7 @@ internal class WaitOffer
         {
             return DomainResult<WaitOffer>.Failure(DomainFailure.Required("'section' is required.", "WaitOffer.section"));
         }
-        var __created = new WaitOffer(student, section);
+        var __created = new WaitOffer(student);
         section.AttachWaitlist(__created);
         return DomainResult<WaitOffer>.Success(__created);
     }

@@ -78,7 +78,7 @@ public sealed class NavigationDirectionTests {
         await Assert.That(HasPublicProperty(parentOnlyOwner, "Children")).IsTrue();
         await Assert.That(parentOnlyOwner.GetMethod("AttachChildren", any)).IsNotNull();
         await Assert.That(HasPublicProperty(parentOnlyChild, "Parent")).IsFalse();
-        await Assert.That(parentOnlyChild.GetProperty("Parent", any)).IsNotNull();
+        await Assert.That(parentOnlyChild.GetProperty("Parent", any)).IsNull();
         await Assert.That(parentOnlyChild.GetMethod("AttachParent", any)).IsNull();
 
         var childOnlyOwner = model.Entity("ChildOnlyOwner").ClrType;
@@ -104,6 +104,207 @@ public sealed class NavigationDirectionTests {
         await Assert.That(HasPublicProperty(neitherChild, "Owner")).IsFalse();
         await Assert.That(neitherChild.GetProperty("Owner", any)).IsNotNull();
         await Assert.That(neitherChild.GetMethod("AttachOwner", any)).IsNull();
+        await Assert.That(neitherChild.GetMethod("__SetOwner", any)).IsNull();
+        await Assert.That(neitherOwner.GetMethod("__SetChildren", any)).IsNull();
+    }
+
+    [Test]
+    public async Task Directions_ParentOnlyChildCreateLinksThroughParentCollection() {
+        using var model = EfModel.Create(DirectionsFixture, "NavDirections.CreateSig").EnsureSchema();
+        var owner = GeneratedEntity.Create(model, "ParentOnlyOwner", ("Id", "po_1"));
+        var child = GeneratedEntity.Create(model, "ParentOnlyChild", ("Id", "pc_1"), ("parent", owner));
+        model.Db.AddRange(owner, child);
+        await model.Db.SaveChangesAsync();
+        var owners = (System.Collections.IEnumerable)GeneratedEntity.Property(owner, "Children")!;
+        await Assert.That(owners.Cast<object>().Single()).IsSameReferenceAs(child);
+    }
+
+    [Test]
+    public async Task Directions_NeitherWithCreateIn_KeepsOnlyInternalWriteOnlyCollection() {
+        const string dsl = """
+            domain NavNeitherCreateIn
+            uses sqlite
+            uses http
+
+            Owner: entity key(Id) {
+              Id: Text unique prefixed("own_")
+              Name: Text default("")
+              children: many Child
+              Add: action (name: Text) -> Child { create in children { Name: name } }
+            }
+            Child: entity key(Id) {
+              Id: Text unique prefixed("chd_")
+              Name: Text default("")
+              owner: Owner
+            }
+            """;
+        using var model = EfModel.Create(dsl, "NavNeitherCreateIn").EnsureSchema();
+        const BindingFlags any = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+        var owner = model.Entity("Owner").ClrType;
+        var child = model.Entity("Child").ClrType;
+        var childrenProperty = owner.GetProperty("Children", any);
+        await Assert.That(childrenProperty).IsNotNull();
+        await Assert.That(childrenProperty!.GetMethod!.IsPublic).IsFalse();
+        await Assert.That(childrenProperty.GetMethod.IsAssembly).IsTrue();
+        await Assert.That(owner.GetMethod("AttachChildren", any)).IsNull();
+        await Assert.That(owner.GetMethod("__SetChildren", any)).IsNull();
+        await Assert.That(child.GetProperty("Owner", any)).IsNull();
+        await Assert.That(child.GetMethod("AttachOwner", any)).IsNull();
+        await Assert.That(child.GetMethod("__SetOwner", any)).IsNull();
+
+        var result = new HostCompilation(ProductCatalog.Create, ProductCatalog.ImplicitIds)
+            .AddHostId("http").Compile(dsl, CompileMode.All, DbmsPack.Sqlite);
+        await Assert.That(result.Success).IsTrue().Because(result.Errors is null ? "" : string.Join("; ", result.Errors));
+        var program = result.Files!.Single(file => file.FileName == "Program.cs").Source;
+        await Assert.That(program).Contains("db.Children.Where(");
+        await Assert.That(program).Contains("Microsoft.EntityFrameworkCore.EF.Property<int>");
+        await Assert.That(program).DoesNotContain("__row.Children");
+        await Assert.That(program).DoesNotContain("__row.Owner");
+
+        var ownerObject = GeneratedEntity.Create(model, "Owner", ("Id", "own_1"), ("Name", "p"));
+        model.Db.Add(ownerObject);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+        using var context = model.NewContext();
+        var loaded = GeneratedEntity.LoadWithInclude(model, context, "Owner", "Children");
+        GeneratedEntity.Invoke(model, loaded, "Add", ("name", "child"));
+        await context.SaveChangesAsync();
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Children WHERE OwnerPolyId IS NOT NULL")).IsEqualTo("1");
+    }
+
+    [Test]
+    public async Task Directions_ChildOnlyWithCreateIn_DropsParentCollectionAndLinksThroughReference() {
+        const string dsl = """
+            domain NavChildOnlyCreateIn
+            uses sqlite
+
+            Owner: entity key(Id) {
+              Id: Text unique prefixed("own_")
+              Name: Text default("")
+              children: many Child
+              Add: action (name: Text) -> Child { create in children { Name: name } }
+            }
+            Child: entity key(Id) {
+              Id: Text unique prefixed("chd_")
+              Name: Text default("")
+              owner: Owner
+              OwnerNamed: policy { owner Name != "" }
+            }
+            """;
+        using var model = EfModel.Create(dsl, "NavChildOnlyCreateIn").EnsureSchema();
+        const BindingFlags any = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+        var owner = model.Entity("Owner").ClrType;
+        var child = model.Entity("Child").ClrType;
+        await Assert.That(owner.GetProperty("Children", any)).IsNull();
+        await Assert.That(owner.GetMethod("AttachChildren", any)).IsNull();
+        await Assert.That(child.GetProperty("Owner", BindingFlags.Instance | BindingFlags.Public)).IsNotNull();
+        await Assert.That(child.GetMethod("AttachOwner", any)).IsNotNull();
+        var ownerObject = GeneratedEntity.Create(model, "Owner", ("Id", "own_1"), ("Name", "p"));
+        model.Db.Add(ownerObject);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+        using var context = model.NewContext();
+        var result = await InvokeAction(model, context, "OwnerActions", "AddAsync", "own_1", "child");
+        await Assert.That((bool)result.GetType().GetProperty("IsSuccess")!.GetValue(result)!).IsTrue();
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Children WHERE OwnerPolyId IS NOT NULL")).IsEqualTo("1");
+    }
+
+    [Test]
+    public async Task Directions_ChildOnlyVoidCreateIn_PersistsChildThroughReference() {
+        const string dsl = """
+            domain NavChildOnlyVoid
+            uses sqlite
+            uses http
+
+            Owner: entity key(Id) {
+              Id: Text unique prefixed("own_")
+              Name: Text default("")
+              children: many Child
+              Add: action (name: Text) { create in children { Name: name } }
+            }
+            Child: entity key(Id) {
+              Id: Text unique prefixed("chd_")
+              Name: Text default("")
+              owner: Owner
+              OwnerNamed: policy { owner Name != "" }
+            }
+            """;
+        using var model = EfModel.Create(dsl, "NavChildOnlyVoid").EnsureSchema();
+        const BindingFlags any = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+        await Assert.That(model.Entity("Owner").ClrType.GetProperty("Children", any)).IsNull();
+        await Assert.That(model.Entity("Child").ClrType.GetProperty("Owner",
+            BindingFlags.Instance | BindingFlags.Public)).IsNotNull();
+        var ownerObject = GeneratedEntity.Create(model, "Owner", ("Id", "own_1"), ("Name", "p"));
+        model.Db.Add(ownerObject);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+        using var context = model.NewContext();
+        var result = await InvokeAction(model, context, "OwnerActions", "AddAsync", "own_1", "child");
+        await Assert.That((bool)result.GetType().GetProperty("IsSuccess")!.GetValue(result)!).IsTrue();
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Children WHERE OwnerPolyId IS NOT NULL")).IsEqualTo("1");
+    }
+
+    [Test]
+    public async Task Directions_OneToOneDroppedParentSide_CompilesHostThroughInverseForeignKey() {
+        const string dsl = """
+            domain NavOneToOneDropped
+            uses sqlite
+            uses http
+
+            Owner: entity key(Id) {
+              Id: Text unique prefixed("ow_")
+              Name: Text default("")
+              profile: owned Profile optional
+            }
+            Profile: entity key(Id) {
+              Id: Text unique prefixed("pr_")
+              Bio: Text default("")
+              owner: Owner
+              OwnerNamed: policy { owner Name != "" }
+              Rename: action (bio: Text) { assign Bio to bio }
+            }
+            """;
+        using var model = EfModel.Create(dsl, "NavOneToOneDropped").EnsureSchema();
+        const BindingFlags any = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+        await Assert.That(model.Entity("Owner").ClrType.GetProperty("Profile", any)).IsNull();
+        await Assert.That(model.Entity("Profile").ClrType.GetProperty("Owner",
+            BindingFlags.Instance | BindingFlags.Public)).IsNotNull();
+
+        var result = new HostCompilation(ProductCatalog.Create, ProductCatalog.ImplicitIds)
+            .AddHostId("http").Compile(dsl, CompileMode.All, DbmsPack.Sqlite);
+        await Assert.That(result.Success).IsTrue().Because(result.Errors is null ? "" : string.Join("; ", result.Errors));
+        var program = result.Files!.Single(file => file.FileName == "Program.cs").Source;
+        await Assert.That(program).DoesNotContain("parentEntity.Profile");
+        await Assert.That(program).Contains("EF.Property<int>");
+        await Assert.That(program).Contains("public ProfileReadDto? Profile { get; }");
+    }
+
+    [Test]
+    public async Task Directions_NeitherWithoutCreateIn_KeepsOnlyInternalChildReference() {
+        const string dsl = """
+            domain NavNeitherRef
+            uses sqlite
+
+            Owner: entity key(Id) {
+              Id: Text unique prefixed("own_")
+              children: many Child
+            }
+            Child: entity key(Id) {
+              Id: Text unique prefixed("chd_")
+              owner: Owner optional
+            }
+            """;
+        using var model = EfModel.Create(dsl, "NavNeitherRef").EnsureSchema();
+        const BindingFlags any = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+        var owner = model.Entity("Owner").ClrType;
+        var child = model.Entity("Child").ClrType;
+        await Assert.That(owner.GetProperty("Children", any)).IsNull();
+        await Assert.That(owner.GetMethod("AttachChildren", any)).IsNull();
+        var ownerProperty = child.GetProperty("Owner", any);
+        await Assert.That(ownerProperty).IsNotNull();
+        await Assert.That(ownerProperty!.GetMethod!.IsPublic).IsFalse();
+        await Assert.That(child.GetMethod("AttachOwner", any)).IsNull();
+        await Assert.That(child.GetMethod("__SetOwner", any)).IsNull();
     }
 
     [Test]
@@ -399,6 +600,22 @@ public sealed class NavigationDirectionTests {
         await Assert.That(exec.Unlink("children", owner, child).Succeeded).IsTrue();
         await Assert.That(exec.LinkedTargets("children", owner)).IsEmpty();
         await Assert.That(exec.LinkedTargets("owner", child)).IsEmpty();
+    }
+
+    private static async Task<object> InvokeAction(EfModel model, DbContext context, string handlerName,
+        string methodName, params object?[] args) {
+        var type = model.Assembly.GetTypes().Single(t => t.Name == handlerName);
+        var handler = Activator.CreateInstance(type, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+            null, [context], null)!;
+        var method = type.GetMethod(methodName, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException($"No handler method {methodName}.");
+        var parameters = method.GetParameters();
+        var call = new object?[parameters.Length];
+        for (var i = 0; i < parameters.Length; i++)
+            call[i] = i < args.Length ? args[i] : parameters[i].HasDefaultValue ? parameters[i].DefaultValue : CancellationToken.None;
+        var task = (Task)method.Invoke(handler, call)!;
+        await task;
+        return task.GetType().GetProperty("Result")!.GetValue(task)!;
     }
 
     private static string DbContextSource(string dsl) {

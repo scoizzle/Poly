@@ -20,10 +20,6 @@ internal class Delivery
     public long Weight { get; private set; }
     public string Notes { get; private set; } = default!;
     internal Fleet.Truck Truck { get; private set; } = null!;
-    internal void __SetTruck(Fleet.Truck value)
-    {
-        this.Truck = value;
-    }
     internal static DomainFailure? __ValidateConfirm(string notes)
     {
         if (notes == null)

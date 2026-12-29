@@ -1,6 +1,8 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Meaning;
 using Poly.DomainModeling.Ontology;
+using Poly.DomainModeling.Ontology.Effects;
+using Poly.Interpretation;
 
 using AccessModifier = Poly.Introspection.AccessModifier;
 using Syntactic = Poly.AbstractSyntax.Nodes;
@@ -17,15 +19,10 @@ public sealed partial class DomainModuleLowering {
         metadata?.GetModuleMetadata<NavigationPlanMetadata>() is not { } plan
         || plan.IsEmitted(entity.Name, rel.Name);
 
-    /// <summary>Writes a singular navigation: through its public Attach helper when read, or
-    /// through the reserved internal setter when the member is write-only.</summary>
-    internal static Node NavigationWriteStatement(
-        Entity owner, Relationship navigation, Node target, Node value, INodeMetadataProvider? metadata) {
-        var plan = metadata?.GetModuleMetadata<NavigationPlanMetadata>();
-        return plan is null || plan.IsUsed(owner.Name, navigation.Name)
-            ? new Invoke(new Member(target, $"Attach{ToPascalCase(navigation.Name)}"), [value])
-            : new Invoke(new Member(target, $"__Set{ToPascalCase(navigation.Name)}"), [value]);
-    }
+    /// <summary>True when the navigation is read publicly and keeps its public Attach helper.</summary>
+    internal static bool IsNavigationUsed(INodeMetadataProvider? metadata, Entity entity, Relationship rel) =>
+        metadata?.GetModuleMetadata<NavigationPlanMetadata>() is not { } plan
+        || plan.IsUsed(entity.Name, rel.Name);
 
     /// <summary>
     /// Inverse of a create-in to-one initializer: add an already-constructed child
@@ -48,7 +45,11 @@ public sealed partial class DomainModuleLowering {
         List<MethodDefinitionNode> methods) {
         var targetType = new NamedTypeReference(rel.Target.TypeName);
         var child = new Parameter("child", targetType);
-        var returnsResult = AttachReturnsResult(rel, rel.Target.TypeName, domain);
+        var targetEntity0 = domain.Types.OfType<Entity>()
+            .FirstOrDefault(e => string.Equals(e.Name, rel.Target.TypeName, StringComparison.Ordinal));
+        if (ownerNav is not null && targetEntity0 is not null && !IsNavigationEmitted(metadata, targetEntity0, ownerNav))
+            ownerNav = null;
+        var returnsResult = AttachReturnsResult(rel, rel.Target.TypeName, domain, metadata);
         var resultType = new NamedTypeReference("DomainResult");
         var body = new List<Node>();
         if (returnsResult && ownerNav is not null) {
@@ -74,8 +75,10 @@ public sealed partial class DomainModuleLowering {
         var paired = targetEntity is null ? null : CreateInWiring.Inverse(entity, rel, targetEntity);
         if (paired is not null && !CreateInWiring.IsCollection(paired)
             && targetEntity is not null
-            && IsNavigationEmitted(metadata, targetEntity, paired)) {
-            body.Add(NavigationWriteStatement(targetEntity, paired, child, new ThisReference(), metadata));
+            && IsNavigationUsed(metadata, targetEntity, paired)) {
+            body.Add(new Invoke(
+                new Member(child, $"Attach{ToPascalCase(paired.Name)}"),
+                [new ThisReference()]));
         }
         if (subscriberSubs is { Count: > 0 }) {
             foreach (var info in subscriberSubs
@@ -143,14 +146,16 @@ public sealed partial class DomainModuleLowering {
     /// owner at all — then nothing records who owns it and neither host can refuse a second one.
     /// The emitted <c>Attach{Nav}</c> and the host's link door read this one answer (#585).
     /// </summary>
-    internal static Relationship? OwnerNavigationOf(Entity childEntity, Relationship owned) {
+    internal static Relationship? OwnerNavigationOf(Entity childEntity, Relationship owned,
+        INodeMetadataProvider? metadata = null) {
         static bool IsSingular(Relationship nav) =>
             nav.Cardinality is RelationshipCardinality.OneToOne or RelationshipCardinality.ManyToOne;
 
         var pointingBack = childEntity.Navigations
             .Where(nav => IsSingular(nav)
                 && string.Equals(nav.Target.TypeName, owned.Source.TypeName, StringComparison.Ordinal)
-                && !ReferenceEquals(nav, owned))
+                && !ReferenceEquals(nav, owned)
+                && (metadata is null || IsNavigationEmitted(metadata, childEntity, nav)))
             .ToList();
         if (owned.Inverse is { Length: > 0 } declared)
             return pointingBack.FirstOrDefault(nav => string.Equals(nav.Name, declared, StringComparison.Ordinal));
@@ -167,12 +172,13 @@ public sealed partial class DomainModuleLowering {
     /// <c>Link</c> failure (an owned part whose peer to-one already names another owner, #585). An
     /// infallible attach is emitted as <c>void</c> and its call site emits no dead check.
     /// </summary>
-    internal static bool AttachReturnsResult(Relationship rel, string childEntityName, Domain domain) {
+    internal static bool AttachReturnsResult(Relationship rel, string childEntityName, Domain domain,
+        INodeMetadataProvider? metadata = null) {
         if (!rel.SourceOwnsTarget)
             return false;
         var child = domain.Types.OfType<Entity>().FirstOrDefault(e =>
             string.Equals(e.Name, childEntityName, StringComparison.Ordinal));
-        return child is not null && OwnerNavigationOf(child, rel) is not null;
+        return child is not null && OwnerNavigationOf(child, rel, metadata) is not null;
     }
 
     /// <summary>
@@ -215,6 +221,86 @@ public sealed partial class DomainModuleLowering {
         return candidates.Count == 1 ? (candidates[0], 1) : (null, candidates.Count);
     }
 
+    /// <summary>The source collection of a create-in is dropped from the entity and its action does not
+    /// return the created target: the child must still reach an EF host's unit of work, so the action
+    /// records it on the entity and the generated handler attaches it to its DbSet.</summary>
+    public static bool CapturesCreatedChild(Entity entity, Relationship relationship,
+        NavigationPlanMetadata? plan) =>
+        relationship.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany
+        && !((plan ?? new NavigationPlanMetadata([])).IsEmitted(entity.Name, relationship.Name))
+        && CreateInNeedsCapture(entity, relationship);
+
+    public static bool NeedsCreatedChildCapture(Entity entity, NavigationPlanMetadata? plan) =>
+        plan is not null && entity.Navigations.Any(rel => CapturesCreatedChild(entity, rel, plan));
+
+    private static bool CreateInNeedsCapture(Entity entity, Relationship relationship) {
+        var target = relationship.Target.TypeName;
+        static bool HasCreateIn(IEnumerable<Effect> effects, string name) =>
+            EffectHelpers.FlattenEffects(effects).Any(effect =>
+                effect is CreateEntityInRelationshipEffect createIn
+                && string.Equals(createIn.RelationshipName, name, StringComparison.Ordinal));
+        static int CountCreateIn(IEnumerable<Effect> effects, string name) =>
+            EffectHelpers.FlattenEffects(effects).Count(effect =>
+                effect is CreateEntityInRelationshipEffect createIn
+                && string.Equals(createIn.RelationshipName, name, StringComparison.Ordinal));
+        foreach (var action in entity.Actions.Concat(entity.Stages.SelectMany(stage => stage.Actions))) {
+            var count = CountCreateIn(action.Effects, relationship.Name);
+            if (count == 0)
+                continue;
+            var returnsTarget = action.Result.Members is [{ Type: DomainTypeReference resultType }]
+                && string.Equals(resultType.TypeName, target, StringComparison.Ordinal);
+            if (count > 1 || !returnsTarget)
+                return true;
+        }
+        foreach (var subscription in entity.Subscriptions)
+            if (HasCreateIn(subscription.Effects, relationship.Name))
+                return true;
+        foreach (var stage in entity.Stages) {
+            if (HasCreateIn(stage.OnEntryEffects, relationship.Name)
+                || HasCreateIn(stage.OnExitEffects, relationship.Name))
+                return true;
+            foreach (var subscription in stage.Subscriptions)
+                if (HasCreateIn(subscription.Effects, relationship.Name))
+                    return true;
+        }
+        return false;
+    }
+
+    private static void AddCreatedChildCaptureMembers(List<FieldDefinitionNode> fields,
+        List<MethodDefinitionNode> methods) {
+        var objectType = TypeReference.To(typeof(object));
+        var listType = new NamedTypeReference("List", TypeArguments: [objectType]);
+        var field = new Member(new ThisReference(), "__createdEntities");
+        fields.Add(new FieldDefinitionNode(
+            "__createdEntities",
+            new OptionalTypeReference(listType),
+            AccessModifier: AccessModifier.Private));
+        methods.Add(new MethodDefinitionNode(
+            "__RecordCreated",
+            new TypeReference("void"),
+            Parameters: [new Parameter("created", objectType)],
+            Body: new Block([
+                new IfStatement(
+                    new Equal(field, new Constant(null!)),
+                    new Block([new Assignment(field, new New(listType))])),
+                new Invoke(new Member(field, "Add"), new Variable("created")),
+            ]),
+            AccessModifier: AccessModifier.Internal));
+        var taken = new Variable("taken");
+        methods.Add(new MethodDefinitionNode(
+            "__TakeCreated",
+            new NamedTypeReference("IReadOnlyList", TypeArguments: [objectType]),
+            Body: new Block([
+                new IfStatement(
+                    new Equal(field, new Constant(null!)),
+                    new Block([new Return(new New(listType))])),
+                new Assignment(taken, new New(listType, [field])),
+                new Invoke(new Member(field, "Clear")),
+                new Return(taken),
+            ], [taken]),
+            AccessModifier: AccessModifier.Internal));
+    }
+
     /// <summary>
     /// Emits the navigation properties (PascalCase; <c>IReadOnlyList</c> for collections)
     /// and the create-in / attach methods that go with a collection navigation.
@@ -234,8 +320,15 @@ public sealed partial class DomainModuleLowering {
 
             var isMany = rel.Cardinality is RelationshipCardinality.OneToMany
                          or RelationshipCardinality.ManyToMany;
-            if (navigationPlan is not null && !navigationPlan.IsEmitted(entity.Name, rel.Name))
+            var emitted = navigationPlan?.IsEmitted(entity.Name, rel.Name) ?? true;
+            var createsIn = EffectHelpers.CreatesIn(entity, rel.Name);
+            if (!emitted) {
+                if (createsIn && isMany)
+                    AddCreateNavMethod(entity, rel, domain, subscriberSubs, fieldName: null, methods, metadata);
+                else if (createsIn)
+                    AddCreateSingularNavMethod(entity, rel, domain, subscriberSubs, methods, metadata);
                 continue;
+            }
             var targetType = new NamedTypeReference(rel.Target.TypeName);
             var pascalName = ToPascalCase(rel.Name);
             var paramName = DomainTypeMapping.ToCamelCase(pascalName);
@@ -279,12 +372,14 @@ public sealed partial class DomainModuleLowering {
 
                 // Create{Nav} is the typed create-in. A relationship with no create-in
                 // on this entity does not get a factory (Order.CreateCustomer).
-                if (EffectHelpers.CreatesIn(entity, rel.Name))
+                if (createsIn)
                     AddCreateNavMethod(entity, rel, domain, subscriberSubs, fieldName, methods, metadata);
-                var childEntity = domain.Types.OfType<Entity>()
-                    .FirstOrDefault(e => string.Equals(e.Name, rel.Target.TypeName, StringComparison.Ordinal));
-                AddAttachNavMethod(entity, rel, domain, metadata, subscriberSubs, fieldName,
-                    childEntity is null ? null : OwnerNavigationOf(childEntity, rel), methods);
+                if (isUsed || rel.Cardinality == RelationshipCardinality.ManyToMany) {
+                    var childEntity = domain.Types.OfType<Entity>()
+                        .FirstOrDefault(e => string.Equals(e.Name, rel.Target.TypeName, StringComparison.Ordinal));
+                    AddAttachNavMethod(entity, rel, domain, metadata, subscriberSubs, fieldName,
+                        childEntity is null ? null : OwnerNavigationOf(childEntity, rel, metadata), methods);
+                }
             }
             else {
                 // Singular nav: property with private setter (constructor param).
@@ -292,21 +387,10 @@ public sealed partial class DomainModuleLowering {
                 // the EF-materialization `null!` initializer; an optional/owned to-one stays
                 // nullable because an unlinked hop can be absent (#936, #1600).
                 var required = rel.IsRequiredToOne();
-                if (EffectHelpers.CreatesIn(entity, rel.Name))
+                if (createsIn)
                     AddCreateSingularNavMethod(entity, rel, domain, subscriberSubs, methods, metadata);
                 if (isUsed)
                     AddAttachSingularNavMethod(entity, rel, metadata, subscriberSubs, methods);
-                if (isWriteOnly) {
-                    var value = new Parameter("value", targetType);
-                    methods.Add(new MethodDefinitionNode(
-                        $"__Set{pascalName}",
-                        new TypeReference("void"),
-                        Parameters: [value],
-                        Body: new Block([
-                            new Assignment(new Member(new ThisReference(), pascalName), value)
-                        ]),
-                        AccessModifier: AccessModifier.Internal));
-                }
                 props.Add(new PropertyDefinitionNode(
                     pascalName, required ? targetType : new OptionalTypeReference(targetType),
                     Getter: new PropertyGetterDefinitionNode(),

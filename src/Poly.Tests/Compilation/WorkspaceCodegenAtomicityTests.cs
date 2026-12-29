@@ -48,6 +48,7 @@ public sealed class WorkspaceCodegenAtomicityTests {
           Id: Text unique prefixed("feed_")
           closed: Boolean default(false)
           entries: many PresenceEntry
+          HasEntries: policy { count entries >= 0 }
 
           Close: action () require not closed { assign closed to true }
           Join: action () -> PresenceEntry { create in entries { } }

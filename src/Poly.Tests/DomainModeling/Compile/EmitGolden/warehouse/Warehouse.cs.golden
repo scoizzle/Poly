@@ -32,11 +32,16 @@ internal class Warehouse
     {
         get => this._trucksView ?? (this._trucksView = this._trucks.AsReadOnly());
     }
-    internal DomainResult<Truck> CreateTrucks(string vin, long maxLoad, long? currentLoad = default, TruckStatus? status = default) => Truck.Create(vin, maxLoad, this, currentLoad, status);
-    internal void AttachTrucks(Truck child)
+    internal DomainResult<Truck> CreateTrucks(string vin, long maxLoad, long? currentLoad = default, TruckStatus? status = default)
     {
-        this._trucks.Add(child);
-        child.__SetWarehouse(this);
+        var __truckResult = Truck.Create(vin, maxLoad, this, currentLoad, status);
+        if (!__truckResult.IsSuccess)
+        {
+            return DomainResult<Truck>.Failure(__truckResult.Error!);
+        }
+        var __truck = __truckResult.Value;
+        this._trucks.Add(__truck);
+        return __truckResult;
     }
     internal DomainResult AdjustCapacity(long delta)
     {

@@ -350,6 +350,7 @@ public sealed class CSharpExportCompileTests {
             public entity Order {
               Code: Text unique length(3, 8)
               lines: many owned Line
+              HasLines: policy { count lines >= 0 }
               public action AddLine (qty: Number) { create in lines { Qty: qty } }
             }
             """);

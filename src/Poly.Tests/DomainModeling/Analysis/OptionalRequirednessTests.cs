@@ -223,6 +223,7 @@ public class OptionalRequirednessTests {
               Name: Text
               assignedTasks: many ReqViaTask via assignedTo
               reviewTasks: many ReqViaTask via reviewedBy
+              HasAssignedTasks: policy { count assignedTasks >= 0 }
               Assign: action (reviewer: ReqViaPerson) {
                 create in assignedTasks { Title: "t" reviewedBy: reviewer }
               }
@@ -231,6 +232,8 @@ public class OptionalRequirednessTests {
               Title: Text
               assignedTo: ReqViaPerson
               reviewedBy: ReqViaPerson
+              AssignedPresent: policy { assignedTo Name != "" }
+              ReviewedPresent: policy { reviewedBy Name != "" }
             }
             """;
         await Assert.That(Diagnose(Dsl)).IsEmpty();

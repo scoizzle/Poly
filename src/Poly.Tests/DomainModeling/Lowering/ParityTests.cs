@@ -533,6 +533,8 @@ public class ParityTests {
               Name: Text
               parent: Account optional
               children: many Account
+              HasChildren: policy { count children >= 0 }
+              ParentNamed: policy { parent Name != "" }
               Active: stage {
                 AddChild: action { create in children { Name: "x" } }
               }
@@ -558,6 +560,8 @@ public class ParityTests {
               Name: Text
               parent: Account optional
               children: many Account via parent
+              HasChildren: policy { count children >= 0 }
+              ParentNamed: policy { parent Name != "" }
               Active: stage {
                 AddParent: action { create in parent { Name: "x" } }
               }
@@ -695,10 +699,12 @@ public class ParityTests {
             Order: entity {
               Code: Text
               items: many Item
+              HasItems: policy { count items >= 0 }
             }
             Item: entity {
               Name: Text
               order: Order optional
+              HasOrder: policy { order Code != "" }
               Active: stage {
                 Add: action { create in order { Code: "x" } }
               }

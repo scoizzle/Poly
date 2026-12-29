@@ -20,30 +20,29 @@ internal class Quote
     private readonly List<QuoteLine> _lines = new List<QuoteLine>();
     private IReadOnlyList<QuoteLine>? _linesView;
     private Quote() { }
-    private Quote(string title, decimal amount, Crm.Opportunity opportunity)
+    private Quote(string title, decimal amount)
     {
         this.Title = title;
         this.Amount = amount;
-        this.Opportunity = opportunity;
         this.CurrentStage = QuoteStage.Draft;
     }
     public string Title { get; private set; } = default!;
     public decimal Amount { get; private set; }
-    internal Crm.Opportunity Opportunity { get; private set; } = null!;
     internal IReadOnlyList<QuoteLine> Lines
     {
         get => this._linesView ?? (this._linesView = this._lines.AsReadOnly());
     }
     public QuoteStage CurrentStage { get; private set; }
-    internal void __SetOpportunity(Crm.Opportunity value)
+    internal DomainResult<QuoteLine> CreateLines(long qty, decimal unitPrice, Product product)
     {
-        this.Opportunity = value;
-    }
-    internal DomainResult<QuoteLine> CreateLines(long qty, decimal unitPrice, Product product) => QuoteLine.Create(qty, unitPrice, product, this);
-    internal void AttachLines(QuoteLine child)
-    {
-        this._lines.Add(child);
-        child.__SetQuote(this);
+        var __quoteLineResult = QuoteLine.Create(qty, unitPrice, product, this);
+        if (!__quoteLineResult.IsSuccess)
+        {
+            return DomainResult<QuoteLine>.Failure(__quoteLineResult.Error!);
+        }
+        var __quoteLine = __quoteLineResult.Value;
+        this._lines.Add(__quoteLine);
+        return __quoteLineResult;
     }
     internal static DomainFailure? __ValidateAddLine(object? sku)
     {
@@ -120,7 +119,7 @@ internal class Quote
         this.CurrentStage = QuoteStage.Rejected;
         return DomainResult.Success();
     }
-    internal static DomainResult<Quote> Create(string title, decimal amount, Crm.Opportunity opportunity)
+    internal static DomainResult<Quote> Create(string title, decimal amount, Opportunity opportunity)
     {
         if (title == null)
         {
@@ -138,8 +137,6 @@ internal class Quote
         {
             return DomainResult<Quote>.Failure(DomainFailure.Required("'opportunity' is required.", "Quote.opportunity"));
         }
-        var __created = new Quote(title, amount, opportunity);
-        opportunity.AttachQuotes(__created);
-        return DomainResult<Quote>.Success(__created);
+        return DomainResult<Quote>.Success(new Quote(title, amount));
     }
 }

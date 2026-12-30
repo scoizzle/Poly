@@ -307,12 +307,26 @@ public sealed class ReadPathSqlIntegrationTests {
           { }
         }
 
+        UsageLedger: entity key(Id) {
+          Id: Text unique prefixed("ulg_")
+          total: Number range(0, ) default(0)
+          entitlement: Entitlement
+
+          RecordUsage: action (quantity: Number)
+            require quantity >= 1
+            require total + quantity <= entitlement limit
+          {
+            assign total to total + quantity
+          }
+        }
+
         MigrationStep: entity key(Id) {
           Id: Text unique prefixed("step_")
           fromVersion: Number range(1, )
           toVersion: Number range(2, )
 
           Advances: policy { toVersion == fromVersion + 1 }
+          Fits: policy { fromVersion + 1 <= toVersion }
         }
         """;
 
@@ -1092,10 +1106,12 @@ public sealed class ReadPathSqlIntegrationTests {
             ("fromVersion", long.MaxValue - 1), ("toVersion", long.MaxValue));
         var overflow = GeneratedEntity.Create(model, "MigrationStep",
             ("fromVersion", long.MaxValue), ("toVersion", long.MaxValue));
+        var equal = GeneratedEntity.Create(model, "MigrationStep", ("fromVersion", 2L), ("toVersion", 2L));
         model.Db.Add(ordinary);
         model.Db.Add(gap);
         model.Db.Add(edge);
         model.Db.Add(overflow);
+        model.Db.Add(equal);
         await model.Db.SaveChangesAsync();
         model.Db.ChangeTracker.Clear();
 
@@ -1103,16 +1119,27 @@ public sealed class ReadPathSqlIntegrationTests {
         var advances = MethodSource(source, "AdvancesAsync(string id", "\n    }\n");
         await Assert.That(advances).Contains("x.FromVersion == x.ToVersion - 1L");
         await Assert.That(advances).DoesNotContain("x.FromVersion + 1L");
+        var fits = MethodSource(source, "FitsAsync(string id", "\n    }\n");
+        await Assert.That(fits).Contains("x.FromVersion <= x.ToVersion - 1L");
+        await Assert.That(fits).DoesNotContain("x.FromVersion + 1L");
 
         using var context = model.NewContext();
         var queries = NewHandler(model, context, "MigrationStepQueries");
-        foreach (var (entity, expected) in new[] {
-            (ordinary, true), (gap, false), (edge, true), (overflow, false),
+        foreach (var (entity, advancesExpected, fitsExpected) in new[] {
+            (ordinary, true, true),
+            (gap, false, true),
+            (edge, true, true),
+            (overflow, false, false),
+            (equal, false, false),
         }) {
-            var result = await InvokeHandler(queries, "AdvancesAsync", Text(entity, "Id")!);
-            await Assert.That(Succeeded(result)).IsTrue();
-            await Assert.That((bool)ResultValue(result)!).IsEqualTo(expected)
-                .Because($"fromVersion/toVersion boundary for {Text(entity, "Id")}");
+            var advancesResult = await InvokeHandler(queries, "AdvancesAsync", Text(entity, "Id")!);
+            await Assert.That(Succeeded(advancesResult)).IsTrue();
+            await Assert.That((bool)ResultValue(advancesResult)!).IsEqualTo(advancesExpected)
+                .Because($"Advances fromVersion/toVersion boundary for {Text(entity, "Id")}");
+            var fitsResult = await InvokeHandler(queries, "FitsAsync", Text(entity, "Id")!);
+            await Assert.That(Succeeded(fitsResult)).IsTrue();
+            await Assert.That((bool)ResultValue(fitsResult)!).IsEqualTo(fitsExpected)
+                .Because($"Fits fromVersion/toVersion boundary for {Text(entity, "Id")}");
         }
     }
 
@@ -1122,8 +1149,11 @@ public sealed class ReadPathSqlIntegrationTests {
         var atMax = GeneratedEntity.Create(model, "Entitlement",
             ("limit", long.MaxValue), ("used", 0L));
         var capped = GeneratedEntity.Create(model, "Entitlement", ("limit", 10L), ("used", 7L));
-        model.Db.Add(atMax);
-        model.Db.Add(capped);
+        var ledgerAtMax = GeneratedEntity.Create(model, "UsageLedger",
+            ("total", 0L), ("entitlement", atMax));
+        var ledgerCapped = GeneratedEntity.Create(model, "UsageLedger",
+            ("total", 7L), ("entitlement", capped));
+        model.Db.AddRange(atMax, capped, ledgerAtMax, ledgerCapped);
         await model.Db.SaveChangesAsync();
         model.Db.ChangeTracker.Clear();
 
@@ -1150,9 +1180,22 @@ public sealed class ReadPathSqlIntegrationTests {
             var stepGap = await InvokeHandler(actions, "StepAsync", Text(capped, "Id")!, 1000L, 1002L);
             await Assert.That(Succeeded(stepGap)).IsFalse();
             await Assert.That(FailureKindOf(stepGap)).IsEqualTo("Policy");
+
+            var ledgerActions = NewHandler(model, context, "UsageLedgerActions");
+            var ledgerExact = await InvokeHandler(ledgerActions, "RecordUsageAsync", Text(ledgerAtMax, "Id")!, long.MaxValue);
+            await Assert.That(Succeeded(ledgerExact)).IsTrue();
+            var ledgerOverflow = await InvokeHandler(ledgerActions, "RecordUsageAsync", Text(ledgerAtMax, "Id")!, 1L);
+            await Assert.That(Succeeded(ledgerOverflow)).IsFalse();
+            await Assert.That(FailureKindOf(ledgerOverflow)).IsEqualTo("Arithmetic");
+            var ledgerOver = await InvokeHandler(ledgerActions, "RecordUsageAsync", Text(ledgerCapped, "Id")!, 4L);
+            await Assert.That(Succeeded(ledgerOver)).IsFalse();
+            await Assert.That(FailureKindOf(ledgerOver)).IsEqualTo("Policy");
+            var ledgerReachesLimit = await InvokeHandler(ledgerActions, "RecordUsageAsync", Text(ledgerCapped, "Id")!, 3L);
+            await Assert.That(Succeeded(ledgerReachesLimit)).IsTrue();
         }
 
         await Assert.That(Scalar(model, "SELECT \"Used\" FROM \"Entitlements\" WHERE \"Used\" = 9223372036854775807")).IsEqualTo("9223372036854775807");
+        await Assert.That(Scalar(model, "SELECT \"Total\" FROM \"UsageLedgers\" WHERE \"Total\" = 9223372036854775807")).IsEqualTo("9223372036854775807");
     }
 
     private static string MethodSource(string source, string signature, string nextSignature) {

@@ -260,6 +260,19 @@ public class GuardSqlPassTests {
                 require quantity >= 1
                 require (used + quantity <= limit) or used == 0
               { }
+
+              Flipped: action (quantity: Number)
+                require quantity >= 1
+                require limit >= used + quantity
+              { }
+
+              LateBounds: action (stepFrom: Number, stepTo: Number)
+                require stepTo == stepFrom + 1
+                require stepFrom >= 1
+                require stepFrom <= 1000
+                require stepTo >= 1
+                require stepTo <= 1001
+              { }
             }
 
             UsageLedger: entity key(Id) {
@@ -307,6 +320,10 @@ public class GuardSqlPassTests {
         await Assert.That(stepTo.Refusal).IsNull();
         await Assert.That(Predicate(stepTo)).IsEqualTo("stepTo == stepFrom + 1L");
 
+        var flipped = Guard("Flipped", "limit >= (used + quantity)");
+        await Assert.That(flipped.Refusal).IsNull();
+        await Assert.That(Predicate(flipped)).IsEqualTo("x.Used <= x.Limit - quantity");
+
         var advances = plan.Policies.Single(p => p.Entity.Name == "MigrationStep" && p.PolicyName == "Advances");
         await Assert.That(advances.Translation.Refusal).IsNull();
         await Assert.That(renderer.GenerateExpression(advances.Translation.Predicate!))
@@ -316,6 +333,7 @@ public class GuardSqlPassTests {
             Guard("Greater", "(used + quantity) >= limit"),
             Guard("UnboundedStep", "stepTo == (stepFrom + 1)"),
             Guard("UnboundedNotEqualStep", "stepTo != (stepFrom + 1)"),
+            Guard("LateBounds", "stepTo == (stepFrom + 1)"),
             plan.Guards.Single(g => g.ActionName == "Compound"
                 && g.Expression is Poly.DomainModeling.Ontology.Or),
         }) {

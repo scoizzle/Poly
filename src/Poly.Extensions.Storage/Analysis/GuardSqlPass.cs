@@ -106,19 +106,11 @@ public sealed class GuardSqlPass : INodeAnalyzer {
                     translations.Add(translation);
             }
 
-            var rootPredicates = new List<(DomainExpression Expression, IReadOnlyDictionary<string, GuardNumericBounds>? Bounds, SqlGuardTranslation Translation)>();
-
             SqlGuardTranslation RootPredicate(
-                DomainExpression expression, IReadOnlyDictionary<string, GuardNumericBounds>? bounds) {
-                foreach (var cached in rootPredicates)
-                    if (ReferenceEquals(cached.Expression, expression) && ReferenceEquals(cached.Bounds, bounds))
-                        return cached.Translation;
-                var result = env.TranslatePredicate(
+                DomainExpression expression, IReadOnlyDictionary<string, GuardNumericBounds>? bounds) =>
+                env.TranslatePredicate(
                     entity.Name, expression, targetEntityName: null, parameters, bindings: bindings,
                     parameterBounds: bounds);
-                rootPredicates.Add((expression, bounds, result));
-                return result;
-            }
 
             // Action policy guards apply across stage contexts; publish each once. A guard's parameter
             // bounds come only from guards the entity method evaluates before it.
@@ -511,9 +503,9 @@ public sealed class GuardSqlPass : INodeAnalyzer {
             long min = long.MinValue;
             long max = long.MaxValue;
             foreach (var range in parameter.Constraints.OfType<RangeConstraint>()) {
-                if (TryToLongBound(range.Minimum, out var lower))
+                if (GuardSqlTranslator.TryNumericBound(range.Minimum, out var lower))
                     min = Math.Max(min, lower);
-                if (TryToLongBound(range.Maximum, out var upper))
+                if (GuardSqlTranslator.TryNumericBound(range.Maximum, out var upper))
                     max = Math.Min(max, upper);
             }
             if (min <= max)
@@ -550,19 +542,16 @@ public sealed class GuardSqlPass : INodeAnalyzer {
                             activePolicies.Remove(policy.Name);
                             return;
                         }
-                        if (entity.Navigations.Any(navigation =>
-                                string.Equals(navigation.Name, property.Name, StringComparison.Ordinal)))
-                            return;
                         return;
                     }
                 case Poly.DomainModeling.Ontology.Comparison comparison:
                     if (TryParameterReference(comparison.Left, entity, domain, analysis, out var leftName)
-                        && TryToLongBound(LiteralValue(comparison.Right), out var rightBound)) {
+                        && GuardSqlTranslator.TryNumericBound(LiteralValue(comparison.Right), out var rightBound)) {
                         ApplyBound(leftName, comparison.Kind, rightBound);
                     }
                     else if (TryParameterReference(comparison.Right, entity, domain, analysis, out var rightName)
-                        && TryToLongBound(LiteralValue(comparison.Left), out var leftBound)) {
-                        ApplyBound(rightName, FlipComparisonKind(comparison.Kind), leftBound);
+                        && GuardSqlTranslator.TryNumericBound(LiteralValue(comparison.Left), out var leftBound)) {
+                        ApplyBound(rightName, GuardSqlTranslator.FlipComparisonKind(comparison.Kind), leftBound);
                     }
                     return;
                 default:
@@ -632,33 +621,6 @@ public sealed class GuardSqlPass : INodeAnalyzer {
 
     private static object? LiteralValue(DomainExpression expression) =>
         expression is Literal literal ? literal.Value : null;
-
-    private static bool TryToLongBound(object? value, out long result) {
-        switch (value) {
-            case long l: result = l; return true;
-            case int i: result = i; return true;
-            case short s: result = s; return true;
-            case byte b: result = b; return true;
-            case sbyte sb: result = sb; return true;
-            case ushort us: result = us; return true;
-            case uint ui: result = ui; return true;
-            case ulong ul when ul <= long.MaxValue: result = (long)ul; return true;
-            case decimal d when d == decimal.Truncate(d) && d >= long.MinValue && d <= long.MaxValue:
-                result = (long)d;
-                return true;
-            default:
-                result = 0;
-                return false;
-        }
-    }
-
-    private static ComparisonKind FlipComparisonKind(ComparisonKind kind) => kind switch {
-        ComparisonKind.LessThan => ComparisonKind.GreaterThan,
-        ComparisonKind.LessThanOrEqual => ComparisonKind.GreaterThanOrEqual,
-        ComparisonKind.GreaterThan => ComparisonKind.LessThan,
-        ComparisonKind.GreaterThanOrEqual => ComparisonKind.LessThanOrEqual,
-        _ => kind,
-    };
 
     private static List<SqlGuardParameter> BuildParameters(Action action, Environment env) {
         var parameters = new List<SqlGuardParameter>();

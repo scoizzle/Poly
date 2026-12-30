@@ -814,4 +814,43 @@ public class PolyImpactToolTests {
         }
     }
 
+    [Test]
+    public async Task Workspace_CodePrefilter_FindsReferencesAfterInterpolatedAndRawStrings() {
+        var root = HostingTestSupport.TempDir();
+        Write(root, "Lib/Lib.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+            </Project>
+            """);
+        Write(root, "Lib/Api.cs", "namespace Lib; public static class Api { public static void Target() { } }");
+        Write(root, "App/App.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+              <ItemGroup><ProjectReference Include="../Lib/Lib.csproj" /></ItemGroup>
+            </Project>
+            """);
+        var cases = new Dictionary<string, string> {
+            ["Interpolated.cs"] = "public class C { public void M() { var s = $\"{1}\" + Lib.Api.Target(); } }",
+            ["Apostrophe.cs"] = "public class C { public void M() { var s = $\"don't {Lib.Api.Target()}\"; } }",
+            ["Url.cs"] = "public class C { public void M() { var s = $\"http://x/{Lib.Api.Target()}\"; } }",
+            ["RawInterpolated.cs"] = "public class C { public void M() { var s = $\"\"\"\n{1}\n\"\"\"; Lib.Api.Target(); var t = \"\"\"raw\"\"\"; } }",
+            ["RawFour.cs"] = "public class C { public void M() { var s = \"\"\"\"a\"\"\"b\"\"\"\"; Lib.Api.Target(); } }",
+        };
+        foreach (var (name, source) in cases)
+            Write(root, $"App/{name}", source);
+        Write(root, "Test.slnx", """
+            <Solution><Project Path="Lib/Lib.csproj" /><Project Path="App/App.csproj" /></Solution>
+            """);
+        var tool = new ImpactTool(new ImpactQueries(false, new CodeRoot(root)));
+
+        var answer = await Answer(tool, "Lib.Api.Target", "Test.slnx");
+
+        await Assert.That((string)answer["status"]!).IsEqualTo("resolved").Because(answer.ToJsonString());
+        var callFiles = answer["references"]!.AsArray()
+            .Where(static hit => (string)hit!["kind"]! == "call")
+            .Select(static hit => (string)hit!["file"]!)
+            .ToHashSet(StringComparer.Ordinal);
+        foreach (var name in cases.Keys)
+            await Assert.That(callFiles).Contains(name).Because($"{name}: {answer.ToJsonString()}");
+    }
 }

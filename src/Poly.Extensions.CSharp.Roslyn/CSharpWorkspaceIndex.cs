@@ -1117,14 +1117,37 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
     }
 
     /// <summary>
-    /// Walks identifiers in C# code, skipping comments, preprocessor directives, character literals and
-    /// ordinary/verbatim/raw string literals. Interpolated strings are scanned as code (their holes hold
-    /// code and literal text can only add a false positive), so the scan never hides a reference.
+    /// Walks identifiers in C# code, skipping comments, preprocessor directives, character literals,
+    /// ordinary/verbatim/raw string literals and interpolation-literal text while still visiting code
+    /// inside interpolation holes. Rare raw interpolated or six-plus-quote delimiter forms fall back to
+    /// scanning every identifier in the file so a reference can never be hidden.
     /// </summary>
     private static bool VisitCodeIdentifiers(string text, Func<int, int, bool> visit) {
         var index = 0;
+        return ScanCode(text, ref index, visit, inHole: false, depth: 0);
+    }
+
+    private static bool ScanCode(
+        string text, ref int index, Func<int, int, bool> visit, bool inHole, int depth) {
+        if (depth > 64)
+            return VisitIdentifiersRaw(text, visit);
+        var braceDepth = 0;
         while (index < text.Length) {
             var current = text[index];
+            if (inHole) {
+                if (current == '{') {
+                    braceDepth++;
+                    index++;
+                    continue;
+                }
+                if (current == '}') {
+                    index++;
+                    if (braceDepth == 0)
+                        return false;
+                    braceDepth--;
+                    continue;
+                }
+            }
             if (current == '/' && index + 1 < text.Length) {
                 if (text[index + 1] == '/') {
                     index += 2;
@@ -1146,53 +1169,12 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
                     index++;
                 continue;
             }
-            var verbatim = current == '@' && index + 1 < text.Length && text[index + 1] == '"';
-            var quote = current == '"' || verbatim;
-            if (quote) {
-                var interpolated = (current == '"' && index > 0 && text[index - 1] == '$')
-                    || (verbatim && index > 0 && text[index - 1] == '$');
-                if (interpolated) {
-                    index++;
-                    if (verbatim && index < text.Length && text[index] == '"')
-                        index++;
-                    continue;
-                }
-                if (current == '"' && text.AsSpan(index).StartsWith("\"\"\"")) {
-                    index += 3;
-                    while (index + 2 < text.Length && !(text[index] == '"' && text[index + 1] == '"' && text[index + 2] == '"'))
-                        index++;
-                    index = index + 2 < text.Length ? index + 3 : text.Length;
-                    continue;
-                }
-                if (verbatim)
-                    index++;
-                if (index < text.Length && text[index] == '"')
-                    index++;
-                while (index < text.Length) {
-                    if (verbatim) {
-                        if (text[index] == '"') {
-                            if (index + 1 < text.Length && text[index + 1] == '"') {
-                                index += 2;
-                                continue;
-                            }
-                            index++;
-                            break;
-                        }
-                    }
-                    else {
-                        if (text[index] == '\\') {
-                            index += 2;
-                            continue;
-                        }
-                        if (text[index] == '"') {
-                            index++;
-                            break;
-                        }
-                        if (text[index] is '\n' or '\r')
-                            break;
-                    }
-                    index++;
-                }
+            if (TryGetStringToken(text, index, out var dollars, out var verbatim, out var quotes, out var quoteIndex)) {
+                if (quotes >= 6 || (quotes >= 3 && dollars > 0))
+                    return VisitIdentifiersRaw(text, visit);
+                index = quoteIndex;
+                if (ScanString(text, ref index, dollars, verbatim, quotes, visit, depth))
+                    return true;
                 continue;
             }
             if (current == '\'') {
@@ -1212,6 +1194,139 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
                 }
                 continue;
             }
+            if (IsIdentifierStart(current) || (current == '@' && index + 1 < text.Length && IsIdentifierStart(text[index + 1]))) {
+                if (current == '@')
+                    index++;
+                var start = index;
+                if (index < text.Length && IsIdentifierStart(text[index])) {
+                    index++;
+                    while (index < text.Length && IsIdentifierPart(text[index]))
+                        index++;
+                    if (visit(start, index - start))
+                        return true;
+                }
+                continue;
+            }
+            index++;
+        }
+        return false;
+    }
+
+    private static bool ScanString(
+        string text, ref int index, int dollars, bool verbatim, int quotes,
+        Func<int, int, bool> visit, int depth) {
+        var raw = !verbatim && quotes >= 3;
+        if (raw) {
+            index += quotes;
+            while (index < text.Length) {
+                if (text[index] == '"') {
+                    var run = 0;
+                    while (index + run < text.Length && text[index + run] == '"')
+                        run++;
+                    if (run >= quotes) {
+                        index += quotes;
+                        return false;
+                    }
+                    index += run;
+                    continue;
+                }
+                index++;
+            }
+            return false;
+        }
+        var interpolated = dollars > 0;
+        index++; // opening quote
+        while (index < text.Length) {
+            var current = text[index];
+            if (verbatim && current == '"') {
+                if (index + 1 < text.Length && text[index + 1] == '"') {
+                    index += 2;
+                    continue;
+                }
+                index++;
+                return false;
+            }
+            if (!verbatim && current == '\\') {
+                index = index + 1 < text.Length ? index + 2 : text.Length;
+                continue;
+            }
+            if (!verbatim && current == '"') {
+                index++;
+                return false;
+            }
+            if (interpolated && current == '{') {
+                if (index + 1 < text.Length && text[index + 1] == '{') {
+                    index += 2;
+                    continue;
+                }
+                index++;
+                if (ScanCode(text, ref index, visit, inHole: true, depth + 1))
+                    return true;
+                continue;
+            }
+            if (interpolated && current == '}') {
+                if (index + 1 < text.Length && text[index + 1] == '}') {
+                    index += 2;
+                    continue;
+                }
+                index++;
+                continue;
+            }
+            if (!verbatim && current is '\n' or '\r')
+                return false;
+            index++;
+        }
+        return false;
+    }
+
+    private static bool TryGetStringToken(
+        string text, int index, out int dollars, out bool verbatim, out int quotes, out int quoteIndex) {
+        dollars = 0;
+        verbatim = false;
+        quotes = 0;
+        quoteIndex = index;
+        var i = index;
+        if (i < text.Length && text[i] == '$') {
+            while (i < text.Length && text[i] == '$') {
+                dollars++;
+                i++;
+            }
+            if (i < text.Length && text[i] == '@') {
+                verbatim = true;
+                i++;
+            }
+        }
+        else if (i < text.Length && text[i] == '@') {
+            if (i + 1 < text.Length && text[i + 1] == '$') {
+                verbatim = true;
+                i++;
+                while (i < text.Length && text[i] == '$') {
+                    dollars++;
+                    i++;
+                }
+            }
+            else if (i + 1 < text.Length && text[i + 1] == '"') {
+                verbatim = true;
+                i++;
+            }
+            else {
+                return false;
+            }
+        }
+        if (i >= text.Length || text[i] != '"')
+            return false;
+        quoteIndex = i;
+        while (i < text.Length && text[i] == '"') {
+            quotes++;
+            i++;
+        }
+        return true;
+    }
+
+    private static bool VisitIdentifiersRaw(string text, Func<int, int, bool> visit) {
+        var index = 0;
+        while (index < text.Length) {
+            var current = text[index];
             if (IsIdentifierStart(current) || (current == '@' && index + 1 < text.Length && IsIdentifierStart(text[index + 1]))) {
                 if (current == '@')
                     index++;

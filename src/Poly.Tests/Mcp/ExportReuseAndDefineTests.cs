@@ -65,6 +65,10 @@ public sealed class ExportReuseAndDefineTests {
             .Because("poly_define ran the wired gate compile for the applied document");
         await Assert.That(ReferenceEquals(state.SourceBuild, state.GateBuild)).IsTrue()
             .Because("project export and csharp omission must read the gate compile, not compile the text again");
+        await Assert.That(state.GateBuild!.Domain).IsNull()
+            .Because("the retained gate handle keeps files and diagnostics, not a second model and lowered module");
+        await Assert.That(state.GateBuild.Analysis).IsNull();
+        await Assert.That(state.GateBuild.Catalog).IsNull();
 
         var spans = VmTraceCapture.Start(PolyTracing.Source);
         using (spans) {

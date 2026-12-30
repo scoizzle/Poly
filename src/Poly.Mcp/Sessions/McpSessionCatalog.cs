@@ -1,4 +1,5 @@
 using Poly.DomainModeling.Compile;
+using Poly.DomainModeling.Ontology.Constraints;
 
 namespace Poly.Mcp.Sessions;
 
@@ -21,6 +22,21 @@ internal sealed record McpSessionCatalog(
 
     public string? ExecutionOverlayId { get; } = ValidateOverlay(ExecutionOverlayId, Catalog);
     public LibraryCatalog? GateCatalog { get; } = ValidateGate(GateCatalog, Catalog);
+
+    /// <summary>
+    /// True when execution must add <see cref="ExecutionOverlayId"/> to these extensions: an overlay
+    /// is configured, the document does not already load it, and it loads no library that provides the
+    /// unique storage constraint. The one rule shared by <see cref="McpSessionState.Execution"/> and
+    /// <c>poly_define</c>'s reuse guard.
+    /// </summary>
+    public bool NeedsOverlay(IReadOnlyList<string> ids) {
+        ArgumentNullException.ThrowIfNull(ids);
+        var overlay = ExecutionOverlayId;
+        if (overlay is null || ids.Contains(overlay, StringComparer.Ordinal))
+            return false;
+        var providers = Catalog.ProvidersOf(new UniqueConstraint());
+        return !ids.Any(id => providers.Contains(id, StringComparer.Ordinal));
+    }
 
     private static IReadOnlyList<string> Validate(IReadOnlyList<string> ids) {
         ArgumentNullException.ThrowIfNull(ids);

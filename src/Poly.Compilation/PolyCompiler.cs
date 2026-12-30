@@ -84,7 +84,7 @@ public sealed class PolyCompiler {
     public string? DefaultDomainName { get; init; }
 
     /// <summary>Optional trace label for why the host runs this compile (gate, model, source-build...).</summary>
-    public string? Purpose { get; set; }
+    public string? Purpose { get; init; }
 
     /// <summary>
     /// Compiles <paramref name="text"/>. Writes nothing; <see cref="CompileResult.Files"/> is in memory.

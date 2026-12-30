@@ -35,7 +35,10 @@ internal static class McpProjectExport {
         List<string> parts = [];
         if (CSharpHostDependencies.HasHost(session))
             parts.Add(HttpHost);
-        if (unit.Analysis!.GetMetadata<PersistenceSurfaceMetadata>(unit.Domain!) is not null)
+        var hasPersistence = unit.Analysis is not null && unit.Domain is not null
+            ? unit.Analysis.GetMetadata<PersistenceSurfaceMetadata>(unit.Domain) is not null
+            : state.GateBuildHasPersistence;
+        if (hasPersistence)
             parts.Add(DbContext);
         return new CSharpOmission(parts, files);
     }

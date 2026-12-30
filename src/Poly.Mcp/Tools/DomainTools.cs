@@ -1114,17 +1114,18 @@ internal sealed class DslTool(ISessionStore store, ILogger<DslTool> logger) {
         // export never emit host files; the model analysis is a fresh domain/session that
         // has not bound a lowered module to the cache yet.
         var gateCompiler = HostCompilation.CreateCompiler(
-            gateCatalog, store.ImplicitIds, defaultDomainName: "Imported");
-        gateCompiler.Purpose = "gate";
+            gateCatalog, store.ImplicitIds, defaultDomainName: "Imported", purpose: "gate");
         var gated = gateCompiler.Compile(polyText, "<workspace>");
         if (!gated.Succeeded)
             return new DslCompileResult(gated, gated.DomainName ?? "",
                 gated.Analysis is null ? RejectedBeforeAnalysis(gated) : null, Gate: gated);
-        // When the gate and model catalogs are the same, the gate compile already ran the model
-        // analysis on the model catalog. Reuse it only when no produce finding was appended (so
-        // the diagnostics stay the analysis findings the model compile reports) and execution will
-        // keep the gate's session instead of binding an overlay session over an already lowered
-        // module. Otherwise analyze again, exactly as before.
+        // When the gate and model catalogs are the same catalog instance, the gate compile already ran
+        // the model analysis on the model catalog. ProductCatalog ships two distinct catalogs (Model
+        // without host-file contributors, Catalog wired), so the shipped host falls back below; an
+        // embedding host that passes its catalog as both gate and model reuses this analysis. Reuse
+        // only when no produce finding was appended (so the diagnostics stay the analysis findings the
+        // model compile reports) and execution will keep the gate's session instead of binding an
+        // overlay session over an already lowered module. Otherwise analyze again, exactly as before.
         if (ReferenceEquals(gateCatalog, modelCatalog)
             && gated.Diagnostics.Count == gated.Analysis!.Diagnostics.Count
             && gated.Session is { } gateSession
@@ -1132,8 +1133,7 @@ internal sealed class DslTool(ISessionStore store, ILogger<DslTool> logger) {
             && ExecutionKeepsModelingSession(store, gated.Domain))
             return new DslCompileResult(gated, gated.DomainName ?? "Imported", null, Gate: gated);
         var modelCompiler = HostCompilation.CreateCompiler(
-            modelCatalog, store.ImplicitIds, defaultDomainName: "Imported");
-        modelCompiler.Purpose = "model";
+            modelCatalog, store.ImplicitIds, defaultDomainName: "Imported", purpose: "model");
         var core = modelCompiler.Analyze(polyText, "<workspace>");
         if (core.Analysis is null)
             return new DslCompileResult(core, core.DomainName ?? "", RejectedBeforeAnalysis(core), Gate: gated);
@@ -1145,16 +1145,8 @@ internal sealed class DslTool(ISessionStore store, ILogger<DslTool> logger) {
     /// (no execution overlay added), so a domain the gate compile already lowered and bound to that
     /// same session can be applied without a second, fresh model analysis.
     /// </summary>
-    private static bool ExecutionKeepsModelingSession(ISessionStore store, Domain domain) {
-        var overlay = store.ExecutionOverlayId;
-        if (overlay is null)
-            return true;
-        var ids = domain.Extensions.ToList();
-        if (ids.Contains(overlay, StringComparer.Ordinal))
-            return true;
-        var providers = store.ModelCatalog.ProvidersOf(new UniqueConstraint());
-        return ids.Any(id => providers.Contains(id, StringComparer.Ordinal));
-    }
+    private static bool ExecutionKeepsModelingSession(ISessionStore store, Domain domain) =>
+        !store.NeedsExecutionOverlay(domain.Extensions);
 
     private static string RejectedBeforeAnalysis(Poly.Compilation.CompileResult core) {
         var errors = core.Diagnostics.Where(d => d.IsError).ToList();

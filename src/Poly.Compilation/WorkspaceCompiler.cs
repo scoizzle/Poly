@@ -246,13 +246,19 @@ public sealed class WorkspaceCompiler {
                 documentSpan?.SetTag("produce", true);
                 documentSpan?.SetTag("domain", domain.Name);
                 documentSpan?.SetTag("purpose", "workspace-produce");
-                produced = PolyCompiler.ProduceParsed(
-                    produceSession, domain, unit.Analysis!, node.Source.File,
-                    _frontEnd, node.Header!, node.Source.Text);
-                documentSpan?.SetTag("diagnostics", produced.Diagnostics.Count);
-                if (documentSpan is not null && !produced.Succeeded) {
-                    var errors = produced.Diagnostics.Count(diagnostic => diagnostic.IsError);
-                    PolyTracing.RecordError(documentSpan, errors == 1 ? "1 error diagnostic" : $"{errors} error diagnostics");
+                try {
+                    produced = PolyCompiler.ProduceParsed(
+                        produceSession, domain, unit.Analysis!, node.Source.File,
+                        _frontEnd, node.Header!, node.Source.Text);
+                    documentSpan?.SetTag("diagnostics", produced.Diagnostics.Count);
+                    if (documentSpan is not null && !produced.Succeeded) {
+                        var errors = produced.Diagnostics.Count(diagnostic => diagnostic.IsError);
+                        PolyTracing.RecordError(documentSpan, errors == 1 ? "1 error diagnostic" : $"{errors} error diagnostics");
+                    }
+                }
+                catch (Exception ex) {
+                    PolyTracing.RecordException(documentSpan, ex);
+                    throw;
                 }
             }
             var compiled = produced with {

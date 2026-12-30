@@ -19,6 +19,9 @@ internal interface ISessionStore {
     /// <summary>The optional library the composition root supplies for executable workspaces.</summary>
     string? ExecutionOverlayId { get; }
 
+    /// <summary>True when execution must add the overlay library to these extensions.</summary>
+    bool NeedsExecutionOverlay(IReadOnlyList<string> ids);
+
     /// <summary>The optional host-wired catalog whose produce gate validates documents and which a project export compiles with.</summary>
     Poly.DomainModeling.Compile.LibraryCatalog? GateCatalog { get; }
 

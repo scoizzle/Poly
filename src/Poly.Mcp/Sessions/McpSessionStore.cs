@@ -12,6 +12,7 @@ using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Runtime;
 using Poly.Extensions.Dsl;
+using Poly.Extensions.Storage;
 
 namespace Poly.Mcp.Sessions;
 
@@ -104,12 +105,9 @@ internal sealed record McpSessionState(
         // same document on the request thread and refuses what define accepted (#1115).
         return DslLimits.RunOnParseStack(() => {
             var ids = Domain.Extensions.ToList();
-            var overlay = Catalog.ExecutionOverlayId;
-            var providers = Catalog.Catalog.ProvidersOf(new UniqueConstraint());
-            var hasStorage = ids.Any(id => providers.Contains(id, StringComparer.Ordinal));
-            var withOverlay = overlay is null || hasStorage || ids.Contains(overlay, StringComparer.Ordinal)
-                ? ids
-                : [.. ids, overlay];
+            var withOverlay = Catalog.NeedsOverlay(ids)
+                ? [.. ids, Catalog.ExecutionOverlayId!]
+                : ids;
             var session = withOverlay.Count == ids.Count
                 ? Modeling
                 : DomainSession.ForExtensions(withOverlay, Catalog.Catalog);
@@ -139,9 +137,15 @@ internal sealed record McpSessionState(
     /// <summary>
     /// The gate compile that accepted <see cref="SourceText"/>, when <c>poly_define</c> already ran it
     /// with the host's wired catalog. A state built by another path (or a test) has none, so
-    /// <see cref="SourceBuild"/> runs the gate once on first use as before.
+    /// <see cref="SourceBuild"/> runs the gate once on first use as before. Only the file list,
+    /// diagnostics and session are retained: <see cref="Domain"/>, <see cref="AnalysisResult"/> and
+    /// its lowered module are dropped so an open workspace that never exports a project does not hold
+    /// a second model in memory.
     /// </summary>
     public CompileResult? GateBuild { get; init; }
+
+    /// <summary>Whether the gate compile's domain carried a persistence surface (DbContext omission).</summary>
+    public bool GateBuildHasPersistence { get; init; }
 
     /// <summary>
     /// <see cref="SourceText"/> compiled as <c>poly build</c> compiles it, with the host's wired
@@ -159,8 +163,8 @@ internal sealed record McpSessionState(
                     if (GateBuild is not null)
                         _sourceBuild = GateBuild;
                     else {
-                        var compiler = HostCompilation.CreateCompiler(catalog, Catalog.ImplicitIds, defaultDomainName: "Imported");
-                        compiler.Purpose = "source-build";
+                        var compiler = HostCompilation.CreateCompiler(
+                            catalog, Catalog.ImplicitIds, defaultDomainName: "Imported", purpose: "source-build");
                         _sourceBuild = compiler.Compile(text, "<workspace>");
                     }
                 }
@@ -228,6 +232,9 @@ internal sealed class McpSessionStore(
 
     /// <summary>The composition root's optional execution overlay library.</summary>
     public string? ExecutionOverlayId => catalog.ExecutionOverlayId;
+
+    /// <summary>True when execution must add the overlay library to these extensions.</summary>
+    public bool NeedsExecutionOverlay(IReadOnlyList<string> ids) => catalog.NeedsOverlay(ids);
 
     /// <summary>The composition root's optional host-wired validation catalog.</summary>
     public LibraryCatalog? GateCatalog => catalog.GateCatalog;
@@ -462,7 +469,13 @@ internal sealed class McpSessionStore(
                 current.Catalog,
                 sourceText,
                 diagnostics) {
-                GateBuild = gateBuild,
+                GateBuild = gateBuild is null ? null : gateBuild with {
+                    Domain = null,
+                    Analysis = null,
+                    Catalog = null,
+                },
+                GateBuildHasPersistence = gateBuild?.Domain is { } gateDomain
+                    && gateBuild.Analysis?.GetMetadata<PersistenceSurfaceMetadata>(gateDomain) is not null,
             };
             return true;
         }

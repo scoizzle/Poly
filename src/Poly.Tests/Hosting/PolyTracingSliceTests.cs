@@ -83,8 +83,8 @@ public class PolyTracingSliceTests {
         var dir = HostingTestSupport.TempDir();
         var trace = Path.Combine(dir, "purpose.jsonl");
         using (HostTracing.Start(new HostTracingOptions(true, trace, false, false, "poly"), new StringWriter())) {
-            var compiler = HostCompilation.CreateCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds);
-            compiler.Purpose = "gate";
+            var compiler = HostCompilation.CreateCompiler(
+                ProductCatalog.Catalog, ProductCatalog.ImplicitIds, purpose: "gate");
             var result = compiler.Compile("domain P\nThing: entity {\n  Name: Text\n}\n", "<workspace>");
             await Assert.That(result.Succeeded).IsTrue();
         }

@@ -291,8 +291,8 @@ public sealed partial class ModuleInstanceExecutor {
 
     /// <summary>
     /// Clears every registered instance, its bag and the storage-port keys this executor reserved,
-    /// while keeping the lowered module analysis, bound parameter bodies and compiled action bodies
-    /// so the next simulation run does not lower, analyze or compile them again.
+    /// while keeping the lowered module analysis, bound parameter bodies, compiled action bodies and
+    /// the VM static scope so the next simulation run does not lower, analyze or compile them again.
     /// </summary>
     public void Reset() {
         lock (_gate) {

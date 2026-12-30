@@ -37,6 +37,7 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
         public bool ExpectedTypesApplied;
         public bool Memoize = true;
         public Dictionary<Node, ITypeDefinition> ResolutionMemo = new(ReferenceEqualityComparer.Instance);
+        public HashSet<Node> Settled = new(ReferenceEqualityComparer.Instance);
         public Dictionary<Node, ITypeDefinition> ReturnSlotBodies = new(ReferenceEqualityComparer.Instance);
         public Stack<ITypeDefinition?> ReturnSlotTargets = new();
     }
@@ -57,6 +58,12 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
         }
         try {
             AnalyzeEntry(context, node);
+            // A pre-order resolution cached while this node's children were still unvisited can be
+            // stale once they settle (a pattern variable's type, a block initializer). Keep only a
+            // result the post-order step settled; otherwise drop the provisional entry so the next
+            // resolution recomputes against the completed subtree.
+            if (!state.Settled.Remove(node))
+                state.ResolutionMemo.Remove(node);
         }
         finally {
             if (pushed)
@@ -66,6 +73,7 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
                 state.ExpectedTypesApplied = true;
                 state.Memoize = false;
                 state.ResolutionMemo.Clear();
+                state.Settled.Clear();
                 state.ReturnSlotBodies.Clear();
                 ApplyExpectedTypes(context, node);
             }
@@ -121,10 +129,13 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
     private static void UpdateResolutionMemo(AnalysisContext context, Node node, ITypeDefinition? type) {
         if (context.GetState<WalkState>() is not { Memoize: true } state)
             return;
-        if (type is null)
+        if (type is null) {
             state.ResolutionMemo.Remove(node);
-        else
+        }
+        else {
             state.ResolutionMemo[node] = type;
+            state.Settled.Add(node);
+        }
     }
 
     private void AnalyzeNode(AnalysisContext context, Node node) {
@@ -178,7 +189,16 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
                 $"'{declared.Name}' is declared with {declared.GenericParameters.Count()} type parameter(s) and cannot be used with {generic.TypeArguments!.Count} type argument(s)");
         }
 
-        this.AnalyzeChildren(context, node);
+        var returnBoundary = node is Return { Value: not null };
+        if (returnBoundary && context.GetState<WalkState>() is { } slotState)
+            slotState.ReturnSlotTargets.Push(null);
+        try {
+            this.AnalyzeChildren(context, node);
+        }
+        finally {
+            if (returnBoundary && context.GetState<WalkState>() is { } poppedState)
+                poppedState.ReturnSlotTargets.Pop();
+        }
 
         // A block's or lambda's yield can only be typed once its children are: the
         // declaration a tail reads may be assigned inside a nested loop/block. The
@@ -457,7 +477,7 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
             UsingStatement => null,
             TryCatchFinally tcf => ResolveNodeType(context, tcf.TryBlock),
             SwitchStatement swt => ResolveSwitchType(context, swt),
-            IsPattern ip => context.GetResolvedType(ip) ?? ResolveNodeType(context, new Constant(true)),
+            IsPattern ip => context.GetResolvedType(ip) ?? context.TypeSystem.ClrDefinitionOf(typeof(bool)),
             SwitchExpression sw => context.GetResolvedType(sw),
             Await aw => ResolveAwaitType(context, aw),
             Return r => r.Value is null ? null : ResolveNodeType(context, r.Value),

@@ -35,18 +35,38 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
     private sealed class WalkState {
         public int Depth;
         public bool ExpectedTypesApplied;
+        public bool Memoize = true;
+        public Dictionary<Node, ITypeDefinition> ResolutionMemo = new(ReferenceEqualityComparer.Instance);
+        public Dictionary<Node, ITypeDefinition> ReturnSlotBodies = new(ReferenceEqualityComparer.Instance);
+        public Stack<ITypeDefinition?> ReturnSlotTargets = new();
     }
 
     public void Analyze(AnalysisContext context, Node node) {
         var state = context.GetOrAddState(static () => new WalkState());
         state.Depth++;
+        var pushed = false;
+        if (node is Lambda) {
+            state.ReturnSlotBodies.Remove(node);
+            state.ReturnSlotTargets.Push(null);
+            pushed = true;
+        }
+        else if (state.ReturnSlotBodies.Count > 0
+            && state.ReturnSlotBodies.Remove(node, out var returnTarget)) {
+            state.ReturnSlotTargets.Push(returnTarget);
+            pushed = true;
+        }
         try {
             AnalyzeEntry(context, node);
         }
         finally {
+            if (pushed)
+                state.ReturnSlotTargets.Pop();
             state.Depth--;
             if (state.Depth == 0 && !state.ExpectedTypesApplied) {
                 state.ExpectedTypesApplied = true;
+                state.Memoize = false;
+                state.ResolutionMemo.Clear();
+                state.ReturnSlotBodies.Clear();
                 ApplyExpectedTypes(context, node);
             }
         }
@@ -94,22 +114,33 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
             ? context.TypeSystem.ClrDefinitionOf(awaitable.GetResult.ReturnType) : declared;
     }
 
-    private static void MarkReturnSlots(
-        AnalysisContext context, Node? node, ITypeDefinition target) {
-        if (node is null or Lambda) return;
-        if (node is Return ret) {
-            if (ret.Value is not null)
-                context.SetMetadata(ret, new ReturnSlotMetadata(target));
+    private static void RegisterReturnSlotBody(
+        AnalysisContext context, Node body, ITypeDefinition target) =>
+        context.GetOrAddState(static () => new WalkState()).ReturnSlotBodies[body] = target;
+
+    private static void UpdateResolutionMemo(AnalysisContext context, Node node, ITypeDefinition? type) {
+        if (context.GetState<WalkState>() is not { Memoize: true } state)
             return;
-        }
-        foreach (var child in node.Children) MarkReturnSlots(context, child, target);
+        if (type is null)
+            state.ResolutionMemo.Remove(node);
+        else
+            state.ResolutionMemo[node] = type;
     }
 
     private void AnalyzeNode(AnalysisContext context, Node node) {
-        if (node is MethodDefinitionNode method && DeclaredReturnType(context, method) is { } methodReturn)
-            MarkReturnSlots(context, method.Body, methodReturn);
-        else if (node is PropertyDefinitionNode property && ResolveNodeType(context, property.MemberType) is { } propertyReturn)
-            MarkReturnSlots(context, property.Getter?.Body, propertyReturn);
+        if (node is MethodDefinitionNode method) {
+            if (DeclaredReturnType(context, method) is { } methodReturn && method.Body is { } methodBody)
+                RegisterReturnSlotBody(context, methodBody, methodReturn);
+        }
+        else if (node is PropertyDefinitionNode property) {
+            if (ResolveNodeType(context, property.MemberType) is { } propertyReturn
+                && property.Getter?.Body is { } getterBody)
+                RegisterReturnSlotBody(context, getterBody, propertyReturn);
+        }
+        if (node is Return { Value: not null } ret
+            && context.GetState<WalkState>() is { ReturnSlotTargets.Count: > 0 } returnState
+            && returnState.ReturnSlotTargets.Peek() is { } returnTarget)
+            context.SetMetadata(ret, new ReturnSlotMetadata(returnTarget));
         if (node is TryCatchFinally tcf) {
             AnalyzeTryCatchFinally(context, tcf);
             return;
@@ -152,10 +183,16 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
         // A block's or lambda's yield can only be typed once its children are: the
         // declaration a tail reads may be assigned inside a nested loop/block. The
         // pre-order pass above resolves structure; this settles the yield.
-        if (node is Block block && ResolveYieldType(context, block) is { } blockType)
+        if (node is Block block && ResolveYieldType(context, block) is { } blockType) {
             context.SetResolvedType(block, blockType);
-        else if (node is Lambda lambda && ResolveLambdaType(context, lambda) is { } lambdaType)
-            context.SetResolvedType(lambda, lambdaType);
+            UpdateResolutionMemo(context, block, blockType);
+        }
+        else if (node is Lambda lambda) {
+            var lambdaType = ResolveLambdaType(context, lambda);
+            if (lambdaType is not null)
+                context.SetResolvedType(lambda, lambdaType);
+            UpdateResolutionMemo(context, lambda, lambdaType);
+        }
     }
 
     /// <summary>The one owner of a single-write <c>const</c> local's constant metadata,
@@ -205,8 +242,10 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
         if (tcf.FinallyBlock is not null)
             Analyze(context, tcf.FinallyBlock);
         var tryType = context.GetResolvedType(tcf.TryBlock);
-        if (tryType is not null)
+        if (tryType is not null) {
             context.SetResolvedType(tcf, tryType);
+            UpdateResolutionMemo(context, tcf, tryType);
+        }
     }
 
     /// <summary>A use's type is its declaration's type, found through the binding.
@@ -349,6 +388,17 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
         // as a member chain); resolve through the replacement, as the emitter does.
         if (context.GetNodeReplacement(node) is { } replaced && replaced != node)
             return ResolveNodeType(context, replaced);
+        var state = context.GetState<WalkState>();
+        if (state is { Memoize: true } && state.ResolutionMemo.TryGetValue(node, out var cached))
+            return cached;
+        var diagnosticCount = context.Diagnostics.Count;
+        var result = ResolveNodeTypeCore(context, node);
+        if (result is not null && diagnosticCount == context.Diagnostics.Count && state is { Memoize: true })
+            state.ResolutionMemo[node] = result;
+        return result;
+    }
+
+    private static ITypeDefinition? ResolveNodeTypeCore(AnalysisContext context, Node node) {
         return node switch {
             Constant c => context.TypeSystem.ClrDefinitionOf(c.Value?.GetType() ?? typeof(object)),
             InterpolatedString => context.TypeSystem.ClrDefinitionOf(typeof(string)),

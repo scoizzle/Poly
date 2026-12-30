@@ -31,8 +31,10 @@ internal sealed partial class TypeAndMemberResolver {
         }
         if (switchStatement.DefaultCase is not null)
             Analyze(context, switchStatement.DefaultCase);
-        if (ResolveSwitchType(context, switchStatement) is { } switchType)
+        if (ResolveSwitchType(context, switchStatement) is { } switchType) {
             context.SetResolvedType(switchStatement, switchType);
+            UpdateResolutionMemo(context, switchStatement, switchType);
+        }
     }
 
     private void ResolveSwitchExpression(AnalysisContext context, SwitchExpression switchExpression) {
@@ -53,7 +55,9 @@ internal sealed partial class TypeAndMemberResolver {
         }
         if (arms.Count > 0) {
             var common = arms.Select(arm => PeelNullable(context, arm)).ToList().GetCommonType(context.TypeSystem) ?? arms[0];
-            context.SetResolvedType(switchExpression, Lift(context, common, arms.Any(IsNullableType)));
+            var switchType = Lift(context, common, arms.Any(IsNullableType));
+            context.SetResolvedType(switchExpression, switchType);
+            UpdateResolutionMemo(context, switchExpression, switchType);
         }
     }
 

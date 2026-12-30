@@ -186,13 +186,25 @@ internal static class ArgumentValidationFilter {
         };
     }
 
+    private static readonly Dictionary<string, string> MinimalSketches = new(StringComparer.Ordinal) {
+        ["poly_define"] = "poly_define(poly:\"<document>\")",
+        ["poly_check"] = "poly_check()",
+        ["poly_inspect"] = "poly_inspect()",
+        ["poly_export"] = "poly_export(format:\"dsl\")",
+        ["poly_simulate"] = "poly_simulate(steps:\"[]\")",
+        ["poly_analyze"] = "poly_analyze(path:\".\")",
+        ["poly_impact"] = "poly_impact(symbol:\"<symbol>\")",
+    };
+
     private static CallToolResult Error(string tool, string message, string errorCode, IDictionary<string, JsonElement>? arguments) {
         var sketch = arguments is not null
             && arguments.TryGetValue("workspace", out var workspace)
             && workspace.ValueKind == JsonValueKind.String
             && !string.IsNullOrWhiteSpace(workspace.GetString())
                 ? $"{tool}(workspace:\"{workspace.GetString()}\")"
-                : $"{tool}(...)";
+                : MinimalSketches.TryGetValue(tool, out var minimal)
+                    ? minimal
+                    : $"{tool}()";
         var envelope = new {
             ok = false,
             summary = message,

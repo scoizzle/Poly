@@ -2,9 +2,9 @@ using System.Text.Json;
 
 namespace Poly.Mcp;
 
-/// <summary>The <c>ConversionsTool</c> request kept for the CLI composition root while the MCP surface removes
-/// <c>poly_conversions</c>. The composition root answers it, because only it knows the source languages and which
-/// directory may be read; this library checks no path.</summary>
+/// <summary>The <c>ConversionsTool</c> request retained for the <c>poly conversions</c> command; the removed
+/// <c>poly_conversions</c> MCP tool now maps conversions through <c>poly_analyze</c>. The composition root answers
+/// it, because only it knows the source languages and which directory may be read; this library checks no path.</summary>
 public sealed record ConversionsRequest(
     string Path, string? Language, IReadOnlyList<string> Schemas, string? LengthSemantics, bool ImplicitOnly, IReadOnlyList<string> Categories,
     IReadOnlyList<string> Traits, IReadOnlyList<string> Sites, string? From, string? To, int? Limit, string? Cursor,

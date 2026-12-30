@@ -26,7 +26,7 @@ internal static class AnalyzeMcpTool {
         """;
 
     private const string EvaluatedSource = """
-        Source documents are read only from inside the directory the user started the server with. A .csproj is evaluated with MSBuild, which runs that project's build targets and imports, including project files above the code root and referenced projects outside it, so it can run the project's build logic; Compile items leading outside the code root are refused, analyzer and AdditionalFiles items leading outside it are skipped and listed in coverage, and source-generator assemblies inside the code root can run in the server process.
+        Reads code root. --allow-project-eval runs .csproj MSBuild build targets/imports (projects outside the code root included); Compile items outside the code root refused, external analyzers/AdditionalFiles skipped and covered; source generators run in-process.
         """;
 
     private const string DescriptionEnd = """

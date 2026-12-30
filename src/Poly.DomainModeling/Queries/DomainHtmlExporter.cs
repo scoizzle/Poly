@@ -98,7 +98,7 @@ public static class DomainHtmlExporter {
                 var required = DomainPresentation.IsRequired(property, entryAssigned);
                 sb.AppendLine("<tr>");
                 sb.AppendLine($"<td>{E(property.Name)}</td>");
-                sb.AppendLine($"<td>{E(property.Type.TypeName)}</td>");
+                sb.AppendLine($"<td>{E(DomainPresentation.TypeReference(property.Type))}</td>");
                 sb.AppendLine($"<td>{ConstraintCell(property)}</td>");
                 sb.AppendLine($"<td>{(required ? "<span class=\"req\">required</span>" : "<span class=\"opt\">optional</span>")}</td>");
                 sb.AppendLine($"<td>{IriCell(term)}</td>");
@@ -130,7 +130,7 @@ public static class DomainHtmlExporter {
             foreach (var (stage, action) in actions) {
                 var parameters = action.Parameters.Count == 0
                     ? "—"
-                    : string.Join(", ", action.Parameters.Select(p => $"{p.Name}: {p.Type.TypeName}"));
+                    : string.Join(", ", action.Parameters.Select(p => $"{p.Name}: {DomainPresentation.TypeReference(p.Type)}"));
                 var guards = action.Policies.Count == 0
                     ? "—"
                     : string.Join(", ", action.Policies.Select(p =>

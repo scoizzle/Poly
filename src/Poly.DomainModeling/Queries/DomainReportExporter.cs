@@ -96,7 +96,7 @@ public static class DomainReportExporter {
             var entryAssigned = EntityStructureAnalyzer.ComputeEntryAssignedPropertyNames(entity);
             foreach (var property in effectiveProperties) {
                 var term = TermFacets.Read(property.Facets);
-                sb.AppendLine($"| {Cell(property.Name)} | {Cell(property.Type.TypeName)} | " +
+                sb.AppendLine($"| {Cell(property.Name)} | {Cell(DomainPresentation.TypeReference(property.Type))} | " +
                     $"{CodeOrDash(DomainPresentation.Constraints(property))} | " +
                     $"{(DomainPresentation.IsRequired(property, entryAssigned) ? "yes" : "no")} | " +
                     $"{IriCell(term)} |");

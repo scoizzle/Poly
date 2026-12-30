@@ -3613,6 +3613,7 @@ static Poly.DomainModeling.Analysis.DomainSemanticLookupExtensions.GetRelationsh
 static Poly.DomainModeling.Analysis.DomainSemanticLookupExtensions.HasCatalog(this Poly.AbstractSyntax.Analysis.INodeMetadataProvider! analysis, Poly.DomainModeling.Ontology.Domain! domain) -> bool
 static Poly.DomainModeling.Ontology.Constraints.ConstraintKinds.Of(Poly.DomainModeling.Ontology.Constraint! constraint) -> Poly.DomainModeling.Ontology.Constraints.ConstraintKind!
 static Poly.DomainModeling.Queries.DomainPresentation.Constraints(Poly.DomainModeling.Ontology.Property! property) -> string?
+static Poly.DomainModeling.Queries.DomainPresentation.TypeReference(Poly.DomainModeling.Ontology.DomainTypeReference! reference) -> string!
 *REMOVED*Poly.DomainModeling.Compile.DomainSession.Folds.get -> Poly.DomainModeling.Meaning.ExpressionFoldTable!
 *REMOVED*Poly.DomainModeling.Compile.DomainSession.Language.get -> Poly.Grammar.Language<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>!
 *REMOVED*Poly.DomainModeling.Language.AppliedEdit

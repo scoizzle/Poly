@@ -4,7 +4,10 @@ using System.Text.Json;
 
 using Microsoft.EntityFrameworkCore;
 
+using Poly.Compilation;
+using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Ontology;
+using Poly.Extensions.Product;
 using Poly.IntegrationTests.Hosting;
 using Poly.IntegrationTests.TestHelpers;
 using Poly.Tests.Hosting;
@@ -52,6 +55,7 @@ public sealed class NamedConstrainedTypeIntegrationTests {
           Id: Text unique length(1, 40)
           Name: ProjectName
           Copy: Project.Name
+          Short: Project.Name length(1, 5)
           Note: ProjectName optional
           Rename: action (nameText: Project.Name)
             require Length(nameText) <= 20
@@ -121,8 +125,17 @@ public sealed class NamedConstrainedTypeIntegrationTests {
         await using var oracle = await PackOracle.BootAsync(fixture);
 
         using (var created = await oracle.Client.PostAsync("/api/projects",
-            new StringContent("""{"Id":"p1","Name":"Alpha","Copy":"Beta"}""", Encoding.UTF8, "application/json")))
+            new StringContent("""{"Id":"p1","Name":"Alpha","Copy":"Beta","Short":"short"}""", Encoding.UTF8, "application/json")))
             await Assert.That((int)created.StatusCode).IsEqualTo(201).Because(await created.Content.ReadAsStringAsync());
+
+        // Narrowing Project.Name with a local length(1, 5) intersects to length(1, 5) and is enforced.
+        using (var narrowed = await oracle.Client.PostAsync("/api/projects",
+            new StringContent("""{"Id":"p2","Name":"Alpha","Copy":"Beta","Short":"toolong"}""", Encoding.UTF8, "application/json"))) {
+            await Assert.That((int)narrowed.StatusCode).IsEqualTo(400).Because(await narrowed.Content.ReadAsStringAsync());
+            using var problem = JsonDocument.Parse(await narrowed.Content.ReadAsStringAsync());
+            await Assert.That(problem.RootElement.GetProperty("title").GetString()).IsEqualTo("Length");
+            await Assert.That(problem.RootElement.GetProperty("elementPath").GetString()).IsEqualTo("Project.Short");
+        }
 
         // GET returns scalar JSON for both the value object and the property reference.
         using (var list = await oracle.Client.GetAsync("/api/projects"))
@@ -210,5 +223,36 @@ public sealed class NamedConstrainedTypeIntegrationTests {
         await Assert.That(order).Contains("Project_NameRules.MaxLength");
         await Assert.That(order).Contains("ProjectCodeRules.MaxLength");
         await Assert.That(order).DoesNotContain("public ProjectName");
+    }
+
+    [Test]
+    public async Task CycleAndUnknownTypeReferences_AreDiagnosedAtCompile() {
+        const string cycle = """
+            domain Cycle
+            A: entity {
+              x: B.y
+            }
+            B: entity {
+              y: A.x
+            }
+            """;
+        const string unknown = """
+            domain Unknown
+            A: entity {
+              x: Missing.y
+            }
+            """;
+        var compiler = new PolyCompiler(ProductCatalog.Catalog,
+            new SessionOptions(ProductCatalog.Catalog, ProductCatalog.ImplicitIds));
+
+        var cyclic = compiler.Compile(cycle, "Cycle.poly");
+        await Assert.That(cyclic.Succeeded).IsFalse();
+        await Assert.That(cyclic.Diagnostics.Any(d => d.Code == "DMTYPE002")).IsTrue()
+            .Because(string.Join("; ", cyclic.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
+
+        var missing = compiler.Compile(unknown, "Unknown.poly");
+        await Assert.That(missing.Succeeded).IsFalse();
+        await Assert.That(missing.Diagnostics.Any(d => d.Code == "DMTYPE001")).IsTrue()
+            .Because(string.Join("; ", missing.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
     }
 }

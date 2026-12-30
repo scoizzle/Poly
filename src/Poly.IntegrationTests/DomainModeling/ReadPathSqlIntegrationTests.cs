@@ -282,6 +282,54 @@ public sealed class ReadPathSqlIntegrationTests {
         }
         """;
 
+    private const string ArithmeticGuardFixture = """
+        domain GuardArithmetic
+        uses sqlite
+
+        Entitlement: entity key(Id) {
+          Id: Text unique prefixed("ent_")
+          limit: Number range(0, )
+          used: Number range(0, ) default(0)
+
+          AddUsage: action (quantity: Number)
+            require quantity >= 1
+            require used + quantity <= limit
+          {
+            assign used to used + quantity
+          }
+
+          Step: action (stepFrom: Number, stepTo: Number)
+            require stepFrom >= 1
+            require stepFrom <= 1000
+            require stepTo >= 1
+            require stepTo <= 1001
+            require stepTo == stepFrom + 1
+          { }
+        }
+
+        UsageLedger: entity key(Id) {
+          Id: Text unique prefixed("ulg_")
+          total: Number range(0, ) default(0)
+          entitlement: Entitlement
+
+          RecordUsage: action (quantity: Number)
+            require quantity >= 1
+            require total + quantity <= entitlement limit
+          {
+            assign total to total + quantity
+          }
+        }
+
+        MigrationStep: entity key(Id) {
+          Id: Text unique prefixed("step_")
+          fromVersion: Number range(1, )
+          toVersion: Number range(2, )
+
+          Advances: policy { toVersion == fromVersion + 1 }
+          Fits: policy { fromVersion + 1 <= toVersion }
+        }
+        """;
+
     private sealed class CommandRecorder : DbCommandInterceptor {
         public List<string> Readers { get; } = [];
 
@@ -1047,6 +1095,107 @@ public sealed class ReadPathSqlIntegrationTests {
         await Assert.That(Succeeded(missingFailure)).IsFalse();
         await Assert.That(FailureKindOf(missingFailure)).IsEqualTo("MissingTarget");
         await Assert.That(FailureProperty(missingFailure, "Message")).IsEqualTo("Ledger not found.");
+    }
+
+    [Test]
+    public async Task ArithmeticPolicyQuery_RewritesToOverflowSafeSql_AtIntegerBoundaries() {
+        using var model = EfModel.Create(ArithmeticGuardFixture, "GuardArithmeticPolicy").EnsureSchema();
+        var ordinary = GeneratedEntity.Create(model, "MigrationStep", ("fromVersion", 1L), ("toVersion", 2L));
+        var gap = GeneratedEntity.Create(model, "MigrationStep", ("fromVersion", 1L), ("toVersion", 3L));
+        var edge = GeneratedEntity.Create(model, "MigrationStep",
+            ("fromVersion", long.MaxValue - 1), ("toVersion", long.MaxValue));
+        var overflow = GeneratedEntity.Create(model, "MigrationStep",
+            ("fromVersion", long.MaxValue), ("toVersion", long.MaxValue));
+        var equal = GeneratedEntity.Create(model, "MigrationStep", ("fromVersion", 2L), ("toVersion", 2L));
+        model.Db.Add(ordinary);
+        model.Db.Add(gap);
+        model.Db.Add(edge);
+        model.Db.Add(overflow);
+        model.Db.Add(equal);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+
+        var source = HandlerSource(ArithmeticGuardFixture, "GuardArithmeticHandlers.cs");
+        var advances = MethodSource(source, "AdvancesAsync(string id", "\n    }\n");
+        await Assert.That(advances).Contains("x.FromVersion == x.ToVersion - 1L");
+        await Assert.That(advances).DoesNotContain("x.FromVersion + 1L");
+        var fits = MethodSource(source, "FitsAsync(string id", "\n    }\n");
+        await Assert.That(fits).Contains("x.FromVersion <= x.ToVersion - 1L");
+        await Assert.That(fits).DoesNotContain("x.FromVersion + 1L");
+
+        using var context = model.NewContext();
+        var queries = NewHandler(model, context, "MigrationStepQueries");
+        foreach (var (entity, advancesExpected, fitsExpected) in new[] {
+            (ordinary, true, true),
+            (gap, false, true),
+            (edge, true, true),
+            (overflow, false, false),
+            (equal, false, false),
+        }) {
+            var advancesResult = await InvokeHandler(queries, "AdvancesAsync", Text(entity, "Id")!);
+            await Assert.That(Succeeded(advancesResult)).IsTrue();
+            await Assert.That((bool)ResultValue(advancesResult)!).IsEqualTo(advancesExpected)
+                .Because($"Advances fromVersion/toVersion boundary for {Text(entity, "Id")}");
+            var fitsResult = await InvokeHandler(queries, "FitsAsync", Text(entity, "Id")!);
+            await Assert.That(Succeeded(fitsResult)).IsTrue();
+            await Assert.That((bool)ResultValue(fitsResult)!).IsEqualTo(fitsExpected)
+                .Because($"Fits fromVersion/toVersion boundary for {Text(entity, "Id")}");
+        }
+    }
+
+    [Test]
+    public async Task ArithmeticActionGuards_AtLimitEdgesAndIntegerMaximum_MatchCheckedSemantics() {
+        using var model = EfModel.Create(ArithmeticGuardFixture, "GuardArithmeticActions").EnsureSchema();
+        var atMax = GeneratedEntity.Create(model, "Entitlement",
+            ("limit", long.MaxValue), ("used", 0L));
+        var capped = GeneratedEntity.Create(model, "Entitlement", ("limit", 10L), ("used", 7L));
+        var ledgerAtMax = GeneratedEntity.Create(model, "UsageLedger",
+            ("total", 0L), ("entitlement", atMax));
+        var ledgerCapped = GeneratedEntity.Create(model, "UsageLedger",
+            ("total", 7L), ("entitlement", capped));
+        model.Db.AddRange(atMax, capped, ledgerAtMax, ledgerCapped);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+
+        var entitySource = HandlerSource(ArithmeticGuardFixture, "Entitlement.cs");
+        await Assert.That(entitySource).Contains("ArithmeticOverflow.AddOverflows(");
+
+        using (var context = model.NewContext()) {
+            var actions = NewHandler(model, context, "EntitlementActions");
+            // used + quantity == limit at the integer maximum succeeds; the next unit overflows and fails closed.
+            var exact = await InvokeHandler(actions, "AddUsageAsync", Text(atMax, "Id")!, long.MaxValue);
+            await Assert.That(Succeeded(exact)).IsTrue();
+            var overflow = await InvokeHandler(actions, "AddUsageAsync", Text(atMax, "Id")!, 1L);
+            await Assert.That(Succeeded(overflow)).IsFalse();
+            await Assert.That(FailureKindOf(overflow)).IsEqualTo("Arithmetic");
+
+            var overLimit = await InvokeHandler(actions, "AddUsageAsync", Text(capped, "Id")!, 4L);
+            await Assert.That(Succeeded(overLimit)).IsFalse();
+            await Assert.That(FailureKindOf(overLimit)).IsEqualTo("Policy");
+            var reachesLimit = await InvokeHandler(actions, "AddUsageAsync", Text(capped, "Id")!, 3L);
+            await Assert.That(Succeeded(reachesLimit)).IsTrue();
+
+            var stepEdge = await InvokeHandler(actions, "StepAsync", Text(capped, "Id")!, 1000L, 1001L);
+            await Assert.That(Succeeded(stepEdge)).IsTrue();
+            var stepGap = await InvokeHandler(actions, "StepAsync", Text(capped, "Id")!, 1000L, 1002L);
+            await Assert.That(Succeeded(stepGap)).IsFalse();
+            await Assert.That(FailureKindOf(stepGap)).IsEqualTo("Policy");
+
+            var ledgerActions = NewHandler(model, context, "UsageLedgerActions");
+            var ledgerExact = await InvokeHandler(ledgerActions, "RecordUsageAsync", Text(ledgerAtMax, "Id")!, long.MaxValue);
+            await Assert.That(Succeeded(ledgerExact)).IsTrue();
+            var ledgerOverflow = await InvokeHandler(ledgerActions, "RecordUsageAsync", Text(ledgerAtMax, "Id")!, 1L);
+            await Assert.That(Succeeded(ledgerOverflow)).IsFalse();
+            await Assert.That(FailureKindOf(ledgerOverflow)).IsEqualTo("Arithmetic");
+            var ledgerOver = await InvokeHandler(ledgerActions, "RecordUsageAsync", Text(ledgerCapped, "Id")!, 4L);
+            await Assert.That(Succeeded(ledgerOver)).IsFalse();
+            await Assert.That(FailureKindOf(ledgerOver)).IsEqualTo("Policy");
+            var ledgerReachesLimit = await InvokeHandler(ledgerActions, "RecordUsageAsync", Text(ledgerCapped, "Id")!, 3L);
+            await Assert.That(Succeeded(ledgerReachesLimit)).IsTrue();
+        }
+
+        await Assert.That(Scalar(model, "SELECT \"Used\" FROM \"Entitlements\" WHERE \"Used\" = 9223372036854775807")).IsEqualTo("9223372036854775807");
+        await Assert.That(Scalar(model, "SELECT \"Total\" FROM \"UsageLedgers\" WHERE \"Total\" = 9223372036854775807")).IsEqualTo("9223372036854775807");
     }
 
     private static string MethodSource(string source, string signature, string nextSignature) {

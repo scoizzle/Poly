@@ -106,34 +106,36 @@ public sealed class GuardSqlPass : INodeAnalyzer {
                     translations.Add(translation);
             }
 
-            var rootPredicates = new Dictionary<DomainExpression, SqlGuardTranslation>(
-                System.Collections.Generic.ReferenceEqualityComparer.Instance);
+            SqlGuardTranslation RootPredicate(
+                DomainExpression expression, IReadOnlyDictionary<string, GuardNumericBounds>? bounds) =>
+                env.TranslatePredicate(
+                    entity.Name, expression, targetEntityName: null, parameters, bindings: bindings,
+                    parameterBounds: bounds);
 
-            SqlGuardTranslation RootPredicate(DomainExpression expression) {
-                if (rootPredicates.TryGetValue(expression, out var cached))
-                    return cached;
-                var result = env.TranslatePredicate(entity.Name, expression, targetEntityName: null, parameters, bindings: bindings);
-                rootPredicates.Add(expression, result);
-                return result;
-            }
-
-            // Action policy guards apply across stage contexts; publish each once.
+            // Action policy guards apply across stage contexts; publish each once. A guard's parameter
+            // bounds come only from guards the entity method evaluates before it.
+            var actionParameterBounds = InitialParameterBounds(action);
             foreach (var guard in entryPlan.ActionPolicyGuards) {
                 if (guard.Expression is null)
                     continue;
-                var translation = RootPredicate(guard.Expression);
+                var bounds = SnapshotBounds(actionParameterBounds);
+                var translation = RootPredicate(guard.Expression, bounds);
                 actionGuards.Add(GuardEntry(
                     entryPlan.StageName, SqlGuardSiteKind.ActionPolicy, guard, translation,
                     NavigationPaths(entity, guard.Expression)));
+                RefineParameterBounds(actionParameterBounds, guard.Expression, entity, domain, context);
             }
             foreach (var stageContext in entryPlan.StageContexts) {
+                var stageParameterBounds = SnapshotBounds(actionParameterBounds);
                 foreach (var guard in stageContext.StagePolicyGuards) {
                     if (guard.Expression is null)
                         continue;
-                    var translation = RootPredicate(guard.Expression);
+                    var bounds = SnapshotBounds(stageParameterBounds);
+                    var translation = RootPredicate(guard.Expression, bounds);
                     actionGuards.Add(GuardEntry(
                         stageContext.StageName, SqlGuardSiteKind.StagePolicy, guard, translation,
                         NavigationPaths(entity, guard.Expression)));
+                    RefineParameterBounds(stageParameterBounds, guard.Expression, entity, domain, context);
                 }
             }
 
@@ -495,6 +497,131 @@ public sealed class GuardSqlPass : INodeAnalyzer {
         yield return expression;
     }
 
+    private static Dictionary<string, GuardNumericBounds> InitialParameterBounds(Action action) {
+        var bounds = new Dictionary<string, GuardNumericBounds>(StringComparer.Ordinal);
+        foreach (var parameter in action.Parameters) {
+            long min = long.MinValue;
+            long max = long.MaxValue;
+            foreach (var range in parameter.Constraints.OfType<RangeConstraint>()) {
+                if (GuardSqlTranslator.TryNumericBound(range.Minimum, out var lower))
+                    min = Math.Max(min, lower);
+                if (GuardSqlTranslator.TryNumericBound(range.Maximum, out var upper))
+                    max = Math.Min(max, upper);
+            }
+            if (min <= max)
+                bounds[parameter.Name] = new GuardNumericBounds(min, max);
+        }
+        return bounds;
+    }
+
+    private static Dictionary<string, GuardNumericBounds> SnapshotBounds(
+        Dictionary<string, GuardNumericBounds> bounds) =>
+        new(bounds, StringComparer.Ordinal);
+
+    private static void RefineParameterBounds(
+        Dictionary<string, GuardNumericBounds> bounds, DomainExpression expression,
+        Entity entity, Domain domain, INodeMetadataProvider analysis) {
+        var activePolicies = new HashSet<string>(StringComparer.Ordinal);
+        Walk(expression);
+
+        void Walk(DomainExpression current) {
+            switch (current) {
+                case Poly.DomainModeling.Ontology.And and:
+                    Walk(and.Left);
+                    Walk(and.Right);
+                    return;
+                case PropertyAccess property: {
+                        if (DirectRelationshipFacts.TryGetProperty(domain, entity, property.Name, analysis, out _))
+                            return;
+                        var policy = entity.Policies.Concat(entity.Stages.SelectMany(stage => stage.Policies))
+                            .FirstOrDefault(candidate => !candidate.IsInlineGuard
+                                && string.Equals(candidate.Name, property.Name, StringComparison.Ordinal));
+                        if (policy is not null) {
+                            if (activePolicies.Add(policy.Name))
+                                Walk(policy.Expression);
+                            activePolicies.Remove(policy.Name);
+                            return;
+                        }
+                        return;
+                    }
+                case Poly.DomainModeling.Ontology.Comparison comparison:
+                    if (TryParameterReference(comparison.Left, entity, domain, analysis, out var leftName)
+                        && GuardSqlTranslator.TryNumericBound(LiteralValue(comparison.Right), out var rightBound)) {
+                        ApplyBound(leftName, comparison.Kind, rightBound);
+                    }
+                    else if (TryParameterReference(comparison.Right, entity, domain, analysis, out var rightName)
+                        && GuardSqlTranslator.TryNumericBound(LiteralValue(comparison.Left), out var leftBound)) {
+                        ApplyBound(rightName, GuardSqlTranslator.FlipComparisonKind(comparison.Kind), leftBound);
+                    }
+                    return;
+                default:
+                    return;
+            }
+        }
+
+        void ApplyBound(string name, ComparisonKind kind, long value) {
+            if (!bounds.TryGetValue(name, out var current))
+                return;
+            var min = current.Min;
+            var max = current.Max;
+            switch (kind) {
+                case ComparisonKind.GreaterThanOrEqual:
+                    min = Math.Max(min, value);
+                    break;
+                case ComparisonKind.GreaterThan:
+                    if (value == long.MaxValue)
+                        return;
+                    min = Math.Max(min, value + 1);
+                    break;
+                case ComparisonKind.LessThanOrEqual:
+                    max = Math.Min(max, value);
+                    break;
+                case ComparisonKind.LessThan:
+                    if (value == long.MinValue)
+                        return;
+                    max = Math.Min(max, value - 1);
+                    break;
+                case ComparisonKind.Equal:
+                    min = Math.Max(min, value);
+                    max = Math.Min(max, value);
+                    break;
+                default:
+                    return;
+            }
+            if (min <= max)
+                bounds[name] = new GuardNumericBounds(min, max);
+            else
+                bounds.Remove(name);
+        }
+    }
+
+    private static bool TryParameterReference(
+        DomainExpression expression, Entity entity, Domain domain, INodeMetadataProvider analysis,
+        out string name) {
+        name = "";
+        switch (expression) {
+            case ParameterAccess parameter:
+                name = parameter.Name;
+                return true;
+            case PropertyAccess property: {
+                    if (DirectRelationshipFacts.TryGetProperty(domain, entity, property.Name, analysis, out _)
+                        || entity.Policies.Concat(entity.Stages.SelectMany(stage => stage.Policies))
+                            .Any(candidate => !candidate.IsInlineGuard
+                                && string.Equals(candidate.Name, property.Name, StringComparison.Ordinal))
+                        || entity.Navigations.Any(navigation =>
+                            string.Equals(navigation.Name, property.Name, StringComparison.Ordinal)))
+                        return false;
+                    name = property.Name;
+                    return true;
+                }
+            default:
+                return false;
+        }
+    }
+
+    private static object? LiteralValue(DomainExpression expression) =>
+        expression is Literal literal ? literal.Value : null;
+
     private static List<SqlGuardParameter> BuildParameters(Action action, Environment env) {
         var parameters = new List<SqlGuardParameter>();
         foreach (var parameter in action.Parameters) {
@@ -617,11 +744,12 @@ public sealed class GuardSqlPass : INodeAnalyzer {
 
         public SqlGuardTranslation TranslatePredicate(string rootEntityName, DomainExpression expression,
             string? targetEntityName, IReadOnlyList<SqlGuardParameter>? parameters = null, Node? targetSubject = null,
-            ParameterBindings? bindings = null) {
+            ParameterBindings? bindings = null,
+            IReadOnlyDictionary<string, GuardNumericBounds>? parameterBounds = null) {
             var (values, entities) = ResolveBindings(parameters, bindings);
             var rootSubject = new Variable(SqlGuardPlan.RootSubjectName);
             try {
-                var translator = NewTranslator(rootEntityName, rootSubject, values, entities);
+                var translator = NewTranslator(rootEntityName, rootSubject, values, entities, parameterBounds);
                 var node = targetEntityName is null
                     ? translator.TranslateRootPredicate(expression)
                     : translator.TranslatePredicate(expression, targetEntityName, targetSubject!);
@@ -665,8 +793,9 @@ public sealed class GuardSqlPass : INodeAnalyzer {
             string rootEntityName,
             Node rootSubject,
             IReadOnlyDictionary<string, SqlGuardValue> values,
-            IReadOnlyDictionary<string, Entity> entities) =>
+            IReadOnlyDictionary<string, Entity> entities,
+            IReadOnlyDictionary<string, GuardNumericBounds>? parameterBounds = null) =>
             new(Domain, Storage, _storageLookup, _enums, TypeMaps, Analysis,
-                rootEntityName, rootSubject, values, entities);
+                rootEntityName, rootSubject, values, entities, parameterBounds: parameterBounds);
     }
 }

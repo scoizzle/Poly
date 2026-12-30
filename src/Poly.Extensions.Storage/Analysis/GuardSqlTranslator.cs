@@ -9,6 +9,8 @@ using Poly.DomainModeling.Ontology.Constraints;
 using Poly.Interpretation;
 
 using Action = Poly.DomainModeling.Ontology.Action;
+using OntologyAdd = Poly.DomainModeling.Ontology.Add;
+using OntologySubtract = Poly.DomainModeling.Ontology.Subtract;
 using SN = Poly.AbstractSyntax.Nodes;
 
 namespace Poly.Extensions.Storage;
@@ -30,10 +32,12 @@ internal sealed class GuardSqlTranslator {
     private readonly Node _rootSubject;
     private readonly IReadOnlyDictionary<string, SqlGuardValue> _parameters;
     private readonly IReadOnlyDictionary<string, Entity> _parameterEntities;
+    private readonly IReadOnlyDictionary<string, GuardNumericBounds>? _parameterBounds;
     private readonly bool _allowArithmetic;
     private readonly HashSet<string> _activePolicies = new(StringComparer.Ordinal);
     private int _nextLambda;
     private bool _inPredicate;
+    private DomainExpression? _overflowRewriteRoot;
 
     public GuardSqlTranslator(
         Domain domain,
@@ -46,7 +50,8 @@ internal sealed class GuardSqlTranslator {
         Node rootSubject,
         IReadOnlyDictionary<string, SqlGuardValue>? parameters,
         IReadOnlyDictionary<string, Entity>? parameterEntities,
-        bool allowArithmetic = true) {
+        bool allowArithmetic = true,
+        IReadOnlyDictionary<string, GuardNumericBounds>? parameterBounds = null) {
         _domain = domain;
         _storageModel = storageModel;
         _storageLookup = storageLookup;
@@ -57,16 +62,35 @@ internal sealed class GuardSqlTranslator {
         _rootSubject = rootSubject;
         _parameters = parameters ?? new Dictionary<string, SqlGuardValue>(StringComparer.Ordinal);
         _parameterEntities = parameterEntities ?? new Dictionary<string, Entity>(StringComparer.Ordinal);
+        _parameterBounds = parameterBounds;
         _allowArithmetic = allowArithmetic;
     }
+
+    private SqlGuardValue WithParameterBounds(string name, SqlGuardValue value) =>
+        _parameterBounds is not null && _parameterBounds.TryGetValue(name, out var bounds)
+            ? value with { Min = bounds.Min, Max = bounds.Max }
+            : value;
 
     public SqlGuardValue Translate(DomainExpression expression) => Translate(expression, _rootEntityName, _rootSubject);
 
     public Node TranslatePredicate(DomainExpression expression, string entityName, Node subject) =>
         ToBool(TranslatePredicateValue(expression, entityName, subject));
 
-    public Node TranslateRootPredicate(DomainExpression expression) =>
-        ToBool(TranslatePredicateValue(expression, _rootEntityName, _rootSubject));
+    public Node TranslateRootPredicate(DomainExpression expression) {
+        // The checked-overflow rewrite is sound only for a guard/policy that is one comparison: a
+        // C# overflow fails a bool policy predicate as false (and fails an action guard closed), so
+        // rewriting a comparison under not/or/quantifiers could turn that failure into a passing branch.
+        // The SQL predicate records guard satisfaction; an action guard still reports its checked
+        // Arithmetic failure in the entity method, never the SQL boolean.
+        var previous = _overflowRewriteRoot;
+        _overflowRewriteRoot = expression is Comparison ? expression : null;
+        try {
+            return ToBool(TranslatePredicateValue(expression, _rootEntityName, _rootSubject));
+        }
+        finally {
+            _overflowRewriteRoot = previous;
+        }
+    }
 
     private SqlGuardValue TranslatePredicateValue(DomainExpression expression, string entityName, Node subject) =>
         InContext(inPredicate: true, () => Translate(expression, entityName, subject));
@@ -152,7 +176,7 @@ internal sealed class GuardSqlTranslator {
                 return TranslateProperty(property, entityName, subject);
             case ParameterAccess parameter:
                 if (_parameters.TryGetValue(parameter.Name, out var value))
-                    return value;
+                    return WithParameterBounds(parameter.Name, value);
                 throw Refuse(SqlGuardRefusalKind.UnknownParameter, $"Unknown parameter '{parameter.Name}'.");
             case Literal literal:
                 return TranslateLiteral(literal);
@@ -205,9 +229,9 @@ internal sealed class GuardSqlTranslator {
                 return TranslateExists(entityName, subject, exists.Target, negated: false);
             case NotExists notExists:
                 return TranslateExists(entityName, subject, notExists.Target, negated: true);
-            case Poly.DomainModeling.Ontology.Add add:
+            case OntologyAdd add:
                 return TranslateArithmetic(entityName, subject, add.Left, add.Right, ArithmeticKind.Add);
-            case Poly.DomainModeling.Ontology.Subtract subtract:
+            case OntologySubtract subtract:
                 return TranslateArithmetic(entityName, subject, subtract.Left, subtract.Right, ArithmeticKind.Subtract);
             case FunctionCall { Name: "Length", Arguments.Count: 1 } length:
                 return TranslateLength(length.Arguments[0], entityName, subject);
@@ -269,7 +293,7 @@ internal sealed class GuardSqlTranslator {
         // does not declare (#1643): a collection-item property such as ExcludedRow.factPresent
         // must not lose to an action parameter with the same name.
         if (_parameters.TryGetValue(property.Name, out var parameter))
-            return parameter;
+            return WithParameterBounds(property.Name, parameter);
         throw Refuse(SqlGuardRefusalKind.UnknownPropertyOrPolicy,
             $"Property or policy '{property.Name}' not found on '{entityName}'.");
     }
@@ -293,14 +317,10 @@ internal sealed class GuardSqlTranslator {
             long min = long.MinValue;
             long max = long.MaxValue;
             foreach (var range in property.Constraints.OfType<RangeConstraint>()) {
-                if (range.Minimum is long lower)
+                if (TryNumericBound(range.Minimum, out var lower))
                     min = Math.Max(min, lower);
-                else if (range.Minimum is int lowerInt)
-                    min = Math.Max(min, lowerInt);
-                if (range.Maximum is long upper)
+                if (TryNumericBound(range.Maximum, out var upper))
                     max = Math.Min(max, upper);
-                else if (range.Maximum is int upperInt)
-                    max = Math.Min(max, upperInt);
             }
             propertyValue = propertyValue with { Min = min, Max = max };
         }
@@ -495,9 +515,123 @@ internal sealed class GuardSqlTranslator {
         var leftEnum = EnumTypeOf(comparison.Left, entityName);
         var rightEnum = EnumTypeOf(comparison.Right, entityName);
         // The other side's enum type adapts a bare member name literally.
-        var left = TranslateComparisonOperand(comparison.Left, entityName, subject, rightEnum, entity);
-        var right = TranslateComparisonOperand(comparison.Right, entityName, subject, leftEnum, entity);
+        SqlGuardValue left;
+        SqlGuardValue right;
+        try {
+            left = TranslateComparisonOperand(comparison.Left, entityName, subject, rightEnum, entity);
+            right = TranslateComparisonOperand(comparison.Right, entityName, subject, leftEnum, entity);
+        }
+        catch (GuardSqlRefusalException ex) when (ex.Refusal.Kind == SqlGuardRefusalKind.ArithmeticOverflow) {
+            if (ReferenceEquals(comparison, _overflowRewriteRoot)
+                && TryTranslateOverflowSafeArithmeticComparison(
+                    comparison, entityName, subject, out var rewritten))
+                return rewritten;
+            throw;
+        }
         return CombineComparison(comparison.Kind, left, right);
+    }
+
+    /// <summary>
+    /// Rewrites a checked arithmetic comparison into an equivalent subtraction comparison when the
+    /// original addition cannot promise no overflow. For <c>a + b &lt;= c</c> (and <c>&lt;</c>) the
+    /// checked comparison is true exactly when <c>a &lt;= c - b</c> (or <c>&lt;</c>), provided
+    /// <c>c - b</c> is exact and the sum cannot underflow (upper overflow already makes the
+    /// mathematical sum exceed every <c>c</c>, so the rewritten comparison is false as well). For
+    /// <c>a + b == c</c> the rewrite <c>a == c - b</c> is exact for every overflow direction: an
+    /// overflowing sum cannot equal a 64-bit <c>c</c>. <c>&gt;</c>, <c>&gt;=</c> and <c>!=</c>
+    /// keep the no-overflow requirement.
+    /// </summary>
+    private bool TryTranslateOverflowSafeArithmeticComparison(
+        Comparison comparison, string entityName, Node subject, out SqlGuardValue result) {
+        result = null!;
+        var leftIsArithmetic = comparison.Left is OntologyAdd or OntologySubtract;
+        var rightIsArithmetic = comparison.Right is OntologyAdd or OntologySubtract;
+        if (leftIsArithmetic == rightIsArithmetic)
+            return false;
+        var arithmeticExpression = leftIsArithmetic ? comparison.Left : comparison.Right;
+        var otherExpression = leftIsArithmetic ? comparison.Right : comparison.Left;
+        var kind = leftIsArithmetic ? comparison.Kind : FlipComparisonKind(comparison.Kind);
+        if (arithmeticExpression is not OntologyAdd add)
+            return false;
+        if (kind is not (ComparisonKind.LessThanOrEqual or ComparisonKind.LessThan or ComparisonKind.Equal))
+            return false;
+        if (add.Left is OntologyAdd or OntologySubtract
+            || add.Right is OntologyAdd or OntologySubtract)
+            return false;
+        SqlGuardValue a;
+        SqlGuardValue b;
+        SqlGuardValue c;
+        try {
+            a = Translate(add.Left, entityName, subject);
+            b = Translate(add.Right, entityName, subject);
+            c = Translate(otherExpression, entityName, subject);
+        }
+        catch (GuardSqlRefusalException) {
+            return false;
+        }
+        if (a.Kind != SqlGuardValueKind.Integer || b.Kind != SqlGuardValueKind.Integer
+            || c.Kind != SqlGuardValueKind.Integer)
+            return false;
+        if (a.Nullable || b.Nullable || c.Nullable)
+            return false;
+        var lowerSumFits = (decimal)a.Min + b.Min >= long.MinValue;
+        if (kind is not ComparisonKind.Equal && !lowerSumFits)
+            return false;
+        // Prefer moving the right operand across; fall back to the left operand.
+        if (SubtractFitsInInt64(c, b)) {
+            result = RewrittenComparison(kind, a, c, b);
+            return true;
+        }
+        if (SubtractFitsInInt64(c, a)) {
+            result = RewrittenComparison(kind, b, c, a);
+            return true;
+        }
+        return false;
+
+        static bool SubtractFitsInInt64(SqlGuardValue minuend, SqlGuardValue subtrahend) {
+            var low = (decimal)minuend.Min - subtrahend.Max;
+            var high = (decimal)minuend.Max - subtrahend.Min;
+            return low >= long.MinValue && high <= long.MaxValue;
+        }
+
+        static SqlGuardValue RewrittenComparison(
+            ComparisonKind comparisonKind, SqlGuardValue left, SqlGuardValue rightMinuend, SqlGuardValue rightSubtrahend) {
+            Node rightNode = new SN.Subtract(rightMinuend.Node, rightSubtrahend.Node);
+            Node node = comparisonKind switch {
+                ComparisonKind.LessThanOrEqual => new LessThanOrEqual(left.Node, rightNode),
+                ComparisonKind.LessThan => new LessThan(left.Node, rightNode),
+                ComparisonKind.Equal => new Equal(left.Node, rightNode),
+                _ => throw new InvalidOperationException($"Unexpected rewritten comparison '{comparisonKind}'."),
+            };
+            return new SqlGuardValue(node, SqlGuardValueKind.Boolean, false);
+        }
+    }
+
+    internal static ComparisonKind FlipComparisonKind(ComparisonKind kind) => kind switch {
+        ComparisonKind.LessThan => ComparisonKind.GreaterThan,
+        ComparisonKind.LessThanOrEqual => ComparisonKind.GreaterThanOrEqual,
+        ComparisonKind.GreaterThan => ComparisonKind.LessThan,
+        ComparisonKind.GreaterThanOrEqual => ComparisonKind.LessThanOrEqual,
+        _ => kind,
+    };
+
+    internal static bool TryNumericBound(object? value, out long result) {
+        switch (value) {
+            case long l: result = l; return true;
+            case int i: result = i; return true;
+            case short s: result = s; return true;
+            case byte b: result = b; return true;
+            case sbyte sb: result = sb; return true;
+            case ushort us: result = us; return true;
+            case uint ui: result = ui; return true;
+            case ulong ul when ul <= long.MaxValue: result = (long)ul; return true;
+            case decimal d when d == decimal.Truncate(d) && d >= long.MinValue && d <= long.MaxValue:
+                result = (long)d;
+                return true;
+            default:
+                result = 0;
+                return false;
+        }
     }
 
     private bool TryTranslateStringLengthEmptiness(Comparison comparison, string entityName, Node subject,
@@ -993,3 +1127,6 @@ internal sealed class GuardSqlTranslator {
 internal sealed class GuardSqlRefusalException(SqlGuardRefusal refusal) : Exception(refusal.Message) {
     public SqlGuardRefusal Refusal { get; } = refusal;
 }
+
+/// <summary>The inclusive integral range a parameter is known to satisfy when a guard is evaluated.</summary>
+internal readonly record struct GuardNumericBounds(long Min, long Max);

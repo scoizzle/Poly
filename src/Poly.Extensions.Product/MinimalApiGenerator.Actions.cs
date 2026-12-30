@@ -101,7 +101,7 @@ public sealed partial class MinimalApiGenerator {
                     preActionNodes.Add(new IfStatement(new Equal(new Variable("entity"), new Constant(null!)),
                         new Block(new Return(ProblemResponse(404, "Not Found", $"{entity.Name} not found")))));
                     handlerKeyExpression = key.Property is { } childKeyProperty
-                        ? new Member(new Variable("entity"), childKeyProperty.Name)
+                        ? PropertyValueRead(childKeyProperty, new Variable("entity"))
                         : new Invoke(
                             new Member(new NamedTypeReference("Microsoft.EntityFrameworkCore.EF"), "Property"),
                             new Variable("entity"),

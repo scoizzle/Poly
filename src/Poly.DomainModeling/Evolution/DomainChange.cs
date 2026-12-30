@@ -827,10 +827,14 @@ public sealed record RemoveConstraintFromPropertyChange(
         context.UpdateProperty(EntityName, PropertyName, p => {
                 if (p.DeclaredConstraints is not null)
                     return p with {
-                        DeclaredConstraints = p.DeclaredConstraints.Where(c => !ReferenceEquals(c, Constraint)).ToList()
+                        DeclaredConstraints = p.DeclaredConstraints
+                            .Where(c => !ReferenceEquals(c, Constraint) && !ConstraintMerge.Identical(c, Constraint))
+                            .ToList()
                     };
                 return p with {
-                    Constraints = p.Constraints.Where(c => !ReferenceEquals(c, Constraint)).ToList()
+                    Constraints = p.Constraints
+                        .Where(c => !ReferenceEquals(c, Constraint) && !ConstraintMerge.Identical(c, Constraint))
+                        .ToList()
                 };
             },
             $"Property '{PropertyName}' on Entity '{EntityName}' not found — cannot remove constraint");

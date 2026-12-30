@@ -223,8 +223,15 @@ public sealed partial class MinimalApiGenerator {
         var nonEmptyAggregate = new SN.And(
             new NotEqual(aggregateId, new Constant(null!)),
             new NotEqual(aggregateId, new Constant("")));
-        if (entry.ReceiverKeyPropertyName is { Length: > 0 } receiverKey)
-            return new SN.And(nonEmptyAggregate, new Equal(new Member(row, receiverKey), aggregateId));
+        if (entry.ReceiverKeyPropertyName is { Length: > 0 } receiverKey) {
+            var receiverProperty = DirectRelationshipFacts.TryGetProperty(_domain, entity, receiverKey, _analysis, out var found)
+                ? found
+                : null;
+            var receiverValue = receiverProperty is null
+                ? (Node)new Member(row, receiverKey)
+                : PropertyValueRead(receiverProperty, row);
+            return new SN.And(nonEmptyAggregate, new Equal(receiverValue, aggregateId));
+        }
         var navigation = entity.Navigations.FirstOrDefault(candidate =>
             string.Equals(candidate.Name, entry.RelationshipName, StringComparison.Ordinal));
         if (navigation is null)
@@ -236,7 +243,7 @@ public sealed partial class MinimalApiGenerator {
         var navigationName = DomainTypeMapping.ToPascalCase(navigation.Name);
         var navigationMember = new Member(row, navigationName);
         Node? KeyMatch(Node targetSubject) =>
-            ProducerKeyEquals(keyProperty, new Member(targetSubject, keyProperty.Name), aggregateId);
+            ProducerKeyEquals(keyProperty, PropertyValueRead(keyProperty, targetSubject), aggregateId);
         if (navigation.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany) {
             var match = KeyMatch(new Variable("t"));
             return match is null
@@ -424,7 +431,7 @@ public sealed partial class MinimalApiGenerator {
         var routeKey = RouteKeyFor(store);
         Node keyExpr;
         if (routeKey.Property is { } keyProperty) {
-            keyExpr = new Member(row, keyProperty.Name);
+            keyExpr = PropertyValueRead(keyProperty, row);
         }
         else {
             var entryCall = new Invoke(new Member(Db, "Entry"), row);
@@ -650,7 +657,7 @@ public sealed partial class MinimalApiGenerator {
         var routeKey = RouteKeyFor(store);
         Node ReceiverKeyOf(Node row) {
             if (routeKey.Property is { } keyProperty)
-                return new Member(row, keyProperty.Name);
+                return PropertyValueRead(keyProperty, row);
             var entryCall = new Invoke(new Member(Db, "Entry"), row);
             return new Member(
                 new Invoke(

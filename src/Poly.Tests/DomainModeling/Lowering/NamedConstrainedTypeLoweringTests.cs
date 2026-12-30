@@ -2,11 +2,14 @@ using Poly.Compilation;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Compile;
+using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Constraints;
 using Poly.Extensions.Storage;
 using Poly.Tests.TestHelpers;
+
+using Action = Poly.DomainModeling.Ontology.Action;
 
 namespace Poly.Tests.DomainModeling.Lowering;
 
@@ -276,4 +279,145 @@ public sealed class NamedConstrainedTypeLoweringTests {
         await Assert.That(cleared.Succeeded).IsTrue().Because(cleared.Error ?? "");
         await Assert.That(item.Bag["Name"]).IsNull();
     }
+
+    [Test]
+    public async Task OptionalNamedParameter_PresenceIsNotImplied_EntryValidationHasNoRequired_AndRuntimeAgrees() {
+        const string poly = """
+            domain Lab
+            Project: entity {
+              Name: Text length(1, 20)
+              Memo: Text optional length(1, 20)
+              SetMemo: action (memo: Project.Name optional)
+                require memo != null
+              { assign Memo to memo }
+              TryClear: action (memo: Project.Name optional) { assign Memo to memo }
+            }
+            """;
+        var (domain, analysis) = EvolvedDomain.FromDsl(poly);
+        var project = domain.Types.OfType<Entity>().Single(e => e.Name == "Project");
+        var setMemo = project.Actions.Single(a => a.Name == "SetMemo");
+        var envelope = analysis.GetActionParameterEnvelope(setMemo, "memo")!;
+        await Assert.That(envelope.OfType<RequiredConstraint>().Any()).IsFalse();
+        await Assert.That(envelope.OfType<LengthConstraint>().Any()).IsTrue();
+        await Assert.That(analysis.RequireActionEntryPlan(setMemo).SatisfiedEntryGuards.Any()).IsFalse();
+
+        var host = MinimalApiGeneratorFixture.For(
+            poly.Replace("domain Lab", "domain Lab\nuses sqlite\nuses http", StringComparison.Ordinal));
+        var dtos = host.GenerateHostUnits("LabDbContext").Dtos.Render();
+        var setDtoStart = dtos.IndexOf("record SetMemoDto", StringComparison.Ordinal);
+        await Assert.That(setDtoStart).IsGreaterThanOrEqualTo(0);
+        var setDto = dtos[setDtoStart..];
+        var setDtoEnd = setDto.IndexOf('}', setDto.IndexOf('{') + 1);
+        setDto = setDto[..(setDtoEnd + 1)];
+        await Assert.That(setDto).DoesNotContain("[Required]");
+        await Assert.That(setDto).Contains("MaxLength");
+
+        var (_, _, exec) = EvolvedDomain.Executable(poly);
+        var created = exec.Create("Project", new Dictionary<string, object?> { ["Name"] = "Alpha" });
+        await Assert.That(created.Succeeded).IsTrue().Because(created.Error ?? "");
+        var instance = created.Instance!;
+        var seeded = exec.Invoke(instance, "SetMemo", new Dictionary<string, object?> { ["memo"] = "Old" });
+        await Assert.That(seeded.Succeeded).IsTrue().Because(seeded.Error ?? "");
+        var guardedNull = exec.Invoke(instance, "SetMemo", new Dictionary<string, object?> { ["memo"] = null });
+        await Assert.That(guardedNull.Succeeded).IsFalse();
+        await Assert.That(guardedNull.Failure!.Kind).IsEqualTo(FailureKind.Policy);
+        await Assert.That(guardedNull.Failure.ElementPath).IsEqualTo("Project.SetMemo");
+        await Assert.That((string)instance.Bag["Memo"]!).IsEqualTo("Old");
+
+        var plainNull = exec.Invoke(instance, "TryClear", new Dictionary<string, object?> { ["memo"] = null });
+        await Assert.That(plainNull.Succeeded).IsTrue().Because(plainNull.Error ?? "");
+        await Assert.That(instance.Bag["Memo"]).IsNull();
+    }
+
+    [Test]
+    public async Task OptionalParameterAssignedToRequiredTarget_StillReportsEffectNullability() {
+        var result = new PolyCompiler(ProductCatalog.Catalog,
+                new SessionOptions(ProductCatalog.Catalog, ProductCatalog.AuthoringSeed))
+            .Compile("""
+                domain Lab
+                Project: entity {
+                  Name: Text length(1, 20)
+                  Memo: Text optional length(1, 20)
+                  SetName: action (memo: Project.Memo optional) {
+                    assign Name to memo
+                  }
+                }
+                """, "OptionalFlow.poly");
+        await Assert.That(result.Succeeded).IsFalse();
+        await Assert.That(result.Diagnostics.Any(d => d.Code == DomainModelDiagnosticCodes.ObservedFlowNullability)).IsTrue()
+            .Because(string.Join("; ", result.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
+    }
+
+    [Test]
+    public async Task InvalidUnusedNamedTypeDeclaration_IsDiagnosed() {
+        var compiler = new PolyCompiler(ProductCatalog.Catalog,
+            new SessionOptions(ProductCatalog.Catalog, ProductCatalog.AuthoringSeed));
+        var length = compiler.Compile("""
+            domain Lab
+            Unused: Text length(5, 1)
+            Item: entity { Name: Text }
+            """, "BadLength.poly");
+        await Assert.That(length.Succeeded).IsFalse();
+        await Assert.That(length.Diagnostics.Any(d =>
+            d.Code is DomainModelDiagnosticCodes.ConstraintSatisfiability or "DMCS001" or "DMTYPE003")).IsTrue()
+            .Because(string.Join("; ", length.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
+
+        var pattern = compiler.Compile("""
+            domain Lab
+            public Unused: Text pattern("[")
+            Item: entity { Name: Text }
+            """, "BadPattern.poly");
+        await Assert.That(pattern.Succeeded).IsFalse();
+        await Assert.That(pattern.Diagnostics.Any(d => d.IsError)).IsTrue();
+    }
+
+    [Test]
+    public async Task ParameterConstraintImplication_DoesNotTreatEntityPropertyAccessAsParameter() {
+        var (domain, _) = EvolvedDomain.FromDsl("""
+            domain Lab
+            Code: Text length(1, 20)
+            Item: entity {
+              value: Text
+              code: Code
+              Set: action (value: Item.code) { assign value to value }
+            }
+            """);
+        var entity = domain.Types.OfType<Entity>().Single();
+        var action = entity.Actions.Single(a => a.Name == "Set");
+        var propertyCondition = new FunctionCall("Length", [DomainExpression.Property("value")]);
+        var propertyGuard = new Comparison(
+            propertyCondition, DomainExpression.Literal(20L), ComparisonKind.LessThanOrEqual);
+        await Assert.That(ParameterConstraintImplication.IsImpliedByParameters(
+            action, propertyGuard, domain, entity)).IsFalse();
+        var parameterGuard = new Comparison(
+            new FunctionCall("Length", [DomainExpression.Parameter("value")]),
+            DomainExpression.Literal(20L), ComparisonKind.LessThanOrEqual);
+        await Assert.That(ParameterConstraintImplication.IsImpliedByParameters(
+            action, parameterGuard, domain, entity)).IsTrue();
+    }
+
+    [Test]
+    public async Task RemoveConstraintFromNormalizedProperty_RemovesLocalConstraintAndRestoresInheritedContract() {
+        var (domain, _) = EvolvedDomain.FromDsl("""
+            domain Lab
+            Project: entity {
+              Name: Text length(1, 10)
+              Alias: Project.Name length(2, 5)
+            }
+            """);
+        var entity = domain.Types.OfType<Entity>().Single();
+        var alias = entity.Properties.Single(p => p.Name == "Alias");
+        await Assert.That(alias.DeclaredConstraints).IsNotNull();
+        var local = alias.DeclaredConstraints!.OfType<LengthConstraint>().Single();
+        var removed = new DomainEvolution(TestCatalogs.Core, domain).ApplyAndAnalyze([
+            new RemoveConstraintFromPropertyChange("Project", "Alias", local),
+        ]);
+        await Assert.That(removed.Succeeded).IsTrue()
+            .Because(string.Join("; ", removed.Analysis.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
+        var updated = removed.Root!.Types.OfType<Entity>().Single().Properties.Single(p => p.Name == "Alias");
+        await Assert.That(updated.DeclaredConstraints!.OfType<LengthConstraint>().Any()).IsFalse();
+        var effective = updated.Constraints.OfType<LengthConstraint>().Single();
+        await Assert.That(effective.MaxLength).IsEqualTo(10);
+    }
+
 }

@@ -111,7 +111,7 @@ internal sealed class ActionEntryPlanPass : INodeAnalyzer {
                 var isClientOnly = ActionEntryPlanFacts.IsClientOnlyArgumentGuard(
                     entity, action, domain, analysis, policy.Expression, actionParameters, enums);
                 if (policy.IsInlineGuard
-                    && ParameterConstraintImplication.IsImpliedByParameters(action, policy.Expression, domain)) {
+                    && ParameterConstraintImplication.IsImpliedByParameters(action, policy.Expression, domain, entity, analysis)) {
                     satisfiedEntryGuards.Add(ActionEntryPlanFacts.PolicyGuard(
                         entity, action, policy, ActionEntryGuardKind.Policy, isClientOnly, analysis));
                     continue;

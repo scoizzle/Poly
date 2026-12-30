@@ -477,7 +477,7 @@ public sealed partial class MinimalApiGenerator {
             nodes.AddRange(AttachCapturedCreated(createSubscriptionCreated, createSubscriptionDrains.Targets, "__subscription"));
         }
         Node keyExpr = key.Property is { } keyProp
-            ? new Member(new Member(resultVar, "Value"), keyProp.Name)
+            ? PropertyValueRead(keyProp, new Member(resultVar, "Value"))
             : new Member(resultVar, "Value");
         nodes.Add(new Assignment(failureVar, SharedSaveCall(entity, keyExpr, new Variable("ct"))));
         nodes.Add(new Return(new Conditional(
@@ -1566,7 +1566,7 @@ public sealed partial class MinimalApiGenerator {
 
     private Node RouteKeyPredicate(Entity entity, StorageEntity store, RouteKey key, Node row, Node keyValue) {
         if (key.Property is { } property)
-            return new Equal(PropertyValueRead(property, row), keyValue);
+            return PropertyKeyEquality(property, row, keyValue);
         var shadow = DbContextGenerator.ShadowKeyName(entity, store);
         var propertyCall = new Invoke(
             new Member(new NamedTypeReference("Microsoft.EntityFrameworkCore.EF"), "Property"),
@@ -1634,11 +1634,11 @@ public sealed partial class MinimalApiGenerator {
 
     private sealed record ContractDependency(string InterfaceName, string ParameterName, string FieldName, bool Required);
 
-    private static Node DeclaredKeyPredicate(
+    private Node DeclaredKeyPredicate(
         IReadOnlyList<Property> keyProperties, IReadOnlyList<(string ParamName, Node Type, Property Property)> specs, Node row) {
         Node? predicate = null;
         for (var i = 0; i < keyProperties.Count; i++) {
-            var equal = new Equal(new Member(row, keyProperties[i].Name), new Variable(specs[i].ParamName));
+            var equal = PropertyKeyEquality(keyProperties[i], row, new Variable(specs[i].ParamName));
             predicate = predicate is null ? equal : new Poly.AbstractSyntax.Nodes.And(predicate, equal);
         }
         return predicate!;

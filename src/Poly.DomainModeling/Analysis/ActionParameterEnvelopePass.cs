@@ -102,7 +102,8 @@ internal sealed class ActionParameterEnvelopePass : INodeAnalyzer {
                 if (constraint is LengthConstraint or RangeConstraint or PatternConstraint or EqualityConstraint)
                     MergeConstraint(merged, constraint);
             }
-            MergeConstraint(merged, new RequiredConstraint());
+            if (!parameter.Constraints.OfType<OptionalConstraint>().Any())
+                MergeConstraint(merged, new RequiredConstraint());
         }
         var unconditional = FlattenUnconditionalEffects(action.Effects).ToList();
 

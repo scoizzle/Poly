@@ -2895,6 +2895,18 @@ MemberStatus: enum {
   Suspended,
   Closed,
 }
+##### guide/fragment/ShortCode: Text length(2, 12) pattern("[A-Z]+")	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	B78847BA
+domain GuideTop
+
+ShortCode: Text length(2, 12) pattern("[A-Z]+")
+
+Project: entity {
+  Code: ShortCode
+  Alias: Project.Code length(2, 20)
+  Rename: action (nameText: Project.Code length(2, 8)) {
+    assign Code to nameText
+  }
+}
 ##### guide/valid/domain Shop	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	DE3E4E5A
 domain Shop
 

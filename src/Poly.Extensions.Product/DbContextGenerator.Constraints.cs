@@ -228,8 +228,9 @@ public sealed partial class DbContextGenerator {
         if (col.Constraints.OfType<DefaultValueConstraint>().FirstOrDefault()?.Expression is not { } expression)
             return null;
 
+        Node? baseDefault = null;
         if (expression is Literal { Value: var literal }) {
-            return literal switch {
+            baseDefault = literal switch {
                 bool or string => new Constant(literal),
                 // The column's own CLR type decides the constant, as TargetTypeAdapter.IsDecimal does in lowering.
                 long integral => new Constant(ColumnConstant(col, integral)),
@@ -237,13 +238,19 @@ public sealed partial class DbContextGenerator {
                 _ => null,
             };
         }
-
-        if (expression is PropertyAccess access && col.IsEnum
+        else if (expression is PropertyAccess access && col.IsEnum
             && DomainEnums.ByName(_domain).TryGetValue(col.DomainType, out var enumType)
-            && enumType.MemberNames.Contains(access.Name, StringComparer.Ordinal))
-            return new Member(new NamedTypeReference(col.DomainType), access.Name);
+            && enumType.MemberNames.Contains(access.Name, StringComparer.Ordinal)) {
+            baseDefault = new Member(new NamedTypeReference(col.DomainType), access.Name);
+        }
 
-        return null;
+        if (baseDefault is null)
+            return null;
+        // A named constrained column's model type is its record struct: the EF default and
+        // sentinel carry that value object, not a bare base scalar.
+        if (ConstraintRules.IsNamedStructMember(_domain, col.Source))
+            return new New(new NamedTypeReference(col.Source.Type.NamedType!), [baseDefault]);
+        return baseDefault;
     }
 
     /// <summary>True when the column's declared default differs from the CLR default EF uses as its unset sentinel,

@@ -171,6 +171,19 @@ public sealed partial class MinimalApiGenerator {
         return new Member(member, "Value");
     }
 
+    /// <summary>
+    /// EF-translatable equality for a property against a base-scalar key/parameter. A named-typed
+    /// struct property compares against the value object (its converter makes the predicate
+    /// provider-safe); plain scalars compare directly.
+    /// </summary>
+    internal Node PropertyKeyEquality(Property property, Node row, Node keyValue) {
+        if (ConstraintRules.IsNamedStructMember(_domain, property))
+            return new Equal(
+                new Member(row, property.Name),
+                new New(new NamedTypeReference(property.Type.NamedType!), [keyValue]));
+        return new Equal(PropertyValueRead(property, row), keyValue);
+    }
+
     private AggregateEntity GetAggregateEntity(Entity entity) => _aggregateLookup[entity.Name];
 
     private IReadOnlyList<CreateSlot> GetCreateSlots(Entity entity) {
@@ -666,7 +679,7 @@ public sealed partial class MinimalApiGenerator {
         var row = new Parameter("e");
         return new Await(new Invoke(
             new Member(set, "FirstOrDefaultAsync"),
-            new Lambda([row], new Equal(PropertyValueRead(keyProperty, new Variable(row.Name)), keyExpr))));
+            new Lambda([row], PropertyKeyEquality(keyProperty, new Variable(row.Name), keyExpr))));
     }
 
     /// <summary><see cref="ClrTypeNode"/> with the nullable annotation (<c>T?</c>).</summary>

@@ -3,6 +3,7 @@ using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Compile;
+using Poly.DomainModeling.Lowering;
 using Poly.Extensions.Storage;
 
 namespace Poly.Extensions.Product;
@@ -191,18 +192,39 @@ public sealed partial class MinimalApiGenerator {
             new Poly.AbstractSyntax.Nodes.Not(new Member(new Variable(resultVarName), "IsSuccess")),
             new Block(failureNodes)));
 
-        // return Results.Ok(result.Value) or Results.Created(uri, result.Value)
+        // A named constrained property is a record struct: returning result.Value would serialize
+        // its wire wrapper ({ code: { value: ... } }). For those entities the create response reads
+        // the scalar ReadDto shape GET returns; plain entities keep the created row.
+        var returnsNamedWrapper = entity.Properties.Any(property =>
+            ConstraintRules.IsNamedStructMember(_domain, property));
+        Node CreatedBody(Node keyValue) {
+            if (!returnsNamedWrapper)
+                return new Member(new Variable(resultVarName), "Value");
+            var reserved = new[] { key.Name, "dto", "db", "actions", resultVarName };
+            var rowName = ReadDtoRowName(reserved);
+            var predicate = RouteKeyPredicate(
+                entity, GetStorageEntity(entity), key, new Variable(rowName), keyValue);
+            return ReadDtoFirstOrDefault(
+                entity,
+                new Member(new Variable("db"), Pluralizer.Pluralize(entity.Name)),
+                predicate,
+                db: new Variable("db"),
+                rowName: rowName,
+                reservedNames: reserved);
+        }
+
         if (key.Property is not null) {
+            var keyValue = PropertyValueRead(
+                key.Property, new Member(new Variable(resultVarName), "Value"));
             var uri = new Invoke(
                 new Member(new TypeReference("string"), "Concat"),
                 new Constant(route + "/"),
-                RouteKeySegment(key, PropertyValueRead(
-                    key.Property, new Member(new Variable(resultVarName), "Value"))));
+                RouteKeySegment(key, keyValue));
             bodyNodes.Add(new Return(
                 new Invoke(
                     new Member(new TypeReference("Results"), "Created"),
                     uri,
-                    new Member(new Variable(resultVarName), "Value"))));
+                    CreatedBody(keyValue))));
         }
         else {
             // #589: no natural key means EF owns a shadow key, so the row's id is read back from the tracked
@@ -216,15 +238,16 @@ public sealed partial class MinimalApiGenerator {
                     TypeArguments = [ClrTypeNode(key.ClrType)]
                 },
                 "CurrentValue")));
+            var keyValue = new Variable("createdId");
             var uri = new Invoke(
                 new Member(new TypeReference("string"), "Concat"),
                 new Constant(route + "/"),
-                RouteKeySegment(key, new Variable("createdId")));
+                RouteKeySegment(key, keyValue));
             bodyNodes.Add(new Return(
                 new Invoke(
                     new Member(new TypeReference("Results"), "Created"),
                     uri,
-                    new Member(new Variable(resultVarName), "Value"))));
+                    CreatedBody(keyValue))));
         }
 
         statements.Add(new Invoke(

@@ -1,3 +1,4 @@
+using Poly.AbstractSyntax.Analysis;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Constraints;
@@ -46,13 +47,15 @@ internal static class ParameterGuardFactsExtractor {
         var facts = new ParameterGuardFacts();
         var patterns = new List<string>();
         var equals = new List<object>();
+        var optional = parameter.Constraints.OfType<OptionalConstraint>().Any();
         foreach (var constraint in parameter.Constraints) {
             switch (constraint) {
                 case LengthConstraint length:
                     facts = facts with {
                         LengthMin = Max(facts.LengthMin, length.MinLength),
                         LengthMax = Min(facts.LengthMax, length.MaxLength),
-                        NonNull = facts.NonNull || length.MinLength >= 1,
+                        // A length bound only applies to a present value on an optional slot.
+                        NonNull = facts.NonNull || (!optional && length.MinLength >= 1),
                     };
                     break;
                 case RangeConstraint range:
@@ -67,12 +70,12 @@ internal static class ParameterGuardFactsExtractor {
                 case EqualityConstraint equality when equality.ExpectedValue is not null:
                     equals.Add(equality.ExpectedValue);
                     break;
-                case RequiredConstraint:
+                case RequiredConstraint when !optional:
                     facts = facts with { NonNull = true };
                     break;
             }
         }
-        if (parameter.Type.NamedType is not null || parameter.Type.ReferenceOwner is not null)
+        if (!optional && (parameter.Type.NamedType is not null || parameter.Type.ReferenceOwner is not null))
             facts = facts with { NonNull = true };
         if (patterns.Count > 0)
             facts = facts with { Patterns = patterns };
@@ -279,7 +282,9 @@ internal static class ParameterGuardFactsExtractor {
 /// records it as satisfied-at-entry rather than translating or refusing it.
 /// </summary>
 internal static class ParameterConstraintImplication {
-    public static bool IsImpliedByParameters(Action action, DomainExpression expression, Domain domain) {
+    public static bool IsImpliedByParameters(
+        Action action, DomainExpression expression, Domain domain,
+        Entity? entity = null, INodeMetadataProvider? analysis = null) {
         ArgumentNullException.ThrowIfNull(action);
         ArgumentNullException.ThrowIfNull(expression);
         ArgumentNullException.ThrowIfNull(domain);
@@ -291,37 +296,50 @@ internal static class ParameterConstraintImplication {
         }
         if (facts.Count == 0)
             return false;
-        return Implies(expression, facts);
+        // A bare identifier parses as PropertyAccess; in an action policy a name the entity
+        // declares stays an entity property, so only non-property identifiers name parameters.
+        var entityProperties = entity is null
+            ? null
+            : DirectRelationshipFacts.GetProperties(domain, entity, analysis)
+                .Select(static property => property.Name)
+                .ToHashSet(StringComparer.Ordinal);
+        return Implies(expression, facts, entityProperties);
     }
 
-    private static bool Implies(DomainExpression expression, IReadOnlyDictionary<string, ParameterGuardFacts> facts) =>
+    private static bool Implies(
+        DomainExpression expression, IReadOnlyDictionary<string, ParameterGuardFacts> facts,
+        IReadOnlySet<string>? entityProperties) =>
         expression switch {
-            Poly.DomainModeling.Ontology.And and => Implies(and.Left, facts) && Implies(and.Right, facts),
-            Poly.DomainModeling.Ontology.Or or => Implies(or.Left, facts) && Implies(or.Right, facts),
-            Comparison comparison => ComparisonImplied(comparison, facts),
+            Poly.DomainModeling.Ontology.And and =>
+                Implies(and.Left, facts, entityProperties) && Implies(and.Right, facts, entityProperties),
+            Poly.DomainModeling.Ontology.Or or =>
+                Implies(or.Left, facts, entityProperties) && Implies(or.Right, facts, entityProperties),
+            Comparison comparison => ComparisonImplied(comparison, facts, entityProperties),
             _ => false,
         };
 
-    private static bool ComparisonImplied(Comparison comparison, IReadOnlyDictionary<string, ParameterGuardFacts> facts) {
+    private static bool ComparisonImplied(
+        Comparison comparison, IReadOnlyDictionary<string, ParameterGuardFacts> facts,
+        IReadOnlySet<string>? entityProperties) {
         var left = comparison.Left;
         var right = comparison.Right;
         if (right is Literal { Value: null })
             return comparison.Kind == ComparisonKind.NotEqual
-                && TryParameter(left, facts, out var nonNullName)
+                && TryParameter(left, facts, entityProperties, out var nonNullName)
                 && facts[nonNullName].NonNull;
         if (left is Literal { Value: null })
             return comparison.Kind == ComparisonKind.NotEqual
-                && TryParameter(right, facts, out var nonNullRight)
+                && TryParameter(right, facts, entityProperties, out var nonNullRight)
                 && facts[nonNullRight].NonNull;
 
-        if (TryLength(left, facts, out var lengthName) && TryNumeric(right, out var lengthBound))
+        if (TryLength(left, facts, entityProperties, out var lengthName) && TryNumeric(right, out var lengthBound))
             return LengthImplied(facts[lengthName], comparison.Kind, lengthBound);
-        if (TryLength(right, facts, out var lengthLeft) && TryNumeric(left, out var lengthValue))
+        if (TryLength(right, facts, entityProperties, out var lengthLeft) && TryNumeric(left, out var lengthValue))
             return LengthImplied(facts[lengthLeft], Invert(comparison.Kind), lengthValue);
 
-        if (TryParameter(left, facts, out var name) && TryLiteral(right, out var rightValue))
+        if (TryParameter(left, facts, entityProperties, out var name) && TryLiteral(right, out var rightValue))
             return ValueImplied(facts[name], comparison.Kind, rightValue);
-        if (TryParameter(right, facts, out var rightName) && TryLiteral(left, out var leftValue))
+        if (TryParameter(right, facts, entityProperties, out var rightName) && TryLiteral(left, out var leftValue))
             return ValueImplied(facts[rightName], Invert(comparison.Kind), leftValue);
 
         return false;
@@ -367,23 +385,31 @@ internal static class ParameterConstraintImplication {
         };
     }
 
-    private static bool TryParameter(DomainExpression expression, IReadOnlyDictionary<string, ParameterGuardFacts> facts, out string name) {
-        var candidate = expression switch {
-            PropertyAccess property => property.Name,
-            ParameterAccess parameter => parameter.Name,
-            _ => null,
-        };
-        if (candidate is not null && facts.ContainsKey(candidate)) {
-            name = candidate;
-            return true;
+    private static bool TryParameter(
+        DomainExpression expression, IReadOnlyDictionary<string, ParameterGuardFacts> facts,
+        IReadOnlySet<string>? entityProperties, out string name) {
+        // An explicit ParameterAccess always names the parameter. A bare identifier parses as
+        // PropertyAccess: it names the parameter only when the entity does not declare a property
+        // of that name (a property wins and must not read the parameter's entry contract).
+        switch (expression) {
+            case ParameterAccess parameter when facts.ContainsKey(parameter.Name):
+                name = parameter.Name;
+                return true;
+            case PropertyAccess property when facts.ContainsKey(property.Name)
+                && entityProperties?.Contains(property.Name) != true:
+                name = property.Name;
+                return true;
+            default:
+                name = "";
+                return false;
         }
-        name = "";
-        return false;
     }
 
-    private static bool TryLength(DomainExpression expression, IReadOnlyDictionary<string, ParameterGuardFacts> facts, out string name) {
+    private static bool TryLength(
+        DomainExpression expression, IReadOnlyDictionary<string, ParameterGuardFacts> facts,
+        IReadOnlySet<string>? entityProperties, out string name) {
         if (expression is FunctionCall { Name: "Length", Arguments: [var argument] }
-            && TryParameter(argument, facts, out name))
+            && TryParameter(argument, facts, entityProperties, out name))
             return true;
         name = "";
         return false;

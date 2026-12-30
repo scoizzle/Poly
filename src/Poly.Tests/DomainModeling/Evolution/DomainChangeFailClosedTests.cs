@@ -65,6 +65,7 @@ public class DomainChangeFailClosedTests {
         typeof(SetDomainNameChange),
         typeof(AddDomainLibraryChange),
         typeof(AddEnumTypeChange),
+        typeof(AddNamedConstrainedTypeChange),
         typeof(AddFunctionChange),
         typeof(AddImportedContractChange),
     ];

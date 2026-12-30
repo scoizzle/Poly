@@ -65,6 +65,14 @@ public sealed class NamedConstrainedTypeIntegrationTests {
           SetNote: action (noteText: ProjectName) {
             assign Note to noteText
           }
+          SetMemoGuarded: action (memo: Project.Name optional)
+            require memo != null
+          {
+            assign Note to memo
+          }
+          SetMemoPlain: action (memo: Project.Name optional) {
+            assign Note to memo
+          }
         }
         """;
 
@@ -125,8 +133,15 @@ public sealed class NamedConstrainedTypeIntegrationTests {
         await using var oracle = await PackOracle.BootAsync(fixture);
 
         using (var created = await oracle.Client.PostAsync("/api/projects",
-            new StringContent("""{"Id":"p1","Name":"Alpha","Copy":"Beta","Short":"short"}""", Encoding.UTF8, "application/json")))
+            new StringContent("""{"Id":"p1","Name":"Alpha","Copy":"Beta","Short":"short"}""", Encoding.UTF8, "application/json"))) {
             await Assert.That((int)created.StatusCode).IsEqualTo(201).Because(await created.Content.ReadAsStringAsync());
+            // POST response uses the scalar ReadDto shape, never the value-object wrapper.
+            using var createdJson = JsonDocument.Parse(await created.Content.ReadAsStringAsync());
+            await Assert.That(createdJson.RootElement.GetProperty("name").ValueKind).IsEqualTo(JsonValueKind.String);
+            await Assert.That(createdJson.RootElement.GetProperty("name").GetString()).IsEqualTo("Alpha");
+            await Assert.That(createdJson.RootElement.GetProperty("copy").GetString()).IsEqualTo("Beta");
+            await Assert.That(createdJson.RootElement.GetProperty("short").GetString()).IsEqualTo("short");
+        }
 
         // Narrowing Project.Name with a local length(1, 5) intersects to length(1, 5) and is enforced.
         using (var narrowed = await oracle.Client.PostAsync("/api/projects",
@@ -176,6 +191,46 @@ public sealed class NamedConstrainedTypeIntegrationTests {
         using (var set = await oracle.Client.PostAsync("/api/projects/p1/setnote",
             new StringContent("""{"NoteText":"Hello"}""", Encoding.UTF8, "application/json")))
             await Assert.That((int)set.StatusCode).IsEqualTo(200).Because(await set.Content.ReadAsStringAsync());
+
+        // Optional named/reference parameter with the author's null guard: null/omitted is Policy at entry,
+        // never silently accepted, and the DTO has no [Required] binder rejection.
+        foreach (var body in new[] { "{}", """{"Memo":null}""" }) {
+            using var guardedNull = await oracle.Client.PostAsync("/api/projects/p1/setmemoguarded",
+                new StringContent(body, Encoding.UTF8, "application/json"));
+            await Assert.That((int)guardedNull.StatusCode).IsEqualTo(422).Because(body + ": " + await guardedNull.Content.ReadAsStringAsync());
+            using var problem = JsonDocument.Parse(await guardedNull.Content.ReadAsStringAsync());
+            await Assert.That(problem.RootElement.GetProperty("title").GetString()).IsEqualTo("Policy");
+            await Assert.That(problem.RootElement.GetProperty("elementPath").GetString()).IsEqualTo("Project.SetMemoGuarded");
+        }
+        using (var tooLongGuard = await oracle.Client.PostAsync("/api/projects/p1/setmemoguarded",
+            new StringContent($$"""{"Memo":"{{new string('x', 21)}}"}""", Encoding.UTF8, "application/json"))) {
+            await Assert.That((int)tooLongGuard.StatusCode).IsEqualTo(400).Because(await tooLongGuard.Content.ReadAsStringAsync());
+            using var problem = JsonDocument.Parse(await tooLongGuard.Content.ReadAsStringAsync());
+            await Assert.That(problem.RootElement.GetProperty("title").GetString()).IsEqualTo("Length");
+            await Assert.That(problem.RootElement.GetProperty("elementPath").GetString()).IsEqualTo("Project.SetMemoGuarded.memo");
+        }
+        using (var validGuard = await oracle.Client.PostAsync("/api/projects/p1/setmemoguarded",
+            new StringContent("""{"Memo":"Guarded"}""", Encoding.UTF8, "application/json")))
+            await Assert.That((int)validGuard.StatusCode).IsEqualTo(200).Because(await validGuard.Content.ReadAsStringAsync());
+
+        // Without the guard, an optional parameter accepts null and clears the optional target,
+        // while a present invalid value still fails its value constraints.
+        using (var tooLongPlain = await oracle.Client.PostAsync("/api/projects/p1/setmemoplain",
+            new StringContent($$"""{"Memo":"{{new string('x', 21)}}"}""", Encoding.UTF8, "application/json"))) {
+            await Assert.That((int)tooLongPlain.StatusCode).IsEqualTo(400).Because(await tooLongPlain.Content.ReadAsStringAsync());
+            using var problem = JsonDocument.Parse(await tooLongPlain.Content.ReadAsStringAsync());
+            await Assert.That(problem.RootElement.GetProperty("title").GetString()).IsEqualTo("Length");
+            await Assert.That(problem.RootElement.GetProperty("elementPath").GetString()).IsEqualTo("Project.SetMemoPlain.memo");
+        }
+        // Without the guard, an optional parameter accepts null and clears the optional target.
+        foreach (var body in new[] { "{}", """{"Memo":null}""" }) {
+            using var plain = await oracle.Client.PostAsync("/api/projects/p1/setmemoplain",
+                new StringContent(body, Encoding.UTF8, "application/json"));
+            await Assert.That((int)plain.StatusCode).IsEqualTo(200).Because(body + ": " + await plain.Content.ReadAsStringAsync());
+            using var detail = await oracle.Client.GetAsync("/api/projects/p1");
+            using var json = JsonDocument.Parse(await detail.Content.ReadAsStringAsync());
+            await Assert.That(json.RootElement.GetProperty("note").ValueKind).IsEqualTo(JsonValueKind.Null);
+        }
     }
 
     [Test]
@@ -190,6 +245,7 @@ public sealed class NamedConstrainedTypeIntegrationTests {
 
             public entity Project {
               Name: Text length(1, 256)
+              public action Post (project: ProjectCode) { }
             }
             """;
         const string mcp = """
@@ -214,6 +270,8 @@ public sealed class NamedConstrainedTypeIntegrationTests {
 
         var order = await File.ReadAllTextAsync(Path.Combine(output, "Mcp", "Order.cs"));
         var types = await File.ReadAllTextAsync(Path.Combine(output, "Mcp", "Poly.Types.cs"));
+        var contract = await File.ReadAllTextAsync(Path.Combine(output, "Contracts", "Billing.cs"));
+        await Assert.That(contract).Contains("public readonly record struct ProjectCode(string Value);");
         await Assert.That(types).Contains("internal static class Project_NameRules");
         await Assert.That(types).Contains("internal static class ProjectCodeRules");
         await Assert.That(types).Contains("public const int MaxLength = 256;");
@@ -223,6 +281,115 @@ public sealed class NamedConstrainedTypeIntegrationTests {
         await Assert.That(order).Contains("Project_NameRules.MaxLength");
         await Assert.That(order).Contains("ProjectCodeRules.MaxLength");
         await Assert.That(order).DoesNotContain("public ProjectName");
+    }
+
+    [Test]
+    [NotInParallel("ChildProcessSlots")]
+    [Timeout(300_000)]
+    public async Task NamedTypeKey_BootsAndServesDetailAndActionRoutes_ForStringAndNumberKeys(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        const string fixtureDsl = """
+            domain NamedKey
+            uses sqlite
+            uses http
+
+            ProjectCode: Text length(1, 20)
+            CountNum: Number range(1, 999)
+
+            Project: entity key(Code) {
+              Code: ProjectCode unique
+              Name: Text
+              Rename: action (name: Text) { assign Name to name }
+            }
+
+            Counter: entity key(Num) {
+              Num: CountNum unique
+              Label: Text
+              Relabel: action (label: Text) { assign Label to label }
+            }
+            """;
+        var fixture = new PackOracleDomain("NamedKey", fixtureDsl, "/api/projects");
+        await using var oracle = await PackOracle.BootAsync(fixture);
+
+        using (var created = await oracle.Client.PostAsync("/api/projects",
+            new StringContent("""{"Code":"p1","Name":"One"}""", Encoding.UTF8, "application/json"))) {
+            await Assert.That((int)created.StatusCode).IsEqualTo(201).Because(await created.Content.ReadAsStringAsync());
+            using var json = JsonDocument.Parse(await created.Content.ReadAsStringAsync());
+            await Assert.That(json.RootElement.GetProperty("code").ValueKind).IsEqualTo(JsonValueKind.String);
+            await Assert.That(json.RootElement.GetProperty("code").GetString()).IsEqualTo("p1");
+        }
+        using (var detail = await oracle.Client.GetAsync("/api/projects/p1"))
+            await Assert.That((int)detail.StatusCode).IsEqualTo(200).Because(await detail.Content.ReadAsStringAsync());
+        using (var renamed = await oracle.Client.PostAsync("/api/projects/p1/rename",
+            new StringContent("""{"Name":"Two"}""", Encoding.UTF8, "application/json")))
+            await Assert.That((int)renamed.StatusCode).IsEqualTo(200).Because(await renamed.Content.ReadAsStringAsync());
+        using (var detail = await oracle.Client.GetAsync("/api/projects/p1"))
+        using (var json = JsonDocument.Parse(await detail.Content.ReadAsStringAsync()))
+            await Assert.That(json.RootElement.GetProperty("name").GetString()).IsEqualTo("Two");
+
+        using (var created = await oracle.Client.PostAsync("/api/counters",
+            new StringContent("""{"Num":5,"Label":"Five"}""", Encoding.UTF8, "application/json"))) {
+            await Assert.That((int)created.StatusCode).IsEqualTo(201).Because(await created.Content.ReadAsStringAsync());
+            using var json = JsonDocument.Parse(await created.Content.ReadAsStringAsync());
+            await Assert.That(json.RootElement.GetProperty("num").ValueKind).IsEqualTo(JsonValueKind.Number);
+            await Assert.That(json.RootElement.GetProperty("num").GetInt64()).IsEqualTo(5L);
+        }
+        using (var detail = await oracle.Client.GetAsync("/api/counters/5"))
+            await Assert.That((int)detail.StatusCode).IsEqualTo(200).Because(await detail.Content.ReadAsStringAsync());
+        using (var relabeled = await oracle.Client.PostAsync("/api/counters/5/relabel",
+            new StringContent("""{"Label":"Six"}""", Encoding.UTF8, "application/json")))
+            await Assert.That((int)relabeled.StatusCode).IsEqualTo(200).Because(await relabeled.Content.ReadAsStringAsync());
+    }
+
+    [Test]
+    [NotInParallel("ChildProcessSlots")]
+    [Timeout(300_000)]
+    public async Task DefaultOnNamedColumns_BootsAndServesGet_AndEfDefaultsUseValueObject(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        const string fixtureDsl = """
+            domain NamedDefaults
+            uses sqlite
+            uses http
+
+            ScoreValue: Number range(0, 100)
+            StatusKind: enum { Open, Closed }
+            StatusValue: StatusKind
+
+            Ticket: entity key(Id) {
+              Id: Text unique length(1, 40)
+              Score: ScoreValue default(5)
+              Status: StatusValue default(Closed)
+            }
+            """;
+        var compiled = new PolyCompiler(ProductCatalog.Catalog,
+                new SessionOptions(ProductCatalog.Catalog, ProductCatalog.AuthoringSeed))
+            .Compile(fixtureDsl, "NamedDefaults.poly");
+        await Assert.That(compiled.Succeeded).IsTrue()
+            .Because(string.Join("; ", compiled.Diagnostics.Select(d => d.Message)));
+        using (var model = EfModel.CreateFromFiles(compiled.Files!).EnsureSchema()) {
+            await Assert.That(NestedValue(
+                model.Entity("Ticket").FindProperty("Score")!.GetDefaultValue()!, "Value")).IsEqualTo(5L);
+            await Assert.That(NestedValue(
+                model.Entity("Ticket").FindProperty("Status")!.GetDefaultValue()!, "Value")!.ToString())
+                .IsEqualTo("Closed");
+            var created = GeneratedEntity.Create(model, "Ticket", ("Id", "t1"));
+            model.Db.Add(created);
+            await model.Db.SaveChangesAsync();
+            model.Db.ChangeTracker.Clear();
+            var loaded = GeneratedEntity.LoadSingle(model, model.Db, "Ticket");
+            await Assert.That(NestedValue(Prop(loaded, "Score")!, "Value")).IsEqualTo(5L);
+            await Assert.That(NestedValue(Prop(loaded, "Status")!, "Value")!.ToString()).IsEqualTo("Closed");
+        }
+
+        var fixture = new PackOracleDomain("NamedDefaults", fixtureDsl, "/api/tickets");
+        await using var oracle = await PackOracle.BootAsync(fixture);
+        using (var created = await oracle.Client.PostAsync("/api/tickets",
+            new StringContent("""{"Id":"t1"}""", Encoding.UTF8, "application/json")))
+            await Assert.That((int)created.StatusCode).IsEqualTo(201).Because(await created.Content.ReadAsStringAsync());
+        using (var list = await oracle.Client.GetAsync("/api/tickets"))
+            await Assert.That((int)list.StatusCode).IsEqualTo(200).Because(list.StatusCode.ToString());
+        using (var detail = await oracle.Client.GetAsync("/api/tickets/t1"))
+            await Assert.That((int)detail.StatusCode).IsEqualTo(200).Because(detail.StatusCode.ToString());
     }
 
     [Test]

@@ -680,6 +680,8 @@ public sealed class WorkspaceCompiler {
                 continue;
             if (surface.Enums.Any(candidate => string.Equals(candidate.Name, type, StringComparison.Ordinal)))
                 continue;
+            if (surface.NamedTypes.Any(candidate => string.Equals(candidate.Name, type, StringComparison.Ordinal)))
+                continue;
             return (endpoint.SourceName ?? endpoint.Name, type);
         }
         return null;

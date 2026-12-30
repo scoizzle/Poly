@@ -7,7 +7,7 @@ namespace Poly.IntegrationTests.Mcp;
 /// <summary><c>poly_analyze</c> at the wire: there with a code root, the command's answer paged, and one refusal.</summary>
 public class AnalyzeToolTests {
     private static readonly string[] _default = [
-        "poly_check", "poly_define", "poly_export", "poly_guide", "poly_inspect", "poly_simulate", "poly_workspace",
+        "poly_check", "poly_define", "poly_export", "poly_inspect", "poly_simulate",
     ];
 
     private static Task<McpClient> StartAsync(params string[] options) => PolyProcess.McpAsync(TimeSpan.FromSeconds(60), options: options);
@@ -25,7 +25,7 @@ public class AnalyzeToolTests {
         using var host = await StartAsync("--code-root", Path.GetDirectoryName(directory)!);
         await host.InitializeAsync();
         await Assert.That(await ToolNamesAsync(host)).IsEqualTo(
-            string.Join(' ', _default.Concat(["poly_analyze", "poly_conversions", "poly_impact"]).Order(StringComparer.Ordinal)));
+            string.Join(' ', _default.Concat(["poly_analyze", "poly_impact"]).Order(StringComparer.Ordinal)));
 
         var listed = new JsonArray();
         var diagnostics = new JsonArray();
@@ -61,7 +61,12 @@ public class AnalyzeToolTests {
             (new() { ["path"] = "../" }, "PATH_REFUSED"),
             (new() { ["path"] = "none" }, "INVALID_ARGUMENT"),
             (new() { ["path"] = "demo", ["limit"] = "3" }, "INVALID_ARGUMENT"),
-            (new() { ["path"] = "demo", ["kind"] = new JsonArray("nope") }, "INVALID_ARGUMENT"),
+            (new() { ["path"] = "demo", ["filter"] = new JsonObject { ["kind"] = new JsonArray("nope") } }, "INVALID_ARGUMENT"),
+            (new() { ["path"] = "demo", ["filter"] = new JsonObject { ["sideways"] = true } }, "INVALID_ARGUMENT"),
+            (new() { ["path"] = "demo", ["filter"] = new JsonArray() }, "INVALID_ARGUMENT"),
+            (new() { ["path"] = "demo", ["filter"] = new JsonObject { ["fact"] = new JsonArray() } }, "INVALID_ARGUMENT"),
+            (new() { ["path"] = "demo", ["contracts"] = new JsonObject { ["table"] = "T" } }, "INVALID_ARGUMENT"),
+            (new() { ["path"] = "demo", ["kind"] = new JsonArray("nope") }, "UNKNOWN_ARGUMENT"),
             (new() { ["path"] = "demo", ["root"] = "/" }, "UNKNOWN_ARGUMENT"),
         ];
         foreach (var (arguments, code) in refusals) {
@@ -69,6 +74,11 @@ public class AnalyzeToolTests {
             var refused = (await host.CallAsync("tools/call", new JsonObject { ["name"] = "poly_analyze", ["arguments"] = arguments }))["result"]!;
             await Assert.That((string?)refused["structuredContent"]!["errorCode"]).IsEqualTo(code).Because(row);
             await Assert.That((bool?)refused["isError"]).IsTrue().Because(row);
+            var next = refused["structuredContent"]!["next"]!.AsArray().Select(static call => (string)call!).ToList();
+            await Assert.That(next).IsNotEmpty().Because(row);
+            if (arguments["path"]?.GetValue<string>() is "../" or "none" or "demo"
+                && !arguments.ContainsKey("kind") && arguments["limit"]?.GetValueKind() != System.Text.Json.JsonValueKind.String)
+                await Assert.That(next.Any(static call => call.StartsWith("poly_analyze(", StringComparison.Ordinal))).IsTrue().Because(row);
         }
     }
 
@@ -221,10 +231,14 @@ public class AnalyzeToolTests {
                 await Assert.That(property.Key).IsNotEqualTo("lang").Because($"{tool["name"]} must use language");
             }
         }
-        foreach (var name in (string[])["poly_analyze", "poly_conversions"]) {
-            var properties = tools.Single(tool => (string)tool["name"]! == name)["inputSchema"]!["properties"]!.AsObject();
-            await Assert.That(properties.ContainsKey("language")).IsTrue().Because(name);
-            await Assert.That(properties.ContainsKey("framework")).IsTrue().Because(name);
-        }
+        var analyzeProperties = tools.Single(tool => (string)tool["name"]! == "poly_analyze")["inputSchema"]!["properties"]!.AsObject();
+        await Assert.That(analyzeProperties.ContainsKey("language")).IsTrue().Because("poly_analyze");
+        await Assert.That(analyzeProperties.ContainsKey("framework")).IsTrue().Because("poly_analyze");
+        await Assert.That(analyzeProperties.ContainsKey("filter")).IsTrue().Because("poly_analyze");
+        await Assert.That(analyzeProperties.ContainsKey("contracts")).IsTrue().Because("poly_analyze");
+        await Assert.That(analyzeProperties.ContainsKey("kind")).IsFalse();
+        await Assert.That(analyzeProperties.ContainsKey("contract")).IsFalse();
+        await Assert.That(analyzeProperties["filter"]!["properties"]!["fact"] is not null).IsTrue();
+        await Assert.That(analyzeProperties["contracts"]!["properties"]!["contract"] is not null).IsTrue();
     }
 }

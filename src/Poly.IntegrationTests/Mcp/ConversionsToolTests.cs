@@ -4,17 +4,22 @@ using Poly.Tests.Hosting;
 
 namespace Poly.IntegrationTests.Mcp;
 
-/// <summary><c>poly_conversions</c> at the wire: there only with a code root, and the command's answer. What it refuses is
-/// <c>Poly.Tests.Hosting.PolyConversionsToolTests</c>' job; one refusal here proves the envelope.</summary>
+/// <summary>Conversion-only <c>poly_analyze</c> at the wire: there only with a code root, and the command's answer.
+/// What it refuses is <c>Poly.Tests.Hosting.PolyConversionsToolTests</c>' job; one refusal here proves the envelope.</summary>
 public class ConversionsToolTests {
     private static readonly string[] _default = [
-        "poly_check", "poly_define", "poly_export", "poly_guide", "poly_inspect", "poly_simulate", "poly_workspace",
+        "poly_check", "poly_define", "poly_export", "poly_inspect", "poly_simulate",
     ];
 
     private static Task<McpClient> StartAsync(params string[] options) => PolyProcess.McpAsync(TimeSpan.FromSeconds(60), options: options);
 
     private static async Task<string> ToolNamesAsync(McpClient host) =>
         string.Join(' ', (await host.ToolsListAsync()).Select(static tool => tool["name"]!.GetValue<string>()).Order(StringComparer.Ordinal));
+
+    private static JsonObject ConversionArguments(string path) => new() {
+        ["path"] = path,
+        ["filter"] = new JsonObject { ["fact"] = new JsonArray("conversion") },
+    };
 
     [Test]
     public async Task WithoutACodeRoot_TheToolIsNotThere() {
@@ -28,36 +33,47 @@ public class ConversionsToolTests {
     public async Task WithACodeRoot_PagesHoldTheCommandsJson() {
         var directory = DemoPackage.Write();
         var command = await PolyProcess.RunAsync(new ChildSpec(PolyProcess.HostFiles("Poly").Dll,
-            ["conversions", directory, "--schema", Path.Combine(directory, "schema.sql"), "--json"]));
+            ["analyze", directory, "--schema", Path.Combine(directory, "schema.sql"), "--fact", "conversion", "--json"]));
         var expected = JsonNode.Parse(command.Stdout)!.AsObject();
 
         using var host = await StartAsync("--code-root", Path.GetDirectoryName(directory)!);
         await host.InitializeAsync();
-        await Assert.That(await ToolNamesAsync(host)).IsEqualTo(string.Join(' ', _default.Concat(["poly_analyze", "poly_conversions", "poly_impact"]).Order(StringComparer.Ordinal)));
+        await Assert.That(await ToolNamesAsync(host)).IsEqualTo(string.Join(' ', _default.Concat(["poly_analyze", "poly_impact"]).Order(StringComparer.Ordinal)));
 
         var listed = new JsonArray();
+        var diagnostics = new JsonArray();
         var entries = new JsonArray();
         string? cursor = null;
         do {
-            var arguments = new JsonObject { ["path"] = "demo", ["schema"] = new JsonArray("demo/schema.sql"), ["limit"] = 4, ["cursor"] = cursor };
-            var response = (await host.CallAsync("tools/call", new JsonObject { ["name"] = "poly_conversions", ["arguments"] = arguments }))["result"]!;
+            var arguments = ConversionArguments("demo");
+            arguments["schema"] = new JsonArray("demo/schema.sql");
+            arguments["limit"] = 4;
+            arguments["cursor"] = cursor;
+            var response = (await host.CallAsync("tools/call", new JsonObject { ["name"] = "poly_analyze", ["arguments"] = arguments }))["result"]!;
             var page = response["structuredContent"]!.DeepClone().AsObject();
             var text = response["content"]!.AsArray().Single()!["text"]!.GetValue<string>();
             await Assert.That(text).Contains("Coverage: partial");
             await Assert.That(text).DoesNotContain("Entries:");
-            foreach (var fact in page["conversions"]!.AsArray())
-                listed.Add(fact!.DeepClone());
+            var findings = page["findings"]!.AsArray();
+            await Assert.That(findings.All(static finding => (string)finding!["factKind"]! == "conversion")).IsTrue();
+            foreach (var finding in findings)
+                listed.Add(finding!.DeepClone());
+            foreach (var diagnostic in page["diagnostics"]!.AsArray())
+                diagnostics.Add(diagnostic!.DeepClone());
             foreach (var entry in page["coverage"]!["entries"]!.AsArray())
                 entries.Add(entry!.DeepClone());
+            await Assert.That(page["diagnostics"]!.AsArray().Count).IsEqualTo(findings.Count);
             cursor = (string?)page["page"]!["nextCursor"];
             page.Remove("page");
-            page["conversions"] = expected["conversions"]!.DeepClone();
+            page["findings"] = expected["findings"]!.DeepClone();
+            page["diagnostics"] = expected["diagnostics"]!.DeepClone();
             var expectedPage = expected.DeepClone().AsObject();
             expectedPage["coverage"]!["entries"] = page["coverage"]!["entries"]!.DeepClone();
-            expectedPage["coverage"]!["summary"] = page["coverage"]!["summary"]!.DeepClone();
             await Assert.That(JsonNode.DeepEquals(page, expectedPage)).IsTrue();
         } while (cursor is not null);
-        await Assert.That(listed.ToJsonString()).IsEqualTo(expected["conversions"]!.ToJsonString());
+        await Assert.That(listed.Count).IsEqualTo(11);
+        await Assert.That(listed.ToJsonString()).IsEqualTo(expected["findings"]!.ToJsonString());
+        await Assert.That(diagnostics.ToJsonString()).IsEqualTo(expected["diagnostics"]!.ToJsonString());
         await Assert.That(entries.ToJsonString()).IsEqualTo(expected["coverage"]!["entries"]!.ToJsonString());
 
         (JsonObject Arguments, string Code)[] refusals = [
@@ -65,12 +81,13 @@ public class ConversionsToolTests {
             (new() { ["path"] = "none" }, "INVALID_ARGUMENT"),
             (new() { ["path"] = "demo", ["limit"] = "4" }, "INVALID_ARGUMENT"),
             (new() { ["path"] = "demo", ["schema"] = new JsonArray(1) }, "INVALID_ARGUMENT"),
+            (new() { ["path"] = "demo", ["filter"] = new JsonObject { ["unknown"] = true } }, "INVALID_ARGUMENT"),
             (new() { ["path"] = "demo", ["root"] = "/" }, "UNKNOWN_ARGUMENT"),
             (new(), "INVALID_ARGUMENT"),
         ];
         foreach (var (arguments, code) in refusals) {
             var row = arguments.ToJsonString();
-            var refused = (await host.CallAsync("tools/call", new JsonObject { ["name"] = "poly_conversions", ["arguments"] = arguments }))["result"]!;
+            var refused = (await host.CallAsync("tools/call", new JsonObject { ["name"] = "poly_analyze", ["arguments"] = arguments }))["result"]!;
             await Assert.That((string?)refused["structuredContent"]!["errorCode"]).IsEqualTo(code).Because(row);
             await Assert.That((bool?)refused["isError"]).IsTrue().Because(row);
         }
@@ -94,8 +111,8 @@ public class ConversionsToolTests {
         using (var plain = await StartAsync("--code-root", root)) {
             await plain.InitializeAsync();
             var refused = (await plain.CallAsync("tools/call", new JsonObject {
-                ["name"] = "poly_conversions",
-                ["arguments"] = new JsonObject { ["path"] = "App.csproj" },
+                ["name"] = "poly_analyze",
+                ["arguments"] = ConversionArguments("App.csproj"),
             }))["result"]!;
             await Assert.That((bool?)refused["isError"]).IsTrue();
             await Assert.That((string?)refused["structuredContent"]!["errorCode"]).IsEqualTo("PATH_REFUSED");
@@ -103,14 +120,16 @@ public class ConversionsToolTests {
 
         using var host = await StartAsync("--code-root", root, "--allow-project-eval");
         await host.InitializeAsync();
+        var arguments = ConversionArguments("App.csproj");
+        arguments["language"] = "csharp";
         var answer = (await host.CallAsync("tools/call", new JsonObject {
-            ["name"] = "poly_conversions",
-            ["arguments"] = new JsonObject { ["path"] = "App.csproj", ["language"] = "csharp" },
+            ["name"] = "poly_analyze",
+            ["arguments"] = arguments,
         }))["result"]!;
         await Assert.That((bool?)answer["isError"] ?? false).IsFalse().Because(answer.ToJsonString());
         var page = answer["structuredContent"]!;
-        var conversions = page["conversions"]!.AsArray();
-        await Assert.That(conversions.Any(static fact =>
+        var findings = page["findings"]!.AsArray();
+        await Assert.That(findings.Any(static fact =>
             (string)fact!["source"]! == "long" && (string)fact["target"]! == "float")).IsTrue().Because(page.ToJsonString());
         await Assert.That(page["coverage"]!["entries"]!.AsArray().All(static entry =>
             !((string)entry!["code"]!).StartsWith("CS", StringComparison.Ordinal))).IsTrue().Because(page["coverage"]!.ToJsonString());
@@ -123,9 +142,11 @@ public class ConversionsToolTests {
         using var host = await StartAsync("--code-root", root, "--allow-project-eval");
         await host.InitializeAsync();
 
+        var arguments = ConversionArguments("OutsideInputs.csproj");
+        arguments["language"] = "csharp";
         var answer = (await host.CallAsync("tools/call", new JsonObject {
-            ["name"] = "poly_conversions",
-            ["arguments"] = new JsonObject { ["path"] = "OutsideInputs.csproj", ["language"] = "csharp" },
+            ["name"] = "poly_analyze",
+            ["arguments"] = arguments,
         }))["result"]!;
 
         await Assert.That((bool?)answer["isError"] ?? false).IsFalse().Because(answer.ToJsonString());
@@ -142,20 +163,25 @@ public class ConversionsToolTests {
         using var host = await StartAsync("--code-root", root, "--allow-project-eval");
         await host.InitializeAsync();
 
+        var arguments = ConversionArguments("multi/Multi.csproj");
+        arguments["language"] = "csharp";
         var refused = (await host.CallAsync("tools/call", new JsonObject {
-            ["name"] = "poly_conversions",
-            ["arguments"] = new JsonObject { ["path"] = "multi/Multi.csproj", ["language"] = "csharp" },
+            ["name"] = "poly_analyze",
+            ["arguments"] = arguments,
         }))["result"]!;
         await Assert.That((bool?)refused["isError"]).IsTrue();
         await Assert.That((string?)refused["structuredContent"]!["errorCode"]).IsEqualTo("INVALID_ARGUMENT");
 
+        arguments = ConversionArguments("multi/Multi.csproj");
+        arguments["language"] = "csharp";
+        arguments["framework"] = "net11.0";
         var answer = (await host.CallAsync("tools/call", new JsonObject {
-            ["name"] = "poly_conversions",
-            ["arguments"] = new JsonObject { ["path"] = "multi/Multi.csproj", ["language"] = "csharp", ["framework"] = "net11.0" },
+            ["name"] = "poly_analyze",
+            ["arguments"] = arguments,
         }))["result"]!;
         await Assert.That((bool?)answer["isError"] ?? false).IsFalse().Because(answer.ToJsonString());
-        var conversions = answer["structuredContent"]!["conversions"]!.AsArray();
-        await Assert.That(conversions.Any(static fact =>
+        var findings = answer["structuredContent"]!["findings"]!.AsArray();
+        await Assert.That(findings.Any(static fact =>
             (string)fact!["source"]! == "long" && (string)fact["target"]! == "float")).IsTrue().Because(answer.ToJsonString());
     }
 
@@ -186,15 +212,17 @@ public class ConversionsToolTests {
 
         using var host = await StartAsync("--code-root", root, "--allow-project-eval");
         await host.InitializeAsync();
+        var arguments = ConversionArguments("App.csproj");
+        arguments["language"] = "csharp";
         var answer = (await host.CallAsync("tools/call", new JsonObject {
-            ["name"] = "poly_conversions",
-            ["arguments"] = new JsonObject { ["path"] = "App.csproj", ["language"] = "csharp" },
+            ["name"] = "poly_analyze",
+            ["arguments"] = arguments,
         }))["result"]!;
 
         await Assert.That((bool?)answer["isError"] ?? false).IsFalse().Because(answer.ToJsonString());
         var page = answer["structuredContent"]!;
         await Assert.That((int)page["coverage"]!["totals"]!["documents"]!).IsEqualTo(1);
-        await Assert.That(page["conversions"]!.AsArray().Any(static fact => (string?)fact!["source"] == "long")).IsFalse();
+        await Assert.That(page["findings"]!.AsArray().Any(static fact => (string?)fact!["source"] == "long")).IsFalse();
     }
 
     [Test]
@@ -202,7 +230,7 @@ public class ConversionsToolTests {
         using var host = await StartAsync("--code-root", HostingTestSupport.TempDir(), "--allow-project-eval");
         await host.InitializeAsync();
         var tools = await host.ToolsListAsync();
-        foreach (var name in (string[])["poly_analyze", "poly_conversions"]) {
+        foreach (var name in (string[])["poly_analyze"]) {
             var annotations = tools.Single(tool => (string)tool["name"]! == name)["annotations"]!;
             await Assert.That((bool?)annotations["readOnlyHint"]).IsFalse().Because(name);
             await Assert.That((bool?)annotations["idempotentHint"]).IsFalse().Because(name);
@@ -217,9 +245,11 @@ public class ConversionsToolTests {
         await host.InitializeAsync();
 
         foreach (var path in (string[])["../secret.cs", "Escape.csproj"]) {
+            var arguments = ConversionArguments(path);
+            arguments["language"] = "csharp";
             var refused = (await host.CallAsync("tools/call", new JsonObject {
-                ["name"] = "poly_conversions",
-                ["arguments"] = new JsonObject { ["path"] = path, ["language"] = "csharp" },
+                ["name"] = "poly_analyze",
+                ["arguments"] = arguments,
             }))["result"]!;
             await Assert.That((bool?)refused["isError"]).IsTrue().Because(path);
             await Assert.That((string?)refused["structuredContent"]!["errorCode"]).IsEqualTo("PATH_REFUSED").Because(path);

@@ -1,4 +1,5 @@
 using System.CommandLine;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 using Poly.Extensions.CSharp.Roslyn;
@@ -27,7 +28,7 @@ public class AnalyzeToolTests {
     }
 
     private static AnalyzeRequest Request(string path, params string[] schemas) =>
-        new(path, null, schemas, null, [], [], [], [], [], [], [], false, false, null, null, null, null);
+        new(path, null, schemas, null);
 
     private static async Task<JsonNode> Answer(CodeRoot root, AnalyzeRequest request) =>
         JsonNode.Parse((await new AnalyzeTool(_queries, root).AnswerAsync(request, default)).Json.GetRawText())!;
@@ -98,7 +99,7 @@ public class AnalyzeToolTests {
         var cursor = (string)(await Answer(root, first))["page"]!["nextCursor"]!;
 
         await Assert.That(await RefusalOf(root, first with { Cursor = cursor })).IsNull();
-        await Assert.That(await RefusalOf(root, first with { Cursor = cursor, Severities = ["hint"] })).IsEqualTo("INVALID_ARGUMENT");
+        await Assert.That(await RefusalOf(root, first with { Cursor = cursor, Filter = new AnalyzeFilterRequest(Trait: ["Lossy"]) })).IsEqualTo("INVALID_ARGUMENT");
         foreach (var made in (string[])["", "1", "99" + cursor[1..], "0" + cursor[1..], "-1" + cursor[1..], cursor + ".1"])
             await Assert.That(await RefusalOf(root, first with { Cursor = made })).IsEqualTo("INVALID_ARGUMENT").Because(made);
         await File.AppendAllTextAsync(Path.Combine(root, "db", "demo_pkg.pkb"), "\n-- changed\n");
@@ -110,8 +111,9 @@ public class AnalyzeToolTests {
         var root = Demo();
         AnalyzeRequest valid = Request("db", "s.sql");
         AnalyzeRequest[] invalid = [
-            valid with { Limit = 0 }, valid with { Limit = 1001 }, valid with { Language = "cobol" }, valid with { Traits = ["sideways"] },
-            valid with { Kinds = ["nope"] }, valid with { FactKinds = ["smell"] }, valid with { Severities = ["fatal"] },
+            valid with { Limit = 0 }, valid with { Limit = 1001 }, valid with { Language = "cobol" }, valid with { Filter = new AnalyzeFilterRequest(Trait: ["sideways"]) },
+            valid with { Filter = new AnalyzeFilterRequest(Kind: ["nope"]) }, valid with { Filter = new AnalyzeFilterRequest(Fact: ["smell"]) },
+            valid with { Filter = new AnalyzeFilterRequest(Site: [""]) },
             valid with { Path = "" }, valid with { Path = "a\0b" }, valid with { Path = "none" }, valid with { Path = "s.sql" },
             valid with { Language = "csharp" }, valid with { Schemas = ["none.sql"] }, valid with { Schemas = ["db/demo_pkg.pkb"] },
             valid with { LengthSemantics = "word" }, valid with { LengthSemantics = "" },
@@ -123,12 +125,12 @@ public class AnalyzeToolTests {
     [Test]
     public async Task Filters_ReachTheSameQueryAsTheCommand() {
         var root = Demo();
-        AnalyzeRequest request = Request("db", "s.sql") with { FactKinds = ["conversion"], Severities = ["information"], Traits = ["Lossy"] };
+        AnalyzeRequest request = Request("db", "s.sql") with { Filter = new AnalyzeFilterRequest(Fact: ["conversion"], Trait: ["Lossy"]) };
         var page = await Answer(root, request);
         await Assert.That(page["findings"]!.AsArray().All(static finding =>
-            (string)finding!["factKind"]! == "conversion" && (string)finding["severity"]! == "information")).IsTrue();
+            (string)finding!["factKind"]! == "conversion" && finding["traits"]!.AsArray().Any(static trait => (string)trait! == "Lossy"))).IsTrue();
 
-        var refused = await Answer(root, request with { FactKinds = ["failure-path"] });
+        var refused = await Answer(root, request with { Filter = new AnalyzeFilterRequest(Fact: ["failure-path"]) });
         await Assert.That(refused["findings"]!.AsArray().Count).IsEqualTo(0);
         await Assert.That(refused["diagnostics"]!.AsArray().Count).IsEqualTo(0);
     }
@@ -270,25 +272,87 @@ public class AnalyzeToolTests {
     }
 
     [Test]
+    public async Task Nested_Filter_And_Contracts_Objects_Are_Parsed_FailClosed() {
+        using var filterDoc = JsonDocument.Parse("""{"fact":["conversion"],"kind":["Numeric"],"trait":["Lossy"],"site":["assignment"],"implicitOnly":true,"from":"NUMBER","to":"VARCHAR2"}""");
+        var filter = AnalyzeMcpTool.ParseFilter(filterDoc.RootElement)!;
+        await Assert.That(filter.Fact).IsEquivalentTo(new[] { "conversion" });
+        await Assert.That(filter.Kind).IsEquivalentTo(new[] { "Numeric" });
+        await Assert.That(filter.Trait).IsEquivalentTo(new[] { "Lossy" });
+        await Assert.That(filter.Site).IsEquivalentTo(new[] { "assignment" });
+        await Assert.That(filter.ImplicitOnly).IsTrue();
+        await Assert.That(filter.From).IsEqualTo("NUMBER");
+        await Assert.That(filter.To).IsEqualTo("VARCHAR2");
+        await Assert.That(AnalyzeMcpTool.ParseFilter(null)).IsNull();
+        using (var nullDoc = JsonDocument.Parse("null"))
+            await Assert.That(AnalyzeMcpTool.ParseFilter(nullDoc.RootElement)).IsNull();
+
+        using var contractsDoc = JsonDocument.Parse("""{"contract":"map.json","providerPaths":["provider"],"acrossBoundary":true,"boundary":"edges.json"}""");
+        var contracts = AnalyzeMcpTool.ParseContracts(contractsDoc.RootElement)!;
+        await Assert.That(contracts.Contract).IsEqualTo("map.json");
+        await Assert.That(contracts.ProviderPaths).IsEquivalentTo(new[] { "provider" });
+        await Assert.That(contracts.AcrossBoundary).IsTrue();
+        await Assert.That(contracts.Boundary).IsEqualTo("edges.json");
+
+        foreach (var invalid in (string[])["{}", "[]", """{"sideways":true}""", """{"fact":[]}""", """{"fact":"conversion"}""", """{"fact":[1]}""", """{"fact":[""]}""", """{"from":""}""", """{"implicitOnly":"yes"}"""]) {
+            using var doc = JsonDocument.Parse(invalid);
+            var raised = false;
+            try {
+                AnalyzeMcpTool.ParseFilter(doc.RootElement);
+            }
+            catch (AnalyzeRefusedException refusal) {
+                raised = true;
+                await Assert.That(refusal.ErrorCode).IsEqualTo("INVALID_ARGUMENT").Because(invalid);
+            }
+            await Assert.That(raised).IsTrue().Because(invalid);
+        }
+        foreach (var invalid in (string[])["{}", "[]", """{"table":"T"}""", """{"contract":""}""", """{"providerPaths":[1]}""", """{"acrossBoundary":1}"""]) {
+            using var doc = JsonDocument.Parse(invalid);
+            var raised = false;
+            try {
+                AnalyzeMcpTool.ParseContracts(doc.RootElement);
+            }
+            catch (AnalyzeRefusedException refusal) {
+                raised = true;
+                await Assert.That(refusal.ErrorCode).IsEqualTo("INVALID_ARGUMENT").Because(invalid);
+            }
+            await Assert.That(raised).IsTrue().Because(invalid);
+        }
+    }
+
+    [Test]
+    public async Task Conversion_Only_Filter_Implies_FactConversion() {
+        var root = Demo();
+        var page = await Answer(root, Request("db", "s.sql") with { Filter = new AnalyzeFilterRequest(From: "NUMBER") });
+        await Assert.That(page["findings"]!.AsArray().All(static finding => (string)finding!["factKind"]! == "conversion")).IsTrue();
+        await Assert.That(page["findings"]!.AsArray().Count).IsGreaterThan(0);
+    }
+
+    [Test]
     public async Task Tool_PublishesItsContract() {
         var tool = AnalyzeMcpTool.Create(static (_, _) => throw new InvalidOperationException());
 
         var published = tool.ProtocolTool;
-        await Assert.That((published.Name, published.Annotations!.ReadOnlyHint, published.Annotations.OpenWorldHint, published.OutputSchema is not null))
-            .IsEqualTo(("poly_analyze", true, false, true));
+        await Assert.That((published.Name, published.Annotations!.ReadOnlyHint, published.Annotations.IdempotentHint, published.Annotations.OpenWorldHint, published.Annotations.DestructiveHint, published.OutputSchema is not null))
+            .IsEqualTo(("poly_analyze", true, true, false, false, true));
         await Assert.That(string.Join(' ', ArgumentSpecCatalog.Map(published.Name, published.InputSchema)
             .Select(static argument => $"{argument.Name}{(argument.Required ? "!" : "")}:{string.Join('|', argument.JsonTypes.Order(StringComparer.Ordinal))}")))
-            .IsEqualTo("path!:string language:null|string framework:null|string schema:array|null lengthSemantics:null|string kind:array|null site:array|null category:array|null trait:array|null "
-                + "severity:array|null member:array|null fact:array|null implicitOnly:boolean lossy:boolean from:null|string to:null|string limit:integer|null cursor:null|string "
-                + "providerPaths:array|null boundary:null|string acrossBoundary:boolean consumer:array|null provider:array|null "
-                + "contract:null|string dimension:array|null table:array|null column:array|null references:array|null summary:boolean");
+            .IsEqualTo("path!:string language:null|string framework:null|string schema:array|null lengthSemantics:null|string filter:null|object contracts:null|object "
+                + "references:array|null limit:integer|null cursor:null|string summary:boolean");
+        var filter = published.InputSchema.GetProperty("properties").GetProperty("filter");
+        await Assert.That(string.Join(',', filter.GetProperty("properties").EnumerateObject().Select(static property => property.Name).Order(StringComparer.Ordinal)))
+            .IsEqualTo("fact,from,implicitOnly,kind,site,to,trait");
+        var contracts = published.InputSchema.GetProperty("properties").GetProperty("contracts");
+        await Assert.That(string.Join(',', contracts.GetProperty("properties").EnumerateObject().Select(static property => property.Name).Order(StringComparer.Ordinal)))
+            .IsEqualTo("acrossBoundary,boundary,contract,providerPaths");
+        foreach (var name in (string[])["package", "producer", "summary", "findings", "diagnostics", "coverage", "page", "ok", "errorCode", "data", "next", "state"])
+            await Assert.That(published.OutputSchema!.Value.GetProperty("properties").TryGetProperty(name, out _)).IsTrue().Because(name);
         await Assert.That(published.Description).Contains("untrusted");
         await Assert.That(published.Description).Contains("nothing is written or run");
         await Assert.That(PolySurfaceTools.McpTools().Select(static own => own.ProtocolTool.Name)).DoesNotContain(published.Name);
 
         var evaluating = AnalyzeMcpTool.Create(static (_, _) => throw new InvalidOperationException(), allowProjectEvaluation: true).ProtocolTool;
-        await Assert.That((evaluating.Annotations!.ReadOnlyHint, evaluating.Annotations.IdempotentHint, evaluating.Annotations.OpenWorldHint))
-            .IsEqualTo((false, false, true));
+        await Assert.That((evaluating.Annotations!.ReadOnlyHint, evaluating.Annotations.IdempotentHint, evaluating.Annotations.OpenWorldHint, evaluating.Annotations.DestructiveHint))
+            .IsEqualTo((false, false, true, false));
         await Assert.That(evaluating.Description).Contains("build targets");
         await Assert.That(evaluating.Description).Contains("outside the code root");
     }

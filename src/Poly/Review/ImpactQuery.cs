@@ -85,6 +85,7 @@ internal sealed class ImpactQueries {
     private readonly CodeRoot? _root;
     private readonly object _gate = new();
     private readonly Dictionary<string, CachedWorkspace> _cache = new(StringComparer.Ordinal);
+    private long _cacheClock;
     private IReadOnlyList<string>? _defaultAssemblies;
 
     internal ImpactQueries(bool allowProjectEvaluation = false, CodeRoot? root = null) {
@@ -192,6 +193,7 @@ internal sealed class ImpactQueries {
         internal IReadOnlyList<CoverageLedgerEntry> HostCoverage { get; } = hostCoverage;
         internal int ProjectCount { get; } = projectCount;
         internal int DocumentCount { get; } = documentCount;
+        internal long LastUsed { get; set; }
 
         internal bool Unchanged() {
             foreach (var file in files) {
@@ -249,8 +251,10 @@ internal sealed class ImpactQueries {
         CachedWorkspace? cached = null;
         lock (_gate) {
             if (_cache.TryGetValue(scopeKey, out var existing)) {
-                if (existing.Unchanged() && existing.TryAcquire())
+                if (existing.Unchanged() && existing.TryAcquire()) {
+                    existing.LastUsed = ++_cacheClock;
                     cached = existing;
+                }
                 else {
                     _cache.Remove(scopeKey);
                     existing.Retire();
@@ -497,6 +501,7 @@ internal sealed class ImpactQueries {
         lock (_gate) {
             if (_cache.TryGetValue(scopeKey, out var existing)) {
                 if (existing.Fingerprint == fingerprint && existing.Unchanged() && existing.TryAcquire()) {
+                    existing.LastUsed = ++_cacheClock;
                     candidate.Retire();
                     selected = existing;
                 }
@@ -519,11 +524,12 @@ internal sealed class ImpactQueries {
 
         CachedWorkspace StoreWorkspace(string key, CachedWorkspace workspace) {
             while (_cache.Count >= 4) {
-                var oldest = _cache.Keys.First();
+                var oldest = _cache.MinBy(static entry => entry.Value.LastUsed).Key;
                 var evicted = _cache[oldest];
                 _cache.Remove(oldest);
                 evicted.Retire();
             }
+            workspace.LastUsed = ++_cacheClock;
             _cache[key] = workspace;
             workspace.TryAcquire();
             return workspace;
@@ -541,9 +547,9 @@ internal sealed class ImpactQueries {
         var coverage = activeCoverage.Concat(answer.Coverage).ToList();
         List<string> skippedProjects = request.IncludeTests
             ? []
-            : activeGraph.Nodes.Where(static node => node.Exists && node.IsTest)
+            : activeGraph.Nodes.Where(node => node.Exists && node.IsTest && Allowed(node.FullPath))
                 .Select(static node => node.RelativePath).Order(StringComparer.Ordinal).ToList();
-        var projects = activeGraph.Nodes.Where(node => node.Exists && (request.IncludeTests || !node.IsTest))
+        var projects = activeGraph.Nodes.Where(node => node.Exists && (request.IncludeTests || !node.IsTest) && Allowed(node.FullPath))
             .Select(static node => node.RelativePath).Order(StringComparer.Ordinal).ToList();
         var searchProjects = SearchProjectsFor(activeGraph, answer.DeclaringProject, projects);
         var scope = new ImpactScope("workspace", activeGraph.Root, request.Path, request.Framework,
@@ -597,10 +603,11 @@ internal sealed class ImpactQueries {
     private static ImpactResult BuildPackageResult(
         ImpactQueryRequest request, CSharpReferenceAnswer answer, string mode, string root, IReadOnlyList<ImpactReference> mapped,
         IReadOnlyList<CoverageLedgerEntry> coverage) {
-        var display = DisplayFor(request, mapped);
-        var callers = mapped.Where(static hit => hit.Kind == "call").ToList();
-        var writes = mapped.Where(static hit => hit.Kind == "write").ToList();
-        var tests = mapped.Where(static hit => hit.IsTest).ToList();
+        IReadOnlyList<ImpactReference> visible = request.IncludeTests ? mapped : [.. mapped.Where(static hit => !hit.IsTest)];
+        var display = DisplayFor(request, visible);
+        var callers = visible.Where(static hit => hit.Kind == "call").ToList();
+        var writes = visible.Where(static hit => hit.Kind == "write").ToList();
+        var tests = visible.Where(static hit => hit.IsTest).ToList();
         var declarationHit = mapped.FirstOrDefault(static hit => hit.Kind is "declaration" or "declaration (metadata)");
         var declaration = declarationHit is null ? null : new ImpactDeclaration(
             null, declarationHit.File, declarationHit.SolutionFile, declarationHit.Line, declarationHit.Column,

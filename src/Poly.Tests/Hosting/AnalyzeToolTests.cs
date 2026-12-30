@@ -328,6 +328,40 @@ public class AnalyzeToolTests {
     }
 
     [Test]
+    public async Task Conversion_Shaped_Filters_ExpandUndiagnosedConversions() {
+        var root = Tree(("src/Conv.cs", """
+            public class Conv {
+                public long Widen(int x) => x;
+                public float Narrow(double d) => (float)d;
+                public int NarrowShort(short s) => s;
+            }
+            """));
+        var all = (await Answer(root, Request("src") with { Filter = new AnalyzeFilterRequest(Fact: ["conversion"]) }))["findings"]!.AsArray();
+
+        async Task AssertFilter(string label, AnalyzeFilterRequest filter, Func<JsonNode, bool> expected) {
+            var page = await Answer(root, Request("src") with { Filter = filter });
+            var findings = page["findings"]!.AsArray();
+            var expect = all.Where(finding => expected(finding!)).ToList();
+            await Assert.That(expect.Count).IsGreaterThan(0).Because(label);
+            await Assert.That(findings.Count).IsEqualTo(expect.Count).Because(label).Because(page.ToJsonString());
+            await Assert.That(findings.All(finding => (string)finding!["factKind"]! == "conversion")).IsTrue().Because(label);
+            await Assert.That((int)page["summary"]!["matched"]!).IsEqualTo(expect.Count).Because(label);
+            await Assert.That((int)page["summary"]!["found"]!).IsEqualTo(all.Count).Because(label);
+            var ids = findings.Select(finding => (string)finding!["id"]!).ToHashSet(StringComparer.Ordinal);
+            await Assert.That(ids.SetEquals(expect.Select(finding => (string)finding!["id"]!))).IsTrue().Because(label);
+        }
+
+        await AssertFilter("trait Lossy", new AnalyzeFilterRequest(Trait: ["Lossy"]),
+            finding => finding["traits"]!.AsArray().Any(trait => (string)trait! == "Lossy"));
+        await AssertFilter("kind Numeric", new AnalyzeFilterRequest(Kind: ["Numeric"]),
+            finding => (string)finding["kind"]! == "Numeric");
+        await AssertFilter("site return", new AnalyzeFilterRequest(Site: ["return"]),
+            finding => (string)finding["site"]! == "return");
+        await AssertFilter("site cast", new AnalyzeFilterRequest(Site: ["cast"]),
+            finding => (string)finding["site"]! == "cast");
+    }
+
+    [Test]
     public async Task Tool_PublishesItsContract() {
         var tool = AnalyzeMcpTool.Create(static (_, _) => throw new InvalidOperationException());
 

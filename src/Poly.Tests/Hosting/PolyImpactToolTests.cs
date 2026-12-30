@@ -124,7 +124,7 @@ public class PolyImpactToolTests {
         var outside = Path.Combine(outer, "outside-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(outside);
         try {
-            Write(outside, "Outside.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>");
+            Write(outside, "Outside.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net11.0</TargetFramework><IsTestProject>true</IsTestProject></PropertyGroup></Project>");
             Write(outside, "Outside.cs", "using Lib; public class OutsideUse { public int Run() => Target.Value(); }");
             Write(root, "App/App.csproj", $$"""
                 <Project Sdk="Microsoft.NET.Sdk">
@@ -139,6 +139,9 @@ public class PolyImpactToolTests {
             await Assert.That(answer["references"]!.AsArray().Any(hit => ((string)hit!["file"]!).Contains("Outside", StringComparison.Ordinal))).IsFalse();
             await Assert.That((bool)answer["coverage"]!["complete"]!).IsFalse();
             await Assert.That(answer["coverage"]!["entries"]!.AsArray().Any(entry => (string)entry!["code"]! == "outside-root")).IsTrue();
+            await Assert.That(answer["scope"]!["projects"]!.AsArray().Any(project => ((string)project!).Contains("Outside", StringComparison.Ordinal))).IsFalse();
+            var skipped = await Answer(tool, "Lib.Target.Value", "Test.slnx", includeTests: false);
+            await Assert.That(skipped["scope"]!["skippedProjects"]!.AsArray().Any(project => ((string)project!).Contains("Outside", StringComparison.Ordinal))).IsFalse();
         }
         finally {
             Directory.Delete(outside, recursive: true);
@@ -303,6 +306,9 @@ public class PolyImpactToolTests {
                 public int Incremented;
                 public int OutField;
                 public int ReadField;
+                public int TupleA;
+                public int TupleB;
+                public int TupleProperty { get; set; }
                 public int Read() => ReadField + Assigned + Initialized + Mutated + Incremented + OutField + Property;
                 public void Write(ref int r, out int o) { r = 4; o = 5; }
                 public void Use() {
@@ -311,6 +317,8 @@ public class PolyImpactToolTests {
                     Incremented++;
                     var copy = new Model { Property = 30 };
                     Write(ref Mutated, out OutField);
+                    (TupleA, TupleB) = (1, 2);
+                    (TupleProperty, TupleA) = (3, 4);
                     var read = ReadField + Initialized + Property;
                 }
             }
@@ -381,6 +389,17 @@ public class PolyImpactToolTests {
         await Assert.That(outField["writes"]!.AsArray().Select(hit => (int)hit!["line"]!).ToList())
             .IsEquivalentTo(new[] { writeCallLine }).Because(outField.ToJsonString());
 
+        var tupleA = await Answer(tool, "Lib.Model.TupleA", "Test.slnx");
+        await Assert.That(tupleA["writes"]!.AsArray().Select(hit => (int)hit!["line"]!).Order().ToList())
+            .IsEquivalentTo(new[] { LineOf("(TupleA, TupleB) = (1, 2);"), LineOf("(TupleProperty, TupleA) = (3, 4);") }.Order().ToList())
+            .Because(tupleA.ToJsonString());
+        await Assert.That(tupleA["writes"]!.AsArray().All(hit => (string)hit!["kind"]! == "write")).IsTrue();
+
+        var tupleProperty = await Answer(tool, "Lib.Model.TupleProperty", "Test.slnx");
+        await Assert.That(tupleProperty["writes"]!.AsArray().Select(hit => (int)hit!["line"]!).ToList())
+            .IsEquivalentTo(new[] { LineOf("(TupleProperty, TupleA) = (3, 4);") }).Because(tupleProperty.ToJsonString());
+        await Assert.That((string)tupleProperty["writes"]![0]!["kind"]!).IsEqualTo("write");
+
         var writesOnly = await Answer(tool, "Lib.Model.Property", "Test.slnx", sites: "writes");
         await Assert.That(writesOnly["references"]!.AsArray().Count).IsEqualTo(2).Because(writesOnly.ToJsonString());
         await Assert.That(writesOnly["references"]!.AsArray().All(hit => (string)hit!["kind"]! == "write")).IsTrue();
@@ -423,6 +442,36 @@ public class PolyImpactToolTests {
             (string)hit!["kind"]! == "reference" && (int)hit["line"]! == 5)).IsTrue();
         await Assert.That(answer["references"]!.AsArray().Any(hit =>
             (string)hit!["kind"]! == "declaration" && (int)hit["line"]! == 2)).IsTrue();
+    }
+
+    [Test]
+    public async Task PackageIncludeTestsFalse_FiltersTestHitsAndReportsSkippedTests() {
+        var root = HostingTestSupport.TempDir();
+        Write(root, "Loose/Calc.cs", "public class Calc { public int Add(int a, int b) => a + b; }");
+        Write(root, "Loose/CalcTests.cs", "public class CalcTests { public int Uses(Calc c) => c.Add(1, 2); }");
+        var tool = new ImpactTool(new ImpactQueries(false, new CodeRoot(root)));
+
+        var withTests = await Answer(tool, "Calc.Add", "Loose");
+        await Assert.That((string)withTests["status"]!).IsEqualTo("resolved").Because(withTests.ToJsonString());
+        await Assert.That(withTests["tests"]!.AsArray().Count).IsEqualTo(1).Because(withTests.ToJsonString());
+        await Assert.That(withTests["tests"]!.AsArray().All(hit => (bool)hit!["isTest"]!)).IsTrue();
+
+        var withoutTests = await Answer(tool, "Calc.Add", "Loose", includeTests: false);
+        await Assert.That((string)withoutTests["status"]!).IsEqualTo("resolved").Because(withoutTests.ToJsonString());
+        await Assert.That(withoutTests["tests"]!.AsObject()["skipped"]!.GetValue<bool>()).IsTrue();
+        await Assert.That((bool)withoutTests["summary"]!["testsSkipped"]!).IsTrue();
+        await Assert.That((int)withoutTests["summary"]!["tests"]!).IsEqualTo(0);
+        await Assert.That(withoutTests["references"]!.AsArray().Any(hit =>
+            ((string)hit!["file"]!).EndsWith("CalcTests.cs", StringComparison.Ordinal) || (bool)hit["isTest"]!)).IsFalse();
+        await Assert.That(withoutTests["callers"]!.AsArray().Any(hit => (bool)hit!["isTest"]!)).IsFalse();
+        await Assert.That(withoutTests["writes"]!.AsArray().Any(hit => (bool)hit!["isTest"]!)).IsFalse();
+        await Assert.That(withoutTests["projects"]!.AsArray().Any(project => (bool)project!["isTest"]!)).IsFalse();
+        await Assert.That(withoutTests["references"]!.AsArray().Any(hit =>
+            ((string)hit!["file"]!).EndsWith("Calc.cs", StringComparison.Ordinal) && (string)hit["kind"]! == "declaration")).IsTrue();
+        await Assert.That((bool)withoutTests["coverage"]!["complete"]!).IsFalse();
+        await Assert.That(withoutTests["coverage"]!["entries"]!.AsArray().Any(entry =>
+            (string)entry!["construct"]! == "tests" && (string)entry["code"]! == "includeTests=false")).IsTrue()
+            .Because(withoutTests.ToJsonString());
     }
 
     private static string TestFixture() {
@@ -504,6 +553,14 @@ public class PolyImpactToolTests {
             .Contains("Lib/Lib.csproj");
         await Assert.That(typo["history"]).IsNull();
 
+        Write(root, "App/CallsRun.cs", "public class CallsRun { public int Go(Use u) => u.Run(); }");
+        var commonTypo = await Answer(tool, "Nope.Run", "Test.slnx");
+        await Assert.That((string)commonTypo["status"]!).IsEqualTo("notFound").Because(commonTypo.ToJsonString());
+        await Assert.That((string)commonTypo["reason"]!).IsEqualTo("noDeclaration");
+        await Assert.That((bool)commonTypo["coverage"]!["complete"]!).IsTrue().Because(commonTypo.ToJsonString());
+        await Assert.That(commonTypo["coverage"]!["entries"]!.AsArray().Any(entry =>
+            (string)entry!["code"]! == "unresolved")).IsFalse();
+
         var skippedRoot = Fixture();
         Write(skippedRoot, "App/DeepDeclare.cs", TooComplexSource("public class Hidden { public static int Ping() => 1; }"));
         var skippedTool = new ImpactTool(new ImpactQueries(false, new CodeRoot(skippedRoot)));
@@ -516,7 +573,7 @@ public class PolyImpactToolTests {
     [Test]
     public async Task Unresolved_WhenTextMatchesButNoDeclarationBounds() {
         var root = Fixture();
-        Write(root, "Lib/Other.cs", "namespace Lib; public class Other { public int Missing; public int Use() => Missing + 1; }");
+        Write(root, "Lib/Other.cs", "namespace Lib; public class Widget { } public class Other { public int Use(Widget w) => w.Missing; }");
         var tool = new ImpactTool(new ImpactQueries(false, new CodeRoot(root)));
 
         var answer = await Answer(tool, "Lib.Widget.Missing", "Test.slnx");
@@ -527,6 +584,84 @@ public class PolyImpactToolTests {
         await Assert.That(answer["coverage"]!["entries"]!.AsArray().Any(entry =>
             (string)entry!["code"]! == "unresolved" && (string?)entry["file"] == "Lib/Other.cs")).IsTrue().Because(answer.ToJsonString());
         await Assert.That((string)answer["scope"]!["mode"]!).IsEqualTo("workspace");
+    }
+
+    [Test]
+    public async Task ImplicitMemberCoverage_OrdinaryDocumentMakesImplicitlyCallableTargetsIncomplete() {
+        var root = HostingTestSupport.TempDir();
+        Write(root, "Lib/Lib.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+            </Project>
+            """);
+        Write(root, "Lib/Target.cs", """
+            namespace Lib;
+            public class Target {
+                public Target GetEnumerator() => this;
+                public bool MoveNext() => false;
+                public int Current => 0;
+                public void Dispose() { }
+            }
+            """);
+        Write(root, "App/App.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+              <ItemGroup><ProjectReference Include="../Lib/Lib.csproj" /></ItemGroup>
+            </Project>
+            """);
+        Write(root, "App/Use.cs", """
+            using Lib;
+            public class Use {
+                public void Run(Target t) {
+                    foreach (var x in t) { }
+                    using (t) { }
+                }
+            }
+            """);
+        Write(root, "Test.slnx", """
+            <Solution><Project Path="Lib/Lib.csproj" /><Project Path="App/App.csproj" /></Solution>
+            """);
+        var tool = new ImpactTool(new ImpactQueries(false, new CodeRoot(root)));
+
+        foreach (var query in (string[])["Lib.Target.GetEnumerator", "Lib.Target.Dispose"]) {
+            var answer = await Answer(tool, query, "Test.slnx");
+            await Assert.That((string)answer["status"]!).IsEqualTo("resolved").Because($"{query}: {answer.ToJsonString()}");
+            await Assert.That((bool)answer["coverage"]!["complete"]!).IsFalse().Because($"{query}: {answer.ToJsonString()}");
+            await Assert.That(answer["coverage"]!["entries"]!.AsArray().Any(entry =>
+                (string)entry!["construct"]! == "implicit-member-uses"
+                && (string)entry["code"]! == "not-walked")).IsTrue().Because($"{query}: {answer.ToJsonString()}");
+        }
+    }
+
+    [Test]
+    public async Task WorkspaceCache_EvictsLeastRecentlyUsedEntry() {
+        var root = HostingTestSupport.TempDir();
+        var projects = new List<string>();
+        foreach (var name in (string[])["A", "B", "C", "D", "E"]) {
+            Write(root, $"{name}/{name}.csproj", """
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+                </Project>
+                """);
+            Write(root, $"{name}/{name}.cs", $"public class {name} {{ public int Value() => 1; }}");
+            projects.Add(Write(root, $"{name}/{name}.slnx", $"<Solution><Project Path=\"{name}.csproj\" /></Solution>"));
+        }
+        var queries = new ImpactQueries(false, new CodeRoot(root));
+        var tool = new ImpactTool(queries);
+        foreach (var name in (string[])["A", "B", "C", "D"]) {
+            var path = Path.GetRelativePath(root, projects[Array.IndexOf((string[])["A", "B", "C", "D", "E"], name)]).Replace('\\', '/');
+            await Answer(tool, $"{name}.Value", path);
+        }
+        await Answer(tool, "A.Value", "A/A.slnx");
+        await Answer(tool, "E.Value", "E/E.slnx");
+
+        var cache = (System.Collections.IDictionary)typeof(ImpactQueries)
+            .GetField("_cache", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .GetValue(queries)!;
+        var keys = cache.Keys.Cast<string>().ToList();
+        await Assert.That(keys.Count).IsEqualTo(4);
+        await Assert.That(keys.Any(key => key.Contains("A/A.slnx", StringComparison.Ordinal))).IsTrue();
+        await Assert.That(keys.Any(key => key.Contains("B/B.slnx", StringComparison.Ordinal))).IsFalse();
     }
 
     [Test]

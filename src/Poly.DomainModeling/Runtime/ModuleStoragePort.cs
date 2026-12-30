@@ -128,6 +128,20 @@ internal sealed class ModuleStoragePort : IPort {
             return _journal.Count;
     }
 
+    /// <summary>Reverts every journaled key so the port holds no key, as a fresh executor's port does.</summary>
+    internal void Reset() {
+        lock (_gate) {
+            for (var i = _journal.Count - 1; i >= 0; i--) {
+                var (added, entity, property, value) = _journal[i];
+                if (added)
+                    _keys.Release(entity, property, value);
+                else
+                    _ = _keys.TryReserve(entity, property, value);
+            }
+            _journal.Clear();
+        }
+    }
+
     internal void RollbackTo(int mark) {
         lock (_gate) {
             // Fail closed: a mark outside the journal would revert every entry and then throw

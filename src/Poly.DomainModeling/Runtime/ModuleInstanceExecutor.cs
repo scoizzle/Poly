@@ -271,6 +271,22 @@ public sealed partial class ModuleInstanceExecutor {
         get { lock (_gate) return _compiles; }
     }
 
+    /// <summary>
+    /// Clears every registered instance, its bag and the storage-port keys this executor reserved,
+    /// while keeping the lowered module analysis, bound parameter bodies and compiled action bodies
+    /// so the next simulation run does not lower, analyze or compile them again.
+    /// </summary>
+    public void Reset() {
+        lock (_gate) {
+            _port.Reset();
+            _byId.Clear();
+            _byBag.Clear();
+            _order.Clear();
+            _born.Clear();
+            _activeHeap = null;
+        }
+    }
+
     /// <summary>Opaque snapshot of this executor's registered instances, bags and storage-port journal.</summary>
     public ModuleExecutorSnapshot CaptureSnapshot() {
         lock (_gate) return new ModuleExecutorSnapshot(Capture());

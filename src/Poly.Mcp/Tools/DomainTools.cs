@@ -860,7 +860,7 @@ internal sealed class DslTool(ISessionStore store, ILogger<DslTool> logger) {
         var applied = compile.Core;
         var replaced = store.Replace(
             sessionId, applied.Domain!, applied.Analysis!, applied.Session!, polyText, expectedRevision,
-            applied.Diagnostics);
+            applied.Diagnostics, compile.Gate);
         if (!replaced) {
             if (expectedRevision is not null && store.TryGet(sessionId, out _))
                 return new DomainToolResponse(
@@ -1096,7 +1096,9 @@ internal sealed class DslTool(ISessionStore store, ILogger<DslTool> logger) {
     /// reached analysis (parse, unknown or duplicate <c>uses</c>, evolution threw); otherwise
     /// <see cref="Core"/> carries the analysis gate's result and every diagnostic.
     /// </summary>
-    private sealed record DslCompileResult(Poly.Compilation.CompileResult Core, string DomainName, string? Error) {
+    private sealed record DslCompileResult(
+        Poly.Compilation.CompileResult Core, string DomainName, string? Error,
+        Poly.Compilation.CompileResult? Gate = null) {
         public bool Succeeded => Core.Succeeded;
 
         /// <summary>Up to three error messages, in report order.</summary>
@@ -1116,13 +1118,40 @@ internal sealed class DslTool(ISessionStore store, ILogger<DslTool> logger) {
         var gated = gateCompiler.Compile(polyText, "<workspace>");
         if (!gated.Succeeded)
             return new DslCompileResult(gated, gated.DomainName ?? "",
-                gated.Analysis is null ? RejectedBeforeAnalysis(gated) : null);
+                gated.Analysis is null ? RejectedBeforeAnalysis(gated) : null, Gate: gated);
+        // When the gate and model catalogs are the same, the gate compile already ran the model
+        // analysis on the model catalog. Reuse it only when no produce finding was appended (so
+        // the diagnostics stay the analysis findings the model compile reports) and execution will
+        // keep the gate's session instead of binding an overlay session over an already lowered
+        // module. Otherwise analyze again, exactly as before.
+        if (ReferenceEquals(gateCatalog, modelCatalog)
+            && gated.Diagnostics.Count == gated.Analysis!.Diagnostics.Count
+            && gated.Session is { } gateSession
+            && gateSession.Extensions.SequenceEqual(gated.Domain!.Extensions, StringComparer.Ordinal)
+            && ExecutionKeepsModelingSession(store, gated.Domain))
+            return new DslCompileResult(gated, gated.DomainName ?? "Imported", null, Gate: gated);
         var modelCompiler = HostCompilation.CreateCompiler(
             modelCatalog, store.ImplicitIds, defaultDomainName: "Imported");
         var core = modelCompiler.Analyze(polyText, "<workspace>");
         if (core.Analysis is null)
-            return new DslCompileResult(core, core.DomainName ?? "", RejectedBeforeAnalysis(core));
-        return new DslCompileResult(core, core.DomainName ?? "Imported", null);
+            return new DslCompileResult(core, core.DomainName ?? "", RejectedBeforeAnalysis(core), Gate: gated);
+        return new DslCompileResult(core, core.DomainName ?? "Imported", null, Gate: gated);
+    }
+
+    /// <summary>
+    /// True when <see cref="McpSessionState.Execution"/> will run the authored session as-is
+    /// (no execution overlay added), so a domain the gate compile already lowered and bound to that
+    /// same session can be applied without a second, fresh model analysis.
+    /// </summary>
+    private static bool ExecutionKeepsModelingSession(ISessionStore store, Domain domain) {
+        var overlay = store.ExecutionOverlayId;
+        if (overlay is null)
+            return true;
+        var ids = domain.Extensions.ToList();
+        if (ids.Contains(overlay, StringComparer.Ordinal))
+            return true;
+        var providers = store.ModelCatalog.ProvidersOf(new UniqueConstraint());
+        return ids.Any(id => providers.Contains(id, StringComparer.Ordinal));
     }
 
     private static string RejectedBeforeAnalysis(Poly.Compilation.CompileResult core) {

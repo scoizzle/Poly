@@ -137,17 +137,26 @@ internal sealed record McpSessionState(
     }
 
     /// <summary>
+    /// The gate compile that accepted <see cref="SourceText"/>, when <c>poly_define</c> already ran it
+    /// with the host's wired catalog. A state built by another path (or a test) has none, so
+    /// <see cref="SourceBuild"/> runs the gate once on first use as before.
+    /// </summary>
+    public CompileResult? GateBuild { get; init; }
+
+    /// <summary>
     /// <see cref="SourceText"/> compiled as <c>poly build</c> compiles it, with the host's wired
     /// catalog: the files a project export writes and a C# export reports as left out. Null when the
     /// host supplies no wired catalog or no document was applied. Runs once per state, like
     /// <see cref="Produced"/>; the workspace's own model, revision and instances are not involved.
+    /// The gate compile <c>poly_define</c> already ran is reused instead of compiling the same text twice.
     /// </summary>
     public CompileResult? SourceBuild {
         get {
             if (Catalog.GateCatalog is not { } catalog || SourceText is not { } text)
                 return null;
             lock (_produceGate)
-                return _sourceBuild ??= HostCompilation.CreateCompiler(catalog, Catalog.ImplicitIds).Compile(text, "<workspace>");
+                return _sourceBuild ??= GateBuild
+                    ?? HostCompilation.CreateCompiler(catalog, Catalog.ImplicitIds, defaultDomainName: "Imported").Compile(text, "<workspace>");
         }
     }
 
@@ -169,7 +178,7 @@ internal sealed record McpSessionState(
     public void ResetInstances() {
         WorkspaceSimulator?.Reset();
         lock (_executorGate) {
-            _executor = null;
+            _executor?.Reset();
         }
     }
 
@@ -418,7 +427,7 @@ internal sealed class McpSessionStore(
     public bool Replace(
         string sessionId, Domain domain, AnalysisResult? analysis, DomainSession modeling,
         string? sourceText = null, long? expectedRevision = null,
-        IReadOnlyList<CompileDiagnostic>? diagnostics = null) {
+        IReadOnlyList<CompileDiagnostic>? diagnostics = null, CompileResult? gateBuild = null) {
         if (string.IsNullOrWhiteSpace(sessionId))
             throw new ArgumentException("Session ID is required.", nameof(sessionId));
         ArgumentNullException.ThrowIfNull(modeling);
@@ -431,14 +440,21 @@ internal sealed class McpSessionStore(
             var current = entry.State;
             if (expectedRevision is { } expected && current.Revision != expected)
                 return false;
+            // A session from the compile that analyzed this domain is already bound to it; cloning it
+            // would bind a second session over a module the gate compile may have lowered (#387).
+            var modelingForDomain = modeling.Extensions.SequenceEqual(domain.Extensions, StringComparer.Ordinal)
+                ? modeling
+                : modeling.WithDomain(domain);
             entry.State = new McpSessionState(
                 domain,
                 analysis,
                 current.Revision + 1,
-                modeling.WithDomain(domain),
+                modelingForDomain,
                 current.Catalog,
                 sourceText,
-                diagnostics);
+                diagnostics) {
+                GateBuild = gateBuild,
+            };
             return true;
         }
     }

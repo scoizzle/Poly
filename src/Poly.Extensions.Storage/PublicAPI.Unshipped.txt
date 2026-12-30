@@ -111,3 +111,7 @@ Poly.Extensions.Storage.StorageNavigation.IsPublic.get -> bool
 Poly.Extensions.Storage.StorageNavigation.IsPublic.init -> void
 Poly.Extensions.Storage.StorageNavigation.IsEmitted.get -> bool
 Poly.Extensions.Storage.StorageNavigation.IsEmitted.init -> void
+Poly.Extensions.Storage.PersistenceSurfacePass.Produces.get -> System.Collections.Generic.IReadOnlyList<System.Type!>!
+Poly.Extensions.Storage.PersistenceSurfacePass.Requires.get -> System.Collections.Generic.IReadOnlyList<System.Type!>!
+Poly.Extensions.Storage.StoragePass.Produces.get -> System.Collections.Generic.IReadOnlyList<System.Type!>!
+Poly.Extensions.Storage.StoragePass.Requires.get -> System.Collections.Generic.IReadOnlyList<System.Type!>!

@@ -19,6 +19,8 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
     public const string Id = "DomainRuntimeContractAnalyzer";
 
     public string PassName => Id;
+    public IReadOnlyList<Type> Requires => [typeof(DomainCatalogMetadata), typeof(DomainTypeLookupMetadata), typeof(RelationshipLookupMetadata), typeof(OwnerEntityMetadata)];
+    public IReadOnlyList<Type> Produces => [typeof(RelationshipContractMetadata), typeof(SubscriptionDispatchPlanMetadata), typeof(DomainSubscriptionPlanMetadata)];
 
     public void Analyze(AnalysisContext context, Node node) {
         switch (node) {

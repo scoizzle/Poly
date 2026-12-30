@@ -109,8 +109,20 @@ public sealed class AnalysisContext : INodeMetadataProvider {
     /// <returns>The metadata of the specified type, or null if not found.</returns>
     public TMetadata? GetMetadata<TMetadata>(Node node) where TMetadata : class, IAnalysisMetadata => Metadata.GetForNode<TMetadata>(node);
 
+    /// <summary>Gets metadata of the specified type stored on exactly <paramref name="node"/>, or throws naming the missing bag.</summary>
+    public TMetadata RequireMetadata<TMetadata>(Node node) where TMetadata : class, IAnalysisMetadata {
+        ArgumentNullException.ThrowIfNull(node);
+        return Metadata.GetForNode<TMetadata>(node)
+            ?? throw MetadataRequirements.MissingNode<TMetadata>(node);
+    }
+
     /// <summary>Gets metadata published for the analyzed tree as a whole, or null.</summary>
     public TMetadata? GetModuleMetadata<TMetadata>() where TMetadata : class, IAnalysisMetadata => Metadata.GetModule<TMetadata>();
+
+    /// <summary>Gets metadata published for the analyzed tree as a whole, or throws naming the missing bag.</summary>
+    public TMetadata RequireModuleMetadata<TMetadata>() where TMetadata : class, IAnalysisMetadata =>
+        Metadata.GetModule<TMetadata>()
+        ?? throw MetadataRequirements.MissingModule<TMetadata>();
 
     /// <summary>Publishes metadata for the analyzed tree as a whole.</summary>
     public void SetModuleMetadata<TMetadata>(TMetadata metadata) where TMetadata : class, IAnalysisMetadata => Metadata.SetModule(metadata);

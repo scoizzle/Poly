@@ -24,7 +24,11 @@ namespace Poly.DomainModeling.Analysis;
 internal sealed record ImplicitPostcondition(Policy Require, DomainExpression? Hoisted);
 
 /// <summary>The implicit post-conditions of one action definition (<see cref="ImplicitPostconditionAnalyzer"/>).</summary>
-internal sealed record ActionPostconditionMetadata(IReadOnlyList<ImplicitPostcondition> Postconditions) : IAnalysisMetadata;
+public sealed record ActionPostconditionMetadata : IAnalysisMetadata {
+    internal ActionPostconditionMetadata(IReadOnlyList<ImplicitPostcondition> postconditions) => Postconditions = postconditions;
+
+    internal IReadOnlyList<ImplicitPostcondition> Postconditions { get; init; }
+}
 
 /// <summary>
 /// Combines an action's explicit <c>require</c>s with the post-conditions its effects imply (Wave 4).
@@ -48,6 +52,8 @@ internal sealed record ActionPostconditionMetadata(IReadOnlyList<ImplicitPostcon
 internal sealed class ImplicitPostconditionAnalyzer : INodeAnalyzer {
     public const string Id = "DomainImplicitPostcondition";
     public string PassName => Id;
+    public IReadOnlyList<Type> Requires => [];
+    public IReadOnlyList<Type> Produces => [typeof(ActionPostconditionMetadata)];
 
     public void Analyze(AnalysisContext context, Node node) {
         if (node is Domain domain) {

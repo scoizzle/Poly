@@ -9,6 +9,14 @@ public interface INodeAnalyzer {
     /// <summary>Stable display name for this pass, used in telemetry and diagnostics.
     /// Each concrete pass should expose a <c>public const string Id</c>.</summary>
     string PassName { get; }
+
+    /// <summary>Metadata contract types this pass reads. Every declared dependency must be
+    /// produced by an earlier pass in the pipeline; the default is no dependencies.</summary>
+    IReadOnlyList<Type> Requires => [];
+
+    /// <summary>Metadata contract types this pass publishes. One pass owns each produced
+    /// contract type across core and loaded libraries; the default publishes none.</summary>
+    IReadOnlyList<Type> Produces => [];
 }
 
 public static class NodeAnalyzerExtensions {

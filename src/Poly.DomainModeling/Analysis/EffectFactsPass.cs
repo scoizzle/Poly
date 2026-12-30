@@ -14,6 +14,8 @@ namespace Poly.DomainModeling.Analysis;
 internal sealed class EffectFactsPass : INodeAnalyzer {
     public const string Id = "DomainEffectFacts";
     public string PassName => Id;
+    public IReadOnlyList<Type> Requires => [typeof(DomainCatalogMetadata), typeof(DomainTypeLookupMetadata), typeof(RelationshipLookupMetadata)];
+    public IReadOnlyList<Type> Produces => [typeof(ResolvedRelationshipTargetMetadata)];
 
     public void Analyze(AnalysisContext context, Node node) {
 

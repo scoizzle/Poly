@@ -16,6 +16,8 @@ namespace Poly.DomainModeling.Analysis;
 internal sealed class EntityCreationReachabilityAnalyzer : INodeAnalyzer {
     public const string Id = "DomainEntityCreationReachability";
     public string PassName => Id;
+    public IReadOnlyList<Type> Requires => [typeof(DomainCatalogMetadata), typeof(EntityStructureMetadata), typeof(OwnershipAggregateMetadata)];
+    public IReadOnlyList<Type> Produces => [];
 
     public void Analyze(AnalysisContext context, Node node) {
         if (node is not Domain domain)

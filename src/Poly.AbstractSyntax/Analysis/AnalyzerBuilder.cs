@@ -24,9 +24,25 @@ public sealed class AnalyzerBuilder {
     }
 
     /// <summary>
-    /// Build the analyzer pipeline (registration order).
+    /// Build the analyzer pipeline (registration order). Duplicate <see cref="INodeAnalyzer.Produces"/>
+    /// contract types fail closed.
     /// </summary>
     public Analyzer Build(AnalysisOptions? options = null) {
+        ValidateProduces(_entries.Values);
         return new Analyzer([.. _entries.Values], options);
+    }
+
+    private static void ValidateProduces(IEnumerable<INodeAnalyzer> analyzers) {
+        var owners = new Dictionary<Type, string>();
+        foreach (var analyzer in analyzers) {
+            foreach (var type in analyzer.Produces) {
+                ArgumentNullException.ThrowIfNull(type);
+                if (!owners.TryAdd(type, analyzer.PassName)) {
+                    throw new InvalidOperationException(
+                        $"Metadata '{type.Name}' is produced by both '{owners[type]}' and " +
+                        $"'{analyzer.PassName}'; a later pass cannot shadow metadata.");
+                }
+            }
+        }
     }
 }

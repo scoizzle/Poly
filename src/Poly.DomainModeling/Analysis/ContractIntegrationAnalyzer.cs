@@ -20,6 +20,8 @@ namespace Poly.DomainModeling.Analysis;
 internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
     public const string Id = "DomainContractIntegrationAnalyzer";
     public string PassName => Id;
+    public IReadOnlyList<Type> Requires => [typeof(DirectRelationshipMetadata), typeof(ResolvedTypeReferenceMetadata), typeof(DomainCatalogMetadata)];
+    public IReadOnlyList<Type> Produces => [typeof(ContractSurfaceMetadata), typeof(ContractToleranceMetadata)];
     public void Analyze(AnalysisContext context, Node node) {
 
         if (node is Domain domain) {

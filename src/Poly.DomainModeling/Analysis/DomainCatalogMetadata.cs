@@ -7,7 +7,7 @@ namespace Poly.DomainModeling.Analysis;
 /// Name→member catalog published by <see cref="DomainCatalogPass"/>.
 /// Product lookups go through <see cref="DomainSemanticLookupExtensions"/>.
 /// </summary>
-internal sealed record DomainCatalogMetadata(
+public sealed record DomainCatalogMetadata(
     Domain Domain,
     DomainTypeLookupMetadata Types,
     RelationshipLookupMetadata Relationships,

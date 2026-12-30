@@ -17,6 +17,8 @@ internal sealed class NavigationReadAnalyzer : INodeAnalyzer {
     public const string Id = "DomainNavigationReadAnalyzer";
 
     public string PassName => Id;
+    public IReadOnlyList<Type> Requires => [typeof(DomainCatalogMetadata)];
+    public IReadOnlyList<Type> Produces => [typeof(NavigationPlanMetadata)];
 
     public void Analyze(AnalysisContext context, Node node) {
         if (node is not Domain domain)

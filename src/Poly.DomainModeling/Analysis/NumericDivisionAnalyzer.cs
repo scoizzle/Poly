@@ -23,13 +23,12 @@ namespace Poly.DomainModeling.Analysis;
 internal sealed class NumericDivisionAnalyzer : INodeAnalyzer {
     public const string Id = "DomainNumericDivision";
     public string PassName => Id;
+    public IReadOnlyList<Type> Requires => [typeof(DomainTypeModelMetadata), typeof(DirectRelationshipMetadata)];
+    public IReadOnlyList<Type> Produces => [];
 
     public void Analyze(AnalysisContext context, Node node) {
         if (node is Domain domain) {
-            var model = context.GetMetadata<DomainTypeModelMetadata>(domain)?.Model
-                ?? throw new InvalidOperationException(
-                    $"The {Id} pass reads {nameof(DomainTypeModelMetadata)} on domain '{domain.Name}', which the " +
-                    $"{ExpressionTypeAnalyzer.Id} pass stamps; it is absent, so that pass did not run before this one.");
+            var model = context.RequireMetadata<DomainTypeModelMetadata>(domain).Model;
             new Run(context, domain, model).WalkDomain();
             return;
         }

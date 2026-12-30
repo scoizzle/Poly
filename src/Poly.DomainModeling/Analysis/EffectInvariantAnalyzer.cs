@@ -74,6 +74,8 @@ public sealed record ActionInvariantMetadata(
 internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
     public const string Id = "DomainEffectInvariant";
     public string PassName => Id;
+    public IReadOnlyList<Type> Requires => [typeof(DomainTypeModelMetadata)];
+    public IReadOnlyList<Type> Produces => [typeof(ActionInvariantMetadata)];
 
     public void Analyze(AnalysisContext context, Node node) {
 
@@ -94,10 +96,7 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
     /// order). An absent stamp is a wrong pass order: this fails closed rather than treat every axis as non-integral.
     /// </summary>
     private static DomainTypeModel TypeModelOf(AnalysisContext context, Domain domain) =>
-        context.GetMetadata<DomainTypeModelMetadata>(domain)?.Model
-        ?? throw new InvalidOperationException(
-            $"The {Id} pass reads {nameof(DomainTypeModelMetadata)} on domain '{domain.Name}', which the " +
-            $"{ExpressionTypeAnalyzer.Id} pass stamps; it is absent, so that pass did not run before this one.");
+        context.RequireMetadata<DomainTypeModelMetadata>(domain).Model;
 
     /// <summary>What a guard needs to know about one entity's properties: which hold integers (a strict bound on one
     /// is exact) and which are optional (a guard that also holds for a null value cannot empty one).</summary>

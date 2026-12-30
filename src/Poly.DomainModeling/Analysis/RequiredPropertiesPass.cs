@@ -19,6 +19,8 @@ namespace Poly.DomainModeling.Analysis;
 internal sealed class RequiredPropertiesPass : INodeAnalyzer {
     public const string Id = "DomainRequiredProperties";
     public string PassName => Id;
+    public IReadOnlyList<Type> Requires => [typeof(DirectRelationshipMetadata), typeof(DomainCatalogMetadata)];
+    public IReadOnlyList<Type> Produces => [typeof(RequiredPropertiesMetadata)];
 
     public void Analyze(AnalysisContext context, Node node) {
 

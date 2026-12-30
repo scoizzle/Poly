@@ -142,7 +142,8 @@ public sealed partial class MinimalApiGenerator {
                     break;
                 case PatternConstraint p when clrType == "string":
                     attrs.Add(new AttributeNode("RegularExpression",
-                        [ValueNode(new Constant(p.Pattern), ConstraintRules.PatternField(patternIndex))]));
+                        [ValueNode(new Constant(ConstraintRules.RegularExpressionAttributePattern(p.Pattern)),
+                            ConstraintRules.PatternField(patternIndex))]));
                     patternIndex++;
                     break;
                 case RequiredConstraint when clrType == "string":

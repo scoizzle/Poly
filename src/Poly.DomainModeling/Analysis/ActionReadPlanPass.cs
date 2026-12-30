@@ -349,133 +349,366 @@ internal sealed class ActionReadPlanPass : INodeAnalyzer {
             return max;
         }
 
-        private int ActionDepth(string entityName, string actionName) {
-            var key = (entityName, actionName);
-            if (_actionDepthCache.TryGetValue(key, out var cached))
-                return cached;
-            var visitKey = $"action:{entityName}:{actionName}";
-            if (!_depthVisiting.Add(visitKey))
-                return 0;
-            try {
-                var max = Math.Max(1, MaxNavigationChainDepth());
-                if (FindEntity(entityName) is not null) {
-                    foreach (var action in ActionsNamed(entityName, actionName))
-                        max = Math.Max(max, EffectListDepth(entityName, action.Effects));
-                }
-                _actionDepthCache[key] = max;
-                return max;
-            }
-            finally {
-                _depthVisiting.Remove(visitKey);
-            }
-        }
+        private int ActionDepth(string entityName, string actionName) =>
+            RunDepth(new ActionDepthTask(entityName, actionName));
 
         private int SubscriptionDepth(string entityName, StageSubscription subscription) =>
             Math.Max(MaxNavigationChainDepth(), 1 + EffectListDepth(entityName, subscription.Effects));
 
         private int GuardedEffectListDepth(
             string entityName, IReadOnlyList<Effect> effects, string key,
-            IReadOnlyDictionary<string, string>? binders = null) {
-            if (!_depthVisiting.Add(key))
-                return 0;
-            try {
-                return EffectListDepth(entityName, effects, binders);
-            }
-            finally {
-                _depthVisiting.Remove(key);
-            }
-        }
+            IReadOnlyDictionary<string, string>? binders = null) =>
+            RunDepth(new GuardedEffectListTask(entityName, effects, key, binders));
 
         private int EffectListDepth(
             string entityName, IReadOnlyList<Effect> effects,
-            IReadOnlyDictionary<string, string>? binders = null) {
-            var max = 0;
-            foreach (var effect in effects)
-                max = Math.Max(max, EffectDepth(entityName, effect, binders));
-            return max;
+            IReadOnlyDictionary<string, string>? binders = null) =>
+            RunDepth(new EffectListTask(entityName, effects, binders));
+
+        private int InitialStageDepth(string entityName) =>
+            RunDepth(new InitialStageDepthTask(entityName));
+
+        private int RunDepth(DepthTask root) {
+            var stack = new Stack<DepthTask>();
+            stack.Push(root);
+            int? incoming = null;
+            while (stack.Count > 0) {
+                var task = stack.Peek();
+                var child = task.Step(this, incoming);
+                incoming = null;
+                if (child is null) {
+                    stack.Pop();
+                    incoming = task.Result;
+                }
+                else {
+                    stack.Push(child);
+                }
+            }
+            return incoming ?? 0;
         }
 
-        private int EffectDepth(
-            string entityName, Effect effect,
-            IReadOnlyDictionary<string, string>? binders = null) {
-            var expressionDepth = Math.Max(1, MaxNavigationChainDepth());
-            switch (effect) {
-                case CompositeEffect composite:
-                    return Math.Max(expressionDepth, EffectListDepth(entityName, composite.Effects, binders));
-                case ConditionalEffect conditional:
-                    return Math.Max(expressionDepth, Math.Max(
-                        EffectListDepth(entityName, conditional.ThenEffects, binders),
-                        conditional.ElseEffects is null ? 0 : EffectListDepth(entityName, conditional.ElseEffects, binders)));
-                case ForEachEffect forEach:
-                    if (RelationshipTarget(entityName, forEach.RelationshipName) is not { } forEachTarget)
-                        return expressionDepth;
-                    var bodyBinders = new Dictionary<string, string>(
-                        binders ?? new Dictionary<string, string>(StringComparer.Ordinal),
-                        StringComparer.Ordinal) {
-                        [forEach.BinderName] = forEachTarget,
-                    };
-                    return Math.Max(expressionDepth,
-                        1 + Math.Max(expressionDepth, EffectListDepth(forEachTarget, forEach.Body, bodyBinders)));
-                case ForEachInvokeEffect forEachInvoke:
-                    return RelationshipTarget(entityName, forEachInvoke.RelationshipName) is { } fanTarget
-                        ? Math.Max(expressionDepth, 1 + Math.Max(expressionDepth, ActionDepth(fanTarget, forEachInvoke.ActionName)))
-                        : expressionDepth;
-                case InvokeActionEffect { TargetRelationship: null } sameEntityInvoke:
-                    return Math.Max(expressionDepth, ActionDepth(entityName, sameEntityInvoke.ActionName));
-                case InvokeActionEffect crossDomainInvoke when _analysis.GetMetadata<CrossDomainInvokeMetadata>(crossDomainInvoke) is not null:
-                    return expressionDepth;
-                case InvokeActionEffect binderInvoke when binderInvoke.TargetRelationship is not null
-                    && binders is not null
-                    && binders.TryGetValue(binderInvoke.TargetRelationship, out var binderTarget):
-                    return Math.Max(expressionDepth, ActionDepth(binderTarget, binderInvoke.ActionName));
-                case InvokeActionEffect crossInvoke:
-                    return RelationshipTarget(entityName, crossInvoke.TargetRelationship!) is { } invokeTarget
-                        ? Math.Max(expressionDepth, 1 + ActionDepth(invokeTarget, crossInvoke.ActionName))
-                        : expressionDepth;
-                case StageTransitionEffect transition:
-                    return TransitionDepth(entityName, transition.TargetStage.StageName, expressionDepth);
-                case LinkEffect:
-                case UnlinkEffect:
-                    return Math.Max(expressionDepth, 1);
-                case CreateEntityInstance create:
-                    var createDepth = Math.Max(expressionDepth, InitialStageDepth(create.Type.TypeName));
-                    return Math.Max(expressionDepth, create.RelationshipName is null ? createDepth : 1 + createDepth);
-                case CreateEntityInRelationshipEffect createIn:
-                    var createInTarget = RelationshipTarget(entityName, createIn.RelationshipName)
-                        ?? createIn.ResolvedTargetType?.TypeName;
-                    var createdDepth = createInTarget is null ? 0 : InitialStageDepth(createInTarget);
-                    return Math.Max(expressionDepth, 1 + Math.Max(expressionDepth, createdDepth));
-                case AssignEffect:
-                    return expressionDepth;
-                default:
-                    var childMax = expressionDepth;
-                    foreach (var child in effect.Children) {
-                        if (child is Effect nested)
-                            childMax = Math.Max(childMax, EffectDepth(entityName, nested, binders));
+        private abstract class DepthTask {
+            public int Result { get; protected set; }
+            public abstract DepthTask? Step(Planner planner, int? childResult);
+        }
+
+        private sealed class ActionDepthTask(string entityName, string actionName) : DepthTask {
+            private enum Phase { Start, AwaitingEffects, Done }
+            private Phase _phase = Phase.Start;
+            private string? _visitKey;
+            private bool _addedVisiting;
+            private int _max;
+            private IReadOnlyList<Action>? _actions;
+            private int _actionIndex;
+
+            public override DepthTask? Step(Planner planner, int? childResult) {
+                if (_phase == Phase.Start) {
+                    var key = (entityName, actionName);
+                    if (planner._actionDepthCache.TryGetValue(key, out var cached)) {
+                        Result = cached;
+                        _phase = Phase.Done;
+                        return null;
                     }
-                    return childMax;
+                    _visitKey = $"action:{entityName}:{actionName}";
+                    if (!planner._depthVisiting.Add(_visitKey)) {
+                        Result = 0;
+                        _phase = Phase.Done;
+                        return null;
+                    }
+                    _addedVisiting = true;
+                    _max = Math.Max(1, planner.MaxNavigationChainDepth());
+                    _actions = planner.FindEntity(entityName) is not null
+                        ? planner.ActionsNamed(entityName, actionName)
+                        : null;
+                    _actionIndex = 0;
+                    _phase = Phase.AwaitingEffects;
+                }
+                else if (_phase == Phase.AwaitingEffects && childResult.HasValue) {
+                    _max = Math.Max(_max, childResult.Value);
+                    _actionIndex++;
+                }
+                return NextEffect(planner);
+            }
+
+            private DepthTask? NextEffect(Planner planner) {
+                if (_actions is not null && _actionIndex < _actions.Count)
+                    return new EffectListTask(entityName, _actions[_actionIndex].Effects, null);
+                planner._actionDepthCache[(entityName, actionName)] = _max;
+                if (_addedVisiting && _visitKey is not null)
+                    planner._depthVisiting.Remove(_visitKey);
+                Result = _max;
+                _phase = Phase.Done;
+                return null;
             }
         }
 
-        private int TransitionDepth(string entityName, string targetStageName, int expressionDepth) {
-            var max = expressionDepth;
-            if (FindEntity(entityName) is not { } entity)
-                return max;
-            foreach (var stage in entity.Stages) {
-                max = Math.Max(max, GuardedEffectListDepth(
-                    entityName, stage.OnExitEffects, $"stage:{entityName}:{stage.Name}:exit"));
-                if (string.Equals(stage.Name, targetStageName, StringComparison.Ordinal))
-                    max = Math.Max(max, GuardedEffectListDepth(
-                        entityName, stage.OnEntryEffects, $"stage:{entityName}:{stage.Name}:entry"));
+        private sealed class EffectListTask(
+            string entityName, IReadOnlyList<Effect> effects,
+            IReadOnlyDictionary<string, string>? binders) : DepthTask {
+            private int _index;
+            private int _max;
+
+            public override DepthTask? Step(Planner planner, int? childResult) {
+                if (childResult.HasValue) {
+                    _max = Math.Max(_max, childResult.Value);
+                    _index++;
+                }
+                if (_index < effects.Count)
+                    return new EffectDepthTask(entityName, effects[_index], binders);
+                Result = _max;
+                return null;
             }
-            return max;
         }
 
-        private int InitialStageDepth(string entityName) {
-            if (FindEntity(entityName) is not { InitialStage: { } stage } entity)
-                return 0;
-            return GuardedEffectListDepth(
-                entityName, stage.OnEntryEffects, $"stage:{entity.Name}:{stage.Name}:entry");
+        private sealed class GuardedEffectListTask(
+            string entityName, IReadOnlyList<Effect> effects, string key,
+            IReadOnlyDictionary<string, string>? binders) : DepthTask {
+            private bool _started;
+            private bool _added;
+
+            public override DepthTask? Step(Planner planner, int? childResult) {
+                if (!_started) {
+                    _started = true;
+                    if (!planner._depthVisiting.Add(key)) {
+                        Result = 0;
+                        return null;
+                    }
+                    _added = true;
+                    return new EffectListTask(entityName, effects, binders);
+                }
+                if (_added)
+                    planner._depthVisiting.Remove(key);
+                Result = childResult ?? 0;
+                return null;
+            }
+        }
+
+        private sealed class InitialStageDepthTask(string entityName) : DepthTask {
+            private bool _started;
+
+            public override DepthTask? Step(Planner planner, int? childResult) {
+                if (!_started) {
+                    _started = true;
+                    if (planner.FindEntity(entityName) is not { InitialStage: { } stage } entity) {
+                        Result = 0;
+                        return null;
+                    }
+                    return new GuardedEffectListTask(
+                        entityName, stage.OnEntryEffects,
+                        $"stage:{entity.Name}:{stage.Name}:entry", null);
+                }
+                Result = childResult ?? 0;
+                return null;
+            }
+        }
+
+        private sealed class EffectDepthTask(
+            string entityName, Effect effect,
+            IReadOnlyDictionary<string, string>? binders) : DepthTask {
+            private enum Phase {
+                Start, Composite, ConditionalThen, ConditionalElse, ForEach, ForEachInvoke,
+                SameTargetInvoke, CrossTargetInvoke, StageTransition, CreateEntity, CreateIn,
+                DefaultChildren, Passthrough, Done,
+            }
+            private Phase _phase = Phase.Start;
+            private int _expressionDepth;
+            private int _max;
+            private bool _addOne;
+
+            public override DepthTask? Step(Planner planner, int? childResult) {
+                if (_phase == Phase.Start) {
+                    _expressionDepth = Math.Max(1, planner.MaxNavigationChainDepth());
+                    _max = _expressionDepth;
+                    switch (effect) {
+                        case CompositeEffect composite:
+                            _phase = Phase.Composite;
+                            return new EffectListTask(entityName, composite.Effects, binders);
+                        case ConditionalEffect conditional:
+                            _phase = Phase.ConditionalThen;
+                            return new EffectListTask(entityName, conditional.ThenEffects, binders);
+                        case ForEachEffect forEach:
+                            if (planner.RelationshipTarget(entityName, forEach.RelationshipName) is not { } forEachTarget) {
+                                Complete(_expressionDepth);
+                                return null;
+                            }
+                            var bodyBinders = new Dictionary<string, string>(
+                                binders ?? new Dictionary<string, string>(StringComparer.Ordinal),
+                                StringComparer.Ordinal) {
+                                [forEach.BinderName] = forEachTarget,
+                            };
+                            _phase = Phase.ForEach;
+                            return new EffectListTask(forEachTarget, forEach.Body, bodyBinders);
+                        case ForEachInvokeEffect forEachInvoke:
+                            if (planner.RelationshipTarget(entityName, forEachInvoke.RelationshipName) is not { } fanTarget) {
+                                Complete(_expressionDepth);
+                                return null;
+                            }
+                            _phase = Phase.ForEachInvoke;
+                            return new ActionDepthTask(fanTarget, forEachInvoke.ActionName);
+                        case InvokeActionEffect { TargetRelationship: null } sameEntityInvoke:
+                            _phase = Phase.SameTargetInvoke;
+                            return new ActionDepthTask(entityName, sameEntityInvoke.ActionName);
+                        case InvokeActionEffect crossDomainInvoke
+                            when planner._analysis.GetMetadata<CrossDomainInvokeMetadata>(crossDomainInvoke) is not null:
+                            Complete(_expressionDepth);
+                            return null;
+                        case InvokeActionEffect binderInvoke
+                            when binderInvoke.TargetRelationship is not null
+                                && binders is not null
+                                && binders.TryGetValue(binderInvoke.TargetRelationship, out var binderTarget):
+                            _phase = Phase.SameTargetInvoke;
+                            return new ActionDepthTask(binderTarget, binderInvoke.ActionName);
+                        case InvokeActionEffect crossInvoke:
+                            if (planner.RelationshipTarget(entityName, crossInvoke.TargetRelationship!) is not { } invokeTarget) {
+                                Complete(_expressionDepth);
+                                return null;
+                            }
+                            _phase = Phase.CrossTargetInvoke;
+                            return new ActionDepthTask(invokeTarget, crossInvoke.ActionName);
+                        case StageTransitionEffect transition:
+                            _phase = Phase.StageTransition;
+                            return new StageTransitionDepthTask(
+                                entityName, transition.TargetStage.StageName, _expressionDepth);
+                        case LinkEffect:
+                        case UnlinkEffect:
+                            Complete(Math.Max(_expressionDepth, 1));
+                            return null;
+                        case CreateEntityInstance create:
+                            _phase = Phase.CreateEntity;
+                            _addOne = create.RelationshipName is not null;
+                            return new InitialStageDepthTask(create.Type.TypeName);
+                        case CreateEntityInRelationshipEffect createIn: {
+                                var createInTarget = planner.RelationshipTarget(entityName, createIn.RelationshipName)
+                                    ?? createIn.ResolvedTargetType?.TypeName;
+                                _phase = Phase.CreateIn;
+                                if (createInTarget is null) {
+                                    Complete(Math.Max(_expressionDepth, 1 + Math.Max(_expressionDepth, 0)));
+                                    return null;
+                                }
+                                return new InitialStageDepthTask(createInTarget);
+                            }
+                        case AssignEffect:
+                            Complete(_expressionDepth);
+                            return null;
+                        default: {
+                                var children = effect.Children.OfType<Effect>().ToList();
+                                _phase = Phase.DefaultChildren;
+                                return new EffectListTask(entityName, children, binders);
+                            }
+                    }
+                }
+                var value = childResult ?? 0;
+                switch (_phase) {
+                    case Phase.Composite:
+                        Complete(Math.Max(_expressionDepth, value));
+                        return null;
+                    case Phase.ConditionalThen:
+                        _max = Math.Max(_max, value);
+                        if (effect is ConditionalEffect { ElseEffects: { Count: > 0 } otherwise }) {
+                            _phase = Phase.ConditionalElse;
+                            return new EffectListTask(entityName, otherwise, binders);
+                        }
+                        Complete(_max);
+                        return null;
+                    case Phase.ConditionalElse:
+                        Complete(Math.Max(_max, value));
+                        return null;
+                    case Phase.ForEach:
+                        Complete(Math.Max(_expressionDepth, 1 + Math.Max(_expressionDepth, value)));
+                        return null;
+                    case Phase.ForEachInvoke:
+                        Complete(Math.Max(_expressionDepth, 1 + Math.Max(_expressionDepth, value)));
+                        return null;
+                    case Phase.SameTargetInvoke:
+                        Complete(Math.Max(_expressionDepth, value));
+                        return null;
+                    case Phase.CrossTargetInvoke:
+                        Complete(Math.Max(_expressionDepth, 1 + value));
+                        return null;
+                    case Phase.StageTransition:
+                    case Phase.Passthrough:
+                        Complete(value);
+                        return null;
+                    case Phase.CreateEntity: {
+                            var createDepth = Math.Max(_expressionDepth, value);
+                            Complete(Math.Max(_expressionDepth, _addOne ? 1 + createDepth : createDepth));
+                            return null;
+                        }
+                    case Phase.CreateIn:
+                        Complete(Math.Max(_expressionDepth, 1 + Math.Max(_expressionDepth, value)));
+                        return null;
+                    case Phase.DefaultChildren:
+                        Complete(Math.Max(_expressionDepth, value));
+                        return null;
+                    default:
+                        return null;
+                }
+            }
+
+            private void Complete(int value) {
+                Result = value;
+                _phase = Phase.Done;
+            }
+        }
+
+        private sealed class StageTransitionDepthTask(
+            string entityName, string targetStageName, int expressionDepth) : DepthTask {
+            private bool _started;
+            private Entity? _entity;
+            private int _stageIndex;
+            private int _phase;
+            private int _max;
+
+            public override DepthTask? Step(Planner planner, int? childResult) {
+                if (!_started) {
+                    _started = true;
+                    _max = expressionDepth;
+                    _entity = planner.FindEntity(entityName);
+                    if (_entity is null) {
+                        Result = _max;
+                        return null;
+                    }
+                }
+                else {
+                    _max = Math.Max(_max, childResult ?? 0);
+                    if (_phase == 1) {
+                        if (string.Equals(_entity!.Stages[_stageIndex].Name, targetStageName, StringComparison.Ordinal)) {
+                            _phase = 2;
+                            return EntryTask();
+                        }
+                        _stageIndex++;
+                        _phase = 0;
+                    }
+                    else {
+                        _stageIndex++;
+                        _phase = 0;
+                    }
+                }
+                while (_stageIndex < _entity!.Stages.Count) {
+                    if (_phase == 0) {
+                        var stage = _entity.Stages[_stageIndex];
+                        _phase = 1;
+                        return new GuardedEffectListTask(
+                            entityName, stage.OnExitEffects,
+                            $"stage:{entityName}:{stage.Name}:exit", null);
+                    }
+                    if (string.Equals(_entity.Stages[_stageIndex].Name, targetStageName, StringComparison.Ordinal)) {
+                        _phase = 2;
+                        return EntryTask();
+                    }
+                    _stageIndex++;
+                    _phase = 0;
+                }
+                Result = _max;
+                return null;
+            }
+
+            private DepthTask EntryTask() {
+                var stage = _entity!.Stages[_stageIndex];
+                return new GuardedEffectListTask(
+                    entityName, stage.OnEntryEffects,
+                    $"stage:{entityName}:{stage.Name}:entry", null);
+            }
         }
 
         private int MaxNavigationChainDepth() {
@@ -853,188 +1086,297 @@ internal sealed class ActionReadPlanPass : INodeAnalyzer {
                 }
             }
 
+            private readonly Stack<WorkItem> _work = new();
+
             private void ScanEffects(Entity entity, IEnumerable<Effect> effects, ScanContext ctx) {
-                foreach (var effect in effects) {
-                    switch (effect) {
-                        case AssignEffect assign:
-                            ScanExpression(entity, assign.Value, ctx);
-                            ScanExpression(entity, assign.Target, ctx);
+                PushEffectSequence(entity, effects, ctx);
+                DrainWork();
+            }
+
+            private void PushEffectSequence(Entity entity, IEnumerable<Effect> effects, ScanContext ctx) {
+                if (effects is IReadOnlyList<Effect> list) {
+                    if (list.Count > 0)
+                        _work.Push(new EffectSequenceItem(entity, list, ctx));
+                    return;
+                }
+                var materialized = effects.ToList();
+                if (materialized.Count > 0)
+                    _work.Push(new EffectSequenceItem(entity, materialized, ctx));
+            }
+
+            private void DrainWork() {
+                while (_work.Count > 0) {
+                    switch (_work.Pop()) {
+                        case EffectSequenceItem sequence:
+                            RunEffectSequence(sequence);
                             break;
-                        case CompositeEffect composite:
-                            ScanEffects(entity, composite.Effects, ctx);
+                        case ActionBodyItem body:
+                            foreach (var policy in body.Action.Policies)
+                                ScanPolicyExpression(body.Target, policy, body.Ctx);
+                            PushEffectSequence(body.Target, body.Action.Effects, body.Ctx);
                             break;
-                        case ConditionalEffect conditional:
-                            _ignoringEffectConditionTerms = ReferenceEquals(entity, _entity);
-                            try {
-                                ScanExpression(entity, conditional.Condition, ctx);
-                            }
-                            finally {
-                                _ignoringEffectConditionTerms = false;
-                            }
-                            ScanEffects(entity, conditional.ThenEffects, ctx);
-                            if (conditional.ElseEffects is { Count: > 0 } otherwise)
-                                ScanEffects(entity, otherwise, ctx);
+                        case InvokeActionItem invoke:
+                            RunInvokedAction(invoke);
                             break;
-                        case ForEachEffect forEach:
-                            if (TryAddNavigation(ctx, forEach.RelationshipName, out var forEachChild)) {
-                                var targetName = ChildEntity(ctx, forEach.RelationshipName);
-                                var previous = _binders.TryGetValue(forEach.BinderName, out var old) ? old : (ScanContext?)null;
-                                var binder = forEachChild with { Entity = targetName };
-                                _binders[forEach.BinderName] = binder;
-                                AddBinding(forEach.BinderName, targetName, forEachChild.Path, binder);
-                                try {
-                                    if (forEach.Where is not null)
-                                        ScanExpression(entity, forEach.Where, ctx);
-                                    ScanEffects(entity, forEach.Body, ctx);
-                                }
-                                finally {
-                                    if (previous is { } p) _binders[forEach.BinderName] = p;
-                                    else _binders.Remove(forEach.BinderName);
-                                }
-                            }
+                        case RemoveActiveActionItem remove:
+                            _activeActions.Remove(remove.Key);
                             break;
-                        case ForEachInvokeEffect forEachInvoke:
-                            if (TryAddNavigation(ctx, forEachInvoke.RelationshipName, out var invokeChild)) {
-                                var targetName = ChildEntity(ctx, forEachInvoke.RelationshipName);
-                                if (forEachInvoke.Predicate is ForEachNamedPolicy named
-                                    && _entities.TryGetValue(targetName, out var targetEntity)) {
-                                    var policy = targetEntity.Policies.FirstOrDefault(candidate =>
-                                        string.Equals(candidate.Name, named.PolicyName, StringComparison.Ordinal));
-                                    if (policy is not null)
-                                        ScanPolicy(targetEntity, policy, invokeChild with { Entity = targetName });
-                                }
-                                var previous = _binders.TryGetValue(forEachInvoke.BinderName, out var old) ? old : (ScanContext?)null;
-                                var binder = invokeChild with { Entity = targetName };
-                                _binders[forEachInvoke.BinderName] = binder;
-                                AddBinding(forEachInvoke.BinderName, targetName, invokeChild.Path, binder);
-                                try {
-                                    foreach (var binding in forEachInvoke.ParameterBindings)
-                                        ScanExpression(entity, binding.Expression, ctx);
-                                }
-                                finally {
-                                    if (previous is { } p) _binders[forEachInvoke.BinderName] = p;
-                                    else _binders.Remove(forEachInvoke.BinderName);
-                                }
-                                ScanInvokedAction(entity, targetName, forEachInvoke.ActionName, invokeChild with { Entity = targetName });
-                            }
+                        case RestoreBinderItem restore:
+                            if (restore.Previous is { } previous)
+                                _binders[restore.Name] = previous;
+                            else
+                                _binders.Remove(restore.Name);
                             break;
-                        case InvokeActionEffect invoke:
-                            foreach (var binding in invoke.ParameterBindings)
-                                ScanExpression(entity, binding.Expression, ctx);
-                            if (_planner.Analysis.GetMetadata<CrossDomainInvokeMetadata>(invoke) is { } cross) {
-                                AddCrossDomain(new ActionReadCrossDomainAccess(
-                                    ActionReadCrossDomainKind.Invoke,
-                                    cross.Target.Entity,
-                                    cross.Target,
-                                    null,
-                                    cross.Action.Name,
-                                    null,
-                                    invoke));
-                                break;
-                            }
-                            if (invoke.TargetRelationship is null) {
-                                ScanInvokedAction(entity, ctx.Entity, invoke.ActionName, ctx);
-                            }
-                            else if (_binders.TryGetValue(invoke.TargetRelationship, out var bound)) {
-                                ScanInvokedAction(_entity, bound.Entity, invoke.ActionName, bound);
-                            }
-                            else if (TryAddNavigation(ctx, invoke.TargetRelationship, out var invokeTarget)) {
-                                var targetName = ChildEntity(ctx, invoke.TargetRelationship);
-                                ScanInvokedAction(entity, targetName, invoke.ActionName, invokeTarget with { Entity = targetName });
-                            }
+                        case TransitionStagesItem stages:
+                            RunTransitionStages(stages);
                             break;
-                        case StageTransitionEffect transition:
-                            if (_entities.TryGetValue(ctx.Entity, out var transitionEntity)) {
-                                foreach (var stage in transitionEntity.Stages) {
-                                    if (string.Equals(stage.Name, transition.TargetStage.StageName, StringComparison.Ordinal)) {
-                                        if (_activeStageEffects.Add((transitionEntity.Name, stage.Name, true))) {
-                                            try {
-                                                foreach (var entryEffect in stage.OnEntryEffects)
-                                                    ScanSingleEffect(transitionEntity, entryEffect, ctx);
-                                            }
-                                            finally {
-                                                _activeStageEffects.Remove((transitionEntity.Name, stage.Name, true));
-                                            }
-                                        }
-                                        foreach (var policy in stage.Policies)
-                                            ScanPolicy(transitionEntity, policy, ctx);
-                                    }
-                                    if (_activeStageEffects.Add((transitionEntity.Name, stage.Name, false))) {
-                                        try {
-                                            foreach (var exitEffect in stage.OnExitEffects)
-                                                ScanSingleEffect(transitionEntity, exitEffect, ctx);
-                                        }
-                                        finally {
-                                            _activeStageEffects.Remove((transitionEntity.Name, stage.Name, false));
-                                        }
-                                    }
-                                }
-                                ScanTransitionSubscriptions(transitionEntity, transition.TargetStage.StageName, ctx);
-                            }
-                            break;
-                        case CreateEntityInstance create:
-                            foreach (var binding in create.Initializers)
-                                ScanExpression(entity, binding.Expression, ctx);
-                            ScanCreatedEntity(create.Type.TypeName, ctx);
-                            break;
-                        case CreateEntityInRelationshipEffect createIn:
-                            foreach (var binding in createIn.Initializers)
-                                ScanExpression(entity, binding.Expression, ctx);
-                            if (!IsCollectionNavigation(ctx.Entity, createIn.RelationshipName))
-                                TryAddNavigation(ctx, createIn.RelationshipName, out _);
-                            if (createIn.ResolvedTargetType is { } createdType)
-                                ScanCreatedEntity(createdType.TypeName, ctx);
-                            break;
-                        case LinkEffect link:
-                            ScanExpression(entity, link.Target, ctx);
-                            break;
-                        case UnlinkEffect unlink:
-                            ScanExpression(entity, unlink.Target, ctx);
+                        case TransitionSubscriptionsItem subscriptions:
+                            RunTransitionSubscriptions(subscriptions);
                             break;
                     }
                 }
             }
 
-            private void ScanTransitionSubscriptions(Entity target, string stageName, ScanContext targetCtx) {
-                foreach (var subscriber in _entities.Values) {
-                    foreach (var subscription in subscriber.Subscriptions
-                                 .Concat(subscriber.Stages.SelectMany(stage => stage.Subscriptions))) {
-                        if (!subscription.StageNames.Contains(stageName, StringComparer.Ordinal))
-                            continue;
-                        var nav = _planner.FindNavigation(subscriber, subscription.RelationshipName);
-                        if (nav is null || !string.Equals(nav.Target.TypeName, target.Name, StringComparison.Ordinal))
-                            continue;
-                        if (!_subscriptions.Add((target.Name, stageName, subscriber.Name, nav.Name)))
-                            continue;
-                        var existingSubscriber = FindAncestor(targetCtx, subscriber.Name);
-                        ScanContext subscriberCtx;
-                        if (existingSubscriber is not null) {
-                            subscriberCtx = existingSubscriber with { Entity = subscriber.Name };
+            private void RunEffectSequence(EffectSequenceItem sequence) {
+                var effect = sequence.Effects[sequence.Index];
+                if (sequence.Index + 1 < sequence.Effects.Count) {
+                    sequence.Index++;
+                    _work.Push(sequence);
+                }
+                ScanEffect(sequence.Entity, effect, sequence.Ctx);
+            }
+
+            private void ScanEffect(Entity entity, Effect effect, ScanContext ctx) {
+                switch (effect) {
+                    case AssignEffect assign:
+                        ScanExpression(entity, assign.Value, ctx);
+                        ScanExpression(entity, assign.Target, ctx);
+                        break;
+                    case CompositeEffect composite:
+                        PushEffectSequence(entity, composite.Effects, ctx);
+                        break;
+                    case ConditionalEffect conditional:
+                        _ignoringEffectConditionTerms = ReferenceEquals(entity, _entity);
+                        try {
+                            ScanExpression(entity, conditional.Condition, ctx);
                         }
-                        else {
-                            var backReference = BackReferenceName(target, subscriber, nav);
-                            if (backReference is null || !TryAddNavigation(targetCtx, backReference, out var addedSubscriber)) {
-                                ScanOneWaySubscriptionEffects(subscriber, target, subscription, targetCtx);
-                                continue;
+                        finally {
+                            _ignoringEffectConditionTerms = false;
+                        }
+                        if (conditional.ElseEffects is { Count: > 0 } otherwise)
+                            PushEffectSequence(entity, otherwise, ctx);
+                        PushEffectSequence(entity, conditional.ThenEffects, ctx);
+                        break;
+                    case ForEachEffect forEach:
+                        if (TryAddNavigation(ctx, forEach.RelationshipName, out var forEachChild)) {
+                            var targetName = ChildEntity(ctx, forEach.RelationshipName);
+                            var previous = _binders.TryGetValue(forEach.BinderName, out var old) ? old : (ScanContext?)null;
+                            var binder = forEachChild with { Entity = targetName };
+                            _binders[forEach.BinderName] = binder;
+                            AddBinding(forEach.BinderName, targetName, forEachChild.Path, binder);
+                            if (forEach.Where is not null)
+                                ScanExpression(entity, forEach.Where, ctx);
+                            _work.Push(new RestoreBinderItem(forEach.BinderName, previous));
+                            PushEffectSequence(entity, forEach.Body, ctx);
+                        }
+                        break;
+                    case ForEachInvokeEffect forEachInvoke:
+                        if (TryAddNavigation(ctx, forEachInvoke.RelationshipName, out var invokeChild)) {
+                            var targetName = ChildEntity(ctx, forEachInvoke.RelationshipName);
+                            if (forEachInvoke.Predicate is ForEachNamedPolicy named
+                                && _entities.TryGetValue(targetName, out var targetEntity)) {
+                                var policy = targetEntity.Policies.FirstOrDefault(candidate =>
+                                    string.Equals(candidate.Name, named.PolicyName, StringComparison.Ordinal));
+                                if (policy is not null)
+                                    ScanPolicy(targetEntity, policy, invokeChild with { Entity = targetName });
                             }
-                            subscriberCtx = addedSubscriber with { Entity = subscriber.Name };
-                        }
-                        if (subscription.PeerBinding is { Length: > 0 } peerBinding) {
-                            var previousPeer = _binders.TryGetValue(peerBinding, out var oldPeer) ? oldPeer : (ScanContext?)null;
-                            _binders[peerBinding] = targetCtx with { Entity = target.Name };
-                            AddBinding(peerBinding, target.Name, targetCtx.Path, _binders[peerBinding]);
+                            var previous = _binders.TryGetValue(forEachInvoke.BinderName, out var old) ? old : (ScanContext?)null;
+                            var binder = invokeChild with { Entity = targetName };
+                            _binders[forEachInvoke.BinderName] = binder;
+                            AddBinding(forEachInvoke.BinderName, targetName, invokeChild.Path, binder);
                             try {
-                                ScanEffects(subscriber, subscription.Effects, subscriberCtx);
+                                foreach (var binding in forEachInvoke.ParameterBindings)
+                                    ScanExpression(entity, binding.Expression, ctx);
                             }
                             finally {
-                                if (previousPeer is { } p) _binders[peerBinding] = p;
-                                else _binders.Remove(peerBinding);
+                                if (previous is { } p) _binders[forEachInvoke.BinderName] = p;
+                                else _binders.Remove(forEachInvoke.BinderName);
                             }
+                            PushInvokedAction(targetName, forEachInvoke.ActionName, invokeChild with { Entity = targetName });
                         }
-                        else {
-                            ScanEffects(subscriber, subscription.Effects, subscriberCtx);
+                        break;
+                    case InvokeActionEffect invoke:
+                        foreach (var binding in invoke.ParameterBindings)
+                            ScanExpression(entity, binding.Expression, ctx);
+                        if (_planner.Analysis.GetMetadata<CrossDomainInvokeMetadata>(invoke) is { } cross) {
+                            AddCrossDomain(new ActionReadCrossDomainAccess(
+                                ActionReadCrossDomainKind.Invoke,
+                                cross.Target.Entity,
+                                cross.Target,
+                                null,
+                                cross.Action.Name,
+                                null,
+                                invoke));
+                            break;
                         }
+                        if (invoke.TargetRelationship is null) {
+                            PushInvokedAction(ctx.Entity, invoke.ActionName, ctx);
+                        }
+                        else if (_binders.TryGetValue(invoke.TargetRelationship, out var bound)) {
+                            PushInvokedAction(bound.Entity, invoke.ActionName, bound);
+                        }
+                        else if (TryAddNavigation(ctx, invoke.TargetRelationship, out var invokeTarget)) {
+                            var targetName = ChildEntity(ctx, invoke.TargetRelationship);
+                            PushInvokedAction(targetName, invoke.ActionName, invokeTarget with { Entity = targetName });
+                        }
+                        break;
+                    case StageTransitionEffect transition:
+                        if (_entities.TryGetValue(ctx.Entity, out var transitionEntity))
+                            _work.Push(new TransitionStagesItem(transitionEntity, transition.TargetStage.StageName, ctx));
+                        break;
+                    case CreateEntityInstance create:
+                        foreach (var binding in create.Initializers)
+                            ScanExpression(entity, binding.Expression, ctx);
+                        ScanCreatedEntity(create.Type.TypeName, ctx);
+                        break;
+                    case CreateEntityInRelationshipEffect createIn:
+                        foreach (var binding in createIn.Initializers)
+                            ScanExpression(entity, binding.Expression, ctx);
+                        if (!IsCollectionNavigation(ctx.Entity, createIn.RelationshipName))
+                            TryAddNavigation(ctx, createIn.RelationshipName, out _);
+                        if (createIn.ResolvedTargetType is { } createdType)
+                            ScanCreatedEntity(createdType.TypeName, ctx);
+                        break;
+                    case LinkEffect link:
+                        ScanExpression(entity, link.Target, ctx);
+                        break;
+                    case UnlinkEffect unlink:
+                        ScanExpression(entity, unlink.Target, ctx);
+                        break;
+                }
+            }
+
+            private void RunTransitionStages(TransitionStagesItem item) {
+                while (true) {
+                    switch (item.Phase) {
+                        case 0: {
+                                if (item.StageIndex >= item.Entity.Stages.Count) {
+                                    _work.Push(new TransitionSubscriptionsItem(
+                                        item.Entity, item.TargetStageName, item.Ctx));
+                                    return;
+                                }
+                                var stage = item.Entity.Stages[item.StageIndex];
+                                if (string.Equals(stage.Name, item.TargetStageName, StringComparison.Ordinal)) {
+                                    var entryKey = (item.Entity.Name, stage.Name, true);
+                                    if (_activeStageEffects.Add(entryKey)) {
+                                        item.Phase = 1;
+                                        if (stage.OnEntryEffects.Count > 0) {
+                                            _work.Push(item);
+                                            PushEffectSequence(item.Entity, stage.OnEntryEffects, item.Ctx);
+                                            return;
+                                        }
+                                        continue;
+                                    }
+                                }
+                                item.Phase = 2;
+                                continue;
+                            }
+                        case 1: {
+                                var stage = item.Entity.Stages[item.StageIndex];
+                                _activeStageEffects.Remove((item.Entity.Name, stage.Name, true));
+                                foreach (var policy in stage.Policies)
+                                    ScanPolicy(item.Entity, policy, item.Ctx);
+                                item.Phase = 3;
+                                continue;
+                            }
+                        case 2: {
+                                var stage = item.Entity.Stages[item.StageIndex];
+                                if (string.Equals(stage.Name, item.TargetStageName, StringComparison.Ordinal)) {
+                                    foreach (var policy in stage.Policies)
+                                        ScanPolicy(item.Entity, policy, item.Ctx);
+                                }
+                                item.Phase = 3;
+                                continue;
+                            }
+                        case 3: {
+                                var stage = item.Entity.Stages[item.StageIndex];
+                                var exitKey = (item.Entity.Name, stage.Name, false);
+                                if (_activeStageEffects.Add(exitKey)) {
+                                    item.Phase = 4;
+                                    if (stage.OnExitEffects.Count > 0) {
+                                        _work.Push(item);
+                                        PushEffectSequence(item.Entity, stage.OnExitEffects, item.Ctx);
+                                        return;
+                                    }
+                                    continue;
+                                }
+                                item.StageIndex++;
+                                item.Phase = 0;
+                                continue;
+                            }
+                        case 4: {
+                                var stage = item.Entity.Stages[item.StageIndex];
+                                _activeStageEffects.Remove((item.Entity.Name, stage.Name, false));
+                                item.StageIndex++;
+                                item.Phase = 0;
+                                continue;
+                            }
                     }
+                }
+            }
+
+            private void RunTransitionSubscriptions(TransitionSubscriptionsItem item) {
+                if (item.Candidates is null) {
+                    var candidates = new List<(Entity Subscriber, StageSubscription Subscription)>();
+                    foreach (var subscriber in _entities.Values) {
+                        foreach (var subscription in subscriber.Subscriptions
+                                     .Concat(subscriber.Stages.SelectMany(stage => stage.Subscriptions)))
+                            candidates.Add((subscriber, subscription));
+                    }
+                    item.Candidates = candidates;
+                }
+                while (item.Index < item.Candidates.Count) {
+                    var (subscriber, subscription) = item.Candidates[item.Index++];
+                    if (!subscription.StageNames.Contains(item.StageName, StringComparer.Ordinal))
+                        continue;
+                    var nav = _planner.FindNavigation(subscriber, subscription.RelationshipName);
+                    if (nav is null || !string.Equals(nav.Target.TypeName, item.Target.Name, StringComparison.Ordinal))
+                        continue;
+                    if (!_subscriptions.Add((item.Target.Name, item.StageName, subscriber.Name, nav.Name)))
+                        continue;
+                    var existingSubscriber = FindAncestor(item.TargetCtx, subscriber.Name);
+                    ScanContext subscriberCtx;
+                    if (existingSubscriber is not null) {
+                        subscriberCtx = existingSubscriber with { Entity = subscriber.Name };
+                    }
+                    else {
+                        var backReference = BackReferenceName(item.Target, subscriber, nav);
+                        if (backReference is null || !TryAddNavigation(item.TargetCtx, backReference, out var addedSubscriber)) {
+                            var invoked = new List<string>();
+                            CollectOneWaySubscriptionInvokes(subscription, invoked);
+                            if (invoked.Count > 0) {
+                                _work.Push(item);
+                                for (var i = invoked.Count - 1; i >= 0; i--)
+                                    _work.Push(new InvokeActionItem(item.Target.Name, invoked[i], item.TargetCtx));
+                                return;
+                            }
+                            continue;
+                        }
+                        subscriberCtx = addedSubscriber with { Entity = subscriber.Name };
+                    }
+                    if (subscription.PeerBinding is { Length: > 0 } peerBinding) {
+                        var previousPeer = _binders.TryGetValue(peerBinding, out var oldPeer) ? oldPeer : (ScanContext?)null;
+                        _binders[peerBinding] = item.TargetCtx with { Entity = item.Target.Name };
+                        AddBinding(peerBinding, item.Target.Name, item.TargetCtx.Path, _binders[peerBinding]);
+                        _work.Push(item);
+                        _work.Push(new RestoreBinderItem(peerBinding, previousPeer));
+                        PushEffectSequence(subscriber, subscription.Effects, subscriberCtx);
+                    }
+                    else {
+                        _work.Push(item);
+                        PushEffectSequence(subscriber, subscription.Effects, subscriberCtx);
+                    }
+                    return;
                 }
             }
 
@@ -1073,15 +1415,15 @@ internal sealed class ActionReadPlanPass : INodeAnalyzer {
                     string.Equals(candidate.Target.TypeName, subscriber.Name, StringComparison.Ordinal))?.Name;
             }
 
-            private void ScanOneWaySubscriptionEffects(
-                Entity subscriber, Entity target, StageSubscription subscription, ScanContext targetCtx) {
+            private static void CollectOneWaySubscriptionInvokes(
+                StageSubscription subscription, List<string> invoked) {
                 void Walk(IEnumerable<Effect> effects) {
                     foreach (var effect in effects) {
                         switch (effect) {
                             case InvokeActionEffect invoke
                                 when invoke.TargetRelationship is not null
                                     && string.Equals(invoke.TargetRelationship, subscription.RelationshipName, StringComparison.Ordinal):
-                                ScanInvokedAction(subscriber, target.Name, invoke.ActionName, targetCtx);
+                                invoked.Add(invoke.ActionName);
                                 break;
                             case CompositeEffect composite:
                                 Walk(composite.Effects);
@@ -1100,9 +1442,6 @@ internal sealed class ActionReadPlanPass : INodeAnalyzer {
                 Walk(subscription.Effects);
             }
 
-            private void ScanSingleEffect(Entity entity, Effect effect, ScanContext ctx) =>
-                ScanEffects(entity, [effect], ctx);
-
             private void ScanCreatedEntity(string typeName, ScanContext ctx) {
                 if (!_entities.TryGetValue(typeName, out var created))
                     return;
@@ -1110,25 +1449,73 @@ internal sealed class ActionReadPlanPass : INodeAnalyzer {
                     ScanPolicy(created, policy, ctx with { Entity = created.Name });
             }
 
-            private void ScanInvokedAction(Entity source, string targetEntityName, string actionName, ScanContext ctx) {
-                if (!_entities.TryGetValue(targetEntityName, out var target))
+            private void PushInvokedAction(string targetEntityName, string actionName, ScanContext ctx) =>
+                _work.Push(new InvokeActionItem(targetEntityName, actionName, ctx));
+
+            private void RunInvokedAction(InvokeActionItem invoke) {
+                if (!_entities.TryGetValue(invoke.TargetEntityName, out var target))
                     return;
-                var activeKey = (target.Name, actionName);
+                var activeKey = (target.Name, invoke.ActionName);
                 if (!_activeActions.Add(activeKey))
                     return;
-                try {
-                    var key = (target.Name, actionName, ctx.Path, _ignoringGuardTerms, _ignoringEffectConditionTerms);
-                    if (!_actions.Add(key))
-                        return;
-                    foreach (var action in _planner.ActionsNamed(target.Name, actionName)) {
-                        foreach (var policy in action.Policies)
-                            ScanPolicyExpression(target, policy, ctx);
-                        ScanEffects(target, action.Effects, ctx);
-                    }
-                }
-                finally {
+                var key = (target.Name, invoke.ActionName, invoke.Ctx.Path, _ignoringGuardTerms, _ignoringEffectConditionTerms);
+                if (!_actions.Add(key)) {
                     _activeActions.Remove(activeKey);
+                    return;
                 }
+                _work.Push(new RemoveActiveActionItem(activeKey));
+                var actions = _planner.ActionsNamed(target.Name, invoke.ActionName);
+                for (var i = actions.Count - 1; i >= 0; i--)
+                    _work.Push(new ActionBodyItem(target, actions[i], invoke.Ctx));
+            }
+
+            private abstract class WorkItem;
+
+            private sealed class EffectSequenceItem(
+                Entity entity, IReadOnlyList<Effect> effects, ScanContext ctx) : WorkItem {
+                public Entity Entity { get; } = entity;
+                public IReadOnlyList<Effect> Effects { get; } = effects;
+                public ScanContext Ctx { get; } = ctx;
+                public int Index { get; set; }
+            }
+
+            private sealed class ActionBodyItem(Entity target, Action action, ScanContext ctx) : WorkItem {
+                public Entity Target { get; } = target;
+                public Action Action { get; } = action;
+                public ScanContext Ctx { get; } = ctx;
+            }
+
+            private sealed class InvokeActionItem(string targetEntityName, string actionName, ScanContext ctx) : WorkItem {
+                public string TargetEntityName { get; } = targetEntityName;
+                public string ActionName { get; } = actionName;
+                public ScanContext Ctx { get; } = ctx;
+            }
+
+            private sealed class RemoveActiveActionItem((string Entity, string Action) key) : WorkItem {
+                public (string Entity, string Action) Key { get; } = key;
+            }
+
+            private sealed class RestoreBinderItem(string name, ScanContext? previous) : WorkItem {
+                public string Name { get; } = name;
+                public ScanContext? Previous { get; } = previous;
+            }
+
+            private sealed class TransitionStagesItem(
+                Entity entity, string targetStageName, ScanContext ctx) : WorkItem {
+                public Entity Entity { get; } = entity;
+                public string TargetStageName { get; } = targetStageName;
+                public ScanContext Ctx { get; } = ctx;
+                public int StageIndex { get; set; }
+                public int Phase { get; set; }
+            }
+
+            private sealed class TransitionSubscriptionsItem(
+                Entity target, string stageName, ScanContext targetCtx) : WorkItem {
+                public Entity Target { get; } = target;
+                public string StageName { get; } = stageName;
+                public ScanContext TargetCtx { get; } = targetCtx;
+                public List<(Entity Subscriber, StageSubscription Subscription)>? Candidates { get; set; }
+                public int Index { get; set; }
             }
 
             private bool IsCollectionNavigation(string entityName, string relationshipName) {

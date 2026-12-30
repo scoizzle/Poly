@@ -3,6 +3,7 @@ using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology;
+using Poly.Extensions.CSharp;
 using Poly.Extensions.Storage;
 using Poly.Tests.TestHelpers;
 
@@ -150,6 +151,68 @@ public class GuardSqlPassTests {
         var body = ((Poly.DomainModeling.Ontology.NoneExpr)guard.Expression).Body;
         await Assert.That(actionPlan.FindTranslation(
             "Row", SqlGuardTranslationKind.Predicate, body)?.Predicate).IsNotNull();
+    }
+
+    [Test]
+    public async Task EnumEqualityGuard_WithActionParameter_LowersAndKeepsEntityPropertyGuard() {
+        var domain = ParseDomain("""
+            domain EnumParameterGuard
+            uses persistence
+
+            AuthorKind: enum { Human, Bot }
+            Other: enum { Bot, Human }
+
+            Ledger: entity key(Id) {
+              Id: Text unique
+              status: AuthorKind default(Bot)
+              Apply(kind: AuthorKind): action
+                require kind is Human
+                require not (kind is Bot)
+              { }
+              CheckEntity: action
+                require status is Human
+                require not (status is Bot)
+              { }
+            }
+            """);
+        var analysis = TestCatalogs.Analyze(domain);
+        await Assert.That(analysis.Diagnostics.Any(d =>
+            d.Severity is DiagnosticSeverity.Warning or DiagnosticSeverity.Error)).IsFalse();
+        var plan = analysis.GetSqlGuardPlan(domain);
+        await Assert.That(plan).IsNotNull();
+
+        await Assert.That(plan!.Guards.Any(g =>
+            g.Refusal?.Kind == SqlGuardRefusalKind.UnknownPropertyOrPolicy)).IsFalse();
+
+        var parameterGuards = plan.Guards
+            .Where(g => g.ActionName == "Apply" && g.SiteKind == SqlGuardSiteKind.ActionPolicy)
+            .ToList();
+        await Assert.That(parameterGuards.Count).IsEqualTo(2);
+        var renderer = new CSharpGenerator(analysis);
+        foreach (var guard in parameterGuards) {
+            await Assert.That(guard.Refusal).IsNull();
+            await Assert.That(guard.Predicate).IsNotNull();
+        }
+        var parameterPredicates = parameterGuards
+            .Select(guard => renderer.GenerateExpression(guard.Predicate!))
+            .ToList();
+        await Assert.That(parameterPredicates).Contains("kind == AuthorKind.Human");
+        await Assert.That(parameterPredicates.Any(text => text.Contains("AuthorKind.Bot"))).IsTrue();
+        await Assert.That(parameterPredicates.Any(text => text.Contains("Other."))).IsFalse();
+
+        var entityPropertyGuards = plan.Guards
+            .Where(g => g.ActionName == "CheckEntity" && g.SiteKind == SqlGuardSiteKind.ActionPolicy)
+            .ToList();
+        await Assert.That(entityPropertyGuards.Count).IsEqualTo(2);
+        foreach (var guard in entityPropertyGuards) {
+            await Assert.That(guard.Refusal).IsNull();
+            await Assert.That(guard.Predicate).IsNotNull();
+        }
+        var entityPredicates = entityPropertyGuards
+            .Select(guard => renderer.GenerateExpression(guard.Predicate!))
+            .ToList();
+        await Assert.That(entityPredicates).Contains("x.Status == AuthorKind.Human");
+        await Assert.That(entityPredicates.Any(text => text.Contains("AuthorKind.Bot"))).IsTrue();
     }
 
     [Test]

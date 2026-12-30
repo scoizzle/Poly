@@ -27,6 +27,42 @@ public sealed partial class MinimalApiGenerator {
     private readonly Dictionary<string, IReadOnlyDictionary<string, string>> _subscriptionStemsByEntity =
         new(StringComparer.Ordinal);
 
+    private sealed record SameDomainSubscriptionDrainPlan(
+        IReadOnlyList<Entity> Consumers,
+        IReadOnlyList<Entity> Targets);
+
+    /// <summary>Consumer rows whose in-process subscription handlers, fired by the stages
+    /// <paramref name="moves"/> can reach, record created children for the handler to drain.</summary>
+    private SameDomainSubscriptionDrainPlan? SameDomainSubscriptionDrains(StageMoves moves) {
+        var entries = _analysis.GetMetadata<DomainSubscriptionPlanMetadata>(_domain)?.Entries ?? [];
+        var consumers = new List<Entity>();
+        var targets = new List<Entity>();
+        foreach (var entry in entries) {
+            if (!string.Equals(entry.ConsumerDomainName, _domain.Name, StringComparison.Ordinal)
+                || !string.Equals(entry.ProducerDomainName, _domain.Name, StringComparison.Ordinal)
+                || entry.ObservableKind != SubscriptionObservableKind.Stage
+                || !moves.Stages.Contains((entry.ProducerEntityName, entry.ObservableName)))
+                continue;
+            var consumer = FindEntity(entry.ConsumerEntityName);
+            if (consumer is null)
+                continue;
+            var binders = new Dictionary<string, string>(StringComparer.Ordinal) {
+                [entry.RelationshipName] = entry.ProducerEntityName,
+            };
+            if (entry.PeerBinding is { Length: > 0 } peerBinding)
+                binders[peerBinding] = entry.ProducerEntityName;
+            var captured = CapturedCreatedTargets(consumer, entry.Effects, binders);
+            if (captured.Count == 0)
+                continue;
+            if (!consumers.Contains(consumer))
+                consumers.Add(consumer);
+            foreach (var capturedTarget in captured)
+                if (!targets.Contains(capturedTarget))
+                    targets.Add(capturedTarget);
+        }
+        return consumers.Count == 0 ? null : new SameDomainSubscriptionDrainPlan(consumers, targets);
+    }
+
     private IReadOnlyList<SubscriptionPlanEntry> SubscriptionPlanEntriesFor(Entity entity) {
         if (_subscriptionPlanEntriesByEntity.TryGetValue(entity.Name, out var cached))
             return cached;
@@ -459,6 +495,7 @@ public sealed partial class MinimalApiGenerator {
         var applyArgs = SubscriptionApplyArguments(entity, applyMethodName, fields, dependencies);
         if (Refusal is not null)
             return null;
+        var capturedCreatedTargets = CapturedCreatedTargets(entity, entry.Effects);
 
         var domainResultType = new NamedTypeReference("DomainResult", "Poly.Runtime");
         var taskType = new NamedTypeReference(TaskTypeName, TypeArguments: [domainResultType]);
@@ -531,14 +568,26 @@ public sealed partial class MinimalApiGenerator {
                 trackedResultVar,
                 AwaitIfAsync(entity.Name, applyMethodName,
                     new Invoke(new Member(trackedEntityVar, applyMethodName), [.. applyArgs]))));
+            Variable? trackedCreatedItems = null;
+            if (capturedCreatedTargets.Count > 0) {
+                trackedCreatedItems = new Variable("__createdItems");
+                trackedBody.Add(new Assignment(trackedCreatedItems,
+                    new Invoke(new Member(trackedEntityVar, "__TakeCreated"))));
+            }
             trackedBody.Add(new IfStatement(
                 new SN.Not(new Member(trackedResultVar, "IsSuccess")),
                 new Block([new Return(trackedResultVar)])));
+            if (trackedCreatedItems is not null)
+                trackedBody.AddRange(AttachCapturedCreated(trackedCreatedItems, capturedCreatedTargets));
+            var trackedLoopLocals = new List<Node> {
+                trackedEntityVar, trackedResultVar, trackedKeyVar, trackedDeliveredVar, trackedCycleFailureVar,
+            };
+            if (trackedCreatedItems is not null)
+                trackedLoopLocals.Add(trackedCreatedItems);
             var trackedLoop = new ForEachLoop(
                 trackedEntryVar,
                 trackedEntriesVar,
-                new Block(trackedBody,
-                    [trackedEntityVar, trackedResultVar, trackedKeyVar, trackedDeliveredVar, trackedCycleFailureVar]));
+                new Block(trackedBody, trackedLoopLocals));
             var trackedFlush = new Block(
                 [
                     new Assignment(trackedChangedVar, new Constant(false)),
@@ -645,12 +694,23 @@ public sealed partial class MinimalApiGenerator {
             loopResultVar,
             AwaitIfAsync(entity.Name, applyMethodName,
                 new Invoke(new Member(loopEntityVar, applyMethodName), [.. applyArgs]))));
+        Variable? loopCreatedItems = null;
+        if (capturedCreatedTargets.Count > 0) {
+            loopCreatedItems = new Variable("__createdItems");
+            loopBody.Add(new Assignment(loopCreatedItems,
+                new Invoke(new Member(loopEntityVar, "__TakeCreated"))));
+        }
         loopBody.Add(new IfStatement(
             new SN.Not(new Member(loopResultVar, "IsSuccess")),
             new Block([new Return(loopResultVar)])));
-        nodes.Add(new ForEachLoop(loopEntityVar, entitiesVar,
-            new Block(loopBody,
-                [loopResultVar, loopReceiverKeyVar, loopDeliveredVar, loopCycleFailureVar])));
+        if (loopCreatedItems is not null)
+            loopBody.AddRange(AttachCapturedCreated(loopCreatedItems, capturedCreatedTargets));
+        var loopLocals = new List<Node> {
+            loopResultVar, loopReceiverKeyVar, loopDeliveredVar, loopCycleFailureVar,
+        };
+        if (loopCreatedItems is not null)
+            loopLocals.Add(loopCreatedItems);
+        nodes.Add(new ForEachLoop(loopEntityVar, entitiesVar, new Block(loopBody, loopLocals)));
 
         if (!EffectsAreReadOnly(entry.Effects)) {
             var rowFailureVar = new Variable("rowFailure") {

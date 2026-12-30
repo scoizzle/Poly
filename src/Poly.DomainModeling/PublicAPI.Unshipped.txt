@@ -6010,3 +6010,147 @@ static Poly.DomainModeling.Analysis.UntypedSitesMetadata.operator !=(Poly.Domain
 static Poly.DomainModeling.Analysis.UntypedSitesMetadata.operator ==(Poly.DomainModeling.Analysis.UntypedSitesMetadata? left, Poly.DomainModeling.Analysis.UntypedSitesMetadata? right) -> bool
 static Poly.DomainModeling.Analysis.WriteVerificationFacts.operator !=(Poly.DomainModeling.Analysis.WriteVerificationFacts? left, Poly.DomainModeling.Analysis.WriteVerificationFacts? right) -> bool
 static Poly.DomainModeling.Analysis.WriteVerificationFacts.operator ==(Poly.DomainModeling.Analysis.WriteVerificationFacts? left, Poly.DomainModeling.Analysis.WriteVerificationFacts? right) -> bool
+Poly.DomainModeling.Analysis.ActionWriteFact
+Poly.DomainModeling.Analysis.ActionWriteFact.<Clone>$() -> Poly.DomainModeling.Analysis.ActionWriteFact!
+Poly.DomainModeling.Analysis.ActionWriteFact.ActionName.get -> string!
+Poly.DomainModeling.Analysis.ActionWriteFact.ActionName.init -> void
+Poly.DomainModeling.Analysis.ActionWriteFact.ActionWriteFact(string! EntityName, string! ActionName, string? StageName, string! AggregateRoot, bool CrossesAggregateBoundary, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.AggregateWriteTarget!>! Writes) -> void
+Poly.DomainModeling.Analysis.ActionWriteFact.AggregateRoot.get -> string!
+Poly.DomainModeling.Analysis.ActionWriteFact.AggregateRoot.init -> void
+Poly.DomainModeling.Analysis.ActionWriteFact.CrossesAggregateBoundary.get -> bool
+Poly.DomainModeling.Analysis.ActionWriteFact.CrossesAggregateBoundary.init -> void
+Poly.DomainModeling.Analysis.ActionWriteFact.Deconstruct(out string! EntityName, out string! ActionName, out string? StageName, out string! AggregateRoot, out bool CrossesAggregateBoundary, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.AggregateWriteTarget!>! Writes) -> void
+Poly.DomainModeling.Analysis.ActionWriteFact.EntityName.get -> string!
+Poly.DomainModeling.Analysis.ActionWriteFact.EntityName.init -> void
+Poly.DomainModeling.Analysis.ActionWriteFact.Equals(Poly.DomainModeling.Analysis.ActionWriteFact? other) -> bool
+Poly.DomainModeling.Analysis.ActionWriteFact.StageName.get -> string?
+Poly.DomainModeling.Analysis.ActionWriteFact.StageName.init -> void
+Poly.DomainModeling.Analysis.ActionWriteFact.Writes.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.AggregateWriteTarget!>!
+Poly.DomainModeling.Analysis.ActionWriteFact.Writes.init -> void
+Poly.DomainModeling.Analysis.AggregateWriteTarget
+Poly.DomainModeling.Analysis.AggregateWriteTarget.<Clone>$() -> Poly.DomainModeling.Analysis.AggregateWriteTarget!
+Poly.DomainModeling.Analysis.AggregateWriteTarget.AggregateRoot.get -> string!
+Poly.DomainModeling.Analysis.AggregateWriteTarget.AggregateRoot.init -> void
+Poly.DomainModeling.Analysis.AggregateWriteTarget.AggregateWriteTarget(string! DomainName, string! EntityName, string! AggregateRoot, string! EffectKind, bool CrossesAggregateBoundary) -> void
+Poly.DomainModeling.Analysis.AggregateWriteTarget.CrossesAggregateBoundary.get -> bool
+Poly.DomainModeling.Analysis.AggregateWriteTarget.CrossesAggregateBoundary.init -> void
+Poly.DomainModeling.Analysis.AggregateWriteTarget.Deconstruct(out string! DomainName, out string! EntityName, out string! AggregateRoot, out string! EffectKind, out bool CrossesAggregateBoundary) -> void
+Poly.DomainModeling.Analysis.AggregateWriteTarget.DomainName.get -> string!
+Poly.DomainModeling.Analysis.AggregateWriteTarget.DomainName.init -> void
+Poly.DomainModeling.Analysis.AggregateWriteTarget.EffectKind.get -> string!
+Poly.DomainModeling.Analysis.AggregateWriteTarget.EffectKind.init -> void
+Poly.DomainModeling.Analysis.AggregateWriteTarget.EntityName.get -> string!
+Poly.DomainModeling.Analysis.AggregateWriteTarget.EntityName.init -> void
+Poly.DomainModeling.Analysis.AggregateWriteTarget.Equals(Poly.DomainModeling.Analysis.AggregateWriteTarget? other) -> bool
+Poly.DomainModeling.Analysis.CommitGroupMemberObservable
+Poly.DomainModeling.Analysis.CommitGroupMemberObservable.<Clone>$() -> Poly.DomainModeling.Analysis.CommitGroupMemberObservable!
+Poly.DomainModeling.Analysis.CommitGroupMemberObservable.CommitGroupMemberObservable(string! ProducerEntityName, string! ProducerAggregateRoot, Poly.DomainModeling.Analysis.SubscriptionObservableKind ObservableKind, string! ObservableName, System.Collections.Generic.IReadOnlyList<string!>! SubscriptionIds) -> void
+Poly.DomainModeling.Analysis.CommitGroupMemberObservable.Deconstruct(out string! ProducerEntityName, out string! ProducerAggregateRoot, out Poly.DomainModeling.Analysis.SubscriptionObservableKind ObservableKind, out string! ObservableName, out System.Collections.Generic.IReadOnlyList<string!>! SubscriptionIds) -> void
+Poly.DomainModeling.Analysis.CommitGroupMemberObservable.Equals(Poly.DomainModeling.Analysis.CommitGroupMemberObservable? other) -> bool
+Poly.DomainModeling.Analysis.CommitGroupMemberObservable.ObservableKind.get -> Poly.DomainModeling.Analysis.SubscriptionObservableKind
+Poly.DomainModeling.Analysis.CommitGroupMemberObservable.ObservableKind.init -> void
+Poly.DomainModeling.Analysis.CommitGroupMemberObservable.ObservableName.get -> string!
+Poly.DomainModeling.Analysis.CommitGroupMemberObservable.ObservableName.init -> void
+Poly.DomainModeling.Analysis.CommitGroupMemberObservable.ProducerAggregateRoot.get -> string!
+Poly.DomainModeling.Analysis.CommitGroupMemberObservable.ProducerAggregateRoot.init -> void
+Poly.DomainModeling.Analysis.CommitGroupMemberObservable.ProducerEntityName.get -> string!
+Poly.DomainModeling.Analysis.CommitGroupMemberObservable.ProducerEntityName.init -> void
+Poly.DomainModeling.Analysis.CommitGroupMemberObservable.SubscriptionIds.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.DomainModeling.Analysis.CommitGroupMemberObservable.SubscriptionIds.init -> void
+Poly.DomainModeling.Analysis.CommitGroupPlanEntry
+Poly.DomainModeling.Analysis.CommitGroupPlanEntry.<Clone>$() -> Poly.DomainModeling.Analysis.CommitGroupPlanEntry!
+Poly.DomainModeling.Analysis.CommitGroupPlanEntry.CommitGroupPlanEntry(string! CommitGroup, string! ProducerDomainName, string! ProducerEntityName, string! ProducerAggregateRoot, Poly.DomainModeling.Analysis.SubscriptionObservableKind ObservableKind, string! ObservableName, bool IsBoundary, string? BoundaryReason, bool RequiresCycleBackstop, bool CycleTerminationProven, bool CrossesAggregateBoundary, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.CommitGroupMemberObservable!>! MemberObservables, System.Collections.Generic.IReadOnlyList<string!>! SubscriptionIds, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.CommitGroupWriteFact!>! CrossAggregateWrites) -> void
+Poly.DomainModeling.Analysis.CommitGroupPlanEntry.CrossAggregateWrites.init -> void
+Poly.DomainModeling.Analysis.CommitGroupPlanEntry.Deconstruct(out string! CommitGroup, out string! ProducerDomainName, out string! ProducerEntityName, out string! ProducerAggregateRoot, out Poly.DomainModeling.Analysis.SubscriptionObservableKind ObservableKind, out string! ObservableName, out bool IsBoundary, out string? BoundaryReason, out bool RequiresCycleBackstop, out bool CycleTerminationProven, out bool CrossesAggregateBoundary, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.CommitGroupMemberObservable!>! MemberObservables, out System.Collections.Generic.IReadOnlyList<string!>! SubscriptionIds, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.CommitGroupWriteFact!>! CrossAggregateWrites) -> void
+Poly.DomainModeling.Analysis.CommitGroupPlanEntry.Equals(Poly.DomainModeling.Analysis.CommitGroupPlanEntry? other) -> bool
+Poly.DomainModeling.Analysis.CommitGroupPlanEntry.MemberObservables.init -> void
+Poly.DomainModeling.Analysis.CommitGroupPlanEntry.SubscriptionIds.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.DomainModeling.Analysis.CommitGroupPlanEntry.SubscriptionIds.init -> void
+Poly.DomainModeling.Analysis.CommitGroupPlanMetadata
+Poly.DomainModeling.Analysis.CommitGroupPlanMetadata.<Clone>$() -> Poly.DomainModeling.Analysis.CommitGroupPlanMetadata!
+Poly.DomainModeling.Analysis.CommitGroupPlanMetadata.CommitGroupPlanMetadata(System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.CommitGroupPlanEntry!>! CommitGroups, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ActionWriteFact!>! ActionWrites) -> void
+Poly.DomainModeling.Analysis.CommitGroupPlanMetadata.Deconstruct(out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.CommitGroupPlanEntry!>! CommitGroups, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ActionWriteFact!>! ActionWrites) -> void
+Poly.DomainModeling.Analysis.CommitGroupPlanMetadata.Equals(Poly.DomainModeling.Analysis.CommitGroupPlanMetadata? other) -> bool
+Poly.DomainModeling.Analysis.CommitGroupPlanMetadata.FindActionWrite(string! entityName, string! actionName, string? stageName) -> Poly.DomainModeling.Analysis.ActionWriteFact?
+Poly.DomainModeling.Analysis.CommitGroupPlanMetadata.FindCommitGroup(string! commitGroup) -> Poly.DomainModeling.Analysis.CommitGroupPlanEntry?
+Poly.DomainModeling.Analysis.CommitGroupWriteFact
+Poly.DomainModeling.Analysis.CommitGroupWriteFact.<Clone>$() -> Poly.DomainModeling.Analysis.CommitGroupWriteFact!
+Poly.DomainModeling.Analysis.CommitGroupWriteFact.CommitGroupWriteFact(string! SubscriptionId, string! ConsumerDomainName, string! ConsumerEntityName, string? ConsumerStageName, string! ConsumerAggregateRoot, string! TargetDomainName, string! TargetEntityName, string! TargetAggregateRoot, string! EffectKind) -> void
+Poly.DomainModeling.Analysis.CommitGroupWriteFact.ConsumerAggregateRoot.get -> string!
+Poly.DomainModeling.Analysis.CommitGroupWriteFact.ConsumerAggregateRoot.init -> void
+Poly.DomainModeling.Analysis.CommitGroupWriteFact.ConsumerDomainName.get -> string!
+Poly.DomainModeling.Analysis.CommitGroupWriteFact.ConsumerDomainName.init -> void
+Poly.DomainModeling.Analysis.CommitGroupWriteFact.ConsumerEntityName.get -> string!
+Poly.DomainModeling.Analysis.CommitGroupWriteFact.ConsumerEntityName.init -> void
+Poly.DomainModeling.Analysis.CommitGroupWriteFact.ConsumerStageName.get -> string?
+Poly.DomainModeling.Analysis.CommitGroupWriteFact.ConsumerStageName.init -> void
+Poly.DomainModeling.Analysis.CommitGroupWriteFact.Deconstruct(out string! SubscriptionId, out string! ConsumerDomainName, out string! ConsumerEntityName, out string? ConsumerStageName, out string! ConsumerAggregateRoot, out string! TargetDomainName, out string! TargetEntityName, out string! TargetAggregateRoot, out string! EffectKind) -> void
+Poly.DomainModeling.Analysis.CommitGroupWriteFact.EffectKind.get -> string!
+Poly.DomainModeling.Analysis.CommitGroupWriteFact.EffectKind.init -> void
+Poly.DomainModeling.Analysis.CommitGroupWriteFact.Equals(Poly.DomainModeling.Analysis.CommitGroupWriteFact? other) -> bool
+Poly.DomainModeling.Analysis.CommitGroupWriteFact.SubscriptionId.get -> string!
+Poly.DomainModeling.Analysis.CommitGroupWriteFact.SubscriptionId.init -> void
+Poly.DomainModeling.Analysis.CommitGroupWriteFact.TargetAggregateRoot.get -> string!
+Poly.DomainModeling.Analysis.CommitGroupWriteFact.TargetAggregateRoot.init -> void
+Poly.DomainModeling.Analysis.CommitGroupWriteFact.TargetDomainName.get -> string!
+Poly.DomainModeling.Analysis.CommitGroupWriteFact.TargetDomainName.init -> void
+Poly.DomainModeling.Analysis.CommitGroupWriteFact.TargetEntityName.get -> string!
+Poly.DomainModeling.Analysis.CommitGroupWriteFact.TargetEntityName.init -> void
+override Poly.DomainModeling.Analysis.ActionWriteFact.Equals(object? obj) -> bool
+override Poly.DomainModeling.Analysis.ActionWriteFact.GetHashCode() -> int
+override Poly.DomainModeling.Analysis.ActionWriteFact.ToString() -> string!
+override Poly.DomainModeling.Analysis.AggregateWriteTarget.Equals(object? obj) -> bool
+override Poly.DomainModeling.Analysis.AggregateWriteTarget.GetHashCode() -> int
+override Poly.DomainModeling.Analysis.AggregateWriteTarget.ToString() -> string!
+override Poly.DomainModeling.Analysis.CommitGroupMemberObservable.Equals(object? obj) -> bool
+override Poly.DomainModeling.Analysis.CommitGroupMemberObservable.GetHashCode() -> int
+override Poly.DomainModeling.Analysis.CommitGroupMemberObservable.ToString() -> string!
+override Poly.DomainModeling.Analysis.CommitGroupPlanEntry.Equals(object? obj) -> bool
+override Poly.DomainModeling.Analysis.CommitGroupPlanEntry.GetHashCode() -> int
+override Poly.DomainModeling.Analysis.CommitGroupPlanEntry.ToString() -> string!
+override Poly.DomainModeling.Analysis.CommitGroupPlanMetadata.Equals(object? obj) -> bool
+override Poly.DomainModeling.Analysis.CommitGroupPlanMetadata.GetHashCode() -> int
+override Poly.DomainModeling.Analysis.CommitGroupPlanMetadata.ToString() -> string!
+override Poly.DomainModeling.Analysis.CommitGroupWriteFact.Equals(object? obj) -> bool
+override Poly.DomainModeling.Analysis.CommitGroupWriteFact.GetHashCode() -> int
+override Poly.DomainModeling.Analysis.CommitGroupWriteFact.ToString() -> string!
+static Poly.DomainModeling.Analysis.ActionWriteFact.operator !=(Poly.DomainModeling.Analysis.ActionWriteFact? left, Poly.DomainModeling.Analysis.ActionWriteFact? right) -> bool
+static Poly.DomainModeling.Analysis.ActionWriteFact.operator ==(Poly.DomainModeling.Analysis.ActionWriteFact? left, Poly.DomainModeling.Analysis.ActionWriteFact? right) -> bool
+static Poly.DomainModeling.Analysis.AggregateWriteTarget.operator !=(Poly.DomainModeling.Analysis.AggregateWriteTarget? left, Poly.DomainModeling.Analysis.AggregateWriteTarget? right) -> bool
+static Poly.DomainModeling.Analysis.AggregateWriteTarget.operator ==(Poly.DomainModeling.Analysis.AggregateWriteTarget? left, Poly.DomainModeling.Analysis.AggregateWriteTarget? right) -> bool
+static Poly.DomainModeling.Analysis.CommitGroupMemberObservable.operator !=(Poly.DomainModeling.Analysis.CommitGroupMemberObservable? left, Poly.DomainModeling.Analysis.CommitGroupMemberObservable? right) -> bool
+static Poly.DomainModeling.Analysis.CommitGroupMemberObservable.operator ==(Poly.DomainModeling.Analysis.CommitGroupMemberObservable? left, Poly.DomainModeling.Analysis.CommitGroupMemberObservable? right) -> bool
+static Poly.DomainModeling.Analysis.CommitGroupPlanEntry.operator !=(Poly.DomainModeling.Analysis.CommitGroupPlanEntry? left, Poly.DomainModeling.Analysis.CommitGroupPlanEntry? right) -> bool
+static Poly.DomainModeling.Analysis.CommitGroupPlanEntry.operator ==(Poly.DomainModeling.Analysis.CommitGroupPlanEntry? left, Poly.DomainModeling.Analysis.CommitGroupPlanEntry? right) -> bool
+static Poly.DomainModeling.Analysis.CommitGroupPlanMetadata.operator !=(Poly.DomainModeling.Analysis.CommitGroupPlanMetadata? left, Poly.DomainModeling.Analysis.CommitGroupPlanMetadata? right) -> bool
+static Poly.DomainModeling.Analysis.CommitGroupPlanMetadata.operator ==(Poly.DomainModeling.Analysis.CommitGroupPlanMetadata? left, Poly.DomainModeling.Analysis.CommitGroupPlanMetadata? right) -> bool
+static Poly.DomainModeling.Analysis.CommitGroupWriteFact.operator !=(Poly.DomainModeling.Analysis.CommitGroupWriteFact? left, Poly.DomainModeling.Analysis.CommitGroupWriteFact? right) -> bool
+static Poly.DomainModeling.Analysis.CommitGroupWriteFact.operator ==(Poly.DomainModeling.Analysis.CommitGroupWriteFact? left, Poly.DomainModeling.Analysis.CommitGroupWriteFact? right) -> bool
+Poly.DomainModeling.Analysis.CommitGroupPlanEntry.BoundaryReason.get -> string?
+Poly.DomainModeling.Analysis.CommitGroupPlanEntry.BoundaryReason.init -> void
+Poly.DomainModeling.Analysis.CommitGroupPlanEntry.CommitGroup.get -> string!
+Poly.DomainModeling.Analysis.CommitGroupPlanEntry.CommitGroup.init -> void
+Poly.DomainModeling.Analysis.CommitGroupPlanEntry.CrossAggregateWrites.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.CommitGroupWriteFact!>!
+Poly.DomainModeling.Analysis.CommitGroupPlanEntry.CrossesAggregateBoundary.get -> bool
+Poly.DomainModeling.Analysis.CommitGroupPlanEntry.CrossesAggregateBoundary.init -> void
+Poly.DomainModeling.Analysis.CommitGroupPlanEntry.CycleTerminationProven.get -> bool
+Poly.DomainModeling.Analysis.CommitGroupPlanEntry.CycleTerminationProven.init -> void
+Poly.DomainModeling.Analysis.CommitGroupPlanEntry.IsBoundary.get -> bool
+Poly.DomainModeling.Analysis.CommitGroupPlanEntry.IsBoundary.init -> void
+Poly.DomainModeling.Analysis.CommitGroupPlanEntry.MemberObservables.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.CommitGroupMemberObservable!>!
+Poly.DomainModeling.Analysis.CommitGroupPlanEntry.ObservableKind.get -> Poly.DomainModeling.Analysis.SubscriptionObservableKind
+Poly.DomainModeling.Analysis.CommitGroupPlanEntry.ObservableKind.init -> void
+Poly.DomainModeling.Analysis.CommitGroupPlanEntry.ObservableName.get -> string!
+Poly.DomainModeling.Analysis.CommitGroupPlanEntry.ObservableName.init -> void
+Poly.DomainModeling.Analysis.CommitGroupPlanEntry.ProducerAggregateRoot.get -> string!
+Poly.DomainModeling.Analysis.CommitGroupPlanEntry.ProducerAggregateRoot.init -> void
+Poly.DomainModeling.Analysis.CommitGroupPlanEntry.ProducerDomainName.get -> string!
+Poly.DomainModeling.Analysis.CommitGroupPlanEntry.ProducerDomainName.init -> void
+Poly.DomainModeling.Analysis.CommitGroupPlanEntry.ProducerEntityName.get -> string!
+Poly.DomainModeling.Analysis.CommitGroupPlanEntry.ProducerEntityName.init -> void
+Poly.DomainModeling.Analysis.CommitGroupPlanEntry.RequiresCycleBackstop.get -> bool
+Poly.DomainModeling.Analysis.CommitGroupPlanEntry.RequiresCycleBackstop.init -> void
+Poly.DomainModeling.Analysis.CommitGroupPlanMetadata.ActionWrites.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ActionWriteFact!>!
+Poly.DomainModeling.Analysis.CommitGroupPlanMetadata.ActionWrites.init -> void
+Poly.DomainModeling.Analysis.CommitGroupPlanMetadata.CommitGroups.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.CommitGroupPlanEntry!>!
+Poly.DomainModeling.Analysis.CommitGroupPlanMetadata.CommitGroups.init -> void

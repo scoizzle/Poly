@@ -22,7 +22,10 @@ internal sealed record ReviewOutlineItem(
     string? BoundaryReason = null,
     bool? RequiresCycleBackstop = null,
     bool? CycleTerminationProven = null,
-    IReadOnlyList<string>? SubscriberSteps = null);
+    IReadOnlyList<string>? SubscriberSteps = null,
+    string? ProducerAggregateRoot = null,
+    bool? CrossesAggregateBoundary = null,
+    IReadOnlyList<string>? CrossAggregateWrites = null);
 
 internal static class ReviewCommandSupport {
     internal const string TextFormat = "text";
@@ -59,8 +62,11 @@ internal static class ReviewCommandSupport {
             signature = item.Signature,
             container = item.Container,
             commitGroup = item.Kind == "commit-group" ? item.Name : null,
+            producerAggregateRoot = item.ProducerAggregateRoot,
             isBoundary = item.IsBoundary,
             boundaryReason = item.BoundaryReason,
+            crossesAggregateBoundary = item.CrossesAggregateBoundary,
+            crossAggregateWrites = item.CrossAggregateWrites,
             requiresCycleBackstop = item.RequiresCycleBackstop,
             cycleTerminationProven = item.CycleTerminationProven,
             subscriberSteps = item.SubscriberSteps,

@@ -95,7 +95,7 @@ internal static class OutlineCommand {
             var compiler = Options.CreateCompiler(seed: null);
             var result = compiler.Analyze(File.ReadAllText(path), path, cancellationToken);
             var analyzed = RequireResult(result, path);
-            AddDomain(items, path, analyzed.Domain!);
+            AddDomain(items, path, analyzed);
             AddCommitGroups(items, [(analyzed, path)]);
             return items;
         }
@@ -111,7 +111,7 @@ internal static class OutlineCommand {
         foreach (var result in workspace.Analyze(documents, cancel: cancellationToken).Documents) {
             cancellationToken.ThrowIfCancellationRequested();
             var analyzed = RequireResult(result, result.File);
-            AddDomain(items, result.File, analyzed.Domain!);
+            AddDomain(items, result.File, analyzed);
             analyzedUnits.Add((analyzed, result.File));
         }
         AddCommitGroups(items, analyzedUnits);
@@ -130,29 +130,40 @@ internal static class OutlineCommand {
     private static void AddCommitGroups(
         List<ReviewOutlineItem> items,
         IReadOnlyList<(CompileResult Result, string File)> units) {
-        var entries = new List<(SubscriptionPlanEntry Entry, string ConsumerFile)>();
+        var entriesById = new Dictionary<string, SubscriptionPlanEntry>(StringComparer.Ordinal);
+        var groups = new List<(CommitGroupPlanEntry Group, string File)>();
         var producerFiles = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (result, file) in units) {
             if (result.Domain is not { } domain || result.Analysis is null)
                 continue;
             producerFiles.TryAdd(domain.Name, file);
-            var plan = result.Analysis.GetMetadata<DomainSubscriptionPlanMetadata>(domain);
-            if (plan is null)
+            var subscriptionPlan = result.Analysis.GetMetadata<DomainSubscriptionPlanMetadata>(domain);
+            if (subscriptionPlan is not null) {
+                foreach (var entry in subscriptionPlan.Entries)
+                    entriesById.TryAdd(entry.SubscriptionId, entry);
+            }
+            var commitPlan = result.Analysis.GetMetadata<CommitGroupPlanMetadata>(domain);
+            if (commitPlan is null)
                 continue;
-            foreach (var entry in plan.Entries)
-                entries.Add((entry, file));
+            foreach (var group in commitPlan.CommitGroups)
+                groups.Add((group, file));
         }
-        foreach (var group in entries
-                     .GroupBy(item => item.Entry.CommitGroup, StringComparer.Ordinal)
+        foreach (var group in groups
+                     .GroupBy(item => item.Group.CommitGroup, StringComparer.Ordinal)
                      .OrderBy(group => group.Key, StringComparer.Ordinal)) {
-            var ordered = group
-                .Select(item => item.Entry)
-                .OrderBy(entry => entry.SubscriptionId, StringComparer.Ordinal)
+            var plans = group.Select(item => item.Group).ToList();
+            var first = plans[0];
+            var ordered = plans
+                .SelectMany(plan => plan.SubscriptionIds)
+                .Distinct(StringComparer.Ordinal)
+                .OrderBy(id => id, StringComparer.Ordinal)
+                .Select(id => entriesById.GetValueOrDefault(id))
+                .Where(entry => entry is not null)
+                .Select(entry => entry!)
                 .ToList();
-            var first = ordered[0];
             var file = producerFiles.TryGetValue(first.ProducerDomainName, out var producerFile)
                 ? producerFile
-                : group.First().ConsumerFile;
+                : group.First().File;
             var steps = ordered.Select(entry => {
                 var consumer = entry.ConsumerStageName is { Length: > 0 } stage
                     ? $"{entry.ConsumerDomainName}.{entry.ConsumerEntityName}.{stage}"
@@ -163,25 +174,40 @@ internal static class OutlineCommand {
                     $"boundary={entry.IsBoundary} requiresCycleBackstop={entry.RequiresCycleBackstop} " +
                     $"cycleTerminationProven={entry.CycleTerminationProven}{carried}";
             }).ToList();
-            var boundary = ordered.Any(entry => entry.IsBoundary);
-            var reason = ordered.Select(entry => entry.BoundaryReason)
+            var boundary = plans.Any(plan => plan.IsBoundary);
+            var reason = plans.Select(plan => plan.BoundaryReason)
                 .FirstOrDefault(text => !string.IsNullOrWhiteSpace(text));
-            var requiresBackstop = ordered.Any(entry => entry.RequiresCycleBackstop);
-            var proven = ordered.All(entry => entry.CycleTerminationProven);
-            var signature = $"commit-group {group.Key} producer={first.ProducerDomainName}.{first.ProducerEntityName} " +
+            var requiresBackstop = plans.Any(plan => plan.RequiresCycleBackstop);
+            var proven = plans.All(plan => plan.CycleTerminationProven);
+            var crossesAggregateBoundary = plans.Any(plan => plan.CrossesAggregateBoundary);
+            var crossWrites = plans
+                .SelectMany(plan => plan.CrossAggregateWrites)
+                .Select(write =>
+                    $"{write.SubscriptionId} -> {write.TargetDomainName}.{write.TargetEntityName} " +
+                    $"via {write.EffectKind} root={write.TargetAggregateRoot}")
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+            var signature = $"commit-group {group.Key} producer={first.ProducerDomainName}.{first.ProducerAggregateRoot} " +
                 $"{first.ObservableKind.ToString().ToLowerInvariant()} {first.ObservableName} " +
                 $"{(boundary ? "boundary" : "inline")}" +
                 (reason is null ? "" : $" reason={reason}") +
+                $" crossesAggregateBoundary={crossesAggregateBoundary}" +
+                (crossWrites.Count == 0 ? "" : $" crossAggregateWrites=[{string.Join(" | ", crossWrites)}]") +
                 $" requiresCycleBackstop={requiresBackstop} cycleTerminationProven={proven} " +
                 $"steps=[{string.Join(" | ", steps)}]";
             items.Add(new ReviewOutlineItem(
                 file, null, null, null, null, "commit-group", group.Key, signature,
-                $"{first.ProducerDomainName}.{first.ProducerEntityName}",
+                first.ProducerDomainName is { Length: > 0 } producerDomain
+                    ? $"{producerDomain}.{first.ProducerAggregateRoot}"
+                    : first.ProducerAggregateRoot,
                 IsBoundary: boundary,
                 BoundaryReason: reason,
                 RequiresCycleBackstop: requiresBackstop,
                 CycleTerminationProven: proven,
-                SubscriberSteps: steps));
+                SubscriberSteps: steps,
+                ProducerAggregateRoot: first.ProducerAggregateRoot,
+                CrossesAggregateBoundary: crossesAggregateBoundary,
+                CrossAggregateWrites: crossWrites.Count == 0 ? null : crossWrites));
         }
     }
 
@@ -218,7 +244,9 @@ internal static class OutlineCommand {
         return at < 0 ? value : value[(at + 1)..];
     }
 
-    private static void AddDomain(List<ReviewOutlineItem> items, string file, Domain domain) {
+    private static void AddDomain(List<ReviewOutlineItem> items, string file, CompileResult analyzed) {
+        var domain = analyzed.Domain!;
+        var commitPlan = analyzed.Analysis?.GetMetadata<CommitGroupPlanMetadata>(domain);
         Add(file, "domain", domain.Name, $"domain {domain.Name}"
             + (domain.Extensions.Count == 0 ? "" : $" uses {string.Join(", ", domain.Extensions)}"), null);
         foreach (var type in domain.Types) {
@@ -234,11 +262,11 @@ internal static class OutlineCommand {
                         foreach (var policy in entity.Policies)
                             Add(file, "policy", policy.Name, $"policy {policy.Name}", entity.Name);
                         foreach (var action in entity.Actions)
-                            AddAction(items, file, entity.Name, action);
+                            AddAction(items, file, entity.Name, null, action, commitPlan);
                         foreach (var stage in entity.Stages) {
                             Add(file, "stage", stage.Name, $"stage {stage.Name}", entity.Name);
                             foreach (var action in stage.Actions)
-                                AddAction(items, file, $"{entity.Name}.{stage.Name}", action);
+                                AddAction(items, file, entity.Name, stage.Name, action, commitPlan);
                             foreach (var policy in stage.Policies)
                                 Add(file, "policy", policy.Name, $"policy {policy.Name}", $"{entity.Name}.{stage.Name}");
                             foreach (var subscription in stage.Subscriptions)
@@ -283,12 +311,28 @@ internal static class OutlineCommand {
             items.Add(new ReviewOutlineItem(file, null, null, null, null, kind, name, signature, container));
     }
 
-    private static void AddAction(List<ReviewOutlineItem> items, string file, string entityScope, Poly.DomainModeling.Ontology.Action action) {
+    private static void AddAction(
+        List<ReviewOutlineItem> items,
+        string file,
+        string entityName,
+        string? stageName,
+        Poly.DomainModeling.Ontology.Action action,
+        CommitGroupPlanMetadata? commitPlan) {
         var parameters = string.Join(", ", action.Parameters.Select(parameter => $"{parameter.Name}: {parameter.Type.TypeName}"));
         var result = action.Result.Members.Count == 0 ? "" : $" -> {action.Result.Members[0].Type.TypeName}";
+        var entityScope = stageName is null ? entityName : $"{entityName}.{stageName}";
+        var writeFact = commitPlan?.FindActionWrite(entityName, action.Name, stageName);
+        var crossWrites = writeFact?.Writes
+            .Where(static write => write.CrossesAggregateBoundary)
+            .Select(static write =>
+                $"{write.DomainName}.{write.EntityName} via {write.EffectKind} root={write.AggregateRoot}")
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
         items.Add(new ReviewOutlineItem(
             file, null, null, null, null, "action", action.Name,
-            $"action {action.Name}({parameters}){result}", entityScope));
+            $"action {action.Name}({parameters}){result}", entityScope,
+            CrossesAggregateBoundary: writeFact?.CrossesAggregateBoundary,
+            CrossAggregateWrites: crossWrites is { Count: > 0 } ? crossWrites : null));
         AddActionInner(action);
 
         void AddActionInner(Poly.DomainModeling.Ontology.Action action) {

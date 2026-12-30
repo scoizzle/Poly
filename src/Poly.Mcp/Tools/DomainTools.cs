@@ -43,7 +43,8 @@ internal sealed record DomainOverviewData(
     [property: JsonPropertyName("primitiveCount")] int PrimitiveCount,
     [property: JsonPropertyName("relationshipCount")] int RelationshipCount,
     [property: JsonPropertyName("valueTypeCount")] int ValueTypeCount,
-    [property: JsonPropertyName("commitGroups")] IReadOnlyList<CommitGroupFact>? CommitGroups = null
+    [property: JsonPropertyName("commitGroups")] IReadOnlyList<CommitGroupFact>? CommitGroups = null,
+    [property: JsonPropertyName("actionWrites")] IReadOnlyList<ActionWriteFact>? ActionWrites = null
 );
 
 /// <summary>
@@ -114,7 +115,8 @@ internal sealed record AnalysisData(
     [property: JsonPropertyName("commitGroups")] IReadOnlyList<CommitGroupFact>? CommitGroups = null,
     [property: JsonPropertyName("diagnosticFacts")] IReadOnlyList<DiagnosticFact>? DiagnosticFacts = null,
     [property: JsonPropertyName("actionInvariants")] IReadOnlyList<ActionInvariantFact>? ActionInvariants = null,
-    [property: JsonPropertyName("guardClosedProperties")] IReadOnlyList<GuardClosedFact>? GuardClosedProperties = null
+    [property: JsonPropertyName("guardClosedProperties")] IReadOnlyList<GuardClosedFact>? GuardClosedProperties = null,
+    [property: JsonPropertyName("actionWrites")] IReadOnlyList<ActionWriteFact>? ActionWrites = null
 );
 
 /// <summary>
@@ -202,7 +204,7 @@ internal sealed record SubscriptionPlanFact(
     [property: JsonPropertyName("cycleTerminationProven")] bool CycleTerminationProven = true
 );
 
-/// <summary>One inferred commit group rooted at a producer observable and its inline subscriber steps.</summary>
+/// <summary>One inferred commit group rooted at a producer aggregate root observable and its inline subscriber steps.</summary>
 internal sealed record CommitGroupFact(
     [property: JsonPropertyName("commitGroup")] string CommitGroup,
     [property: JsonPropertyName("producerDomainName")] string ProducerDomainName,
@@ -214,7 +216,48 @@ internal sealed record CommitGroupFact(
     [property: JsonPropertyName("boundaryReason")] string? BoundaryReason,
     [property: JsonPropertyName("requiresCycleBackstop")] bool RequiresCycleBackstop,
     [property: JsonPropertyName("cycleTerminationProven")] bool CycleTerminationProven,
-    [property: JsonPropertyName("subscriberSteps")] IReadOnlyList<CommitGroupStepFact> SubscriberSteps
+    [property: JsonPropertyName("subscriberSteps")] IReadOnlyList<CommitGroupStepFact> SubscriberSteps,
+    [property: JsonPropertyName("producerAggregateRoot")] string? ProducerAggregateRoot = null,
+    [property: JsonPropertyName("memberObservables")] IReadOnlyList<CommitGroupObservableFact>? MemberObservables = null,
+    [property: JsonPropertyName("crossesAggregateBoundary")] bool CrossesAggregateBoundary = false,
+    [property: JsonPropertyName("crossAggregateWrites")] IReadOnlyList<CommitGroupWriteFact>? CrossAggregateWrites = null
+);
+
+internal sealed record CommitGroupObservableFact(
+    [property: JsonPropertyName("producerEntityName")] string ProducerEntityName,
+    [property: JsonPropertyName("producerAggregateRoot")] string ProducerAggregateRoot,
+    [property: JsonPropertyName("observableKind")] string ObservableKind,
+    [property: JsonPropertyName("observableName")] string ObservableName,
+    [property: JsonPropertyName("subscriptionIds")] IReadOnlyList<string> SubscriptionIds
+);
+
+internal sealed record CommitGroupWriteFact(
+    [property: JsonPropertyName("subscriptionId")] string SubscriptionId,
+    [property: JsonPropertyName("consumerDomainName")] string ConsumerDomainName,
+    [property: JsonPropertyName("consumerEntityName")] string ConsumerEntityName,
+    [property: JsonPropertyName("consumerStageName")] string? ConsumerStageName,
+    [property: JsonPropertyName("consumerAggregateRoot")] string ConsumerAggregateRoot,
+    [property: JsonPropertyName("targetDomainName")] string TargetDomainName,
+    [property: JsonPropertyName("targetEntityName")] string TargetEntityName,
+    [property: JsonPropertyName("targetAggregateRoot")] string TargetAggregateRoot,
+    [property: JsonPropertyName("effectKind")] string EffectKind
+);
+
+internal sealed record ActionWriteFact(
+    [property: JsonPropertyName("entityName")] string EntityName,
+    [property: JsonPropertyName("actionName")] string ActionName,
+    [property: JsonPropertyName("stageName")] string? StageName,
+    [property: JsonPropertyName("aggregateRoot")] string AggregateRoot,
+    [property: JsonPropertyName("crossesAggregateBoundary")] bool CrossesAggregateBoundary,
+    [property: JsonPropertyName("writes")] IReadOnlyList<AggregateWriteTargetFact> Writes
+);
+
+internal sealed record AggregateWriteTargetFact(
+    [property: JsonPropertyName("domainName")] string DomainName,
+    [property: JsonPropertyName("entityName")] string EntityName,
+    [property: JsonPropertyName("aggregateRoot")] string AggregateRoot,
+    [property: JsonPropertyName("effectKind")] string EffectKind,
+    [property: JsonPropertyName("crossesAggregateBoundary")] bool CrossesAggregateBoundary
 );
 
 internal sealed record CommitGroupStepFact(
@@ -320,13 +363,17 @@ internal sealed class QueryTool(ISessionStore store, ILogger<QueryTool> logger) 
 
         var overview = DomainQueries.Overview(state.Domain);
         var entityNames = DomainQueries.ListEntities(state.Domain);
-        var overviewPlan = state.LatestAnalysis?.GetMetadata<DomainSubscriptionPlanMetadata>(state.Domain);
-        var overviewGroups = BuildCommitGroups(overviewPlan?.Entries ?? []);
+        var overviewGroups = state.LatestAnalysis is null
+            ? []
+            : BuildCommitGroups(state.LatestAnalysis, state.Domain);
+        var overviewPlan = state.LatestAnalysis?.GetMetadata<CommitGroupPlanMetadata>(state.Domain);
+        var overviewWrites = overviewPlan is null ? [] : BuildActionWrites(overviewPlan);
         var data = new DomainOverviewData(
             overview.Name, overview.EntityCount, entityNames,
             overview.PrimitiveTypeCount, overview.RelationshipCount,
             overview.ValueTypeCount,
-            overviewGroups.Count > 0 ? overviewGroups : null
+            overviewGroups.Count > 0 ? overviewGroups : null,
+            overviewWrites.Count > 0 ? overviewWrites : null
         );
 
         return new DomainToolResponse(
@@ -533,8 +580,9 @@ internal sealed class QueryTool(ISessionStore store, ILogger<QueryTool> logger) 
             }
         }
 
-        // Commit groups: one producer root observable with ordered inline subscriber steps.
-        var commitGroups = BuildCommitGroups(planEntries);
+        // Commit groups: one producer aggregate root observable with ordered inline subscriber steps.
+        var commitGroups = BuildCommitGroups(state.LatestAnalysis, state.Domain);
+        var actionWrites = BuildActionWrites(state.LatestAnalysis.GetMetadata<CommitGroupPlanMetadata>(state.Domain));
 
         var actionInvariants = new List<ActionInvariantFact>();
         var guardClosed = new List<GuardClosedFact>();
@@ -570,7 +618,8 @@ internal sealed class QueryTool(ISessionStore store, ILogger<QueryTool> logger) 
             DiagnosticFacts: summary.Findings?.Select(f => new DiagnosticFact(
                 f.Severity, f.Code, f.ElementPath, f.Message)).ToList() is { Count: > 0 } facts ? facts : null,
             ActionInvariants: actionInvariants.Count > 0 ? actionInvariants : null,
-            GuardClosedProperties: guardClosed.Count > 0 ? guardClosed : null
+            GuardClosedProperties: guardClosed.Count > 0 ? guardClosed : null,
+            ActionWrites: actionWrites.Count > 0 ? actionWrites : null
         );
 
         var message = summary.ErrorCount > 0
@@ -588,8 +637,55 @@ internal sealed class QueryTool(ISessionStore store, ILogger<QueryTool> logger) 
         );
     }
 
-    private static List<CommitGroupFact> BuildCommitGroups(IReadOnlyList<SubscriptionPlanEntry> planEntries) =>
-        planEntries
+    private static List<CommitGroupFact> BuildCommitGroups(AnalysisResult analysis, Domain domain) {
+        var plan = analysis.GetMetadata<CommitGroupPlanMetadata>(domain);
+        var subscriptionPlan = analysis.GetMetadata<DomainSubscriptionPlanMetadata>(domain);
+        var entriesById = (subscriptionPlan?.Entries ?? [])
+            .GroupBy(entry => entry.SubscriptionId, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+        if (plan is not null) {
+            return plan.CommitGroups.Select(group => {
+                var entries = group.SubscriptionIds
+                    .Select(id => entriesById.GetValueOrDefault(id))
+                    .Where(entry => entry is not null)
+                    .Select(entry => entry!)
+                    .ToList();
+                var firstEntry = entries.FirstOrDefault();
+                return new CommitGroupFact(
+                    CommitGroup: group.CommitGroup,
+                    ProducerDomainName: group.ProducerDomainName,
+                    ProducerEntityName: group.ProducerEntityName,
+                    ProducerContractName: firstEntry?.ProducerContractName,
+                    ObservableKind: group.ObservableKind.ToString(),
+                    ObservableName: group.ObservableName,
+                    IsBoundary: group.IsBoundary,
+                    BoundaryReason: group.BoundaryReason,
+                    RequiresCycleBackstop: group.RequiresCycleBackstop,
+                    CycleTerminationProven: group.CycleTerminationProven,
+                    SubscriberSteps: entries.Select(entry => ToStepFact(entry)).ToList(),
+                    ProducerAggregateRoot: group.ProducerAggregateRoot,
+                    MemberObservables: group.MemberObservables.Select(observable => new CommitGroupObservableFact(
+                        observable.ProducerEntityName,
+                        observable.ProducerAggregateRoot,
+                        observable.ObservableKind.ToString(),
+                        observable.ObservableName,
+                        observable.SubscriptionIds)).ToList(),
+                    CrossesAggregateBoundary: group.CrossesAggregateBoundary,
+                    CrossAggregateWrites: group.CrossAggregateWrites.Count == 0
+                        ? null
+                        : group.CrossAggregateWrites.Select(write => new CommitGroupWriteFact(
+                            write.SubscriptionId,
+                            write.ConsumerDomainName,
+                            write.ConsumerEntityName,
+                            write.ConsumerStageName,
+                            write.ConsumerAggregateRoot,
+                            write.TargetDomainName,
+                            write.TargetEntityName,
+                            write.TargetAggregateRoot,
+                            write.EffectKind)).ToList());
+            }).ToList();
+        }
+        return (subscriptionPlan?.Entries ?? [])
             .GroupBy(entry => entry.CommitGroup, StringComparer.Ordinal)
             .Select(group => {
                 var first = group.First();
@@ -604,24 +700,44 @@ internal sealed class QueryTool(ISessionStore store, ILogger<QueryTool> logger) 
                     BoundaryReason: group.Select(entry => entry.BoundaryReason).FirstOrDefault(reason => !string.IsNullOrEmpty(reason)),
                     RequiresCycleBackstop: group.Any(entry => entry.RequiresCycleBackstop),
                     CycleTerminationProven: group.All(entry => entry.CycleTerminationProven),
-                    SubscriberSteps: group.Select(entry => new CommitGroupStepFact(
-                        entry.SubscriptionId,
-                        entry.ConsumerDomainName,
-                        entry.ConsumerEntityName,
-                        entry.ConsumerStageName,
-                        entry.RelationshipName,
-                        entry.ObservableKind.ToString(),
-                        entry.ObservableName,
-                        entry.PeerBinding,
-                        entry.CarriedFields,
-                        entry.FiresOnCreate,
-                        entry.CommitGroup,
-                        entry.IsBoundary,
-                        entry.BoundaryReason,
-                        entry.RequiresCycleBackstop,
-                        entry.CycleTerminationProven)).ToList());
+                    SubscriberSteps: group.Select(entry => ToStepFact(entry)).ToList());
             })
             .ToList();
+    }
+
+    private static CommitGroupStepFact ToStepFact(SubscriptionPlanEntry entry) =>
+        new(
+            entry.SubscriptionId,
+            entry.ConsumerDomainName,
+            entry.ConsumerEntityName,
+            entry.ConsumerStageName,
+            entry.RelationshipName,
+            entry.ObservableKind.ToString(),
+            entry.ObservableName,
+            entry.PeerBinding,
+            entry.CarriedFields,
+            entry.FiresOnCreate,
+            entry.CommitGroup,
+            entry.IsBoundary,
+            entry.BoundaryReason,
+            entry.RequiresCycleBackstop,
+            entry.CycleTerminationProven);
+
+    private static List<ActionWriteFact> BuildActionWrites(CommitGroupPlanMetadata? plan) =>
+        plan is null
+            ? []
+            : plan.ActionWrites.Select(write => new ActionWriteFact(
+                write.EntityName,
+                write.ActionName,
+                write.StageName,
+                write.AggregateRoot,
+                write.CrossesAggregateBoundary,
+                write.Writes.Select(target => new AggregateWriteTargetFact(
+                    target.DomainName,
+                    target.EntityName,
+                    target.AggregateRoot,
+                    target.EffectKind,
+                    target.CrossesAggregateBoundary)).ToList())).ToList();
 
     // Read-only projection of ActionInvariantMetadata. Ordering is fixed: properties by name (ordinal),
     // constraints in the analysis' own order, postconditions in effect order, preconditions in policy order.

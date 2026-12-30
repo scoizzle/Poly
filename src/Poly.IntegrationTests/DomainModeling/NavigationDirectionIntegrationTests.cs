@@ -461,7 +461,9 @@ public sealed class NavigationDirectionIntegrationTests {
         await Assert.That(result.Success).IsTrue().Because(result.Errors is null ? "" : string.Join("; ", result.Errors));
         var program = result.Files!.Single(file => file.FileName == "Program.cs").Source;
         await Assert.That(program).Contains("public ParentReadDto(string v0, string v1, bool v2)");
-        await Assert.That(program).Contains("this.Children = (v2 ? [(ChildReadDto)null!] : []);");
+        await Assert.That(program).Contains("if (v2)");
+        await Assert.That(program).Contains("this.Children = [(ChildReadDto)null!];");
+        await Assert.That(program).Contains("this.Children = [];");
         await Assert.That(program).Contains("new ParentReadDto(__row.Parent.Id, __row.Parent.Name, __row.Parent.Children.Any())");
         await Assert.That(program).DoesNotContain("Take(1)");
         var diagnostics = CSharpCompilation.Create(

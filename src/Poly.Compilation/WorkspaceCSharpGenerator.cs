@@ -1016,17 +1016,31 @@ public static class WorkspaceCSharpGenerator {
             .ToList();
         var producerDomainLiteral = EscapeString(producer.Name);
         var entityLiteral = EscapeString(surface.Entity);
-        void EmitActivityOpen(string member) {
-            sb.AppendLine($"        using var __activity = PolyRuntimeTracing.StartCrossDomainCall(\"{producerDomainLiteral}\", \"{entityLiteral}\", \"{EscapeString(member)}\", ct);");
+        const string InlineAttribute =
+            "[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]";
+        string StartCall(string member) =>
+            $"PolyRuntimeTracing.StartCrossDomainCall(\"{producerDomainLiteral}\", \"{entityLiteral}\", \"{EscapeString(member)}\", ct)";
+        void EmitTracedMethodPair(string methodName, string taskType, string declarations, string arguments, string member) {
+            var escapedName = Escape(methodName);
+            var coreName = Escape(methodName + "Core");
+            sb.AppendLine();
+            sb.AppendLine($"    {InlineAttribute}");
+            sb.AppendLine($"    public {taskType} {escapedName}({declarations}) =>");
+            sb.AppendLine("        PolyRuntimeTracing.IsEnabled()");
+            sb.AppendLine($"            ? PolyRuntimeTracing.TraceAsync({StartCall(member)}, {coreName}({arguments}))");
+            sb.AppendLine($"            : {coreName}({arguments});");
+            sb.AppendLine();
+            sb.AppendLine($"    private async {taskType} {coreName}({declarations})");
+            sb.AppendLine("    {");
         }
-        void EmitActivityClose() {
+        void EmitCoreClose() {
             sb.AppendLine("    }");
         }
         void EmitKeyGuard(string resultType, string indent) {
             if (nullableKeyNames.Count == 0)
                 return;
             sb.AppendLine($"{indent}if ({string.Join(" || ", nullableKeyNames.Select(name => $"{name} is null"))})");
-            sb.AppendLine($"{indent}    return __activity.Complete({resultType}.Failure(DomainFailure.MissingTarget(\"{EscapeString(surface.Entity)} not found.\", \"{EscapeString(CrossDomainPorts.MissingTargetPath(key))}\")));");
+            sb.AppendLine($"{indent}    return {resultType}.Failure(DomainFailure.MissingTarget(\"{EscapeString(surface.Entity)} not found.\", \"{EscapeString(CrossDomainPorts.MissingTargetPath(key))}\"));");
         }
         var keyArgumentList = string.Join(", ", key.KeyFields.Select(field => Escape(field.Name)));
         var entityType = $"{producerNamespace}.{Escape(surface.Entity)}";
@@ -1042,10 +1056,8 @@ public static class WorkspaceCSharpGenerator {
             var arguments = string.Join(", ", parameters.Select(p => Escape(p.Name)).Append("ct"));
             var handlerName = Escape(DomainTypeMapping.ToPascalCase(action.Name)
                 + (key.KeyFields.Count == 1 ? "Async" : "ByKeyAsync"));
-            sb.AppendLine();
-            sb.AppendLine($"    public async Task<{resultType}> {Escape(CrossDomainPorts.ActionAsyncMethodName(action.Name))}({declarations})");
-            sb.AppendLine("    {");
-            EmitActivityOpen(action.Name);
+            EmitTracedMethodPair(CrossDomainPorts.ActionAsyncMethodName(action.Name),
+                $"Task<{resultType}>", declarations, arguments, action.Name);
             EmitKeyGuard(resultType, "        ");
             if (!action.IsReadOnly && includeCrossDomainReadCache)
                 sb.AppendLine("        CrossDomainReadCache.Invalidate();");
@@ -1053,7 +1065,7 @@ public static class WorkspaceCSharpGenerator {
             if (!action.IsReadOnly) {
                 sb.AppendLine($"        var transactionFailure = PolyRuntimeStorage.RequireAmbientTransaction(db, \"{EscapeString($"{surface.Entity}.{action.Name}")}\");");
                 sb.AppendLine("        if (transactionFailure is not null)");
-                sb.AppendLine($"            return __activity.Complete({resultType}.Failure(transactionFailure));");
+                sb.AppendLine($"            return {resultType}.Failure(transactionFailure);");
             }
             else {
                 sb.AppendLine("        PolyRuntimeStorage.JoinAmbientTransaction(db);");
@@ -1063,26 +1075,25 @@ public static class WorkspaceCSharpGenerator {
                 sb.AppendLine($"        var __result = await PolyRuntimeStorage.RunCommitGroupTransactionAsync(db, async () => await actions.{handlerName}({arguments}).ConfigureAwait(false), ct).ConfigureAwait(false);");
                 if (includeCrossDomainReadCache)
                     sb.AppendLine("        CrossDomainReadCache.Invalidate();");
-                sb.AppendLine("        return __activity.Complete(__result);");
+                sb.AppendLine("        return __result;");
             }
             else {
-                sb.AppendLine($"        return __activity.Complete(await actions.{handlerName}({arguments}).ConfigureAwait(false));");
+                sb.AppendLine($"        return await actions.{handlerName}({arguments}).ConfigureAwait(false);");
             }
-            EmitActivityClose();
+            EmitCoreClose();
         }
         foreach (var field in referencedFields) {
             var keyParameters = CrossDomainPorts.MethodParameters(key, []);
             var declarations = string.Join(", ", keyParameters.Select(p =>
                 $"{ContractTypeName(p.TypeName, owner)} {Escape(p.Name)}")
                 .Append("CancellationToken ct = default"));
+            var arguments = string.Join(", ", keyParameters.Select(p => Escape(p.Name)).Append("ct"));
             var fieldType = ContractTypeName(field.TypeName, owner) + (field.IsOptional ? "?" : "");
             var predicate = string.Join(" && ", key.KeyFields.Select(keyField =>
                 $"x.{Escape(DomainTypeMapping.ToPascalCase(keyField.Name))} == {Escape(keyField.Name)}"));
             var propertyName = Escape(DomainTypeMapping.ToPascalCase(field.Name));
-            sb.AppendLine();
-            sb.AppendLine($"    public async Task<DomainResult<{fieldType}>> {Escape(CrossDomainPorts.FieldAsyncMethodName(field.Name))}({declarations})");
-            sb.AppendLine("    {");
-            EmitActivityOpen(field.Name);
+            EmitTracedMethodPair(CrossDomainPorts.FieldAsyncMethodName(field.Name),
+                $"Task<DomainResult<{fieldType}>>", declarations, arguments, field.Name);
             EmitKeyGuard($"DomainResult<{fieldType}>", "        ");
             sb.AppendLine($"        var __cacheKey = CrossDomainReadCache.CacheKey(\"{EscapeString(entry.InterfaceName + ".Row")}\", {keyArgumentList});");
             sb.AppendLine($"        if (!CrossDomainReadCache.TryGet<{entityType}>(__cacheKey, out var row))");
@@ -1097,21 +1108,20 @@ public static class WorkspaceCSharpGenerator {
             sb.AppendLine("            row = __loaded;");
             sb.AppendLine("        }");
             sb.AppendLine("        if (row is null)");
-            sb.AppendLine($"            return __activity.Complete(DomainResult<{fieldType}>.Failure(DomainFailure.MissingTarget(\"{EscapeString(surface.Entity)} not found.\", \"{EscapeString(CrossDomainPorts.MissingTargetPath(key))}\")));");
-            sb.AppendLine($"        return __activity.Complete(DomainResult<{fieldType}>.Success(row.{propertyName}{(!field.IsOptional && fieldType != "string" && fieldType != "byte[]" && !fieldType.Contains("DateTime") ? "!" : "")}));");
-            EmitActivityClose();
+            sb.AppendLine($"            return DomainResult<{fieldType}>.Failure(DomainFailure.MissingTarget(\"{EscapeString(surface.Entity)} not found.\", \"{EscapeString(CrossDomainPorts.MissingTargetPath(key))}\"));");
+            sb.AppendLine($"        return DomainResult<{fieldType}>.Success(row.{propertyName}{(!field.IsOptional && fieldType != "string" && fieldType != "byte[]" && !fieldType.Contains("DateTime") ? "!" : "")});");
+            EmitCoreClose();
         }
         foreach (var policy in inMemoryPolicies.OrderBy(p => p, StringComparer.Ordinal)) {
             var keyParameters = CrossDomainPorts.MethodParameters(key, []);
             var declarations = string.Join(", ", keyParameters.Select(p =>
                 $"{ContractTypeName(p.TypeName, owner)} {Escape(p.Name)}")
                 .Append("CancellationToken ct = default"));
+            var arguments = string.Join(", ", keyParameters.Select(p => Escape(p.Name)).Append("ct"));
             var predicate = string.Join(" && ", key.KeyFields.Select(keyField =>
                 $"x.{Escape(DomainTypeMapping.ToPascalCase(keyField.Name))} == {Escape(keyField.Name)}"));
-            sb.AppendLine();
-            sb.AppendLine($"    public async Task<DomainResult<bool>> {Escape(CrossDomainPorts.PolicyAsyncMethodName(policy))}({declarations})");
-            sb.AppendLine("    {");
-            EmitActivityOpen(policy);
+            EmitTracedMethodPair(CrossDomainPorts.PolicyAsyncMethodName(policy),
+                "Task<DomainResult<bool>>", declarations, arguments, policy);
             EmitKeyGuard("DomainResult<bool>", "        ");
             sb.AppendLine($"        var __cacheKey = CrossDomainReadCache.CacheKey(\"{EscapeString(entry.InterfaceName + ".Row")}\", {keyArgumentList});");
             sb.AppendLine($"        if (!CrossDomainReadCache.TryGet<{entityType}>(__cacheKey, out var row))");
@@ -1126,9 +1136,9 @@ public static class WorkspaceCSharpGenerator {
             sb.AppendLine("            row = __loaded;");
             sb.AppendLine("        }");
             sb.AppendLine("        if (row is null)");
-            sb.AppendLine($"            return __activity.Complete(DomainResult<bool>.Failure(DomainFailure.MissingTarget(\"{EscapeString(surface.Entity)} not found.\", \"{EscapeString(CrossDomainPorts.MissingTargetPath(key))}\")));");
-            sb.AppendLine($"        return __activity.Complete(DomainResult<bool>.Success(row.{Escape(policy)}()));");
-            EmitActivityClose();
+            sb.AppendLine($"            return DomainResult<bool>.Failure(DomainFailure.MissingTarget(\"{EscapeString(surface.Entity)} not found.\", \"{EscapeString(CrossDomainPorts.MissingTargetPath(key))}\"));");
+            sb.AppendLine($"        return DomainResult<bool>.Success(row.{Escape(policy)}());");
+            EmitCoreClose();
         }
         foreach (var policy in queryPolicies) {
             var keyParameters = CrossDomainPorts.MethodParameters(key, []);
@@ -1138,21 +1148,19 @@ public static class WorkspaceCSharpGenerator {
             var arguments = string.Join(", ", keyParameters.Select(p => Escape(p.Name)).Append("ct"));
             var queryName = Escape(DomainTypeMapping.ToPascalCase(policy)
                 + (key.KeyFields.Count == 1 ? "Async" : "ByKeyAsync"));
-            sb.AppendLine();
-            sb.AppendLine($"    public async Task<DomainResult<bool>> {Escape(CrossDomainPorts.PolicyAsyncMethodName(policy))}({declarations})");
-            sb.AppendLine("    {");
-            EmitActivityOpen(policy);
+            EmitTracedMethodPair(CrossDomainPorts.PolicyAsyncMethodName(policy),
+                "Task<DomainResult<bool>>", declarations, arguments, policy);
             EmitKeyGuard("DomainResult<bool>", "        ");
             sb.AppendLine($"        var __cacheKey = CrossDomainReadCache.CacheKey(\"{EscapeString(entry.InterfaceName + ".Policy." + policy)}\", {keyArgumentList});");
             sb.AppendLine("        if (CrossDomainReadCache.TryGet<DomainResult<bool>>(__cacheKey, out var __cached))");
-            sb.AppendLine("            return __activity.Complete(__cached!);");
+            sb.AppendLine("            return __cached!;");
             sb.AppendLine("        using var db = _dbContextFactory();");
             sb.AppendLine("        PolyRuntimeStorage.JoinAmbientTransaction(db);");
             sb.AppendLine("        var queries = _queriesFactory(db);");
             sb.AppendLine($"        var __result = await queries.{queryName}({arguments}).ConfigureAwait(false);");
             sb.AppendLine("        CrossDomainReadCache.Set(__cacheKey, __result);");
-            sb.AppendLine("        return __activity.Complete(__result);");
-            EmitActivityClose();
+            sb.AppendLine("        return __result;");
+            EmitCoreClose();
         }
         sb.AppendLine("}");
         sb.AppendLine();
@@ -1494,7 +1502,7 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine();
         sb.AppendLine("    public async Task<IReadOnlyList<SubscriptionOutboxDelivery>> DrainAsync(IReadOnlySet<string> skipIdempotencyKeys, CancellationToken ct = default)");
         sb.AppendLine("    {");
-        sb.AppendLine($"        using var __activity = PolyRuntimeTracing.StartOutboxDrain(\"{EscapeString(hook.ProducerDomainName)}\", \"{producerEntityLiteral}\", \"{subscriptionId}\", ct);");
+        sb.AppendLine($"        using var activity = PolyRuntimeTracing.StartOutboxDrain(\"{EscapeString(hook.ProducerDomainName)}\", \"{producerEntityLiteral}\", \"{subscriptionId}\", ct);");
         var drainBody = new StringBuilder();
         drainBody.AppendLine("        ArgumentNullException.ThrowIfNull(skipIdempotencyKeys);");
         drainBody.AppendLine("        var blockedProducerKeys = new HashSet<string>(StringComparer.Ordinal);");
@@ -1725,10 +1733,10 @@ public static class WorkspaceCSharpGenerator {
         drainBody.AppendLine("            if (!madeProgress)");
         drainBody.AppendLine("                break;");
         drainBody.AppendLine("        }");
-        drainBody.AppendLine("        if (__activity.Activity is not null)");
+        drainBody.AppendLine("        if (activity.Activity is not null)");
         drainBody.AppendLine("        {");
-        drainBody.AppendLine("            var __failedDelivery = deliveries.FirstOrDefault(delivery => !delivery.Succeeded);");
-        drainBody.AppendLine("            __activity.CompleteOutcome(__failedDelivery is null ? null : __failedDelivery.Failure?.Kind.ToString() ?? \"failure\");");
+        drainBody.AppendLine("            var failedDelivery = deliveries.FirstOrDefault(delivery => !delivery.Succeeded);");
+        drainBody.AppendLine("            activity.CompleteOutcome(failedDelivery is null ? null : failedDelivery.Failure?.Kind.ToString() ?? \"failure\");");
         drainBody.AppendLine("        }");
         drainBody.AppendLine("        return deliveries;");
         foreach (var line in drainBody.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries))

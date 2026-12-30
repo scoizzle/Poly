@@ -127,23 +127,28 @@ public sealed class WorkspaceTracingCodegenTests {
         var integration = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceIntegration.cs").Text;
 
         await Assert.That(integration).Contains(
-            "using var __activity = PolyRuntimeTracing.StartCrossDomainCall(\"Billing\", \"Entitlement\", \"Bump\", ct);");
+            "System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)");
+        await Assert.That(integration).Contains("PolyRuntimeTracing.IsEnabled()");
         await Assert.That(integration).Contains(
-            "using var __activity = PolyRuntimeTracing.StartCrossDomainCall(\"Billing\", \"Entitlement\", \"Title\", ct);");
+            "? PolyRuntimeTracing.TraceAsync(PolyRuntimeTracing.StartCrossDomainCall(\"Billing\", \"Entitlement\", \"Bump\", ct), BumpAsyncCore(Id, ct))");
+        await Assert.That(integration).Contains(": BumpAsyncCore(Id, ct);");
         await Assert.That(integration).Contains(
-            "using var __activity = PolyRuntimeTracing.StartCrossDomainCall(\"Billing\", \"Entitlement\", \"Positive\", ct);");
+            "private async Task<DomainResult> BumpAsyncCore(string Id, CancellationToken ct = default)");
         await Assert.That(integration).Contains(
-            "using var __activity = PolyRuntimeTracing.StartCrossDomainCall(\"Billing\", \"Entitlement\", \"OwnerActive\", ct);");
+            "PolyRuntimeTracing.StartCrossDomainCall(\"Billing\", \"Entitlement\", \"Title\", ct)");
         await Assert.That(integration).Contains(
-            "return __activity.Complete(__cached!);");
+            "PolyRuntimeTracing.StartCrossDomainCall(\"Billing\", \"Entitlement\", \"Positive\", ct)");
         await Assert.That(integration).Contains(
-            "return __activity.Complete(DomainResult<bool>.Success(row.Positive()));");
+            "PolyRuntimeTracing.StartCrossDomainCall(\"Billing\", \"Entitlement\", \"OwnerActive\", ct)");
+        await Assert.That(integration).Contains("return __cached!;");
         await Assert.That(integration).Contains(
-            "return __activity.Complete(__result);");
+            "return DomainResult<bool>.Success(row.Positive());");
+        await Assert.That(integration).Contains("return __result;");
         await Assert.That(integration).Contains(
-            "return __activity.Complete(DomainResult<string>.Success(row.Title));");
+            "return DomainResult<string>.Success(row.Title);");
+        await Assert.That(integration).DoesNotContain("__activity");
         await Assert.That(integration).DoesNotContain("catch (Exception __exception)");
-        await Assert.That(integration).DoesNotContain("PolyRuntimeTracing.Complete(__activity");
+        await Assert.That(integration).DoesNotContain("PolyRuntimeTracing.Complete(");
 
         var diagnostics = ExportedCSharp.CompileWithWarningsAsErrors(
             "AccessAdapterTracingGenerated", GenerateFiles(compiled, plan));
@@ -160,15 +165,17 @@ public sealed class WorkspaceTracingCodegenTests {
         var integration = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceIntegration.cs").Text;
 
         await Assert.That(integration).Contains(
-            "using var __activity = PolyRuntimeTracing.StartOutboxDrain(\"Producer\", \"Run\", \"");
+            "using var activity = PolyRuntimeTracing.StartOutboxDrain(\"Producer\", \"Run\", \"");
         await Assert.That(integration).Contains(
-            "if (__activity.Activity is not null)");
+            "if (activity.Activity is not null)");
         await Assert.That(integration).Contains(
-            "var __failedDelivery = deliveries.FirstOrDefault(delivery => !delivery.Succeeded);");
+            "var failedDelivery = deliveries.FirstOrDefault(delivery => !delivery.Succeeded);");
         await Assert.That(integration).Contains(
-            "__activity.CompleteOutcome(__failedDelivery is null ? null : __failedDelivery.Failure?.Kind.ToString() ?? \"failure\");");
+            "activity.CompleteOutcome(failedDelivery is null ? null : failedDelivery.Failure?.Kind.ToString() ?? \"failure\");");
+        await Assert.That(integration).DoesNotContain("__activity");
+        await Assert.That(integration).DoesNotContain("__failedDelivery");
         await Assert.That(integration).DoesNotContain("catch (Exception __exception)");
-        await Assert.That(integration).DoesNotContain("PolyRuntimeTracing.Complete(__activity");
+        await Assert.That(integration).DoesNotContain("PolyRuntimeTracing.Complete(");
         await Assert.That(integration).Contains(
             "public async Task<IReadOnlyList<SubscriptionOutboxDelivery>> DrainAsync(IReadOnlySet<string> skipIdempotencyKeys, CancellationToken ct = default)");
 

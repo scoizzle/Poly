@@ -485,7 +485,7 @@ public sealed partial class MinimalApiGenerator {
                 cycleFailure))])),
     ];
 
-    private MethodDefinitionNode? BuildSubscriptionHandlerMethod(
+    private IReadOnlyList<MethodDefinitionNode>? BuildSubscriptionHandlerMethod(
         Entity entity,
         SubscriptionPlanEntry entry,
         IReadOnlyDictionary<string, ContractDependency> dependencies) {
@@ -728,17 +728,15 @@ public sealed partial class MinimalApiGenerator {
         }
         nodes.Add(new Return(SuccessExpression(domainResultType, true)));
 
-        var method = WithTracing(
-            new MethodDefinitionNode(
-                ConsumerActionMethodName(entity, entry),
-                taskType,
-                parameters,
-                new UsingStatement(
-                    new Assignment(groupVar, new Invoke(
-                        new Member(new NamedTypeReference("WorkspaceSubscriptionGroup", "Poly.Runtime"), "Enter"))),
-                    new Block(nodes, locals)),
-                IsAsync: true),
-            TracingStartCall("StartSubscription", includeCancellation: true, _domain.Name, entity.Name, entry.SubscriptionId));
+        var method = new MethodDefinitionNode(
+            ConsumerActionMethodName(entity, entry),
+            taskType,
+            parameters,
+            new UsingStatement(
+                new Assignment(groupVar, new Invoke(
+                    new Member(new NamedTypeReference("WorkspaceSubscriptionGroup", "Poly.Runtime"), "Enter"))),
+                new Block(nodes, locals)),
+            IsAsync: true);
         if (executeUpdate is null) {
             method = method with {
                 Attributes = [
@@ -748,6 +746,8 @@ public sealed partial class MinimalApiGenerator {
                 ],
             };
         }
-        return method;
+        return WithTracing(
+            method,
+            TracingStartCall("StartSubscription", includeCancellation: true, _domain.Name, entity.Name, entry.SubscriptionId));
     }
 }

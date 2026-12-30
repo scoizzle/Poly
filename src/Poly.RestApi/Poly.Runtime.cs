@@ -1644,6 +1644,33 @@ public static class PolyRuntimeTracing
     public static System.Diagnostics.ActivitySource Source { get; } = new(SourceName);
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public static bool IsEnabled() => Source.HasListeners();
+
+    public static async System.Threading.Tasks.Task<DomainResult> TraceAsync(Scope scope, System.Threading.Tasks.Task<DomainResult> task) {
+        try {
+            return scope.Complete(await task.ConfigureAwait(false));
+        } finally {
+            scope.Dispose();
+        }
+    }
+
+    public static async System.Threading.Tasks.Task<DomainResult<T>> TraceAsync<T>(Scope scope, System.Threading.Tasks.Task<DomainResult<T>> task) {
+        try {
+            return scope.Complete(await task.ConfigureAwait(false));
+        } finally {
+            scope.Dispose();
+        }
+    }
+
+    public static async System.Threading.Tasks.Task<DomainFailure?> TraceAsync(Scope scope, System.Threading.Tasks.Task<DomainFailure?> task) {
+        try {
+            return scope.Complete(await task.ConfigureAwait(false));
+        } finally {
+            scope.Dispose();
+        }
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     public static Scope StartAction(string domain, string entity, string action, System.Threading.CancellationToken ct = default) =>
         Source.HasListeners() ? StartActionCore(domain, entity, action, ct) : default;
 

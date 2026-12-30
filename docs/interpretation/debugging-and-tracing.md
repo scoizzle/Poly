@@ -182,17 +182,29 @@ tracing.AddSource("Poly.Generated");
 | `subscription.{entity}.{subscriptionId}` | `StartSubscription` | `domain`, `entity`, `action={subscriptionId}` |
 | `outbox.drain` | `StartOutboxDrain` | `domain`, `entity`, `action={subscriptionId}` |
 
-Each generated handler opens a span with a single `using var` declaration scope
-(`PolyRuntimeTracing.Scope`). The scope's `Complete` helpers record `outcome`
-(`success` or the failure kind name) and set `ActivityStatusCode.Error` on returned
-failures. Disposing a scope whose outcome was never set records an unhandled path:
-when the execution's `CancellationToken` is canceled it sets `outcome="canceled"`
-and leaves the status unset; any other unhandled exception sets
-`outcome="exception"` with `ActivityStatusCode.Error` and the fixed description
-`exception`. No exception detail or event is recorded. Field values, entity IDs and
-user text are never tagged. Each `Start*` helper checks `Source.HasListeners()` first
-and returns the default scope with no activity, so tracing allocates nothing when no
-listener is attached. Activity parenting uses `Activity.Current` automatically.
+Generated handlers and workspace access adapters split into a non-async public
+fast-path wrapper and an unchanged private async `*Core` method. The wrapper is
+marked `AggressiveInlining` and evaluates
+`PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceAsync(PolyRuntimeTracing.Start*(...), Core(...)) : Core(...)`.
+With no listener attached only the false branch runs: the core task is returned
+directly with no scope, state machine, try/finally, lambda or closure, and no
+allocation. The same fast-path wrapper pattern wraps `HandlerSupport.SaveAsync`
+(its private core returns `PolyRuntimeStorage.SaveAsync(...)` directly) and each
+cross-domain access-adapter action, field and policy method; the workspace outbox
+drain and the synchronous `Save` helper still use a single idiomatic `using var
+activity = ...` scope. No generated local uses a `__activity` name.
+
+`TraceAsync` awaits the core task inside `try`/`finally`, calls
+`scope.Complete(result)` to record `outcome` (`success` or the failure kind name)
+and `ActivityStatusCode.Error` on returned failures, and disposes the scope. If
+the core task throws, `finally` disposes the scope: when the execution's
+`CancellationToken` is canceled it sets `outcome="canceled"` and leaves the
+status unset; any other unhandled exception sets `outcome="exception"` with
+`ActivityStatusCode.Error` and the fixed description `exception`. No exception
+detail or event is recorded. Field values, entity IDs and user text are never
+tagged. Each `Start*` helper also checks `Source.HasListeners()` and returns the
+default scope with no activity, so tracing allocates nothing when no listener is
+attached. Activity parenting uses `Activity.Current` automatically.
 
 ## Level 1: VmDebugger (Recommended for Interactive Use)
 

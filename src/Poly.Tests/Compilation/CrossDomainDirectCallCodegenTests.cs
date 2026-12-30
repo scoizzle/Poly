@@ -111,10 +111,14 @@ public sealed class CrossDomainDirectCallCodegenTests {
         await Assert.That(integration).Contains(
             "PolyRuntimeStorage.RunCommitGroupTransactionAsync(db, async () => await actions.BumpAsync(Id, ct).ConfigureAwait(false), ct)");
         await Assert.That(integration).Contains(
-            "public async Task<DomainResult<string>> ReadTitleAsync(string Id, CancellationToken ct = default)");
+            "public Task<DomainResult<string>> ReadTitleAsync(string Id, CancellationToken ct = default) =>");
+        await Assert.That(integration).Contains(
+            "private async Task<DomainResult<string>> ReadTitleAsyncCore(string Id, CancellationToken ct = default)");
         await Assert.That(integration).Contains("db.Set<global::Billing.Entitlement>()");
         await Assert.That(integration).Contains(".SingleOrDefaultAsync(x => x.Id == Id, ct)");
-        await Assert.That(integration).Contains("return __activity.Complete(DomainResult<bool>.Success(row.Positive()));");
+        await Assert.That(integration).Contains("return DomainResult<bool>.Success(row.Positive());");
+        await Assert.That(integration).Contains(
+            "PolyRuntimeTracing.StartCrossDomainCall(\"Billing\", \"Entitlement\", \"Positive\", ct)");
         await Assert.That(integration).DoesNotContain("OperationsAdapter");
 
         var host = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceHost.cs").Text;

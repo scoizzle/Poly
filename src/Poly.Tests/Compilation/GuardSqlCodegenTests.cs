@@ -127,8 +127,8 @@ public sealed class GuardSqlCodegenTests {
     public async Task ClientGuard_EvaluatedBeforeQuery_AndEntityActionEvaluatesStateAndCollectionGuards() {
         var source = FileSource(GuardClient, "GuardClientHandlers.cs");
         var ledgerSource = FileSource(GuardClient, "Ledger.cs");
-        var addBefore = MethodSource(source, "AddBeforeAsync(string id", "\n    }\n");
-        var addAfter = MethodSource(source, "AddAfterAsync(string id", "\n    }\n");
+        var addBefore = MethodSource(source, "AddBeforeAsyncCore(string id", "\n    }\n");
+        var addAfter = MethodSource(source, "AddAfterAsyncCore(string id", "\n    }\n");
 
         foreach (var method in new[] { addBefore, addAfter }) {
             await Assert.That(method).DoesNotContain("AnyAsync");
@@ -145,7 +145,8 @@ public sealed class GuardSqlCodegenTests {
             await Assert.That(CountOccurrences(method, ".SingleOrDefaultAsync")).IsEqualTo(1);
             await Assert.That(CountOccurrences(method, "DomainFailure.MissingTarget")).IsEqualTo(1);
             await Assert.That(method).Contains("if (!result.IsSuccess)");
-            await Assert.That(method).Contains("return __activity.Complete(result);");
+            await Assert.That(method).Contains("return result;");
+            await Assert.That(method).DoesNotContain("__activity");
             // The state and collection guards are evaluated by the entity action, not the handler.
             await Assert.That(method).DoesNotContain("blocked by guard 'status");
             await Assert.That(method).DoesNotContain("blocked by guard 'none entries");

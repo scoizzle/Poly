@@ -1,10 +1,9 @@
-using Poly.Extensions.Storage;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
-using Microsoft.CodeAnalysis.CSharp;
-using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 using Poly.Compilation;
 using Poly.DomainModeling;
@@ -12,6 +11,7 @@ using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology;
 using Poly.Extensions.Product;
+using Poly.Extensions.Storage;
 
 using CompileMode = Poly.Compilation.CompileMode;
 using Compiler = Poly.Compilation.HostCompilation;
@@ -1784,11 +1784,13 @@ public partial class MinimalApiGeneratorTests {
         string MethodText(string name) => root.DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Single(method => method.Identifier.ValueText == name).ToString();
 
-        await Assert.That(MethodText("CheckAsync")).DoesNotContain("SaveAsync");
-        await Assert.That(MethodText("CheckAsync")).DoesNotContain("EntityState");
-        await Assert.That(MethodText("BumpAsync")).Contains("SaveAsync");
-        await Assert.That(MethodText("InvokeBumpAsync")).Contains("SaveAsync");
-        await Assert.That(MethodText("FanOutAsync")).Contains("SaveAsync");
+        foreach (var name in new[] { "CheckAsync", "BumpAsync", "InvokeBumpAsync", "FanOutAsync" })
+            await Assert.That(MethodText(name)).Contains($"{name}Core(");
+        await Assert.That(MethodText("CheckAsyncCore")).DoesNotContain("SaveAsync");
+        await Assert.That(MethodText("CheckAsyncCore")).DoesNotContain("EntityState");
+        await Assert.That(MethodText("BumpAsyncCore")).Contains("SaveAsync");
+        await Assert.That(MethodText("InvokeBumpAsyncCore")).Contains("SaveAsync");
+        await Assert.That(MethodText("FanOutAsyncCore")).Contains("SaveAsync");
 
         // Per domain only the unique metadata holder remains; the generic save/unique helpers and
         // the single SaveChanges path live once in Poly.Runtime.PolyRuntimeStorage.

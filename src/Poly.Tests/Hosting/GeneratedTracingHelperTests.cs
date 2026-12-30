@@ -55,6 +55,12 @@ public sealed class GeneratedTracingHelperTests {
             await Assert.That(body).Contains("Source.HasListeners()");
             await Assert.That(body).Contains("default");
         }
+        await Assert.That(helper).Contains("public static bool IsEnabled() => Source.HasListeners();");
+        await Assert.That(helper).Contains("public static async System.Threading.Tasks.Task<DomainResult> TraceAsync(Scope scope, System.Threading.Tasks.Task<DomainResult> task)");
+        await Assert.That(helper).Contains("public static async System.Threading.Tasks.Task<DomainResult<T>> TraceAsync<T>(Scope scope, System.Threading.Tasks.Task<DomainResult<T>> task)");
+        await Assert.That(helper).Contains("public static async System.Threading.Tasks.Task<DomainFailure?> TraceAsync(Scope scope, System.Threading.Tasks.Task<DomainFailure?> task)");
+        await Assert.That(helper.Split("scope.Complete(await task.ConfigureAwait(false))").Length - 1).IsEqualTo(3);
+        await Assert.That(helper.Split("scope.Dispose();").Length - 1).IsEqualTo(3);
     }
 
     [Test]
@@ -90,12 +96,45 @@ public sealed class GeneratedTracingHelperTests {
             var tracing = assembly.GetType("Poly.Runtime.PolyRuntimeTracing")!;
             await Assert.That(tracing.GetField("SourceName")!.GetRawConstantValue()).IsEqualTo("Poly.Generated");
             var startAction = tracing.GetMethod("StartAction", BindingFlags.Public | BindingFlags.Static)!;
+            var isEnabled = tracing.GetMethod("IsEnabled", BindingFlags.Public | BindingFlags.Static)!;
             var scopeType = tracing.GetNestedType("Scope", BindingFlags.Public)!;
             var activityProperty = scopeType.GetProperty("Activity")!;
             var dispose = scopeType.GetMethod("Dispose", BindingFlags.Public | BindingFlags.Instance)!;
 
+            var resultType = assembly.GetType("Poly.Runtime.DomainResult")!;
+            var failureType = assembly.GetType("Poly.Runtime.DomainFailure")!;
+            var genericResultDefinition = assembly.GetType("Poly.Runtime.DomainResult`1")!;
+            var genericResultType = genericResultDefinition.MakeGenericType(typeof(string));
+            var traceMethods = tracing.GetMethods(BindingFlags.Public | BindingFlags.Static)
+                .Where(method => method.Name == "TraceAsync")
+                .ToList();
+            var traceResult = traceMethods.Single(method => !method.IsGenericMethod
+                && method.GetParameters()[1].ParameterType == typeof(Task<>).MakeGenericType(resultType));
+            var traceGeneric = traceMethods.Single(method => method.IsGenericMethod).MakeGenericMethod(typeof(string));
+            var traceFailure = traceMethods.Single(method => !method.IsGenericMethod
+                && method.GetParameters()[1].ParameterType == typeof(Task<>).MakeGenericType(failureType));
+
+            object MakeTask(Type type, object? value) =>
+                typeof(Task).GetMethod(nameof(Task.FromResult))!.MakeGenericMethod(type).Invoke(null, [value])!;
+            object MakeFaultedTask(Type type, Exception exception) =>
+                typeof(Task).GetMethods()
+                    .Single(method => method.Name == nameof(Task.FromException) && method.IsGenericMethodDefinition
+                        && method.GetParameters().Length == 1
+                        && method.GetParameters()[0].ParameterType == typeof(Exception))
+                    .MakeGenericMethod(type).Invoke(null, [exception])!;
+            async Task<object?> Await(object task) {
+                await (Task)task;
+                return task.GetType().GetProperty("Result")!.GetValue(task);
+            }
+
+            await Assert.That((bool)isEnabled.Invoke(null, null)!).IsFalse();
             var inactive = startAction.Invoke(null, ["Shop", "Order", "Place", CancellationToken.None]);
             await Assert.That(inactive).IsNotNull();
+            await Assert.That(activityProperty.GetValue(inactive)).IsNull();
+
+            var success = resultType.GetMethod("Success", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, null);
+            var inactiveResult = await Await(traceResult.Invoke(null, [inactive, MakeTask(resultType, success)])!);
+            await Assert.That(inactiveResult).IsSameReferenceAs(success);
             await Assert.That(activityProperty.GetValue(inactive)).IsNull();
 
             using var listener = new ActivityListener {
@@ -104,6 +143,80 @@ public sealed class GeneratedTracingHelperTests {
                 SampleUsingParentId = static (ref ActivityCreationOptions<string> _) => ActivitySamplingResult.AllDataAndRecorded,
             };
             ActivitySource.AddActivityListener(listener);
+            await Assert.That((bool)isEnabled.Invoke(null, null)!).IsTrue();
+
+            var failure = failureType.GetMethod("Constraint", BindingFlags.Public | BindingFlags.Static)!
+                .Invoke(null, ["secret user text", null, null]);
+            var failureResult = resultType.GetMethod("Failure", BindingFlags.Public | BindingFlags.Static,
+                [failureType])!.Invoke(null, [failure]);
+
+            var tracedScope = startAction.Invoke(null, ["Shop", "Order", "Place", CancellationToken.None]);
+            var tracedActivity = (Activity?)activityProperty.GetValue(tracedScope);
+            var tracedResult = await Await(traceResult.Invoke(null, [tracedScope, MakeTask(resultType, success)])!);
+            await Assert.That(tracedResult).IsSameReferenceAs(success);
+            await Assert.That(tracedActivity!.GetTagItem("outcome")).IsEqualTo("success");
+            await Assert.That(tracedActivity.IsStopped).IsTrue();
+
+            var tracedFailureScope = startAction.Invoke(null, ["Shop", "Order", "Place", CancellationToken.None]);
+            var tracedFailureActivity = (Activity?)activityProperty.GetValue(tracedFailureScope);
+            var tracedFailureResult = await Await(traceResult.Invoke(null, [tracedFailureScope, MakeTask(resultType, failureResult)])!);
+            await Assert.That(tracedFailureResult).IsSameReferenceAs(failureResult);
+            await Assert.That(tracedFailureActivity!.GetTagItem("outcome")).IsEqualTo("Constraint");
+            await Assert.That(tracedFailureActivity.Status).IsEqualTo(ActivityStatusCode.Error);
+
+            var saveSuccessScope = startAction.Invoke(null, ["Shop", "Order", "Save", CancellationToken.None]);
+            var saveSuccessActivity = (Activity?)activityProperty.GetValue(saveSuccessScope);
+            var saveNullResult = await Await(traceFailure.Invoke(null, [saveSuccessScope, MakeTask(failureType, null)])!);
+            await Assert.That(saveNullResult).IsNull();
+            await Assert.That(saveSuccessActivity!.GetTagItem("outcome")).IsEqualTo("success");
+
+            var saveFailureScope = startAction.Invoke(null, ["Shop", "Order", "Save", CancellationToken.None]);
+            var saveFailureActivity = (Activity?)activityProperty.GetValue(saveFailureScope);
+            var saveFailureResult = await Await(traceFailure.Invoke(null, [saveFailureScope, MakeTask(failureType, failure)])!);
+            await Assert.That(saveFailureResult).IsSameReferenceAs(failure);
+            await Assert.That(saveFailureActivity!.GetTagItem("outcome")).IsEqualTo("Constraint");
+            await Assert.That(saveFailureActivity.Status).IsEqualTo(ActivityStatusCode.Error);
+
+            var genericResult = genericResultType.GetMethod("Success", BindingFlags.Public | BindingFlags.Static)!
+                .Invoke(null, ["value"]);
+            var genericScope = startAction.Invoke(null, ["Shop", "Order", "Read", CancellationToken.None]);
+            var genericActivity = (Activity?)activityProperty.GetValue(genericScope);
+            var genericTraceResult = await Await(traceGeneric.Invoke(null,
+                [genericScope, MakeTask(genericResultType, genericResult)])!);
+            await Assert.That(genericTraceResult).IsSameReferenceAs(genericResult);
+            await Assert.That(genericActivity!.GetTagItem("outcome")).IsEqualTo("success");
+
+            var exceptionTraceScope = startAction.Invoke(null, ["Shop", "Order", "Throw", CancellationToken.None]);
+            var exceptionTraceActivity = (Activity?)activityProperty.GetValue(exceptionTraceScope);
+            var thrown = false;
+            try {
+                await Await(traceResult.Invoke(null, [exceptionTraceScope,
+                    MakeFaultedTask(resultType, new InvalidOperationException("secret user text"))])!);
+            }
+            catch (InvalidOperationException) {
+                thrown = true;
+            }
+            await Assert.That(thrown).IsTrue();
+            await Assert.That(exceptionTraceActivity!.GetTagItem("outcome")).IsEqualTo("exception");
+            await Assert.That(exceptionTraceActivity.Status).IsEqualTo(ActivityStatusCode.Error);
+            await Assert.That(exceptionTraceActivity.StatusDescription).IsEqualTo("exception");
+            await Assert.That(exceptionTraceActivity.Events.Any()).IsFalse();
+
+            var canceledTraceScope = startAction.Invoke(null,
+                ["Shop", "Order", "Cancel", new CancellationToken(canceled: true)]);
+            var canceledTraceActivity = (Activity?)activityProperty.GetValue(canceledTraceScope);
+            var canceled = false;
+            try {
+                await Await(traceResult.Invoke(null, [canceledTraceScope,
+                    MakeFaultedTask(resultType, new OperationCanceledException())])!);
+            }
+            catch (OperationCanceledException) {
+                canceled = true;
+            }
+            await Assert.That(canceled).IsTrue();
+            await Assert.That(canceledTraceActivity!.GetTagItem("outcome")).IsEqualTo("canceled");
+            await Assert.That(canceledTraceActivity.Status).IsNotEqualTo(ActivityStatusCode.Error);
+            await Assert.That(canceledTraceActivity.StatusDescription).IsNull();
 
             var scope = startAction.Invoke(null, ["Shop", "Order", "Place", CancellationToken.None]);
             var activity = (Activity?)activityProperty.GetValue(scope);
@@ -113,12 +226,9 @@ public sealed class GeneratedTracingHelperTests {
             await Assert.That(activity.GetTagItem("entity")).IsEqualTo("Order");
             await Assert.That(activity.GetTagItem("action")).IsEqualTo("Place");
 
-            var resultType = assembly.GetType("Poly.Runtime.DomainResult")!;
-            var failureType = assembly.GetType("Poly.Runtime.DomainFailure")!;
             var completeResult = scopeType.GetMethods(BindingFlags.Public | BindingFlags.Instance)
                 .Single(method => method.Name == "Complete"
                     && method.GetParameters()[0].ParameterType == resultType);
-            var success = resultType.GetMethod("Success", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, null);
             await Assert.That(completeResult.Invoke(scope, [success])).IsSameReferenceAs(success);
             await Assert.That(activity.GetTagItem("outcome")).IsEqualTo("success");
             await Assert.That(activity.Status).IsNotEqualTo(ActivityStatusCode.Error);
@@ -126,10 +236,6 @@ public sealed class GeneratedTracingHelperTests {
 
             var failedScope = startAction.Invoke(null, ["Shop", "Order", "Place", CancellationToken.None]);
             var failed = (Activity?)activityProperty.GetValue(failedScope);
-            var failure = failureType.GetMethod("Constraint", BindingFlags.Public | BindingFlags.Static)!
-                .Invoke(null, ["secret user text", null, null]);
-            var failureResult = resultType.GetMethod("Failure", BindingFlags.Public | BindingFlags.Static,
-                [failureType])!.Invoke(null, [failure]);
             completeResult.Invoke(failedScope, [failureResult]);
             await Assert.That(failed!.GetTagItem("outcome")).IsEqualTo("Constraint");
             await Assert.That(failed.Status).IsEqualTo(ActivityStatusCode.Error);

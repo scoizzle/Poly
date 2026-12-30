@@ -124,76 +124,40 @@ public sealed partial class MinimalApiGenerator {
         return new Invoke(new Member(new NamedTypeReference("PolyRuntimeTracing", "Poly.Runtime"), method), nodes.ToArray());
     }
 
-    private static MethodDefinitionNode WithTracing(MethodDefinitionNode method, Node startCall) {
+    private static AttributeNode AggressiveInliningAttribute() => new(
+        "System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)",
+        []);
+
+    /// <summary>Splits a handler into a non-async listener-gated wrapper and an unchanged private async core.
+    /// With no listener attached the wrapper calls the core directly with no scope, state machine or
+    /// try/finally, so tracing costs effectively nothing.</summary>
+    private static IReadOnlyList<MethodDefinitionNode> WithTracing(MethodDefinitionNode method, Node startCall) {
         var body = method.Body ?? throw new InvalidOperationException($"Generated method '{method.Name}' has no body to trace.");
-        var wrapped = new Block([
-            new UsingStatement(
-                new Assignment(new Variable("__activity"), startCall),
-                RewriteReturnsWithTracing(body),
-                IsDeclaration: true),
+        var coreName = method.Name + "Core";
+        Invoke CoreCall() => new(
+            new Member(new ThisReference(), coreName),
+            [.. (method.Parameters ?? []).Select(parameter => (Node)new Variable(parameter.Name))]);
+        var wrapperBody = new Block([
+            new Return(new Conditional(
+                new Invoke(new Member(new NamedTypeReference("PolyRuntimeTracing", "Poly.Runtime"), "IsEnabled")),
+                new Invoke(
+                    new Member(new NamedTypeReference("PolyRuntimeTracing", "Poly.Runtime"), "TraceAsync"),
+                    startCall,
+                    CoreCall()),
+                CoreCall())),
         ]);
-        EnsureReturnsWrapped(method.Name, wrapped);
-        return method with { Body = wrapped };
-    }
-
-    /// <summary>Fails closed when a future statement container still leaves a value-carrying
-    /// <c>Return</c> unwrapped by <see cref="RewriteReturnsWithTracing"/>, which would drop its outcome.</summary>
-    private static void EnsureReturnsWrapped(string methodName, Node node) {
-        if (node is Lambda)
-            return;
-        if (node is Return { Value: { } value } && !IsTracingComplete(value))
-            throw new InvalidOperationException(
-                $"Generated method '{methodName}' has a Return not wrapped in __activity.Complete(...).");
-        foreach (var child in node.Children)
-            EnsureReturnsWrapped(methodName, child);
-    }
-
-    private static bool IsTracingComplete(Node node) =>
-        node is Invoke {
-            Delegate: Member {
-                MemberName: "Complete",
-                Value: Variable { Name: "__activity" },
-            },
-            Arguments.Length: 1,
+        var wrapper = method with {
+            Body = wrapperBody,
+            IsAsync = false,
+            Attributes = [AggressiveInliningAttribute()],
         };
-
-    /// <summary>Wraps every method-level return value in <c>__activity.Complete</c>, leaving
-    /// lambda bodies alone so shared-transaction lambdas keep their inner returns.</summary>
-    private static Node RewriteReturnsWithTracing(Node node) => node switch {
-        Lambda => node,
-        Block block => new Block(block.Nodes.Select(RewriteReturnsWithTracing), block.Variables),
-        Return { Value: { } value } ret => ret with {
-            Value = new Invoke(
-                new Member(new Variable("__activity"), "Complete"),
-                [RewriteReturnsWithTracing(value)]),
-        },
-        IfStatement ifStatement => ifStatement with {
-            ThenBranch = RewriteReturnsWithTracing(ifStatement.ThenBranch),
-            ElseBranch = ifStatement.ElseBranch is null ? null : RewriteReturnsWithTracing(ifStatement.ElseBranch),
-        },
-        UsingStatement usingStatement => usingStatement with {
-            Resource = RewriteReturnsWithTracing(usingStatement.Resource),
-            Body = RewriteReturnsWithTracing(usingStatement.Body),
-        },
-        TryCatchFinally tryCatch => tryCatch with {
-            TryBlock = RewriteReturnsWithTracing(tryCatch.TryBlock),
-            CatchClauses = tryCatch.CatchClauses?.Select(clause => clause with {
-                Body = RewriteReturnsWithTracing(clause.Body),
-            }).ToList(),
-            FinallyBlock = tryCatch.FinallyBlock is null ? null : RewriteReturnsWithTracing(tryCatch.FinallyBlock),
-        },
-        ForEachLoop loop => loop with { Body = RewriteReturnsWithTracing(loop.Body) },
-        ForLoop loop => loop with { Body = RewriteReturnsWithTracing(loop.Body) },
-        WhileLoop loop => loop with { Body = RewriteReturnsWithTracing(loop.Body) },
-        DoWhileLoop loop => loop with { Body = RewriteReturnsWithTracing(loop.Body) },
-        SwitchStatement switchStatement => switchStatement with {
-            Cases = switchStatement.Cases.Select(item => item with {
-                Body = RewriteReturnsWithTracing(item.Body),
-            }).ToList(),
-            DefaultCase = switchStatement.DefaultCase is null ? null : RewriteReturnsWithTracing(switchStatement.DefaultCase),
-        },
-        _ => node,
-    };
+        var core = method with {
+            Name = coreName,
+            Body = body,
+            AccessModifier = Poly.Introspection.AccessModifier.Private,
+        };
+        return [wrapper, core];
+    }
 
     private sealed record BulkAssignment(string PropertyName, Node ValueNode, StorageColumn Column);
 
@@ -305,11 +269,11 @@ public sealed partial class MinimalApiGenerator {
             dependencyCalls.Add((ApplyMethodName(entity, entry), authored));
         }
         var dependencies = CollectContractDependencies(entity, dependencyCalls);
-        if (createsDirectly && BuildCreateHandlerMethod(entity, dbContextName, dependencies) is { } createMethod)
-            methods.Add(createMethod);
+        if (createsDirectly && BuildCreateHandlerMethod(entity, dbContextName, dependencies) is { } createMethods)
+            methods.AddRange(createMethods);
         foreach (var action in actions) {
-            if (BuildActionHandlerMethod(entity, action, dbContextName, dependencies) is { } method)
-                methods.Add(method);
+            if (BuildActionHandlerMethod(entity, action, dbContextName, dependencies) is { } actionMethods)
+                methods.AddRange(actionMethods);
             if (Refusal is not null)
                 return null;
         }
@@ -317,15 +281,15 @@ public sealed partial class MinimalApiGenerator {
         if (compositeKey is { Count: > 1 }) {
             foreach (var action in actions) {
                 if (BuildActionHandlerMethod(entity, action, dbContextName, dependencies, compositeKey,
-                        $"{DomainTypeMapping.ToPascalCase(action.Name)}ByKeyAsync") is { } keyMethod)
-                    methods.Add(keyMethod);
+                        $"{DomainTypeMapping.ToPascalCase(action.Name)}ByKeyAsync") is { } keyMethods)
+                    methods.AddRange(keyMethods);
                 if (Refusal is not null)
                     return null;
             }
         }
         foreach (var entry in subscriptionEntries) {
-            if (BuildSubscriptionHandlerMethod(entity, entry, dependencies) is { } subscriptionMethod)
-                methods.Add(subscriptionMethod);
+            if (BuildSubscriptionHandlerMethod(entity, entry, dependencies) is { } subscriptionMethods)
+                methods.AddRange(subscriptionMethods);
             if (Refusal is not null)
                 return null;
         }
@@ -412,7 +376,7 @@ public sealed partial class MinimalApiGenerator {
     private Parameter CancellationTokenParameter() =>
         new("ct", new NamedTypeReference(CancellationTokenTypeName), new Default());
 
-    private MethodDefinitionNode? BuildCreateHandlerMethod(Entity entity, string dbContextName,
+    private IReadOnlyList<MethodDefinitionNode>? BuildCreateHandlerMethod(Entity entity, string dbContextName,
         IReadOnlyDictionary<string, ContractDependency> dependencies) {
         var store = GetStorageEntity(entity);
         var key = RouteKeyFor(store);
@@ -680,7 +644,7 @@ public sealed partial class MinimalApiGenerator {
             new Block([new Return(new Invoke(new Member(returnType, "Failure"), failure))])));
     }
 
-    private MethodDefinitionNode? BuildActionHandlerMethod(Entity entity, BehaviorAction action, string dbContextName,
+    private IReadOnlyList<MethodDefinitionNode>? BuildActionHandlerMethod(Entity entity, BehaviorAction action, string dbContextName,
         IReadOnlyDictionary<string, ContractDependency> dependencies,
         IReadOnlyList<Property>? declaredKey = null, string? methodNameOverride = null) {
         var detachedReturn = PlanDetachedCreateReturn(entity, action);
@@ -789,7 +753,7 @@ public sealed partial class MinimalApiGenerator {
         var actionNodes = new List<Node>();
         var actionLocals = new List<Node>();
         var readsCrossDomainCache = false;
-        MethodDefinitionNode FinishAction() {
+        IReadOnlyList<MethodDefinitionNode> FinishAction() {
             if (sharesTransaction) {
                 var lambda = new Lambda([], new Block(actionNodes, actionLocals)) { IsAsync = true };
                 var call = new Invoke(
@@ -2057,10 +2021,9 @@ public sealed partial class MinimalApiGenerator {
                 AccessModifier: Poly.Introspection.AccessModifier.Private));
         }
 
-        var methods = new List<MethodDefinitionNode> {
-            BuildSharedSaveMethod(stringType, failureType, minted.Count > 0),
-            BuildSharedSaveSyncMethod(stringType, failureType, minted.Count > 0),
-        };
+        var methods = new List<MethodDefinitionNode>();
+        methods.AddRange(BuildSharedSaveMethods(stringType, failureType, minted.Count > 0));
+        methods.Add(BuildSharedSaveSyncMethod(stringType, failureType, minted.Count > 0));
 
         return new TypeDefinitionNode(
             HandlerSupportName(),
@@ -2073,29 +2036,52 @@ public sealed partial class MinimalApiGenerator {
         };
     }
 
-    private MethodDefinitionNode BuildSharedSaveMethod(Node stringType, Node failureType, bool hasMintedColumns) {
+    private IReadOnlyList<MethodDefinitionNode> BuildSharedSaveMethods(Node stringType, Node failureType, bool hasMintedColumns) {
         var db = new NamedTypeReference("DbContext");
         var dbVar = new Parameter("db", db);
         var entityParam = new Parameter("entity", stringType);
         var keyParam = new Parameter("key", new OptionalTypeReference(TypeReference.To(typeof(object))));
         var ctParam = new Parameter("ct", new NamedTypeReference("CancellationToken"));
+        var taskType = new NamedTypeReference("Task", TypeArguments: [failureType]);
         var args = new List<Node> {
             new Variable("db"), new Variable("entity"), new Variable("key"), new Variable("ct"),
             new Variable("UniqueColumns"), new Variable("UniqueIndexes"),
         };
         if (hasMintedColumns)
             args.Add(new Variable("MintedColumns"));
-        return new MethodDefinitionNode(
-            "SaveAsync",
-            new NamedTypeReference("Task", TypeArguments: [failureType]),
+        var core = new MethodDefinitionNode(
+            "SaveAsyncCore",
+            taskType,
             [dbVar, entityParam, keyParam, ctParam],
-            SaveTracingBody(
-                new Invoke(
-                    new Member(new NamedTypeReference("PolyRuntimeStorage", "Poly.Runtime"), "SaveAsync"), [.. args]),
-                isAsync: true),
-            IsAsync: true,
+            new Block([
+                new Return(new Invoke(
+                    new Member(new NamedTypeReference("PolyRuntimeStorage", "Poly.Runtime"), "SaveAsync"), [.. args])),
+            ]),
             IsStatic: true,
-            AccessModifier: Poly.Introspection.AccessModifier.Internal);
+            AccessModifier: Poly.Introspection.AccessModifier.Private);
+        Invoke CoreCall() => new(
+            new Member(new NamedTypeReference(HandlerSupportName()), "SaveAsyncCore"),
+            new Variable("db"), new Variable("entity"), new Variable("key"), new Variable("ct"));
+        var wrapper = new MethodDefinitionNode(
+            "SaveAsync",
+            taskType,
+            [dbVar, entityParam, keyParam, ctParam],
+            new Block([
+                new Return(new Conditional(
+                    new Invoke(new Member(new NamedTypeReference("PolyRuntimeTracing", "Poly.Runtime"), "IsEnabled")),
+                    new Invoke(
+                        new Member(new NamedTypeReference("PolyRuntimeTracing", "Poly.Runtime"), "TraceAsync"),
+                        new Invoke(
+                            new Member(new NamedTypeReference("PolyRuntimeTracing", "Poly.Runtime"), "StartCommit"),
+                            new Constant(_domain.Name), new Variable("entity"), new Variable("ct")),
+                        CoreCall()),
+                    CoreCall())),
+            ]),
+            IsStatic: true,
+            AccessModifier: Poly.Introspection.AccessModifier.Internal) {
+            Attributes = [AggressiveInliningAttribute()],
+        };
+        return [wrapper, core];
     }
 
     private MethodDefinitionNode BuildSharedSaveSyncMethod(Node stringType, Node failureType, bool hasMintedColumns) {
@@ -2109,33 +2095,23 @@ public sealed partial class MinimalApiGenerator {
         };
         if (hasMintedColumns)
             args.Add(new Variable("MintedColumns"));
+        var call = new Invoke(
+            new Member(new NamedTypeReference("PolyRuntimeStorage", "Poly.Runtime"), "Save"), [.. args]);
+        var startCall = new Invoke(
+            new Member(new NamedTypeReference("PolyRuntimeTracing", "Poly.Runtime"), "StartCommit"),
+            new Constant(_domain.Name), new Variable("entity"));
         return new MethodDefinitionNode(
             "Save",
             failureType,
             [dbVar, entityParam, keyParam],
-            SaveTracingBody(
-                new Invoke(
-                    new Member(new NamedTypeReference("PolyRuntimeStorage", "Poly.Runtime"), "Save"), [.. args]),
-                isAsync: false),
+            new Block([
+                new UsingStatement(
+                    new Assignment(new Variable("activity"), startCall),
+                    new Block([new Return(new Invoke(new Member(new Variable("activity"), "Complete"), [call]))]),
+                    IsDeclaration: true),
+            ]),
             IsStatic: true,
             AccessModifier: Poly.Introspection.AccessModifier.Internal);
-    }
-
-    private Node SaveTracingBody(Node call, bool isAsync) {
-        var value = isAsync ? ConfiguredAwait(call) : call;
-        var startArgs = new List<Node> { new Constant(_domain.Name), new Variable("entity") };
-        if (isAsync)
-            startArgs.Add(new Variable("ct"));
-        var startCall = new Invoke(
-            new Member(new NamedTypeReference("PolyRuntimeTracing", "Poly.Runtime"), "StartCommit"),
-            startArgs.ToArray());
-        var wrapped = new Invoke(new Member(new Variable("__activity"), "Complete"), [value]);
-        return new Block([
-            new UsingStatement(
-                new Assignment(new Variable("__activity"), startCall),
-                new Block([new Return(wrapped)]),
-                IsDeclaration: true),
-        ]);
     }
 
     private bool IsActionReadOnly(Entity entity, BehaviorAction action) =>

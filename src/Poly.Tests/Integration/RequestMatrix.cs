@@ -100,7 +100,7 @@ public static class RequestMatrix {
                 continue;
             var route = action.Name.ToLowerInvariant();
             var success = location is null ? None : await Send(() => side.InvokeAsync(location, route, action.Valid));
-            observations.Add(Observe($"{entity.Entity}.ActionSuccess", success, success.Status == 200));
+            observations.Add(Observe($"{entity.Entity}.ActionSuccess", success, success.Status == 204));
 
             if (action.Rejected is { } rejectedArguments) {
                 var rejected = location is null ? None : await Send(() => side.InvokeAsync(location, route, rejectedArguments));

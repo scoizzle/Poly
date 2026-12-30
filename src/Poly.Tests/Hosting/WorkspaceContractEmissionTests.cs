@@ -199,7 +199,7 @@ public sealed class WorkspaceContractEmissionTests {
         await Assert.That(typeNames.Contains("UsageCharge")).IsTrue();
 
         var detail = root.GetProperty("operations").EnumerateArray()
-            .Single(operation => operation.GetProperty("operationId").GetString() == "GetOrderAsync");
+            .Single(operation => operation.GetProperty("operationId").GetString() == "OrdersGetOrderAsync");
         await Assert.That(detail.GetProperty("notFoundNull").GetString()).IsEqualTo("orders.order_not_found");
     }
 
@@ -290,5 +290,67 @@ public sealed class WorkspaceContractEmissionTests {
             ("ApiClient.g.cs", File.ReadAllText(Path.Combine(outDir, HttpContractEmitter.ClientPath))),
         ]);
         await Assert.That(string.Join("\n", diagnostics.Select(diagnostic => diagnostic.ToString()))).IsEqualTo("");
+    }
+
+    [Test]
+    public async Task OperationIds_AreStableWhenCollidingDomainAndActionAreAdded() {
+        var dir = HostingTestSupport.TempDir();
+        Write(dir, "billing.poly", Billing);
+        Write(dir, "orders.poly", Orders);
+        var outDir = Path.Combine(dir, "out");
+
+        await Assert.That(Build(dir, outDir).Exit).IsEqualTo(0);
+
+        Dictionary<string, string> OperationIds(string output) {
+            using var operations = JsonDocument.Parse(
+                File.ReadAllText(Path.Combine(output, HttpContractEmitter.OperationsPath)));
+            return operations.RootElement.GetProperty("operations").EnumerateArray()
+                .ToDictionary(
+                    operation => $"{operation.GetProperty("domain").GetString()} " +
+                        $"{operation.GetProperty("method").GetString()} " +
+                        operation.GetProperty("path").GetString(),
+                    operation => operation.GetProperty("operationId").GetString()!,
+                    StringComparer.Ordinal);
+        }
+
+        HashSet<string> ClientMethods(string output) =>
+            Regex.Matches(File.ReadAllText(Path.Combine(output, HttpContractEmitter.ClientPath)),
+                    @"public async \S+ (\w+)\(")
+                .Select(match => match.Groups[1].Value)
+                .ToHashSet(StringComparer.Ordinal);
+
+        var baselineIds = OperationIds(outDir);
+        var baselineMethods = ClientMethods(outDir);
+        await Assert.That(baselineIds.Values).Contains("OrdersOrderRecordAsync");
+        await Assert.That(baselineMethods).Contains("OrdersOrderRecordAsync");
+
+        const string warehouse = "domain Warehouse\nuses sqlite\nuses http\n\n" +
+            "Parcel: entity key(Id) {\n  Id: Text\n  Label: Text\n  Record: action { assign Label to \"recorded\" }\n}\n";
+        Write(dir, "warehouse.poly", warehouse);
+        await Assert.That(Build(dir, outDir).Exit).IsEqualTo(0);
+        var withDomain = OperationIds(outDir);
+        var withDomainMethods = ClientMethods(outDir);
+        foreach (var (key, id) in baselineIds)
+            await Assert.That(withDomain[key]).IsEqualTo(id).Because(key);
+        foreach (var method in baselineMethods)
+            await Assert.That(withDomainMethods.Contains(method)).IsTrue().Because(method);
+        await Assert.That(withDomain.Values).Contains("WarehouseParcelRecordAsync");
+
+        var ordersWithCollidingAction = Orders.Replace(
+            "  AddLine: action (q: Number) -> Line { create in lines { Qty: q } }\n}",
+            "  AddLine: action (q: Number) -> Line { create in lines { Qty: q } }\n}\n\n" +
+            "Refund: entity key(Id) {\n  Id: Text\n  Label: Text\n  Record: action { assign Label to \"recorded\" }\n}\n",
+            StringComparison.Ordinal);
+        await Assert.That(ordersWithCollidingAction).Contains("Refund: entity");
+        Write(dir, "orders.poly", ordersWithCollidingAction);
+        await Assert.That(Build(dir, outDir).Exit).IsEqualTo(0);
+        var withAction = OperationIds(outDir);
+        var withActionMethods = ClientMethods(outDir);
+        foreach (var (key, id) in baselineIds)
+            await Assert.That(withAction[key]).IsEqualTo(id).Because(key);
+        foreach (var method in baselineMethods)
+            await Assert.That(withActionMethods.Contains(method)).IsTrue().Because(method);
+        await Assert.That(withAction.Values).Contains("OrdersOrderRecordAsync");
+        await Assert.That(withAction.Values).Contains("OrdersRefundRecordAsync");
     }
 }

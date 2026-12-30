@@ -184,7 +184,7 @@ public sealed class HttpContractClientRuntimeTests {
             """{"id":"ord_1","label":"First","level":"Writes","counter":7}""")));
         using var cts = new CancellationTokenSource();
 
-        var result = await harness.CallAsync("GetOrderAsync", "ord_1", cts.Token);
+        var result = await harness.CallAsync("OrdersGetOrderAsync", "ord_1", cts.Token);
 
         await Assert.That(harness.Request.Method).IsEqualTo("GET");
         await Assert.That(harness.Request.Path).IsEqualTo("/api/orders/ord_1");
@@ -206,7 +206,7 @@ public sealed class HttpContractClientRuntimeTests {
             return new HttpResponseMessage(HttpStatusCode.OK);
         });
         using var cts = new CancellationTokenSource();
-        var call = harness.CallAsync("GetOrderAsync", "ord_1", cts.Token);
+        var call = harness.CallAsync("OrdersGetOrderAsync", "ord_1", cts.Token);
         var handlerToken = await entered.Task;
         await Assert.That(handlerToken.CanBeCanceled).IsTrue();
 
@@ -224,7 +224,7 @@ public sealed class HttpContractClientRuntimeTests {
             """{"id":"ord_2","label":"New","level":"Documents","counter":0}""")));
         var request = harness.Contract("OrderDto", ("Label", "New"), ("EntitlementId", "ent_1"));
 
-        var result = await harness.CallAsync("CreateOrderAsync", request, CancellationToken.None);
+        var result = await harness.CallAsync("OrdersCreateOrderAsync", request, CancellationToken.None);
 
         await Assert.That(harness.Request.Method).IsEqualTo("POST");
         await Assert.That(harness.Request.Path).IsEqualTo("/api/orders");
@@ -239,15 +239,12 @@ public sealed class HttpContractClientRuntimeTests {
     }
 
     [Test]
-    public async Task VoidAction_Success_IgnoresNonJsonBody() {
-        var harness = new Harness((_, _) => Task.FromResult(
-            new HttpResponseMessage(HttpStatusCode.OK) {
-                Content = new StringContent("ok", Encoding.UTF8, "text/plain"),
-            }));
+    public async Task VoidAction_NoContent_Succeeds() {
+        var harness = new Harness((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent)));
         var request = harness.Contract("RecordDto", ("Charge", harness.Contract("UsageCharge", ("Meter", Enum.Parse(
             Client.Value.Assembly.GetType("Poly.Generated.Client.Meter")!, "Writes")), ("Quantity", 3L))));
 
-        await harness.CallAsync("RecordAsync", "ord_1", request, CancellationToken.None);
+        await harness.CallAsync("OrdersOrderRecordAsync", "ord_1", request, CancellationToken.None);
 
         await Assert.That(harness.Request.Method).IsEqualTo("POST");
         await Assert.That(harness.Request.Path).IsEqualTo("/api/orders/ord_1/record");
@@ -261,7 +258,7 @@ public sealed class HttpContractClientRuntimeTests {
             """{"title":"Bad Request","status":400,"detail":"counter must be positive","code":"orders.invalid" }""",
             "application/problem+json")));
 
-        var exception = await CaptureAsync(() => harness.CallAsync("GetOrderAsync", "ord_1", CancellationToken.None));
+        var exception = await CaptureAsync(() => harness.CallAsync("OrdersGetOrderAsync", "ord_1", CancellationToken.None));
 
         await Assert.That(exception.GetType().Name).IsEqualTo("PolyApiException");
         await Assert.That(harness.Property(exception, "StatusCode")).IsEqualTo(400);
@@ -277,7 +274,7 @@ public sealed class HttpContractClientRuntimeTests {
             """{"title":"Not Found","status":404,"code":"orders.order_not_found"}""",
             "application/problem+json")));
 
-        var result = await harness.CallAsync("GetOrderAsync", "missing", CancellationToken.None);
+        var result = await harness.CallAsync("OrdersGetOrderAsync", "missing", CancellationToken.None);
 
         await Assert.That(result).IsNull();
     }
@@ -288,7 +285,7 @@ public sealed class HttpContractClientRuntimeTests {
             """{"title":"Not Found","status":404,"detail":"no such resource","code":"auth/unknown-resource"}""",
             "application/problem+json")));
 
-        var exception = await CaptureAsync(() => harness.CallAsync("GetOrderAsync", "missing", CancellationToken.None));
+        var exception = await CaptureAsync(() => harness.CallAsync("OrdersGetOrderAsync", "missing", CancellationToken.None));
 
         await Assert.That(exception.GetType().Name).IsEqualTo("PolyApiException");
         await Assert.That(harness.Property(exception, "StatusCode")).IsEqualTo(404);
@@ -302,7 +299,7 @@ public sealed class HttpContractClientRuntimeTests {
             """{"title":"Not Found","status":404,"code":"orders.order_not_found"}""",
             "application/problem+json")));
 
-        var exception = await CaptureAsync(() => harness.CallAsync("ListOrdersAsync", CancellationToken.None));
+        var exception = await CaptureAsync(() => harness.CallAsync("OrdersListOrdersAsync", CancellationToken.None));
 
         await Assert.That(exception.GetType().Name).IsEqualTo("PolyApiException");
         await Assert.That(harness.Property(exception, "StatusCode")).IsEqualTo(404);

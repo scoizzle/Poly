@@ -1,7 +1,7 @@
-using Poly.Extensions.Storage;
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
+using Poly.Extensions.Storage;
 
 namespace Poly.Extensions.Product;
 
@@ -183,7 +183,7 @@ public sealed partial class MinimalApiGenerator {
             if (ia.IsVoid) {
                 tryBody.Add(new IfStatement(
                     new Member(new Variable("result"), "IsSuccess"),
-                    new Block(new Return(new Invoke(new Member(new TypeReference("Results"), "Ok"), new Constant("ok")))),
+                    new Block(new Return(new Invoke(new Member(new TypeReference("Results"), "NoContent")))),
                     failure));
             }
             else {

@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -36,8 +35,9 @@ public sealed partial class MinimalApiGenerator {
             return true;
         }
 
+        var dtoFacts = BuildDtoPropertyFacts();
         foreach (var dto in units.Dtos.Types)
-            AddType(ContractTypeFromDto(dto));
+            AddType(ContractTypeFromDto(dto, dtoFacts));
 
         var routedEntities = new HashSet<string>(StringComparer.Ordinal);
         foreach (var route in Routes) {
@@ -60,12 +60,72 @@ public sealed partial class MinimalApiGenerator {
             operations);
     }
 
-    private HttpContractType ContractTypeFromDto(TypeDefinitionNode dto) {
+    private sealed record ContractPropertyFacts(HttpContractConstraints? Constraints, JsonElement? Default);
+
+    private IReadOnlyDictionary<(string Type, string Property), ContractPropertyFacts> BuildDtoPropertyFacts() {
+        var facts = new Dictionary<(string Type, string Property), ContractPropertyFacts>();
+        foreach (var entity in _entities) {
+            var readType = ReadDtoTypeName(entity);
+            foreach (var property in GetEffectiveProperties(entity)) {
+                if (!IsPublicReadDtoProperty(entity, property))
+                    continue;
+                var clrType = GetDtoClrTypeName(property.Type.TypeName);
+                facts[(readType, property.Name)] = new ContractPropertyFacts(
+                    BuildContractConstraints(property.Constraints, clrType),
+                    ContractDefault(property));
+            }
+            if (GetStorageEntity(entity).IsRoot
+                && HasCreateDto(entity)
+                && CreatesDirectly(_entities, entity, GetCreateSlots(entity), _storageLookup, _domain, _analysis)) {
+                var createType = $"{entity.Name}Dto";
+                foreach (var slot in GetScalarSlots(entity)) {
+                    if (!TryGetEffectiveProperty(entity, slot.Name, out var property))
+                        continue;
+                    var clrType = GetDtoClrTypeName(property.Type.TypeName);
+                    var effective = new List<Constraint>();
+                    if (GetPropertyRange(entity, property.Name) is { } range)
+                        effective.Add(range);
+                    effective.AddRange(property.Constraints.Where(static c =>
+                        c is LengthConstraint or PatternConstraint or RequiredConstraint or EqualityConstraint));
+                    facts[(createType, property.Name)] = new ContractPropertyFacts(
+                        BuildContractConstraints(effective, clrType),
+                        ContractDefault(property));
+                }
+            }
+            foreach (var action in GetBehaviorActions(entity)) {
+                if (action.Parameters.Count == 0)
+                    continue;
+                var actionType = GetActionDtoName(entity, action.Name);
+                var domainAction = entity.Actions.FirstOrDefault(candidate =>
+                    string.Equals(candidate.Name, action.Name, StringComparison.Ordinal));
+                foreach (var parameter in action.Parameters) {
+                    if (parameter.IsEntityRef)
+                        continue;
+                    var clrType = GetDtoClrTypeName(parameter.DomainType);
+                    IReadOnlyList<Constraint> envelope = domainAction is null
+                        ? []
+                        : _analysis.GetActionParameterEnvelope(domainAction, parameter.Name) ?? [];
+                    facts[(actionType, ActionDtoPropertyName(parameter))] = new ContractPropertyFacts(
+                        BuildContractConstraints(envelope, clrType),
+                        null);
+                }
+            }
+        }
+        return facts;
+    }
+
+    private HttpContractType ContractTypeFromDto(
+        TypeDefinitionNode dto,
+        IReadOnlyDictionary<(string Type, string Property), ContractPropertyFacts> facts) {
         var properties = (dto.Properties ?? [])
-            .Select(property => new HttpContractProperty(
-                JsonNamingPolicy.CamelCase.ConvertName(property.Name),
-                RenderTypeNode(property.MemberType),
-                RenderDefault(property)))
+            .Select(property => {
+                facts.TryGetValue((dto.Name, property.Name), out var fact);
+                return new HttpContractProperty(
+                    JsonNamingPolicy.CamelCase.ConvertName(property.Name),
+                    RenderTypeNode(property.MemberType),
+                    fact?.Default,
+                    fact?.Constraints);
+            })
             .ToList();
         return new HttpContractType(_domainName, dto.Name, HttpContractTypeKind.Record, properties, []);
     }
@@ -79,21 +139,25 @@ public sealed partial class MinimalApiGenerator {
         if (definition is not null) {
             var printed = (definition.Properties ?? [])
                 .Where(property => property.AccessModifier == AccessModifier.Public)
-                .Select(property => new HttpContractProperty(
-                    JsonNamingPolicy.CamelCase.ConvertName(property.Name),
-                    RenderTypeNode(property.MemberType),
-                    RenderDefault(property)))
+                .Select(property => {
+                    var fact = EntityPropertyFacts(entity, property.Name);
+                    return new HttpContractProperty(
+                        JsonNamingPolicy.CamelCase.ConvertName(property.Name),
+                        RenderTypeNode(property.MemberType),
+                        fact?.Default,
+                        fact?.Constraints);
+                })
                 .ToList();
             return new HttpContractType(_domainName, entity.Name, HttpContractTypeKind.Record, printed, []);
         }
 
         var properties = new List<HttpContractProperty>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        void Add(string csharpName, Node type) {
+        void Add(string csharpName, Node type, ContractPropertyFacts? fact = null) {
             var jsonName = JsonNamingPolicy.CamelCase.ConvertName(csharpName);
             if (!seen.Add(jsonName))
                 return;
-            properties.Add(new HttpContractProperty(jsonName, RenderTypeNode(type), null));
+            properties.Add(new HttpContractProperty(jsonName, RenderTypeNode(type), fact?.Default, fact?.Constraints));
         }
 
         foreach (var property in GetEffectiveProperties(entity)) {
@@ -101,7 +165,7 @@ public sealed partial class MinimalApiGenerator {
                 continue;
             var baseType = ReadDtoScalarType(property);
             var type = IsRequiredProperty(entity, property.Name) ? baseType : new OptionalTypeReference(baseType);
-            Add(property.Name, type);
+            Add(property.Name, type, EntityPropertyFacts(entity, property.Name));
         }
         foreach (var navigation in entity.Navigations) {
             if (DomainAccess.NavigationAccess(entity, new NamedTypeReference(navigation.Target.TypeName), _domain) != AccessModifier.Public)
@@ -129,7 +193,7 @@ public sealed partial class MinimalApiGenerator {
                 Node type = ClrTypeNode(clrType);
                 if (!navigation.IsRequiredToOne())
                     type = new OptionalTypeReference(type);
-                Add(navName + field.Name, type);
+                Add(navName + field.Name, type, EntityPropertyFacts(entity, navigation.Name + field.Name));
             }
         }
         if (StageProperty(entity) is { } stage)
@@ -160,9 +224,13 @@ public sealed partial class MinimalApiGenerator {
         for (var i = 0; i < routes.Count; i++) {
             var route = routes[i];
             var pathParameters = route.RouteParameters
-                .Select(name => new HttpContractParameter(
-                    name,
-                    RouteKeyFor(_storageLookup[route.ParameterEntities[name].Name]).ClrType))
+                .Select(name => {
+                    var key = RouteKeyFor(_storageLookup[route.ParameterEntities[name].Name]);
+                    var constraints = key.Property is { } keyProperty
+                        ? BuildContractConstraints(keyProperty.Constraints, key.ClrType)
+                        : null;
+                    return new HttpContractParameter(name, key.ClrType, constraints);
+                })
                 .ToList();
             var (response, notFoundNullCode) = route.Kind switch {
                 ApiRouteKind.List => ($"IReadOnlyList<{route.Entity.Name}ReadDto>", (string?)null),
@@ -180,7 +248,11 @@ public sealed partial class MinimalApiGenerator {
                 pathParameters,
                 route.RequestDto,
                 response,
-                route.Kind == ApiRouteKind.Create ? 201 : 200,
+                route.Kind switch {
+                    ApiRouteKind.Create => 201,
+                    ApiRouteKind.Action when response is null => 204,
+                    _ => 200,
+                },
                 notFoundNullCode));
         }
         return operations;
@@ -192,24 +264,13 @@ public sealed partial class MinimalApiGenerator {
         ApiRouteKind.Create => $"Create{route.Entity.Name}Async",
         ApiRouteKind.ChildList => $"List{route.ParentEntity!.Name}{Pluralizer.Pluralize(route.Entity.Name)}Async",
         ApiRouteKind.ChildDetail => $"Get{route.ParentEntity!.Name}{route.Entity.Name}Async",
-        ApiRouteKind.Action => $"{DomainTypeMapping.ToPascalCase(route.ActionName!)}Async",
+        ApiRouteKind.Action => $"{route.Entity.Name}{DomainTypeMapping.ToPascalCase(route.ActionName!)}Async",
         _ => throw new InvalidOperationException($"Unknown API route kind '{route.Kind}'."),
     };
 
     private IReadOnlyList<string> ResolveOperationIds(IReadOnlyList<ApiRoute> routes, IReadOnlyList<string> candidates) {
-        var names = candidates.ToList();
-        void PrefixDuplicates(Func<int, string> prefix) {
-            var counts = names
-                .GroupBy(name => name, StringComparer.Ordinal)
-                .ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal);
-            for (var i = 0; i < names.Count; i++) {
-                if (counts[names[i]] > 1)
-                    names[i] = prefix(i) + names[i];
-            }
-        }
-
-        PrefixDuplicates(i => routes[i].Entity.Name);
-        PrefixDuplicates(_ => IdentifierStem(_domainName));
+        var prefix = IdentifierStem(_domainName);
+        var names = candidates.Select(candidate => prefix + candidate).ToList();
         var used = new HashSet<string>(StringComparer.Ordinal);
         for (var i = 0; i < names.Count; i++) {
             var name = names[i];
@@ -373,22 +434,30 @@ public sealed partial class MinimalApiGenerator {
 
     private HttpContractType LocalValueContractType(DomainValueType valueType) {
         var properties = valueType.Properties
-            .Select(property => new HttpContractProperty(
-                JsonNamingPolicy.CamelCase.ConvertName(DomainTypeMapping.ToPascalCase(property.Name)),
-                GetDtoClrTypeName(property.Type.TypeName),
-                null))
+            .Select(property => {
+                var clrType = GetDtoClrTypeName(property.Type.TypeName);
+                return new HttpContractProperty(
+                    JsonNamingPolicy.CamelCase.ConvertName(DomainTypeMapping.ToPascalCase(property.Name)),
+                    clrType,
+                    ContractDefault(property),
+                    BuildContractConstraints(property.Constraints, clrType));
+            })
             .ToList();
         return new HttpContractType(_domainName, valueType.Name, HttpContractTypeKind.Record, properties, []);
     }
 
-    private static HttpContractType ImportedValueContractType(string domain, DomainValueType valueType) {
+    private HttpContractType ImportedValueContractType(string domain, DomainValueType valueType) {
         var properties = valueType.Properties
-            .Select(property => new HttpContractProperty(
-                JsonNamingPolicy.CamelCase.ConvertName(ContractValueShape.PropertyName(property.Name)),
-                ContractValueShape.IsBuiltInClrType(property.Type.TypeName)
+            .Select(property => {
+                var clrType = ContractValueShape.IsBuiltInClrType(property.Type.TypeName)
                     ? ContractValueShape.ClrTypeName(property.Type.TypeName)
-                    : property.Type.TypeName,
-                null))
+                    : property.Type.TypeName;
+                return new HttpContractProperty(
+                    JsonNamingPolicy.CamelCase.ConvertName(ContractValueShape.PropertyName(property.Name)),
+                    clrType,
+                    ContractDefault(property),
+                    BuildContractConstraints(property.Constraints, clrType));
+            })
             .ToList();
         return new HttpContractType(domain, valueType.Name, HttpContractTypeKind.Record, properties, []);
     }
@@ -411,28 +480,69 @@ public sealed partial class MinimalApiGenerator {
         return $"{name}<{string.Join(", ", arguments.Select(RenderTypeNode))}>";
     }
 
-    private static string? RenderDefault(PropertyDefinitionNode property) {
-        if (property.Initializer?.Value is not { } value)
+    private ContractPropertyFacts? EntityPropertyFacts(Entity entity, string propertyName) {
+        if (!TryGetEffectiveProperty(entity, propertyName, out var property))
             return null;
-        return value switch {
-            NullForgiving { Operand: Default } => null,
-            Default => null,
-            Constant { Value: null } => null,
-            Constant constant => RenderLiteral(constant.Value),
-            _ => null,
-        };
+        var clrType = GetDtoClrTypeName(property.Type.TypeName);
+        return new ContractPropertyFacts(
+            BuildContractConstraints(property.Constraints, clrType),
+            ContractDefault(property));
     }
 
-    private static string RenderLiteral(object? value) => value switch {
-        null => "null",
-        string text => "\"" + text.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"",
-        bool boolean => boolean ? "true" : "false",
-        char character => $"'{character}'",
-        float single => single.ToString(CultureInfo.InvariantCulture) + "f",
-        double number => number.ToString(CultureInfo.InvariantCulture),
-        decimal money => money.ToString(CultureInfo.InvariantCulture) + "m",
-        long integer => integer.ToString(CultureInfo.InvariantCulture) + "L",
-        int integer => integer.ToString(CultureInfo.InvariantCulture),
-        _ => Convert.ToString(value, CultureInfo.InvariantCulture) ?? "null",
+    private static HttpContractConstraints? BuildContractConstraints(IEnumerable<Constraint> constraints, string clrType) {
+        int? minLength = null;
+        int? maxLength = null;
+        JsonElement? minimum = null;
+        JsonElement? maximum = null;
+        string? pattern = null;
+        foreach (var constraint in constraints) {
+            switch (constraint) {
+                case LengthConstraint length when clrType == "string":
+                    minLength = length.MinLength;
+                    maxLength = length.MaxLength;
+                    break;
+                case RangeConstraint range when IsNumericClrType(clrType):
+                    if (range.Minimum is not null)
+                        minimum = JsonSerializer.SerializeToElement(range.Minimum);
+                    if (range.Maximum is not null)
+                        maximum = JsonSerializer.SerializeToElement(range.Maximum);
+                    break;
+                case PatternConstraint patternConstraint when clrType == "string":
+                    pattern = patternConstraint.Pattern;
+                    break;
+            }
+        }
+        var result = new HttpContractConstraints(minLength, maxLength, minimum, maximum, pattern);
+        return result.IsEmpty ? null : result;
+    }
+
+    private JsonElement? ContractDefault(Property property) {
+        var expression = property.Constraints.OfType<DefaultValueConstraint>().FirstOrDefault()?.Expression;
+        if (expression is null)
+            return null;
+        object? value = expression switch {
+            Literal literal => NormalizeDefaultLiteral(literal.Value),
+            PropertyAccess access when IsEnumMember(property.Type.TypeName, access.Name) => access.Name,
+            _ => null,
+        };
+        return value is null ? null : JsonSerializer.SerializeToElement(value);
+    }
+
+    private static object? NormalizeDefaultLiteral(object? value) => value switch {
+        null => null,
+        char character => character.ToString(),
+        _ => value,
     };
+
+    private bool IsEnumMember(string domainType, string member) {
+        if (_enumLookup.TryGetValue(domainType, out var localEnum))
+            return localEnum.MemberNames.Contains(member, StringComparer.Ordinal);
+        foreach (var contract in _domain.ImportedContracts) {
+            foreach (var enumType in contract.Enums) {
+                if (string.Equals(enumType.Name, domainType, StringComparison.Ordinal))
+                    return enumType.MemberNames.Contains(member, StringComparer.Ordinal);
+            }
+        }
+        return false;
+    }
 }

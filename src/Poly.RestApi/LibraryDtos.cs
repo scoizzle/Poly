@@ -67,7 +67,7 @@ internal class PatronReadDto
 
 internal class LoanReadDto
 {
-    public LoanReadDto(string? status, DateTime checkedOutAt, DateTime dueDate, DateTime? returnedAt, long timesRenewed, BookReadDto book, PatronReadDto borrower, LoanStage currentStage)
+    public LoanReadDto(string? status, DateTime checkedOutAt, DateTime dueDate, DateTime? returnedAt, long timesRenewed, BookReadDto? book, PatronReadDto? borrower, LoanStage currentStage)
     {
         this.Status = status;
         this.CheckedOutAt = checkedOutAt;
@@ -83,14 +83,14 @@ internal class LoanReadDto
     public DateTime DueDate { get; }
     public DateTime? ReturnedAt { get; }
     public long TimesRenewed { get; }
-    public BookReadDto Book { get; }
-    public PatronReadDto Borrower { get; }
+    public BookReadDto? Book { get; }
+    public PatronReadDto? Borrower { get; }
     public LoanStage CurrentStage { get; }
 }
 
 internal class FineReadDto
 {
-    public FineReadDto(long amount, string reason, DateTime dateIssued, bool? paid, PatronReadDto patron, FineStage currentStage)
+    public FineReadDto(long amount, string reason, DateTime dateIssued, bool? paid, PatronReadDto? patron, FineStage currentStage)
     {
         this.Amount = amount;
         this.Reason = reason;
@@ -103,7 +103,7 @@ internal class FineReadDto
     public string Reason { get; }
     public DateTime DateIssued { get; }
     public bool? Paid { get; }
-    public PatronReadDto Patron { get; }
+    public PatronReadDto? Patron { get; }
     public FineStage CurrentStage { get; }
 }
 

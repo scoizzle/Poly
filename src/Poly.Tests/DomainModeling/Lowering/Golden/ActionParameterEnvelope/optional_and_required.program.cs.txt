@@ -63,7 +63,7 @@ app.MapPost("/api/notes/{id}/setbody", async (int id, SetBodyDto dto, TDbCtx db,
         var result = await actions.SetBodyAsync(id, dto.V).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            return Results.Ok("ok");
+            return Results.NoContent();
         }
         else
         {
@@ -88,7 +88,7 @@ app.MapPost("/api/notes/{id}/setmemo", async (int id, SetMemoDto dto, TDbCtx db,
         var result = await actions.SetMemoAsync(id, dto.V).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            return Results.Ok("ok");
+            return Results.NoContent();
         }
         else
         {

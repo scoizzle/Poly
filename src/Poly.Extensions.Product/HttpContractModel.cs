@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 using Poly.DomainModeling.Compile;
 
 namespace Poly.Extensions.Product;
@@ -8,8 +10,23 @@ public enum HttpContractTypeKind {
     Enum,
 }
 
+/// <summary>Language-neutral value constraints carried from the domain IR for one contract property.</summary>
+public sealed record HttpContractConstraints(
+    int? MinLength = null,
+    int? MaxLength = null,
+    JsonElement? Minimum = null,
+    JsonElement? Maximum = null,
+    string? Pattern = null) {
+    /// <summary>True when no constraint facet is present.</summary>
+    public bool IsEmpty => MinLength is null && MaxLength is null && Minimum is null && Maximum is null && Pattern is null;
+}
+
 /// <summary>One serialized property of an HTTP contract type.</summary>
-public sealed record HttpContractProperty(string Name, string Type, string? Default);
+public sealed record HttpContractProperty(
+    string Name,
+    string Type,
+    JsonElement? Default = null,
+    HttpContractConstraints? Constraints = null);
 
 /// <summary>One named type emitted by an HTTP contract.</summary>
 public sealed record HttpContractType(
@@ -20,7 +37,7 @@ public sealed record HttpContractType(
     IReadOnlyList<string> Members);
 
 /// <summary>One path parameter of an HTTP contract operation.</summary>
-public sealed record HttpContractParameter(string Name, string Type);
+public sealed record HttpContractParameter(string Name, string Type, HttpContractConstraints? Constraints = null);
 
 /// <summary>One HTTP operation with its request/response contract and stable not-found code.</summary>
 public sealed record HttpContractOperation(

@@ -67,7 +67,7 @@ app.MapPost("/api/books/{id}/shift", async (int id, ShiftDto dto, TDbCtx db, Boo
         var result = await actions.ShiftAsync(id, dto.P).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            return Results.Ok("ok");
+            return Results.NoContent();
         }
         else
         {

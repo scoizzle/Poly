@@ -385,7 +385,7 @@ public sealed class NavigationDirectionTests {
         await Assert.That(program).Contains("class ParentReadDto");
         await Assert.That(program).Contains("class ChildReadDto");
         await Assert.That(program).Contains("IReadOnlyList<ChildReadDto> Children");
-        await Assert.That(program).Contains("ParentReadDto Parent");
+        await Assert.That(program).Contains("ParentReadDto? Parent");
         await Assert.That(program).Contains("db.Parents.AsNoTracking().Select(row => new ParentReadDto(");
         await Assert.That(program).DoesNotContain("Include(");
         await Assert.That(program).DoesNotContain("db.Parents.ToListAsync()");

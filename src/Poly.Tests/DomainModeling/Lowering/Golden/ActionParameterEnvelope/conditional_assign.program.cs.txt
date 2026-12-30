@@ -71,7 +71,7 @@ app.MapPost("/api/books/{id}/restock", async (int id, RestockDto dto, TDbCtx db,
         var result = await actions.RestockAsync(id, dto.Amount).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            return Results.Ok("ok");
+            return Results.NoContent();
         }
         else
         {
@@ -96,7 +96,7 @@ app.MapPost("/api/books/{id}/either", async (int id, EitherDto dto, TDbCtx db, B
         var result = await actions.EitherAsync(id, dto.Amount).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            return Results.Ok("ok");
+            return Results.NoContent();
         }
         else
         {

@@ -94,7 +94,7 @@ internal class AccountReadDto
 
 internal class ContactReadDto
 {
-    public ContactReadDto(string name, string email, AccountReadDto account, ContactStage currentStage)
+    public ContactReadDto(string name, string email, AccountReadDto? account, ContactStage currentStage)
     {
         this.Name = name;
         this.Email = email;
@@ -103,13 +103,13 @@ internal class ContactReadDto
     }
     public string Name { get; }
     public string Email { get; }
-    public AccountReadDto Account { get; }
+    public AccountReadDto? Account { get; }
     public ContactStage CurrentStage { get; }
 }
 
 internal class OpportunityReadDto
 {
-    public OpportunityReadDto(string title, decimal amount, DateOnly closeBy, long probability, AccountReadDto account, ContactReadDto? contact, IReadOnlyList<ActivityReadDto> activities, IReadOnlyList<LineReadDto> lines, IReadOnlyList<QuoteReadDto> quotes, OpportunityStage currentStage)
+    public OpportunityReadDto(string title, decimal amount, DateOnly closeBy, long probability, AccountReadDto? account, ContactReadDto? contact, IReadOnlyList<ActivityReadDto> activities, IReadOnlyList<LineReadDto> lines, IReadOnlyList<QuoteReadDto> quotes, OpportunityStage currentStage)
     {
         this.Title = title;
         this.Amount = amount;
@@ -122,7 +122,7 @@ internal class OpportunityReadDto
         this.Quotes = quotes;
         this.CurrentStage = currentStage;
     }
-    public OpportunityReadDto(string title, decimal amount, DateOnly closeBy, long probability, AccountReadDto account, ContactReadDto? contact, bool hasActivities, bool hasLines, bool hasQuotes, OpportunityStage currentStage)
+    public OpportunityReadDto(string title, decimal amount, DateOnly closeBy, long probability, AccountReadDto? account, ContactReadDto? contact, bool hasActivities, bool hasLines, bool hasQuotes, OpportunityStage currentStage)
     {
         this.Title = title;
         this.Amount = amount;
@@ -139,7 +139,7 @@ internal class OpportunityReadDto
     public decimal Amount { get; }
     public DateOnly CloseBy { get; }
     public long Probability { get; }
-    public AccountReadDto Account { get; }
+    public AccountReadDto? Account { get; }
     public ContactReadDto? Contact { get; }
     public IReadOnlyList<ActivityReadDto> Activities { get; }
     public IReadOnlyList<LineReadDto> Lines { get; }
@@ -149,7 +149,7 @@ internal class OpportunityReadDto
 
 internal class ActivityReadDto
 {
-    public ActivityReadDto(string subject, DateOnly dueOn, OpportunityReadDto opportunity, ActivityStage currentStage)
+    public ActivityReadDto(string subject, DateOnly dueOn, OpportunityReadDto? opportunity, ActivityStage currentStage)
     {
         this.Subject = subject;
         this.DueOn = dueOn;
@@ -158,13 +158,13 @@ internal class ActivityReadDto
     }
     public string Subject { get; }
     public DateOnly DueOn { get; }
-    public OpportunityReadDto Opportunity { get; }
+    public OpportunityReadDto? Opportunity { get; }
     public ActivityStage CurrentStage { get; }
 }
 
 internal class QuoteReadDto
 {
-    public QuoteReadDto(string title, decimal amount, OpportunityReadDto opportunity, IReadOnlyList<QuoteLineReadDto> lines, QuoteStage currentStage)
+    public QuoteReadDto(string title, decimal amount, OpportunityReadDto? opportunity, IReadOnlyList<QuoteLineReadDto> lines, QuoteStage currentStage)
     {
         this.Title = title;
         this.Amount = amount;
@@ -172,7 +172,7 @@ internal class QuoteReadDto
         this.Lines = lines;
         this.CurrentStage = currentStage;
     }
-    public QuoteReadDto(string title, decimal amount, OpportunityReadDto opportunity, bool hasLines, QuoteStage currentStage)
+    public QuoteReadDto(string title, decimal amount, OpportunityReadDto? opportunity, bool hasLines, QuoteStage currentStage)
     {
         this.Title = title;
         this.Amount = amount;
@@ -182,7 +182,7 @@ internal class QuoteReadDto
     }
     public string Title { get; }
     public decimal Amount { get; }
-    public OpportunityReadDto Opportunity { get; }
+    public OpportunityReadDto? Opportunity { get; }
     public IReadOnlyList<QuoteLineReadDto> Lines { get; }
     public QuoteStage CurrentStage { get; }
 }
@@ -208,31 +208,31 @@ internal class CampaignReadDto
 
 internal class CampaignMemberReadDto
 {
-    public CampaignMemberReadDto(ContactReadDto contact, CampaignReadDto campaign)
+    public CampaignMemberReadDto(ContactReadDto? contact, CampaignReadDto? campaign)
     {
         this.Contact = contact;
         this.Campaign = campaign;
     }
-    public ContactReadDto Contact { get; }
-    public CampaignReadDto Campaign { get; }
+    public ContactReadDto? Contact { get; }
+    public CampaignReadDto? Campaign { get; }
 }
 
 internal class TicketReadDto
 {
-    public TicketReadDto(string subject, AccountReadDto account, TicketStage currentStage)
+    public TicketReadDto(string subject, AccountReadDto? account, TicketStage currentStage)
     {
         this.Subject = subject;
         this.Account = account;
         this.CurrentStage = currentStage;
     }
     public string Subject { get; }
-    public AccountReadDto Account { get; }
+    public AccountReadDto? Account { get; }
     public TicketStage CurrentStage { get; }
 }
 
 internal class LineReadDto
 {
-    public LineReadDto(long qty, decimal unitPrice, ProductReadDto product, OpportunityReadDto opportunity)
+    public LineReadDto(long qty, decimal unitPrice, ProductReadDto? product, OpportunityReadDto? opportunity)
     {
         this.Qty = qty;
         this.UnitPrice = unitPrice;
@@ -241,13 +241,13 @@ internal class LineReadDto
     }
     public long Qty { get; }
     public decimal UnitPrice { get; }
-    public ProductReadDto Product { get; }
-    public OpportunityReadDto Opportunity { get; }
+    public ProductReadDto? Product { get; }
+    public OpportunityReadDto? Opportunity { get; }
 }
 
 internal class QuoteLineReadDto
 {
-    public QuoteLineReadDto(long qty, decimal unitPrice, ProductReadDto product, QuoteReadDto quote)
+    public QuoteLineReadDto(long qty, decimal unitPrice, ProductReadDto? product, QuoteReadDto? quote)
     {
         this.Qty = qty;
         this.UnitPrice = unitPrice;
@@ -256,8 +256,8 @@ internal class QuoteLineReadDto
     }
     public long Qty { get; }
     public decimal UnitPrice { get; }
-    public ProductReadDto Product { get; }
-    public QuoteReadDto Quote { get; }
+    public ProductReadDto? Product { get; }
+    public QuoteReadDto? Quote { get; }
 }
 
 internal record ProductDto

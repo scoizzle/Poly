@@ -112,8 +112,10 @@ public sealed partial class MinimalApiGenerator {
                     TypeArguments: [new NamedTypeReference(ReadDtoTypeName(target))])));
             }
             else {
+                // One DTO shape serves both the root projection and nested projections; nested to-one
+                // navigations are emitted as null placeholders, so the property is nullable everywhere.
                 var targetType = new NamedTypeReference(ReadDtoTypeName(target));
-                properties.Add((navName, navigation.IsRequiredToOne() ? targetType : new OptionalTypeReference(targetType)));
+                properties.Add((navName, new OptionalTypeReference(targetType)));
             }
         }
         if (StageProperty(entity) is { } stage)
@@ -223,9 +225,7 @@ public sealed partial class MinimalApiGenerator {
                 }
             }
             else {
-                args.Add(navigation.IsRequiredToOne()
-                    ? new NullForgiving(new Constant(null!))
-                    : new Constant(null!));
+                args.Add(new Constant(null!));
             }
         }
         if (StageProperty(entity) is { } stage)

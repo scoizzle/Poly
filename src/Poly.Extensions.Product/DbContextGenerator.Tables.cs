@@ -166,9 +166,11 @@ public sealed partial class DbContextGenerator {
                      .Where(n => EmitsExplicitMapping(entity, n)))
             bodyNodes.Add(BuildExplicitNavigationMapping(bParam, nav));
 
-        // Collection navigations: set backing field access mode
+        // Collection navigations: set backing field access mode. A printed-internal navigation whose mapping is
+        // emitted after the entity blocks is configured there, once its relationship exists.
         foreach (var nav in store.CollectionNavigations.Where(n => n.IsEmitted)) {
-            // b.Metadata.FindNavigation("NavProp")!.SetPropertyAccessMode(PropertyAccessMode.Field)
+            if (NeedsDelayedNavigationConfig(entity, nav))
+                continue;
             bodyNodes.Add(BuildNavigationConfigNode(bParam, nav));
         }
 
@@ -217,6 +219,31 @@ public sealed partial class DbContextGenerator {
             };
         }
     }
+
+    /// <summary>
+    /// Navigation configs for printed-internal navigations mapped by the relationship statements after the entity
+    /// blocks: EF cannot run the typed <c>Navigation</c> call until the relationship that creates the navigation
+    /// exists, so these run after <see cref="BuildRelationshipConfigs"/>.
+    /// </summary>
+    private IEnumerable<Node> BuildDelayedNavigationConfigs() {
+        foreach (var entity in _entities) {
+            var store = GetStorageEntity(entity);
+            foreach (var nav in store.CollectionNavigations.Where(nav => NeedsDelayedNavigationConfig(entity, nav))) {
+                var bParam = new Parameter("b");
+                yield return new Invoke(
+                    new Member(new TypeReference("modelBuilder"), "Entity"),
+                    new Lambda([bParam], BuildNavigationConfigNode(bParam, nav))) {
+                    TypeArguments = [new TypeReference(entity.Name)],
+                };
+            }
+        }
+    }
+
+    private bool NeedsDelayedNavigationConfig(Entity entity, StorageNavigation nav) =>
+        nav.IsEmitted
+        && !MapsAsSkipNavigation(nav)
+        && IsPrintedInternal(entity, nav)
+        && RelationshipConfigMapsNavigation(nav);
 
     private Node BuildRelationshipConfig(Entity entity, StorageNavigation nav, StorageDeleteBehavior onDelete) {
         var inverse = FindStorageNavigationOfRelationship(nav);
@@ -416,7 +443,7 @@ public sealed partial class DbContextGenerator {
         if (!nav.IsEmitted)
             return false;
         if (!MapsAsSkipNavigation(nav))
-            return IsPrintedInternal(entity, nav);
+            return IsPrintedInternal(entity, nav) && !RelationshipConfigMapsNavigation(nav);
         if (nav.InversePropertyName is null)
             return true;
         var inverse = FindStorageNavigationOfRelationship(nav);
@@ -427,6 +454,18 @@ public sealed partial class DbContextGenerator {
         var comparison = string.CompareOrdinal(source, target);
         return comparison < 0
             || (comparison == 0 && string.CompareOrdinal(nav.PropertyName, inverse.PropertyName) < 0);
+    }
+
+    /// <summary>
+    /// True when <see cref="BuildRelationshipConfig"/> already maps <paramref name="nav"/> (from its own
+    /// configuring end or its inverse's <c>WithOne</c>/<c>WithMany</c> lambda), so the printed-internal
+    /// navigation does not need a second bare relationship mapping.
+    /// </summary>
+    private bool RelationshipConfigMapsNavigation(StorageNavigation nav) {
+        if (nav.ConfiguresForeignKey && nav.OnDelete is not null)
+            return true;
+        var inverse = FindStorageNavigationOfRelationship(nav);
+        return inverse is { ConfiguresForeignKey: true, OnDelete: not null };
     }
 
     /// <summary>
@@ -504,24 +543,28 @@ public sealed partial class DbContextGenerator {
         string SecondKey);
 
     private static Node BuildNavigationConfigNode(Parameter bParam, StorageNavigation nav) {
-        // b.Metadata.FindNavigation("NavProp")!.SetPropertyAccessMode(PropertyAccessMode.Field)
-        // The name is a string, not `nameof(Entity.NavProp)`: a nameof argument is an expression, where a bare
-        // domain type binds to an inherited DbContext member first (an entity named `Entry` to
-        // DbContext.Entry<TEntity>, CS0119, #1012) and a namespace-qualified one binds to the entity when it is
-        // named like its domain (`Library.Library`). A string names the CLR property and cannot be shadowed.
-        // A skip navigation (many-to-many) is not a navigation: FindNavigation returns null for it (#807).
-        var findNavigation = new Invoke(
-            new Member(new Member(bParam, "Metadata"),
-                MapsAsSkipNavigation(nav) ? "FindSkipNavigation" : "FindNavigation"),
+        if (!MapsAsSkipNavigation(nav)) {
+            var eParam = new Parameter("e");
+            return new Invoke(
+                new Member(
+                    new Invoke(
+                        new Member(bParam, "Navigation"),
+                        new Lambda([eParam], new Member(eParam, nav.PropertyName))),
+                    "UsePropertyAccessMode"),
+                new Member(new TypeReference("PropertyAccessMode"), "Field"));
+        }
+        // A skip navigation (many-to-many) is not a navigation, so the typed Navigation lambda rejects it and
+        // FindNavigation returns null for it (#807). Name it as a string: a nameof argument binds a bare domain
+        // type to an inherited DbContext member first (an entity named `Entry` to DbContext.Entry<TEntity>,
+        // CS0119, #1012) and cannot be shadowed.
+        var findSkipNavigation = new Invoke(
+            new Member(new Member(bParam, "Metadata"), "FindSkipNavigation"),
             new Constant(nav.PropertyName));
-
         return new Invoke(
             new Member(
-                new NullForgiving(findNavigation),
-                "SetPropertyAccessMode"
-            ),
-            new Member(new TypeReference("PropertyAccessMode"), "Field")
-        );
+                new NullForgiving(findSkipNavigation),
+                "SetPropertyAccessMode"),
+            new Member(new TypeReference("PropertyAccessMode"), "Field"));
     }
 
     private static Node BuildUniqueIndexNode(Parameter bParam, string propertyName) {

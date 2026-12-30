@@ -60,7 +60,7 @@ internal class Property
         {
             return DomainResult<Hall>.Failure(__create0.Error!.At("Property.AddHall"));
         }
-        return DomainResult<Hall>.Success(__create0.Value);
+        return __create0;
     }
     internal DomainResult Close()
     {

@@ -84,7 +84,7 @@ internal class Quote
         {
             return DomainResult<QuoteLine>.Failure(__create5.Error!.At("Quote.AddLine"));
         }
-        return DomainResult<QuoteLine>.Success(__create5.Value);
+        return __create5;
     }
     internal DomainResult Present()
     {

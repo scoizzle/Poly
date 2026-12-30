@@ -105,11 +105,8 @@ internal class CrmDbContext : PolyDbContext
             b.Property(x => x.WonCount).HasColumnName("wonCount").HasColumnType("INTEGER").HasDefaultValue(0L);
             b.Property(x => x.OpenPipeline).HasColumnName("openPipeline").HasColumnType("TEXT").HasDefaultValue(0m);
             b.Property(x => x.ClosedTickets).HasColumnName("closedTickets").HasColumnType("INTEGER").HasDefaultValue(0L);
-            b.HasMany(e => e.Contacts).WithOne();
-            b.HasOne(e => e.Parent).WithMany();
-            b.Metadata.FindNavigation("Contacts")!.SetPropertyAccessMode(PropertyAccessMode.Field);
-            b.Metadata.FindNavigation("Opportunities")!.SetPropertyAccessMode(PropertyAccessMode.Field);
-            b.Metadata.FindNavigation("Tickets")!.SetPropertyAccessMode(PropertyAccessMode.Field);
+            b.Navigation(e => e.Opportunities).UsePropertyAccessMode(PropertyAccessMode.Field);
+            b.Navigation(e => e.Tickets).UsePropertyAccessMode(PropertyAccessMode.Field);
         });
         modelBuilder.Entity<Contact>(b => {
             b.ToTable("Contacts");
@@ -131,11 +128,8 @@ internal class CrmDbContext : PolyDbContext
             b.Property(x => x.Amount).HasColumnName("amount").HasColumnType("TEXT");
             b.Property(x => x.CloseBy).HasColumnName("closeBy").HasColumnType("TEXT");
             b.Property(x => x.Probability).HasColumnName("probability").HasColumnType("INTEGER").HasDefaultValue(10L).HasSentinel(10L);
-            b.HasMany(e => e.Quotes).WithOne();
-            b.HasOne(e => e.Contact).WithMany();
-            b.Metadata.FindNavigation("Activities")!.SetPropertyAccessMode(PropertyAccessMode.Field);
-            b.Metadata.FindNavigation("Lines")!.SetPropertyAccessMode(PropertyAccessMode.Field);
-            b.Metadata.FindNavigation("Quotes")!.SetPropertyAccessMode(PropertyAccessMode.Field);
+            b.Navigation(e => e.Activities).UsePropertyAccessMode(PropertyAccessMode.Field);
+            b.Navigation(e => e.Lines).UsePropertyAccessMode(PropertyAccessMode.Field);
         });
         modelBuilder.Entity<Activity>(b => {
             b.ToTable("Activities");
@@ -152,8 +146,6 @@ internal class CrmDbContext : PolyDbContext
             b.Property<long>("Version").IsConcurrencyToken().HasDefaultValue(0L);
             b.Property(x => x.Title).HasColumnName("title").HasColumnType("TEXT").IsRequired();
             b.Property(x => x.Amount).HasColumnName("amount").HasColumnType("TEXT");
-            b.HasMany(e => e.Lines).WithOne();
-            b.Metadata.FindNavigation("Lines")!.SetPropertyAccessMode(PropertyAccessMode.Field);
         });
         modelBuilder.Entity<Campaign>(b => {
             b.ToTable("Campaigns");
@@ -161,15 +153,12 @@ internal class CrmDbContext : PolyDbContext
             b.HasKey("Id");
             b.Property<long>("Version").IsConcurrencyToken().HasDefaultValue(0L);
             b.Property(x => x.Name).HasColumnName("name").HasColumnType("TEXT").IsRequired();
-            b.HasMany(e => e.Members).WithOne();
-            b.Metadata.FindNavigation("Members")!.SetPropertyAccessMode(PropertyAccessMode.Field);
         });
         modelBuilder.Entity<CampaignMember>(b => {
             b.ToTable("CampaignMembers");
             b.Property<int>("Id");
             b.HasKey("Id");
             b.Property<long>("Version").IsConcurrencyToken().HasDefaultValue(0L);
-            b.HasOne(e => e.Contact).WithMany();
         });
         modelBuilder.Entity<Ticket>(b => {
             b.ToTable("Tickets");
@@ -188,7 +177,6 @@ internal class CrmDbContext : PolyDbContext
             b.Property<long>("Version").IsConcurrencyToken().HasDefaultValue(0L);
             b.Property(x => x.Qty).HasColumnName("qty").HasColumnType("INTEGER");
             b.Property(x => x.UnitPrice).HasColumnName("unitPrice").HasColumnType("TEXT");
-            b.HasOne(e => e.Product).WithMany();
         });
         modelBuilder.Entity<QuoteLine>(b => {
             b.ToTable("QuoteLines", t => {
@@ -200,7 +188,6 @@ internal class CrmDbContext : PolyDbContext
             b.Property<long>("Version").IsConcurrencyToken().HasDefaultValue(0L);
             b.Property(x => x.Qty).HasColumnName("qty").HasColumnType("INTEGER");
             b.Property(x => x.UnitPrice).HasColumnName("unitPrice").HasColumnType("TEXT");
-            b.HasOne(e => e.Product).WithMany();
         });
         modelBuilder.Entity<Lead>().HasOne(e => e.Account).WithMany().HasForeignKey("AccountId").HasPrincipalKey("Id").IsRequired(false).OnDelete(DeleteBehavior.ClientSetNull);
         modelBuilder.Entity<Account>().HasOne(e => e.Parent).WithMany().HasForeignKey("ParentId").HasPrincipalKey("Id").IsRequired(false).OnDelete(DeleteBehavior.ClientSetNull);
@@ -217,5 +204,9 @@ internal class CrmDbContext : PolyDbContext
         modelBuilder.Entity<Line>().HasOne<Opportunity>().WithMany(i => i.Lines).HasForeignKey("OpportunityId").HasPrincipalKey("Id").IsRequired().OnDelete(DeleteBehavior.Restrict).HasAnnotation("Poly:AggregateParent", true);
         modelBuilder.Entity<QuoteLine>().HasOne(e => e.Product).WithMany().HasForeignKey("ProductId").HasPrincipalKey("Id").IsRequired().OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<QuoteLine>().HasOne<Quote>().WithMany(i => i.Lines).HasForeignKey("QuoteId").HasPrincipalKey("Id").IsRequired().OnDelete(DeleteBehavior.Restrict).HasAnnotation("Poly:AggregateParent", true);
+        modelBuilder.Entity<Account>(b => b.Navigation(e => e.Contacts).UsePropertyAccessMode(PropertyAccessMode.Field));
+        modelBuilder.Entity<Opportunity>(b => b.Navigation(e => e.Quotes).UsePropertyAccessMode(PropertyAccessMode.Field));
+        modelBuilder.Entity<Quote>(b => b.Navigation(e => e.Lines).UsePropertyAccessMode(PropertyAccessMode.Field));
+        modelBuilder.Entity<Campaign>(b => b.Navigation(e => e.Members).UsePropertyAccessMode(PropertyAccessMode.Field));
     }
 }

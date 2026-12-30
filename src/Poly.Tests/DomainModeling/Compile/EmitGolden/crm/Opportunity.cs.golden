@@ -135,7 +135,7 @@ internal class Opportunity
             {
                 return DomainResult<Activity>.Failure(__create0.Error!.At("Opportunity.Log"));
             }
-            return DomainResult<Activity>.Success(__create0.Value);
+            return __create0;
         }
         return DomainResult<Activity>.Failure(DomainFailure.Stage("'Log' is not valid for the current stage on entity 'Opportunity'.", "Opportunity.Log"));
     }
@@ -174,7 +174,7 @@ internal class Opportunity
             {
                 return DomainResult<Line>.Failure(__create5.Error!.At("Opportunity.AddLine"));
             }
-            return DomainResult<Line>.Success(__create5.Value);
+            return __create5;
         }
         return DomainResult<Line>.Failure(DomainFailure.Stage("'AddLine' is not valid for the current stage on entity 'Opportunity'.", "Opportunity.AddLine"));
     }
@@ -189,7 +189,7 @@ internal class Opportunity
         {
             return DomainResult<Quote>.Failure(__create0.Error!.At("Opportunity.QuoteDeal"));
         }
-        return DomainResult<Quote>.Success(__create0.Value);
+        return __create0;
     }
     internal DomainResult Commit() => this.__CommitWithFacts(new OpportunityCommitFacts(this.Lines.Count > 0));
     internal DomainResult __CommitWithFacts(OpportunityCommitFacts facts)

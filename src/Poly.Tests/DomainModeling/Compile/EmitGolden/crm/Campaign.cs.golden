@@ -58,7 +58,7 @@ internal class Campaign
         {
             return DomainResult<CampaignMember>.Failure(__create0.Error!.At("Campaign.Enroll"));
         }
-        return DomainResult<CampaignMember>.Success(__create0.Value);
+        return __create0;
     }
     internal DomainResult End()
     {

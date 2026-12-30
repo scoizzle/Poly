@@ -31,7 +31,7 @@ internal class Patron
         {
             return DomainResult<Fine>.Failure(__create0.Error!.At("Patron.AssessByType"));
         }
-        return DomainResult<Fine>.Success(__create0.Value);
+        return __create0;
     }
     public bool HasFines() => this.Fines.Count != 0;
     public bool HasFineCount() => this.Fines.Count > 0;

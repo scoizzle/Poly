@@ -80,12 +80,16 @@ public static class CSharpEmit {
     }
 
     /// <summary>The one shared <c>Poly.Runtime.cs</c> source a workspace emits once.</summary>
-    public static string RuntimeSource() {
+    public static string RuntimeSource() => RuntimeSource(includeCrossDomainReadCache: true);
+
+    /// <summary>The shared runtime source, with the cross-domain read cache only when a generated adapter reads through it.</summary>
+    public static string RuntimeSource(bool includeCrossDomainReadCache) {
         var unit = new CompilationUnitNode(
             ["System.Diagnostics.CodeAnalysis", "System.Threading", "System.Threading.Tasks", "Microsoft.EntityFrameworkCore", "Microsoft.EntityFrameworkCore.Storage"],
             "Poly.Runtime", RuntimeSupport.Types, null);
         var runtime = new CSharpWriter(simplifyGenerated: true).Write(unit);
-        return runtime + WorkspaceTransactionSource() + RuntimeStorageSource() + CrossDomainReadSource() + DbContextSource();
+        return runtime + WorkspaceTransactionSource() + RuntimeStorageSource(includeCrossDomainReadCache)
+            + (includeCrossDomainReadCache ? CrossDomainReadSource() : "") + DbContextSource();
     }
 
     /// <summary>The shared ambient transaction scope and provider connection matching for workspace hosts.</summary>
@@ -729,7 +733,8 @@ public static class CSharpEmit {
     /// and unique-failure mapping, unique-message identification, and the transactional event dispatch
     /// scope. Each domain passes its own unique metadata arrays to <see cref="PolyRuntimeStorage"/>.
     /// </summary>
-    internal static string RuntimeStorageSource() => """
+    internal static string RuntimeStorageSource(bool includeCrossDomainReadCache = true) {
+        const string source = """
 
 
         /// <summary>Shared EF storage save, unique-failure and transaction helpers for generated domains.</summary>
@@ -1498,6 +1503,27 @@ public static class CSharpEmit {
             }
         }
         """;
+        return includeCrossDomainReadCache ? source : WithoutCrossDomainReadInvalidations(source);
+    }
+
+    private static string WithoutCrossDomainReadInvalidations(string source) {
+        var lines = source.Split('\n');
+        var kept = new List<string>(lines.Length);
+        foreach (var line in lines) {
+            var trimmed = line.Trim();
+            if (trimmed == "CrossDomainReadCache.Invalidate();")
+                continue;
+            if (trimmed == "finally { CrossDomainReadCache.Invalidate(); }") {
+                var tryLine = kept[^1];
+                var indent = tryLine[..(tryLine.Length - tryLine.TrimStart().Length)];
+                var body = tryLine.Trim()["try { ".Length..^2];
+                kept[^1] = indent + body;
+                continue;
+            }
+            kept.Add(line);
+        }
+        return string.Join('\n', kept);
+    }
 }
 
 /// <summary>C# emission extensions on the platform-neutral session.</summary>
@@ -1609,8 +1635,13 @@ public static class DomainSessionEmitExtensions {
             var runtimeTree = GeneratedTree.Create(domain, "Poly.Runtime.cs", runtimeUnit, EmitProducer);
             catalog.Register(runtimeTree);
             var runtimeSource = writer.Write(runtimeUnit);
-            if (needsEfRuntime)
-                runtimeSource += CSharpEmit.WorkspaceTransactionSource() + CSharpEmit.RuntimeStorageSource() + CSharpEmit.CrossDomainReadSource() + CSharpEmit.DbContextSource();
+            if (needsEfRuntime) {
+                var includeCrossDomainReadCache = accessPlan.HasCacheableReads;
+                runtimeSource += CSharpEmit.WorkspaceTransactionSource()
+                    + CSharpEmit.RuntimeStorageSource(includeCrossDomainReadCache)
+                    + (includeCrossDomainReadCache ? CSharpEmit.CrossDomainReadSource() : "")
+                    + CSharpEmit.DbContextSource();
+            }
             files.Add(("Poly.Runtime.cs", runtimeSource));
             catalog.Register(ContributedFile.Create(
                 domain, "Poly.Runtime.cs", runtimeSource, EmitProducer, [runtimeTree.Descriptor.Id]));

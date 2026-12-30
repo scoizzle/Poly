@@ -72,7 +72,7 @@ internal class Patron
         {
             return DomainResult<Loan>.Failure(__create0.Error!.At("Patron.CheckOut"));
         }
-        return DomainResult<Loan>.Success(__create0.Value);
+        return __create0;
     }
     public bool GoodStanding() => this.Status == "Active";
     internal DomainResult WhenEachLoanOverdue(Loan loan)

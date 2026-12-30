@@ -352,8 +352,8 @@ public class DbContextGeneratorTests {
     }
 
     /// <summary>#937: a DateTime column reads back as the instant it was written, so the generator configures a
-    /// two-expression converter on the required column and one with a null arm on the optional column. Neither a
-    /// Text column nor anything but a DateTime gets one, and the file names <c>DateTimeKind</c>'s namespace.</summary>
+    /// shared UTC converter expression on the required column and one with a null arm on the optional column.
+    /// Neither a Text column nor anything but a DateTime gets one.</summary>
     [Test]
     public async Task DateTimeColumn_ConvertsToAndFromUtc() {
         var domain = ParseDomain("""
@@ -367,16 +367,29 @@ public class DbContextGeneratorTests {
             """);
         var omc = OnModelCreating(domain);
         var conversions = omc.FindInvocations("HasConversion");
+        var unit = GenerationAssertions.DbContextIr(domain);
+        var converters = unit.FindType("TDbContext")!.Fields!
+            .Where(field => field.DefaultValue is Lambda)
+            .ToDictionary(field => field.Name, field => (Lambda)field.DefaultValue!);
 
         await Assert.That(conversions.Count).IsEqualTo(2).Because("one per DateTime column, and none for the Text one");
-        await Assert.That(conversions.All(c => c.Arguments.Length == 2 && c.Arguments.All(a => a is Lambda))).IsTrue();
-        await Assert.That(conversions[0].Arguments[1]).IsTypeOf<Lambda>()
-            .Because("the required column reads back through SpecifyKind");
-        await Assert.That(((Lambda)conversions[0].Arguments[1]).Body is Conditional).IsFalse();
-        await Assert.That(((Lambda)conversions[1].Arguments[1]).Body is Conditional).IsTrue()
+        await Assert.That(converters.Count).IsEqualTo(2).Because("one shared expression for each nullability");
+        await Assert.That(converters.Values.Count(lambda => lambda.Body is Conditional)).IsEqualTo(1)
             .Because("the optional column is DateTime?, so both expressions carry a null arm");
-        await Assert.That(GenerationAssertions.DbContextIr(domain).Usings).Contains("System")
-            .Because("the converter names DateTimeKind");
+        await Assert.That(converters.Values.Count(lambda => lambda.Body is not Conditional)).IsEqualTo(1)
+            .Because("the required column reads back through DateTimeInstant.ToUtc");
+        await Assert.That(conversions.All(c =>
+                c.Arguments.Length == 2
+                && c.Arguments[0] is Variable first
+                && c.Arguments[1] is Variable second
+                && first.Name == second.Name
+                && converters.ContainsKey(first.Name))).IsTrue();
+        var requiredName = converters.Single(pair => pair.Value.Body is not Conditional).Key;
+        var optionalName = converters.Single(pair => pair.Value.Body is Conditional).Key;
+        await Assert.That(((Variable)conversions[0].Arguments[0]).Name).IsEqualTo(requiredName);
+        await Assert.That(((Variable)conversions[1].Arguments[0]).Name).IsEqualTo(optionalName);
+        await Assert.That(unit.Usings).Contains("System")
+            .Because("the converter field names DateTime");
     }
 
     [Test]

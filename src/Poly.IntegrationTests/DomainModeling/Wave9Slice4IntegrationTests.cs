@@ -490,7 +490,7 @@ public sealed class Wave9Slice4IntegrationTests {
         var source = HandlerSource(CountArithmeticFixture, "Wave9CountHandlers.cs");
         var add = MethodSource(source, "AddAsync(string id", "\n    }\n");
         // SQL computes the filtered count; the comparison and the arithmetic guard stay in the entity.
-        await Assert.That(add).Contains(".Select(x => new AddLoad(x, x.Items.Count(item0 => item0.Active == true)))");
+        await Assert.That(add).Contains(".Select(x => new AddLoad(x, x.Items.Count(item0 => item0.Active)))");
         await Assert.That(add).DoesNotContain(".Include(");
         await Assert.That(add).DoesNotContain(".AsSplitQuery()");
         await Assert.That(add).DoesNotContain("GuardState(");

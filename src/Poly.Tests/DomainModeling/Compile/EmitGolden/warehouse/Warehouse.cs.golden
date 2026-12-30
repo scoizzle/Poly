@@ -87,7 +87,7 @@ internal class Warehouse
         {
             return DomainResult<Truck>.Failure(__create0.Error!.At("Warehouse.RegisterTruck"));
         }
-        return DomainResult<Truck>.Success(__create0.Value);
+        return __create0;
     }
     public bool IsOperational() => this.Capacity > 0L;
     public bool HasCapacity() => this.Capacity > 0L;

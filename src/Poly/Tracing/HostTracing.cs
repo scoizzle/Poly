@@ -21,15 +21,21 @@ internal sealed record HostTracingOptions(
     public static HostTracingOptions Disabled { get; } = new(false, null, false, false, "poly");
 
     /// <summary>
-    /// Directory for the default trace file: the per-user local application data directory
-    /// (<c>poly/traces</c>), falling back to the temp directory when no user directory is available.
+    /// Per-user Poly data directory under local application data, falling back to the temp
+    /// directory when no user directory is available.
     /// </summary>
-    internal static string DefaultTraceDirectory() {
+    internal static string DefaultDataDirectory() {
         var root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         if (string.IsNullOrWhiteSpace(root))
             root = Path.GetTempPath();
-        return Path.Combine(root, "poly", "traces");
+        return Path.Combine(root, "poly");
     }
+
+    /// <summary>Directory for the default trace file (<c>poly/traces</c>).</summary>
+    internal static string DefaultTraceDirectory() => Path.Combine(DefaultDataDirectory(), "traces");
+
+    /// <summary>Directory for persistent per-trace-path lock files (<c>poly/locks</c>).</summary>
+    internal static string DefaultLockDirectory() => Path.Combine(DefaultDataDirectory(), "locks");
 
     public static HostTracingOptions FromParseResult(
         System.CommandLine.ParseResult parseResult,

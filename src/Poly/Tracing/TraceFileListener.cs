@@ -26,7 +26,6 @@ internal sealed class TraceFileListener : IDisposable {
     private readonly ActivityListener _listener;
     private readonly StreamWriter _writer;
     private readonly FileStream _lock;
-    private readonly string _lockPath;
     private readonly TextWriter _stderr;
     private readonly Lock _gate = new();
     private readonly Dictionary<string, TraceState> _traces = new(StringComparer.Ordinal);
@@ -34,10 +33,9 @@ internal sealed class TraceFileListener : IDisposable {
     private bool _disposed;
     private bool _writeFailed;
 
-    private TraceFileListener(StreamWriter writer, FileStream fileLock, string lockPath, bool includeVm, string path, TextWriter stderr) {
+    private TraceFileListener(StreamWriter writer, FileStream fileLock, bool includeVm, string path, TextWriter stderr) {
         _writer = writer;
         _lock = fileLock;
-        _lockPath = lockPath;
         _path = path;
         _stderr = stderr;
         _listener = new ActivityListener {
@@ -49,23 +47,34 @@ internal sealed class TraceFileListener : IDisposable {
         };
     }
 
+    /// <summary>
+    /// Persistent lock file for a trace path: a hash of the full normalized path under the
+    /// per-user <c>poly/locks</c> directory. Lock files are never deleted, so unlink/recreate
+    /// races cannot let two writers lock different inodes for the same path.
+    /// </summary>
+    internal static string LockPathFor(string path) {
+        var normalized = Path.GetFullPath(path);
+        if (OperatingSystem.IsWindows())
+            normalized = normalized.ToUpperInvariant();
+        var lockKey = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(normalized)))[..24];
+        return Path.Combine(HostTracingOptions.DefaultLockDirectory(), $"{lockKey}.lock");
+    }
+
     public static TraceFileListener? Create(string path, bool includeVm, TextWriter stderr) {
         FileStream? fileLock = null;
-        string? lockPath = null;
         StreamWriter? writer = null;
         try {
-            // A deterministic lock handled with FileShare.None stops a second writer on every OS
-            // before it can truncate the data file; the data file itself stays readable by
-            // concurrent readers (FileShare.ReadWrite). The lock file is removed on release.
-            var lockKey = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path)))[..24];
-            lockPath = Path.Combine(Path.GetTempPath(), $"poly-trace-{lockKey}.lock");
+            // A deterministic persistent lock held with FileShare.None stops a second writer on
+            // every OS before it can truncate the data file; the data file itself stays readable
+            // by concurrent readers (FileShare.ReadWrite). Different trace paths hash to
+            // different lock files and never block each other.
+            var lockPath = LockPathFor(path);
+            Directory.CreateDirectory(Path.GetDirectoryName(lockPath)!);
             var lockOptions = new FileStreamOptions {
                 Mode = FileMode.OpenOrCreate,
                 Access = FileAccess.ReadWrite,
                 Share = FileShare.None,
             };
-            if (OperatingSystem.IsWindows())
-                lockOptions.Options = FileOptions.DeleteOnClose;
             fileLock = new FileStream(lockPath, lockOptions);
             var directory = Path.GetDirectoryName(path);
             if (!string.IsNullOrEmpty(directory))
@@ -77,30 +86,14 @@ internal sealed class TraceFileListener : IDisposable {
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) {
             writer?.Dispose();
-            ReleaseLock(fileLock, lockPath);
+            fileLock?.Dispose();
             stderr.WriteLine($"poly: tracing could not open trace file '{path}': {ex.Message}");
             return null;
         }
 
-        var result = new TraceFileListener(writer, fileLock, lockPath!, includeVm, path, stderr);
+        var result = new TraceFileListener(writer, fileLock, includeVm, path, stderr);
         ActivitySource.AddActivityListener(result._listener);
         return result;
-    }
-
-    private static void ReleaseLock(FileStream? fileLock, string? lockPath) {
-        if (fileLock is null || lockPath is null)
-            return;
-        if (!OperatingSystem.IsWindows()) {
-            // Unlink while the handle still owns the lock, after the data writer is closed: no
-            // second process can acquire a new lock file while this process is still writing, and
-            // the lock path is gone before the handle closes instead of racing a new writer.
-            try {
-                File.Delete(lockPath);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
-            }
-        }
-        fileLock.Dispose();
     }
 
     private void Write(Activity activity) {
@@ -140,7 +133,13 @@ internal sealed class TraceFileListener : IDisposable {
                     _traces[traceId] = state;
                 }
                 state.SpanCount++;
-                state.TotalMs = Math.Round(state.TotalMs + durationMs, 3);
+                var endTimeUtc = activity.StartTimeUtc + activity.Duration;
+                state.EarliestStartUtc = state.EarliestStartUtc is { } earliest && earliest <= activity.StartTimeUtc
+                    ? earliest
+                    : activity.StartTimeUtc;
+                state.LatestEndUtc = state.LatestEndUtc is { } latest && latest >= endTimeUtc
+                    ? latest
+                    : endTimeUtc;
                 state.Totals[name] = state.Totals.TryGetValue(name, out var existing)
                     ? (existing.Count + 1, Math.Round(existing.TotalMs + durationMs, 3))
                     : (1, durationMs);
@@ -150,6 +149,7 @@ internal sealed class TraceFileListener : IDisposable {
                     state.Slowest.RemoveRange(12, state.Slowest.Count - 12);
                 }
                 if (parent is null) {
+                    state.RootDurationMs = durationMs;
                     WriteSummaryLocked(traceId, state, name, spanId);
                     _traces.Remove(traceId);
                 }
@@ -169,8 +169,15 @@ internal sealed class TraceFileListener : IDisposable {
             .OrderByDescending(static item => item.TotalMs)
             .ThenBy(static item => item.Name, StringComparer.Ordinal)
             .ToList();
+        // A trace's total duration is its root span's duration, never the sum of nested spans.
+        // A trace summarized at disposal without a root spans from the earliest start to the
+        // latest end among its recorded spans.
+        var totalMs = state.RootDurationMs
+            ?? (state.EarliestStartUtc is { } start && state.LatestEndUtc is { } end
+                ? Math.Round((end - start).TotalMilliseconds, 3)
+                : 0);
         var summary = JsonSerializer.Serialize(
-            new SummaryLine(traceId, rootName, rootSpanId, state.SpanCount, state.TotalMs, slowest, byName), _json);
+            new SummaryLine(traceId, rootName, rootSpanId, state.SpanCount, totalMs, slowest, byName), _json);
         _writer.WriteLine(summary);
     }
 
@@ -196,7 +203,7 @@ internal sealed class TraceFileListener : IDisposable {
                     _writer.Dispose();
                 }
                 finally {
-                    ReleaseLock(_lock, _lockPath);
+                    _lock.Dispose();
                 }
             }
         }
@@ -206,7 +213,9 @@ internal sealed class TraceFileListener : IDisposable {
         public List<SpanSummary> Slowest { get; } = [];
         public Dictionary<string, (long Count, double TotalMs)> Totals { get; } = new(StringComparer.Ordinal);
         public long SpanCount { get; set; }
-        public double TotalMs { get; set; }
+        public DateTime? EarliestStartUtc { get; set; }
+        public DateTime? LatestEndUtc { get; set; }
+        public double? RootDurationMs { get; set; }
     }
 
     private sealed record SpanLine(

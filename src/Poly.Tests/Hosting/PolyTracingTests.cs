@@ -130,18 +130,62 @@ public class PolyTracingTests {
 
     [Test]
     [NotInParallel]
-    public async Task TraceFile_CreatesNoLockFiles() {
-        var before = Directory.EnumerateFiles(Path.GetTempPath(), "poly-trace-*.lock")
-            .ToHashSet(StringComparer.Ordinal);
+    public async Task TraceFile_PersistentLockPerPath_DoesNotBlockOtherPathsAndSurvivesRelease() {
         var dir = HostingTestSupport.TempDir();
-        var trace = Path.Combine(dir, "nolock.jsonl");
-        using (var tracing = HostTracing.Start(new HostTracingOptions(true, trace, false, false, "poly"), new StringWriter())) {
-            using var span = PolyTracing.Source.StartActivity("test.span");
+        var traceA = Path.Combine(dir, "lock-a.jsonl");
+        var traceB = Path.Combine(dir, "lock-b.jsonl");
+        var lockA = TraceFileListener.LockPathFor(traceA);
+        var lockB = TraceFileListener.LockPathFor(traceB);
+        await Assert.That(lockA).IsNotEqualTo(lockB);
+        await Assert.That(Path.GetDirectoryName(lockA)).IsEqualTo(HostTracingOptions.DefaultLockDirectory());
+        await Assert.That(lockA.StartsWith(HostTracingOptions.DefaultDataDirectory(), StringComparison.Ordinal)).IsTrue();
+
+        // Different trace paths hold different locks and never block each other. The same path
+        // refuses a second writer, and the persistent lock file remains after release.
+        using (var first = HostTracing.Start(new HostTracingOptions(true, traceA, false, false, "poly"), new StringWriter()))
+        using (var second = HostTracing.Start(new HostTracingOptions(true, traceB, false, false, "poly"), new StringWriter())) {
+            using var spanA = PolyTracing.Source.StartActivity("test.a");
+            using var spanB = PolyTracing.Source.StartActivity("test.b");
+            await Assert.That(spanA).IsNotNull();
+            await Assert.That(spanB).IsNotNull();
+            await Assert.That(File.Exists(lockA)).IsTrue();
+            await Assert.That(File.Exists(lockB)).IsTrue();
+
+            var conflictErr = new StringWriter();
+            using (HostTracing.Start(new HostTracingOptions(true, traceA, false, false, "poly"), conflictErr)) {
+            }
+            await Assert.That(conflictErr.ToString()).Contains("tracing could not open trace file");
+        }
+        await Assert.That(File.Exists(lockA)).IsTrue();
+        await Assert.That(File.Exists(lockB)).IsTrue();
+        using (HostTracing.Start(new HostTracingOptions(true, traceA, false, false, "poly"), new StringWriter())) {
+            using var span = PolyTracing.Source.StartActivity("test.reopen");
             await Assert.That(span).IsNotNull();
         }
-        var after = Directory.EnumerateFiles(Path.GetTempPath(), "poly-trace-*.lock")
-            .ToHashSet(StringComparer.Ordinal);
-        await Assert.That(after.Except(before).ToList()).IsEmpty();
+    }
+
+    [Test]
+    [NotInParallel]
+    public async Task Summary_TotalMsEqualsRootDuration_NotSumOfNestedSpans() {
+        var dir = HostingTestSupport.TempDir();
+        var trace = Path.Combine(dir, "root-total.jsonl");
+        using (HostTracing.Start(new HostTracingOptions(true, trace, false, false, "poly"), new StringWriter())) {
+            using (PolyTracing.StartRoot("test.", "root", "tool.name", "root")) {
+                using var first = PolyTracing.Start("child.first");
+                await Task.Delay(15);
+                using var second = PolyTracing.Start("child.second");
+                await Task.Delay(15);
+            }
+        }
+
+        var rows = ReadTrace(trace);
+        var rootSpan = Span(SpanRows(rows), "test.root")!;
+        var summary = rows.Last();
+        await Assert.That(summary["type"]?.GetValue<string>()).IsEqualTo("summary");
+        await Assert.That(summary["totalMs"]!.GetValue<double>())
+            .IsEqualTo(rootSpan["durationMs"]!.GetValue<double>());
+        var allSpanDurationMs = SpanRows(rows).Sum(span => span["durationMs"]!.GetValue<double>());
+        await Assert.That(summary["totalMs"]!.GetValue<double>()).IsLessThan(allSpanDurationMs);
     }
 
     [Test]
@@ -179,7 +223,9 @@ public class PolyTracingTests {
         await Assert.That(passTotal["count"]?.GetValue<long>()).IsEqualTo(1);
         await Assert.That(passTotal["totalMs"]!.GetValue<double>()).IsGreaterThanOrEqualTo(0);
         await Assert.That(totals.Sum(item => item!["count"]!.GetValue<long>())).IsEqualTo(3);
-        await Assert.That(firstSummary["totalMs"]!.GetValue<double>()).IsGreaterThanOrEqualTo(0);
+        var firstRoot = Span(SpanRows(firstRows), "mcp.one")!;
+        await Assert.That(firstSummary["totalMs"]!.GetValue<double>())
+            .IsEqualTo(firstRoot["durationMs"]!.GetValue<double>());
 
         using (var root = PolyTracing.StartRoot("mcp.", "two", "tool.name", "two")) {
             using var child = PolyTracing.Start("query.analyze");

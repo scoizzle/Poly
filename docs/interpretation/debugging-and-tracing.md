@@ -46,8 +46,11 @@ With `--trace` or `POLY_TRACE=1` and no file or OTLP endpoint, spans are written
 current working directory; the path is printed once on
 stderr. The filename is unique per process, so a concurrent `poly mcp` and CLI run do not share
 a file. A trace file opened by one process is shared for reading only: writers take an exclusive
-lock before truncating (the temporary lock file is removed on release), and a second writer
-reports a warning on stderr and leaves the file intact. Tracing output is never written to stdout;
+lock before truncating, and a second writer reports a warning on stderr and leaves the file intact.
+The lock is a persistent per-trace-path file in the per-user `poly/locks` directory, named from a
+hash of the full normalized trace path and held with `FileShare.None`; different trace paths use
+different lock files and never block each other, and lock files are never deleted so an unlink
+cannot reopen a collision race between two writers. Tracing output is never written to stdout;
 MCP stdio stays clean.
 
 The existing VM stmt/call/statement tracing on `Poly.Interpretation.Vm` is **not**
@@ -115,8 +118,10 @@ are visible without joining against span lines), and `byName` totals:
 ```
 
 `byName` is grouped by span name with `count` and `totalMs` (sum across all spans with that
-name in the trace), sorted by total time. Any trace still open at disposal gets a summary
-without `rootName`/`rootSpanId`. With `--trace-vm`, statement events can make the file large
+name in the trace), sorted by total time. The summary `totalMs` is the root span's duration, not
+the sum of nested spans; a trace still open at disposal gets a summary without
+`rootName`/`rootSpanId` whose `totalMs` runs from the earliest span start to the latest span end.
+With `--trace-vm`, statement events can make the file large
 because each span line is flushed as it stops. Inspect the trace file directly:
 
 ```bash

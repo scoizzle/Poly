@@ -114,7 +114,7 @@ public sealed class CrossDomainDirectCallCodegenTests {
             "public async Task<DomainResult<string>> ReadTitleAsync(string Id, CancellationToken ct = default)");
         await Assert.That(integration).Contains("db.Set<global::Billing.Entitlement>()");
         await Assert.That(integration).Contains(".SingleOrDefaultAsync(x => x.Id == Id, ct)");
-        await Assert.That(integration).Contains("return DomainResult<bool>.Success(row.Positive());");
+        await Assert.That(integration).Contains("return PolyRuntimeTracing.Complete(__activity, DomainResult<bool>.Success(row.Positive()));");
         await Assert.That(integration).DoesNotContain("OperationsAdapter");
 
         var host = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceHost.cs").Text;
@@ -144,10 +144,10 @@ public sealed class CrossDomainDirectCallCodegenTests {
             var output = ProjectOutput.Plan(unit, directory, workspace: new WorkspaceDomainProjection(
                 ["../Poly.Runtime/Poly.Runtime.csproj", "../Contracts/Contracts.csproj"],
                 aliases.Keys.ToHashSet(StringComparer.Ordinal), aliases)) switch {
-                ProjectOutput planned => planned,
-                ProjectOutputRefusal refusal => throw new InvalidOperationException(refusal.Message),
-                _ => throw new InvalidOperationException("Unexpected output plan."),
-            };
+                    ProjectOutput planned => planned,
+                    ProjectOutputRefusal refusal => throw new InvalidOperationException(refusal.Message),
+                    _ => throw new InvalidOperationException("Unexpected output plan."),
+                };
             output.Write();
             foreach (var path in output.WrittenFiles.Where(file =>
                 file.EndsWith(".cs", StringComparison.Ordinal)

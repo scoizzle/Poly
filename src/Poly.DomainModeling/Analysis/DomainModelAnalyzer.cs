@@ -48,6 +48,7 @@ public static class DomainModelAnalyzer {
         new RuntimeContractAnalyzer(),
         new CommitGroupPlanPass(),
         new ActionEntryPlanPass(),
+        new ActionReadPlanPass(),
         new EntityCreationReachabilityAnalyzer(),
         new RuleCoverageAnalyzer(),
         new CrossReferencePass(),

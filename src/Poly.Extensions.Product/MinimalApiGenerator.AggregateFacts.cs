@@ -24,7 +24,7 @@ public sealed partial class MinimalApiGenerator {
         string FactsTypeName,
         IReadOnlyList<HandlerFact> Facts,
         IReadOnlySet<DomainExpression> Decided,
-        IReadOnlyList<NormalizedDateTimeParameter> NormalizedDateTimes);
+        IReadOnlyList<QueryLoadNormalizedDateTimeParameter> NormalizedDateTimes);
 
     private readonly List<TypeDefinitionNode> _actionLoadRecords = [];
     private readonly HashSet<string> _actionLoadRecordNames = new(StringComparer.Ordinal);
@@ -34,48 +34,38 @@ public sealed partial class MinimalApiGenerator {
     /// <c>x</c>. Null when the action has no facts method or any fact cannot be promised to agree with the
     /// in-memory aggregate; the handler then loads what the action reads and calls the action itself.
     /// </summary>
-    private HandlerFactPlan? PlanHandlerFacts(Entity entity, BehaviorAction action, IEnumerable<string> reservedNames) {
+    private HandlerFactPlan? PlanHandlerFacts(
+        Entity entity, BehaviorAction action, QueryLoadActionPlan loadPlan, SqlGuardRenderContext render) {
+        if (!loadPlan.ProjectsAggregateFacts)
+            return null;
         if (ModuleMethod(entity, ActionAggregateFacts.MethodName(action.Name)) is not { } factsMethod)
             return null;
         if (ResolveActionDefinition(entity, action) is not { } resolved)
             return null;
-        var definition = resolved.Definition;
         if (ResolveHandlerFactsShape(entity, action, factsMethod, out var resolvedFactsTypeName) is not { } factShape)
             return null;
         var factsTypeName = resolvedFactsTypeName;
-        var candidates = _analysis.RequireActionEntryPlan(definition).AggregateCandidates;
-        var actionPlan = RequireGuardSqlActionPlan(entity, definition);
-        var usedNames = GuardLocalNames(definition, reservedNames);
-        var render = BuildGuardRenderContext(actionPlan, usedNames);
-        var normalized = render.NormalizedDateTimes.ToList();
         var facts = new List<HandlerFact>();
-        var decided = new HashSet<DomainExpression>(Poly.Interpretation.ReferenceEqualityComparer.Instance);
-        foreach (var fact in candidates) {
-            var propertyName = DomainTypeMapping.ToPascalCase(fact.ParameterName);
-            if (!factShape.TryGetValue(propertyName, out var typeReference))
+        foreach (var decision in loadPlan.Facts) {
+            var propertyName = DomainTypeMapping.ToPascalCase(decision.Fact.ParameterName);
+            if (!factShape.TryGetValue(propertyName, out var typeReference)) {
+                if (decision.Projectable)
+                    return null;
                 continue;
-            if (typeReference is null)
+            }
+            if (typeReference is null || !decision.Projectable || decision.Sql is null)
                 return null;
-            var factPlan = actionPlan.FindFact(fact);
-            if (factPlan?.Value is not { } published || factPlan.Refusal is not null)
-                return null;
-            var value = published with { Node = render.Render(published.Node) };
-            if (value.Nullable
-                || value.Kind != (fact.Kind is ActionAggregateFactKind.Count or ActionAggregateFactKind.Sum
-                    ? SqlGuardValueKind.Integer
-                    : SqlGuardValueKind.Boolean))
-                return null;
-            facts.Add(new HandlerFact(propertyName, typeReference, value.Node,
-                DomainTypeMapping.ToPascalCase(fact.RelationshipName)));
-            decided.UnionWith(fact.Occurrences);
+            var value = render.Render(decision.Sql);
+            facts.Add(new HandlerFact(propertyName, typeReference, value,
+                DomainTypeMapping.ToPascalCase(decision.Fact.RelationshipName)));
         }
         if (facts.Count == 0)
             return null;
         var referenced = new HashSet<string>(StringComparer.Ordinal);
         foreach (var fact in facts)
             CollectReferencedVariables(fact.Sql, referenced);
-        return new HandlerFactPlan(factsMethod, factsTypeName, facts, decided,
-            [.. normalized.Where(local => referenced.Contains(local.LocalName))]);
+        return new HandlerFactPlan(factsMethod, factsTypeName, facts, loadPlan.DecidedNodes,
+            [.. render.NormalizedDateTimes.Where(local => referenced.Contains(local.PreferredLocalName))]);
     }
 
     /// <summary>

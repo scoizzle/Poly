@@ -247,8 +247,15 @@ public sealed partial class MinimalApiGenerator {
             nodes.Add(Init(restoredKeysName, new New(intList)));
             restoredKeysLocals.Add(restoredKeysName);
             var needsRestore = group.Any(w => w.RequiresRestore);
-            var reads = ReadsOfSubscriptions(watcher, group.SelectMany(w => w.Subscriptions), includeRelationship: needsRestore);
-            var readChildren = reads.Roots.FirstOrDefault()?.Children ?? [];
+            var subscriptionLoadPlan = QueryLoadPlans.FindSubscriptionPlan(watcher.Name, "*", needsRestore)
+                ?? throw new InvalidOperationException(
+                    $"QueryLoadPlanMetadata has no subscription load plan for '{watcher.Name}'.");
+            var readChildren = subscriptionLoadPlan.Reads.Roots
+                .FirstOrDefault(root => string.Equals(root.Name, "this", StringComparison.Ordinal))?.Children ?? [];
+            var subscriptionRootPlan = subscriptionLoadPlan.RootPlans
+                .FirstOrDefault(root => string.Equals(root.Name, "this", StringComparison.Ordinal))
+                ?? new QueryLoadRootPlan("this", watcher.Name, [], subscriptionLoadPlan.Estimates, QueryLoadShape.Single,
+                    QueryLoadSplitReason.None, null, false);
             string? readHelperName = null;
             if (readChildren.Count > 0) {
                 readHelperName = $"Load{DomainTypeMapping.ToPascalCase(watcher.Name)}ReadsAsync";
@@ -289,7 +296,7 @@ public sealed partial class MinimalApiGenerator {
                 Node query = new Invoke(
                     new Member(new Member(new Variable("db"), Pluralizer.Pluralize(watcher.Name)), "Where"),
                     new Lambda([new Parameter("e")], predicate));
-                query = BuildLoadedQuery(query, watcher.Name, readChildren);
+                query = BuildLoadedQuery(query, subscriptionRootPlan);
                 var rowsName = FreshLocal(locals, DomainTypeMapping.ToCamelCase(watcher.Name) + "Rows");
                 var rowName = FreshLocal(locals, DomainTypeMapping.ToCamelCase(watcher.Name) + "Row");
                 var rowVariable = new Variable(rowName);
@@ -414,7 +421,7 @@ public sealed partial class MinimalApiGenerator {
     }
 
     private MethodDefinitionNode BuildWatcherReadsMethod(
-        string helperName, string dbContextName, Entity watcher, IReadOnlyList<ReadNode> reads) {
+        string helperName, string dbContextName, Entity watcher, IReadOnlyList<ActionReadNode> reads) {
         var locals = new HashSet<string>(["db", "row", "ct"], StringComparer.Ordinal);
         var body = new List<Node>();
         AppendTo(body, reads, "row", new HashSet<string>(), locals);
@@ -432,7 +439,7 @@ public sealed partial class MinimalApiGenerator {
             AccessModifier: Poly.Introspection.AccessModifier.Private);
     }
 
-    private void AppendTo(List<Node> body, IReadOnlyList<ReadNode> children, string rowVariable, HashSet<string> loaded, HashSet<string> locals) {
+    private void AppendTo(List<Node> body, IReadOnlyList<ActionReadNode> children, string rowVariable, HashSet<string> loaded, HashSet<string> locals) {
         var row = new Variable(rowVariable);
         foreach (var child in children) {
             if (loaded.Add(child.Navigation)) {

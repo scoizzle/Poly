@@ -523,7 +523,10 @@ internal sealed class ImpactQueries {
         }
 
         CachedWorkspace StoreWorkspace(string key, CachedWorkspace workspace) {
-            while (_cache.Count >= 4) {
+            const int MaxCachedWorkspaces = 4;
+            const int MaxCachedDocuments = 8_000;
+            while (_cache.Count > 0 && (_cache.Count >= MaxCachedWorkspaces
+                || _cache.Values.Sum(static entry => (long)entry.DocumentCount) + workspace.DocumentCount > MaxCachedDocuments)) {
                 var oldest = _cache.MinBy(static entry => entry.Value.LastUsed).Key;
                 var evicted = _cache[oldest];
                 _cache.Remove(oldest);

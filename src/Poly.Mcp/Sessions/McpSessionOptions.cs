@@ -9,4 +9,7 @@ internal sealed class McpSessionOptions {
 
     /// <summary>How often the eviction sweep runs. Zero or negative disables the sweep.</summary>
     public TimeSpan SweepInterval { get; set; } = TimeSpan.FromMinutes(15);
+
+    /// <summary>Most sessions kept at once; older idle sessions are evicted before a new one is stored. Zero or negative disables the cap.</summary>
+    public int MaxSessions { get; set; } = 32;
 }

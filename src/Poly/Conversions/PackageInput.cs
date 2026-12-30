@@ -242,10 +242,17 @@ internal sealed record PackageInput(string Path) {
             new EnumerationOptions { RecurseSubdirectories = recursive, AttributesToSkip = 0, IgnoreInaccessible = false }) {
             ShouldIncludePredicate = (ref entry) => !entry.IsDirectory && accept(entry.FileName.ToString()),
             ShouldRecursePredicate = static (ref entry) => (entry.Attributes & FileAttributes.ReparsePoint) == 0
-                && entry.FileName is not ("bin" or "obj" or "node_modules") && !entry.FileName.StartsWith('.'),
+                && !IsExcludedDirectory(entry.FileName),
         };
         return [.. files.Order(StringComparer.Ordinal)];
     }
+
+    private static bool IsExcludedDirectory(ReadOnlySpan<char> name) =>
+        !name.IsEmpty
+        && (name.Equals("bin", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("obj", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("node_modules", StringComparison.OrdinalIgnoreCase)
+            || name[0] == '.');
 
     internal static List<string> DefaultAssemblies() =>
         [.. ManagedUnrestricted(System.IO.Path.GetDirectoryName(typeof(object).Assembly.Location)!)];

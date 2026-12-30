@@ -458,16 +458,11 @@ public static partial class CSharpReviewQueries {
         // A parameter's minimally qualified form can end with its default value, so parameters are always compared in full.
         var matches = candidates.Where(symbol => (symbol is IParameterSymbol || MayMatch(symbol, query)) && Matches(symbol, query)).ToList();
         PreferSynthesizedProperties(matches);
-        List<ISymbol>? metadataCandidates = null;
+        IReadOnlyList<ISymbol>? metadataCandidates = null;
         if (matches.Count == 0) {
-            var metadataSeen = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
-            metadataCandidates = [];
-            foreach (var reference in compilation.References) {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (compilation.GetAssemblyOrModuleSymbol(reference) is IAssemblySymbol assembly)
-                    CollectMetadataSymbols(assembly.GlobalNamespace, metadataSeen, metadataCandidates);
-            }
-            matches = metadataCandidates.Where(symbol => MayMatch(symbol, query) && Matches(symbol, query)).ToList();
+            var lookup = LookupMetadataSymbols(compilation, query, cancellationToken);
+            metadataCandidates = lookup.Candidates;
+            matches = [.. lookup.Matches];
         }
         if (matches.Count == 0) {
             if (query.Contains('.')) {
@@ -498,24 +493,331 @@ public static partial class CSharpReviewQueries {
         return matches[0];
     }
 
-    internal static void CollectMetadataSymbols(
-        ISymbol symbol, HashSet<ISymbol> seen, List<ISymbol> candidates) {
-        if (!seen.Add(symbol))
-            return;
-        switch (symbol) {
-            case INamespaceSymbol ns:
-                foreach (var member in ns.GetMembers())
-                    CollectMetadataSymbols(member, seen, candidates);
-                return;
-            case INamedTypeSymbol type:
-                candidates.Add(type);
-                foreach (var member in type.GetMembers())
-                    CollectMetadataSymbols(member, seen, candidates);
-                return;
-            default:
-                candidates.Add(symbol);
-                return;
+    internal sealed record MetadataLookup(IReadOnlyList<ISymbol> Matches, IReadOnlyList<ISymbol> Candidates);
+
+    private static readonly Dictionary<string, SpecialType> SpecialTypeKeywords = new(StringComparer.Ordinal) {
+        ["bool"] = SpecialType.System_Boolean,
+        ["byte"] = SpecialType.System_Byte,
+        ["sbyte"] = SpecialType.System_SByte,
+        ["char"] = SpecialType.System_Char,
+        ["decimal"] = SpecialType.System_Decimal,
+        ["double"] = SpecialType.System_Double,
+        ["float"] = SpecialType.System_Single,
+        ["int"] = SpecialType.System_Int32,
+        ["uint"] = SpecialType.System_UInt32,
+        ["long"] = SpecialType.System_Int64,
+        ["ulong"] = SpecialType.System_UInt64,
+        ["short"] = SpecialType.System_Int16,
+        ["ushort"] = SpecialType.System_UInt16,
+        ["object"] = SpecialType.System_Object,
+        ["string"] = SpecialType.System_String,
+        ["void"] = SpecialType.System_Void,
+    };
+
+    /// <summary>
+    /// Finds metadata symbols matching <paramref name="query"/> without materializing every symbol of every
+    /// referenced assembly. A qualified type or nested-type name resolves directly through Roslyn's metadata type
+    /// map; only a query whose type cannot be named directly walks the metadata namespaces, and that walk filters
+    /// members by name before inspecting them. <see cref="MetadataLookup.Candidates"/> holds the members of the
+    /// directly resolved candidate type so near-match hints never retain the whole reference closure.
+    /// </summary>
+    internal static MetadataLookup LookupMetadataSymbols(
+        Compilation compilation, string query, CancellationToken cancellationToken = default) {
+        ArgumentNullException.ThrowIfNull(compilation);
+        ArgumentException.ThrowIfNullOrWhiteSpace(query);
+        var matches = new List<ISymbol>();
+        var seen = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+        var candidates = new List<ISymbol>();
+        var candidateSeen = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+        void AddMatch(ISymbol symbol) {
+            if (MayMatch(symbol, query) && Matches(symbol, query) && seen.Add(symbol))
+                matches.Add(symbol);
         }
+        void AddCandidate(ISymbol symbol) {
+            if (candidateSeen.Add(symbol))
+                candidates.Add(symbol);
+        }
+
+        var foundType = false;
+        var memberName = QueryMemberName(query);
+        var inspectAllMembers = query.Contains("this[", StringComparison.Ordinal)
+            || query.Contains('[', StringComparison.Ordinal) && memberName is "this";
+        void AddConstructors(INamedTypeSymbol type, bool @static) {
+            if (@static) {
+                foreach (var constructor in type.StaticConstructors)
+                    AddMatch(constructor);
+            }
+            else {
+                foreach (var constructor in type.InstanceConstructors)
+                    AddMatch(constructor);
+            }
+        }
+        void InspectType(INamedTypeSymbol type, string? memberName, bool allMembers = false) {
+            foundType = true;
+            AddMatch(type);
+            AddCandidate(type);
+            foreach (var member in type.GetMembers())
+                AddCandidate(member);
+            if (memberName is null)
+                return;
+            if (memberName is ".cctor" or "cctor")
+                AddConstructors(type, @static: true);
+            else if (memberName is ".ctor" or "ctor" || string.Equals(memberName, type.Name, StringComparison.Ordinal))
+                AddConstructors(type, @static: false);
+            if (allMembers) {
+                foreach (var member in type.GetMembers())
+                    AddMatch(member);
+                foreach (var nested in type.GetTypeMembers())
+                    AddMatch(nested);
+                return;
+            }
+            foreach (var member in type.GetMembers(memberName))
+                AddMatch(member);
+            foreach (var nested in type.GetTypeMembers(memberName))
+                AddMatch(nested);
+        }
+
+        if (SpecialTypeKeywords.TryGetValue(query, out var specialType)) {
+            var symbol = compilation.GetSpecialType(specialType);
+            if (symbol.TypeKind != TypeKind.Error)
+                InspectType(symbol, null);
+        }
+
+        var openParen = TopLevelOpenParen(query);
+        var head = openParen >= 0 ? query[..openParen] : query;
+        var segments = SplitTopLevelSegments(head);
+        if (segments.Count > 1 && !query.StartsWith('.')) {
+            for (var typeCount = segments.Count; typeCount >= 1; typeCount--) {
+                foreach (var metadataName in TypeMetadataNames(segments, typeCount)) {
+                    foreach (var type in TypesByMetadataName(compilation, metadataName))
+                        InspectType(type, memberName, inspectAllMembers);
+                }
+            }
+        }
+
+        var fallbackMemberName = memberName;
+        if (!foundType && !StartsInKnownNamespace(compilation, query)) {
+            fallbackMemberName ??= query;
+            foreach (var reference in compilation.References) {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (compilation.GetAssemblyOrModuleSymbol(reference) is IAssemblySymbol assembly)
+                    VisitNamespace(assembly.GlobalNamespace);
+            }
+        }
+        return new(matches, candidates);
+
+        void VisitNamespace(INamespaceSymbol ns) {
+            cancellationToken.ThrowIfCancellationRequested();
+            foreach (var member in ns.GetMembers()) {
+                cancellationToken.ThrowIfCancellationRequested();
+                switch (member) {
+                    case INamespaceSymbol child:
+                        VisitNamespace(child);
+                        break;
+                    case INamedTypeSymbol type:
+                        VisitType(type);
+                        break;
+                }
+            }
+        }
+
+        void VisitType(INamedTypeSymbol type) {
+            cancellationToken.ThrowIfCancellationRequested();
+            AddMatch(type);
+            if (fallbackMemberName is not null) {
+                if (fallbackMemberName is ".cctor" or "cctor")
+                    AddConstructors(type, @static: true);
+                else if (fallbackMemberName is ".ctor" or "ctor" || string.Equals(fallbackMemberName, type.Name, StringComparison.Ordinal))
+                    AddConstructors(type, @static: false);
+                if (inspectAllMembers) {
+                    foreach (var member in type.GetMembers())
+                        AddMatch(member);
+                }
+                else {
+                    foreach (var member in type.GetMembers(fallbackMemberName))
+                        AddMatch(member);
+                }
+            }
+            foreach (var nested in type.GetTypeMembers())
+                VisitType(nested);
+        }
+    }
+
+    /// <summary>
+    /// True when a dotted query's leading identifier names a metadata namespace. A fully namespace-qualified
+    /// query that missed the direct type lookup cannot be a shorthand member reference in some other namespace.
+    /// </summary>
+    private static bool StartsInKnownNamespace(Compilation compilation, string query) {
+        var segments = SplitTopLevelSegments(query);
+        if (segments.Count < 2)
+            return false;
+        var first = DecomposeSegment(segments[0]).Name;
+        foreach (var child in compilation.GlobalNamespace.GetNamespaceMembers()) {
+            if (string.Equals(child.Name, first, StringComparison.Ordinal))
+                return true;
+        }
+        return false;
+    }
+
+    private static IReadOnlyList<string> SplitTopLevelSegments(string query) {
+        var segments = new List<string>();
+        var angle = 0;
+        var paren = 0;
+        var bracket = 0;
+        var start = 0;
+        for (var i = 0; i < query.Length; i++) {
+            switch (query[i]) {
+                case '<':
+                    angle++;
+                    break;
+                case '>':
+                    if (angle > 0)
+                        angle--;
+                    break;
+                case '(':
+                    paren++;
+                    break;
+                case ')':
+                    if (paren > 0)
+                        paren--;
+                    break;
+                case '[':
+                    bracket++;
+                    break;
+                case ']':
+                    if (bracket > 0)
+                        bracket--;
+                    break;
+                case '.' when angle == 0 && paren == 0 && bracket == 0:
+                    if (i > start)
+                        segments.Add(query[start..i]);
+                    start = i + 1;
+                    break;
+            }
+        }
+        if (start < query.Length)
+            segments.Add(query[start..]);
+        return segments;
+    }
+
+    private static (string Name, int Arity) DecomposeSegment(string segment) {
+        var open = segment.IndexOf('<');
+        if (open <= 0)
+            return (segment, 0);
+        var depth = 0;
+        var arity = 1;
+        var close = -1;
+        for (var i = open; i < segment.Length; i++) {
+            if (segment[i] == '<') {
+                depth++;
+            }
+            else if (segment[i] == '>') {
+                depth--;
+                if (depth == 0) {
+                    close = i;
+                    break;
+                }
+            }
+            else if (segment[i] == ',' && depth == 1) {
+                arity++;
+            }
+        }
+        return close > open ? (segment[..open], arity) : (segment, 0);
+    }
+
+    private static IEnumerable<string> TypeMetadataNames(IReadOnlyList<string> segments, int count) {
+        var names = new string[count];
+        for (var i = 0; i < count; i++) {
+            var (name, arity) = DecomposeSegment(segments[i]);
+            names[i] = arity > 0 ? $"{name}`{arity}" : name;
+        }
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        for (var typeStart = count - 1; typeStart >= 0; typeStart--) {
+            var candidate = string.Join('.', names[..typeStart])
+                + (typeStart > 0 ? "." : "")
+                + string.Join('+', names[typeStart..]);
+            if (seen.Add(candidate))
+                yield return candidate;
+        }
+    }
+
+    private static IEnumerable<INamedTypeSymbol> TypesByMetadataName(Compilation compilation, string name) {
+        var direct = compilation.GetTypesByMetadataName(name);
+        if (!direct.IsEmpty) {
+            foreach (var type in direct)
+                yield return type;
+            yield break;
+        }
+        if (name.Contains('`'))
+            yield break;
+        for (var arity = 1; arity <= 32; arity++) {
+            foreach (var type in compilation.GetTypesByMetadataName($"{name}`{arity}"))
+                yield return type;
+        }
+    }
+
+    private static int TopLevelOpenParen(string query) {
+        var angle = 0;
+        for (var i = 0; i < query.Length; i++) {
+            switch (query[i]) {
+                case '<':
+                    angle++;
+                    break;
+                case '>':
+                    if (angle > 0)
+                        angle--;
+                    break;
+                case '(' when angle == 0:
+                    return i;
+            }
+        }
+        return -1;
+    }
+
+    private static string? QueryMemberName(string query) {
+        if (query.EndsWith(".cctor", StringComparison.Ordinal))
+            return ".cctor";
+        if (query.EndsWith(".ctor", StringComparison.Ordinal))
+            return ".ctor";
+        var angle = 0;
+        var paren = 0;
+        var bracket = 0;
+        var dot = -1;
+        for (var i = 0; i < query.Length; i++) {
+            switch (query[i]) {
+                case '<':
+                    angle++;
+                    break;
+                case '>':
+                    if (angle > 0)
+                        angle--;
+                    break;
+                case '(':
+                    paren++;
+                    break;
+                case ')':
+                    if (paren > 0)
+                        paren--;
+                    break;
+                case '[':
+                    bracket++;
+                    break;
+                case ']':
+                    if (bracket > 0)
+                        bracket--;
+                    break;
+                case '.' when angle == 0 && paren == 0 && bracket == 0:
+                    dot = i;
+                    break;
+            }
+        }
+        if (dot < 0 || dot + 1 >= query.Length)
+            return null;
+        var segment = query[(dot + 1)..];
+        var end = segment.IndexOfAny(['<', '(', '[']);
+        if (end >= 0)
+            segment = segment[..end];
+        return segment.Length == 0 ? null : segment;
     }
 
     /// <summary>A bare type name means the type, not its own constructors; a constructor still needs its signature or a qualified owner.</summary>
@@ -666,8 +968,12 @@ public static partial class CSharpReviewQueries {
             foreach (var display in extraDisplays) {
                 if (string.IsNullOrWhiteSpace(display))
                     continue;
-                var name = display[(display.LastIndexOf('.') + 1)..];
-                Score(name, display, display);
+                var head = display;
+                var signature = head.IndexOfAny(['(', '[']);
+                if (signature >= 0)
+                    head = head[..signature];
+                var name = head[(head.LastIndexOf('.') + 1)..];
+                Score(name, head, display);
             }
         }
         if (scored.Count == 0)
@@ -680,23 +986,30 @@ public static partial class CSharpReviewQueries {
             .ToList();
 
         void Score(string name, string qualifiedName, string display) {
-            var score = 0;
-            if (string.Equals(name, lastName, StringComparison.Ordinal))
-                score += 100;
-            else if (string.Equals(name, lastName, StringComparison.OrdinalIgnoreCase))
-                score += 80;
-            else if (lastName.Length >= 3 && name.Contains(lastName, StringComparison.OrdinalIgnoreCase))
-                score += 30;
-            else if (name.Length >= 3 && lastName.Length >= 3
-                && EditDistance(name, lastName) <= Math.Min(3, Math.Max(1, lastName.Length / 3)))
-                score += 20;
-            if (score == 0)
+            if (!CouldScoreCandidateName(name, lastName))
                 return;
+            var score = string.Equals(name, lastName, StringComparison.Ordinal) ? 100
+                : string.Equals(name, lastName, StringComparison.OrdinalIgnoreCase) ? 80
+                : lastName.Length >= 3 && name.Contains(lastName, StringComparison.OrdinalIgnoreCase) ? 30
+                : 20;
             score += qualifiedName.Split('.', StringSplitOptions.RemoveEmptyEntries)
                 .Count(segment => segments[..^1].Contains(segment, StringComparer.Ordinal)) * 10;
             if (!scored.TryGetValue(display, out var existing) || score > existing)
                 scored[display] = score;
         }
+    }
+
+    /// <summary>True when a declaration with <paramref name="name"/> can score as a near-match suggestion for <paramref name="lastName"/>.</summary>
+    internal static bool CouldScoreCandidateName(string name, string lastName) {
+        if (name.Length == 0 || lastName.Length == 0)
+            return false;
+        if (string.Equals(name, lastName, StringComparison.Ordinal)
+            || string.Equals(name, lastName, StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (lastName.Length >= 3 && name.Contains(lastName, StringComparison.OrdinalIgnoreCase))
+            return true;
+        return name.Length >= 3 && lastName.Length >= 3
+            && EditDistance(name, lastName) <= Math.Min(3, Math.Max(1, lastName.Length / 3));
     }
 
     private static int EditDistance(string left, string right) {

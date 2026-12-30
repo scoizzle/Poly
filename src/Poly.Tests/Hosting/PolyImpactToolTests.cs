@@ -665,6 +665,95 @@ public class PolyImpactToolTests {
     }
 
     [Test]
+    public async Task RepeatedQueries_WithBuildOutput_IgnoreBuildOutputAndKeepCacheBounded() {
+        var root = Fixture();
+        Write(root, "Lib/Lib.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+              <ItemGroup><Compile Include="**/*.cs" /></ItemGroup>
+            </Project>
+            """);
+        Write(root, "Lib/obj/Debug/net11.0/BuildOnly.cs",
+            "using Lib; public class BuildOnly { public int Run() => Target.Value(); }");
+        Write(root, "App/bin/Debug/net11.0/BinOnly.cs",
+            "using Lib; public class BinOnly { public int Run() => Target.Value(); }");
+        var solutions = Enumerable.Range(0, 5).Select(i => {
+            var name = $"Alt{i}.slnx";
+            Write(root, name, """
+                <Solution><Project Path="Lib/Lib.csproj" /><Project Path="App/App.csproj" /></Solution>
+                """);
+            return name;
+        }).ToList();
+        var queries = new ImpactQueries(false, new CodeRoot(root));
+        var tool = new ImpactTool(queries);
+
+        for (var i = 0; i < 12; i++) {
+            Write(root, "App/Use.cs", $$"""
+                using Lib;
+                public class Use {
+                    public int Run() => Target.Value();
+                    // revision {{i}}
+                }
+                """);
+            var answer = await Answer(tool, "Lib.Target.Value", solutions[i % solutions.Count]);
+            await Assert.That((string)answer["status"]!).IsEqualTo("resolved").Because(answer.ToJsonString());
+            var files = answer["references"]!.AsArray()
+                .Select(static hit => (string)hit!["file"]!)
+                .ToList();
+            await Assert.That(files).Contains("Use.cs");
+            await Assert.That(files.Any(static file => file.Contains("BuildOnly", StringComparison.Ordinal)
+                || file.Contains("BinOnly", StringComparison.Ordinal))).IsFalse().Because(answer.ToJsonString());
+        }
+        var sunk = await Answer(tool, "BuildOnly.Run", "Test.slnx");
+        await Assert.That((string)sunk["status"]!).IsEqualTo("notFound");
+
+        var cache = (System.Collections.IDictionary)typeof(ImpactQueries)
+            .GetField("_cache", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .GetValue(queries)!;
+        await Assert.That(cache.Count).IsEqualTo(4);
+        await Assert.That(cache.Keys.Cast<string>().Count(key => key.Contains(".slnx", StringComparison.Ordinal))).IsEqualTo(4);
+    }
+
+    [Test]
+    public async Task RepeatedMetadataAndMissingQueries_KeepWorkspaceCacheBounded() {
+        var root = Fixture();
+        var solutions = Enumerable.Range(0, 5).Select(i => {
+            var name = $"Alt{i}.slnx";
+            Write(root, name, """
+                <Solution><Project Path="Lib/Lib.csproj" /><Project Path="App/App.csproj" /></Solution>
+                """);
+            return name;
+        }).ToList();
+        var queries = new ImpactQueries(false, new CodeRoot(root));
+        var tool = new ImpactTool(queries);
+        var symbols = (string[])["System.String", "System.Nope", "System.Console.WriteLine", "System.Math.Max(int, int)"];
+        for (var i = 0; i < solutions.Count; i++)
+            await Answer(tool, symbols[i % symbols.Length], solutions[i]);
+        var cache = (System.Collections.IDictionary)typeof(ImpactQueries)
+            .GetField("_cache", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .GetValue(queries)!;
+        await Assert.That(cache.Count).IsEqualTo(4);
+        await Assert.That(cache.Keys.Cast<string>().Any(key => key.Contains("Alt0.slnx", StringComparison.Ordinal))).IsFalse();
+    }
+
+    [Test]
+    public async Task Workspace_MetadataNestedTypesAndGenericSignaturesResolve() {
+        var root = Fixture();
+        var tool = new ImpactTool(new ImpactQueries(false, new CodeRoot(root)));
+        foreach (var symbol in (string[])[
+            "System.Environment.SpecialFolder.Desktop",
+            "Environment.SpecialFolder.Desktop",
+            "SpecialFolder.Desktop",
+            "System.Collections.Generic.List<T>.Enumerator.MoveNext()",
+            "System.Collections.Generic.List<T>.Add(T)",
+            "System.Collections.Generic.List<T>.this[int]",
+        ]) {
+            var answer = await Answer(tool, symbol, "Test.slnx");
+            await Assert.That((string)answer["status"]!).IsEqualTo("resolved").Because($"{symbol}: {answer.ToJsonString()}");
+        }
+    }
+
+    [Test]
     public async Task ImplicitMemberCoverage_SkippedDocumentMakesEveryImplicitlyCallableTargetIncomplete() {
         var root = HostingTestSupport.TempDir();
         Write(root, "Lib/Lib.csproj", """

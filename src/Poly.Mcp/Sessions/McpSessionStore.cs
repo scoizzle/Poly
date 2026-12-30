@@ -273,6 +273,7 @@ internal sealed class McpSessionStore(
     private string? _defaultSessionId;
     private bool _defaultIsPlaceholder;
     private readonly TimeSpan _idleTimeout = options.Value.IdleTimeout;
+    private readonly int _maxSessions = options.Value.MaxSessions;
 
     private long NowTicks => time.GetUtcNow().UtcTicks;
 
@@ -373,6 +374,8 @@ internal sealed class McpSessionStore(
         var analysis = modeling.Analyze(domain);
         var state = new McpSessionState(domain, analysis, Revision: 0, modeling, Catalog: catalog);
         var previous = _sessions.TryRemove(sessionId, out var old) ? old : null;
+        if (previous is null)
+            MakeRoomForNewSession();
         _sessions[sessionId] = new Entry(state, NowTicks);
         if (previous is not null)
             DeleteExportedFiles(previous.ExportedFiles.Keys);
@@ -441,6 +444,8 @@ internal sealed class McpSessionStore(
             WorkspaceDomains = workspaceDomains,
         };
         var previous = _sessions.TryRemove(sessionId, out var old) ? old : null;
+        if (previous is null)
+            MakeRoomForNewSession();
         _sessions[sessionId] = new Entry(state, NowTicks);
         if (previous is not null)
             DeleteExportedFiles(previous.ExportedFiles.Keys);
@@ -609,6 +614,46 @@ internal sealed class McpSessionStore(
             Interlocked.Exchange(ref entry.LastUsedTicks, NowTicks);
             action(entry.State);
             return true;
+        }
+    }
+
+    /// <summary>
+    /// Evicts least-recently-used unlocked sessions until a new one fits under
+    /// <see cref="McpSessionOptions.MaxSessions"/>. A session in use is skipped; if every session is in
+    /// use the new one is still stored so a request never fails for capacity.
+    /// </summary>
+    private void MakeRoomForNewSession() {
+        if (_maxSessions <= 0)
+            return;
+        while (_sessions.Count >= _maxSessions) {
+            var candidates = _sessions.ToArray()
+                .OrderBy(static pair => Interlocked.Read(ref pair.Value.LastUsedTicks))
+                .ToList();
+            var evicted = false;
+            foreach (var (sessionId, entry) in candidates) {
+                if (!entry.Sync.TryEnter())
+                    continue;
+                IReadOnlyCollection<string>? files = null;
+                try {
+                    if (_sessions.TryRemove(new KeyValuePair<string, Entry>(sessionId, entry))) {
+                        ClearDefaultIf(sessionId);
+                        files = [.. entry.ExportedFiles.Keys];
+                        evicted = true;
+                    }
+                }
+                finally {
+                    entry.Sync.Exit();
+                }
+                if (files is not null)
+                    DeleteExportedFiles(files);
+                if (evicted) {
+                    logger.LogInformation(
+                        "MCP session {SessionId} evicted over capacity {MaxSessions}", sessionId, _maxSessions);
+                    break;
+                }
+            }
+            if (!evicted)
+                return;
         }
     }
 

@@ -125,10 +125,10 @@ each its own compilation unit; with no path and piped stdin, stdin is one docume
   manifest `poly build` could not have written is `DSL0004` and nothing changes. A renamed domain
   gets a new directory; the old one is left as it was.
 - **HTTP contracts:** when a directory workspace contains at least one `uses http` domain,
-  `poly build <dir> --out <out>` also writes at the output root `contracts/operations.json`
+  `poly build <dir> --out <out>` also writes at the output root `ApiContract/operations.json`
   (versioned operation manifest: `version` 1, `namespace` `Poly.Generated.Client`, `types` with
   ordered properties, and `operations` with `operationId`, `method`, `path`, `pathParameters`,
-  `request`, `response`, `successStatus`, `errors` and `notFoundNull`), `contracts/openapi.json`
+  `request`, `response`, `successStatus`, `errors` and `notFoundNull`), `ApiContract/openapi.json`
   (OpenAPI 3.1.0), and `ApiClient/` (a `net11.0` `PolyApiClient` project with
   `ApiContracts.g.cs` in namespace `Poly.Generated.Client` and an injected `HttpClient`, a
   `CancellationToken` on every method, `JsonSerializerDefaults.Web` and

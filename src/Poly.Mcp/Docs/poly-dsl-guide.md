@@ -2408,10 +2408,10 @@ a producer does not, and no project references another domain's project, entitie
 (see section 15).
 
 When the workspace has at least one `uses http` domain, the build also writes at `<out>/` (no flag
-needed): `contracts/operations.json` (versioned operation manifest: `version` 1, namespace
+needed): `ApiContract/operations.json` (versioned operation manifest: `version` 1, namespace
 `Poly.Generated.Client`, ordered-property types and operations with `operationId`, `method`,
 `path`, `pathParameters`, `request`, `response`, `successStatus`, `errors` and `notFoundNull`),
-`contracts/openapi.json` (OpenAPI 3.1.0), and `ApiClient/` (a `net11.0` `PolyApiClient` project
+`ApiContract/openapi.json` (OpenAPI 3.1.0), and `ApiClient/` (a `net11.0` `PolyApiClient` project
 with `ApiContracts.g.cs` and `ApiClient.g.cs` in namespace `Poly.Generated.Client`, an injected
 `HttpClient`, a `CancellationToken` on every method, `JsonSerializerDefaults.Web`, and
 `PolyApiException(StatusCode, Problem)`; a detail route returns null on 404 only for the declared

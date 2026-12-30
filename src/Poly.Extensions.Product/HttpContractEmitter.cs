@@ -11,8 +11,8 @@ public sealed record HttpContractFile(string RelativePath, string Text);
 
 /// <summary>Emits the machine-readable HTTP contract manifest, OpenAPI document and C# API client.</summary>
 public static class HttpContractEmitter {
-    public const string OperationsPath = "contracts/operations.json";
-    public const string OpenApiPath = "contracts/openapi.json";
+    public const string OperationsPath = "ApiContract/operations.json";
+    public const string OpenApiPath = "ApiContract/openapi.json";
     public const string ProjectPath = "ApiClient/ApiClient.csproj";
     public const string ContractsPath = "ApiClient/ApiContracts.g.cs";
     public const string ClientPath = "ApiClient/ApiClient.g.cs";

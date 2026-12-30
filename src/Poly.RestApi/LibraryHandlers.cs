@@ -22,14 +22,25 @@ internal sealed class BookActions
 
     public async Task<DomainResult<Book>> CreateAsync(string title, string author, string isbn, long pages, Genre genre, CancellationToken ct = default)
     {
-        var result = Book.Create(title!, author!, isbn!, pages, genre);
-        if (!result.IsSuccess)
+        using (var __activity = PolyRuntimeTracing.StartAction("Library", "Book", "Create"))
         {
-            return result;
+            try
+            {
+                var result = Book.Create(title!, author!, isbn!, pages, genre);
+                if (!result.IsSuccess)
+                {
+                    return PolyRuntimeTracing.Complete(__activity, result);
+                }
+                _db.Books.Add(result.Value);
+                var failure = await LibraryHandlerSupport.SaveAsync(_db, "Book", result.Value.ISBN, ct).ConfigureAwait(false);
+                return PolyRuntimeTracing.Complete(__activity, (failure == null ? result : DomainResult<Book>.Failure(failure)));
+            }
+            catch (System.Exception __ex)
+            {
+                PolyRuntimeTracing.Complete(__activity, __ex);
+                throw;
+            }
         }
-        _db.Books.Add(result.Value);
-        var failure = await LibraryHandlerSupport.SaveAsync(_db, "Book", result.Value.ISBN, ct).ConfigureAwait(false);
-        return (failure == null ? result : DomainResult<Book>.Failure(failure));
     }
 }
 
@@ -44,93 +55,148 @@ internal sealed class PatronActions
 
     public async Task<DomainResult<Patron>> CreateAsync(string name, string email, long maxItems, DateOnly? memberSince, PatronStatus? status, long? currentBorrowCount, long? outstandingFines, CancellationToken ct = default)
     {
-        var result = Patron.Create(name!, email!, maxItems, memberSince, status, currentBorrowCount, outstandingFines);
-        if (!result.IsSuccess)
+        using (var __activity = PolyRuntimeTracing.StartAction("Library", "Patron", "Create"))
         {
-            return result;
+            try
+            {
+                var result = Patron.Create(name!, email!, maxItems, memberSince, status, currentBorrowCount, outstandingFines);
+                if (!result.IsSuccess)
+                {
+                    return PolyRuntimeTracing.Complete(__activity, result);
+                }
+                _db.Patrons.Add(result.Value);
+                var failure = await LibraryHandlerSupport.SaveAsync(_db, "Patron", result.Value.Email, ct).ConfigureAwait(false);
+                return PolyRuntimeTracing.Complete(__activity, (failure == null ? result : DomainResult<Patron>.Failure(failure)));
+            }
+            catch (System.Exception __ex)
+            {
+                PolyRuntimeTracing.Complete(__activity, __ex);
+                throw;
+            }
         }
-        _db.Patrons.Add(result.Value);
-        var failure = await LibraryHandlerSupport.SaveAsync(_db, "Patron", result.Value.Email, ct).ConfigureAwait(false);
-        return (failure == null ? result : DomainResult<Patron>.Failure(failure));
     }
 
     public async Task<DomainResult<Loan>> CheckOutAsync(string email, string? bookId, CancellationToken ct = default)
     {
-        var validationFailure = Patron.__ValidateCheckOut(bookId);
-        if (validationFailure != null)
+        using (var __activity = PolyRuntimeTracing.StartAction("Library", "Patron", "CheckOut"))
         {
-            return DomainResult<Loan>.Failure(validationFailure);
+            try
+            {
+                var validationFailure = Patron.__ValidateCheckOut(bookId);
+                if (validationFailure != null)
+                {
+                    return PolyRuntimeTracing.Complete(__activity, DomainResult<Loan>.Failure(validationFailure));
+                }
+                var book = await _db.Books.SingleOrDefaultAsync(x => x.ISBN == bookId, ct).ConfigureAwait(false);
+                if (book == null)
+                {
+                    return PolyRuntimeTracing.Complete(__activity, DomainResult<Loan>.Failure(DomainFailure.MissingTarget("Book not found.", "Book.isbn")));
+                }
+                var entity = await _db.Patrons.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
+                if (entity == null)
+                {
+                    return PolyRuntimeTracing.Complete(__activity, DomainResult<Loan>.Failure(DomainFailure.MissingTarget("Patron not found.", "Patron.email")));
+                }
+                var result = entity.CheckOut(book);
+                if (!result.IsSuccess)
+                {
+                    return PolyRuntimeTracing.Complete(__activity, result);
+                }
+                _db.Entry(entity).State = EntityState.Modified;
+                var failure = await LibraryHandlerSupport.SaveAsync(_db, "Patron", email, ct).ConfigureAwait(false);
+                return PolyRuntimeTracing.Complete(__activity, (failure == null ? result : DomainResult<Loan>.Failure(failure)));
+            }
+            catch (System.Exception __ex)
+            {
+                PolyRuntimeTracing.Complete(__activity, __ex);
+                throw;
+            }
         }
-        var book = await _db.Books.SingleOrDefaultAsync(x => x.ISBN == bookId, ct).ConfigureAwait(false);
-        if (book == null)
-        {
-            return DomainResult<Loan>.Failure(DomainFailure.MissingTarget("Book not found.", "Book.isbn"));
-        }
-        var entity = await _db.Patrons.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
-        if (entity == null)
-        {
-            return DomainResult<Loan>.Failure(DomainFailure.MissingTarget("Patron not found.", "Patron.email"));
-        }
-        var result = entity.CheckOut(book);
-        if (!result.IsSuccess)
-        {
-            return result;
-        }
-        _db.Entry(entity).State = EntityState.Modified;
-        var failure = await LibraryHandlerSupport.SaveAsync(_db, "Patron", email, ct).ConfigureAwait(false);
-        return (failure == null ? result : DomainResult<Loan>.Failure(failure));
     }
 
     public async Task<DomainResult> SuspendAsync(string email, CancellationToken ct = default)
     {
-        var entity = await _db.Patrons.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
-        if (entity == null)
+        using (var __activity = PolyRuntimeTracing.StartAction("Library", "Patron", "Suspend"))
         {
-            return DomainResult.Failure(DomainFailure.MissingTarget("Patron not found.", "Patron.email"));
+            try
+            {
+                var entity = await _db.Patrons.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
+                if (entity == null)
+                {
+                    return PolyRuntimeTracing.Complete(__activity, DomainResult.Failure(DomainFailure.MissingTarget("Patron not found.", "Patron.email")));
+                }
+                var result = entity.Suspend();
+                if (!result.IsSuccess)
+                {
+                    return PolyRuntimeTracing.Complete(__activity, result);
+                }
+                _db.Entry(entity).State = EntityState.Modified;
+                var failure = await LibraryHandlerSupport.SaveAsync(_db, "Patron", email, ct).ConfigureAwait(false);
+                return PolyRuntimeTracing.Complete(__activity, (failure == null ? result : DomainResult.Failure(failure)));
+            }
+            catch (System.Exception __ex)
+            {
+                PolyRuntimeTracing.Complete(__activity, __ex);
+                throw;
+            }
         }
-        var result = entity.Suspend();
-        if (!result.IsSuccess)
-        {
-            return result;
-        }
-        _db.Entry(entity).State = EntityState.Modified;
-        var failure = await LibraryHandlerSupport.SaveAsync(_db, "Patron", email, ct).ConfigureAwait(false);
-        return (failure == null ? result : DomainResult.Failure(failure));
     }
 
     public async Task<DomainResult> CloseAccountAsync(string email, CancellationToken ct = default)
     {
-        var entity = await _db.Patrons.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
-        if (entity == null)
+        using (var __activity = PolyRuntimeTracing.StartAction("Library", "Patron", "CloseAccount"))
         {
-            return DomainResult.Failure(DomainFailure.MissingTarget("Patron not found.", "Patron.email"));
+            try
+            {
+                var entity = await _db.Patrons.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
+                if (entity == null)
+                {
+                    return PolyRuntimeTracing.Complete(__activity, DomainResult.Failure(DomainFailure.MissingTarget("Patron not found.", "Patron.email")));
+                }
+                var result = entity.CloseAccount();
+                if (!result.IsSuccess)
+                {
+                    return PolyRuntimeTracing.Complete(__activity, result);
+                }
+                _db.Entry(entity).State = EntityState.Modified;
+                var failure = await LibraryHandlerSupport.SaveAsync(_db, "Patron", email, ct).ConfigureAwait(false);
+                return PolyRuntimeTracing.Complete(__activity, (failure == null ? result : DomainResult.Failure(failure)));
+            }
+            catch (System.Exception __ex)
+            {
+                PolyRuntimeTracing.Complete(__activity, __ex);
+                throw;
+            }
         }
-        var result = entity.CloseAccount();
-        if (!result.IsSuccess)
-        {
-            return result;
-        }
-        _db.Entry(entity).State = EntityState.Modified;
-        var failure = await LibraryHandlerSupport.SaveAsync(_db, "Patron", email, ct).ConfigureAwait(false);
-        return (failure == null ? result : DomainResult.Failure(failure));
     }
 
     public async Task<DomainResult> ReinstateAsync(string email, CancellationToken ct = default)
     {
-        var loaded = await _db.Patrons.Where(x => x.Email == email).Select(x => new ReinstateLoad(x, x.Loans.Any(item0 => Microsoft.EntityFrameworkCore.EF.Functions.Collate(item0.Status, "BINARY") == "Overdue"))).SingleOrDefaultAsync(ct).ConfigureAwait(false);
-        if (loaded == null)
+        using (var __activity = PolyRuntimeTracing.StartAction("Library", "Patron", "Reinstate"))
         {
-            return DomainResult.Failure(DomainFailure.MissingTarget("Patron not found.", "Patron.email"));
+            try
+            {
+                var loaded = await _db.Patrons.Where(x => x.Email == email).Select(x => new ReinstateLoad(x, x.Loans.Any(item0 => Microsoft.EntityFrameworkCore.EF.Functions.Collate(item0.Status, "BINARY") == "Overdue"))).SingleOrDefaultAsync(ct).ConfigureAwait(false);
+                if (loaded == null)
+                {
+                    return PolyRuntimeTracing.Complete(__activity, DomainResult.Failure(DomainFailure.MissingTarget("Patron not found.", "Patron.email")));
+                }
+                var entity = loaded.Entity;
+                var result = entity.__ReinstateWithFacts(new PatronReinstateFacts(loaded.AnyLoansStatus));
+                if (!result.IsSuccess)
+                {
+                    return PolyRuntimeTracing.Complete(__activity, result);
+                }
+                _db.Entry(entity).State = EntityState.Modified;
+                var failure = await LibraryHandlerSupport.SaveAsync(_db, "Patron", email, ct).ConfigureAwait(false);
+                return PolyRuntimeTracing.Complete(__activity, (failure == null ? result : DomainResult.Failure(failure)));
+            }
+            catch (System.Exception __ex)
+            {
+                PolyRuntimeTracing.Complete(__activity, __ex);
+                throw;
+            }
         }
-        var entity = loaded.Entity;
-        var result = entity.__ReinstateWithFacts(new PatronReinstateFacts(loaded.AnyLoansStatus));
-        if (!result.IsSuccess)
-        {
-            return result;
-        }
-        _db.Entry(entity).State = EntityState.Modified;
-        var failure = await LibraryHandlerSupport.SaveAsync(_db, "Patron", email, ct).ConfigureAwait(false);
-        return (failure == null ? result : DomainResult.Failure(failure));
     }
 
     private sealed record ReinstateLoad(Patron Entity, bool AnyLoansStatus);
@@ -207,53 +273,86 @@ internal sealed class LoanActions
 
     public async Task<DomainResult> RenewAsync(int id, CancellationToken ct = default)
     {
-        var entity = await _db.Loans.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
-        if (entity == null)
+        using (var __activity = PolyRuntimeTracing.StartAction("Library", "Loan", "Renew"))
         {
-            return DomainResult.Failure(DomainFailure.MissingTarget("Loan not found.", "Loan.id"));
+            try
+            {
+                var entity = await _db.Loans.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+                if (entity == null)
+                {
+                    return PolyRuntimeTracing.Complete(__activity, DomainResult.Failure(DomainFailure.MissingTarget("Loan not found.", "Loan.id")));
+                }
+                var result = entity.Renew();
+                if (!result.IsSuccess)
+                {
+                    return PolyRuntimeTracing.Complete(__activity, result);
+                }
+                _db.Entry(entity).State = EntityState.Modified;
+                var failure = await LibraryHandlerSupport.SaveAsync(_db, "Loan", id, ct).ConfigureAwait(false);
+                return PolyRuntimeTracing.Complete(__activity, (failure == null ? result : DomainResult.Failure(failure)));
+            }
+            catch (System.Exception __ex)
+            {
+                PolyRuntimeTracing.Complete(__activity, __ex);
+                throw;
+            }
         }
-        var result = entity.Renew();
-        if (!result.IsSuccess)
-        {
-            return result;
-        }
-        _db.Entry(entity).State = EntityState.Modified;
-        var failure = await LibraryHandlerSupport.SaveAsync(_db, "Loan", id, ct).ConfigureAwait(false);
-        return (failure == null ? result : DomainResult.Failure(failure));
     }
 
     public async Task<DomainResult> MarkOverdueAsync(int id, CancellationToken ct = default)
     {
-        var entity = await _db.Loans.Include(x => x.Borrower).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
-        if (entity == null)
+        using (var __activity = PolyRuntimeTracing.StartAction("Library", "Loan", "MarkOverdue"))
         {
-            return DomainResult.Failure(DomainFailure.MissingTarget("Loan not found.", "Loan.id"));
+            try
+            {
+                var entity = await _db.Loans.Include(x => x.Borrower).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+                if (entity == null)
+                {
+                    return PolyRuntimeTracing.Complete(__activity, DomainResult.Failure(DomainFailure.MissingTarget("Loan not found.", "Loan.id")));
+                }
+                var result = entity.MarkOverdue();
+                if (!result.IsSuccess)
+                {
+                    return PolyRuntimeTracing.Complete(__activity, result);
+                }
+                _db.Entry(entity).State = EntityState.Modified;
+                var failure = await LibraryHandlerSupport.SaveAsync(_db, "Loan", id, ct).ConfigureAwait(false);
+                return PolyRuntimeTracing.Complete(__activity, (failure == null ? result : DomainResult.Failure(failure)));
+            }
+            catch (System.Exception __ex)
+            {
+                PolyRuntimeTracing.Complete(__activity, __ex);
+                throw;
+            }
         }
-        var result = entity.MarkOverdue();
-        if (!result.IsSuccess)
-        {
-            return result;
-        }
-        _db.Entry(entity).State = EntityState.Modified;
-        var failure = await LibraryHandlerSupport.SaveAsync(_db, "Loan", id, ct).ConfigureAwait(false);
-        return (failure == null ? result : DomainResult.Failure(failure));
     }
 
     public async Task<DomainResult> ReturnAsync(int id, CancellationToken ct = default)
     {
-        var entity = await _db.Loans.Include(x => x.Borrower).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
-        if (entity == null)
+        using (var __activity = PolyRuntimeTracing.StartAction("Library", "Loan", "Return"))
         {
-            return DomainResult.Failure(DomainFailure.MissingTarget("Loan not found.", "Loan.id"));
+            try
+            {
+                var entity = await _db.Loans.Include(x => x.Borrower).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+                if (entity == null)
+                {
+                    return PolyRuntimeTracing.Complete(__activity, DomainResult.Failure(DomainFailure.MissingTarget("Loan not found.", "Loan.id")));
+                }
+                var result = entity.Return();
+                if (!result.IsSuccess)
+                {
+                    return PolyRuntimeTracing.Complete(__activity, result);
+                }
+                _db.Entry(entity).State = EntityState.Modified;
+                var failure = await LibraryHandlerSupport.SaveAsync(_db, "Loan", id, ct).ConfigureAwait(false);
+                return PolyRuntimeTracing.Complete(__activity, (failure == null ? result : DomainResult.Failure(failure)));
+            }
+            catch (System.Exception __ex)
+            {
+                PolyRuntimeTracing.Complete(__activity, __ex);
+                throw;
+            }
         }
-        var result = entity.Return();
-        if (!result.IsSuccess)
-        {
-            return result;
-        }
-        _db.Entry(entity).State = EntityState.Modified;
-        var failure = await LibraryHandlerSupport.SaveAsync(_db, "Loan", id, ct).ConfigureAwait(false);
-        return (failure == null ? result : DomainResult.Failure(failure));
     }
 }
 
@@ -268,36 +367,58 @@ internal sealed class FineActions
 
     public async Task<DomainResult> PayAsync(int id, CancellationToken ct = default)
     {
-        var entity = await _db.Fines.Include(x => x.Patron).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
-        if (entity == null)
+        using (var __activity = PolyRuntimeTracing.StartAction("Library", "Fine", "Pay"))
         {
-            return DomainResult.Failure(DomainFailure.MissingTarget("Fine not found.", "Fine.id"));
+            try
+            {
+                var entity = await _db.Fines.Include(x => x.Patron).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+                if (entity == null)
+                {
+                    return PolyRuntimeTracing.Complete(__activity, DomainResult.Failure(DomainFailure.MissingTarget("Fine not found.", "Fine.id")));
+                }
+                var result = entity.Pay();
+                if (!result.IsSuccess)
+                {
+                    return PolyRuntimeTracing.Complete(__activity, result);
+                }
+                _db.Entry(entity).State = EntityState.Modified;
+                var failure = await LibraryHandlerSupport.SaveAsync(_db, "Fine", id, ct).ConfigureAwait(false);
+                return PolyRuntimeTracing.Complete(__activity, (failure == null ? result : DomainResult.Failure(failure)));
+            }
+            catch (System.Exception __ex)
+            {
+                PolyRuntimeTracing.Complete(__activity, __ex);
+                throw;
+            }
         }
-        var result = entity.Pay();
-        if (!result.IsSuccess)
-        {
-            return result;
-        }
-        _db.Entry(entity).State = EntityState.Modified;
-        var failure = await LibraryHandlerSupport.SaveAsync(_db, "Fine", id, ct).ConfigureAwait(false);
-        return (failure == null ? result : DomainResult.Failure(failure));
     }
 
     public async Task<DomainResult> WaiveAsync(int id, CancellationToken ct = default)
     {
-        var entity = await _db.Fines.Include(x => x.Patron).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
-        if (entity == null)
+        using (var __activity = PolyRuntimeTracing.StartAction("Library", "Fine", "Waive"))
         {
-            return DomainResult.Failure(DomainFailure.MissingTarget("Fine not found.", "Fine.id"));
+            try
+            {
+                var entity = await _db.Fines.Include(x => x.Patron).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+                if (entity == null)
+                {
+                    return PolyRuntimeTracing.Complete(__activity, DomainResult.Failure(DomainFailure.MissingTarget("Fine not found.", "Fine.id")));
+                }
+                var result = entity.Waive();
+                if (!result.IsSuccess)
+                {
+                    return PolyRuntimeTracing.Complete(__activity, result);
+                }
+                _db.Entry(entity).State = EntityState.Modified;
+                var failure = await LibraryHandlerSupport.SaveAsync(_db, "Fine", id, ct).ConfigureAwait(false);
+                return PolyRuntimeTracing.Complete(__activity, (failure == null ? result : DomainResult.Failure(failure)));
+            }
+            catch (System.Exception __ex)
+            {
+                PolyRuntimeTracing.Complete(__activity, __ex);
+                throw;
+            }
         }
-        var result = entity.Waive();
-        if (!result.IsSuccess)
-        {
-            return result;
-        }
-        _db.Entry(entity).State = EntityState.Modified;
-        var failure = await LibraryHandlerSupport.SaveAsync(_db, "Fine", id, ct).ConfigureAwait(false);
-        return (failure == null ? result : DomainResult.Failure(failure));
     }
 }
 
@@ -312,14 +433,25 @@ internal sealed class PremiumPatronActions
 
     public async Task<DomainResult<PremiumPatron>> CreateAsync(string name, string email, long rewardPoints, bool priorityAccess, PremiumTier? tier, CancellationToken ct = default)
     {
-        var result = PremiumPatron.Create(name!, email!, rewardPoints, priorityAccess, tier);
-        if (!result.IsSuccess)
+        using (var __activity = PolyRuntimeTracing.StartAction("Library", "PremiumPatron", "Create"))
         {
-            return result;
+            try
+            {
+                var result = PremiumPatron.Create(name!, email!, rewardPoints, priorityAccess, tier);
+                if (!result.IsSuccess)
+                {
+                    return PolyRuntimeTracing.Complete(__activity, result);
+                }
+                _db.PremiumPatrons.Add(result.Value);
+                var failure = await LibraryHandlerSupport.SaveAsync(_db, "PremiumPatron", result.Value.Email, ct).ConfigureAwait(false);
+                return PolyRuntimeTracing.Complete(__activity, (failure == null ? result : DomainResult<PremiumPatron>.Failure(failure)));
+            }
+            catch (System.Exception __ex)
+            {
+                PolyRuntimeTracing.Complete(__activity, __ex);
+                throw;
+            }
         }
-        _db.PremiumPatrons.Add(result.Value);
-        var failure = await LibraryHandlerSupport.SaveAsync(_db, "PremiumPatron", result.Value.Email, ct).ConfigureAwait(false);
-        return (failure == null ? result : DomainResult<PremiumPatron>.Failure(failure));
     }
 }
 
@@ -369,7 +501,39 @@ internal static class LibraryHandlerSupport
 
     private static readonly string[] UniqueIndexes = [];
 
-    internal static Task<DomainFailure?> SaveAsync(DbContext db, string entity, object? key, CancellationToken ct) => PolyRuntimeStorage.SaveAsync(db, entity, key, ct, UniqueColumns, UniqueIndexes);
+    internal static async Task<DomainFailure?> SaveAsync(DbContext db, string entity, object? key, CancellationToken ct)
+    {
+        using (var __activity = PolyRuntimeTracing.StartCommit("Library", entity))
+        {
+            try
+            {
+                DomainFailure? __failure = await PolyRuntimeStorage.SaveAsync(db, entity, key, ct, UniqueColumns, UniqueIndexes).ConfigureAwait(false);
+                PolyRuntimeTracing.Complete(__activity, __failure);
+                return __failure;
+            }
+            catch (System.Exception __ex)
+            {
+                PolyRuntimeTracing.Complete(__activity, __ex);
+                throw;
+            }
+        }
+    }
 
-    internal static DomainFailure? Save(DbContext db, string entity, object? key) => PolyRuntimeStorage.Save(db, entity, key, UniqueColumns, UniqueIndexes);
+    internal static DomainFailure? Save(DbContext db, string entity, object? key)
+    {
+        using (var __activity = PolyRuntimeTracing.StartCommit("Library", entity))
+        {
+            try
+            {
+                DomainFailure? __failure = PolyRuntimeStorage.Save(db, entity, key, UniqueColumns, UniqueIndexes);
+                PolyRuntimeTracing.Complete(__activity, __failure);
+                return __failure;
+            }
+            catch (System.Exception __ex)
+            {
+                PolyRuntimeTracing.Complete(__activity, __ex);
+                throw;
+            }
+        }
+    }
 }

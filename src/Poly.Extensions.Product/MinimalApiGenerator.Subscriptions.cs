@@ -1,8 +1,8 @@
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
-using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Lowering;
+using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Constraints;
 using Poly.DomainModeling.Ontology.Effects;
 using Poly.Extensions.Storage;
@@ -728,15 +728,17 @@ public sealed partial class MinimalApiGenerator {
         }
         nodes.Add(new Return(SuccessExpression(domainResultType, true)));
 
-        var method = new MethodDefinitionNode(
-            ConsumerActionMethodName(entity, entry),
-            taskType,
-            parameters,
-            new UsingStatement(
-                new Assignment(groupVar, new Invoke(
-                    new Member(new NamedTypeReference("WorkspaceSubscriptionGroup", "Poly.Runtime"), "Enter"))),
-                new Block(nodes, locals)),
-            IsAsync: true);
+        var method = WithTracing(
+            new MethodDefinitionNode(
+                ConsumerActionMethodName(entity, entry),
+                taskType,
+                parameters,
+                new UsingStatement(
+                    new Assignment(groupVar, new Invoke(
+                        new Member(new NamedTypeReference("WorkspaceSubscriptionGroup", "Poly.Runtime"), "Enter"))),
+                    new Block(nodes, locals)),
+                IsAsync: true),
+            TracingStartCall("StartSubscription", _domain.Name, entity.Name, entry.SubscriptionId));
         if (executeUpdate is null) {
             method = method with {
                 Attributes = [

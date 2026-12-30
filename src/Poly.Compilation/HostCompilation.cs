@@ -66,11 +66,13 @@ public sealed class HostCompilation {
         LibraryCatalog catalog,
         IReadOnlyList<string> implicitIds,
         string? seed = null,
-        string? defaultDomainName = null) {
+        string? defaultDomainName = null,
+        string? purpose = null) {
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(implicitIds);
         return new PolyCompiler(catalog, new SessionOptions(catalog, SeedIds(catalog, implicitIds, seed))) {
             DefaultDomainName = defaultDomainName,
+            Purpose = purpose,
         };
     }
 

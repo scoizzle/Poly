@@ -1,4 +1,5 @@
 using Poly.AbstractSyntax.Nodes;
+using Poly.Diagnostics;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
@@ -20,8 +21,12 @@ public sealed partial class ModuleInstanceExecutor {
         ModuleInstance target, string actionName, IReadOnlyDictionary<string, object?>? args = null) {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentException.ThrowIfNullOrEmpty(actionName);
+        using var span = PolyTracing.Start("simulate.invoke");
+        span?.SetTag("domain", _domain.Name);
+        span?.SetTag("entity", target.EntityName);
+        span?.SetTag("action", actionName);
         lock (_gate) {
-            return TracedOperation("invoke", target.EntityName, actionName, () => {
+            var outcome = TracedOperation("invoke", target.EntityName, actionName, () => {
                 SyncSubscriptionBodies();
                 _born.Clear();
                 RequireRegisteredInTransaction(target);
@@ -71,6 +76,8 @@ public sealed partial class ModuleInstanceExecutor {
                 }
                 return ModuleOutcome.Ok(returned, created);
             }, constraintThrows: true, keepConstraintMutations: true, affected: target);
+            span?.SetTag("succeeded", outcome.Succeeded);
+            return outcome;
         }
     }
 
@@ -83,8 +90,12 @@ public sealed partial class ModuleInstanceExecutor {
         ModuleInstance target, string methodName, IReadOnlyDictionary<string, object?>? args = null) {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentException.ThrowIfNullOrEmpty(methodName);
+        using var span = PolyTracing.Start("simulate.invoke");
+        span?.SetTag("domain", _domain.Name);
+        span?.SetTag("entity", target.EntityName);
+        span?.SetTag("action", methodName);
         lock (_gate) {
-            return TracedOperation("module", target.EntityName, methodName, () => {
+            var outcome = TracedOperation("module", target.EntityName, methodName, () => {
                 SyncSubscriptionBodies();
                 _born.Clear();
                 RequireRegisteredInTransaction(target);
@@ -113,6 +124,8 @@ public sealed partial class ModuleInstanceExecutor {
                     return ModuleOutcome.Fail(failure);
                 return ModuleOutcome.Ok(null, AdoptCreatedChildren());
             });
+            span?.SetTag("succeeded", outcome.Succeeded);
+            return outcome;
         }
     }
 
@@ -163,8 +176,12 @@ public sealed partial class ModuleInstanceExecutor {
         string entityName, string actionName, IReadOnlyDictionary<string, object?>? args = null) {
         ArgumentException.ThrowIfNullOrEmpty(entityName);
         ArgumentException.ThrowIfNullOrEmpty(actionName);
+        using var span = PolyTracing.Start("simulate.invoke");
+        span?.SetTag("domain", _domain.Name);
+        span?.SetTag("entity", entityName);
+        span?.SetTag("action", actionName);
         lock (_gate) {
-            return TracedOperation("invoke", entityName, actionName, () => {
+            var outcome = TracedOperation("invoke", entityName, actionName, () => {
                 SyncSubscriptionBodies();
                 _born.Clear();
                 var entity = RequireEntity(entityName);
@@ -202,6 +219,8 @@ public sealed partial class ModuleInstanceExecutor {
                     return MapFailure(entityName, action, failure);
                 return ModuleOutcome.Ok();
             }, constraintThrows: true, keepConstraintMutations: true);
+            span?.SetTag("succeeded", outcome.Succeeded);
+            return outcome;
         }
     }
 

@@ -231,10 +231,14 @@ internal static class SimulateCommand {
         var primary = simulator.DomainIds[0];
         var index = 0;
         foreach (var step in steps.EnumerateArray()) {
+            using var stepSpan = PolyTracing.Start("simulate.step");
+            stepSpan?.SetTag("index", index);
             var op = step.TryGetProperty("op", out var opValue) ? opValue.GetString() ?? "" : "";
             var domain = step.TryGetProperty("domain", out var domainValue) && domainValue.ValueKind == JsonValueKind.String
                 ? domainValue.GetString()!
                 : primary;
+            stepSpan?.SetTag("op", op);
+            stepSpan?.SetTag("domain", domain);
             StepView view;
             try {
                 view = op switch {
@@ -251,6 +255,7 @@ internal static class SimulateCommand {
                 view = Failure(index, op, domain, null, ex.Message);
             }
             trace.Add(view);
+            stepSpan?.SetTag("ok", view.Ok);
             index++;
         }
         return trace;

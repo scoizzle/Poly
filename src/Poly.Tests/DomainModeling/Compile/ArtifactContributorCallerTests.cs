@@ -80,7 +80,10 @@ public sealed class ArtifactContributorCallerTests {
         var second = McpTestTools.Oracle.ExportDomainToCSharp(sessionId);
 
         await Assert.That(second.Success).IsTrue();
-        await Assert.That(contributor.Calls).IsEqualTo(2);
+        await Assert.That(contributor.Calls).IsEqualTo(1)
+            .Because("the second export reuses the state's cached produce catalog instead of producing again");
+        var secondFiles = (string[])second.Data!.GetType().GetProperty("files")!.GetValue(second.Data)!;
+        await Assert.That(secondFiles.Any(f => string.Equals(f, "Host.txt", StringComparison.Ordinal))).IsTrue();
         await Assert.That(ReferenceEquals(RuntimeAnalysisCache.Session(domain), executionSession)).IsTrue();
     }
 

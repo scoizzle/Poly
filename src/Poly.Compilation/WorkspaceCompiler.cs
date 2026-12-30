@@ -1,4 +1,5 @@
 using Poly.AbstractSyntax.Analysis;
+using Poly.Diagnostics;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.ContractFill;
@@ -239,9 +240,27 @@ public sealed class WorkspaceCompiler {
                     || string.Equals(hook.ConsumerDomainName, domain.Name, StringComparison.Ordinal))];
             var produceSession = unit.Session!
                 .WithSubscriptionHooks(domain, domainHooks, asyncInterfaces);
-            var produced = PolyCompiler.ProduceParsed(
-                produceSession, domain, unit.Analysis!, node.Source.File,
-                _frontEnd, node.Header!, node.Source.Text, includeRuntimeSource: false);
+            CompileResult produced;
+            using (var documentSpan = PolyTracing.Start("compile.document")) {
+                documentSpan?.SetTag("file", node.Source.File);
+                documentSpan?.SetTag("produce", true);
+                documentSpan?.SetTag("domain", domain.Name);
+                documentSpan?.SetTag("purpose", "workspace-produce");
+                try {
+                    produced = PolyCompiler.ProduceParsed(
+                        produceSession, domain, unit.Analysis!, node.Source.File,
+                        _frontEnd, node.Header!, node.Source.Text, includeRuntimeSource: false);
+                    documentSpan?.SetTag("diagnostics", produced.Diagnostics.Count);
+                    if (documentSpan is not null && !produced.Succeeded) {
+                        var errors = produced.Diagnostics.Count(diagnostic => diagnostic.IsError);
+                        PolyTracing.RecordError(documentSpan, errors == 1 ? "1 error diagnostic" : $"{errors} error diagnostics");
+                    }
+                }
+                catch (Exception ex) {
+                    PolyTracing.RecordException(documentSpan, ex);
+                    throw;
+                }
+            }
             var compiled = produced with {
                 Diagnostics = [.. unit.Diagnostics, .. produced.Diagnostics],
                 SubscriptionHooks = hooks,

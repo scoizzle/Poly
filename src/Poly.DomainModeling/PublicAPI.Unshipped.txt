@@ -6512,3 +6512,4 @@ static Poly.DomainModeling.Analysis.ActionReadRequirement.operator ==(Poly.Domai
 static Poly.DomainModeling.Analysis.ActionReadRoot.operator !=(Poly.DomainModeling.Analysis.ActionReadRoot? left, Poly.DomainModeling.Analysis.ActionReadRoot? right) -> bool
 static Poly.DomainModeling.Analysis.ActionReadRoot.operator ==(Poly.DomainModeling.Analysis.ActionReadRoot? left, Poly.DomainModeling.Analysis.ActionReadRoot? right) -> bool
 Poly.DomainModeling.Analysis.ActionReadPlanMetadata.FindActionPlan(Poly.DomainModeling.Ontology.Entity! entity, string! actionName) -> Poly.DomainModeling.Analysis.ActionReadPlan?
+Poly.DomainModeling.Runtime.ModuleInstanceExecutor.Reset() -> void

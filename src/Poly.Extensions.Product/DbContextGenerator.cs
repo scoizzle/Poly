@@ -215,6 +215,7 @@ public sealed partial class DbContextGenerator {
 
         // Relationships come after every entity block: each one needs both ends' keys, declared above.
         entityConfigMethods.AddRange(BuildRelationshipConfigs());
+        entityConfigMethods.AddRange(BuildDelayedNavigationConfigs());
 
         // OnModelCreating body
         var modelBuilderParam = new Parameter("modelBuilder", new TypeReference("ModelBuilder"));
@@ -246,6 +247,22 @@ public sealed partial class DbContextGenerator {
         if (sharedTransactionVendor is not null)
             methods.Add(BuildCanJoinSharedTransactionMethod(sharedTransactionVendor));
         var fields = new List<FieldDefinitionNode>();
+        foreach (var nonNullable in new[] { true, false }) {
+            var emitsConverter = _entities.Any(entity =>
+                _storageLookup.TryGetValue(entity.Name, out var store)
+                && store.Columns.Any(column =>
+                    string.Equals(column.ClrTypeName, "DateTime", StringComparison.Ordinal)
+                    && column.IsRequired == nonNullable));
+            if (!emitsConverter)
+                continue;
+            fields.Add(new FieldDefinitionNode(
+                UtcConverterFieldName(nonNullable),
+                UtcConverterFieldType(nonNullable),
+                DefaultValue: UtcToStore(nonNullable),
+                IsStatic: true,
+                IsReadOnly: true,
+                AccessModifier: Poly.Introspection.AccessModifier.Private));
+        }
         foreach (var watcher in _watchers.Where(w => w.TrackedFieldName is not null)) {
             var setType = new NamedTypeReference("HashSet",
                 TypeArguments: [new TypeReference(watcher.Subscriber.Name)]);
@@ -260,15 +277,15 @@ public sealed partial class DbContextGenerator {
             "Microsoft.EntityFrameworkCore",
             "Poly.Runtime",
         };
-        if (fields.Count > 0)
+        if (_watchers.Any(w => w.TrackedFieldName is not null))
             usings.Add("System.Collections.Generic");
         if (_entities.Any(e => _storageLookup.TryGetValue(e.Name, out var store)
                 && store.Columns.Any(c =>
-                    (string.Equals(c.ClrTypeName, "DateTime", StringComparison.Ordinal) && !c.IsRequired)
+                    string.Equals(c.ClrTypeName, "DateTime", StringComparison.Ordinal)
                     || _dialect.UsesTicksForDuration(c)
                     || (_dialect.IsProviderNeutral && string.Equals(c.ClrTypeName, "TimeSpan", StringComparison.Ordinal)))))
             usings.Add("System");
-        // A DateTime column's UTC converter names DateTimeKind, which no other emitted member needs (#937).
+        // A DateTime column's UTC converter names DateTime and its nullable converter names DateTime? (#937).
         if (trackedMethod is not null)
             usings.Add("Microsoft.EntityFrameworkCore.ChangeTracking");
         var interfaceList = new List<Node>();

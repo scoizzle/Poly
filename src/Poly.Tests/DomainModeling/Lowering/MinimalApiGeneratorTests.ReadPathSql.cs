@@ -60,7 +60,8 @@ public partial class MinimalApiGeneratorTests {
         var admit = MethodSource(handlers, "AdmitAsync(string id", "\n    }\n");
         await Assert.That(admit).Contains("AsNoTracking()");
         await Assert.That(admit).Contains("Select(x => (bool?)");
-        await Assert.That(admit).Contains("Status != null");
+        await Assert.That(admit).Contains("EF.Functions.Collate(x.Status, \"Latin1_General_100_BIN2\") == \"OPEN\"");
+        await Assert.That(admit).DoesNotContain("Status != null");
         await Assert.That(admit).Contains("Latin1_General_100_BIN2");
         await Assert.That(admit).Contains("MissingTarget");
         await Assert.That(admit).Contains("EF.Functions.DataLength(x.Status) == Microsoft.EntityFrameworkCore.EF.Functions.DataLength(\"OPEN\")");

@@ -450,7 +450,7 @@ public sealed class GuardSqlCodegenTests {
         var source = FileSource(GuardLoadShapes, "GuardLoadShapesHandlers.cs");
         var method = MethodSource(source, "AddRowGuardLastAsync(string id", "\n    }\n");
 
-        await Assert.That(method).Contains(".Select(x => new AddRowGuardLastLoad(x, x.Rows.Count(item0 => item0.Ready == true)))");
+        await Assert.That(method).Contains(".Select(x => new AddRowGuardLastLoad(x, x.Rows.Count(item0 => item0.Ready)))");
         await Assert.That(method).Contains("var result = entity.__AddRowGuardLastWithFacts(sliceText, new ReportAddRowGuardLastFacts(loaded.RowsReadyCount));");
         await Assert.That(method).DoesNotContain(".Include(");
     }

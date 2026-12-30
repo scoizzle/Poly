@@ -132,7 +132,7 @@ internal class Account
         {
             return DomainResult<Site>.Failure(__create0.Error!.At("Account.PlaceHq"));
         }
-        return DomainResult<Site>.Success(__create0.Value);
+        return __create0;
     }
     internal static DomainFailure? __ValidateAddContact(string name, string email)
     {
@@ -162,7 +162,7 @@ internal class Account
         {
             return DomainResult<Contact>.Failure(__create0.Error!.At("Account.AddContact"));
         }
-        return DomainResult<Contact>.Success(__create0.Value);
+        return __create0;
     }
     internal static DomainFailure? __ValidateConvertLead(object? lead)
     {
@@ -188,7 +188,7 @@ internal class Account
         {
             return DomainResult<Contact>.Failure(__create0.Error!.At("Account.ConvertLead"));
         }
-        return DomainResult<Contact>.Success(__create0.Value);
+        return __create0;
     }
     internal static DomainFailure? __ValidateOpenDeal(string title)
     {
@@ -214,7 +214,7 @@ internal class Account
         {
             return DomainResult<Opportunity>.Failure(__create0.Error!.At("Account.OpenDeal"));
         }
-        return DomainResult<Opportunity>.Success(__create0.Value);
+        return __create0;
     }
     internal DomainResult Archive()
     {
@@ -249,7 +249,7 @@ internal class Account
         {
             return DomainResult<Ticket>.Failure(__create0.Error!.At("Account.OpenTicket"));
         }
-        return DomainResult<Ticket>.Success(__create0.Value);
+        return __create0;
     }
     internal DomainResult Restore()
     {

@@ -30,6 +30,7 @@ public sealed partial class MinimalApiGenerator {
         public HashSet<(string Entity, string Stage)> Stages { get; } = [];
         public HashSet<string> Created { get; } = new(StringComparer.Ordinal);
         public HashSet<string> Visited { get; } = new(StringComparer.Ordinal);
+        public List<(string Entity, string Relationship)> CreateIns { get; } = [];
     }
 
     private IReadOnlyList<WatchedNavigation>? _watchedNavigations;
@@ -173,6 +174,7 @@ public sealed partial class MinimalApiGenerator {
                     CollectCreateMoves(create.Type.TypeName, moves);
                     break;
                 case CreateEntityInRelationshipEffect createIn:
+                    moves.CreateIns.Add((entity.Name, createIn.RelationshipName));
                     CollectCreateMoves(RequireTarget(entity, createIn.RelationshipName), moves);
                     break;
                 case AssignEffect or LinkEffect or UnlinkEffect:

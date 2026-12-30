@@ -410,7 +410,10 @@ public sealed partial class MinimalApiGenerator {
                         new Constant($"{entityRef.Target.Name}.{entityRef.Key.Name}"))])));
             }
         }
-        nodes.AddRange(RestoreSubscribersCall(MovesOfCreate(entity), new Variable("ct")));
+        var createMoves = MovesOfCreate(entity);
+        var createCapturedTargets = CapturedCreatedTargets(entity, createMoves);
+        var createSubscriptionDrains = SameDomainSubscriptionDrains(createMoves);
+        nodes.AddRange(RestoreSubscribersCall(createMoves, new Variable("ct")));
         nodes.AddRange([
             new Assignment(resultVar, EntityInvocation(
                 entity.Name, "Create", new NamedTypeReference(entity.Name), callArgs, new Variable("ct"))),
@@ -421,6 +424,19 @@ public sealed partial class MinimalApiGenerator {
                 new Member(DbMember(Pluralizer.Pluralize(entity.Name)), "Add"),
                 new Member(resultVar, "Value")),
         ]);
+        if (createCapturedTargets.Count > 0) {
+            var createCreatedItems = new Variable("__createdItems");
+            locals.Add(createCreatedItems);
+            nodes.Add(new Assignment(createCreatedItems,
+                new Invoke(new Member(new Member(resultVar, "Value"), "__TakeCreated"))));
+            nodes.AddRange(AttachCapturedCreated(createCreatedItems, createCapturedTargets));
+        }
+        if (createSubscriptionDrains is not null) {
+            var createSubscriptionCreated = new Variable("__subscriptionCreated");
+            locals.Add(createSubscriptionCreated);
+            nodes.AddRange(TakeSubscriptionCreated(createSubscriptionCreated, createSubscriptionDrains));
+            nodes.AddRange(AttachCapturedCreated(createSubscriptionCreated, createSubscriptionDrains.Targets, "__subscription"));
+        }
         Node keyExpr = key.Property is { } keyProp
             ? new Member(new Member(resultVar, "Value"), keyProp.Name)
             : new Member(resultVar, "Value");
@@ -448,7 +464,7 @@ public sealed partial class MinimalApiGenerator {
             CreateHandlerMethodName(entity),
             new NamedTypeReference(TaskTypeName, TypeArguments: [resultType]),
             parameters,
-            CrossDomainReadScope(new Block(nodes, bodyLocals), false),
+            CrossDomainReadScope(new Block(nodes, bodyLocals), CrossDomainPlan.MethodReadsCached(entity.Name, "Create")),
             IsAsync: true);
     }
 
@@ -690,6 +706,7 @@ public sealed partial class MinimalApiGenerator {
             || crossMutates;
         var actionNodes = new List<Node>();
         var actionLocals = new List<Node>();
+        var readsCrossDomainCache = false;
         MethodDefinitionNode FinishAction() {
             if (sharesTransaction) {
                 var lambda = new Lambda([], new Block(actionNodes, actionLocals)) { IsAsync = true };
@@ -703,7 +720,7 @@ public sealed partial class MinimalApiGenerator {
             else {
                 nodes.AddRange(actionNodes);
             }
-            return DefineHandler(CrossDomainReadScope(new Block(nodes, locals), dependencies.Count > 0));
+            return DefineHandler(CrossDomainReadScope(new Block(nodes, locals), readsCrossDomainCache));
         }
 
         var guardPlan = FindActionGuardPlan(entity, action);
@@ -859,7 +876,9 @@ public sealed partial class MinimalApiGenerator {
                     new Constant($"{entity.Name} not found."),
                     new Constant(missingPath))])));
         }
-        var restoreCall = RestoreSubscribersCall(MovesOfAction(entity, action.Name), new Variable("ct")).ToList();
+        var actionMoves = MovesOfAction(entity, action.Name);
+        var subscriptionDrains = SameDomainSubscriptionDrains(actionMoves);
+        var restoreCall = RestoreSubscribersCall(actionMoves, new Variable("ct")).ToList();
         if (sharesTransaction)
             actionNodes.AddRange(restoreCall);
         else
@@ -876,9 +895,10 @@ public sealed partial class MinimalApiGenerator {
         else
             locals.Add(resultVar);
         var entityMethodName = factPlan is not null ? factPlan.FactsMethod.Name : action.Name;
+        readsCrossDomainCache = CrossDomainPlan.MethodReadsCached(entity.Name, entityMethodName);
         actionNodes.Add(new Assignment(resultVar, EntityInvocation(
             entity.Name, entityMethodName, entityVar, invokeArgs, new Variable("ct"))));
-        var capturedCreatedTargets = CapturedCreatedTargets(entity);
+        var capturedCreatedTargets = CapturedCreatedTargets(entity, actionMoves);
         Variable? createdItems = null;
         if (capturedCreatedTargets.Count > 0) {
             createdItems = new Variable("__createdItems");
@@ -889,6 +909,15 @@ public sealed partial class MinimalApiGenerator {
             actionNodes.Add(new Assignment(createdItems,
                 new Invoke(new Member(entityVar, "__TakeCreated"))));
         }
+        Variable? subscriptionCreated = null;
+        if (subscriptionDrains is not null) {
+            subscriptionCreated = new Variable("__subscriptionCreated");
+            if (sharesTransaction)
+                actionLocals.Add(subscriptionCreated);
+            else
+                locals.Add(subscriptionCreated);
+            actionNodes.AddRange(TakeSubscriptionCreated(subscriptionCreated, subscriptionDrains));
+        }
         if (IsActionReadOnly(entity, action) && !crossMutates) {
             actionNodes.Add(new Return(resultVar));
             return FinishAction();
@@ -896,29 +925,11 @@ public sealed partial class MinimalApiGenerator {
         actionNodes.Add(new IfStatement(
             new Poly.AbstractSyntax.Nodes.Not(new Member(resultVar, "IsSuccess")),
             new Block([new Return(resultVar)])));
-        if (createdItems is not null && capturedCreatedTargets.Count > 0) {
-            var createdItem = new Variable("__createdItem");
-            var loopBody = new List<Node>();
-            for (var index = 0; index < capturedCreatedTargets.Count; index++) {
-                var target = capturedCreatedTargets[index];
-                var item = new Variable($"__created{index}");
-                var check = new IfStatement(
-                    new TypeIs(new Variable(createdItem.Name), new NamedTypeReference(target.Name)) {
-                        VariableName = item.Name
-                    },
-                    new Block([new IfStatement(
-                        new Equal(
-                            new Member(new Invoke(DbMember("Entry"), item), "State"),
-                            new Member(new NamedTypeReference("EntityState"), "Detached")),
-                        new Block([
-                            new Invoke(new Member(DbMember(Pluralizer.Pluralize(target.Name)), "Add"), item)
-                        ]))]));
-                loopBody.Add(check);
-            }
-            actionNodes.Add(new ForEachLoop(createdItem, createdItems, new Block(loopBody)));
-        }
-        else if (capturedCreatedTargets.Count == 0
-            && action.ResultTypeName is { } returnedTypeName
+        if (createdItems is not null)
+            actionNodes.AddRange(AttachCapturedCreated(createdItems, capturedCreatedTargets));
+        if (subscriptionCreated is not null)
+            actionNodes.AddRange(AttachCapturedCreated(subscriptionCreated, subscriptionDrains!.Targets, "__subscription"));
+        if (action.ResultTypeName is { } returnedTypeName
             && DroppedCollectionCreatedTargets(entity, action).Any(target =>
                 string.Equals(target.Name, returnedTypeName, StringComparison.Ordinal))) {
             var resultValue = new Member(resultVar, "Value");
@@ -1511,7 +1522,7 @@ public sealed partial class MinimalApiGenerator {
             methodNameOverride ?? $"{DomainTypeMapping.ToPascalCase(policyName)}Async",
             new NamedTypeReference(TaskTypeName, TypeArguments: [resultType]),
             parameters,
-            CrossDomainReadScope(new Block(nodes, locals), dependencies.Count > 0),
+            CrossDomainReadScope(new Block(nodes, locals), CrossDomainPlan.MethodReadsCached(entity.Name, policyName)),
             IsAsync: true);
     }
 
@@ -1797,7 +1808,7 @@ public sealed partial class MinimalApiGenerator {
         string Table, string[] KeyColumns, string ElementPath, string Violation);
 
     private sealed record MintedColumnCandidate(
-        string Entity, string Table, string DbColumn, string Property, string Violation, string Prefix, string Form);
+        string Entity, string Table, string DbColumn, string Property, string Prefix, string Form);
 
     private IReadOnlyList<UniqueColumnCandidate> AllUniqueColumns() {
         var result = new List<UniqueColumnCandidate>();
@@ -1845,7 +1856,6 @@ public sealed partial class MinimalApiGenerator {
                     .FirstOrDefault();
                 result.Add(new MintedColumnCandidate(
                     entity.Name, store.TableName, column.ColumnName, column.Name,
-                    UniqueConstraintCompiler.Violation(entity.Name, column.Name),
                     prefixed?.Prefix ?? "",
                     prefixed is not null ? "prefixed" : "guid"));
             }
@@ -1949,45 +1959,50 @@ public sealed partial class MinimalApiGenerator {
             mintedElements.Add(new CollectionElement(new Constant(entry.Table)));
             mintedElements.Add(new CollectionElement(new Constant(entry.DbColumn)));
             mintedElements.Add(new CollectionElement(new Constant(entry.Property)));
-            mintedElements.Add(new CollectionElement(new Constant($"{entry.Entity}.{entry.Property}")));
-            mintedElements.Add(new CollectionElement(new Constant(entry.Violation)));
             mintedElements.Add(new CollectionElement(new Constant(entry.Prefix)));
             mintedElements.Add(new CollectionElement(new Constant(entry.Form)));
         }
-        var mintedColumnsField = new FieldDefinitionNode(
-            "MintedColumns",
-            new TypeReference("string[]"),
-            DefaultValue: new CollectionExpression(mintedElements),
-            IsStatic: true,
-            IsReadOnly: true,
-            AccessModifier: Poly.Introspection.AccessModifier.Private);
+        var fields = new List<FieldDefinitionNode> { uniqueColumnsField, uniqueIndexesField };
+        if (minted.Count > 0) {
+            fields.Add(new FieldDefinitionNode(
+                "MintedColumns",
+                new TypeReference("string[]"),
+                DefaultValue: new CollectionExpression(mintedElements),
+                IsStatic: true,
+                IsReadOnly: true,
+                AccessModifier: Poly.Introspection.AccessModifier.Private));
+        }
 
         var methods = new List<MethodDefinitionNode> {
-            BuildSharedSaveMethod(stringType, failureType),
-            BuildSharedSaveSyncMethod(stringType, failureType),
+            BuildSharedSaveMethod(stringType, failureType, minted.Count > 0),
+            BuildSharedSaveSyncMethod(stringType, failureType, minted.Count > 0),
         };
 
         return new TypeDefinitionNode(
             HandlerSupportName(),
             Constructors: null,
             Methods: methods,
-            Fields: [uniqueColumnsField, uniqueIndexesField, mintedColumnsField],
+            Fields: fields,
             AccessModifier: Poly.Introspection.AccessModifier.Internal) {
             IsStatic = true,
             BlankLineBetweenMembers = true,
         };
     }
 
-    private MethodDefinitionNode BuildSharedSaveMethod(Node stringType, Node failureType) {
+    private MethodDefinitionNode BuildSharedSaveMethod(Node stringType, Node failureType, bool hasMintedColumns) {
         var db = new NamedTypeReference("DbContext");
         var dbVar = new Parameter("db", db);
         var entityParam = new Parameter("entity", stringType);
         var keyParam = new Parameter("key", new OptionalTypeReference(TypeReference.To(typeof(object))));
         var ctParam = new Parameter("ct", new NamedTypeReference("CancellationToken"));
+        var args = new List<Node> {
+            new Variable("db"), new Variable("entity"), new Variable("key"), new Variable("ct"),
+            new Variable("UniqueColumns"), new Variable("UniqueIndexes"),
+        };
+        if (hasMintedColumns)
+            args.Add(new Variable("MintedColumns"));
         var call = new Invoke(
-            new Member(new NamedTypeReference("PolyRuntimeStorage", "Poly.Runtime"), "SaveAsync"),
-            [new Variable("db"), new Variable("entity"), new Variable("key"), new Variable("ct"),
-             new Variable("UniqueColumns"), new Variable("UniqueIndexes"), new Variable("MintedColumns")]);
+            new Member(new NamedTypeReference("PolyRuntimeStorage", "Poly.Runtime"), "SaveAsync"), [.. args]);
         return new MethodDefinitionNode(
             "SaveAsync",
             new NamedTypeReference("Task", TypeArguments: [failureType]),
@@ -1997,15 +2012,19 @@ public sealed partial class MinimalApiGenerator {
             AccessModifier: Poly.Introspection.AccessModifier.Internal);
     }
 
-    private MethodDefinitionNode BuildSharedSaveSyncMethod(Node stringType, Node failureType) {
+    private MethodDefinitionNode BuildSharedSaveSyncMethod(Node stringType, Node failureType, bool hasMintedColumns) {
         var db = new NamedTypeReference("DbContext");
         var dbVar = new Parameter("db", db);
         var entityParam = new Parameter("entity", stringType);
         var keyParam = new Parameter("key", new OptionalTypeReference(TypeReference.To(typeof(object))));
+        var args = new List<Node> {
+            new Variable("db"), new Variable("entity"), new Variable("key"),
+            new Variable("UniqueColumns"), new Variable("UniqueIndexes"),
+        };
+        if (hasMintedColumns)
+            args.Add(new Variable("MintedColumns"));
         var call = new Invoke(
-            new Member(new NamedTypeReference("PolyRuntimeStorage", "Poly.Runtime"), "Save"),
-            [new Variable("db"), new Variable("entity"), new Variable("key"),
-             new Variable("UniqueColumns"), new Variable("UniqueIndexes"), new Variable("MintedColumns")]);
+            new Member(new NamedTypeReference("PolyRuntimeStorage", "Poly.Runtime"), "Save"), [.. args]);
         return new MethodDefinitionNode(
             "Save",
             failureType,
@@ -2105,6 +2124,57 @@ public sealed partial class MinimalApiGenerator {
             }
         }
         return false;
+    }
+
+    /// <summary>Collects the created children recorded on every tracked consumer row that an
+    /// in-process subscription handler could have touched.</summary>
+    private List<Node> TakeSubscriptionCreated(Variable createdItems, SameDomainSubscriptionDrainPlan plan) {
+        var nodes = new List<Node> {
+            new Assignment(createdItems, new New(new NamedTypeReference(
+                "System.Collections.Generic.List",
+                TypeArguments: [new NamedTypeReference("System.Object")]))),
+        };
+        for (var index = 0; index < plan.Consumers.Count; index++) {
+            var consumer = plan.Consumers[index];
+            var entryVar = new Variable($"__subscriptionEntry{index}");
+            var entries = new Invoke(new Member(new Member(Db, "ChangeTracker"), "Entries")) {
+                TypeArguments = [new TypeReference(VisibleType(consumer.Name))],
+            };
+            nodes.Add(new ForEachLoop(entryVar, entries, new Block([
+                new Invoke(new Member(createdItems, "AddRange"),
+                    new Invoke(new Member(new Member(entryVar, "Entity"), "__TakeCreated"))),
+            ])));
+        }
+        return nodes;
+    }
+
+    /// <summary>Attaches each entity recorded by <c>__TakeCreated</c> to its DbSet when EF has not
+    /// already tracked it.</summary>
+    private static List<Node> AttachCapturedCreated(Variable createdItems, IReadOnlyList<Entity> targets,
+        string prefix = "__created") {
+        var result = new List<Node>();
+        if (targets.Count == 0)
+            return result;
+        var createdItem = new Variable(prefix + "Item");
+        var loopBody = new List<Node>();
+        for (var index = 0; index < targets.Count; index++) {
+            var target = targets[index];
+            var item = new Variable($"{prefix}{index}");
+            var check = new IfStatement(
+                new TypeIs(new Variable(createdItem.Name), new NamedTypeReference(target.Name)) {
+                    VariableName = item.Name
+                },
+                new Block([new IfStatement(
+                    new Equal(
+                        new Member(new Invoke(DbMember("Entry"), item), "State"),
+                        new Member(new NamedTypeReference("EntityState"), "Detached")),
+                    new Block([
+                        new Invoke(new Member(DbMember(Pluralizer.Pluralize(target.Name)), "Add"), item)
+                    ]))]));
+            loopBody.Add(check);
+        }
+        result.Add(new ForEachLoop(createdItem, createdItems, new Block(loopBody)));
+        return result;
     }
 
     private IReadOnlyList<string> CreatedEntitiesOf(Entity entity, BehaviorAction action) {

@@ -85,7 +85,7 @@ internal class Student
         {
             return DomainResult<Enrollment>.Failure(__create2.Error!.At("Student.Enroll"));
         }
-        return DomainResult<Enrollment>.Success(__create2.Value);
+        return __create2;
     }
     internal DomainResult DropRegistered()
     {

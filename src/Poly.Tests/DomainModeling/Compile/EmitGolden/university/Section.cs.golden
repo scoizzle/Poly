@@ -102,7 +102,7 @@ internal class Section
         {
             return DomainResult<WaitOffer>.Failure(__create0.Error!.At("Section.Queue"));
         }
-        return DomainResult<WaitOffer>.Success(__create0.Value);
+        return __create0;
     }
     internal DomainResult StaffLeave()
     {

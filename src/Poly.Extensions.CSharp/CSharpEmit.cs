@@ -79,17 +79,26 @@ public static class CSharpEmit {
             .ToHashSet(StringComparer.Ordinal);
     }
 
-    private static readonly Lazy<string> RuntimeSourceValue = new(BuildRuntimeSource, LazyThreadSafetyMode.ExecutionAndPublication);
+    private static readonly Lazy<string> RuntimeSourceValue =
+        new(() => BuildRuntimeSource(includeCrossDomainReadCache: true), LazyThreadSafetyMode.ExecutionAndPublication);
 
     /// <summary>The one shared <c>Poly.Runtime.cs</c> source a workspace emits once.</summary>
+    private static readonly Lazy<string> RuntimeSourceWithoutCacheValue =
+        new(() => BuildRuntimeSource(includeCrossDomainReadCache: false), LazyThreadSafetyMode.ExecutionAndPublication);
+
     public static string RuntimeSource() => RuntimeSourceValue.Value;
 
-    private static string BuildRuntimeSource() {
+    /// <summary>The shared runtime source, with the cross-domain read cache only when a generated adapter reads through it.</summary>
+    public static string RuntimeSource(bool includeCrossDomainReadCache) =>
+        includeCrossDomainReadCache ? RuntimeSourceValue.Value : RuntimeSourceWithoutCacheValue.Value;
+
+    private static string BuildRuntimeSource(bool includeCrossDomainReadCache) {
         var unit = new CompilationUnitNode(
             ["System.Diagnostics.CodeAnalysis", "System.Threading", "System.Threading.Tasks", "Microsoft.EntityFrameworkCore", "Microsoft.EntityFrameworkCore.Storage"],
             "Poly.Runtime", RuntimeSupport.Types, null);
         var runtime = new CSharpWriter(simplifyGenerated: true).Write(unit);
-        return runtime + WorkspaceTransactionSource() + RuntimeStorageSource() + CrossDomainReadSource() + DbContextSource();
+        return runtime + WorkspaceTransactionSource() + RuntimeStorageSource(includeCrossDomainReadCache)
+            + (includeCrossDomainReadCache ? CrossDomainReadSource() : "") + DbContextSource();
     }
 
     /// <summary>The shared ambient transaction scope and provider connection matching for workspace hosts.</summary>
@@ -401,17 +410,15 @@ public static class CSharpEmit {
             /// <summary>The shadow concurrency property name; a domain that already uses <c>Version</c> passes its renamed token.</summary>
             protected virtual string VersionPropertyName => _versionPropertyName;
 
-            private bool _allowMintedIdRetry = true;
-
             /// <summary>
             /// False after a request dispatched a subscription hook or cross-domain handler (which can
             /// write through another context), so a minted-id collision returns the typed Unique failure
             /// instead of retrying with an id another writer already observed.
             /// </summary>
-            internal bool AllowMintedIdRetry => _allowMintedIdRetry;
+            internal bool AllowMintedIdRetry { get; private set; } = true;
 
             /// <summary>Stops minted-id collision retry after an external contract-event dispatch observed the id.</summary>
-            public void DisableMintedIdRetry() => _allowMintedIdRetry = false;
+            public void DisableMintedIdRetry() => this.AllowMintedIdRetry = false;
 
             /// <summary>True when <paramref name="transaction"/> is active on this context's database target; a provider-aware generated context overrides this for same-target enlistment across connections.</summary>
             public virtual bool CanJoinSharedTransaction(System.Data.Common.DbTransaction transaction) =>
@@ -733,7 +740,8 @@ public static class CSharpEmit {
     /// and unique-failure mapping, unique-message identification, and the transactional event dispatch
     /// scope. Each domain passes its own unique metadata arrays to <see cref="PolyRuntimeStorage"/>.
     /// </summary>
-    internal static string RuntimeStorageSource() => """
+    internal static string RuntimeStorageSource(bool includeCrossDomainReadCache = true) {
+        const string source = """
 
 
         /// <summary>Shared EF storage save, unique-failure and transaction helpers for generated domains.</summary>
@@ -837,120 +845,170 @@ public static class CSharpEmit {
                 }
             }
 
-            /// <summary>Matches a unique violation to a Poly-minted column (entity, table, dbColumn, property, path, violation, prefix, form).</summary>
+            /// <summary>Matches a unique violation to a Poly-minted column (entity, table, dbColumn, property, prefix, form).</summary>
             private static int FindMintedColumn(
                 Microsoft.EntityFrameworkCore.DbUpdateException ex,
                 string[] mintedColumns) {
                 if (mintedColumns.Length == 0 || !IsUniqueViolation(ex))
                     return -1;
                 var normalized = UniqueIdentifyingClause(NormalizeIdentifierText(ex.InnerException!.Message));
-                for (var i = 0; i < mintedColumns.Length; i += 8) {
+                for (var i = 0; i < mintedColumns.Length; i += 6) {
                     if (MatchesUniqueColumn(normalized, mintedColumns[i + 1], mintedColumns[i + 2], mintedColumns[i + 3]))
                         return i;
                 }
                 return -1;
             }
 
-            /// <summary>Mints fresh UUID v7 values for a colliding minted entity and rewrites every tracked reference to the old id.</summary>
+            /// <summary>
+            /// Mints fresh UUID v7 values for colliding minted entities and rewrites only the minted column plus the
+            /// foreign-key properties the EF model maps to it (scalar or shadow). A pending property holding an old
+            /// id that is not that key or a mapped foreign key fails closed instead of guessing.
+            /// </summary>
             private static bool ReassignMintedColumn(
                 Microsoft.EntityFrameworkCore.DbContext db,
                 string[] mintedColumns,
                 int offset) {
                 var entityName = mintedColumns[offset];
                 var propertyName = mintedColumns[offset + 3];
-                var prefix = mintedColumns[offset + 6];
-                var form = mintedColumns[offset + 7];
-                var replacements = new System.Collections.Generic.List<(string Old, string New)>();
-                var guidReplacements = new System.Collections.Generic.List<(System.Guid Old, System.Guid New)>();
-                var reassigned = 0;
+                var prefix = mintedColumns[offset + 4];
+                var form = mintedColumns[offset + 5];
+                var principals = new System.Collections.Generic.List<(
+                    Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry Entry,
+                    Microsoft.EntityFrameworkCore.Metadata.IProperty Property,
+                    object OldValue,
+                    object NewValue)>();
                 foreach (var entry in db.ChangeTracker.Entries()) {
                     if (entry.State != Microsoft.EntityFrameworkCore.EntityState.Added)
                         continue;
                     if (!string.Equals(entry.Metadata.ClrType.Name, entityName, StringComparison.Ordinal))
                         continue;
-                    var info = entry.Entity.GetType().GetProperty(propertyName,
-                        System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
-                    if (info is null || !info.CanRead || !info.CanWrite)
+                    var property = entry.Metadata.FindProperty(propertyName);
+                    if (property is null)
                         continue;
-                    var oldValue = info.GetValue(entry.Entity);
+                    var oldValue = entry.Property(propertyName).CurrentValue;
                     if (oldValue is null)
                         continue;
                     var newGuid = System.Guid.CreateVersion7();
                     object newValue;
-                    string oldText;
-                    string newText;
-                    if (string.Equals(form, "prefixed", StringComparison.Ordinal)) {
-                        newText = prefix + newGuid.ToString("N");
-                        newValue = newText;
-                        oldText = oldValue.ToString()!;
-                    }
-                    else if (info.PropertyType == typeof(System.Guid)) {
-                        oldText = oldValue is System.Guid oldGuidValue ? oldGuidValue.ToString() : oldValue.ToString()!;
-                        newText = newGuid.ToString();
+                    if (string.Equals(form, "prefixed", StringComparison.Ordinal))
+                        newValue = prefix + newGuid.ToString("N");
+                    else if (oldValue is System.Guid)
                         newValue = newGuid;
-                    }
-                    else {
-                        oldText = oldValue.ToString()!;
-                        newText = newGuid.ToString();
-                        newValue = newText;
-                    }
-                    info.SetValue(entry.Entity, newValue);
-                    replacements.Add((oldText, newText));
-                    if (System.Guid.TryParse(oldText, out var oldGuid)) {
-                        guidReplacements.Add((oldGuid, newGuid));
-                        var oldCompact = oldGuid.ToString("N");
-                        if (!string.Equals(oldCompact, oldText, StringComparison.Ordinal))
-                            replacements.Add((oldCompact, newGuid.ToString("N")));
-                    }
-                    reassigned++;
+                    else
+                        newValue = newGuid.ToString();
+                    principals.Add((entry, property, oldValue, newValue));
                 }
-                if (reassigned == 0)
+                if (principals.Count == 0)
                     return false;
+                var assignments = new System.Collections.Generic.List<(
+                    Microsoft.EntityFrameworkCore.ChangeTracking.PropertyEntry Property,
+                    object NewValue)>();
                 foreach (var entry in db.ChangeTracker.Entries()) {
+                    if (entry.State == Microsoft.EntityFrameworkCore.EntityState.Deleted)
+                        continue;
+                    if (entry.State == Microsoft.EntityFrameworkCore.EntityState.Unchanged) {
+                        foreach (var candidate in entry.Properties) {
+                            var current = candidate.CurrentValue;
+                            if (current is null)
+                                continue;
+                            foreach (var principal in principals) {
+                                if (IsMintedKey(entry.Metadata, candidate.Metadata,
+                                        principal.Entry.Metadata, principal.Property))
+                                    continue;
+                                if (ValuesEqual(current, principal.OldValue))
+                                    return false;
+                            }
+                        }
+                        continue;
+                    }
                     if (entry.State != Microsoft.EntityFrameworkCore.EntityState.Added
                         && entry.State != Microsoft.EntityFrameworkCore.EntityState.Modified)
                         continue;
-                    foreach (var info in entry.Entity.GetType().GetProperties(
-                        System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
-                        | System.Reflection.BindingFlags.Instance)) {
-                        if (info.GetIndexParameters().Length != 0 || !info.CanRead || !info.CanWrite)
+                    foreach (var candidate in entry.Properties) {
+                        var current = candidate.CurrentValue;
+                        if (current is null)
                             continue;
-                        if (info.PropertyType == typeof(string)) {
-                            if (info.GetValue(entry.Entity) is not string text)
-                                continue;
-                            var updated = text;
-                            foreach (var replacement in replacements) {
-                                if (replacement.Old.Length == 0)
-                                    continue;
-                                updated = updated.Replace(replacement.Old, replacement.New, StringComparison.Ordinal);
-                            }
-                            if (!string.Equals(updated, text, StringComparison.Ordinal))
-                                info.SetValue(entry.Entity, updated);
-                        }
-                        else if (info.PropertyType == typeof(System.Guid)) {
-                            if (info.GetValue(entry.Entity) is not System.Guid value)
-                                continue;
-                            foreach (var replacement in guidReplacements) {
-                                if (value == replacement.Old) {
-                                    info.SetValue(entry.Entity, replacement.New);
-                                    break;
+                        if (entry.State == Microsoft.EntityFrameworkCore.EntityState.Modified) {
+                            var original = candidate.OriginalValue;
+                            if (original is not null) {
+                                foreach (var principal in principals) {
+                                    if (IsMintedKey(entry.Metadata, candidate.Metadata,
+                                            principal.Entry.Metadata, principal.Property))
+                                        continue;
+                                    if (ValuesEqual(original, principal.OldValue))
+                                        return false;
                                 }
                             }
                         }
-                        else if (info.PropertyType == typeof(System.Guid?)) {
-                            if (info.GetValue(entry.Entity) is not System.Guid value)
-                                continue;
-                            foreach (var replacement in guidReplacements) {
-                                if (value == replacement.Old) {
-                                    info.SetValue(entry.Entity, replacement.New);
-                                    break;
-                                }
+                        var identified = false;
+                        var ambiguous = false;
+                        foreach (var principal in principals) {
+                            if (IsMintedKey(entry.Metadata, candidate.Metadata,
+                                    principal.Entry.Metadata, principal.Property)) {
+                                identified = true;
+                                break;
                             }
+                            if (!ValuesEqual(current, principal.OldValue))
+                                continue;
+                            if (ForeignKeyTargets(entry.Metadata, candidate.Metadata,
+                                    principal.Entry.Metadata, principal.Property)) {
+                                assignments.Add((candidate, principal.NewValue));
+                                identified = true;
+                                break;
+                            }
+                            ambiguous = true;
                         }
+                        if (identified)
+                            continue;
+                        if (ambiguous)
+                            return false;
                     }
                 }
+                foreach (var principal in principals)
+                    principal.Entry.Property(principal.Property.Name).CurrentValue = principal.NewValue;
+                foreach (var assignment in assignments)
+                    assignment.Property.CurrentValue = assignment.NewValue;
                 db.ChangeTracker.DetectChanges();
                 return true;
+            }
+
+            private static bool ValuesEqual(object? left, object? right) =>
+                left is string leftText && right is string rightText
+                    ? string.Equals(leftText, rightText, StringComparison.Ordinal)
+                    : System.Object.Equals(left, right);
+
+            private static bool IsMintedKey(
+                Microsoft.EntityFrameworkCore.Metadata.IEntityType entryType,
+                Microsoft.EntityFrameworkCore.Metadata.IProperty candidate,
+                Microsoft.EntityFrameworkCore.Metadata.IEntityType principalType,
+                Microsoft.EntityFrameworkCore.Metadata.IProperty principalProperty) =>
+                string.Equals(entryType.Name, principalType.Name, StringComparison.Ordinal)
+                && string.Equals(candidate.Name, principalProperty.Name, StringComparison.Ordinal);
+
+            private static bool ForeignKeyTargets(
+                Microsoft.EntityFrameworkCore.Metadata.IEntityType dependentType,
+                Microsoft.EntityFrameworkCore.Metadata.IProperty dependentProperty,
+                Microsoft.EntityFrameworkCore.Metadata.IEntityType principalType,
+                Microsoft.EntityFrameworkCore.Metadata.IProperty principalProperty) {
+                foreach (var foreignKey in dependentType.GetForeignKeys()) {
+                    var targetsPrincipal = false;
+                    for (var type = foreignKey.PrincipalEntityType; type is not null; type = type.BaseType) {
+                        if (string.Equals(type.Name, principalType.Name, StringComparison.Ordinal)) {
+                            targetsPrincipal = true;
+                            break;
+                        }
+                    }
+                    if (!targetsPrincipal)
+                        continue;
+                    var principalProperties = foreignKey.PrincipalKey.Properties;
+                    var dependentProperties = foreignKey.Properties;
+                    for (var i = 0; i < principalProperties.Count && i < dependentProperties.Count; i++) {
+                        if (string.Equals(principalProperties[i].Name, principalProperty.Name, StringComparison.Ordinal)
+                            && string.Equals(dependentProperties[i].Name, dependentProperty.Name, StringComparison.Ordinal))
+                            return true;
+                    }
+                }
+                return false;
             }
 
             private static bool IsInMemory(Microsoft.EntityFrameworkCore.DbContext db) =>
@@ -1502,6 +1560,27 @@ public static class CSharpEmit {
             }
         }
         """;
+        return includeCrossDomainReadCache ? source : WithoutCrossDomainReadInvalidations(source);
+    }
+
+    private static string WithoutCrossDomainReadInvalidations(string source) {
+        var lines = source.Split('\n');
+        var kept = new List<string>(lines.Length);
+        foreach (var line in lines) {
+            var trimmed = line.Trim();
+            if (trimmed == "CrossDomainReadCache.Invalidate();")
+                continue;
+            if (trimmed == "finally { CrossDomainReadCache.Invalidate(); }") {
+                var tryLine = kept[^1];
+                var indent = tryLine[..(tryLine.Length - tryLine.TrimStart().Length)];
+                var body = tryLine.Trim()["try { ".Length..^2];
+                kept[^1] = indent + body;
+                continue;
+            }
+            kept.Add(line);
+        }
+        return string.Join('\n', kept);
+    }
 }
 
 /// <summary>C# emission extensions on the platform-neutral session.</summary>
@@ -1609,8 +1688,13 @@ public static class DomainSessionEmitExtensions {
                 var runtimeTree = GeneratedTree.Create(domain, "Poly.Runtime.cs", runtimeUnit, EmitProducer);
                 catalog.Register(runtimeTree);
                 var runtimeSource = writer.Write(runtimeUnit);
-                if (needsEfRuntime)
-                    runtimeSource += CSharpEmit.WorkspaceTransactionSource() + CSharpEmit.RuntimeStorageSource() + CSharpEmit.CrossDomainReadSource() + CSharpEmit.DbContextSource();
+                if (needsEfRuntime) {
+                    var includeCrossDomainReadCache = accessPlan.HasCacheableReads;
+                    runtimeSource += CSharpEmit.WorkspaceTransactionSource()
+                        + CSharpEmit.RuntimeStorageSource(includeCrossDomainReadCache)
+                        + (includeCrossDomainReadCache ? CSharpEmit.CrossDomainReadSource() : "")
+                        + CSharpEmit.DbContextSource();
+                }
                 files.Add(("Poly.Runtime.cs", runtimeSource));
                 catalog.Register(ContributedFile.Create(
                     domain, "Poly.Runtime.cs", runtimeSource, EmitProducer, [runtimeTree.Descriptor.Id]));

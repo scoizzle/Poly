@@ -33,6 +33,7 @@ internal sealed class GuardSqlTranslator {
     private readonly bool _allowArithmetic;
     private readonly HashSet<string> _activePolicies = new(StringComparer.Ordinal);
     private int _nextLambda;
+    private bool _inPredicate;
 
     public GuardSqlTranslator(
         Domain domain,
@@ -62,16 +63,30 @@ internal sealed class GuardSqlTranslator {
     public SqlGuardValue Translate(DomainExpression expression) => Translate(expression, _rootEntityName, _rootSubject);
 
     public Node TranslatePredicate(DomainExpression expression, string entityName, Node subject) =>
-        ToBool(Translate(expression, entityName, subject));
+        ToBool(TranslatePredicateValue(expression, entityName, subject));
 
     public Node TranslateRootPredicate(DomainExpression expression) =>
-        ToBool(Translate(expression));
+        ToBool(TranslatePredicateValue(expression, _rootEntityName, _rootSubject));
+
+    private SqlGuardValue TranslatePredicateValue(DomainExpression expression, string entityName, Node subject) =>
+        InContext(inPredicate: true, () => Translate(expression, entityName, subject));
 
     public SqlGuardValue TranslateValue(DomainExpression expression, string entityName, Node subject) =>
-        Translate(expression, entityName, subject);
+        InContext(inPredicate: false, () => Translate(expression, entityName, subject));
 
     public SqlGuardValue TranslateRootValue(DomainExpression expression) =>
         TranslateValue(expression, _rootEntityName, _rootSubject);
+
+    private SqlGuardValue InContext(bool inPredicate, Func<SqlGuardValue> translate) {
+        var previous = _inPredicate;
+        _inPredicate = inPredicate;
+        try {
+            return translate();
+        }
+        finally {
+            _inPredicate = previous;
+        }
+    }
 
     private static GuardSqlRefusalException Refuse(SqlGuardRefusalKind kind, string message) =>
         new(new SqlGuardRefusal(kind, message));
@@ -615,6 +630,32 @@ internal sealed class GuardSqlTranslator {
         return true;
     }
 
+    private static bool TrySimplifyBooleanComparison(
+        ComparisonKind kind, SqlGuardValue left, SqlGuardValue right, out SqlGuardValue result) {
+        result = null!;
+        if (kind is not (ComparisonKind.Equal or ComparisonKind.NotEqual)
+            || left.Kind != SqlGuardValueKind.Boolean || right.Kind != SqlGuardValueKind.Boolean)
+            return false;
+        bool constant;
+        SqlGuardValue other;
+        if (left.Node is Constant { Value: bool leftValue }) {
+            constant = leftValue;
+            other = right;
+        }
+        else if (right.Node is Constant { Value: bool rightValue }) {
+            constant = rightValue;
+            other = left;
+        }
+        else {
+            return false;
+        }
+        if (other.Nullable || other.Node is Constant)
+            return false;
+        var negate = kind == ComparisonKind.Equal ? !constant : constant;
+        result = new SqlGuardValue(negate ? new SN.Not(other.Node) : other.Node, SqlGuardValueKind.Boolean, false);
+        return true;
+    }
+
     private SqlGuardValue CombineComparison(ComparisonKind kind, SqlGuardValue left, SqlGuardValue right) {
         if (left.Kind == SqlGuardValueKind.Null || right.Kind == SqlGuardValueKind.Null) {
             if (left.Kind == SqlGuardValueKind.Null && right.Kind == SqlGuardValueKind.Null) {
@@ -663,6 +704,9 @@ internal sealed class GuardSqlTranslator {
             throw Refuse(SqlGuardRefusalKind.DateTimeParameterComparison,
                 "DateTime comparison with an action parameter cannot promise instant parity in SQL.");
         }
+
+        if (TrySimplifyBooleanComparison(kind, left, right, out var boolean))
+            return boolean;
 
         var l = left.Node;
         var r = right.Node;
@@ -716,11 +760,15 @@ internal sealed class GuardSqlTranslator {
                 return new SqlGuardValue(new SN.Or(bothNull, bothPresent), SqlGuardValueKind.Boolean, false);
             }
             if (left.Nullable)
-                return new SqlGuardValue(new SN.And(new NotEqual(left.Node, new Constant(null!)), BaseCompare()),
-                    SqlGuardValueKind.Boolean, false);
+                return _inPredicate
+                    ? new SqlGuardValue(BaseCompare(), SqlGuardValueKind.Boolean, false)
+                    : new SqlGuardValue(new SN.And(new NotEqual(left.Node, new Constant(null!)), BaseCompare()),
+                        SqlGuardValueKind.Boolean, false);
             if (right.Nullable)
-                return new SqlGuardValue(new SN.And(new NotEqual(right.Node, new Constant(null!)), BaseCompare()),
-                    SqlGuardValueKind.Boolean, false);
+                return _inPredicate
+                    ? new SqlGuardValue(BaseCompare(), SqlGuardValueKind.Boolean, false)
+                    : new SqlGuardValue(new SN.And(new NotEqual(right.Node, new Constant(null!)), BaseCompare()),
+                        SqlGuardValueKind.Boolean, false);
             return new SqlGuardValue(BaseCompare(), SqlGuardValueKind.Boolean, false);
         }
         if (kind == ComparisonKind.NotEqual) {
@@ -758,7 +806,7 @@ internal sealed class GuardSqlTranslator {
             throw Refuse(SqlGuardRefusalKind.QuantifierNotCollection, $"Quantifier '{relationshipName}' is not a collection.");
         var navigation = new Member(subject, DomainTypeMapping.ToPascalCase(relationship.Name));
         var param = new Parameter($"item{_nextLambda++}");
-        var translatedBody = ToBool(Translate(body, relationship.Target.TypeName, param));
+        var translatedBody = ToBool(TranslatePredicateValue(body, relationship.Target.TypeName, param));
         var predicate = new Lambda([param], translatedBody);
         return kind switch {
             QuantifierKind.Any => new SqlGuardValue(
@@ -785,7 +833,7 @@ internal sealed class GuardSqlTranslator {
         }
         else {
             var param = new Parameter($"item{_nextLambda++}");
-            var body = ToBool(Translate(count.Body, relationship.Target.TypeName, param));
+            var body = ToBool(TranslatePredicateValue(count.Body, relationship.Target.TypeName, param));
             any = new Invoke(new Member(navigation, "Any"), new Lambda([param], body));
         }
         return new SqlGuardValue(nonEmpty ? any : new SN.Not(any), SqlGuardValueKind.Boolean, false);
@@ -802,7 +850,7 @@ internal sealed class GuardSqlTranslator {
         }
         else {
             var param = new Parameter($"item{_nextLambda++}");
-            var body = ToBool(Translate(count.Body, relationship.Target.TypeName, param));
+            var body = ToBool(TranslatePredicateValue(count.Body, relationship.Target.TypeName, param));
             rawCount = new Invoke(new Member(navigation, "Count"), new Lambda([param], body));
         }
         return new SqlGuardValue(rawCount, SqlGuardValueKind.Integer, false, null, null, "int") {

@@ -1,5 +1,6 @@
 using System.Reflection;
 
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 
@@ -126,8 +127,12 @@ sealed class SimulateSide(Domain domain, IReadOnlySet<string>? recordedException
         var instance = (ModuleInstance)entity;
         var state = model.Properties.ToDictionary(
             p => p.Name, p => instance.Bag.TryGetValue(p.Name, out var value) ? value?.ToString() : null);
-        foreach (var nav in model.Navigations)
-            state[nav.Name] = _exec.LinkedTargets(nav.Name, instance).Count.ToString();
+        foreach (var nav in model.Navigations) {
+            var emitted = NavigationPlan(model.Name, nav.Name).Emitted;
+            state[nav.Name] = !emitted
+                ? "0"
+                : _exec.LinkedTargets(nav.Name, instance).Count.ToString();
+        }
         state["Stage"] = ModuleReads.Stage(instance)
             ?? (model.Stages.Count == 1 ? model.Stages[0].Name : null);
         return state;
@@ -148,7 +153,7 @@ sealed class PrintedSide(Domain domain, Assembly assembly, IReadOnlySet<string>?
     // L-22: an unmarked entity prints internal, so the printed members are looked up non-public too.
     const BindingFlags AnyInstance = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
-    private readonly HashSet<string> _uniqueKeys = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, object> _uniqueKeyOwners = new(StringComparer.Ordinal);
     private readonly Dictionary<object, List<string>> _instanceUniqueKeys = new(System.Collections.Generic.ReferenceEqualityComparer.Instance);
     private object? _port;
 
@@ -156,8 +161,8 @@ sealed class PrintedSide(Domain domain, Assembly assembly, IReadOnlySet<string>?
     // stands in for the persistence host: rows committed by a successful step are visible to the
     // generated Exists/ExistsKey probes, matching the simulator's live-instance uniqueness.
     internal object Port => _port ??= PrintedSupport.NewPort(assembly,
-        (entity, property, value) => _uniqueKeys.Contains(UniqueKey(entity, property, value)),
-        (entity, properties, values) => _uniqueKeys.Contains(KeyTuple(entity, properties, values)));
+        (entity, property, value) => _uniqueKeyOwners.ContainsKey(UniqueKey(entity, property, value)),
+        (entity, properties, values) => _uniqueKeyOwners.ContainsKey(KeyTuple(entity, properties, values)));
 
     private static string UniqueKey(string entity, string property, string value) =>
         "P\u001f" + entity + "\u001f" + property + "\u001f" + value;
@@ -182,26 +187,33 @@ sealed class PrintedSide(Domain domain, Assembly assembly, IReadOnlySet<string>?
     private void ForgetUnique(object instance) {
         if (!_instanceUniqueKeys.Remove(instance, out var keys))
             return;
-        foreach (var key in keys)
-            _uniqueKeys.Remove(key);
+        foreach (var key in keys) {
+            if (_uniqueKeyOwners.TryGetValue(key, out var owner) && ReferenceEquals(owner, instance))
+                _uniqueKeyOwners.Remove(key);
+        }
     }
 
-    private void RecordUnique(Entity model, object instance) {
-        ForgetUnique(instance);
+    /// <summary>Records the instance's current unique columns and declared key, or reports the first duplicate
+    /// the host save would refuse (the printed harness stands in for the host's commit-time unique index).</summary>
+    private FailureFact? RecordUnique(Entity model, object instance) {
         var entityName = UniqueEntityName(model);
-        var keys = new List<string>();
+        var keys = new List<(string Key, string Property, string Path, string Names)>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var property in model.Properties.Where(p => p.Constraints.Any(c => c is Poly.DomainModeling.Ontology.Constraints.UniqueConstraint))) {
             var value = Read(instance, property.Name);
             if (value is null)
                 continue;
             var text = CanonicalKeyText(value);
             var key = UniqueKey(entityName, property.Name, text);
-            keys.Add(key);
-            _uniqueKeys.Add(key);
+            if (seen.Add(key))
+                keys.Add((key, property.Name, $"{model.Name}.{property.Name}", property.Name));
         }
         var keyNames = model.KeyProperties;
         if (keyNames.Count > 0
             && keyNames.All(name => model.Properties.Any(p => string.Equals(p.Name, name, StringComparison.Ordinal)))) {
+            var singleUnique = keyNames.Count == 1
+                && model.Properties.Any(p => string.Equals(p.Name, keyNames[0], StringComparison.Ordinal)
+                    && p.Constraints.Any(c => c is Poly.DomainModeling.Ontology.Constraints.UniqueConstraint));
             var values = new List<string>(keyNames.Count);
             var complete = true;
             foreach (var name in keyNames) {
@@ -212,24 +224,37 @@ sealed class PrintedSide(Domain domain, Assembly assembly, IReadOnlySet<string>?
                 }
                 values.Add(CanonicalKeyText(value));
             }
-            if (complete) {
+            if (complete && !singleUnique) {
                 var key = keyNames.Count == 1
                     ? UniqueKey(entityName, keyNames[0], values[0])
                     : KeyTuple(entityName, keyNames, values);
-                keys.Add(key);
-                _uniqueKeys.Add(key);
+                if (seen.Add(key))
+                    keys.Add((key, string.Join(", ", keyNames),
+                        keyNames.Count == 1 ? $"{model.Name}.{keyNames[0]}" : model.Name, string.Join(", ", keyNames)));
             }
         }
-        _instanceUniqueKeys[instance] = keys;
+        foreach (var candidate in keys) {
+            if (_uniqueKeyOwners.TryGetValue(candidate.Key, out var owner) && !ReferenceEquals(owner, instance))
+                return new FailureFact(nameof(FailureKind.Unique),
+                    $"Unique constraint violated: '{candidate.Property}' value is already used on another '{model.Name}'.",
+                    candidate.Path, null);
+        }
+        ForgetUnique(instance);
+        foreach (var candidate in keys)
+            _uniqueKeyOwners[candidate.Key] = instance;
+        _instanceUniqueKeys[instance] = [.. keys.Select(candidate => candidate.Key)];
+        return null;
     }
 
-    private void RefreshUnique(object instance) {
+    private FailureFact? RefreshUnique(object instance) {
         var typeName = instance.GetType().Name;
         if (Domain.Types.OfType<Entity>().FirstOrDefault(e => string.Equals(e.Name, typeName, StringComparison.Ordinal)) is { } model)
-            RecordUnique(model, instance);
+            return RecordUnique(model, instance);
+        return null;
     }
 
-    private void RefreshReachableUnique(object root) {
+    private FailureFact? RefreshReachableUnique(object root) {
+        FailureFact? failure = null;
         var visited = new HashSet<object>(System.Collections.Generic.ReferenceEqualityComparer.Instance);
         void Visit(object? value) {
             if (value is null || value is string || value.GetType().IsPrimitive || value is decimal || value is DateTime)
@@ -243,7 +268,7 @@ sealed class PrintedSide(Domain domain, Assembly assembly, IReadOnlySet<string>?
             }
             var typeName = value.GetType().Name;
             if (Domain.Types.OfType<Entity>().Any(e => string.Equals(e.Name, typeName, StringComparison.Ordinal)))
-                RefreshUnique(value);
+                failure ??= RefreshUnique(value);
             foreach (var property in value.GetType().GetProperties(AnyInstance)) {
                 if (property.GetIndexParameters().Length != 0)
                     continue;
@@ -255,6 +280,102 @@ sealed class PrintedSide(Domain domain, Assembly assembly, IReadOnlySet<string>?
             }
         }
         Visit(root);
+        return failure;
+    }
+
+    private sealed record FieldSnapshot(FieldInfo Field, object? Value, List<object?>? Items);
+    private sealed record GraphSnapshot(List<(object Target, FieldSnapshot State)> Fields);
+
+    private GraphSnapshot CaptureGraph() {
+        var fields = new List<(object, FieldSnapshot)>();
+        var visited = new HashSet<object>(System.Collections.Generic.ReferenceEqualityComparer.Instance);
+        void Visit(object? value) {
+            if (value is null || value is string || value.GetType().IsPrimitive || value.GetType().IsEnum
+                || value is decimal || value is DateTime || value is DateTimeOffset || value is Guid || value is TimeSpan)
+                return;
+            if (!visited.Add(value))
+                return;
+            if (value is System.Collections.IList list) {
+                foreach (var item in list)
+                    Visit(item);
+                return;
+            }
+            if (value is System.Collections.IEnumerable sequence) {
+                foreach (var item in sequence)
+                    Visit(item);
+                return;
+            }
+            for (var type = value.GetType(); type is not null && type != typeof(object); type = type.BaseType) {
+                foreach (var field in type.GetFields(BindingFlags.Instance | BindingFlags.Public
+                    | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)) {
+                    var fieldValue = field.GetValue(value);
+                    if (fieldValue is System.Collections.IList listValue) {
+                        var items = new List<object?>();
+                        foreach (var item in listValue)
+                            items.Add(item);
+                        fields.Add((value, new FieldSnapshot(field, fieldValue, items)));
+                        Visit(listValue);
+                    }
+                    else if (fieldValue is System.Collections.IEnumerable enumerableValue) {
+                        Visit(fieldValue);
+                    }
+                    else {
+                        fields.Add((value, new FieldSnapshot(field, fieldValue, null)));
+                        Visit(fieldValue);
+                    }
+                }
+            }
+        }
+        foreach (var root in _roots)
+            Visit(root);
+        return new GraphSnapshot(fields);
+    }
+
+    private void RestoreGraph(GraphSnapshot snapshot) {
+        foreach (var (target, state) in snapshot.Fields) {
+            if (state.Items is { } items && state.Value is System.Collections.IList list) {
+                list.Clear();
+                foreach (var item in items)
+                    list.Add(item);
+                continue;
+            }
+            if (state.Field.IsInitOnly || state.Field.IsLiteral)
+                continue;
+            state.Field.SetValue(target, state.Value);
+        }
+        RebuildUnique();
+    }
+
+    private void RebuildUnique() {
+        _uniqueKeyOwners.Clear();
+        _instanceUniqueKeys.Clear();
+        var visited = new HashSet<object>(System.Collections.Generic.ReferenceEqualityComparer.Instance);
+        void Visit(object? value) {
+            if (value is null || value is string || value.GetType().IsPrimitive || value.GetType().IsEnum
+                || value is decimal || value is DateTime || value is DateTimeOffset || value is Guid || value is TimeSpan)
+                return;
+            if (!visited.Add(value))
+                return;
+            if (value is System.Collections.IEnumerable sequence) {
+                foreach (var item in sequence)
+                    Visit(item);
+                return;
+            }
+            var typeName = value.GetType().Name;
+            if (Domain.Types.OfType<Entity>().FirstOrDefault(e => string.Equals(e.Name, typeName, StringComparison.Ordinal)) is { } model)
+                _ = RecordUnique(model, value);
+            foreach (var property in value.GetType().GetProperties(AnyInstance)) {
+                if (property.GetIndexParameters().Length != 0)
+                    continue;
+                try {
+                    Visit(property.GetValue(value));
+                }
+                catch (TargetInvocationException) {
+                }
+            }
+        }
+        foreach (var root in _roots)
+            Visit(root);
     }
 
     // E-03: Emit prints a domain's types in the namespace named after it; the legacy printer leaves them global.
@@ -306,8 +427,10 @@ sealed class PrintedSide(Domain domain, Assembly assembly, IReadOnlySet<string>?
             && string.Equals(inner.GetType().Name, nameof(ConstraintFailureException), StringComparison.Ordinal)) {
             return (false, inner.Message, null);
         }
-        if (outcome.Success && outcome.Value is { } created)
-            RecordUnique(model, created);
+        if (outcome.Success && outcome.Value is { } created && RecordUnique(model, created) is { } uniqueFailure) {
+            LastFailure = uniqueFailure;
+            return (false, uniqueFailure.Message, null);
+        }
         return outcome;
     }
 
@@ -332,9 +455,13 @@ sealed class PrintedSide(Domain domain, Assembly assembly, IReadOnlySet<string>?
                 throw new ArgumentException($"Missing argument '{parameters[i].Name}' for '{action}'.");
             callArgs[i] = Materialize(match.Value, parameters[i].ParameterType);
         }
+        var snapshot = CaptureGraph();
         var outcome = Unpack(method.Invoke(Current, callArgs)!);
-        if (outcome.Success)
-            RefreshReachableUnique(Current);
+        if (outcome.Success && RefreshReachableUnique(Current) is { } uniqueFailure) {
+            RestoreGraph(snapshot);
+            LastFailure = uniqueFailure;
+            return (false, uniqueFailure.Message, null);
+        }
         return outcome;
     }
 
@@ -345,8 +472,81 @@ sealed class PrintedSide(Domain domain, Assembly assembly, IReadOnlySet<string>?
         var name = "Attach" + char.ToUpperInvariant(relationship[0]) + relationship[1..];
         var method = Current.GetType()
             .GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
-            .FirstOrDefault(m => m.Name == name && m.GetParameters().Length == 1)
-            ?? throw new ArgumentException($"Printed type '{Current.GetType().Name}' has no '{name}'.");
+            .FirstOrDefault(m => m.Name == name && m.GetParameters().Length == 1);
+        if (method is null) {
+            var setterName = "__Set" + char.ToUpperInvariant(relationship[0]) + relationship[1..];
+            var setter = Current.GetType()
+                .GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                .FirstOrDefault(m => m.Name == setterName && m.GetParameters().Length == 1);
+            var property = Current.GetType().GetProperty(relationship, AnyInstance | BindingFlags.IgnoreCase);
+            foreach (var target in targets) {
+                if (setter is not null) {
+                    setter.Invoke(Current, [target]);
+                    continue;
+                }
+                var set = property?.GetSetMethod(nonPublic: true);
+                if (set is not null) {
+                    set.Invoke(Current, [target]);
+                    continue;
+                }
+                var isCollection = property?.PropertyType.IsGenericType == true
+                    && typeof(System.Collections.IEnumerable).IsAssignableFrom(property.PropertyType)
+                    && property.PropertyType != typeof(string);
+                if (isCollection) {
+                    var field = Current.GetType().GetField("_" + char.ToLowerInvariant(relationship[0]) + relationship[1..], AnyInstance);
+                    if (field?.GetValue(Current) is System.Collections.IList live) {
+                        live.Add(target);
+                        continue;
+                    }
+                    var value = property!.GetValue(Current);
+                    value?.GetType().GetMethod("Add")?.Invoke(value, [target]);
+                    continue;
+                }
+                // The source side is dropped from the entity; write the kept inverse edge on the target.
+                var sourceModel = Domain.Types.OfType<Entity>().FirstOrDefault(e =>
+                    string.Equals(e.Name, Current.GetType().Name, StringComparison.Ordinal));
+                var sourceNav = sourceModel?.Navigations.FirstOrDefault(n =>
+                    string.Equals(n.Name, relationship, StringComparison.Ordinal));
+                var targetModel = sourceNav is null ? null : Domain.Types.OfType<Entity>().FirstOrDefault(e =>
+                    string.Equals(e.Name, sourceNav.Target.TypeName, StringComparison.Ordinal));
+                var inverse = sourceModel is not null && sourceNav is not null && targetModel is not null
+                    ? Poly.DomainModeling.Analysis.CreateInWiring.Inverse(sourceModel, sourceNav, targetModel)
+                    : null;
+                if (inverse is not null) {
+                    var inverseName = char.ToUpperInvariant(inverse.Name[0]) + inverse.Name[1..];
+                    var targetType = target!.GetType();
+                    var inverseProperty = targetType.GetProperty(inverseName, AnyInstance);
+                    if (sourceNav!.SourceOwnsTarget) {
+                        var inverseCurrent = inverseProperty?.GetValue(target);
+                        if (inverseCurrent is not null && !ReferenceEquals(inverseCurrent, Current)) {
+                            var message = Relationship.OwnerViolationMessage(
+                                relationship, targetModel!.Name, sourceModel!.Name);
+                            LastFailure = new FailureFact(nameof(FailureKind.Link), message,
+                                $"{sourceModel!.Name}.{relationship}", null);
+                            return (false, message, null);
+                        }
+                    }
+                    var inverseSetter = targetType.GetMethods(AnyInstance)
+                        .FirstOrDefault(m => m.Name == "__Set" + inverseName && m.GetParameters().Length == 1);
+                    if (inverseSetter is not null) {
+                        inverseSetter.Invoke(target, [Current]);
+                        continue;
+                    }
+                    var inverseSet = inverseProperty?.GetSetMethod(nonPublic: true);
+                    if (inverseSet is not null) {
+                        inverseSet.Invoke(target, [Current]);
+                        continue;
+                    }
+                    var inverseField = targetType.GetField("_" + char.ToLowerInvariant(inverseName[0]) + inverseName[1..], AnyInstance);
+                    if (inverseField?.GetValue(target) is System.Collections.IList inverseList) {
+                        inverseList.Add(Current);
+                        continue;
+                    }
+                }
+                throw new ArgumentException($"Printed type '{Current.GetType().Name}' has no '{name}'.");
+            }
+            return (true, null, null);
+        }
         foreach (var target in targets) {
             var result = method.Invoke(Current, [target]);
             if (method.ReturnType == typeof(void))
@@ -376,12 +576,17 @@ sealed class PrintedSide(Domain domain, Assembly assembly, IReadOnlySet<string>?
 
     protected override Dictionary<string, string?> StateOf(object entity, Entity model) {
         var state = model.Properties.ToDictionary(p => p.Name, p => Read(entity, p.Name)?.ToString());
-        foreach (var nav in model.Navigations)
+        foreach (var nav in model.Navigations) {
+            if (!NavigationPlan(model.Name, nav.Name).Emitted) {
+                state[nav.Name] = "0";
+                continue;
+            }
             state[nav.Name] = Read(entity, nav.Name) switch {
                 System.Collections.ICollection c => c.Count.ToString(),
                 null => "0",
                 _ => "1", // a to-one navigation holding its target
             };
+        }
         // An implicit single stage has no printed CurrentStage; the value is
         // constant, so report the model's stage on both sides.
         var currentStage = Read(entity, "CurrentStage")?.ToString();

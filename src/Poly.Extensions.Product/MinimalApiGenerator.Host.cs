@@ -174,7 +174,7 @@ public sealed partial class MinimalApiGenerator {
             "TimeSpan" => new Member(new TypeReference("TimeSpan"), "Zero"),
             "decimal" => new Constant(1m),
             "double" or "float" => new Constant(1.0),
-            "Guid" => new Invoke(new Member(new TypeReference("Guid"), "NewGuid")),
+            "Guid" => new Invoke(new Member(new TypeReference("Guid"), "CreateVersion7")),
             // Binary is base64 over JSON (System.Text.Json's byte[] encoding); the seed writes the two bytes
             // 0x00 0x01, the same value a POST body carries as "AAE=".
             "byte[]" => new Invoke(

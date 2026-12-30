@@ -1396,7 +1396,7 @@ public static partial class AbiEmitter {
         var declared = (d.TargetType as TypeDefinitionReference)?.TypeDefinition
             ?? (d.TargetType is null ? null : ctx.Analysis?.GetResolvedType(d.TargetType))
             ?? ctx.Analysis?.GetResolvedType(d);
-        return declared is AstTypeDefinition { Form: TypeDeclarationForm.Struct } structType
+        return declared is AstTypeDefinition structType && StructRuntime.IsStructType(structType)
             ? structType
             : null;
     }

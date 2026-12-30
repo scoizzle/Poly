@@ -25,13 +25,9 @@ internal class Loan
         this.CurrentStage = LoanStage.Active;
     }
     public long Amount { get; private set; }
-    public Library.Book Book { get; private set; } = null!;
+    internal Library.Book Book { get; private set; } = null!;
     public Library.Patron Patron { get; private set; } = null!;
     public LoanStage CurrentStage { get; private set; }
-    internal void AttachBook(Library.Book child)
-    {
-        this.Book = child;
-    }
     internal void AttachPatron(Library.Patron child)
     {
         this.Patron = child;

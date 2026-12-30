@@ -186,7 +186,7 @@ public static partial class AbiEmitter {
             // An unset T? is null. Missing is not null, so `== null` would skip init.
             : optional
                 ? Constant(null, typeof(object))
-                : target is AstTypeDefinition { Form: TypeDeclarationForm.Struct } structType
+                : target is AstTypeDefinition structType && StructRuntime.IsStructType(structType)
                     ? Convert(Call(null, StructDefaultInfo,
                         Constant(structType, typeof(AstTypeDefinition))), typeof(object))
                     : DictionaryBackedValue.MissingKeyFallback(target);

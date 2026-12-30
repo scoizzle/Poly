@@ -28,13 +28,8 @@ public sealed class DbContextArtifactContributor : IArtifactContributor {
         var fileName = $"{dbContextName}.cs";
         var catalogIndex = new CatalogIndex(catalog);
         var implementsStoragePort = catalogIndex.RequiresStoragePort;
-        var boundaryHooks = RuntimeAnalysisCache.Session(domain).Options.SubscriptionHooks
-            .Where(hook => hook.IsBoundary)
-            .ToList();
-        var includeOutbox = boundaryHooks.Any(hook =>
-            string.Equals(hook.ProducerDomainName, domain.Name, StringComparison.Ordinal));
-        var includeInbox = boundaryHooks.Any(hook =>
-            string.Equals(hook.ConsumerDomainName, domain.Name, StringComparison.Ordinal));
+        var includeOutbox = DbContextGenerator.IncludesOutbox(domain);
+        var includeInbox = DbContextGenerator.IncludesInbox(domain);
         var generator = new DbContextGenerator(domain, storageModel,
             implementsStoragePort: implementsStoragePort, includeOutbox: includeOutbox, includeInbox: includeInbox);
         var unit = generator.GenerateCompilationUnit();

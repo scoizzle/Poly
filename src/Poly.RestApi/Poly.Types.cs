@@ -30,3 +30,5 @@ public enum PremiumTier
     Gold = 1,
     Platinum = 2
 }
+
+internal readonly record struct PatronReinstateFacts(bool AnyLoansStatus);

@@ -264,9 +264,13 @@ public sealed partial class MinimalApiGenerator {
             methods.Add(BuildPolicyQueryMethod(entity, policy, dependencies));
         var compositeKey = DeclaredCompositeKey(entity);
         if (compositeKey is { Count: > 1 }) {
-            foreach (var policy in policies)
+            foreach (var policy in policies) {
+                var key = $"{entity.Name}.{policy}";
+                if (_catalog?.NeededCompositePolicyMethods is { } needed && !needed.Contains(key))
+                    continue;
                 methods.Add(BuildPolicyQueryMethod(entity, policy, dependencies, compositeKey,
                     $"{DomainTypeMapping.ToPascalCase(policy)}ByKeyAsync"));
+            }
         }
         return HandlerType($"{entity.Name}Queries", dbContextName, methods, dependencies.Values.ToList());
     }
@@ -361,6 +365,8 @@ public sealed partial class MinimalApiGenerator {
             TypeArguments: [new NamedTypeReference(entity.Name)]);
         var locals = new List<Node>();
         var nodes = new List<Node>();
+        if (DomainModuleLowering.EntityCreateDispatchesSubscriptionHook(_domain, entity))
+            nodes.Add(new Invoke(new Member(Db, "DisableMintedIdRetry")));
         var createReads = plan.EntityRefs.Count == 0 ? null : ReadsOfCreate(entity);
         if (createReads is not null) {
             var loadedRoots = new HashSet<string>(StringComparer.Ordinal) { "this" };
@@ -405,8 +411,8 @@ public sealed partial class MinimalApiGenerator {
         }
         nodes.AddRange(RestoreSubscribersCall(MovesOfCreate(entity), new Variable("ct")));
         nodes.AddRange([
-            new Assignment(resultVar, AwaitIfAsync(entity.Name, "Create", new Invoke(
-                new Member(new NamedTypeReference(entity.Name), "Create"), [.. callArgs]))),
+            new Assignment(resultVar, EntityInvocation(
+                entity.Name, "Create", new NamedTypeReference(entity.Name), callArgs, new Variable("ct"))),
             new IfStatement(
                 new Poly.AbstractSyntax.Nodes.Not(new Member(resultVar, "IsSuccess")),
                 new Block([new Return(resultVar)])),
@@ -441,7 +447,7 @@ public sealed partial class MinimalApiGenerator {
             CreateHandlerMethodName(entity),
             new NamedTypeReference(TaskTypeName, TypeArguments: [resultType]),
             parameters,
-            new Block(nodes, bodyLocals),
+            CrossDomainReadScope(new Block(nodes, bodyLocals), false),
             IsAsync: true);
     }
 
@@ -567,10 +573,8 @@ public sealed partial class MinimalApiGenerator {
         var failure = new Variable(localName);
         locals.Add(failure);
         var validationMethodName = ActionArgumentValidation.MethodName(action.Name);
-        var validationCall = new Invoke(
-            new Member(new NamedTypeReference(entity.Name), validationMethodName),
-            [.. arguments]);
-        nodes.Add(new Assignment(failure, AwaitIfAsync(entity.Name, validationMethodName, validationCall)));
+        nodes.Add(new Assignment(failure, EntityInvocation(
+            entity.Name, validationMethodName, new NamedTypeReference(entity.Name), arguments, new Variable("ct"))));
         nodes.Add(new IfStatement(
             new NotEqual(failure, new Constant(null!)),
             new Block([new Return(new Invoke(new Member(returnType, "Failure"), failure))])));
@@ -646,7 +650,7 @@ public sealed partial class MinimalApiGenerator {
                 TypeArguments: [HandlerParameterType(action.ResultTypeName)]);
         var taskType = new NamedTypeReference(TaskTypeName, TypeArguments: [returnType]);
         var handlerMethodName = methodNameOverride ?? $"{DomainTypeMapping.ToPascalCase(action.Name)}Async";
-        MethodDefinitionNode DefineHandler(Block body) {
+        MethodDefinitionNode DefineHandler(Node body) {
             var method = new MethodDefinitionNode(
                 handlerMethodName,
                 taskType,
@@ -668,6 +672,9 @@ public sealed partial class MinimalApiGenerator {
 
         var locals = new List<Node>();
         var nodes = new List<Node>();
+        if (DomainModuleLowering.ActionDispatchesSubscriptionHook(_domain, entity, action.Name)) {
+            nodes.Add(new Invoke(new Member(Db, "DisableMintedIdRetry")));
+        }
         foreach (var dependency in dependencies.Values.Where(NeedsAccessNullGuard)) {
             nodes.Add(new IfStatement(
                 new Equal(new Variable(dependency.FieldName), new Constant(null!)),
@@ -694,7 +701,7 @@ public sealed partial class MinimalApiGenerator {
             else {
                 nodes.AddRange(actionNodes);
             }
-            return DefineHandler(new Block(nodes, locals));
+            return DefineHandler(CrossDomainReadScope(new Block(nodes, locals), dependencies.Count > 0));
         }
 
         var guardPlan = FindActionGuardPlan(entity, action);
@@ -854,8 +861,19 @@ public sealed partial class MinimalApiGenerator {
         else
             locals.Add(resultVar);
         var entityMethodName = factPlan is not null ? factPlan.FactsMethod.Name : action.Name;
-        actionNodes.Add(new Assignment(resultVar, AwaitIfAsync(entity.Name, entityMethodName, new Invoke(
-            new Member(entityVar, entityMethodName), [.. invokeArgs]))));
+        actionNodes.Add(new Assignment(resultVar, EntityInvocation(
+            entity.Name, entityMethodName, entityVar, invokeArgs, new Variable("ct"))));
+        var capturedCreatedTargets = CapturedCreatedTargets(entity);
+        Variable? createdItems = null;
+        if (capturedCreatedTargets.Count > 0) {
+            createdItems = new Variable("__createdItems");
+            if (sharesTransaction)
+                actionLocals.Add(createdItems);
+            else
+                locals.Add(createdItems);
+            actionNodes.Add(new Assignment(createdItems,
+                new Invoke(new Member(entityVar, "__TakeCreated"))));
+        }
         if (IsActionReadOnly(entity, action) && !crossMutates) {
             actionNodes.Add(new Return(resultVar));
             return FinishAction();
@@ -863,6 +881,40 @@ public sealed partial class MinimalApiGenerator {
         actionNodes.Add(new IfStatement(
             new Poly.AbstractSyntax.Nodes.Not(new Member(resultVar, "IsSuccess")),
             new Block([new Return(resultVar)])));
+        if (createdItems is not null && capturedCreatedTargets.Count > 0) {
+            var createdItem = new Variable("__createdItem");
+            var loopBody = new List<Node>();
+            for (var index = 0; index < capturedCreatedTargets.Count; index++) {
+                var target = capturedCreatedTargets[index];
+                var item = new Variable($"__created{index}");
+                var check = new IfStatement(
+                    new TypeIs(new Variable(createdItem.Name), new NamedTypeReference(target.Name)) {
+                        VariableName = item.Name
+                    },
+                    new Block([new IfStatement(
+                        new Equal(
+                            new Member(new Invoke(DbMember("Entry"), item), "State"),
+                            new Member(new NamedTypeReference("EntityState"), "Detached")),
+                        new Block([
+                            new Invoke(new Member(DbMember(Pluralizer.Pluralize(target.Name)), "Add"), item)
+                        ]))]));
+                loopBody.Add(check);
+            }
+            actionNodes.Add(new ForEachLoop(createdItem, createdItems, new Block(loopBody)));
+        }
+        else if (capturedCreatedTargets.Count == 0
+            && action.ResultTypeName is { } returnedTypeName
+            && DroppedCollectionCreatedTargets(entity, action).Any(target =>
+                string.Equals(target.Name, returnedTypeName, StringComparison.Ordinal))) {
+            var resultValue = new Member(resultVar, "Value");
+            actionNodes.Add(new IfStatement(
+                new Equal(
+                    new Member(new Invoke(DbMember("Entry"), resultValue), "State"),
+                    new Member(new NamedTypeReference("EntityState"), "Detached")),
+                new Block([
+                    new Invoke(new Member(DbMember(Pluralizer.Pluralize(returnedTypeName)), "Add"), resultValue)
+                ])));
+        }
 
         if (!DomainAccess.WorkspaceDomainApi(_domain) && ActionNeedsRootBump(entity, action)) {
             actionNodes.Add(new Assignment(
@@ -1423,9 +1475,9 @@ public sealed partial class MinimalApiGenerator {
                 new Equal(entityVar, new Constant(null!)),
                 new Block([new Return(missing)])));
             var policyArgs = TryBuildPolicyInvokeArguments(entity, policyName, dependencies);
-            var policyCall = new Invoke(new Member(entityVar, policyName), [.. policyArgs]);
-            nodes.Add(new Return(new Invoke(new Member(resultType, "Success"),
-                AwaitIfAsync(entity.Name, policyName, policyCall))));
+            var policyCall = EntityInvocation(
+                entity.Name, policyName, entityVar, policyArgs, new Variable("ct"));
+            nodes.Add(new Return(new Invoke(new Member(resultType, "Success"), policyCall)));
             locals.Add(entityVar);
         }
 
@@ -1433,7 +1485,7 @@ public sealed partial class MinimalApiGenerator {
             methodNameOverride ?? $"{DomainTypeMapping.ToPascalCase(policyName)}Async",
             new NamedTypeReference(TaskTypeName, TypeArguments: [resultType]),
             parameters,
-            new Block(nodes, locals),
+            CrossDomainReadScope(new Block(nodes, locals), dependencies.Count > 0),
             IsAsync: true);
     }
 
@@ -1667,6 +1719,8 @@ public sealed partial class MinimalApiGenerator {
             _storageLookup.TryGetValue(entityName, out var store);
             foreach (var read in nodes) {
                 var navigation = FindStorageNavigation(store, read.Navigation);
+                if (navigation is not null && !navigation.IsEmitted)
+                    continue;
                 var isInverse = incoming?.InversePropertyName is { } back
                     && string.Equals(read.Navigation, back, StringComparison.Ordinal);
                 if (isInverse && (!read.IsCollection || incoming!.IsCollection))
@@ -1714,11 +1768,35 @@ public sealed partial class MinimalApiGenerator {
                 ? new Invoke(new Member(source, "AsNoTracking"))
                 : source;
         }
-        var collectionBranches = new HashSet<string>(StringComparer.Ordinal);
+        var collectionBranches = new Dictionary<string, int?>(StringComparer.Ordinal);
+        var maxJoinDepth = 1;
+        var columnWidth = _storageLookup.TryGetValue(rootEntity, out var rootStore) ? rootStore.Columns.Count : 1;
+        var countedEntities = new HashSet<string>(StringComparer.Ordinal) { rootEntity };
+        void AddWidth(string? entityName) {
+            if (entityName is null || !countedEntities.Add(entityName))
+                return;
+            if (_storageLookup.TryGetValue(entityName, out var store))
+                columnWidth += store.Columns.Count;
+        }
+        void AddBranch(string key, int? bound, int depth) {
+            if (collectionBranches.TryGetValue(key, out var existing)) {
+                if (existing is null || bound is null)
+                    collectionBranches[key] = null;
+                else
+                    collectionBranches[key] = Math.Max(existing.Value, bound.Value);
+            }
+            else {
+                collectionBranches[key] = bound;
+            }
+            maxJoinDepth = Math.Max(maxJoinDepth, depth);
+        }
         foreach (var path in paths) {
             for (var i = 0; i < path.Count; i++) {
-                if (path[i].IsCollection)
-                    collectionBranches.Add(i + ":" + string.Join('/', path.Take(i + 1).Select(step => step.Navigation)));
+                AddWidth(path[i].TargetEntity);
+                if (!path[i].IsCollection)
+                    continue;
+                var depth = path.Take(i + 1).Count(step => step.IsCollection);
+                AddBranch(i + ":" + string.Join('/', path.Take(i + 1).Select(step => step.Navigation)), null, depth);
             }
         }
         var query = source;
@@ -1737,11 +1815,16 @@ public sealed partial class MinimalApiGenerator {
             }
             query = current;
         }
-        var singleRowBranches = 0;
         foreach (var include in guardIncludes ?? []) {
-            collectionBranches.Add("0:" + include.Navigation);
-            if (include.TakeBound is Constant { Value: int and <= 1 })
-                singleRowBranches++;
+            var includeNav = FindStorageNavigation(_storageLookup.GetValueOrDefault(rootEntity), include.Navigation);
+            if (includeNav is { IsEmitted: false })
+                continue;
+            int? takeBound = include.TakeBound is Constant { Value: int bound } ? bound
+                : include.TakeBound is Constant { Value: long longBound } ? (int)Math.Min(int.MaxValue, longBound)
+                : null;
+            AddBranch("0:" + include.Navigation, takeBound, 1);
+            if (includeNav is not null)
+                AddWidth(includeNav.TargetEntityName);
             var lambdaParam = new Parameter("x");
             Node body = new Member(new Variable("x"), include.Navigation);
             if (include.Predicate is not null) {
@@ -1754,9 +1837,13 @@ public sealed partial class MinimalApiGenerator {
                 new Member(query, "Include"),
                 new Lambda([lambdaParam], body));
         }
-        // A collection read of at most one row joins without multiplying the other branches' rows, so
-        // the route load stays one SQL statement unless two branches can each return many rows.
-        if (collectionBranches.Count - singleRowBranches >= 2)
+        // Adaptive single-vs-split choice from collection branch count, fan-out bounds, join depth
+        // and selected column width; the thresholds live in QueryShapePlanner.
+        if (QueryShapePlanner.ShouldSplit(
+                collectionBranches.Count,
+                [.. collectionBranches.Values],
+                maxJoinDepth,
+                columnWidth))
             query = new Invoke(new Member(query, "AsSplitQuery"));
         else if (collectionBranches.Count >= 2)
             query = new Invoke(new Member(query, "AsSingleQuery"));
@@ -1780,15 +1867,18 @@ public sealed partial class MinimalApiGenerator {
     private sealed record UniqueIndexCandidate(
         string Table, string[] KeyColumns, string ElementPath, string Violation);
 
+    private sealed record MintedColumnCandidate(
+        string Entity, string Table, string DbColumn, string Property, string Violation, string Prefix, string Form);
+
     private IReadOnlyList<UniqueColumnCandidate> AllUniqueColumns() {
         var result = new List<UniqueColumnCandidate>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var entity in _entities) {
             if (!_storageLookup.TryGetValue(entity.Name, out var store))
                 continue;
-            // A Poly-minted identity (prefixed or default(Guid)) is generated, never supplied by a
-            // caller, so its database unique index is not a user-facing unique failure.
-            foreach (var column in store.Columns.Where(column => column.IsUnique && !DbContextGenerator.IsPolyMinted(column))) {
+            // Minted identities are included too: a collision the database reports still maps to a
+            // typed Unique failure once bounded minted-id retries are spent.
+            foreach (var column in store.Columns.Where(column => column.IsUnique)) {
                 if (!seen.Add(entity.Name + "." + column.Name))
                     continue;
                 result.Add(new UniqueColumnCandidate(
@@ -1799,11 +1889,36 @@ public sealed partial class MinimalApiGenerator {
             // unique it has a metadata entry above; never add a duplicate.
             if (store.KeyIndex is { Columns.Count: 1 } singleKey) {
                 var column = singleKey.Columns[0];
-                if (!DbContextGenerator.IsPolyMinted(column)
-                    && !column.IsUnique && seen.Add(entity.Name + "." + column.Name))
+                if (!column.IsUnique && seen.Add(entity.Name + "." + column.Name))
                     result.Add(new UniqueColumnCandidate(
                         entity.Name, column.Name, store.TableName, column.ColumnName,
                         UniqueConstraintCompiler.Violation(entity.Name, column.Name)));
+            }
+        }
+        return result;
+    }
+
+    private IReadOnlyList<MintedColumnCandidate> AllMintedColumns() {
+        var result = new List<MintedColumnCandidate>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entity in _entities) {
+            if (!_storageLookup.TryGetValue(entity.Name, out var store))
+                continue;
+            foreach (var column in store.Columns) {
+                if (!DbContextGenerator.IsPolyMinted(column))
+                    continue;
+                var unique = column.IsUnique
+                    || (store.KeyIndex is { IsUnique: true } key
+                        && key.Columns.Any(candidate => string.Equals(candidate.Name, column.Name, StringComparison.Ordinal)));
+                if (!unique || !seen.Add(entity.Name + "." + column.Name))
+                    continue;
+                var prefixed = column.Constraints.OfType<Poly.DomainModeling.Ontology.Constraints.PrefixedConstraint>()
+                    .FirstOrDefault();
+                result.Add(new MintedColumnCandidate(
+                    entity.Name, store.TableName, column.ColumnName, column.Name,
+                    UniqueConstraintCompiler.Violation(entity.Name, column.Name),
+                    prefixed?.Prefix ?? "",
+                    prefixed is not null ? "prefixed" : "guid"));
             }
         }
         return result;
@@ -1863,6 +1978,7 @@ public sealed partial class MinimalApiGenerator {
         var failureType = new OptionalTypeReference(new NamedTypeReference("DomainFailure", "Poly.Runtime"));
         var columns = AllUniqueColumns();
         var indexes = AllUniqueIndexes();
+        var minted = AllMintedColumns();
 
         // Unique metadata is flattened into string arrays instead of nested record/class types: the
         // per-domain support stays a single class holding only its own metadata, while the generic
@@ -1898,6 +2014,25 @@ public sealed partial class MinimalApiGenerator {
             IsReadOnly: true,
             AccessModifier: Poly.Introspection.AccessModifier.Private);
 
+        var mintedElements = new List<CollectionElement>();
+        foreach (var entry in minted) {
+            mintedElements.Add(new CollectionElement(new Constant(entry.Entity)));
+            mintedElements.Add(new CollectionElement(new Constant(entry.Table)));
+            mintedElements.Add(new CollectionElement(new Constant(entry.DbColumn)));
+            mintedElements.Add(new CollectionElement(new Constant(entry.Property)));
+            mintedElements.Add(new CollectionElement(new Constant($"{entry.Entity}.{entry.Property}")));
+            mintedElements.Add(new CollectionElement(new Constant(entry.Violation)));
+            mintedElements.Add(new CollectionElement(new Constant(entry.Prefix)));
+            mintedElements.Add(new CollectionElement(new Constant(entry.Form)));
+        }
+        var mintedColumnsField = new FieldDefinitionNode(
+            "MintedColumns",
+            new TypeReference("string[]"),
+            DefaultValue: new CollectionExpression(mintedElements),
+            IsStatic: true,
+            IsReadOnly: true,
+            AccessModifier: Poly.Introspection.AccessModifier.Private);
+
         var methods = new List<MethodDefinitionNode> {
             BuildSharedSaveMethod(stringType, failureType),
             BuildSharedSaveSyncMethod(stringType, failureType),
@@ -1907,7 +2042,7 @@ public sealed partial class MinimalApiGenerator {
             HandlerSupportName(),
             Constructors: null,
             Methods: methods,
-            Fields: [uniqueColumnsField, uniqueIndexesField],
+            Fields: [uniqueColumnsField, uniqueIndexesField, mintedColumnsField],
             AccessModifier: Poly.Introspection.AccessModifier.Internal) {
             IsStatic = true,
             BlankLineBetweenMembers = true,
@@ -1923,7 +2058,7 @@ public sealed partial class MinimalApiGenerator {
         var call = new Invoke(
             new Member(new NamedTypeReference("PolyRuntimeStorage", "Poly.Runtime"), "SaveAsync"),
             [new Variable("db"), new Variable("entity"), new Variable("key"), new Variable("ct"),
-             new Variable("UniqueColumns"), new Variable("UniqueIndexes")]);
+             new Variable("UniqueColumns"), new Variable("UniqueIndexes"), new Variable("MintedColumns")]);
         return new MethodDefinitionNode(
             "SaveAsync",
             new NamedTypeReference("Task", TypeArguments: [failureType]),
@@ -1941,7 +2076,7 @@ public sealed partial class MinimalApiGenerator {
         var call = new Invoke(
             new Member(new NamedTypeReference("PolyRuntimeStorage", "Poly.Runtime"), "Save"),
             [new Variable("db"), new Variable("entity"), new Variable("key"),
-             new Variable("UniqueColumns"), new Variable("UniqueIndexes")]);
+             new Variable("UniqueColumns"), new Variable("UniqueIndexes"), new Variable("MintedColumns")]);
         return new MethodDefinitionNode(
             "Save",
             failureType,

@@ -15,6 +15,7 @@ public sealed class CatalogIndex {
     public CatalogIndex(ArtifactCatalog catalog) {
         ArgumentNullException.ThrowIfNull(catalog);
         AsyncSubscriptionHookInterfaces = catalog.AsyncSubscriptionHookInterfaces;
+        NeededCompositePolicyMethods = catalog.NeededCompositePolicyMethods;
         var trees = new Dictionary<string, Artifact>(StringComparer.Ordinal);
         foreach (var artifact in catalog.Artifacts) {
             var id = artifact.Descriptor.Id;
@@ -40,6 +41,9 @@ public sealed class CatalogIndex {
 
     /// <summary>Contract-event handler interfaces the host printer treats as async for this catalog.</summary>
     public IReadOnlySet<string> AsyncSubscriptionHookInterfaces { get; }
+
+    /// <summary>Composite-key policy queries the workspace cross-domain adapters reference, or null for all.</summary>
+    public IReadOnlySet<string>? NeededCompositePolicyMethods { get; }
 
     /// <summary>
     /// The entity or scaffolding tree whose last path segment is <paramref name="name"/>, or null.

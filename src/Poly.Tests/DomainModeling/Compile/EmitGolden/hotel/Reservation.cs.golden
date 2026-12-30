@@ -355,10 +355,6 @@ internal class Reservation
             return DomainResult<Reservation>.Failure(DomainFailure.Required("'room' is required.", "Reservation.room"));
         }
         var __created = new Reservation(partySize, nights, nightlyRate, maxOccupancy, checkInDate, checkOutDate, folio, guest, room);
-        if (folio != null)
-        {
-            folio.AttachReservation(__created);
-        }
         guest.AttachReservations(__created);
         room.AttachStays(__created);
         return DomainResult<Reservation>.Success(__created);

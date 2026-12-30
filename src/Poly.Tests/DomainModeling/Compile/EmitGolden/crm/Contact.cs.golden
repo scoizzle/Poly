@@ -15,21 +15,15 @@ internal enum ContactStage
 internal class Contact
 {
     private Contact() { }
-    private Contact(string name, string email, Crm.Account account)
+    private Contact(string name, string email)
     {
         this.Name = name;
         this.Email = email;
-        this.Account = account;
         this.CurrentStage = ContactStage.Active;
     }
     public string Name { get; private set; } = default!;
     public string Email { get; private set; } = default!;
-    public Crm.Account Account { get; private set; } = null!;
     public ContactStage CurrentStage { get; private set; }
-    internal void AttachAccount(Crm.Account child)
-    {
-        this.Account = child;
-    }
     internal DomainResult Retire()
     {
         if (this.CurrentStage != ContactStage.Active)
@@ -48,7 +42,7 @@ internal class Contact
         this.CurrentStage = ContactStage.Active;
         return DomainResult.Success();
     }
-    internal static DomainResult<Contact> Create(string name, string email, Crm.Account account, IStoragePort db)
+    internal static DomainResult<Contact> Create(string name, string email, Account account)
     {
         if (name == null)
         {
@@ -66,13 +60,8 @@ internal class Contact
         {
             return DomainResult<Contact>.Failure(DomainFailure.Required("'account' is required.", "Contact.account"));
         }
-        if (Contact.ExistsWithEmail(db, email))
-        {
-            return DomainResult<Contact>.Failure(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Contact'.", "Contact.Email"));
-        }
-        var __created = new Contact(name, email, account);
+        var __created = new Contact(name, email);
         account.AttachContacts(__created);
         return DomainResult<Contact>.Success(__created);
     }
-    public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("Crm.Contact", "Email", email);
 }

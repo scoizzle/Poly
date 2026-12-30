@@ -8,20 +8,14 @@ namespace SimulateCreateType;
 
 internal class Fine
 {
-    private Fine(long amount, string reason, SimulateCreateType.Patron? patron)
+    private Fine(long amount, string reason)
     {
         this.Amount = amount;
         this.Reason = reason;
-        this.Patron = patron;
     }
     public long Amount { get; private set; }
     public string Reason { get; private set; } = default!;
-    public SimulateCreateType.Patron? Patron { get; private set; }
-    internal void AttachPatron(SimulateCreateType.Patron child)
-    {
-        this.Patron = child;
-    }
-    internal static DomainResult<Fine> Create(long amount, string reason, SimulateCreateType.Patron? patron = default)
+    internal static DomainResult<Fine> Create(long amount, string reason, Patron? patron = default)
     {
         if (amount < 0L)
         {
@@ -35,7 +29,7 @@ internal class Fine
         {
             return DomainResult<Fine>.Failure(DomainFailure.Required("'Reason' is required.", "Fine.Reason"));
         }
-        var __created = new Fine(amount, reason, patron);
+        var __created = new Fine(amount, reason);
         if (patron != null)
         {
             patron.AttachFines(__created);

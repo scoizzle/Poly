@@ -2,7 +2,6 @@
 
 #nullable enable
 
-using System.Collections.Generic;
 using Poly.Runtime;
 
 namespace Hotel;
@@ -15,10 +14,8 @@ internal enum HallStage
 
 internal class Hall
 {
-    private readonly List<Section> _sections = new List<Section>();
-    private IReadOnlyList<Section>? _sectionsView;
     private Hall() { }
-    private Hall(string name, long capacity, decimal dayRate, bool occupied, bool offline, long busySections, Hotel.Property property)
+    private Hall(string name, long capacity, decimal dayRate, bool occupied, bool offline, long busySections)
     {
         this.Name = name;
         this.Capacity = capacity;
@@ -26,7 +23,6 @@ internal class Hall
         this.Occupied = occupied;
         this.Offline = offline;
         this.BusySections = busySections;
-        this.Property = property;
         this.CurrentStage = HallStage.InService;
     }
     public string Name { get; private set; } = default!;
@@ -35,21 +31,7 @@ internal class Hall
     public bool Occupied { get; private set; }
     public bool Offline { get; private set; }
     public long BusySections { get; private set; }
-    public Hotel.Property Property { get; private set; } = null!;
-    public IReadOnlyList<Section> Sections
-    {
-        get => this._sectionsView ?? (this._sectionsView = this._sections.AsReadOnly());
-    }
     public HallStage CurrentStage { get; private set; }
-    internal void AttachProperty(Hotel.Property child)
-    {
-        this.Property = child;
-    }
-    internal void AttachSections(Section child)
-    {
-        this._sections.Add(child);
-        child.AttachHall(this);
-    }
     internal DomainResult Occupy()
     {
         if (this.CurrentStage != HallStage.InService)
@@ -146,7 +128,7 @@ internal class Hall
     public bool ChildrenFree() => this.BusySections == 0L;
     public bool CanBook() => !this.Occupied && !this.Offline && this.BusySections == 0L;
     public bool IsOccupied() => this.Occupied;
-    internal static DomainResult<Hall> Create(string name, long capacity, decimal dayRate, Hotel.Property property, bool? occupied = default, bool? offline = default, long? busySections = default)
+    internal static DomainResult<Hall> Create(string name, long capacity, decimal dayRate, Property property, bool? occupied = default, bool? offline = default, long? busySections = default)
     {
         if (name == null)
         {
@@ -183,7 +165,7 @@ internal class Hall
         {
             return DomainResult<Hall>.Failure(DomainFailure.Required("'property' is required.", "Hall.property"));
         }
-        var __created = new Hall(name, capacity, dayRate, __occupied, __offline, __busySections, property);
+        var __created = new Hall(name, capacity, dayRate, __occupied, __offline, __busySections);
         property.AttachHalls(__created);
         return DomainResult<Hall>.Success(__created);
     }

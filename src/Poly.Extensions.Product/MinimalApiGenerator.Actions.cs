@@ -53,28 +53,51 @@ public sealed partial class MinimalApiGenerator {
                     LoadByRouteKey(Pluralizer.Pluralize(pEntity.Name), pStore, new Variable(pKeyName))));
                 preActionNodes.Add(new IfStatement(new Equal(new Variable("parentEntity"), new Constant(null!)),
                     new Block(new Return(ProblemResponse(404, "Not Found", $"{pEntity.Name} not found")))));
-                foreach (var nav in pStore.ReferenceNavigations.Where(n => n.PropertyName != pascalRel))
+                foreach (var nav in pStore.ReferenceNavigations.Where(n => n.PropertyName != pascalRel && n.IsEmitted && n.IsPublic))
                     preActionNodes.Add(LoadReference("parentEntity", nav.PropertyName));
                 if (isCollection) {
                     preActionNodes.Add(Init("entity",
                         LoadByRouteKey(pluralName, store, new Variable(childKeyParam))));
                     preActionNodes.Add(new IfStatement(new Equal(new Variable("entity"), new Constant(null!)),
                         new Block(new Return(ProblemResponse(404, "Not Found", $"{entity.Name} not found")))));
-                    var parEntry = new Invoke(new Member(new TypeReference("db"), "Entry"), new Variable("parentEntity"));
-                    var parColl = new Invoke(new Member(parEntry, "Collection"), new Lambda([new Parameter("e")], new Member(new Variable("e"), pascalRel)));
-                    preActionNodes.Add(new Await(new Invoke(new Member(parColl, "LoadAsync"))));
+                    var parentRelationship = FindRelationship(pEntity, relNameRaw)
+                        ?? throw new InvalidOperationException(
+                            $"Action endpoint for '{entity.Name}' could not find relationship '{relNameRaw}' on '{pEntity.Name}'.");
                     preActionNodes.Add(new IfStatement(
-                        new Poly.AbstractSyntax.Nodes.Not(
-                            new Invoke(
-                                new Member(new Member(new Variable("parentEntity"), pascalRel), "Any"),
-                                new Lambda([new Parameter("e")], new Equal(new Variable("e"), new Variable("entity"))))),
-                        new Block(new Return(ProblemResponse(404, "Not Found", $"{entity.Name} not found for this {pEntity.Name}")))));
+                        new Poly.AbstractSyntax.Nodes.Not(ChildMembershipExists(pEntity, entity,
+                            parentRelationship, pKeyName, childKeyParam)),
+                        new Block(new Return(ProblemResponse(404, "Not Found",
+                            $"{entity.Name} not found for this {pEntity.Name}")))));
                 }
                 else {
-                    var parEntry = new Invoke(new Member(new TypeReference("db"), "Entry"), new Variable("parentEntity"));
-                    var parRef = new Invoke(new Member(parEntry, "Reference"), new Lambda([new Parameter("e")], new Member(new Variable("e"), pascalRel)));
-                    preActionNodes.Add(new Await(new Invoke(new Member(parRef, "LoadAsync"))));
-                    preActionNodes.Add(Init("entity", new Member(new Variable("parentEntity"), pascalRel)));
+                    var parentReferenceEmitted = pStore.ReferenceNavigations
+                        .FirstOrDefault(nav => string.Equals(nav.PropertyName, pascalRel, StringComparison.Ordinal))
+                        is { IsEmitted: true, IsPublic: true };
+                    if (parentReferenceEmitted) {
+                        var parEntry = new Invoke(new Member(new TypeReference("db"), "Entry"), new Variable("parentEntity"));
+                        var parRef = new Invoke(new Member(parEntry, "Reference"), new Lambda([new Parameter("e")], new Member(new Variable("e"), pascalRel)));
+                        preActionNodes.Add(new Await(new Invoke(new Member(parRef, "LoadAsync"))));
+                        preActionNodes.Add(Init("entity", new Member(new Variable("parentEntity"), pascalRel)));
+                    }
+                    else {
+                        var parentRelationship = FindRelationship(pEntity, relNameRaw)
+                            ?? throw new InvalidOperationException(
+                                $"Action endpoint for '{entity.Name}' could not find relationship '{relNameRaw}' on '{pEntity.Name}'.");
+                        var parentRow = new Variable("__parentAction");
+                        var parentPredicate = RouteKeyPredicate(pEntity, pStore, RouteKeyFor(pStore),
+                            parentRow, new Variable(pKeyName));
+                        var childQuery = new Invoke(
+                            new Member(new Member(new Variable("db"), Pluralizer.Pluralize(pEntity.Name)), "Where"),
+                            new Lambda([new Parameter(parentRow.Name)], parentPredicate));
+                        var childSource = SingularChildQueryFromParent(pEntity, parentRelationship, entity,
+                            parentRow, new Variable("db"),
+                            ReadDtoRowName(pKeyName, childKeyParam, "dto", "db", parentRow.Name));
+                        childQuery = new Invoke(
+                            new Member(childQuery, "SelectMany"),
+                            new Lambda([new Parameter(parentRow.Name)], childSource));
+                        preActionNodes.Add(Init("entity",
+                            ConfiguredAwait(new Invoke(new Member(childQuery, "FirstOrDefaultAsync")))));
+                    }
                     preActionNodes.Add(new IfStatement(new Equal(new Variable("entity"), new Constant(null!)),
                         new Block(new Return(ProblemResponse(404, "Not Found", $"{entity.Name} not found")))));
                     handlerKeyExpression = key.Property is { } childKeyProperty

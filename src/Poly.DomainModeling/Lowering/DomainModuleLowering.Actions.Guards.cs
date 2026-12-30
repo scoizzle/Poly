@@ -305,7 +305,7 @@ public sealed partial class DomainModuleLowering {
         var firstInlinePolicy = argumentValidation?.LeadingClientPolicyCount ?? 0;
         foreach (var policy in action.Policies.Skip(firstInlinePolicy)) {
             EmitRequiredNavigationGuardsForPolicy(
-                policy, action, entity, analysis, nodes, guardedRequiredNavigations, FailureReturn);
+                policy, action, entity, analysis, nodes, guardedRequiredNavigations, FailureReturn, aggregateFacts);
             if (policy.IsInlineGuard) {
                 var guardText = StructuralExpressionPrinter.PrintExpression(policy.Expression);
                 var lowered = LowerInlineGuard(
@@ -354,7 +354,7 @@ public sealed partial class DomainModuleLowering {
             if (postcondition.Hoisted is not { } hoisted)
                 continue;
             EmitRequiredNavigationGuardsForPolicy(
-                postcondition.Require, action, entity, analysis, nodes, guardedRequiredNavigations, FailureReturn);
+                postcondition.Require, action, entity, analysis, nodes, guardedRequiredNavigations, FailureReturn, aggregateFacts);
             var guardName = PostconditionGuardName(postcondition.Require);
             var lowered = LowerInlineGuard(
                 hoisted, action, entity, domain, analysis, methodNames, actionResultType, guardName, quantifierHelpers,
@@ -777,11 +777,12 @@ public sealed partial class DomainModuleLowering {
     private static void EmitRequiredNavigationGuardsForPolicy(
         Policy policy, Action action, Entity entity, INodeMetadataProvider analysis,
         List<Node> nodes, HashSet<string> guarded,
-        Func<FailureLowering.Spec, Node> failureReturn) {
+        Func<FailureLowering.Spec, Node> failureReturn,
+        IReadOnlyDictionary<DomainExpression, Node>? aggregateFacts = null) {
         var names = new HashSet<string>(StringComparer.Ordinal);
         var visitedPolicies = new HashSet<string>(StringComparer.Ordinal);
         CollectRequiredNavigationNamesFromPolicy(
-            policy, action, entity, analysis, names, visitedPolicies);
+            policy, action, entity, analysis, names, visitedPolicies, aggregateFacts);
         EmitRequiredNavigationGuardsForNames(
             names, action, entity, nodes, guarded, failureReturn);
     }
@@ -802,13 +803,14 @@ public sealed partial class DomainModuleLowering {
 
     private static void CollectRequiredNavigationNamesFromPolicy(
         Policy policy, Action action, Entity entity, INodeMetadataProvider analysis,
-        HashSet<string> names, HashSet<string> visitedPolicies) {
+        HashSet<string> names, HashSet<string> visitedPolicies,
+        IReadOnlyDictionary<DomainExpression, Node>? aggregateFacts = null) {
         var parameterNames = action.Parameters.Count > 0
             ? action.Parameters.Select(parameter => parameter.Name).ToHashSet(StringComparer.Ordinal)
             : null;
         if (policy.IsInlineGuard) {
             CollectRequiredNavigationNames(
-                policy.Expression, parameterNames, entity, analysis, names, visitedPolicies);
+                policy.Expression, parameterNames, entity, analysis, names, visitedPolicies, aggregateFacts);
             return;
         }
         var negated = PolicyNegation.TryGetNegated(policy.Name, out var realName);
@@ -819,7 +821,7 @@ public sealed partial class DomainModuleLowering {
                 string.Equals(candidate.Name, name, StringComparison.Ordinal))
             ?? policy;
         CollectRequiredNavigationNames(
-            definition.Expression, null, entity, analysis, names, visitedPolicies);
+            definition.Expression, null, entity, analysis, names, visitedPolicies, aggregateFacts);
     }
 
     /// <summary>Required navigations the action's unconditional policy guards check before its effects
@@ -852,7 +854,10 @@ public sealed partial class DomainModuleLowering {
 
     internal static void CollectRequiredNavigationNames(
         DomainExpression expression, IReadOnlySet<string>? parameterNames, Entity entity,
-        INodeMetadataProvider analysis, HashSet<string> names, HashSet<string> visitedPolicies) {
+        INodeMetadataProvider analysis, HashSet<string> names, HashSet<string> visitedPolicies,
+        IReadOnlyDictionary<DomainExpression, Node>? aggregateFacts = null) {
+        if (aggregateFacts is not null && aggregateFacts.ContainsKey(expression))
+            return;
         switch (expression) {
             case RelationshipNavigation navigation: {
                 var metadata = analysis.GetMetadata<PathRootMetadata>(navigation);
@@ -868,7 +873,8 @@ public sealed partial class DomainModuleLowering {
                     var key = $"{reference.Owner.Name}.{reference.Policy.Name}";
                     if (visitedPolicies.Add(key)) {
                         CollectRequiredNavigationNames(
-                            reference.Policy.Expression, null, entity, analysis, names, visitedPolicies);
+                            reference.Policy.Expression, null, entity, analysis, names, visitedPolicies,
+                            aggregateFacts);
                     }
                 }
                 return;
@@ -879,7 +885,7 @@ public sealed partial class DomainModuleLowering {
             default:
                 foreach (var child in expression.Children.OfType<DomainExpression>()) {
                     CollectRequiredNavigationNames(
-                        child, parameterNames, entity, analysis, names, visitedPolicies);
+                        child, parameterNames, entity, analysis, names, visitedPolicies, aggregateFacts);
                 }
                 return;
         }

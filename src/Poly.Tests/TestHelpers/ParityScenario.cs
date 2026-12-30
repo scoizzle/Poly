@@ -254,7 +254,7 @@ public abstract class ParitySide(
     protected Domain Domain { get; } = domain;
     Entity? _model;
     object? _current;
-    readonly List<object> _roots = [];
+    protected readonly List<object> _roots = [];
 
     /// <summary>The side's name, so a ledger entry validates against the sides that actually ran.</summary>
     public abstract string Name { get; }
@@ -327,6 +327,15 @@ public abstract class ParitySide(
     protected abstract object LinkedTarget(string relationship, int index);
     protected abstract Dictionary<string, string?> StateOf(object entity, Entity model);
     protected abstract string TypeName(object entity);
+
+    /// <summary>Navigation emission for a side's state rendering: dropped members are not part of
+    /// the graph either host can read, so both sides omit them.</summary>
+    protected (bool Emitted, bool Public) NavigationPlan(string entityName, string navigationName) {
+        var plan = RuntimeAnalysisCache.Analysis(Domain).GetModuleMetadata<NavigationPlanMetadata>();
+        if (plan?.Find(entityName, navigationName) is not { } entry)
+            return (true, true);
+        return (entry.Used || entry.WriteOnly, entry.Used);
+    }
 
     /// <summary>The typed failure of the step a core just ran, or null; <see cref="Record"/> reads and clears it.</summary>
     protected FailureFact? LastFailure { get; set; }

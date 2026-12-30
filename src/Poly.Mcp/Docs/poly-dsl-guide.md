@@ -306,8 +306,11 @@ rather than calling that name a relationship).
 A contract is a **used sub-domain**: source + version + **value types** (the ACL you own)
 + **operation endpoints**. Cross-domain operation calls are direct (see **Direct
 cross-domain calls** below); subscriptions are declared by the consuming entity (see
-**Subscriptions** below). No `import` keyword — an OpenAPI pack will emit this same IR
-later. No generated client.
+**Subscriptions** below). An outbound operation endpoint remains contract surface
+metadata and its payload/ref records are exported to `Contracts`, but Poly generates no
+client, dispatcher, or `I<Owner>Operations` port for it: a host or dispatcher must map
+the outbound operation to its external implementation. No `import` keyword — an OpenAPI
+pack will emit this same IR later. No generated client.
 
 Value types declared **inside** the contract belong to that sub-domain. Action
 parameters may use those types. **Stored entity properties may not.**
@@ -514,8 +517,10 @@ guarantee structurally references subscriber-written state is refused at analysi
 `DMSS014`; a contract precondition relationship navigation whose target cannot be resolved
 against producer metadata is never matched by leaf property name alone.
 
-A surface-only in-solution contract contributes no implementation body; an external contract
-without a contributor fails closed rather than guessing an implementation.
+Contributed contract body factories are no longer spliced or executed after operation
+`bind` removal; outbound operation endpoints are surface metadata only. Poly generates no
+external client or dispatcher for an external provider contract, so a host or dispatcher
+must map its outbound operations; no new external mapping language is added.
 
 ## 3. Entities and Properties
 
@@ -536,7 +541,7 @@ key-clause = "key" "(" member ("," member)* ")"
 
 An exported signature must be closed. A `public` action's parameter and result types, and a `public` value type's field types, must themselves be `public`; primitives and enum payloads are always available, and a used contract's value types are already on that contract's surface. Analysis reports **`DMCON002`** and names the internal type. The fix is to mark the type `public`, not to add an exception.
 
-**Visibility in generated C#.** Only a `public` entity, value type or action prints `public`; every unmarked one prints `internal` in a single-domain build, so a domain with no `public` mark has no public surface and a consumer in another assembly needs the mark. In a directory workspace (`poly build` over sibling domains), the generated per-domain projects are libraries referenced by the generated `Host`, so their entities, value types, actions, `Create` factories and DbContexts print `public` regardless of the DSL `public` mark; the mark still controls only what is exported onto `Contracts`. Workspace domain projects reference `Poly.Runtime` and `Contracts`, use contract-owned value/enum/reference types through project-wide aliases (one declaration per type), and emit public subscription hook interfaces and dispatch for cross-domain subscriptions. Generated `Host` adapters and operations implement the `Contracts` interfaces and invoke the real domain actions. Enums accept `public` for contract-surface export (§2); generated C# enums stay public, and a stage enum follows its entity. A public entity's properties and policies stay public, and a member that would name an internal type is `internal`; so is its `Create` when the entity has a navigation to an internal entity (a later slice, L-22c, adds a public factory). An internal entity's `Create` is `internal` too. `Create{Nav}` is always `internal`, on a public entity as well: a caller in another assembly creates a child by calling the declaring action, never `Create{Nav}` directly; a child entity whose `Create` attaches into an owning parent collection also prints an `internal` `Create` (`#1596`); a to-many with no action that creates into it is populated from another assembly by passing already-built children to the static `Create`, which takes the collection. A stage-dispatched action is one method that is `public` if any stage variant is public; a public stage group is rejected (`DMCON002`, on the offending copy) when any of its copies returns an internal entity. The generated DbContext is `internal` when any entity is internal, and a generated DTO is `internal` when its entity or any domain type it names is. A public entity may navigate to an internal entity: the navigation prints `internal` (the public surface stays closed) and the pack maps it explicitly, so the entity's JSON omits it. A nested route reads it only when the target is an aggregate child (owned, or one with a required back-reference); otherwise the target is a root, listed at its own route. Such an entity is built by its host, EF and actions, not by a caller in another assembly. A two-way one-to-one (owned or not) to an internal entity builds and boots (#791, row P-18). A many-to-many navigation to an internal entity is mapped as an EF skip navigation over a join table (`HasMany(...).WithMany(...)`, #807, row L-22d), so it boots and round-trips both sides. **`DMCON019`** covers the one shape still open: a public entity with an entity-typed property of an internal entity (persistence ignores it).
+**Visibility in generated C#.** Only a `public` entity, value type or action prints `public`; every unmarked one prints `internal` in a single-domain build, so a domain with no `public` mark has no public surface and a consumer in another assembly needs the mark. In a directory workspace (`poly build` over sibling domains), the generated per-domain projects are libraries referenced by the generated `Host`, so their entities, value types, actions, `Create` factories and DbContexts print `public` regardless of the DSL `public` mark; the mark still controls only what is exported onto `Contracts`. Workspace domain projects reference `Poly.Runtime` and `Contracts`, use contract-owned value/enum/reference types through project-wide aliases (one declaration per type), and emit public subscription hook interfaces and dispatch for cross-domain subscriptions. Generated `Host` direct-call access adapters implement the `Contracts` access interfaces and invoke the real domain actions; outbound operation endpoints get no generated port or adapter. Enums accept `public` for contract-surface export (§2); generated C# enums stay public, and a stage enum follows its entity. A public entity's properties and policies stay public, and a member that would name an internal type is `internal`; so is its `Create` when the entity has a navigation to an internal entity (a later slice, L-22c, adds a public factory). An internal entity's `Create` is `internal` too. `Create{Nav}` is always `internal`, on a public entity as well: a caller in another assembly creates a child by calling the declaring action, never `Create{Nav}` directly; a child entity whose `Create` attaches into an owning parent collection also prints an `internal` `Create` (`#1596`); a to-many with no action that creates into it is populated from another assembly by passing already-built children to the static `Create`, which takes the collection. A stage-dispatched action is one method that is `public` if any stage variant is public; a public stage group is rejected (`DMCON002`, on the offending copy) when any of its copies returns an internal entity. The generated DbContext is `internal` when any entity is internal, and a generated DTO is `internal` when its entity or any domain type it names is. A public entity may navigate to an internal entity: the navigation prints `internal` (the public surface stays closed) and the pack maps it explicitly, so the entity's JSON omits it. A nested route reads it only when the target is an aggregate child (owned, or one with a required back-reference); otherwise the target is a root, listed at its own route. Such an entity is built by its host, EF and actions, not by a caller in another assembly. A two-way one-to-one (owned or not) to an internal entity builds and boots (#791, row P-18). A many-to-many navigation to an internal entity is mapped as an EF skip navigation over a join table (`HasMany(...).WithMany(...)`, #807, row L-22d), so it boots and round-trips both sides. **`DMCON019`** covers the one shape still open: a public entity with an entity-typed property of an internal entity (persistence ignores it).
 
 <!-- poly-verify: valid -->
 ```poly
@@ -2289,12 +2294,12 @@ file system refused; the directory may be incomplete).
 
 For a **directory workspace**, `poly build <dir> --out <out>` writes the per-domain projects above
 plus `<out>/Contracts/` (one namespace `Poly.Generated.<Owner>` per contract owner carrying exported
-enums, value/reference payload records, `<Entity>Ref` records and operation ports, plus the
-explicit `TransactionalOutbox` contract for external/async boundaries; no outbox-snapshot or
+enums, value/reference payload records and `<Entity>Ref` records, plus the explicit
+`TransactionalOutbox` contract for external/async boundaries; no outbox-snapshot or
 internal-event files),
 `<out>/Host/` (a composition library referencing every domain project with direct-call access
-adapters, subscription adapters and operation wiring that call handlers directly in the caller's
-execution context with no ambient execution context of their own; shared transactions use
+adapters and subscription adapters that call handlers directly in the caller's execution
+context with no ambient execution context of their own; shared transactions use
 `Poly.Runtime.WorkspaceTransactionScope`; owned commit-group rollback clears the change
 tracker and guarded rollback (`PolyRuntimeStorage.RollbackQuietlyAsync`) preserves the original
 exception; boundary subscription adapters implement

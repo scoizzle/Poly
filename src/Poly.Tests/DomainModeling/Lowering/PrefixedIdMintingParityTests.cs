@@ -107,6 +107,32 @@ public class PrefixedIdMintingParityTests {
         var errors = ExportedCSharp.CompileWithWarningsAsErrors("PrefixedIdMintWarnings",
             [("Mint.cs", "#nullable enable\n" + ExportedCSharp.MissingPolyRuntimeUsings(cs) + cs)]);
         await Assert.That(string.Join("\n", errors.Select(e => e.ToString()))).IsEqualTo("");
-        await Assert.That(cs).Contains("Guid.NewGuid().ToString(\"N\")");
+        await Assert.That(cs).Contains("Guid.CreateVersion7().ToString(\"N\")");
+        await Assert.That(cs).DoesNotContain("Guid.NewGuid");
+    }
+
+    [Test]
+    public async Task Export_DefaultGuidMintedId_UsesCreateVersion7() {
+        const string dsl = """
+            domain MintGuid
+            uses persistence
+
+            Token: entity key(Id) {
+              Id: Uuid unique default(Guid)
+              Label: Text
+            }
+            """;
+        var session = ParitySessions.Create(["persistence"]);
+        var changes = new PolyDslParser(dsl, session).Parse();
+        var evolved = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
+            .ApplyAndAnalyze(changes, session: session);
+        await Assert.That(evolved.Succeeded).IsTrue();
+        var cs = new CSharpGenerator().Generate(session.Lower(evolved.Root!, evolved.Analysis.RequireClean()));
+
+        await Assert.That(cs).Contains("Guid.CreateVersion7()");
+        await Assert.That(cs).DoesNotContain("Guid.NewGuid");
+        var errors = ExportedCSharp.CompileWithWarningsAsErrors("MintGuidWarnings",
+            [("MintGuid.cs", "#nullable enable\n" + ExportedCSharp.MissingPolyRuntimeUsings(cs) + cs)]);
+        await Assert.That(string.Join("\n", errors.Select(e => e.ToString()))).IsEqualTo("");
     }
 }

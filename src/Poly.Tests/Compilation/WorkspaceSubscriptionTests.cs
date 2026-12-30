@@ -115,9 +115,15 @@ public sealed class WorkspaceSubscriptionTests {
         var integration = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceIntegration.cs").Text;
         await Assert.That(integration).Contains("SubscriberAdapter");
         await Assert.That(integration).Contains("HandleAsync(string aggregateId, long version");
+        await Assert.That(integration).Contains(
+            "public async global::System.Threading.Tasks.Task<DomainResult> HandleAsync(string aggregateId, long version, global::System.Threading.CancellationToken ct = default)");
+        await Assert.That(integration).Contains(
+            "return await actions.ApplyTrackerRunPublishedAsync(aggregateId, version, ct, checkTracked: !ownsDb).ConfigureAwait(false);");
+        await Assert.That(integration).DoesNotContain("GetAwaiter().GetResult()");
         var (_, files) = CompileWorkspaceAssembly(compiled);
         var producerTypes = files["Producer/Poly.Types.cs"];
-        await Assert.That(producerTypes).Contains("HandleAsync(");
+        await Assert.That(producerTypes).Contains(
+            "Task<DomainResult> HandleAsync(string aggregateId, long version, CancellationToken ct = default);");
         await Assert.That(producerTypes).DoesNotContain("IHandler");
         await Assert.That(files["Producer/ProducerHandlers.cs"]).Contains("Subscriber");
         await Assert.That(files["Host/WorkspaceHost.cs"]).DoesNotContain("EventDispatcher");
@@ -156,10 +162,10 @@ public sealed class WorkspaceSubscriptionTests {
                 public static string Execute()
                 {
                     using var cts = new CancellationTokenSource();
-                    var created = Run.Create("r1", new EmptyStorage());
+                    var created = Run.Create("r1");
                     if (!created.IsSuccess) return "create failed: " + created.ErrorMessage;
                     var handler = new RecordingHandler();
-                    var result = created.Value.Publish(handler, cts.Token).GetAwaiter().GetResult();
+                    var result = created.Value.PublishAsync(handler, cts.Token).GetAwaiter().GetResult();
                     if (!result.IsSuccess) return "publish failed: " + result.ErrorMessage;
                     if (handler.Seen != cts.Token) return "token was not forwarded to HandleAsync";
                     return "ok";
@@ -168,6 +174,10 @@ public sealed class WorkspaceSubscriptionTests {
             """;
         var (assembly, files) = CompileWorkspaceAssembly(compiled, probe);
         await Assert.That(files["Producer/ProducerHandlers.cs"]).Contains(", ct)");
+        await Assert.That(files["Producer/Run.cs"]).Contains("CancellationToken ct = default");
+        await Assert.That(files["Producer/Run.cs"]).Contains("await ");
+        await Assert.That(files["Producer/Run.cs"]).Contains("HandleAsync(");
+        await Assert.That(files["Producer/Run.cs"]).Contains(", ct)");
         var result = assembly.GetType("SubscriptionProbe.Probe")!.GetMethod("Execute")!.Invoke(null, null) as string;
         await Assert.That(result).IsEqualTo("ok");
     }
@@ -210,10 +220,10 @@ public sealed class WorkspaceSubscriptionTests {
                     using (var seedProducer = new ProducerDbContext(producerOptions))
                     using (var seedConsumer = new ConsumerDbContext(consumerOptions))
                     {
-                        var created = global::Producer.Run.Create(id: "r1", db: seedProducer);
+                        var created = global::Producer.Run.Create(id: "r1");
                         if (!created.IsSuccess) return "seed run failed: " + created.ErrorMessage;
                         seedProducer.Runs.Add(created.Value);
-                        var trackerResult = global::Consumer.Tracker.Create(id: "t1", runId: "r1", db: seedConsumer);
+                        var trackerResult = global::Consumer.Tracker.Create(id: "t1", runId: "r1");
                         if (!trackerResult.IsSuccess) return "seed tracker failed: " + trackerResult.ErrorMessage;
                         seedConsumer.Trackers.Add(trackerResult.Value);
                         seedProducer.SaveChanges();
@@ -545,13 +555,13 @@ public sealed class WorkspaceSubscriptionTests {
                     using (var consumerDb = new ConsumerDbContext(consumerOptions))
                     using (var gateDb = new GuardsDbContext(gateOptions))
                     {
-                        var run = Run.Create(id: "r1", db: producerDb).Value;
+                        var run = Run.Create(id: "r1").Value;
                         producerDb.Runs.Add(run);
-                        var gate = Guards.Gate.Create(id: "g1", db: gateDb).Value;
+                        var gate = Guards.Gate.Create(id: "g1").Value;
                         gateDb.Gates.Add(gate);
-                        var first = FirstTracker.Create(id: "f1", runId: "r1", db: consumerDb).Value;
+                        var first = FirstTracker.Create(id: "f1", runId: "r1").Value;
                         consumerDb.FirstTrackers.Add(first);
-                        var zapper = Zapper.Create(id: "z1", runId: "r1", gateId: "g1", db: consumerDb).Value;
+                        var zapper = Zapper.Create(id: "z1", runId: "r1", gateId: "g1").Value;
                         consumerDb.Zappers.Add(zapper);
                         producerDb.SaveChanges();
                         consumerDb.SaveChanges();
@@ -922,7 +932,7 @@ public sealed class WorkspaceSubscriptionTests {
                     var initial = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
                     using (var seed = new ConsumerDbContext(consumerOptions))
                     {
-                        var tracker = Tracker.Create(id: "t1", runId: "r1", seenAt: initial, db: seed);
+                        var tracker = Tracker.Create(id: "t1", runId: "r1", seenAt: initial);
                         if (!tracker.IsSuccess) return "seed failed: " + tracker.ErrorMessage;
                         seed.Trackers.Add(tracker.Value);
                         seed.SaveChanges();
@@ -985,7 +995,7 @@ public sealed class WorkspaceSubscriptionTests {
                     using (var seed = new ConsumerDbContext(consumerOptions))
                     {
                         // An empty receiver key row must not match the empty producer key.
-                        var tracker = Tracker.Create(id: "t1", runId: "", db: seed);
+                        var tracker = Tracker.Create(id: "t1", runId: "");
                         if (!tracker.IsSuccess) return "seed failed: " + tracker.ErrorMessage;
                         seed.Trackers.Add(tracker.Value);
                         seed.SaveChanges();
@@ -1650,7 +1660,7 @@ public sealed class WorkspaceSubscriptionTests {
                         setup.Database.EnsureCreated();
                     using (var seed = new ProducerDbContext(producerOptions))
                     {
-                        var created = Run.Create(id: "", db: seed);
+                        var created = Run.Create(id: "");
                         if (!created.IsSuccess) return "create failed: " + created.ErrorMessage;
                         seed.Runs.Add(created.Value);
                         seed.SaveChanges();

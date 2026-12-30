@@ -60,6 +60,7 @@ public sealed class CrossDomainDirectCallAtomicityIntegrationTests {
             assign Count to 3
             invoke entitlement.Bump
           }
+          NestedEntry: action { invoke entitlement.BumpAccount }
           SameThenDifferentFail: action {
             assign Count to 2
             invoke account.Add
@@ -181,13 +182,12 @@ public sealed class CrossDomainDirectCallAtomicityIntegrationTests {
                             ExecuteScript(connection, billing.Database.GenerateCreateScript());
                     }
 
-                    var port = new Port();
                     using (var db = new LedgerDbContext(ledgerOptions)) {
-                        db.Set<Account>().Add(Must(Account.Create(id: "a1", db: port)));
+                        db.Set<Account>().Add(Must(Account.Create(id: "a1")));
                         db.SaveChanges();
                     }
                     using (var db = new BillingDbContext(billingOptions)) {
-                        db.Set<Entitlement>().Add(Must(Entitlement.Create(id: "e1", accountId: "a1", db: port)));
+                        db.Set<Entitlement>().Add(Must(Entitlement.Create(id: "e1", accountId: "a1")));
                         db.SaveChanges();
                     }
                     using (var db = new McpDbContext(mcpOptions)) {

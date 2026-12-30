@@ -442,7 +442,7 @@ public sealed class Wave9Slice4IntegrationTests {
         await Assert.That(addRow).DoesNotContain("AnyAsync");
         await Assert.That(addRow).DoesNotContain("GuardState(");
         await Assert.That(addRow).DoesNotContain("CurrentStage == PlanStage.Open");
-        await Assert.That(addRow).Contains("entity.__AddRowWithFacts(rowName, loaded.NoRows)");
+        await Assert.That(addRow).Contains("entity.__AddRowWithFacts(rowName, new PlanAddRowFacts(loaded.NoRowsName))");
 
         var scenario = ParityScenario.FromDsl(
             StagedFixture.Replace("uses sqlite", "uses persistence", StringComparison.Ordinal),
@@ -497,7 +497,7 @@ public sealed class Wave9Slice4IntegrationTests {
         await Assert.That(add).DoesNotContain("x.Total + 1L <= 100L");
         await Assert.That(add).DoesNotContain("< 2");
         await Assert.That(add).DoesNotContain("AnyAsync");
-        await Assert.That(add).Contains("entity.__AddWithFacts(flag, loaded.ItemsMatchingCount)");
+        await Assert.That(add).Contains("entity.__AddWithFacts(flag, new CounterAddFacts(loaded.ItemsActiveCount))");
         var bump = MethodSource(source, "BumpAsync(string id", "\n    }\n");
         await Assert.That(bump).DoesNotContain("x.Total + delta");
 
@@ -564,7 +564,7 @@ public sealed class Wave9Slice4IntegrationTests {
         await Assert.That(exact).DoesNotContain("GuardState(");
         await Assert.That(exact).DoesNotContain("x.Items.Count == expected");
         await Assert.That(exact).DoesNotContain("AnyAsync");
-        await Assert.That(exact).Contains("entity.__ExactCountWithFacts(expected, loaded.ItemsCount)");
+        await Assert.That(exact).Contains("entity.__ExactCountWithFacts(expected, new CounterExactCountFacts(loaded.ItemsCount))");
 
         var scenario = ParityScenario.FromDsl(
             CountArithmeticFixture.Replace("uses sqlite", "uses persistence", StringComparison.Ordinal),

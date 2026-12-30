@@ -149,9 +149,11 @@ public sealed class TypeShadowingEmitTests {
         await Assert.That(document).DoesNotContain(" Revision.Create(");
         await Assert.That(document).DoesNotContain(" Revision.Create(");
         await Assert.That(document).Contains("IReadOnlyList<Authoring.Revision>");
-        // Non-colliding sibling references stay short and idiomatic.
+        // The unread singular inverse is dropped; the create parameter still refers to Document only.
         var revision = files.Single(file => file.FileName == "Revision.cs").Source;
-        await Assert.That(revision).Contains("public Document Owner { get; private set; } = null!;");
+        await Assert.That(revision).DoesNotContain("Owner {");
+        await Assert.That(revision).Contains("Create(long number, Document owner)");
+        await Assert.That(revision).Contains("owner.AttachRevisions(__created);");
         await Assert.That(revision).DoesNotContain("Document? Owner");
         await Assert.That(revision).DoesNotContain("Authoring.Document");
         await Assert.That(revision).DoesNotContain("global::");

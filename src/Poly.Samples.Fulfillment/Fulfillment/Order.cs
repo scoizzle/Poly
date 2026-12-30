@@ -45,15 +45,9 @@ public class Order
         this.Customer = child;
     }
     internal DomainResult<OrderLine> CreateLines(long quantity, decimal unitPrice, StockItem item) => OrderLine.Create(quantity, unitPrice, item, this);
-    internal DomainResult AttachLines(OrderLine child)
+    internal void AttachLines(OrderLine child)
     {
-        if (child.Order != this)
-        {
-            return DomainResult.Failure(DomainFailure.Link("Cannot add a link on 'lines': the owned 'OrderLine' already has an owner ('Order'), so another 'Order' cannot own it.", "Order.lines"));
-        }
         this._lines.Add(child);
-        child.AttachOrder(this);
-        return DomainResult.Success();
     }
     internal static DomainFailure? __ValidateAddLine(object? item)
     {
@@ -254,15 +248,15 @@ public class Order
         }
         return DomainResult.Success();
     }
-    public DomainResult Submit() => this.__SubmitWithFacts(this.Lines.Count > 0);
-    internal DomainResult __SubmitWithFacts(bool anyLines)
+    public DomainResult Submit() => this.__SubmitWithFacts(new OrderSubmitFacts(this.Lines.Count > 0));
+    internal DomainResult __SubmitWithFacts(OrderSubmitFacts facts)
     {
         if (this.CurrentStage != OrderStage.Draft)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Submit' requires stage 'Draft' on entity 'Order'.", "Order.Submit", "Draft"));
         }
         {
-            if (!anyLines)
+            if (!facts.AnyLines)
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Submit' blocked by policy 'HasLines'.", "Order.Submit", "HasLines"));
             }

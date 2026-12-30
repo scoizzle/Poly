@@ -25,7 +25,7 @@ internal class Patron
     {
         get => this._loansView ?? (this._loansView = this._loans.AsReadOnly());
     }
-    public IReadOnlyList<Fine> Fines
+    internal IReadOnlyList<Fine> Fines
     {
         get => this._finesView ?? (this._finesView = this._fines.AsReadOnly());
     }
@@ -45,10 +45,6 @@ internal class Patron
         var __fine = __fineResult.Value;
         this._fines.Add(__fine);
         return __fineResult;
-    }
-    internal void AttachFines(Fine child)
-    {
-        this._fines.Add(child);
     }
     internal static DomainFailure? __ValidateCheckOut(object? book)
     {

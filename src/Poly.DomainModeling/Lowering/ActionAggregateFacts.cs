@@ -21,6 +21,8 @@ public enum ActionAggregateFactKind {
     All,
     /// <summary><c>sum rel prop</c> over a required integral property (a <c>long</c>).</summary>
     Sum,
+    /// <summary>A scalar Boolean property or policy read through a required to-one reference.</summary>
+    ReferenceScalar,
 }
 
 /// <summary>
@@ -35,7 +37,7 @@ public sealed class ActionAggregateFact {
     /// <summary>Creates a fact standing for every node in <paramref name="occurrences"/>.</summary>
     public ActionAggregateFact(
         IReadOnlyList<DomainExpression> occurrences, ActionAggregateFactKind kind, string relationshipName,
-        string parameterName) {
+        string parameterName, string? referenceMember = null, bool referenceIsPolicy = false) {
         ArgumentNullException.ThrowIfNull(occurrences);
         ArgumentOutOfRangeException.ThrowIfZero(occurrences.Count);
         ArgumentException.ThrowIfNullOrEmpty(relationshipName);
@@ -44,6 +46,8 @@ public sealed class ActionAggregateFact {
         Kind = kind;
         RelationshipName = relationshipName;
         ParameterName = parameterName;
+        ReferenceMember = referenceMember;
+        ReferenceIsPolicy = referenceIsPolicy;
     }
 
     /// <summary>The first aggregate node the fact stands for.</summary>
@@ -60,6 +64,12 @@ public sealed class ActionAggregateFact {
 
     /// <summary>The facts method's parameter for the aggregate.</summary>
     public string ParameterName { get; }
+
+    /// <summary>For <see cref="ActionAggregateFactKind.ReferenceScalar"/>, the member read on the referenced entity.</summary>
+    public string? ReferenceMember { get; }
+
+    /// <summary>True when <see cref="ReferenceMember"/> names a policy on the referenced entity.</summary>
+    public bool ReferenceIsPolicy { get; }
 }
 
 /// <summary>
@@ -259,6 +269,7 @@ public static class ActionAggregateFacts {
         private readonly HashSet<DomainExpression> _disqualified = new(Poly.Interpretation.ReferenceEqualityComparer.Instance);
         private readonly HashSet<DomainExpression> _actionScoped = new(Poly.Interpretation.ReferenceEqualityComparer.Instance);
         private readonly HashSet<DomainExpression> _policyScoped = new(Poly.Interpretation.ReferenceEqualityComparer.Instance);
+        private readonly Dictionary<DomainExpression, (string Nav, string Member, bool IsPolicy)> _referenceFacts = new(Poly.Interpretation.ReferenceEqualityComparer.Instance);
         private readonly HashSet<string> _activePolicies = new(StringComparer.Ordinal);
         private IReadOnlySet<DomainExpression> _vacuous = new HashSet<DomainExpression>();
         private HashSet<string>? _mutated;
@@ -330,20 +341,36 @@ public static class ActionAggregateFacts {
             taken.Add("db");
             // An aggregate the action evaluates over loaded rows makes the host load that collection, and then every
             // aggregate over it is computed from those rows: a fact over it would only add a query.
-            var loaded = _disqualified.Select(expression => Describe(expression).Relationship).ToHashSet(StringComparer.Ordinal);
+            var loaded = _disqualified
+                .Where(expression => !_referenceFacts.ContainsKey(expression))
+                .Select(expression => Describe(expression).Relationship)
+                .ToHashSet(StringComparer.Ordinal);
             // Structurally equal aggregates (the same kind over the same rows and body) are one fact.
             var groups = new List<(ActionAggregateFactKind Kind, string Relationship, string Stem, List<DomainExpression> Occurrences)>();
             var byShape = new Dictionary<string, int>(StringComparer.Ordinal);
             foreach (var expression in _order) {
-                if (_disqualified.Contains(expression) || loaded.Contains(Describe(expression).Relationship))
+                var isReference = _referenceFacts.TryGetValue(expression, out var reference);
+                if (_disqualified.Contains(expression)
+                    || (!isReference && loaded.Contains(Describe(expression).Relationship)))
                     continue;
                 // A row-scoped name that is also an action parameter reads differently in the action's scope (where
                 // the wrapper computes every fact) and in a named policy's: a policy-scoped node reading such a name
                 // stays in its policy.
                 if (_policyScoped.Contains(expression) && ReadsActionParameterName(expression))
                     continue;
-                var (kind, relationship, stem) = Describe(expression);
-                var shape = Shape(expression);
+                ActionAggregateFactKind kind;
+                string relationship, stem, shape;
+                if (isReference) {
+                    kind = ActionAggregateFactKind.ReferenceScalar;
+                    relationship = reference.Nav;
+                    stem = DomainTypeMapping.ToPascalCase(reference.Nav) + DomainTypeMapping.ToPascalCase(reference.Member);
+                    shape = "ref:" + reference.Nav + ":" + reference.Member + ":" + reference.IsPolicy;
+                }
+                else {
+                    (kind, relationship, stem) = Describe(expression);
+                    shape = Shape(expression);
+                }
+                stem = DomainTypeMapping.ToCamelCase(stem);
                 if (byShape.TryGetValue(shape, out var index)) {
                     groups[index].Occurrences.Add(expression);
                     continue;
@@ -356,7 +383,12 @@ public static class ActionAggregateFacts {
                 var name = stem;
                 for (var suffix = 2; !taken.Add(name); suffix++)
                     name = stem + suffix;
-                facts.Add(new ActionAggregateFact(occurrences, kind, relationship, name));
+                var reference = kind == ActionAggregateFactKind.ReferenceScalar
+                    ? _referenceFacts[occurrences[0]]
+                    : default;
+                facts.Add(new ActionAggregateFact(occurrences, kind, relationship, name,
+                    kind == ActionAggregateFactKind.ReferenceScalar ? reference.Member : null,
+                    kind == ActionAggregateFactKind.ReferenceScalar && reference.IsPolicy));
             }
             return facts;
         }
@@ -439,6 +471,13 @@ public static class ActionAggregateFacts {
                 case SumExpr sum when IsCollection(sum.RelationshipName):
                     Consider(expression, sum.RelationshipName, body: null, actionScope, phase);
                     return;
+                case OwnedAccess owned when TryReferenceScalar(owned.OwnedName, owned.Inner, out var target, out var member, out var isPolicy):
+                    ConsiderReference(expression, owned.OwnedName, target, member, isPolicy, phase);
+                    return;
+                case RelationshipNavigation navigation
+                    when TryReferenceScalar(navigation.RelationshipName, navigation.TargetProperty, out var navTarget, out var navMember, out var navIsPolicy):
+                    ConsiderReference(expression, navigation.RelationshipName, navTarget, navMember, navIsPolicy, phase);
+                    return;
                 case AnyExpr or NoneExpr or AllExpr or CountExpr or SumExpr or RelationshipNavigation or OwnedAccess:
                     // Another entity's reads: never a fact of this entity.
                     return;
@@ -457,6 +496,47 @@ public static class ActionAggregateFacts {
                         Walk(child, actionScope, phase);
                     return;
             }
+        }
+
+        private bool TryReferenceScalar(string relationshipName, DomainExpression inner, out Entity target,
+            out string memberName, out bool isPolicy) {
+            target = null!;
+            memberName = "";
+            isPolicy = false;
+            var navigation = entity.Navigations.FirstOrDefault(n =>
+                string.Equals(n.Name, relationshipName, StringComparison.Ordinal));
+            if (navigation is null || navigation.Cardinality is not (RelationshipCardinality.OneToOne or RelationshipCardinality.ManyToOne)
+                || !navigation.IsRequiredToOne())
+                return false;
+            target = domain.Types.OfType<Entity>().FirstOrDefault(candidate =>
+                string.Equals(candidate.Name, navigation.Target.TypeName, StringComparison.Ordinal))!;
+            if (target is null || inner is not PropertyAccess property)
+                return false;
+            if (DirectRelationshipFacts.TryGetProperty(domain, target, property.Name, analysis, out var scalar)
+                && scalar.Type.TypeName is "Boolean" or "Bool"
+                && !scalar.Constraints.Any(static c => c is OptionalConstraint)) {
+                memberName = property.Name;
+                return true;
+            }
+            var policy = target.Policies.Concat(target.Stages.SelectMany(stage => stage.Policies))
+                .FirstOrDefault(candidate => !candidate.IsInlineGuard
+                    && string.Equals(candidate.Name, property.Name, StringComparison.Ordinal));
+            if (policy is null)
+                return false;
+            memberName = policy.Name;
+            isPolicy = true;
+            return true;
+        }
+
+        private void ConsiderReference(DomainExpression expression, string navigation, Entity target,
+            string memberName, bool isPolicy, Phase phase) {
+            var key = expression;
+            if (_candidates.Add(key)) {
+                _referenceFacts[key] = (navigation, memberName, isPolicy);
+                _order.Add(key);
+            }
+            if (phase != Phase.Entry)
+                _disqualified.Add(key);
         }
 
         private void Consider(DomainExpression aggregate, string relationshipName, DomainExpression? body,
@@ -542,6 +622,8 @@ public static class ActionAggregateFacts {
                     return SafeBody(target, or.Left, actionScope, false) && SafeBody(target, or.Right, actionScope, false);
                 case Poly.DomainModeling.Ontology.Not not:
                     return SafeBody(target, not.Operand, actionScope, false);
+                case FunctionCall { Name: "Length", Arguments.Count: 1 } length:
+                    return SafeBody(target, length.Arguments[0], actionScope, comparisonOperand: true);
                 default:
                     return false;
             }
@@ -557,7 +639,7 @@ public static class ActionAggregateFacts {
         /// properties, scalar action parameters, enum members and literals, and a policy-scoped body never reads a
         /// name that is also an action parameter, so equal text is equal meaning in every scope.
         /// </summary>
-        private static string Shape(DomainExpression expression) {
+        private string Shape(DomainExpression expression) {
             var (kind, relationship, _) = Describe(expression);
             var (body, bare) = expression switch {
                 Comparison comparison when TryGetEmptinessTest(comparison, out var count, out _) => (count.Body, false),
@@ -575,28 +657,91 @@ public static class ActionAggregateFacts {
             return string.Join("\u0001", kind.ToString(), relationship, detail);
         }
 
-        private static (ActionAggregateFactKind Kind, string Relationship, string Stem) Describe(DomainExpression expression) =>
+        private (ActionAggregateFactKind Kind, string Relationship, string Stem) Describe(DomainExpression expression) =>
             expression switch {
                 Comparison comparison when TryGetEmptinessTest(comparison, out var tested, out var nonEmpty) => nonEmpty
                     ? (ActionAggregateFactKind.Any, tested.RelationshipName,
-                        "any" + DomainTypeMapping.ToPascalCase(tested.RelationshipName))
+                        "any" + DomainTypeMapping.ToPascalCase(tested.RelationshipName) + PredicateStem(tested.Body, tested.RelationshipName))
                     : (ActionAggregateFactKind.None, tested.RelationshipName,
-                        "no" + DomainTypeMapping.ToPascalCase(tested.RelationshipName)),
+                        "no" + DomainTypeMapping.ToPascalCase(tested.RelationshipName) + PredicateStem(tested.Body, tested.RelationshipName)),
                 CountExpr { Body: null } count => (ActionAggregateFactKind.Count, count.RelationshipName,
-                    count.RelationshipName + "Count"),
+                    DomainTypeMapping.ToPascalCase(count.RelationshipName) + "Count"),
                 CountExpr count => (ActionAggregateFactKind.Count, count.RelationshipName,
-                    count.RelationshipName + "MatchingCount"),
+                    DomainTypeMapping.ToPascalCase(count.RelationshipName) + PredicateStem(count.Body, count.RelationshipName) + "Count"),
                 AnyExpr any => (ActionAggregateFactKind.Any, any.RelationshipName,
-                    "any" + DomainTypeMapping.ToPascalCase(any.RelationshipName)),
+                    "any" + DomainTypeMapping.ToPascalCase(any.RelationshipName) + PredicateStem(any.Body, any.RelationshipName)),
                 NoneExpr none => (ActionAggregateFactKind.None, none.RelationshipName,
-                    "no" + DomainTypeMapping.ToPascalCase(none.RelationshipName)),
+                    "no" + DomainTypeMapping.ToPascalCase(none.RelationshipName) + PredicateStem(none.Body, none.RelationshipName)),
                 AllExpr all => (ActionAggregateFactKind.All, all.RelationshipName,
-                    "all" + DomainTypeMapping.ToPascalCase(all.RelationshipName)),
+                    "all" + DomainTypeMapping.ToPascalCase(all.RelationshipName) + PredicateStem(all.Body, all.RelationshipName)),
                 SumExpr sum => (ActionAggregateFactKind.Sum, sum.RelationshipName,
-                    sum.RelationshipName + DomainTypeMapping.ToPascalCase(sum.PropertyName) + "Sum"),
+                    DomainTypeMapping.ToPascalCase(sum.RelationshipName) + DomainTypeMapping.ToPascalCase(sum.PropertyName) + "Sum"),
                 _ => throw new System.Diagnostics.UnreachableException(
                     $"'{expression.GetType().Name}' is not an aggregate fact."),
             };
+
+        /// <summary>
+        /// The concise predicate part of a fact's semantic name: up to two row-property (or
+        /// predicate-function) names read by the predicate, in walk order, in Pascal words.
+        /// Callers disambiguate structurally different predicates with the ordinary numeric
+        /// suffix, so the common case stays short and reads like a hand-written member name.
+        /// </summary>
+        private string PredicateStem(DomainExpression? body, string relationshipName) {
+            if (body is null)
+                return "";
+            var target = Target(relationshipName);
+            var subjects = new List<string>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            void Add(string name) {
+                if (subjects.Count >= 2)
+                    return;
+                var pascal = DomainTypeMapping.ToPascalCase(name);
+                if (pascal.Length > 0 && seen.Add(pascal))
+                    subjects.Add(pascal);
+            }
+            void Walk(DomainExpression expression) {
+                if (subjects.Count >= 2)
+                    return;
+                switch (expression) {
+                    case PropertyAccess property:
+                        if (_scalarParameters?.ContainsKey(property.Name) != true
+                            && target is not null
+                            && DirectRelationshipFacts.TryGetProperty(domain, target, property.Name, analysis, out _))
+                            Add(property.Name);
+                        return;
+                    case FunctionCall function:
+                        Add(function.Name);
+                        return;
+                    case ParameterAccess:
+                        return;
+                    default:
+                        foreach (var child in expression.Children.OfType<DomainExpression>())
+                            Walk(child);
+                        return;
+                }
+            }
+            Walk(body);
+            if (subjects.Count == 0) {
+                void WalkAnyName(DomainExpression expression) {
+                    if (subjects.Count >= 2)
+                        return;
+                    switch (expression) {
+                        case PropertyAccess property:
+                            Add(property.Name);
+                            return;
+                        case ParameterAccess parameter:
+                            Add(parameter.Name);
+                            return;
+                        default:
+                            foreach (var child in expression.Children.OfType<DomainExpression>())
+                                WalkAnyName(child);
+                            return;
+                    }
+                }
+                WalkAnyName(body);
+            }
+            return string.Concat(subjects);
+        }
     }
 
     /// <summary>The vacuous-operand scan behind <see cref="VacuousGuardOperands"/>.</summary>

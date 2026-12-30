@@ -773,22 +773,25 @@ public sealed partial class MinimalApiGenerator {
             .Concat(entity.Stages.SelectMany(stage => stage.Actions))
             .Where(candidate => string.Equals(candidate.Name, action.Name, StringComparison.Ordinal))
             .ToList();
-        return definitions.Count > 0 && definitions.All(definition => IsReadOnlyEffects(definition.Effects));
+        return definitions.Count > 0 && definitions.All(definition => IsReadOnlyEffects(entity, definition.Effects));
     }
 
-    private static bool IsReadOnlyEffects(IReadOnlyList<Effect> effects) => effects.All(IsReadOnlyEffect);
+    private bool IsReadOnlyEffects(Entity entity, IReadOnlyList<Effect> effects) =>
+        effects.All(effect => IsReadOnlyEffect(entity, effect));
 
-    private static bool IsReadOnlyEffect(Effect effect) => effect switch {
-        ConditionalEffect conditional => IsReadOnlyEffects(conditional.ThenEffects)
-            && IsReadOnlyEffects(conditional.ElseEffects ?? []),
-        CompositeEffect composite => IsReadOnlyEffects(composite.Effects),
-        ForEachEffect loop => IsReadOnlyEffects(loop.Body),
+    private bool IsReadOnlyEffect(Entity entity, Effect effect) => effect switch {
+        ConditionalEffect conditional => IsReadOnlyEffects(entity, conditional.ThenEffects)
+            && IsReadOnlyEffects(entity, conditional.ElseEffects ?? []),
+        CompositeEffect composite => IsReadOnlyEffects(entity, composite.Effects),
+        ForEachEffect loop => IsReadOnlyEffects(entity, loop.Body),
         AssignEffect => false,
         CreateEntityInstance => false,
         CreateEntityInRelationshipEffect => false,
         LinkEffect => false,
         UnlinkEffect => false,
         StageTransitionEffect => false,
+        InvokeActionEffect invoke when _analysis.GetMetadata<CrossDomainInvokeMetadata>(invoke) is { } cross =>
+            cross.Action.IsReadOnly,
         InvokeActionEffect => false,
         ForEachInvokeEffect => false,
         _ => false,

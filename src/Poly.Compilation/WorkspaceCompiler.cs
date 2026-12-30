@@ -251,6 +251,7 @@ public sealed class WorkspaceCompiler {
             if (!compiled.Succeeded || compiled.Domain is null)
                 finalFailedDomains.Add(node.DomainId!);
         }
+        WorkspaceCSharpGenerator.ReprintCrossDomainProducerHandlers(finalResults);
         return new WorkspaceCompileResult(finalResults);
     }
 

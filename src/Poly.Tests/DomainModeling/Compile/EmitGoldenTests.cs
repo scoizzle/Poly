@@ -118,6 +118,8 @@ public sealed class EmitGoldenTests {
             var disk = Normalize(await File.ReadAllTextAsync(Path.Combine(demoDir, fileName)));
             await Assert.That(Normalize(source)).IsEqualTo(disk).Because(fileName);
         }
+        // The structured physical-schema id replaces the legacy printed-OnModelCreating hash; the schema itself is unchanged.
+        await Assert.That(produced["Program.cs"]).Contains("var schemaId = 557686225;");
     }
 
     // The generated RestApi app is self-contained: printed C# needs no project reference.

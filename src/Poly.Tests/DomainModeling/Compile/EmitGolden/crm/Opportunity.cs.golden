@@ -43,7 +43,7 @@ internal class Opportunity
     public DateOnly CloseBy { get; private set; }
     public long Probability { get; private set; }
     public Crm.Account Account { get; private set; } = null!;
-    public Crm.Contact? Contact { get; private set; }
+    internal Crm.Contact? Contact { get; private set; }
     public IReadOnlyList<Activity> Activities
     {
         get => this._activitiesView ?? (this._activitiesView = this._activities.AsReadOnly());
@@ -52,7 +52,7 @@ internal class Opportunity
     {
         get => this._linesView ?? (this._linesView = this._lines.AsReadOnly());
     }
-    public IReadOnlyList<Quote> Quotes
+    internal IReadOnlyList<Quote> Quotes
     {
         get => this._quotesView ?? (this._quotesView = this._quotes.AsReadOnly());
     }
@@ -61,27 +61,20 @@ internal class Opportunity
     {
         this.Account = child;
     }
-    internal void AttachContact(Crm.Contact child)
-    {
-        this.Contact = child;
-    }
     internal DomainResult<Activity> CreateActivities(string subject, DateOnly? dueOn = default) => Activity.Create(subject, this, dueOn);
     internal void AttachActivities(Activity child)
     {
         this._activities.Add(child);
-        child.AttachOpportunity(this);
     }
     internal DomainResult<Line> CreateLines(long qty, decimal unitPrice, Product product) => Line.Create(qty, unitPrice, product, this);
     internal void AttachLines(Line child)
     {
         this._lines.Add(child);
-        child.AttachOpportunity(this);
     }
     internal DomainResult<Quote> CreateQuotes(string title, decimal amount) => Quote.Create(title, amount, this);
     internal void AttachQuotes(Quote child)
     {
         this._quotes.Add(child);
-        child.AttachOpportunity(this);
     }
     internal DomainResult CompleteOpenWork()
     {
@@ -198,15 +191,15 @@ internal class Opportunity
         }
         return DomainResult<Quote>.Success(__create0.Value);
     }
-    internal DomainResult Commit() => this.__CommitWithFacts(this.Lines.Count > 0);
-    internal DomainResult __CommitWithFacts(bool anyLines)
+    internal DomainResult Commit() => this.__CommitWithFacts(new OpportunityCommitFacts(this.Lines.Count > 0));
+    internal DomainResult __CommitWithFacts(OpportunityCommitFacts facts)
     {
         if (this.CurrentStage != OpportunityStage.Propose)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Commit' requires stage 'Propose' on entity 'Opportunity'.", "Opportunity.Commit", "Propose"));
         }
         {
-            if (!anyLines)
+            if (!facts.AnyLines)
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Commit' blocked by policy 'HasLines'.", "Opportunity.Commit", "HasLines"));
             }

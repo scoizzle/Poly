@@ -13,6 +13,8 @@ public sealed partial class DomainExpressionLoweringPass {
     protected override LoweredExpression RelationshipNavigation(RelationshipNavigation rn) {
         if (TryResolvePeerField(rn, out var peerField))
             return LoweredExpression.Of(peerField);
+        if (AggregateFact(rn) is { } aggregateFact)
+            return aggregateFact;
         if (_analysis.GetMetadata<CrossDomainMemberReadMetadata>(rn) is { } crossDomain)
             return LowerCrossDomainMemberRead(crossDomain);
         // A path-prefix comparison (`Rel Prop op value`) parses with the comparison under

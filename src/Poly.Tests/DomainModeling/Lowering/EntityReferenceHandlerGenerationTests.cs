@@ -124,7 +124,7 @@ public sealed class EntityReferenceHandlerGenerationTests {
         await Assert.That(create).Contains("DomainFailure.Required(\"'seed' is required.\", \"ExtractedAction.seed\")");
         await Assert.That(create).Contains("var seed = await _db.ProcedureSeeds.Include(x => x.Owner).SingleOrDefaultAsync(x => x.Id == seedId, ct).ConfigureAwait(false);");
         await Assert.That(create).Contains("DomainFailure.MissingTarget(\"ProcedureSeed not found.\", \"ProcedureSeed.id\")");
-        await Assert.That(create).Contains("ExtractedAction.Create(proposalKey!, procedureName!, seed, _db)");
+        await Assert.That(create).Contains("ExtractedAction.Create(proposalKey!, procedureName!, seed)");
     }
 
     [Test]

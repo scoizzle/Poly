@@ -242,7 +242,9 @@ public class OptionalRequirednessTests {
             side.UseLinked("assignedTasks");
         });
         await Assert.That(outcomes[3].Success).IsTrue();
-        await Assert.That(outcomes[4].State["assignedTo"]).IsEqualTo("1");
+        await Assert.That(outcomes[3].State["assignedTasks"]).IsEqualTo("1");
+        // The plan drops the unread assignedTo member; the write-only reviewedBy back-reference stays emitted.
+        await Assert.That(outcomes[4].State["assignedTo"]).IsEqualTo("0");
         await Assert.That(outcomes[4].State["reviewedBy"]).IsEqualTo("1");
     }
 

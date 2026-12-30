@@ -136,13 +136,14 @@ public sealed class Wave6RuntimeHardeningTests {
     }
 
     [Test]
-    public async Task RequiredNavigationOwnerGuard_HasNoRedundantNullTest() {
+    public async Task UnreadOwnerNavigation_IsDroppedAndCollectionStaysWriteOnlyInternal() {
         var (_, assembly) = Print(GuardDsl, "Wave6OwnerGuard");
         _ = assembly;
         var (domain, analysis) = EvolvedDomain.FromDsl("""
             domain Links
             Owner: entity {
               items: many owned Item
+              Name: Text default("")
               Add: action { create in items { } }
             }
             Item: entity {
@@ -150,8 +151,10 @@ public sealed class Wave6RuntimeHardeningTests {
             }
             """);
         var source = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
-        // The owner navigation is required/non-nullable, so comparing it to this needs no `!= null` conjunct.
-        await Assert.That(source).Contains("!= this");
+        // The unread child owner reference is dropped; the create-in collection stays internal write-only.
+        await Assert.That(source).Contains("internal IReadOnlyList<Item> Items");
+        await Assert.That(source).Contains("owner.AttachItems(__created);");
+        await Assert.That(source).DoesNotContain("Owner { get;");
         await Assert.That(source).DoesNotContain("child.Owner != null");
     }
 

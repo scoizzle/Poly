@@ -36,7 +36,7 @@ public sealed class CreateInverseWiringTests {
     }
 
     [Test]
-    public async Task CreateWithACollectionArgument_StillSetsTheCollectionInverse() {
+    public async Task CreateWithASingularArgument_DropsUnreadCollectionAndKeepsWriteOnlyInverse() {
         var asm = Print("""
             domain Links
             Customer: entity {
@@ -51,8 +51,11 @@ public sealed class CreateInverseWiringTests {
         var ann = ExportedCSharp.CreateEntity(asm, "Customer", ("name", "Ann"));
         var order = ExportedCSharp.CreateEntity(asm, "Order", ("total", 5L), ("customer", ann));
 
-        var orders = (System.Collections.IEnumerable)asm.GetType("Customer")!
-            .GetProperty("Orders", PrintedMembers.Any)!.GetValue(ann)!;
-        await Assert.That(orders.Cast<object>().Single()).IsSameReferenceAs(order);
+        var customerType = asm.GetType("Customer")!;
+        await Assert.That(customerType.GetProperty("Orders", PrintedMembers.Any)).IsNull();
+        await Assert.That(customerType.GetMethod("AttachOrders", PrintedMembers.Any)).IsNull();
+        var attached = asm.GetType("Order")!
+            .GetProperty("Customer", PrintedMembers.Any)!.GetValue(order);
+        await Assert.That(attached).IsSameReferenceAs(ann);
     }
 }

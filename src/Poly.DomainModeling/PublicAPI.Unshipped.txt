@@ -5277,18 +5277,21 @@ override Poly.DomainModeling.Lowering.ActionArgumentValidationPlan.ToString() ->
 static Poly.DomainModeling.Lowering.ActionArgumentValidationPlan.operator !=(Poly.DomainModeling.Lowering.ActionArgumentValidationPlan? left, Poly.DomainModeling.Lowering.ActionArgumentValidationPlan? right) -> bool
 static Poly.DomainModeling.Lowering.ActionArgumentValidationPlan.operator ==(Poly.DomainModeling.Lowering.ActionArgumentValidationPlan? left, Poly.DomainModeling.Lowering.ActionArgumentValidationPlan? right) -> bool
 Poly.DomainModeling.Lowering.ActionAggregateFact
-Poly.DomainModeling.Lowering.ActionAggregateFact.ActionAggregateFact(System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.DomainExpression!>! occurrences, Poly.DomainModeling.Lowering.ActionAggregateFactKind kind, string! relationshipName, string! parameterName) -> void
+Poly.DomainModeling.Lowering.ActionAggregateFact.ActionAggregateFact(System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.DomainExpression!>! occurrences, Poly.DomainModeling.Lowering.ActionAggregateFactKind kind, string! relationshipName, string! parameterName, string? referenceMember = null, bool referenceIsPolicy = false) -> void
 Poly.DomainModeling.Lowering.ActionAggregateFact.Expression.get -> Poly.DomainModeling.Ontology.DomainExpression!
 Poly.DomainModeling.Lowering.ActionAggregateFact.Kind.get -> Poly.DomainModeling.Lowering.ActionAggregateFactKind
 Poly.DomainModeling.Lowering.ActionAggregateFact.Occurrences.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.DomainExpression!>!
 Poly.DomainModeling.Lowering.ActionAggregateFact.ParameterName.get -> string!
 Poly.DomainModeling.Lowering.ActionAggregateFact.RelationshipName.get -> string!
+Poly.DomainModeling.Lowering.ActionAggregateFact.ReferenceMember.get -> string?
+Poly.DomainModeling.Lowering.ActionAggregateFact.ReferenceIsPolicy.get -> bool
 Poly.DomainModeling.Lowering.ActionAggregateFactKind
 Poly.DomainModeling.Lowering.ActionAggregateFactKind.All = 3 -> Poly.DomainModeling.Lowering.ActionAggregateFactKind
 Poly.DomainModeling.Lowering.ActionAggregateFactKind.Any = 1 -> Poly.DomainModeling.Lowering.ActionAggregateFactKind
 Poly.DomainModeling.Lowering.ActionAggregateFactKind.Count = 0 -> Poly.DomainModeling.Lowering.ActionAggregateFactKind
 Poly.DomainModeling.Lowering.ActionAggregateFactKind.None = 2 -> Poly.DomainModeling.Lowering.ActionAggregateFactKind
 Poly.DomainModeling.Lowering.ActionAggregateFactKind.Sum = 4 -> Poly.DomainModeling.Lowering.ActionAggregateFactKind
+Poly.DomainModeling.Lowering.ActionAggregateFactKind.ReferenceScalar = 5 -> Poly.DomainModeling.Lowering.ActionAggregateFactKind
 Poly.DomainModeling.Lowering.ActionAggregateFacts
 static Poly.DomainModeling.Lowering.ActionAggregateFacts.Candidates(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Ontology.Entity! entity, Poly.DomainModeling.Ontology.Action! action, Poly.AbstractSyntax.Analysis.INodeMetadataProvider! analysis) -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Lowering.ActionAggregateFact!>!
 static Poly.DomainModeling.Lowering.ActionAggregateFacts.EffectMutatedRelationships(System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Effect!>! effects) -> System.Collections.Generic.IReadOnlySet<string!>?
@@ -5451,6 +5454,7 @@ Poly.DomainModeling.Lowering.CrossDomainPorts
 static Poly.DomainModeling.Lowering.CrossDomainPorts.InterfaceName(Poly.DomainModeling.Ontology.Contract.ImportedContract! contract, Poly.DomainModeling.Ontology.Contract.ContractEntitySurface! surface) -> string!
 static Poly.DomainModeling.Lowering.CrossDomainPorts.ParameterName(Poly.DomainModeling.Ontology.Contract.ImportedContract! contract, Poly.DomainModeling.Ontology.Contract.ContractEntitySurface! surface, System.Collections.Generic.IEnumerable<string!>! reserved) -> string!
 static Poly.DomainModeling.Lowering.CrossDomainPorts.ActionMethodName(string! actionName) -> string!
+static Poly.DomainModeling.Lowering.CrossDomainPorts.AsyncName(string! methodName) -> string!
 static Poly.DomainModeling.Lowering.CrossDomainPorts.ActionAsyncMethodName(string! actionName) -> string!
 static Poly.DomainModeling.Lowering.CrossDomainPorts.FieldMethodName(string! fieldName) -> string!
 static Poly.DomainModeling.Lowering.CrossDomainPorts.FieldAsyncMethodName(string! fieldName) -> string!
@@ -5466,6 +5470,49 @@ static Poly.DomainModeling.Lowering.DateTimeShapeWalker.IsDateTimeType(string? t
 static Poly.DomainModeling.Lowering.DateTimeShapeWalker.NormalizeValue(Poly.DomainModeling.Ontology.Domain! domain, string? typeName, Poly.AbstractSyntax.Node! value) -> Poly.AbstractSyntax.Node?
 static Poly.DomainModeling.Lowering.DateTimeShapeWalker.ToUtc(Poly.AbstractSyntax.Node! value) -> Poly.AbstractSyntax.Node!
 static Poly.DomainModeling.Lowering.CrossDomainPorts.MissingTargetPath(Poly.DomainModeling.Ontology.Contract.ContractEntityKey! key) -> string!
+Poly.DomainModeling.Compile.ArtifactCatalog.NeededCompositePolicyMethods.get -> System.Collections.Generic.IReadOnlySet<string!>?
+Poly.DomainModeling.Compile.ArtifactCatalog.NeededCompositePolicyMethods.set -> void
+Poly.DomainModeling.Compile.CatalogIndex.NeededCompositePolicyMethods.get -> System.Collections.Generic.IReadOnlySet<string!>?
+Poly.DomainModeling.Analysis.NavigationPlanEntry
+Poly.DomainModeling.Analysis.NavigationPlanEntry.<Clone>$() -> Poly.DomainModeling.Analysis.NavigationPlanEntry!
+Poly.DomainModeling.Analysis.NavigationPlanEntry.Cardinality.get -> Poly.DomainModeling.Ontology.RelationshipCardinality
+Poly.DomainModeling.Analysis.NavigationPlanEntry.Cardinality.init -> void
+Poly.DomainModeling.Analysis.NavigationPlanEntry.Deconstruct(out string! Name, out string! SourceEntityName, out string! TargetEntityName, out Poly.DomainModeling.Ontology.RelationshipCardinality Cardinality, out bool Used) -> void
+Poly.DomainModeling.Analysis.NavigationPlanEntry.Equals(Poly.DomainModeling.Analysis.NavigationPlanEntry? other) -> bool
+Poly.DomainModeling.Analysis.NavigationPlanEntry.Name.get -> string!
+Poly.DomainModeling.Analysis.NavigationPlanEntry.Name.init -> void
+Poly.DomainModeling.Analysis.NavigationPlanEntry.NavigationPlanEntry(string! Name, string! SourceEntityName, string! TargetEntityName, Poly.DomainModeling.Ontology.RelationshipCardinality Cardinality, bool Used) -> void
+Poly.DomainModeling.Analysis.NavigationPlanEntry.SourceEntityName.get -> string!
+Poly.DomainModeling.Analysis.NavigationPlanEntry.SourceEntityName.init -> void
+Poly.DomainModeling.Analysis.NavigationPlanEntry.TargetEntityName.get -> string!
+Poly.DomainModeling.Analysis.NavigationPlanEntry.TargetEntityName.init -> void
+Poly.DomainModeling.Analysis.NavigationPlanEntry.Used.get -> bool
+Poly.DomainModeling.Analysis.NavigationPlanEntry.Used.init -> void
+Poly.DomainModeling.Analysis.NavigationPlanMetadata
+Poly.DomainModeling.Analysis.NavigationPlanMetadata.<Clone>$() -> Poly.DomainModeling.Analysis.NavigationPlanMetadata!
+Poly.DomainModeling.Analysis.NavigationPlanMetadata.Deconstruct(out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.NavigationPlanEntry!>! Entries) -> void
+Poly.DomainModeling.Analysis.NavigationPlanMetadata.Entries.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.NavigationPlanEntry!>!
+Poly.DomainModeling.Analysis.NavigationPlanMetadata.Entries.init -> void
+Poly.DomainModeling.Analysis.NavigationPlanMetadata.Equals(Poly.DomainModeling.Analysis.NavigationPlanMetadata? other) -> bool
+Poly.DomainModeling.Analysis.NavigationPlanMetadata.Find(string! sourceEntityName, string! navigationName) -> Poly.DomainModeling.Analysis.NavigationPlanEntry?
+Poly.DomainModeling.Analysis.NavigationPlanMetadata.IsUsed(string! sourceEntityName, string! navigationName) -> bool
+Poly.DomainModeling.Analysis.NavigationPlanMetadata.NavigationPlanMetadata(System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.NavigationPlanEntry!>! Entries) -> void
+override Poly.DomainModeling.Analysis.NavigationPlanEntry.Equals(object? obj) -> bool
+override Poly.DomainModeling.Analysis.NavigationPlanEntry.GetHashCode() -> int
+override Poly.DomainModeling.Analysis.NavigationPlanEntry.ToString() -> string!
+override Poly.DomainModeling.Analysis.NavigationPlanMetadata.Equals(object? obj) -> bool
+override Poly.DomainModeling.Analysis.NavigationPlanMetadata.GetHashCode() -> int
+override Poly.DomainModeling.Analysis.NavigationPlanMetadata.ToString() -> string!
+static Poly.DomainModeling.Analysis.NavigationPlanEntry.operator !=(Poly.DomainModeling.Analysis.NavigationPlanEntry? left, Poly.DomainModeling.Analysis.NavigationPlanEntry? right) -> bool
+static Poly.DomainModeling.Analysis.NavigationPlanEntry.operator ==(Poly.DomainModeling.Analysis.NavigationPlanEntry? left, Poly.DomainModeling.Analysis.NavigationPlanEntry? right) -> bool
+static Poly.DomainModeling.Analysis.NavigationPlanMetadata.operator !=(Poly.DomainModeling.Analysis.NavigationPlanMetadata? left, Poly.DomainModeling.Analysis.NavigationPlanMetadata? right) -> bool
+static Poly.DomainModeling.Analysis.NavigationPlanMetadata.operator ==(Poly.DomainModeling.Analysis.NavigationPlanMetadata? left, Poly.DomainModeling.Analysis.NavigationPlanMetadata? right) -> bool
+Poly.DomainModeling.Analysis.NavigationPlanEntry.WriteOnly.get -> bool
+Poly.DomainModeling.Analysis.NavigationPlanEntry.WriteOnly.init -> void
+Poly.DomainModeling.Analysis.NavigationPlanMetadata.IsEmitted(string! sourceEntityName, string! navigationName) -> bool
+Poly.DomainModeling.Analysis.NavigationPlanMetadata.IsWriteOnly(string! sourceEntityName, string! navigationName) -> bool
+static Poly.DomainModeling.Lowering.DomainModuleLowering.CapturesCreatedChild(Poly.DomainModeling.Ontology.Entity! entity, Poly.DomainModeling.Ontology.Relationship! relationship, Poly.DomainModeling.Analysis.NavigationPlanMetadata? plan) -> bool
+static Poly.DomainModeling.Lowering.DomainModuleLowering.NeedsCreatedChildCapture(Poly.DomainModeling.Ontology.Entity! entity, Poly.DomainModeling.Analysis.NavigationPlanMetadata? plan) -> bool
 Poly.DomainModeling.Analysis.DomainSubscriptionPlanMetadata.Entries.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.SubscriptionPlanEntry!>!
 Poly.DomainModeling.Analysis.DomainSubscriptionPlanMetadata.Entries.init -> void
 Poly.DomainModeling.Analysis.SubscriptionObservableKind.Stage = 0 -> Poly.DomainModeling.Analysis.SubscriptionObservableKind

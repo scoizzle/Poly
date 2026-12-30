@@ -23,6 +23,7 @@ public static class DomainModelAnalyzer {
         new StructuralDomainAnalyzer(),
         new InitialStageAnalyzer(),
         new DomainCatalogPass(),
+        new NavigationReadAnalyzer(),
         new ConstraintCoveragePass(),
         new ExpressionTypeAnalyzer(meaning, forms),
         new PolicyConstraintAnalyzer(),

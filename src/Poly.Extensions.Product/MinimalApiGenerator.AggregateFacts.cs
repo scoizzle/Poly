@@ -4,6 +4,8 @@ using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Meaning;
 using Poly.DomainModeling.Ontology;
+using Poly.Extensions.CSharp;
+using Poly.Interpretation;
 
 using Action = Poly.DomainModeling.Ontology.Action;
 
@@ -14,10 +16,11 @@ namespace Poly.Extensions.Product;
 // aggregates as arguments. The handler projects them as scalar subqueries next to the tracked root in the one
 // route-key query and calls the facts method, so no child row is loaded or tracked for them.
 public sealed partial class MinimalApiGenerator {
-    private sealed record HandlerFact(string ParameterName, string PropertyName, Node TypeReference, Node Sql, string Navigation);
+    private sealed record HandlerFact(string PropertyName, Node TypeReference, Node Sql, string Navigation);
 
     private sealed record HandlerFactPlan(
         MethodDefinitionNode FactsMethod,
+        string FactsTypeName,
         IReadOnlyList<HandlerFact> Facts,
         IReadOnlySet<DomainExpression> Decided,
         IReadOnlyList<NormalizedDateTimeParameter> NormalizedDateTimes);
@@ -36,8 +39,10 @@ public sealed partial class MinimalApiGenerator {
         if (ResolveActionDefinition(entity, action) is not { } resolved)
             return null;
         var definition = resolved.Definition;
-        var candidates = ActionAggregateFacts.Candidates(_domain, entity, definition, _analysis)
-            .ToDictionary(fact => fact.ParameterName, StringComparer.Ordinal);
+        if (ResolveHandlerFactsShape(entity, action, factsMethod, out var resolvedFactsTypeName) is not { } factShape)
+            return null;
+        var factsTypeName = resolvedFactsTypeName;
+        var candidates = ActionAggregateFacts.Candidates(_domain, entity, definition, _analysis);
         var parameterEntities = ParameterEntitiesOf(definition);
         var usedNames = GuardLocalNames(definition, reservedNames);
         var normalized = new List<NormalizedDateTimeParameter>();
@@ -45,18 +50,23 @@ public sealed partial class MinimalApiGenerator {
         var subject = new Variable("x");
         var facts = new List<HandlerFact>();
         var decided = new HashSet<DomainExpression>(Poly.Interpretation.ReferenceEqualityComparer.Instance);
-        foreach (var parameter in factsMethod.Parameters ?? []) {
-            if (!candidates.TryGetValue(parameter.Name, out var fact))
+        foreach (var fact in candidates) {
+            var propertyName = DomainTypeMapping.ToPascalCase(fact.ParameterName);
+            if (!factShape.TryGetValue(propertyName, out var typeReference))
                 continue;
-            if (parameter.TypeReference is null
-                || TryTranslateGuardValue(entity, subject, fact.Expression, parameterValues, parameterEntities) is not { } value
+            if (typeReference is null)
+                return null;
+            var translated = fact.Kind == ActionAggregateFactKind.ReferenceScalar
+                ? TryTranslateReferenceFact(entity, subject, fact, parameterValues, parameterEntities)
+                : TryTranslateGuardValue(entity, subject, fact.Expression, parameterValues, parameterEntities);
+            if (translated is not { } value
                 || value.Nullable
                 || value.Kind != (fact.Kind is ActionAggregateFactKind.Count or ActionAggregateFactKind.Sum
                     ? SqlValueKind.Integer
                     : SqlValueKind.Boolean))
                 return null;
-            facts.Add(new HandlerFact(parameter.Name, DomainTypeMapping.ToPascalCase(parameter.Name),
-                parameter.TypeReference, value.Node, DomainTypeMapping.ToPascalCase(fact.RelationshipName)));
+            facts.Add(new HandlerFact(propertyName, typeReference, value.Node,
+                DomainTypeMapping.ToPascalCase(fact.RelationshipName)));
             decided.UnionWith(fact.Occurrences);
         }
         if (facts.Count == 0)
@@ -64,8 +74,90 @@ public sealed partial class MinimalApiGenerator {
         var referenced = new HashSet<string>(StringComparer.Ordinal);
         foreach (var fact in facts)
             CollectReferencedVariables(fact.Sql, referenced);
-        return new HandlerFactPlan(factsMethod, facts, decided,
+        return new HandlerFactPlan(factsMethod, factsTypeName, facts, decided,
             [.. normalized.Where(local => referenced.Contains(local.LocalName))]);
+    }
+
+    /// <summary>
+    /// The facts property names and types realized by the lowered facts struct, in its constructor
+    /// order. Uses the catalog's struct definition when present, else the fact references in the facts
+    /// method body in plan order.
+    /// </summary>
+    private Dictionary<string, Node>? ResolveHandlerFactsShape(Entity entity, BehaviorAction action,
+        MethodDefinitionNode factsMethod, out string factsTypeName) {
+        var resolvedName = entity.Name + DomainTypeMapping.ToPascalCase(action.Name) + "Facts";
+        var factsParameter = (factsMethod.Parameters ?? []).FirstOrDefault(parameter =>
+            string.Equals(parameter.Name, "facts", StringComparison.Ordinal));
+        if (factsParameter?.TypeReference is NamedTypeReference named)
+            resolvedName = named.TypeName;
+        factsTypeName = resolvedName;
+        var definition = _catalog?.AllTypes().FirstOrDefault(type =>
+            string.Equals(type.Name, resolvedName, StringComparison.Ordinal));
+        if (definition is not null) {
+            var shape = new Dictionary<string, Node>(StringComparer.Ordinal);
+            foreach (var property in definition.Properties ?? [])
+                shape[property.Name] = property.MemberType;
+            foreach (var parameter in definition.PrimaryConstructorParameters ?? []) {
+                if (parameter.TypeReference is not null)
+                    shape.TryAdd(parameter.Name, parameter.TypeReference);
+            }
+            return shape;
+        }
+        if (factsParameter is null)
+            return null;
+        var referenced = new HashSet<string>(StringComparer.Ordinal);
+        void Walk(Node node) {
+            if (node is Member { Value: Variable { Name: "facts" } } member)
+                referenced.Add(member.MemberName);
+            foreach (var child in node.Children) {
+                if (child is not null)
+                    Walk(child);
+            }
+        }
+        if (factsMethod.Body is not null)
+            Walk(factsMethod.Body);
+        var fallback = new Dictionary<string, Node>(StringComparer.Ordinal);
+        var entityAction = entity.Actions.Concat(entity.Stages.SelectMany(stage => stage.Actions))
+            .FirstOrDefault(candidate => string.Equals(candidate.Name, action.Name, StringComparison.Ordinal));
+        if (entityAction is null)
+            return fallback;
+        foreach (var fact in ActionAggregateFacts.Candidates(_domain, entity, entityAction, _analysis)) {
+            var propertyName = DomainTypeMapping.ToPascalCase(fact.ParameterName);
+            if (!referenced.Contains(propertyName))
+                continue;
+            fallback[propertyName] = fact.Kind switch {
+                ActionAggregateFactKind.Count when fact.Expression is CountExpr { Body: null } => TypeReference.To(typeof(int)),
+                ActionAggregateFactKind.Count or ActionAggregateFactKind.Sum => TypeReference.To(typeof(long)),
+                _ => TypeReference.To(typeof(bool)),
+            };
+        }
+        return fallback;
+    }
+
+    private SqlValue? TryTranslateReferenceFact(Entity rootEntity, Node rootSubject, ActionAggregateFact fact,
+        IReadOnlyDictionary<string, SqlValue> parameterValues,
+        IReadOnlyDictionary<string, Entity> parameterEntities) {
+        var relationship = rootEntity.Navigations.FirstOrDefault(navigation =>
+            string.Equals(navigation.Name, fact.RelationshipName, StringComparison.Ordinal));
+        var target = relationship is null
+            ? null
+            : _domain.Types.OfType<Entity>().FirstOrDefault(candidate =>
+                string.Equals(candidate.Name, relationship.Target.TypeName, StringComparison.Ordinal));
+        if (target is null || fact.ReferenceMember is null)
+            return null;
+        var subject = new Member(rootSubject, DomainTypeMapping.ToPascalCase(fact.RelationshipName));
+        DomainExpression expression;
+        if (fact.ReferenceIsPolicy) {
+            var policy = target.Policies.Concat(target.Stages.SelectMany(stage => stage.Policies))
+                .FirstOrDefault(candidate => string.Equals(candidate.Name, fact.ReferenceMember, StringComparison.Ordinal));
+            if (policy is null)
+                return null;
+            expression = policy.Expression;
+        }
+        else {
+            expression = new PropertyAccess(fact.ReferenceMember);
+        }
+        return TryTranslateGuardValue(target, subject, expression, parameterValues, parameterEntities);
     }
 
     private Dictionary<string, Entity> ParameterEntitiesOf(Action definition) {
@@ -135,11 +227,13 @@ public sealed partial class MinimalApiGenerator {
         var authored = new Dictionary<string, Node>(StringComparer.Ordinal);
         for (var i = 0; i < action.Parameters.Count && i < actionParameters.Count; i++)
             authored[action.Parameters[i].Name] = new Variable(actionParameters[i].Name);
-        var facts = plan.Facts.ToDictionary(fact => fact.ParameterName, StringComparer.Ordinal);
         var arguments = new List<Node>();
         foreach (var parameter in plan.FactsMethod.Parameters ?? []) {
-            if (facts.TryGetValue(parameter.Name, out var fact)) {
-                arguments.Add(new Member(loaded, fact.PropertyName));
+            if (string.Equals(parameter.Name, "facts", StringComparison.Ordinal)
+                && parameter.TypeReference is NamedTypeReference factsType
+                && string.Equals(factsType.TypeName, plan.FactsTypeName, StringComparison.Ordinal)) {
+                arguments.Add(new New(new NamedTypeReference(plan.FactsTypeName),
+                    [.. plan.Facts.Select(fact => (Node)new Member(loaded, fact.PropertyName))]));
                 continue;
             }
             if (authored.TryGetValue(parameter.Name, out var argument)) {

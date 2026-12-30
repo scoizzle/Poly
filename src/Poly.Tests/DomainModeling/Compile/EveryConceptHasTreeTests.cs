@@ -290,7 +290,7 @@ public sealed class EveryConceptHasTreeTests {
             PrefixedConstraint prefixed =>
                 FlattenSyntax(entityType).Any(n => n is Constant { Value: string value }
                     && string.Equals(value, prefixed.Prefix, StringComparison.Ordinal))
-                && FlattenSyntax(entityType).Any(n => n is Member { MemberName: "NewGuid" }),
+                && FlattenSyntax(entityType).Any(n => n is Member { MemberName: "CreateVersion7" }),
             _ => false,
         };
     }

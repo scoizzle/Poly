@@ -92,6 +92,8 @@ public sealed class WorkspaceCodegenWave4Tests {
         domain Billing
         Tenant: entity key(Id) {
           Id: Text unique
+          Code: Text unique length(1, 32)
+          Rename: action (nextCode: Text) { assign Code to nextCode }
         }
         """;
 
@@ -99,6 +101,8 @@ public sealed class WorkspaceCodegenWave4Tests {
         domain Mcp
         Tenant: entity key(Id) {
           Id: Text unique
+          Code: Text unique length(1, 32)
+          Rename: action (nextCode: Text) { assign Code to nextCode }
         }
         """;
 
@@ -239,8 +243,10 @@ public sealed class WorkspaceCodegenWave4Tests {
         return (assembly, texts);
     }
 
-    private static string RunProbe(Assembly assembly, string typeName = "Wave4Probe.Probe") {
+    private static async Task<string> RunProbe(Assembly assembly, string typeName = "Wave4Probe.Probe") {
         var result = assembly.GetType(typeName)!.GetMethod("Run")!.Invoke(null, null);
+        if (result is Task<string> pending)
+            return await pending;
         return result as string ?? "";
     }
 
@@ -257,6 +263,7 @@ public sealed class WorkspaceCodegenWave4Tests {
             using System;
             using System.Linq;
             using System.Reflection;
+            using System.Threading.Tasks;
             using Billing;
             using Cutover;
             using Decomposition;
@@ -281,7 +288,7 @@ public sealed class WorkspaceCodegenWave4Tests {
                 private static T Must<T>(DomainResult<T> result) =>
                     result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
 
-                public static string Run()
+                public static async Task<string> Run()
                 {
                     var contexts = typeof(Probe).Assembly.GetTypes()
                         .Where(t => !t.IsAbstract && typeof(DbContext).IsAssignableFrom(t))
@@ -307,7 +314,7 @@ public sealed class WorkspaceCodegenWave4Tests {
                     using (var seed = new BillingDbContext(entitlementOptions))
                     {
                         seed.Database.EnsureCreated();
-                        seed.Set<Entitlement>().Add(Must(Entitlement.Create(id: "e1", limit: 10, used: 1, db: new Port())));
+                        seed.Set<Entitlement>().Add(Must(Entitlement.Create(id: "e1", limit: 10, used: 1)));
                         seed.SaveChanges();
                     }
                     using var quotaConnection = new SqliteConnection("Data Source=:memory:");
@@ -328,11 +335,11 @@ public sealed class WorkspaceCodegenWave4Tests {
                             || entityType.FindProperty("BillingEntitlementAccess") is not null)
                             return "injected access port was mapped as a column";
                         var adapter = new BillingEntitlementAccessAdapter(entitlementOptions);
-                        var wired = loaded.DelegateUsage(2, adapter).GetAwaiter().GetResult();
+                        var wired = await loaded.DelegateUsageAsync(2, adapter);
                         if (!wired.IsSuccess)
                             return $"wired DelegateUsage failed: {wired.ErrorMessage}";
-                        var missing = verify.QuotaMeters.Single(entity => entity.Id == "q2")
-                            .DelegateUsage(1, adapter).GetAwaiter().GetResult();
+                        var missing = await verify.QuotaMeters.Single(entity => entity.Id == "q2")
+                            .DelegateUsageAsync(1, adapter);
                         if (missing.IsSuccess || missing.Error?.Kind != DomainFailureKind.MissingTarget)
                             return $"missing target was not MissingTarget: {missing.Error?.Kind}";
                     }
@@ -341,7 +348,7 @@ public sealed class WorkspaceCodegenWave4Tests {
             }
             """;
         var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
-        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        await Assert.That(await RunProbe(assembly)).IsEqualTo("ok");
     }
 
     [Test]
@@ -375,8 +382,9 @@ public sealed class WorkspaceCodegenWave4Tests {
                     using var db = new BillingDbContext(options);
                     db.Database.EnsureCreated();
 
-                    // Standard unit of work: the database unique index is the authority.
-                    var first = Billing.Tenant.Create(id: "ten_rb", db: db);
+                    // Standard unit of work: the database unique index is the authority. Create emits
+                    // no probe, so both creates succeed and only SaveChanges refuses the duplicate.
+                    var first = Billing.Tenant.Create(id: "ten_rb", code: "c1");
                     if (!first.IsSuccess)
                         return $"first create failed: {first.ErrorMessage}";
                     db.Tenants.Add(first.Value);
@@ -384,12 +392,12 @@ public sealed class WorkspaceCodegenWave4Tests {
 
                     using (var failing = new BillingDbContext(options))
                     {
-                        var pending = Billing.Tenant.Create(id: "ten_fail", db: failing);
+                        var pending = Billing.Tenant.Create(id: "ten_fail", code: "c2");
                         if (!pending.IsSuccess)
                             return $"sync pending create failed: {pending.ErrorMessage}";
                         using (var other = new BillingDbContext(options))
                         {
-                            var blocker = Billing.Tenant.Create(id: "ten_fail", db: other);
+                            var blocker = Billing.Tenant.Create(id: "ten_fail", code: "c3");
                             if (!blocker.IsSuccess)
                                 return $"sync blocker create failed: {blocker.ErrorMessage}";
                             other.Tenants.Add(blocker.Value);
@@ -404,17 +412,26 @@ public sealed class WorkspaceCodegenWave4Tests {
                     }
                     using (var retry = new BillingDbContext(options))
                     {
-                        if (Billing.Tenant.Create(id: "ten_fail", db: retry).IsSuccess)
-                            return "saved duplicate bypassed the unique guard";
+                        var pending = Billing.Tenant.Create(id: "ten_fail", code: "c4");
+                        if (!pending.IsSuccess)
+                            return $"retry create failed: {pending.ErrorMessage}";
+                        retry.Tenants.Add(pending.Value);
+                        var failed = false;
+                        try { retry.SaveChanges(); }
+                        catch (DbUpdateException) { failed = true; }
+                        if (!failed)
+                            return "saved duplicate accepted on save";
                     }
 
-                    // #1589: the emitted module probes the domain-qualified entity name on IStoragePort.Exists
-                    // and leaves key state to the host database unique index.
+                    // create no longer probes the port; assign-time unique still probes the domain's entity name.
                     var registryPort = new ProbePort((entity, property, value) =>
                         entity == "Registry.Widget" && property == "Code" && value == "X");
-                    if (Registry.Widget.Create(code: "X", db: registryPort).IsSuccess)
-                        return "printed create ignored the existing unique key";
-                    var created = Registry.Widget.Create(code: "Y", db: registryPort);
+                    var duplicateCreate = Registry.Widget.Create(code: "X");
+                    if (!duplicateCreate.IsSuccess)
+                        return "printed create still probed the storage port";
+                    if (registryPort.Calls.Count != 0)
+                        return "printed create called the storage port";
+                    var created = Registry.Widget.Create(code: "Y");
                     if (!created.IsSuccess)
                         return $"registry create failed: {created.ErrorMessage}";
                     if (created.Value.Relabel(code: "X", db: registryPort).IsSuccess)
@@ -422,15 +439,19 @@ public sealed class WorkspaceCodegenWave4Tests {
                     if (!created.Value.Relabel(code: "Z", db: registryPort).IsSuccess)
                         return "printed relabel to a free key failed";
 
-                    // #1589: same-named entities in different domains probe distinct domain-qualified keys.
+                    // Same-named entities in different domains probe distinct domain-qualified keys on assign.
                     var shared = new ProbePort((entity, property, value) =>
-                        entity == "Billing.Tenant" && property == "Id" && value == "shared_1");
-                    if (Billing.Tenant.Create(id: "shared_1", db: shared).IsSuccess)
+                        entity == "Billing.Tenant" && property == "Code" && value == "shared_1");
+                    var billing = Billing.Tenant.Create(id: "b1", code: "c5");
+                    var mcp = Mcp.Tenant.Create(id: "m1", code: "c6");
+                    if (!billing.IsSuccess || !mcp.IsSuccess)
+                        return "tenant create failed";
+                    if (billing.Value.Rename(nextCode: "shared_1", db: shared).IsSuccess)
                         return "Billing.Tenant duplicate was accepted";
-                    if (!Mcp.Tenant.Create(id: "shared_1", db: shared).IsSuccess)
+                    if (!mcp.Value.Rename(nextCode: "shared_1", db: shared).IsSuccess)
                         return "Mcp.Tenant collided with Billing.Tenant";
-                    if (!shared.Calls.Contains(("Billing.Tenant", "Id", "shared_1"))
-                        || !shared.Calls.Contains(("Mcp.Tenant", "Id", "shared_1")))
+                    if (!shared.Calls.Contains(("Billing.Tenant", "Code", "shared_1"))
+                        || !shared.Calls.Contains(("Mcp.Tenant", "Code", "shared_1")))
                         return "domain-qualified unique probes missing";
 
                     return "ok";
@@ -451,7 +472,7 @@ public sealed class WorkspaceCodegenWave4Tests {
             }
             """;
         var (assembly, files) = CompileWorkspaceAssembly(compiled, probe);
-        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        await Assert.That(await RunProbe(assembly)).IsEqualTo("ok");
 
         // #1589: a prefixed identity or default(Guid) is minted by Poly and cannot collide; no ExistsWithId probe is emitted.
         var item = files["Mint/Item.cs"];
@@ -467,11 +488,11 @@ public sealed class WorkspaceCodegenWave4Tests {
 
         // The simulator still enforces domain-qualified uniqueness and rolls back duplicates.
         var simulator = new WorkspaceSimulator(compiled);
-        var billingTenant = simulator.Create("billing", "Tenant", new Dictionary<string, object?> { ["id"] = "shared_1" });
+        var billingTenant = simulator.Create("billing", "Tenant", new Dictionary<string, object?> { ["id"] = "shared_1", ["code"] = "c1" });
         await Assert.That(billingTenant.Succeeded).IsTrue();
-        var billingDuplicate = simulator.Create("billing", "Tenant", new Dictionary<string, object?> { ["id"] = "shared_1" });
+        var billingDuplicate = simulator.Create("billing", "Tenant", new Dictionary<string, object?> { ["id"] = "shared_1", ["code"] = "c2" });
         await Assert.That(billingDuplicate.Succeeded).IsFalse();
-        var mcpTenant = simulator.Create("mcp", "Tenant", new Dictionary<string, object?> { ["id"] = "shared_1" });
+        var mcpTenant = simulator.Create("mcp", "Tenant", new Dictionary<string, object?> { ["id"] = "shared_1", ["code"] = "c3" });
         await Assert.That(mcpTenant.Succeeded).IsTrue();
     }
 
@@ -528,7 +549,7 @@ public sealed class WorkspaceCodegenWave4Tests {
             }
             """;
         var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
-        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        await Assert.That(await RunProbe(assembly)).IsEqualTo("ok");
 
         var contractType = assembly.GetType("Claims.Contract")!;
         var claimType = assembly.GetType("Claims.Claim")!;

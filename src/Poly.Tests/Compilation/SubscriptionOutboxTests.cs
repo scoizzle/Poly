@@ -196,6 +196,39 @@ public sealed class SubscriptionOutboxTests {
     }
 
     [Test]
+    public async Task BoundaryWorkspace_SchemaIdCoversOutboxAndInboxTables_InlineDoesNot() {
+        var compiled = Compile(boundary: true);
+        var producer = compiled.Documents.Single(document => document.DomainName == "Producer");
+        var consumer = compiled.Documents.Single(document => document.DomainName == "Consumer");
+        var producerInput = SchemaIdInputFor(producer);
+        var consumerInput = SchemaIdInputFor(consumer);
+        await Assert.That(producerInput).Contains("table SubscriptionOutbox");
+        await Assert.That(producerInput).Contains("column SubscriptionOutbox SubscriptionId ");
+        await Assert.That(producerInput).Contains("primary-key SubscriptionOutbox PK_SubscriptionOutbox cols=SubscriptionId,ProducerEntity,ProducerKey,ProducerVersion");
+        await Assert.That(producerInput).Contains("index SubscriptionOutbox IX_SubscriptionOutbox_SubscriptionId_ProducerEntity_Delivered_DeadLettered_ProducerKey_ProducerVersion");
+        await Assert.That(producerInput).DoesNotContain("SubscriptionInbox");
+        await Assert.That(consumerInput).Contains("table SubscriptionInbox");
+        await Assert.That(consumerInput).Contains("column SubscriptionInbox IdempotencyKey ");
+        await Assert.That(consumerInput).Contains("primary-key SubscriptionInbox PK_SubscriptionInbox cols=IdempotencyKey");
+        await Assert.That(consumerInput).DoesNotContain("SubscriptionOutbox");
+
+        var inline = Compile(boundary: false);
+        var inlineProducer = inline.Documents.Single(document => document.DomainName == "Producer");
+        var inlineInput = SchemaIdInputFor(inlineProducer);
+        await Assert.That(inlineInput).DoesNotContain("SubscriptionOutbox");
+        await Assert.That(inlineInput).DoesNotContain("SubscriptionInbox");
+
+        static string SchemaIdInputFor(CompileResult compiled) {
+            var domain = compiled.Domain!;
+            var analysis = compiled.Analysis!;
+            var storage = analysis.GetMetadata<StorageMappingMetadata>(domain)!.Storage;
+            var behavior = BehaviorMetadata.From(domain, analysis);
+            var aggregate = analysis.GetMetadata<OwnershipAggregateMetadata>(domain)!.Aggregate;
+            return new MinimalApiGenerator(domain, analysis, storage, behavior, aggregate).SchemaIdInput();
+        }
+    }
+
+    [Test]
     public async Task OutboxIdempotencyKey_MatchesCanonicalProducerChangeIdentity() {
         var key = SubscriptionOutboxFacts.IdempotencyKey("Producer", "sub:Producer.Tracker.-.run.stage.Published", "Run", "r1", 2);
         await Assert.That(key).IsEqualTo("8:producer42:sub:Producer.Tracker.-.run.stage.Published3:Run2:r11:2");

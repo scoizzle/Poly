@@ -181,6 +181,58 @@ public sealed class CrossDomainDirectCallAnalysisTests {
     }
 
     [Test]
+    public async Task ExternalContract_OutboundOperation_RemainsSurfaceMetadata_WithoutNotBoundPort() {
+        const string dsl = """
+            domain Shop
+
+            Mailer: contract external mailer v1 {
+              Message: value { To: Text }
+              Send: outbound operation Message
+            }
+
+            Order: entity {
+              Id: Text
+              Notify: action (message: Message) { }
+            }
+            """;
+        var result = Compile(("shop.poly", dsl));
+        var document = Document(result, "shop.poly");
+        await Assert.That(document.Succeeded).IsTrue().Because(Diagnostics(result));
+        var contract = document.Domain!.ImportedContracts.Single();
+        var endpoint = contract.Endpoints.Single();
+        await Assert.That(endpoint.Name).IsEqualTo("Send");
+        await Assert.That(endpoint.Kind).IsEqualTo(ContractEndpointKind.Operation);
+        await Assert.That(endpoint.Direction).IsEqualTo(ContractEndpointDirection.Outbound);
+        var emitted = document.Files.Select(file => file.Source).ToList();
+        await Assert.That(emitted.Any(source =>
+            source.Contains("IMailerOperations", StringComparison.Ordinal)
+            || source.Contains("is not bound in this workspace", StringComparison.Ordinal))).IsFalse();
+    }
+
+    [Test]
+    public async Task RefParameter_ForwardedToLocalAction_Compiles() {
+        const string consumer = """
+            domain Consumer
+            uses authoring
+
+            Feed: entity {
+              Id: Text
+              TitleCopy: Text default("")
+              Go: action (run: ProposalRef) {
+                invoke Helper(other: run)
+              }
+              Helper: action (other: ProposalRef) {
+                assign TitleCopy to other.Title
+                invoke other.Noop
+              }
+            }
+            """;
+        var result = Compile(("authoring.poly", Producer), ("consumer.poly", consumer));
+        var document = Document(result, "consumer.poly");
+        await Assert.That(document.Succeeded).IsTrue().Because(Diagnostics(result));
+    }
+
+    [Test]
     public async Task DirectRelationship_InvokeInternalAction_FailsWithClearError() {
         const string consumer = """
             domain Consumer

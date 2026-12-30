@@ -9,26 +9,16 @@ namespace Crm;
 internal class Line
 {
     private Line() { }
-    private Line(long qty, decimal unitPrice, Crm.Product product, Crm.Opportunity opportunity)
+    private Line(long qty, decimal unitPrice, Crm.Product product)
     {
         this.Qty = qty;
         this.UnitPrice = unitPrice;
         this.Product = product;
-        this.Opportunity = opportunity;
     }
     public long Qty { get; private set; }
     public decimal UnitPrice { get; private set; }
-    public Crm.Product Product { get; private set; } = null!;
-    public Crm.Opportunity Opportunity { get; private set; } = null!;
-    internal void AttachProduct(Crm.Product child)
-    {
-        this.Product = child;
-    }
-    internal void AttachOpportunity(Crm.Opportunity child)
-    {
-        this.Opportunity = child;
-    }
-    internal static DomainResult<Line> Create(long qty, decimal unitPrice, Crm.Product product, Crm.Opportunity opportunity)
+    internal Crm.Product Product { get; private set; } = null!;
+    internal static DomainResult<Line> Create(long qty, decimal unitPrice, Crm.Product product, Opportunity opportunity)
     {
         if (qty < 1L)
         {
@@ -54,7 +44,7 @@ internal class Line
         {
             return DomainResult<Line>.Failure(DomainFailure.Required("'opportunity' is required.", "Line.opportunity"));
         }
-        var __created = new Line(qty, unitPrice, product, opportunity);
+        var __created = new Line(qty, unitPrice, product);
         opportunity.AttachLines(__created);
         return DomainResult<Line>.Success(__created);
     }

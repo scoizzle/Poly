@@ -64,7 +64,7 @@ public class InvoicingSampleTests {
 
         await Seed(oracle);
         using (var duplicate = await Post(oracle, "/api/customers/ACME/draftinvoice", Draft))
-            await ExpectProblem(duplicate, 409, "Unique", "Customer.DraftInvoice.Invoice.Number", null);
+            await ExpectProblem(duplicate, 409, "Unique", "Invoice.Number", null);
 
         using (var empty = await Post(oracle, $"{Invoice}/issue", "{}"))
             await ExpectProblem(empty, 422, "Policy", "Invoice.Issue", "HasLines");

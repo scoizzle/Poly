@@ -228,7 +228,6 @@ public sealed partial class DomainModuleLowering {
                 string.Equals(candidate.Name, entity.Name, StringComparison.Ordinal));
             if (type is null)
                 continue;
-            var keyNames = keyProperties.Select(static property => property.Name).ToList();
             var createMethods = new List<string>();
             var methods = type.Methods ?? [];
             var bodyOfCreate = ActionBodyPrefix + "Create";
@@ -238,30 +237,6 @@ public sealed partial class DomainModuleLowering {
                 createMethods.Add("Create");
             if (methods.Any(method => string.Equals(method.Name, ActionStateCreateMethodName, StringComparison.Ordinal)))
                 createMethods.Add(ActionStateCreateMethodName);
-
-            // A single declared key whose property already carries an explicit unique constraint emits
-            // the storage unique guard (ExistsWith{Property}); the declared-key probe would repeat the
-            // same synchronous Any query on every create.
-            if (keyProperties.Count == 1
-                && !IsPolyMintedKeyProperty(keyProperties[0])
-                && keyProperties[0].Constraints.OfType<UniqueConstraint>().Any())
-                continue;
-
-            foreach (var methodName in createMethods) {
-                var method = methods.First(candidate =>
-                    string.Equals(candidate.Name, methodName, StringComparison.Ordinal));
-                var guard = DeclaredKeyCreateGuard(entity, keyProperties, type, method, domain, portType, keyNames);
-                if (guard is null)
-                    continue;
-                contributions.Add(new MethodContribution(
-                    "storage.key",
-                    entity.Name,
-                    methodName,
-                    ContributionPlacement.BeforeConstruction,
-                    [new ContributedParameter("db", portType, ThreadToCallers: true)],
-                    Statements: [guard],
-                    Provenance: $"{entity.Name}.{methodName} declared key({"(" + string.Join(", ", keyNames) + ")"})"));
-            }
 
             foreach (var method in methods) {
                 if (createMethods.Contains(method.Name, StringComparer.Ordinal))
@@ -286,69 +261,6 @@ public sealed partial class DomainModuleLowering {
         || (property.Type.TypeName is "Text" or "String" or "Uuid" or "Guid"
             && property.Constraints.OfType<DefaultValueConstraint>()
                 .Any(static c => c.Expression is PropertyAccess { Name: "Guid" }));
-
-    private static Node? DeclaredKeyCreateGuard(
-        Entity entity,
-        IReadOnlyList<Property> keyProperties,
-        TypeDefinitionNode type,
-        MethodDefinitionNode method,
-        Domain domain,
-        Node portType,
-        IReadOnlyList<string> keyNames) {
-        if (keyProperties.Any(IsPolyMintedKeyProperty))
-            return null;
-        var canonicalValues = new List<Node>(keyProperties.Count);
-        var presence = new List<Node>();
-        for (var i = 0; i < keyProperties.Count; i++) {
-            var property = keyProperties[i];
-            var camel = DomainTypeMapping.ToCamelCase(property.Name);
-            var slotKind = EntityStructureAnalyzer.SlotKindFor(property);
-            Node value;
-            if (slotKind is CreateSlotKind.Optional or CreateSlotKind.Required) {
-                var parameter = method.Parameters?.FirstOrDefault(candidate =>
-                    string.Equals(candidate.Name, camel, StringComparison.Ordinal))
-                    ?? throw new InvalidOperationException(
-                        $"Declared key property '{entity.Name}.{property.Name}' has no Create parameter on '{method.Name}'.");
-                value = parameter;
-                if (slotKind == CreateSlotKind.Optional)
-                    presence.Add(new NotEqual(parameter, new Constant(null)));
-            }
-            else {
-                value = new Variable(EffectiveLocalName(property.Name));
-            }
-            var propertyDef = type.Properties?.FirstOrDefault(candidate =>
-                string.Equals(candidate.Name, property.Name, StringComparison.Ordinal))
-                ?? throw new InvalidOperationException(
-                    $"Declared key property '{entity.Name}.{property.Name}' is missing from the lowered module.");
-            var typeNode = UnwrapType(propertyDef.MemberType);
-            canonicalValues.Add(DeclaredKeyCanonicalValue(
-                value, typeNode,
-                RuntimeAnalysisCache.ResolveClrType(domain, property.Type.TypeName),
-                domain.Types.OfType<EnumType>().Any(candidate =>
-                    string.Equals(candidate.Name, property.Type.TypeName, StringComparison.Ordinal))));
-        }
-        var db = new Parameter("db", portType);
-        var probe = DeclaredKeyProbeFor(
-            domain, entity, keyNames, canonicalValues, db, names: null);
-        var failure = FailureLowering.Call(new FailureLowering.Spec(
-            FailureKind.Unique,
-            new Constant(DeclaredKeyViolation(entity.Name, keyNames)),
-            DeclaredKeyPath(entity.Name, keyNames)));
-        var resultType = new NamedTypeReference("DomainResult",
-            TypeArguments: [new NamedTypeReference(entity.Name)]);
-        Node guard = new IfStatement(
-            probe.Call,
-            new Block([new Return(new Invoke(new Member(resultType, "Failure"), failure))]));
-        if (presence.Count > 0) {
-            Node condition = presence[0];
-            for (var i = 1; i < presence.Count; i++)
-                condition = new Syntactic.And(condition, presence[i]);
-            guard = new IfStatement(condition, new Block([guard]));
-        }
-        if (probe.Prelude.Count == 0)
-            return guard;
-        return new Block([.. probe.Prelude, guard], [.. probe.Variables]);
-    }
 
     internal sealed record DeclaredKeyProbe(
         Node Call, IReadOnlyList<Node> Prelude, IReadOnlyList<Node> Variables);

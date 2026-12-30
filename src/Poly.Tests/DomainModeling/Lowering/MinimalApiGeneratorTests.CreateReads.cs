@@ -32,7 +32,7 @@ public partial class MinimalApiGeneratorTests {
     }
 
     [Test]
-    public async Task CreateReads_ATargetWithACollectionOfTheChild_LoadsItBecauseCreateAttachesToIt() {
+    public async Task CreateReads_ADroppedCollectionOfTheChild_LoadsOnlyTheKeptBorrower() {
         // The child of a collection is an aggregate child, so it has no POST route today; the walk is the same one a route
         // for it would preload from.
         var compile = CompileForHost("""
@@ -48,7 +48,7 @@ public partial class MinimalApiGeneratorTests {
             """);
         var entities = compile.Domain.Types.OfType<Poly.DomainModeling.Ontology.Entity>().ToDictionary(e => e.Name);
 
-        await Assert.That(HostGenerator(compile).ReadsOfCreate(entities["Loan"]).Render()).IsEqualTo("this{}; borrower{Loans[items]{Borrower}}");
+        await Assert.That(HostGenerator(compile).ReadsOfCreate(entities["Loan"]).Render()).IsEqualTo("this{}; borrower{}");
         await Assert.That(HostGenerator(compile).Generate("Ctx")).DoesNotContain("MapPost(\"/api/loans\"");
     }
 

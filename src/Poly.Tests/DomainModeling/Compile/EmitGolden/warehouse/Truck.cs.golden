@@ -3,7 +3,6 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using Poly.Runtime;
 
 namespace Fleet;
@@ -17,37 +16,20 @@ internal enum TruckStage
 
 internal class Truck
 {
-    private readonly List<Delivery> _deliveries = new List<Delivery>();
-    private IReadOnlyList<Delivery>? _deliveriesView;
     private Truck() { }
-    private Truck(string vin, long maxLoad, long currentLoad, TruckStatus status, Fleet.Warehouse warehouse)
+    private Truck(string vin, long maxLoad, long currentLoad, TruckStatus status)
     {
         this.Vin = vin;
         this.MaxLoad = maxLoad;
         this.CurrentLoad = currentLoad;
         this.Status = status;
-        this.Warehouse = warehouse;
         this.CurrentStage = TruckStage.Idle;
     }
     public string Vin { get; private set; } = default!;
     public long MaxLoad { get; private set; }
     public long CurrentLoad { get; private set; }
     public TruckStatus Status { get; private set; }
-    public Fleet.Warehouse Warehouse { get; private set; } = null!;
-    public IReadOnlyList<Delivery> Deliveries
-    {
-        get => this._deliveriesView ?? (this._deliveriesView = this._deliveries.AsReadOnly());
-    }
     public TruckStage CurrentStage { get; private set; }
-    internal void AttachWarehouse(Fleet.Warehouse child)
-    {
-        this.Warehouse = child;
-    }
-    internal void AttachDeliveries(Delivery child)
-    {
-        this._deliveries.Add(child);
-        child.AttachTruck(this);
-    }
     internal DomainResult Load(long weight)
     {
         var __arithLeft0 = this.CurrentLoad;
@@ -75,7 +57,7 @@ internal class Truck
         return DomainResult.Success();
     }
     public bool IsOverloaded() => this.CurrentLoad > this.MaxLoad;
-    internal static DomainResult<Truck> Create(string vin, long maxLoad, Fleet.Warehouse warehouse, IStoragePort db, long? currentLoad = default, TruckStatus? status = default)
+    internal static DomainResult<Truck> Create(string vin, long maxLoad, Warehouse warehouse, long? currentLoad = default, TruckStatus? status = default)
     {
         if (vin == null)
         {
@@ -119,13 +101,8 @@ internal class Truck
         {
             return DomainResult<Truck>.Failure(DomainFailure.Required("'warehouse' is required.", "Truck.warehouse"));
         }
-        if (Truck.ExistsWithVin(db, vin))
-        {
-            return DomainResult<Truck>.Failure(DomainFailure.Unique("Unique constraint violated: 'Vin' value is already used on another 'Truck'.", "Truck.Vin"));
-        }
-        var __created = new Truck(vin, maxLoad, __currentLoad, __status, warehouse);
+        var __created = new Truck(vin, maxLoad, __currentLoad, __status);
         warehouse.AttachTrucks(__created);
         return DomainResult<Truck>.Success(__created);
     }
-    public static bool ExistsWithVin(IStoragePort db, string vin) => db.Exists("Fleet.Truck", "Vin", vin);
 }

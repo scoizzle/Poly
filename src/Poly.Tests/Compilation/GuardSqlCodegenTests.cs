@@ -161,10 +161,10 @@ public sealed class GuardSqlCodegenTests {
         await Assert.That(validateAddAfter).DoesNotContain("label.Length");
         await Assert.That(addBefore).Contains("Ledger.__ValidateAddBefore(label)");
         await Assert.That(addBefore).Contains(".Where(x => x.Id == id).Select(x => new AddBeforeLoad(x, ");
-        await Assert.That(addBefore).Contains("var result = entity.__AddBeforeWithFacts(label, loaded.NoEntries);");
+        await Assert.That(addBefore).Contains("var result = entity.__AddBeforeWithFacts(label, new LedgerAddBeforeFacts(loaded.NoEntriesCode));");
         await Assert.That(addAfter).Contains("Ledger.__ValidateAddAfter(label)");
-        await Assert.That(addAfter).Contains("var result = entity.__AddAfterWithFacts(label, loaded.NoEntries);");
-        await Assert.That(source).Contains("private sealed record AddBeforeLoad(Ledger Entity, bool NoEntries);");
+        await Assert.That(addAfter).Contains("var result = entity.__AddAfterWithFacts(label, new LedgerAddAfterFacts(loaded.NoEntriesCode));");
+        await Assert.That(source).Contains("private sealed record AddBeforeLoad(Ledger Entity, bool NoEntriesCode);");
         await Assert.That(source).DoesNotContain("GuardState");
         await Assert.That(source).DoesNotContain("guardState");
 
@@ -223,7 +223,7 @@ public sealed class GuardSqlCodegenTests {
         await Assert.That(CountOccurrences(method, ".SingleOrDefaultAsync")).IsEqualTo(1);
         await Assert.That(method).Contains(".Select(x => new AddEnumLoad(x, !x.Entries.Any(item0 => ");
         await Assert.That(method).DoesNotContain(".Include(");
-        await Assert.That(method).Contains("var result = entity.__AddEnumWithFacts(mode, tag, loaded.NoEntries);");
+        await Assert.That(method).Contains("var result = entity.__AddEnumWithFacts(mode, tag, new LedgerAddEnumFacts(loaded.NoEntriesCode));");
     }
 
     [Test]
@@ -237,7 +237,7 @@ public sealed class GuardSqlCodegenTests {
         // The single load's MissingTarget branch is reachable and precedes the entity action; the
         // constant-false guard return lives in the entity action, not after a handler retry load.
         var missingTarget = method.IndexOf("DomainFailure.MissingTarget", StringComparison.Ordinal);
-        var entityCall = method.IndexOf("var result = entity.__AddWithFacts(label, loaded.NoEntries);", StringComparison.Ordinal);
+        var entityCall = method.IndexOf("var result = entity.__AddWithFacts(label, new LedgerAddFacts(loaded.NoEntriesCode));", StringComparison.Ordinal);
         await Assert.That(missingTarget).IsGreaterThanOrEqualTo(0);
         await Assert.That(entityCall).IsGreaterThan(missingTarget);
         await Assert.That(CountOccurrences(method, "DomainFailure.MissingTarget")).IsEqualTo(1);
@@ -321,7 +321,7 @@ public sealed class GuardSqlCodegenTests {
         await Assert.That(method).DoesNotContain(".Include(");
         await Assert.That(method).DoesNotContain("AnyAsync");
         await Assert.That(CountOccurrences(method, ".SingleOrDefaultAsync")).IsEqualTo(1);
-        await Assert.That(method).Contains("var result = entity.__ChangePlanWithFacts(at, loaded.NoPlanChanges);");
+        await Assert.That(method).Contains("var result = entity.__ChangePlanWithFacts(at, new TenantChangePlanFacts(loaded.NoPlanChangesEffectiveFrom));");
     }
 
     [Test]
@@ -344,15 +344,16 @@ public sealed class GuardSqlCodegenTests {
         var source = FileSource(PartialConjunctionGuardFilter, "PartialConjunctionGuardFilterHandlers.cs");
         var method = MethodSource(source, "AddAsync(string id", "\n    }\n");
 
-        await Assert.That(method).Contains(".Include(x => x.Entries.Where(guardItem =>");
-        await Assert.That(method).Contains("guardItem.Code");
+        // `Length(note) > 0` now translates to the equivalent non-empty string test, so the
+        // whole conjunction is one projected existence fact beside the root.
+        await Assert.That(method).Contains(".Select(x => new AddLoad(x, !x.Entries.Any(item0 => ");
+        await Assert.That(method).Contains("item0.Code");
+        await Assert.That(method).Contains("item0.Note != \"\"");
         await Assert.That(method).Contains("label");
         await Assert.That(method).DoesNotContain("Length(note)");
-        await Assert.That(method).DoesNotContain(".Include(x => x.Entries)");
-        // A superset filter keeps every row the whole body can match; a row limit could keep only
-        // rows that fail the untranslated conjunct.
+        await Assert.That(method).DoesNotContain(".Include(");
         await Assert.That(method).DoesNotContain(".Take(");
-        await Assert.That(method).Contains("var result = entity.Add(label);");
+        await Assert.That(method).Contains("var result = entity.__AddWithFacts(label, new LedgerAddFacts(loaded.NoEntriesCodeLength));");
     }
 
     private const string GuardLoadShapes = """
@@ -450,7 +451,7 @@ public sealed class GuardSqlCodegenTests {
         var method = MethodSource(source, "AddRowGuardLastAsync(string id", "\n    }\n");
 
         await Assert.That(method).Contains(".Select(x => new AddRowGuardLastLoad(x, x.Rows.Count(item0 => item0.Ready == true)))");
-        await Assert.That(method).Contains("var result = entity.__AddRowGuardLastWithFacts(sliceText, loaded.RowsMatchingCount);");
+        await Assert.That(method).Contains("var result = entity.__AddRowGuardLastWithFacts(sliceText, new ReportAddRowGuardLastFacts(loaded.RowsReadyCount));");
         await Assert.That(method).DoesNotContain(".Include(");
     }
 
@@ -463,7 +464,7 @@ public sealed class GuardSqlCodegenTests {
         await Assert.That(method).Contains("var loaded = await _db.Reports.Where(x => x.Id == id).Select(x => new MarkCompleteLoad(x, !x.Problems.Any())).SingleOrDefaultAsync(ct)");
         await Assert.That(method).DoesNotContain(".Count");
         await Assert.That(method).Contains("var entity = loaded.Entity;");
-        await Assert.That(method).Contains("var result = entity.__MarkCompleteWithFacts(loaded.NoProblems);");
+        await Assert.That(method).Contains("var result = entity.__MarkCompleteWithFacts(new ReportMarkCompleteFacts(loaded.NoProblems));");
         await Assert.That(method).DoesNotContain(".Include(");
         await Assert.That(method).DoesNotContain("AsSplitQuery");
         await Assert.That(source).Contains("private sealed record MarkCompleteLoad(Report Entity, bool NoProblems);");
@@ -479,7 +480,7 @@ public sealed class GuardSqlCodegenTests {
         await Assert.That(method).Contains(", x.Problems.Any(), ");
         await Assert.That(method).Contains("x.Rows.Any(item0 => ");
         await Assert.That(method).DoesNotContain(".Count");
-        await Assert.That(method).Contains("var result = entity.__EvaluateSliceWithFacts(sliceText, loaded.NoSlices, loaded.AnyRows, loaded.AnyProblems, loaded.AnyRows2);");
+        await Assert.That(method).Contains("var result = entity.__EvaluateSliceWithFacts(sliceText, new ReportEvaluateSliceFacts(loaded.NoSlicesName, loaded.AnyRowsSliceName, loaded.AnyProblems, loaded.AnyRowsSliceNameReady));");
         await Assert.That(method).DoesNotContain(".Include(");
         await Assert.That(method).DoesNotContain("AsSplitQuery");
         await Assert.That(CountOccurrences(method, ".SingleOrDefaultAsync")).IsEqualTo(1);
@@ -522,9 +523,10 @@ public sealed class GuardSqlCodegenTests {
         await Assert.That(nvarcharAdd).Contains("EF.Functions.DataLength");
         await Assert.That(nvarcharAdd).DoesNotContain(".Include(x => x.Entries)");
         var nvarcharLong = MethodSource(nvarchar, "AddLongAsync(string id", "\n    }\n");
-        await Assert.That(nvarcharLong).Contains(".Include(x => x.Entries.Where(guardItem => ");
-        await Assert.That(nvarcharLong).Contains("EF.Functions.DataLength(guardItem.Code) / 2 > 3L");
-        await Assert.That(nvarcharLong).Contains("entity.AddLong()");
+        await Assert.That(nvarcharLong).Contains(".Select(x => new AddLongLoad(x, !x.Entries.Any(item0 => ");
+        await Assert.That(nvarcharLong).Contains("EF.Functions.DataLength(item0.Code) / 2 > 3L");
+        await Assert.That(nvarcharLong).Contains("new LedgerAddLongFacts(loaded.NoEntriesLength)");
+        await Assert.That(nvarcharLong).DoesNotContain(".Include(");
 
         var varchar = FileSource(
             GuardStringColumnFixture.Replace("__COLUMN__", " column(\"CODE\", \"varchar(20)\")", StringComparison.Ordinal),

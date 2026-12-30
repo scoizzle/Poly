@@ -459,13 +459,13 @@ public sealed class SubscriptionHostIntegrationTests {
                         {
                             foreach (var (id, title) in new[] { ("r1", "hello"), ("r2", "retry"), ("r3", "slow") })
                             {
-                                var run = Run.Create(id: id, title: title, db: producerSeed);
+                                var run = Run.Create(id: id, title: title);
                                 if (!run.IsSuccess) return "seed run " + id + ": " + run.ErrorMessage;
                                 producerSeed.Runs.Add(run.Value);
                             }
                             foreach (var (id, runId) in new[] { ("t1", "r1"), ("t2", "r1"), ("t3", "other"), ("t4", "r2"), ("t5", "r3") })
                             {
-                                var tracker = Tracker.Create(id: id, runId: runId, db: consumerSeed);
+                                var tracker = Tracker.Create(id: id, runId: runId);
                                 if (!tracker.IsSuccess) return "seed tracker " + id + ": " + tracker.ErrorMessage;
                                 consumerSeed.Trackers.Add(tracker.Value);
                             }
@@ -779,13 +779,13 @@ public sealed class SubscriptionHostIntegrationTests {
                         using (var betaDb = new BetaDbContext(betaOptions))
                         using (var gammaDb = new GammaDbContext(gammaOptions))
                         {
-                            var run = Run.Create(id: "r1", title: "hi", db: alphaDb);
+                            var run = Run.Create(id: "r1", title: "hi");
                             if (!run.IsSuccess) return "seed run: " + run.ErrorMessage;
                             alphaDb.Runs.Add(run.Value);
-                            var middle = Middle.Create(id: "m1", runId: "r1", db: betaDb);
+                            var middle = Middle.Create(id: "m1", runId: "r1");
                             if (!middle.IsSuccess) return "seed middle: " + middle.ErrorMessage;
                             betaDb.Middles.Add(middle.Value);
-                            var tracker = Tracker.Create(id: "t1", middleId: "m1", db: gammaDb);
+                            var tracker = Tracker.Create(id: "t1", middleId: "m1");
                             if (!tracker.IsSuccess) return "seed tracker: " + tracker.ErrorMessage;
                             gammaDb.Trackers.Add(tracker.Value);
                             alphaDb.SaveChanges();
@@ -946,6 +946,92 @@ public sealed class SubscriptionHostIntegrationTests {
                         if (!db.Trackers.Single().Flag)
                             return "create in subscribed stage did not fire consumer";
                     }
+                    return "ok";
+                }
+            }
+            """;
+        await Assert.That(await RunProbe(compiled, probe)).IsEqualTo("ok");
+    }
+
+    [Test]
+    [Timeout(600_000)]
+    public async Task BuiltHostSubscription_CreateHookCollision_DoesNotRetryMintedId(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        const string producer = """
+            domain Producer
+            uses sqlite
+
+            public entity Run key(Id) {
+              Id: Text unique prefixed("run_")
+              Draft: stage {
+                public action Publish { transition to Published }
+              }
+              Published: stage { }
+            }
+            """;
+        const string consumer = """
+            domain Consumer
+            uses sqlite
+            uses producer
+
+            Tracker: entity key(Id) {
+              Id: Text
+              run: Run optional
+              flag: Boolean default(false)
+              when run Draft { assign flag to true }
+            }
+            """;
+        var compiled = Compile(
+            ("producer.poly", producer),
+            ("consumer.poly", consumer));
+        var probe = ProbeUsings + "using Consumer;\nusing Producer;\n" + ProbeSupport + """
+            public static class Probe
+            {
+                private sealed class SqliteException(string message) : Exception(message)
+                {
+                    public int SqliteExtendedErrorCode { get; } = 2067;
+                }
+
+                private sealed class FailRunSave : Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesInterceptor
+                {
+                    public int Attempts { get; private set; }
+
+                    public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int>> SavingChangesAsync(
+                        Microsoft.EntityFrameworkCore.Diagnostics.DbContextEventData eventData,
+                        Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int> result,
+                        CancellationToken cancellationToken = default)
+                    {
+                        Attempts++;
+                        throw new DbUpdateException("save failed",
+                            new SqliteException("SQLite Error 19: 'UNIQUE constraint failed: Runs.id'."));
+                    }
+                }
+
+                public static async Task<string> Execute()
+                {
+                    using var connection = new SqliteConnection("Data Source=:memory:");
+                    connection.Open();
+                    var interceptor = new FailRunSave();
+                    var producerOptions = new DbContextOptionsBuilder<ProducerDbContext>()
+                        .UseSqlite(connection).AddInterceptors(interceptor).Options;
+                    var consumerOptions = new DbContextOptionsBuilder<ConsumerDbContext>()
+                        .UseSqlite(connection).Options;
+                    using (var setup = new ProducerDbContext(producerOptions))
+                        ProbeSupport.ExecuteScript(connection, setup.Database.GenerateCreateScript());
+                    using (var setup = new ConsumerDbContext(consumerOptions))
+                        ProbeSupport.ExecuteScript(connection, setup.Database.GenerateCreateScript());
+
+                    var assembly = typeof(Run).Assembly;
+                    var adapters = ProbeSupport.SubscriberAdapters(assembly, consumerOptions);
+                    using var db = new ProducerDbContext(producerOptions);
+                    var actions = ProbeSupport.Construct(typeof(RunActions), db, adapters.ToArray());
+                    var run = await ProbeSupport.InvokeTaskAsync(actions, "CreateAsync");
+                    if (ProbeSupport.Succeeded(run))
+                        return "create unexpectedly retried and succeeded";
+                    if (ProbeSupport.FailureKind(run) != "Unique")
+                        return "failure kind was " + ProbeSupport.FailureKind(run);
+                    if (interceptor.Attempts != 1)
+                        return "save was retried " + interceptor.Attempts + " times";
                     return "ok";
                 }
             }
@@ -1180,11 +1266,11 @@ public sealed class SubscriptionHostIntegrationTests {
                         {
                             foreach (var id in new[] { "r1", "rzero", "rcancel" })
                             {
-                                var run = Run.Create(id: id, title: id, db: producerSeed);
+                                var run = Run.Create(id: id, title: id);
                                 if (!run.IsSuccess) return "seed run " + id + ": " + run.ErrorMessage;
                                 producerSeed.Runs.Add(run.Value);
                             }
-                            var tracker = Tracker.Create(id: "t1", runId: "r1", db: consumerSeed);
+                            var tracker = Tracker.Create(id: "t1", runId: "r1");
                             if (!tracker.IsSuccess) return "seed tracker: " + tracker.ErrorMessage;
                             consumerSeed.Trackers.Add(tracker.Value);
                             producerSeed.SaveChanges();
@@ -1427,13 +1513,13 @@ public sealed class SubscriptionHostIntegrationTests {
                         {
                             foreach (var id in new[] { "r1", "r2" })
                             {
-                                var run = Run.Create(id: id, title: id, db: producerSeed);
+                                var run = Run.Create(id: id, title: id);
                                 if (!run.IsSuccess) return "seed run " + id + ": " + run.ErrorMessage;
                                 producerSeed.Runs.Add(run.Value);
                             }
                             foreach (var (id, runId) in new[] { ("t1", "r1"), ("t2", "r2") })
                             {
-                                var tracker = Tracker.Create(id: id, runId: runId, db: consumerSeed);
+                                var tracker = Tracker.Create(id: id, runId: runId);
                                 if (!tracker.IsSuccess) return "seed tracker " + id + ": " + tracker.ErrorMessage;
                                 consumerSeed.Trackers.Add(tracker.Value);
                             }
@@ -1653,19 +1739,19 @@ public sealed class SubscriptionHostIntegrationTests {
                         {
                             foreach (var id in new[] { "r1", "rFail", "rSuccess" })
                             {
-                                var run = Run.Create(id: id, title: id, db: alphaDb);
+                                var run = Run.Create(id: id, title: id);
                                 if (!run.IsSuccess) return "seed run " + id + ": " + run.ErrorMessage;
                                 alphaDb.Runs.Add(run.Value);
                             }
                             foreach (var (id, runId) in new[] { ("mFail", "rFail"), ("mSuccess", "rSuccess"), ("m1", "r1") })
                             {
-                                var middle = Middle.Create(id: id, runId: runId, db: betaDb);
+                                var middle = Middle.Create(id: id, runId: runId);
                                 if (!middle.IsSuccess) return "seed middle " + id + ": " + middle.ErrorMessage;
                                 betaDb.Middles.Add(middle.Value);
                             }
                             foreach (var (id, middleId) in new[] { ("tFail", "mFail"), ("tSuccess", "mSuccess"), ("t1", "m1") })
                             {
-                                var tracker = Tracker.Create(id: id, middleId: middleId, db: gammaDb);
+                                var tracker = Tracker.Create(id: id, middleId: middleId);
                                 if (!tracker.IsSuccess) return "seed tracker " + id + ": " + tracker.ErrorMessage;
                                 gammaDb.Trackers.Add(tracker.Value);
                             }
@@ -1918,13 +2004,13 @@ public sealed class SubscriptionHostIntegrationTests {
                         {
                             foreach (var id in new[] { "a", "b" })
                             {
-                                var run = Run.Create(id: id, db: producerSeed);
+                                var run = Run.Create(id: id);
                                 if (!run.IsSuccess) return "seed run " + id + ": " + run.ErrorMessage;
                                 producerSeed.Runs.Add(run.Value);
                             }
                             foreach (var (id, runId) in new[] { ("tA", "a"), ("tB", "b") })
                             {
-                                var tracker = Tracker.Create(id: id, runId: runId, db: consumerSeed);
+                                var tracker = Tracker.Create(id: id, runId: runId);
                                 if (!tracker.IsSuccess) return "seed tracker " + id + ": " + tracker.ErrorMessage;
                                 consumerSeed.Trackers.Add(tracker.Value);
                             }
@@ -2075,13 +2161,13 @@ public sealed class SubscriptionHostIntegrationTests {
                         {
                             foreach (var (id, title) in new[] { ("a", "bad"), ("b", "good") })
                             {
-                                var run = Run.Create(id: id, title: title, db: producerSeed);
+                                var run = Run.Create(id: id, title: title);
                                 if (!run.IsSuccess) return "seed run " + id + ": " + run.ErrorMessage;
                                 producerSeed.Runs.Add(run.Value);
                             }
                             foreach (var (id, runId) in new[] { ("tA", "a"), ("tB", "b") })
                             {
-                                var tracker = Tracker.Create(id: id, runId: runId, db: consumerSeed);
+                                var tracker = Tracker.Create(id: id, runId: runId);
                                 if (!tracker.IsSuccess) return "seed tracker " + id + ": " + tracker.ErrorMessage;
                                 consumerSeed.Trackers.Add(tracker.Value);
                             }
@@ -2294,13 +2380,13 @@ public sealed class SubscriptionHostIntegrationTests {
                         {
                             foreach (var (id, title) in new[] { ("a", "bad"), ("b", "good") })
                             {
-                                var run = Run.Create(id: id, title: title, db: producerSeed);
+                                var run = Run.Create(id: id, title: title);
                                 if (!run.IsSuccess) return "seed run " + id + ": " + run.ErrorMessage;
                                 producerSeed.Runs.Add(run.Value);
                             }
                             foreach (var (id, runId) in new[] { ("tA", "a"), ("tB", "b") })
                             {
-                                var tracker = Tracker.Create(id: id, runId: runId, db: consumerSeed);
+                                var tracker = Tracker.Create(id: id, runId: runId);
                                 if (!tracker.IsSuccess) return "seed tracker " + id + ": " + tracker.ErrorMessage;
                                 consumerSeed.Trackers.Add(tracker.Value);
                             }

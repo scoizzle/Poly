@@ -503,11 +503,11 @@ public sealed class ReadPathSqlIntegrationTests {
         await Assert.That(addEntry).Contains(".Select(x => new AddEntryLoad(x, !x.Entries.Any(item0 =>");
         await Assert.That(addEntry).Contains("item0.Code");
         await Assert.That(addEntry).DoesNotContain(".Include(");
-        await Assert.That(addEntry).Contains("entity.__AddEntryWithFacts(codeText, loaded.NoEntries)");
+        await Assert.That(addEntry).Contains("entity.__AddEntryWithFacts(codeText, new LedgerAddEntryFacts(loaded.NoEntriesCode))");
         var addKeyed = MethodSource(source, "AddKeyedAsync(string id", "\n    }\n");
         await Assert.That(addKeyed).Contains(".Select(x => new AddKeyedLoad(x, !x.Entries.Any(item0 => item0.Key != null && ");
         await Assert.That(addKeyed).DoesNotContain(".Include(");
-        await Assert.That(addKeyed).Contains("entity.__AddKeyedWithFacts(keyText, loaded.NoEntries)");
+        await Assert.That(addKeyed).Contains("entity.__AddKeyedWithFacts(keyText, new LedgerAddKeyedFacts(loaded.NoEntriesKey))");
         var append = MethodSource(source, "AppendEntryAsync(string id", "\n    }\n");
         await Assert.That(append).DoesNotContain(".Include(x => x.Entries)");
 
@@ -587,7 +587,7 @@ public sealed class ReadPathSqlIntegrationTests {
         await Assert.That(retag).Contains(".Include(x => x.Tag)");
         await Assert.That(retag).Contains(".Select(x => new RetagLoad(x, !x.Notes.Any(item0 => item0.Status != null && ");
         await Assert.That(retag).DoesNotContain(".Include(x => x.Notes");
-        await Assert.That(retag).Contains("entity.__RetagWithFacts(nextLabel, loaded.NoNotes)");
+        await Assert.That(retag).Contains("entity.__RetagWithFacts(nextLabel, new BoxRetagFacts(loaded.NoNotesStatus))");
 
         using (var context = model.NewContext()) {
             var actions = NewHandler(model, context, "BoxActions");
@@ -723,7 +723,7 @@ public sealed class ReadPathSqlIntegrationTests {
         await Assert.That(mark).Contains(".Select(x => new MarkLoad(x, !x.Rows.Any(item0 => item0.At == startAtUtc)))");
         await Assert.That(mark).DoesNotContain("== startAt)");
         await Assert.That(mark).DoesNotContain(".Include(");
-        await Assert.That(mark).Contains("entity.__MarkWithFacts(startAt, endAt, loaded.NoRows)");
+        await Assert.That(mark).Contains("entity.__MarkWithFacts(startAt, endAt, new StampMarkFacts(loaded.NoRowsAt))");
 
         var utc = new DateTime(2026, 12, 1, 12, 0, 0, DateTimeKind.Utc);
         var offset = TimeZoneInfo.Local.GetUtcOffset(utc);
@@ -915,8 +915,8 @@ public sealed class ReadPathSqlIntegrationTests {
         await Assert.That(validateAfter).DoesNotContain("label.Length");
         await Assert.That(addBefore).DoesNotContain("GuardState(");
         await Assert.That(addAfter).DoesNotContain("GuardState(");
-        await Assert.That(addBefore).Contains("entity.__AddBeforeWithFacts(label, loaded.NoEntries)");
-        await Assert.That(addAfter).Contains("entity.__AddAfterWithFacts(label, loaded.NoEntries)");
+        await Assert.That(addBefore).Contains("entity.__AddBeforeWithFacts(label, new LedgerAddBeforeFacts(loaded.NoEntriesCode))");
+        await Assert.That(addAfter).Contains("entity.__AddAfterWithFacts(label, new LedgerAddAfterFacts(loaded.NoEntriesCode))");
 
         var scenario = ParityScenario.FromDsl(GuardClientFixture.Replace("uses sqlite", "uses persistence", StringComparison.Ordinal), "GuardClientParity");
         var (simulate, _) = scenario.Run(side => {

@@ -163,19 +163,19 @@ public sealed class SubscriptionHookTests {
                     if (!created.IsSuccess) return "create failed: " + created.ErrorMessage;
                     var handler = new Handler();
                     using var cts = new CancellationTokenSource();
-                    var failed = await created.Value.FailPublish(handler, cts.Token);
+                    var failed = await created.Value.FailPublishAsync(handler, cts.Token);
                     if (failed.IsSuccess) return "guard did not fail";
                     if (handler.Calls != 0)
                         return "failed action emitted hook: " + handler.Calls;
                     if (created.Value.CurrentStage != RunStage.Draft)
                         return "failed action transitioned stage";
-                    var unwired = await created.Value.Publish(null, cts.Token);
+                    var unwired = await created.Value.PublishAsync(null, cts.Token);
                     if (unwired.IsSuccess || unwired.Error?.Kind != DomainFailureKind.MissingHandler)
                         return "unwired did not fail MissingHandler: " + unwired.Error?.Kind;
 
                     var fresh = Run.Create(id: "r2", title: "hello");
                     if (!fresh.IsSuccess) return "create2 failed";
-                    var wired = await fresh.Value.Publish(handler, cts.Token);
+                    var wired = await fresh.Value.PublishAsync(handler, cts.Token);
                     if (!wired.IsSuccess)
                         return "wired failed: " + wired.ErrorMessage;
                     if (handler.Calls != 1 || handler.SeenId != "r2" || handler.SeenVersion != 1 || handler.SeenTitle != "hello")
@@ -188,6 +188,12 @@ public sealed class SubscriptionHookTests {
                 }
             }
             """;
+        await Assert.That(source).Contains(
+            "Task<DomainResult> HandleAsync(string aggregateId, long version, string carried0, CancellationToken ct = default);");
+        await Assert.That(source).Contains("CancellationToken ct = default");
+        await Assert.That(source).Contains("await ");
+        await Assert.That(source).Contains("HandleAsync(");
+        await Assert.That(source).Contains(", ct)");
         var assembly = CompileAndLoad("ProducerHookProbe", [source, probe]);
         var runner = assembly.GetType("HookProbe.Runner")!;
         var task = (Task<string>)runner.GetMethod("Execute")!.Invoke(null, null)!;

@@ -20,6 +20,7 @@ public sealed class CollectionNavigationReadOnlyTests {
         }
         Cart: entity {
           lines: many Line
+          Add: action { create in lines { Qty: 1 } }
         }
         """;
 
@@ -30,24 +31,24 @@ public sealed class CollectionNavigationReadOnlyTests {
         var asm = Print();
         var line = ExportedCSharp.CreateEntity(asm, "Line", ("qty", 1L));
         var cart = ExportedCSharp.CreateEntity(asm, "Cart");
-        var lines = (IList)asm.GetType("Cart")!
-            .GetProperty("Lines", PrintedMembers.Any)!.GetValue(cart)!;
+        var property = asm.GetType("Cart")!.GetProperty("Lines", PrintedMembers.Any)!;
+        await Assert.That(property.GetMethod!.IsAssembly).IsTrue().Because("create-in makes the collection write-only internal");
+        var lines = (IList)property.GetValue(cart)!;
 
         lines.Add(line);
 
-        var after = (IEnumerable)asm.GetType("Cart")!
-            .GetProperty("Lines", PrintedMembers.Any)!.GetValue(cart)!;
+        var after = (IEnumerable)property.GetValue(cart)!;
         await Assert.That(after.Cast<object>().Count()).IsEqualTo(0);
     }
 
     [Test]
     public async Task CollectionNavigation_Getter_StillExposesTheAttachedChildren() {
         var asm = Print();
-        var line = ExportedCSharp.CreateEntity(asm, "Line", ("qty", 1L));
         var cart = ExportedCSharp.CreateEntity(asm, "Cart");
-        asm.GetType("Cart")!
-            .GetMethod("AttachLines", PrintedMembers.Any)!
-            .Invoke(cart, [line]);
+        var created = asm.GetType("Cart")!
+            .GetMethod("CreateLines", PrintedMembers.Any)!
+            .Invoke(cart, [1L])!;
+        await Assert.That((bool)created.GetType().GetProperty("IsSuccess")!.GetValue(created)!).IsTrue();
 
         var lines = (IEnumerable)asm.GetType("Cart")!
             .GetProperty("Lines", PrintedMembers.Any)!.GetValue(cart)!;

@@ -107,3 +107,7 @@ Poly.Extensions.Storage.StorageStringEqualityPushdown.None = 0 -> Poly.Extension
 Poly.Extensions.Storage.StorageDialect.ColumnSupportsUtf16StringLengthSql.get -> System.Func<Poly.Extensions.Storage.StorageColumn!, bool>!
 Poly.Extensions.Storage.StorageDialect.ColumnSupportsUtf16StringLengthSql.init -> void
 Poly.Extensions.Storage.StorageDialect.SupportsUtf16StringLengthSqlFor(Poly.Extensions.Storage.StorageColumn! column) -> bool
+Poly.Extensions.Storage.StorageNavigation.IsPublic.get -> bool
+Poly.Extensions.Storage.StorageNavigation.IsPublic.init -> void
+Poly.Extensions.Storage.StorageNavigation.IsEmitted.get -> bool
+Poly.Extensions.Storage.StorageNavigation.IsEmitted.init -> void

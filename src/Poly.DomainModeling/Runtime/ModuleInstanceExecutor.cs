@@ -121,10 +121,11 @@ public sealed partial class ModuleInstanceExecutor {
 
     private ModuleOutcome TracedOperation(
         string kind, string entity, string method, Func<ModuleOutcome> operation,
-        bool constraintThrows = false, bool keepConstraintMutations = false) {
+        bool constraintThrows = false, bool keepConstraintMutations = false,
+        ModuleInstance? affected = null) {
         var trace = BeginOperationTrace(kind, entity, method);
         try {
-            var outcome = Transact(operation, constraintThrows, keepConstraintMutations);
+            var outcome = Transact(operation, constraintThrows, keepConstraintMutations, affected);
             FinishOperationTrace(trace, outcome);
             return outcome;
         }
@@ -451,13 +452,91 @@ public sealed partial class ModuleInstanceExecutor {
     /// a failed <see cref="Poly.Runtime.DomainResult"/>. Create rolls the partial factory back and
     /// rethrows. Invoke from a subscription keeps the transition that fired it.
     /// </param>
+    /// <summary>
+    /// The first unique-column or declared-key duplicate across the executor's registered
+    /// instances, or null. Runs at the end of a successful unit of work so duplicates made in
+    /// the same unit and against existing rows fail with the same typed Unique failure the
+    /// database index maps to; a failure restores the whole transaction state.
+    /// </summary>
+    private ModuleFailure? UniqueFailure(ExecutorState state, ModuleInstance? affected = null) {
+        var affectedNames = new HashSet<string>(StringComparer.Ordinal);
+        for (var i = state.Registered; i < _order.Count; i++)
+            affectedNames.Add(_order[i].EntityName);
+        if (affected is not null && IsRegistered(affected))
+            affectedNames.Add(affected.EntityName);
+        if (affectedNames.Count == 0)
+            return null;
+        foreach (var entityName in affectedNames.OrderBy(name => name, StringComparer.Ordinal)) {
+            var entity = RequireEntity(entityName);
+            var effectiveProperties = DirectRelationshipFacts.GetProperties(_domain, entity, _analysis);
+            var instances = new List<ModuleInstance>();
+            foreach (var instance in _order)
+                if (string.Equals(instance.EntityName, entity.Name, StringComparison.Ordinal))
+                    instances.Add(instance);
+            foreach (var property in effectiveProperties) {
+                if (!property.Constraints.Any(static c => c is UniqueConstraint))
+                    continue;
+                var seen = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var instance in instances) {
+                    if (!instance.Bag.TryGetValue(property.Name, out var raw) || raw is null)
+                        continue;
+                    var text = CanonicalKeyText(raw);
+                    if (seen.Add(text))
+                        continue;
+                    return new ModuleFailure(
+                        FailureKind.Unique,
+                        $"Unique constraint violated: '{property.Name}' value is already used on another '{entity.Name}'.",
+                        $"{entity.Name}.{property.Name}",
+                        Guard: null);
+                }
+            }
+            if (entity.KeyProperties.Count == 0
+                || !entity.KeyProperties.All(key => effectiveProperties.Any(p => string.Equals(p.Name, key, StringComparison.Ordinal))))
+                continue;
+            var keyProps = entity.KeyProperties;
+            if (keyProps.Count == 1 && effectiveProperties.Any(p =>
+                    string.Equals(p.Name, keyProps[0], StringComparison.Ordinal)
+                    && p.Constraints.Any(static c => c is UniqueConstraint)))
+                continue;
+            var keySeen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var instance in instances) {
+                if (!keyProps.All(key => instance.Bag.TryGetValue(key, out var raw) && raw is not null))
+                    continue;
+                var values = new List<string>(keyProps.Count);
+                foreach (var key in keyProps)
+                    values.Add(CanonicalKeyText(instance.Bag[key]!));
+                var canonical = string.Join("\u0001", values);
+                if (keySeen.Add(canonical))
+                    continue;
+                var names = string.Join(", ", keyProps);
+                var path = keyProps.Count == 1 ? $"{entity.Name}.{keyProps[0]}" : entity.Name;
+                return new ModuleFailure(
+                    FailureKind.Unique,
+                    $"Unique constraint violated: '{names}' value is already used on another '{entity.Name}'.",
+                    path,
+                    Guard: null);
+            }
+        }
+        return null;
+    }
+
     private ModuleOutcome Transact(
-        Func<ModuleOutcome> operation, bool constraintThrows = false, bool keepConstraintMutations = false) {
+        Func<ModuleOutcome> operation, bool constraintThrows = false, bool keepConstraintMutations = false,
+        ModuleInstance? affected = null) {
         var state = Capture();
         try {
             var outcome = operation();
-            if (!outcome.Succeeded)
+            if (!outcome.Succeeded) {
                 Restore(state);
+                return outcome;
+            }
+            // Commit-time uniqueness: the database unique index is the authority in generated
+            // hosts; the simulator enforces the same unique columns and declared keys over the
+            // affected entity types (new rows plus the action target) against the whole unit.
+            if (UniqueFailure(state, affected) is { } uniqueness) {
+                Restore(state);
+                return ModuleOutcome.Fail(uniqueness);
+            }
             return outcome;
         }
         catch (HostException ex) {

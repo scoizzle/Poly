@@ -110,6 +110,12 @@ public sealed class CrossDomainDirectCallIntegrationTests {
           UseSeat: action (seat: SeatRef) {
             invoke seat.Use
           }
+          ForwardSeat: action (seat: SeatRef) {
+            invoke ApplySeat(forward: seat)
+          }
+          ApplySeat: action (forward: SeatRef) {
+            invoke forward.Use
+          }
           CheckSeat: action (seat: SeatRef) {
             assign Flag to seat.Available
           }
@@ -356,17 +362,16 @@ public sealed class CrossDomainDirectCallIntegrationTests {
                             ExecuteScript(connection, mcp.Database.GenerateCreateScript());
                     }
 
-                    var port = new Port();
                     using (var db = new LedgerDbContext(ledgerOptions)) {
-                        db.Set<Account>().Add(Must(Account.Create(id: "a1", db: port)));
+                        db.Set<Account>().Add(Must(Account.Create(id: "a1")));
                         db.SaveChanges();
                     }
                     using (var db = new BillingDbContext(billingOptions)) {
-                        db.Set<Entitlement>().Add(Must(Entitlement.Create(id: "e1", title: "hello", limit: 5, accountId: "a1", db: port)));
-                        db.Set<Entitlement>().Add(Must(Entitlement.Create(id: "e2", title: "zero", limit: 0, db: port)));
-                        db.Set<Entitlement>().Add(Must(Entitlement.Create(id: "e3", title: "later", limit: 10, db: port)));
-                        db.Set<Entitlement>().Add(Must(Entitlement.Create(id: "e4", title: "stage", limit: 7, db: port)));
-                        db.Set<Seat>().Add(Must(Seat.Create(org: "o1", num: "n1", db: port)));
+                        db.Set<Entitlement>().Add(Must(Entitlement.Create(id: "e1", title: "hello", limit: 5, accountId: "a1")));
+                        db.Set<Entitlement>().Add(Must(Entitlement.Create(id: "e2", title: "zero", limit: 0)));
+                        db.Set<Entitlement>().Add(Must(Entitlement.Create(id: "e3", title: "later", limit: 10)));
+                        db.Set<Entitlement>().Add(Must(Entitlement.Create(id: "e4", title: "stage", limit: 7)));
+                        db.Set<Seat>().Add(Must(Seat.Create(org: "o1", num: "n1")));
                         db.SaveChanges();
                     }
                     using (var db = new McpDbContext(mcpOptions)) {
@@ -449,9 +454,14 @@ public sealed class CrossDomainDirectCallIntegrationTests {
                         seatChecked = await new QuotaActions(db, adapter, seatAdapter).CheckSeatAsync("q1", seat);
                     if (!seatChecked.IsSuccess)
                         throw new Exception("CheckSeat failed: " + seatChecked.ErrorMessage);
+                    DomainResult seatForwarded;
+                    using (var db = new McpDbContext(mcpOptions))
+                        seatForwarded = await new QuotaActions(db, adapter, seatAdapter).ForwardSeatAsync("q1", seat);
+                    if (!seatForwarded.IsSuccess)
+                        throw new Exception("ForwardSeat failed: " + seatForwarded.ErrorMessage);
                     using (var db = new BillingDbContext(billingOptions)) {
                         var used = db.Set<Seat>().Single(entity => entity.Org == "o1" && entity.Num == "n1").Used;
-                        if (used != 1)
+                        if (used != 2)
                             throw new Exception($"composite-key action did not persist: {used}");
                     }
 

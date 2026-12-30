@@ -1,5 +1,6 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Compile;
+using Poly.DomainModeling.Meaning;
 using Poly.DomainModeling.Ontology;
 using Poly.Interpretation;
 
@@ -23,7 +24,8 @@ public sealed partial class DomainModuleLowering {
         LoweringProvenance? provenance = null,
         QuantifierHelperSink? quantifierHelpers = null,
         IReadOnlyList<SubscriptionInfo>? targetSubs = null,
-        IReadOnlyList<SubscriptionHook>? subscriptionHooks = null) {
+        IReadOnlyList<SubscriptionHook>? subscriptionHooks = null,
+        List<TypeDefinitionNode>? types = null) {
         var variants = new List<(Action Action, string? SourceStage)>();
         foreach (var action in entity.Actions)
             variants.Add((action, null));
@@ -41,13 +43,14 @@ public sealed partial class DomainModuleLowering {
                     quantifierHelpers: quantifierHelpers,
                     targetSubs: targetSubs,
                     subscriptionHooks: subscriptionHooks,
-                    validateArguments: true);
+                    validateArguments: true,
+                    types: types);
                 continue;
             }
 
             AddStageDispatchedActionMethod(entity, items, methods, stageEnumTypeName,
                 postTransitionNotifyStages, previousStageNotifyStages, domain, analysis, provenance,
-                quantifierHelpers, targetSubs, subscriptionHooks: subscriptionHooks);
+                quantifierHelpers, targetSubs, subscriptionHooks: subscriptionHooks, types: types);
         }
     }
 
@@ -67,7 +70,8 @@ public sealed partial class DomainModuleLowering {
         QuantifierHelperSink? quantifierHelpers = null,
         IReadOnlyList<SubscriptionInfo>? targetSubs = null,
         bool validateArguments = false,
-        IReadOnlyList<SubscriptionHook>? subscriptionHooks = null) {
+        IReadOnlyList<SubscriptionHook>? subscriptionHooks = null,
+        List<TypeDefinitionNode>? types = null) {
         var isVoid = action.Result is not { Members.Count: > 0 };
         var subHooks = subscriptionHooks is null
             ? []
@@ -95,7 +99,8 @@ public sealed partial class DomainModuleLowering {
             : factCandidates
                 .SelectMany(fact => fact.Occurrences.Select(occurrence => (Occurrence: occurrence, fact.ParameterName)))
                 .ToDictionary<(DomainExpression Occurrence, string ParameterName), DomainExpression, Node>(
-                    pair => pair.Occurrence, pair => new Parameter(pair.ParameterName),
+                    pair => pair.Occurrence,
+                    pair => new Member(new Variable("facts"), DomainTypeMapping.ToPascalCase(pair.ParameterName)),
                     Poly.Interpretation.ReferenceEqualityComparer.Instance);
         var body = BuildFullActionBody(entity, action, stageEnumTypeName,
             postTransitionNotifyStages, previousStageNotifyStages,
@@ -105,9 +110,18 @@ public sealed partial class DomainModuleLowering {
             aggregateFacts: factParameters);
         var realizedFacts = new List<ActionAggregateFact>();
         if (factParameters is not null) {
-            var read = new HashSet<string>(StringComparer.Ordinal);
-            CollectParameterNames(body, read);
-            realizedFacts.AddRange(factCandidates.Where(fact => read.Contains(fact.ParameterName)));
+            var readFacts = new HashSet<string>(StringComparer.Ordinal);
+            void CollectFactReads(Node node) {
+                if (node is Member { Value: Variable { Name: "facts" } } member)
+                    readFacts.Add(member.MemberName);
+                foreach (var child in node.Children) {
+                    if (child is not null)
+                        CollectFactReads(child);
+                }
+            }
+            CollectFactReads(body);
+            realizedFacts.AddRange(factCandidates.Where(fact =>
+                readFacts.Contains(DomainTypeMapping.ToPascalCase(fact.ParameterName))));
         }
         var actionPath = LoweringSourceLocations.Path(domain, action);
         var actionLocation = LoweringSourceLocations.ForAction(action);
@@ -137,8 +151,10 @@ public sealed partial class DomainModuleLowering {
         if (realizedFacts.Count > 0) {
             var factsMethodName = ActionAggregateFacts.MethodName(methodName);
             provenance?.AddMethod(entity.Name, factsMethodName, actionPath, actionLocation);
+            var factsTypeName = entity.Name + DomainTypeMapping.ToPascalCase(methodName) + "Facts";
+            _ = BuildActionFactsType(factsTypeName, realizedFacts, types);
             var wrapper = BuildAggregateFactsCall(entity, action, domain, analysis, returnType, quantifierHelpers,
-                body, realizedFacts, factsMethodName, out var factsMethodParameters);
+                body, realizedFacts, factsTypeName, factsMethodName, out var factsMethodParameters);
             provenance?.AnchorSubtree(wrapper, actionPath, actionLocation);
             AddScopedActionMethods(methods, methodName, returnType, mappedParameters, wrapper,
                 DomainAccess.Demote(
@@ -171,10 +187,31 @@ public sealed partial class DomainModuleLowering {
     /// <paramref name="factsMethodParameters"/> is the facts method's parameter list: the authored parameters its
     /// body reads, in declaration order, then the aggregates in plan order.
     /// </summary>
+    /// <summary>
+    /// The per-action facts record emitted for <paramref name="actionName"/>: one positional
+    /// <c>readonly record struct</c> whose primary-constructor parameters are the fact properties.
+    /// </summary>
+    private static TypeDefinitionNode BuildActionFactsType(
+        string typeName, IReadOnlyList<ActionAggregateFact> facts, List<TypeDefinitionNode>? types) {
+        var parameters = new List<Parameter>();
+        foreach (var fact in facts)
+            parameters.Add(new Parameter(DomainTypeMapping.ToPascalCase(fact.ParameterName), AggregateFactType(fact)));
+        var definition = new TypeDefinitionNode(
+            typeName,
+            PrimaryConstructorParameters: parameters,
+            Form: TypeDeclarationForm.Record,
+            AccessModifier: AccessModifier.Internal) {
+            IsRecordStruct = true,
+        };
+        types?.Add(definition);
+        return definition;
+    }
+
     private static Block BuildAggregateFactsCall(
         Entity entity, Action action, Domain domain, INodeMetadataProvider analysis, Node returnType,
         QuantifierHelperSink? quantifierHelpers, Block factsBody, IReadOnlyList<ActionAggregateFact> facts,
-        string factsMethodName, out List<Parameter> factsMethodParameters) {
+        string factsTypeName, string factsMethodName,
+        out List<Parameter> factsMethodParameters) {
         var read = new HashSet<string>(StringComparer.Ordinal);
         CollectParameterNames(factsBody, read);
         factsMethodParameters = action.Parameters
@@ -182,18 +219,21 @@ public sealed partial class DomainModuleLowering {
             .Select(parameter => new Parameter(parameter.Name, MapDomainTypeRef(parameter.Type, domain, analysis)))
             .ToList();
         var arguments = factsMethodParameters.Select(parameter => (Node)new Parameter(parameter.Name)).ToList();
+        var factsParameter = new Parameter("facts", new NamedTypeReference(factsTypeName));
+        factsMethodParameters.Add(factsParameter);
         var context = InlineGuardContext(action, entity, domain, analysis, new LocalNames(), returnType, action.Name,
             quantifierHelpers, aggregateFacts: null);
         var pass = new DomainExpressionLoweringPass(context);
         var nodes = new List<Node>();
         var locals = new List<Node>();
+        var factValues = new List<Node>();
         foreach (var fact in facts) {
             var lowered = pass.LowerExpression(fact.Expression, new ThisReference());
             nodes.AddRange(lowered.Statements);
             locals.AddRange(lowered.Variables);
-            arguments.Add(lowered.Value);
-            factsMethodParameters.Add(new Parameter(fact.ParameterName, AggregateFactType(fact)));
+            factValues.Add(lowered.Value);
         }
+        arguments.Add(new New(new NamedTypeReference(factsTypeName), [.. factValues]));
         nodes.Add(new Return(new Invoke(new Member(new ThisReference(), factsMethodName), [.. arguments])));
         return new Block(nodes, locals);
     }
@@ -209,6 +249,17 @@ public sealed partial class DomainModuleLowering {
     /// effects) references, so the body method declares only the parameters it actually uses and the
     /// public wrapper documents any authored parameter its body leaves unused.
     /// </summary>
+    /// <summary>True when <paramref name="node"/> reads a member through a variable with this name.</summary>
+    private static bool ContainsMemberOnNamedVariable(Node node, string name) {
+        if (node is Member { Value: Variable variable } && string.Equals(variable.Name, name, StringComparison.Ordinal))
+            return true;
+        foreach (var child in node.Children) {
+            if (child is not null && ContainsMemberOnNamedVariable(child, name))
+                return true;
+        }
+        return false;
+    }
+
     private static void CollectParameterNames(Node node, HashSet<string> into) {
         if (node is Parameter parameter)
             into.Add(parameter.Name);
@@ -236,6 +287,10 @@ public sealed partial class DomainModuleLowering {
         var hasWrapper = hasPrologue || hasSuccess || hasExtraLocals;
         var bodyParameterNames = new HashSet<string>(StringComparer.Ordinal);
         CollectParameterNames(body, bodyParameterNames);
+        foreach (var parameter in parameters) {
+            if (ContainsMemberOnNamedVariable(body, parameter.Name))
+                bodyParameterNames.Add(parameter.Name);
+        }
         var usedParameterNames = new HashSet<string>(bodyParameterNames, StringComparer.Ordinal);
         foreach (var extra in prologue ?? [])
             CollectParameterNames(extra, usedParameterNames);
@@ -339,7 +394,8 @@ public sealed partial class DomainModuleLowering {
         LoweringProvenance? provenance = null,
         QuantifierHelperSink? quantifierHelpers = null,
         IReadOnlyList<SubscriptionInfo>? targetSubs = null,
-        IReadOnlyList<SubscriptionHook>? subscriptionHooks = null) {
+        IReadOnlyList<SubscriptionHook>? subscriptionHooks = null,
+        List<TypeDefinitionNode>? types = null) {
         var representative = variants[0].Action;
         var paramSignature = DomainAnalysis.ParameterSignature(representative);
         foreach (var (action, _) in variants) {
@@ -400,7 +456,8 @@ public sealed partial class DomainModuleLowering {
                 access: ActionGroupAccess(domain, variants), provenance: provenance,
                 quantifierHelpers: quantifierHelpers,
                 targetSubs: targetSubs, subscriptionHooks: subscriptionHooks,
-                validateArguments: true);
+                validateArguments: true,
+                types: types);
             return;
         }
 

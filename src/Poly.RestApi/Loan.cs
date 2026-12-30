@@ -34,13 +34,9 @@ internal class Loan
     public DateTime DueDate { get; private set; }
     public DateTime? ReturnedAt { get; private set; }
     public long TimesRenewed { get; private set; }
-    public Library.Book Book { get; private set; } = null!;
+    internal Library.Book Book { get; private set; } = null!;
     public Patron Borrower { get; private set; } = null!;
     public LoanStage CurrentStage { get; private set; }
-    internal void AttachBook(Library.Book child)
-    {
-        this.Book = child;
-    }
     internal void AttachBorrower(Patron child)
     {
         this.Borrower = child;

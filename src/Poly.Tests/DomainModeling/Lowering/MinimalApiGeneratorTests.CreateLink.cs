@@ -33,7 +33,7 @@ public partial class MinimalApiGeneratorTests {
         await Assert.That(handlers).Contains("DomainFailure.Required(\"'course' is required.\", \"Section.course\")");
         await Assert.That(handlers).Contains("var course = await _db.Courses.SingleOrDefaultAsync(x => x.Code == courseId, ct).ConfigureAwait(false);");
         await Assert.That(handlers).Contains("DomainFailure.MissingTarget(\"Course not found.\", \"Course.code\")");
-        await Assert.That(handlers).Contains("Section.Create(cap, code!, course, _db)");
+        await Assert.That(handlers).Contains("Section.Create(cap, code!, course)");
         // Not seeded: the seed passes no link, so the section's create would only fail. Program calls the
         // handler and the handler owns the single Create call.
         await Assert.That(Regex.Matches(host, @"Section\.Create\(").Count).IsEqualTo(0);
@@ -68,7 +68,7 @@ public partial class MinimalApiGeneratorTests {
         await Assert.That(handlers).Contains("CreateAsync(string code, string? originId, string? destinationId, CancellationToken ct = default)");
         await Assert.That(handlers).Contains("var origin = await _db.Airports.SingleOrDefaultAsync(x => x.Code == originId, ct).ConfigureAwait(false);");
         await Assert.That(handlers).Contains("var destination = await _db.Airports.SingleOrDefaultAsync(x => x.Code == destinationId, ct).ConfigureAwait(false);");
-        await Assert.That(handlers).Contains("Route.Create(code!, origin, destination, _db)");
+        await Assert.That(handlers).Contains("Route.Create(code!, origin, destination)");
     }
 
     [Test]

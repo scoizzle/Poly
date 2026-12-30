@@ -39,9 +39,9 @@ internal class Account
     public long WonCount { get; private set; }
     public decimal OpenPipeline { get; private set; }
     public long ClosedTickets { get; private set; }
-    public Account? Parent { get; private set; }
+    internal Account? Parent { get; private set; }
     public Site? Hq { get; private set; }
-    public IReadOnlyList<Contact> Contacts
+    internal IReadOnlyList<Contact> Contacts
     {
         get => this._contactsView ?? (this._contactsView = this._contacts.AsReadOnly());
     }
@@ -54,10 +54,6 @@ internal class Account
         get => this._ticketsView ?? (this._ticketsView = this._tickets.AsReadOnly());
     }
     public AccountStage CurrentStage { get; private set; }
-    internal void AttachParent(Account child)
-    {
-        this.Parent = child;
-    }
     internal DomainResult<Site> CreateHq(string city, string region)
     {
         var __siteResult = Site.Create(city, region);
@@ -73,11 +69,10 @@ internal class Account
     {
         this.Hq = child;
     }
-    internal DomainResult<Contact> CreateContacts(string name, string email, IStoragePort db) => Contact.Create(name, email, this, db);
+    internal DomainResult<Contact> CreateContacts(string name, string email) => Contact.Create(name, email, this);
     internal void AttachContacts(Contact child)
     {
         this._contacts.Add(child);
-        child.AttachAccount(this);
     }
     internal DomainResult<Opportunity> CreateOpportunities(string title, decimal amount, DateOnly? closeBy = default, Contact? contact = default)
     {
@@ -151,7 +146,7 @@ internal class Account
         }
         return null;
     }
-    internal DomainResult<Contact> AddContact(string name, string email, IStoragePort db)
+    internal DomainResult<Contact> AddContact(string name, string email)
     {
         var __validationFailure0 = Account.__ValidateAddContact(name, email);
         if (__validationFailure0 != null)
@@ -162,7 +157,7 @@ internal class Account
         {
             return DomainResult<Contact>.Failure(DomainFailure.Stage("'AddContact' requires stage 'Open' on entity 'Account'.", "Account.AddContact", "Open"));
         }
-        var __create0 = this.CreateContacts(name, email, db);
+        var __create0 = this.CreateContacts(name, email);
         if (!__create0.IsSuccess)
         {
             return DomainResult<Contact>.Failure(__create0.Error!.At("Account.AddContact"));
@@ -177,7 +172,7 @@ internal class Account
         }
         return null;
     }
-    internal DomainResult<Contact> ConvertLead(Lead lead, IStoragePort db)
+    internal DomainResult<Contact> ConvertLead(Lead lead)
     {
         var __validationFailure0 = Account.__ValidateConvertLead(lead);
         if (__validationFailure0 != null)
@@ -188,7 +183,7 @@ internal class Account
         {
             return DomainResult<Contact>.Failure(DomainFailure.Stage("'ConvertLead' requires stage 'Open' on entity 'Account'.", "Account.ConvertLead", "Open"));
         }
-        var __create0 = this.CreateContacts(lead.Name, lead.Email, db);
+        var __create0 = this.CreateContacts(lead.Name, lead.Email);
         if (!__create0.IsSuccess)
         {
             return DomainResult<Contact>.Failure(__create0.Error!.At("Account.ConvertLead"));

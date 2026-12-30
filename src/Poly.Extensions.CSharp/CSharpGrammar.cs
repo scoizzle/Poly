@@ -108,6 +108,7 @@ public static class CSharpGrammar {
         CSharpTokenKind.Dot => ".",
         CSharpTokenKind.Colon => ":",
         CSharpTokenKind.Question => "?",
+        CSharpTokenKind.QuestionLBracket => "?[",
         CSharpTokenKind.Assign => "=",
         CSharpTokenKind.PlusAssign => "+=",
         CSharpTokenKind.MinusAssign => "-=",
@@ -364,6 +365,12 @@ public static class CSharpGrammar {
         b.Define("collection-element")
             .Pattern("spread").Kind(CSharpTokenKind.DotDot).Ref("expr").Commit()
             .Pattern("value").Ref("expr").Commit();
+        b.Define("anonymous-member-list")
+            .Pattern("list").Ref("anonymous-member").Repeat("anonymous-member-tail").Commit();
+        b.Define("anonymous-member-tail")
+            .Pattern("tail").Kind(CSharpTokenKind.Comma).Ref("anonymous-member").Commit();
+        b.Define("anonymous-member")
+            .Pattern("named").Value(CSharpTokenKind.Identifier, "name").Kind(CSharpTokenKind.Assign).Ref("expr").Commit();
 
         // ── statements ───────────────────────────────────────────────────────
         b.Define("block")
@@ -511,7 +518,7 @@ public static class CSharpGrammar {
         b.Define("postfix-tail")
             .Pattern("member").Kind(CSharpTokenKind.Dot).Value(CSharpTokenKind.Identifier, "name").Commit()
             .Pattern("conditional-member").Kind(CSharpTokenKind.QuestionDot).Value(CSharpTokenKind.Identifier, "name").Commit()
-            .Pattern("conditional-index").Kind(CSharpTokenKind.Question).Value(CSharpTokenKind.LBracket, "open")
+            .Pattern("conditional-index").Kind(CSharpTokenKind.QuestionLBracket)
                 .Optional(R("arg-list")).Value(CSharpTokenKind.RBracket, "close").Commit()
             .Pattern("invoke").Ref("args").Commit()
             .Pattern("generic-invoke").Ref("type-args").Ref("args").Commit()
@@ -674,6 +681,8 @@ public static class CSharpGrammar {
                 .Optional(R("collection-list")).Value(CSharpTokenKind.RBracket, "close").Commit()
             .Pattern("new").Kind(CSharpTokenKind.KwNew).Ref("type").Ref("args").Commit()
             .Pattern("new-array").Kind(CSharpTokenKind.KwNew).Ref("type").Value(CSharpTokenKind.LBracket, "open").Ref("expr").Value(CSharpTokenKind.RBracket, "close").Commit()
+            .Pattern("anonymous-object").Kind(CSharpTokenKind.KwNew).Value(CSharpTokenKind.LBrace, "open")
+                .Ref("anonymous-member-list").Value(CSharpTokenKind.RBrace, "close").Commit()
             .Pattern("lambda-ident").Optional(R("async-kw")).Value(CSharpTokenKind.Identifier, "param").Kind(CSharpTokenKind.Arrow).Ref("expr").Commit()
             .Pattern("lambda-parens").Optional(R("async-kw")).Kind(CSharpTokenKind.LParen)
                 .Optional(R("lambda-param-list")).Kind(CSharpTokenKind.RParen).Kind(CSharpTokenKind.Arrow).Ref("expr").Commit()

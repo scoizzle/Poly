@@ -28,15 +28,14 @@ internal class Warehouse
     public long Capacity { get; private set; }
     public long SafetyStock { get; private set; }
     public TruckStatus Status { get; private set; }
-    public IReadOnlyList<Truck> Trucks
+    internal IReadOnlyList<Truck> Trucks
     {
         get => this._trucksView ?? (this._trucksView = this._trucks.AsReadOnly());
     }
-    internal DomainResult<Truck> CreateTrucks(string vin, long maxLoad, IStoragePort db, long? currentLoad = default, TruckStatus? status = default) => Truck.Create(vin, maxLoad, this, db, currentLoad, status);
+    internal DomainResult<Truck> CreateTrucks(string vin, long maxLoad, long? currentLoad = default, TruckStatus? status = default) => Truck.Create(vin, maxLoad, this, currentLoad, status);
     internal void AttachTrucks(Truck child)
     {
         this._trucks.Add(child);
-        child.AttachWarehouse(this);
     }
     internal DomainResult AdjustCapacity(long delta)
     {
@@ -76,14 +75,14 @@ internal class Warehouse
         }
         return null;
     }
-    internal DomainResult<Truck> RegisterTruck(string vin, long maxLoad, IStoragePort db)
+    internal DomainResult<Truck> RegisterTruck(string vin, long maxLoad)
     {
         var __validationFailure0 = Warehouse.__ValidateRegisterTruck(vin);
         if (__validationFailure0 != null)
         {
             return DomainResult<Truck>.Failure(__validationFailure0);
         }
-        var __create0 = this.CreateTrucks(vin, maxLoad, db);
+        var __create0 = this.CreateTrucks(vin, maxLoad);
         if (!__create0.IsSuccess)
         {
             return DomainResult<Truck>.Failure(__create0.Error!.At("Warehouse.RegisterTruck"));
@@ -92,7 +91,7 @@ internal class Warehouse
     }
     public bool IsOperational() => this.Capacity > 0L;
     public bool HasCapacity() => this.Capacity > 0L;
-    internal static DomainResult<Warehouse> Create(string code, string name, string zip, long capacity, IStoragePort db, long? safetyStock = default, TruckStatus? status = default)
+    internal static DomainResult<Warehouse> Create(string code, string name, string zip, long capacity, long? safetyStock = default, TruckStatus? status = default)
     {
         if (code == null)
         {
@@ -152,11 +151,6 @@ internal class Warehouse
         {
             return DomainResult<Warehouse>.Failure(DomainFailure.Enum(string.Concat("'", __status, "' is not a valid member of TruckStatus for property 'Status'."), "Warehouse.Status"));
         }
-        if (Warehouse.ExistsWithCode(db, code))
-        {
-            return DomainResult<Warehouse>.Failure(DomainFailure.Unique("Unique constraint violated: 'Code' value is already used on another 'Warehouse'.", "Warehouse.Code"));
-        }
         return DomainResult<Warehouse>.Success(new Warehouse(code, name, zip, capacity, __safetyStock, __status));
     }
-    public static bool ExistsWithCode(IStoragePort db, string code) => db.Exists("Fleet.Warehouse", "Code", code);
 }

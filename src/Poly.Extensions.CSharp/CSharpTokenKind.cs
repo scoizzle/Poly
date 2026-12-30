@@ -157,4 +157,8 @@ public enum CSharpTokenKind {
 
     // C# 11 required member modifier.
     KwRequired,
+
+    // Null-conditional element access `?[` (adjacent tokens), distinct from a
+    // conditional expression whose true branch starts with a collection `? [`.
+    QuestionLBracket,
 }

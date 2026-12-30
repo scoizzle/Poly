@@ -12,10 +12,11 @@ namespace Poly.DomainModeling.Compile;
 /// </summary>
 /// <remarks>
 /// A surface-only contribution (empty <see cref="Bodies"/>) is an export package: a sibling
-/// domain's public contract, loaded by <c>uses &lt;id&gt;</c> and compiled away at a bind.
-/// A contribution with bodies is a library whose implementation Lower splices at a bind.
-/// Each body is a factory, called once per splice site: node id is VM metadata identity, so every
-/// splice must get fresh nodes. Load and Resolve never run a body.
+/// domain's public contract, loaded by <c>uses &lt;id&gt;</c>. Operation <c>bind</c> is removed
+/// (<c>DMCON029</c>), so <see cref="Bodies"/> is never spliced or executed; the legacy factories
+/// remain only for the #425 boundary postcondition analysis and are never run at Load or Resolve.
+/// Outbound operation endpoints are surface metadata; a host or dispatcher supplies any external
+/// operation mapping.
 /// </remarks>
 public sealed record ContractContribution(
     string LibraryId,

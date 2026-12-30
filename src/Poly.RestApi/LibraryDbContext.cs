@@ -3,14 +3,12 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
-using System.Linq;
 using Microsoft.EntityFrameworkCore;
 using Poly.Runtime;
 
 namespace Library;
 
-internal class LibraryDbContext : PolyDbContext, IStoragePort
+internal class LibraryDbContext : PolyDbContext
 {
     public LibraryDbContext(DbContextOptions<LibraryDbContext> options) : base(options) { }
     public DbSet<Book> Books
@@ -78,6 +76,7 @@ internal class LibraryDbContext : PolyDbContext, IStoragePort
             b.Property(x => x.DueDate).HasColumnName("dueDate").HasColumnType("TEXT").HasConversion(v => DateTimeInstant.ToUtc(v), v => DateTimeInstant.ToUtc(v));
             b.Property(x => x.ReturnedAt).HasColumnName("returnedAt").HasColumnType("TEXT").HasConversion(v => (v == null ? default(DateTime?) : DateTimeInstant.ToUtc(v.Value)), v => (v == null ? default(DateTime?) : DateTimeInstant.ToUtc(v.Value)));
             b.Property(x => x.TimesRenewed).HasColumnName("timesRenewed").HasColumnType("INTEGER").HasDefaultValue(0L);
+            b.HasOne(e => e.Book).WithMany();
         });
         modelBuilder.Entity<Fine>(b => {
             b.ToTable("Fines");
@@ -101,46 +100,8 @@ internal class LibraryDbContext : PolyDbContext, IStoragePort
             b.Property(x => x.PriorityAccess).HasColumnName("priorityAccess").HasColumnType("INTEGER");
             b.HasIndex(x => x.Email).IsUnique();
         });
-        modelBuilder.Entity<Loan>().HasOne(e => e.Book).WithMany().IsRequired().OnDelete(DeleteBehavior.Restrict);
-        modelBuilder.Entity<Loan>().HasOne(e => e.Borrower).WithMany(i => i.Loans).IsRequired().OnDelete(DeleteBehavior.Restrict);
-        modelBuilder.Entity<Fine>().HasOne(e => e.Patron).WithMany(i => i.Fines).IsRequired().OnDelete(DeleteBehavior.Restrict);
-    }
-    public bool Exists(string entity, string property, string value)
-    {
-        ArgumentNullException.ThrowIfNull(entity, nameof(entity));
-        ArgumentNullException.ThrowIfNull(property, nameof(property));
-        ArgumentNullException.ThrowIfNull(value, nameof(value));
-        if (entity == "Library.Book")
-        {
-            if (property == "ISBN")
-            {
-                return this.Books.Any(e => e.ISBN == value);
-            }
-            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Book'.", "property");
-        }
-        if (entity == "Library.Patron")
-        {
-            if (property == "Email")
-            {
-                return this.Patrons.Any(e => e.Email == value);
-            }
-            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Patron'.", "property");
-        }
-        if (entity == "Library.PremiumPatron")
-        {
-            if (property == "Email")
-            {
-                return this.PremiumPatrons.Any(e => e.Email == value);
-            }
-            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'PremiumPatron'.", "property");
-        }
-        throw new ArgumentException("Unknown entity '" + entity + "'.", "entity");
-    }
-    public bool ExistsKey(string entity, IReadOnlyList<string> properties, IReadOnlyList<string> values)
-    {
-        ArgumentNullException.ThrowIfNull(entity, nameof(entity));
-        ArgumentNullException.ThrowIfNull(properties, nameof(properties));
-        ArgumentNullException.ThrowIfNull(values, nameof(values));
-        throw new ArgumentException("Unknown entity '" + entity + "'.", "entity");
+        modelBuilder.Entity<Loan>().HasOne(e => e.Book).WithMany().HasForeignKey("BookId").HasPrincipalKey("Id").IsRequired().OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<Loan>().HasOne(e => e.Borrower).WithMany(i => i.Loans).HasForeignKey("BorrowerId").HasPrincipalKey("Id").IsRequired().OnDelete(DeleteBehavior.Restrict).HasAnnotation("Poly:AggregateParent", true);
+        modelBuilder.Entity<Fine>().HasOne(e => e.Patron).WithMany(i => i.Fines).HasForeignKey("PatronId").HasPrincipalKey("Id").IsRequired().OnDelete(DeleteBehavior.Restrict).HasAnnotation("Poly:AggregateParent", true);
     }
 }

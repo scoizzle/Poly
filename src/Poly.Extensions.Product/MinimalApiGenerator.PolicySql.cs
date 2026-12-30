@@ -511,12 +511,68 @@ public sealed partial class MinimalApiGenerator {
             // over every child row: `count c [where p] == 0` is `!c.Any(p)`, `count c [where p] > 0` is `c.Any(p)`.
             if (ActionAggregateFacts.TryGetEmptinessTest(comparison, out var tested, out var nonEmpty))
                 return TranslateEmptiness(entityName, subject, tested, nonEmpty);
+            if (TryTranslateStringLengthEmptiness(comparison, entityName, subject, out var lengthEmptiness))
+                return lengthEmptiness;
             var leftEnum = EnumTypeOf(comparison.Left, entityName);
             var rightEnum = EnumTypeOf(comparison.Right, entityName);
             // The other side's enum type adapts a bare member name literally.
             var left = TranslateComparisonOperand(comparison.Left, entityName, subject, rightEnum, entity);
             var right = TranslateComparisonOperand(comparison.Right, entityName, subject, leftEnum, entity);
             return CombineComparison(comparison.Kind, left, right);
+        }
+
+        private bool TryTranslateStringLengthEmptiness(Comparison comparison, string entityName, Node subject,
+            out SqlValue result) {
+            result = null!;
+            FunctionCall? length = null;
+            Literal? literal = null;
+            var kind = comparison.Kind;
+            if (comparison.Left is FunctionCall { Name: "Length", Arguments.Count: 1 } leftLength
+                && comparison.Right is Literal { Value: int or long } rightLiteral) {
+                length = leftLength;
+                literal = (Literal)comparison.Right;
+            }
+            else if (comparison.Right is FunctionCall { Name: "Length", Arguments.Count: 1 } rightLength
+                && comparison.Left is Literal { Value: int or long } leftLiteral) {
+                length = rightLength;
+                literal = (Literal)comparison.Left;
+                kind = kind switch {
+                    ComparisonKind.LessThan => ComparisonKind.GreaterThan,
+                    ComparisonKind.LessThanOrEqual => ComparisonKind.GreaterThanOrEqual,
+                    ComparisonKind.GreaterThan => ComparisonKind.LessThan,
+                    ComparisonKind.GreaterThanOrEqual => ComparisonKind.LessThanOrEqual,
+                    _ => kind,
+                };
+            }
+            if (length is null || literal is null)
+                return false;
+            var bound = Convert.ToInt64(literal.Value, System.Globalization.CultureInfo.InvariantCulture);
+            bool? empty = (kind, bound) switch {
+                (ComparisonKind.Equal, 0) or (ComparisonKind.LessThanOrEqual, 0) or (ComparisonKind.LessThan, 1) => true,
+                (ComparisonKind.NotEqual, 0) or (ComparisonKind.GreaterThan, 0) or (ComparisonKind.GreaterThanOrEqual, 1) => false,
+                _ => null,
+            };
+            if (empty is null)
+                return false;
+            var text = Translate(length.Arguments[0], entityName, subject);
+            if (text.Kind != SqlValueKind.String)
+                return false;
+            var dialect = _gen._storageModel.Dialect;
+            if (!dialect.SupportsProviderSensitiveStringSql)
+                return false;
+            if (dialect.StringEqualityPushdown == StorageStringEqualityPushdown.BinaryCollationWithLengthGuard
+                && !text.Utf16StringLengthSql)
+                return false;
+            // Length lowers over `(value ?? "")`, so an absent optional string is empty in C#.
+            Node node = empty.Value
+                ? (text.Nullable
+                    ? (Node)new SN.Or(new Equal(text.Node, new Constant(null!)), new Equal(text.Node, new Constant("")))
+                    : new Equal(text.Node, new Constant("")))
+                : (text.Nullable
+                    ? (Node)new SN.And(new NotEqual(text.Node, new Constant(null!)), new NotEqual(text.Node, new Constant("")))
+                    : new NotEqual(text.Node, new Constant("")));
+            result = new SqlValue(node, SqlValueKind.Boolean, false);
+            return true;
         }
 
         private string? EnumTypeOf(DomainExpression expression, string entityName) {

@@ -187,16 +187,15 @@ public sealed class SessionBuilder {
     }
 
     /// <summary>
-    /// Contributes one library's contract surface and, optionally, the AST implementing each
-    /// endpoint. Only a running <see cref="IDomainLibrary.Register"/> may call this: the
-    /// contribution is attributed to that library, and a second contributor for the same
-    /// contract name fails closed (one contributor per surface).
+    /// Contributes one library's contract surface and, optionally, the legacy AST factory per
+    /// endpoint (never spliced or executed after operation <c>bind</c> removal). Only a running
+    /// <see cref="IDomainLibrary.Register"/> may call this: the contribution is attributed to that
+    /// library, and a second contributor for the same contract name fails closed (one contributor per surface).
     /// </summary>
     /// <param name="surface">The exported surface. Its version is the package's, never a caller pin.</param>
     /// <param name="bodies">
-    /// Endpoint name to a factory that builds the implementation body. Lower calls it once per
-    /// splice site, so the factory must return a fresh <see cref="Block"/> with fresh node ids each time.
-    /// Never run at Load.
+    /// Legacy endpoint name to a factory that builds a body. Lower no longer splices or executes it;
+    /// boundary analysis may call it for the #425 postcondition check. It is never run at Load.
     /// </param>
     /// <param name="targets">
     /// Host targets this package is for (<c>posix</c>, <c>windows</c>). Empty declares no

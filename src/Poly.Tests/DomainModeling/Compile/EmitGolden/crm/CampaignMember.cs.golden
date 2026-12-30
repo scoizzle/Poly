@@ -9,22 +9,12 @@ namespace Crm;
 internal class CampaignMember
 {
     private CampaignMember() { }
-    private CampaignMember(Crm.Contact contact, Crm.Campaign campaign)
+    private CampaignMember(Crm.Contact contact)
     {
         this.Contact = contact;
-        this.Campaign = campaign;
     }
-    public Crm.Contact Contact { get; private set; } = null!;
-    public Crm.Campaign Campaign { get; private set; } = null!;
-    internal void AttachContact(Crm.Contact child)
-    {
-        this.Contact = child;
-    }
-    internal void AttachCampaign(Crm.Campaign child)
-    {
-        this.Campaign = child;
-    }
-    internal static DomainResult<CampaignMember> Create(Crm.Contact contact, Crm.Campaign campaign)
+    internal Crm.Contact Contact { get; private set; } = null!;
+    internal static DomainResult<CampaignMember> Create(Crm.Contact contact, Campaign campaign)
     {
         if (contact == null)
         {
@@ -34,7 +24,7 @@ internal class CampaignMember
         {
             return DomainResult<CampaignMember>.Failure(DomainFailure.Required("'campaign' is required.", "CampaignMember.campaign"));
         }
-        var __created = new CampaignMember(contact, campaign);
+        var __created = new CampaignMember(contact);
         campaign.AttachMembers(__created);
         return DomainResult<CampaignMember>.Success(__created);
     }

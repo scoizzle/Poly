@@ -568,6 +568,18 @@ public sealed class WorkspaceSimulator {
             }
             properties[key] = ProjectValue(value, new HashSet<object>(ReferenceEqualityComparer.Instance));
         }
+        if (state.Domain.Types.OfType<Entity>().FirstOrDefault(candidate =>
+                string.Equals(candidate.Name, instance.EntityName, StringComparison.Ordinal)) is { } entity) {
+            foreach (var navigation in entity.Navigations) {
+                if (related.ContainsKey(navigation.Name))
+                    continue;
+                var ids = state.Executor.LinkedTargets(navigation.Name, instance)
+                    .Select(target => target.Id)
+                    .ToList();
+                if (ids.Count > 0)
+                    related[navigation.Name] = ids;
+            }
+        }
         return new WorkspaceInstanceSnapshot(
             state.Id, instance.Id, instance.EntityName, StageOf(state.Domain, instance),
             properties,

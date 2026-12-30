@@ -19,11 +19,10 @@ internal enum VisitStage
 internal class Visit
 {
     private Visit() { }
-    private Visit(string reason, VisitState state, Clinic.Patient patient, Doctor primaryDoctor)
+    private Visit(string reason, VisitState state, Doctor primaryDoctor)
     {
         this.Reason = reason;
         this.State = state;
-        this.Patient = patient;
         this.PrimaryDoctor = primaryDoctor;
         this.CurrentStage = VisitStage.Scheduled;
         if (this.State == VisitState.CheckedIn)
@@ -45,17 +44,8 @@ internal class Visit
     }
     public string Reason { get; private set; } = default!;
     public VisitState State { get; private set; }
-    public Clinic.Patient Patient { get; private set; } = null!;
-    public Doctor PrimaryDoctor { get; private set; } = null!;
+    internal Doctor PrimaryDoctor { get; private set; } = null!;
     public VisitStage CurrentStage { get; private set; }
-    internal void AttachPatient(Clinic.Patient child)
-    {
-        this.Patient = child;
-    }
-    internal void AttachPrimaryDoctor(Doctor child)
-    {
-        this.PrimaryDoctor = child;
-    }
     internal static DomainFailure? __ValidateAssignDoctor(object? doctor)
     {
         if (doctor == null)
@@ -84,7 +74,7 @@ internal class Visit
         this.State = VisitState.CheckedIn;
         return DomainResult.Success();
     }
-    internal static DomainResult<Visit> Create(string reason, Clinic.Patient patient, Doctor primaryDoctor, VisitState? state = default)
+    internal static DomainResult<Visit> Create(string reason, Patient patient, Doctor primaryDoctor, VisitState? state = default)
     {
         if (reason == null)
         {
@@ -111,7 +101,7 @@ internal class Visit
         {
             return DomainResult<Visit>.Failure(DomainFailure.Required("'primaryDoctor' is required.", "Visit.primaryDoctor"));
         }
-        var __created = new Visit(reason, __state, patient, primaryDoctor);
+        var __created = new Visit(reason, __state, primaryDoctor);
         patient.AttachVisits(__created);
         return DomainResult<Visit>.Success(__created);
     }

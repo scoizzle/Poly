@@ -33,7 +33,7 @@ public class DbContextDefaultValueTests {
 
         var carrier = model.Assembly.GetTypes().Single(t => t.Name == "Carrier");
         var create = carrier.GetMethod("Create", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)!;
-        var result = create.Invoke(null, ["AB", model.Db, false, null, null])!;
+        var result = create.Invoke(null, ["AB", false, null, null])!;
         await Assert.That((bool)result.GetType().GetProperty("IsSuccess")!.GetValue(result)!).IsTrue();
 
         model.Db.Add(result.GetType().GetProperty("Value")!.GetValue(result)!);

@@ -39,9 +39,9 @@ using (var scope = app.Services.CreateScope())
     }
 }
 
-app.MapGet("/api/books", async (TDbCtx db) => await db.Books.AsNoTracking().Select(__row => new BookReadDto(__row.Stock, __row.Pages)).ToListAsync().ConfigureAwait(false));
+app.MapGet("/api/books", async (TDbCtx db) => await db.Books.AsNoTracking().Select(row => new BookReadDto(row.Stock, row.Pages)).ToListAsync().ConfigureAwait(false));
 
-app.MapGet("/api/books/{id}", async (int id, TDbCtx db) => (await db.Books.AsNoTracking().Where(__row => Microsoft.EntityFrameworkCore.EF.Property<int>(__row, "Id") == id).Select(__row => new BookReadDto(__row.Stock, __row.Pages)).FirstOrDefaultAsync().ConfigureAwait(false) is BookReadDto book ? Results.Ok(book) : StatusProblem(404, "Not Found")));
+app.MapGet("/api/books/{id}", async (int id, TDbCtx db) => (await db.Books.AsNoTracking().Where(row => Microsoft.EntityFrameworkCore.EF.Property<int>(row, "Id") == id).Select(row => new BookReadDto(row.Stock, row.Pages)).FirstOrDefaultAsync().ConfigureAwait(false) is BookReadDto book ? Results.Ok(book) : StatusProblem(404, "Not Found")));
 
 app.MapPost("/api/books", async (BookDto dto, TDbCtx db, BookActions actions) => {
     if (dto.Stock == null)
@@ -156,10 +156,10 @@ app.Run();
 
 internal class BookReadDto
 {
-    public BookReadDto(long v0, long v1)
+    public BookReadDto(long stock, long pages)
     {
-        this.Stock = v0;
-        this.Pages = v1;
+        this.Stock = stock;
+        this.Pages = pages;
     }
     public long Stock { get; }
     public long Pages { get; }

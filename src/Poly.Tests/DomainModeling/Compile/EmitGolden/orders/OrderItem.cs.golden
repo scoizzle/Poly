@@ -17,11 +17,7 @@ internal class OrderItem
     }
     public string Sku { get; private set; } = default!;
     public long Qty { get; private set; }
-    public Logistics.Order Order { get; private set; } = null!;
-    internal void AttachOrder(Logistics.Order child)
-    {
-        this.Order = child;
-    }
+    internal Logistics.Order Order { get; private set; } = null!;
     internal static DomainResult<OrderItem> Create(string sku, long qty, Logistics.Order order)
     {
         if (sku == null)
@@ -44,8 +40,6 @@ internal class OrderItem
         {
             return DomainResult<OrderItem>.Failure(DomainFailure.Required("'order' is required.", "OrderItem.order"));
         }
-        var __created = new OrderItem(sku, qty, order);
-        order.AttachItems(__created);
-        return DomainResult<OrderItem>.Success(__created);
+        return DomainResult<OrderItem>.Success(new OrderItem(sku, qty, order));
     }
 }

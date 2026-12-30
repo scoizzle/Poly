@@ -15,19 +15,13 @@ internal enum FolioStage
 internal class Folio
 {
     private Folio() { }
-    private Folio(decimal balance, Hotel.Reservation reservation)
+    private Folio(decimal balance)
     {
         this.Balance = balance;
-        this.Reservation = reservation;
         this.CurrentStage = FolioStage.Open;
     }
     public decimal Balance { get; private set; }
-    public Hotel.Reservation Reservation { get; private set; } = null!;
     public FolioStage CurrentStage { get; private set; }
-    internal void AttachReservation(Hotel.Reservation child)
-    {
-        this.Reservation = child;
-    }
     internal DomainResult PostRoomNight(decimal amount)
     {
         if (this.CurrentStage != FolioStage.Open)
@@ -109,7 +103,7 @@ internal class Folio
     }
     public bool HasBalance() => this.Balance > 0L;
     public bool IsSettled() => this.Balance == 0L;
-    internal static DomainResult<Folio> Create(Hotel.Reservation reservation, decimal? balance = default)
+    internal static DomainResult<Folio> Create(Reservation reservation, decimal? balance = default)
     {
         var __balance = balance ?? 0m;
         if (__balance < 0m)
@@ -124,7 +118,7 @@ internal class Folio
         {
             return DomainResult<Folio>.Failure(DomainFailure.Required("'reservation' is required.", "Folio.reservation"));
         }
-        var __created = new Folio(__balance, reservation);
+        var __created = new Folio(__balance);
         reservation.AttachFolio(__created);
         return DomainResult<Folio>.Success(__created);
     }

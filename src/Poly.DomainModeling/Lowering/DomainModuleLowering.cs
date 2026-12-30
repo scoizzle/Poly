@@ -101,6 +101,8 @@ public sealed partial class DomainModuleLowering {
         // ── Relationships ─────────────────────────────────────────
         AddNavigationMembers(entity, domain, domainRelationships, metadata, subscriberSubs,
             props, fields, methods);
+        if (NeedsCreatedChildCapture(entity, metadata.GetModuleMetadata<NavigationPlanMetadata>()))
+            AddCreatedChildCaptureMembers(fields, methods);
         var subscriptionHooks = SubscriptionHooksForEntity(domain, entity);
         if (subscriptionHooks.Count > 0)
             fields.Add(new FieldDefinitionNode(
@@ -129,7 +131,7 @@ public sealed partial class DomainModuleLowering {
         var quantifierHelpers = new QuantifierHelperSink();
         AddActionMethods(entity, methods, stageEnumTypeName, postTransitionNotifyStages,
             previousStageNotifyStages, domain, metadata, provenance,
-            quantifierHelpers, targetSubs, subscriptionHooks);
+            quantifierHelpers, targetSubs, subscriptionHooks, typeDefs);
 
         // ── Policies as bool methods ──────────────────────────────
         AddPolicyMethods(entity, domain, metadata, methods, policyBodies, provenance, quantifierHelpers);
@@ -138,7 +140,7 @@ public sealed partial class DomainModuleLowering {
         // ── Notify dispatch and handlers ──────────────────────────
         var defersCreationNotifications = DefersCreationNotifications(entity, esm, postTransitionNotifyStages);
         AddSubscriptionRegistry(targetSubs, stageEnumTypeName, handlerNames, fields, methods,
-            defersCreationNotifications, domain, entity, provenance);
+            defersCreationNotifications, domain, entity, metadata, provenance);
         AddSubscriptionHandlers(entity, domain, metadata, esm, subscriberSubs, handlerNames,
             postTransitionNotifyStages, previousStageNotifyStages, stageEnumTypeName,
             subscriptionBodies, methods, provenance);
@@ -157,7 +159,7 @@ public sealed partial class DomainModuleLowering {
         // no-op Notify(string) (Fleet dogfood).
 
         // ── InitializeSubscriptions — for post-load subscription wiring ──
-        AddSubscriptionInitializer(subscriberSubs, methods, domain, entity, provenance);
+        AddSubscriptionInitializer(subscriberSubs, methods, domain, entity, metadata, provenance);
 
         if (DirectRelationshipFacts.GetProperties(domain, entity, metadata).Any(p => p.Constraints.OfType<UniqueConstraint>().Any())) {
             methods.Add(EnsureUniqueAssignMethod(entity, domain, metadata));

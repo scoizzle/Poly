@@ -588,27 +588,53 @@ public static class PolyRuntimeStorage
 {
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, System.Reflection.PropertyInfo?> IntProperties = new();
 
+    private const int MaxMintedIdRetries = 5;
+
+    public static System.Threading.Tasks.Task<DomainFailure?> SaveAsync(
+        Microsoft.EntityFrameworkCore.DbContext db,
+        string entity,
+        object? key,
+        System.Threading.CancellationToken ct,
+        string[] uniqueColumns,
+        string[] uniqueIndexes) =>
+        SaveAsync(db, entity, key, ct, uniqueColumns, uniqueIndexes, System.Array.Empty<string>());
+
     public static async System.Threading.Tasks.Task<DomainFailure?> SaveAsync(
         Microsoft.EntityFrameworkCore.DbContext db,
         string entity,
         object? key,
         System.Threading.CancellationToken ct,
         string[] uniqueColumns,
-        string[] uniqueIndexes) {
-        try {
-            await db.SaveChangesAsync(ct).ConfigureAwait(false);
-            return null;
+        string[] uniqueIndexes,
+        string[] mintedColumns) {
+        if (IsInMemory(db)) {
+            var inMemoryFailure = await InMemoryUniqueFailureAsync(db, uniqueColumns, uniqueIndexes, ct).ConfigureAwait(false);
+            if (inMemoryFailure != null) {
+                db.ChangeTracker.Clear();
+                return inMemoryFailure;
+            }
         }
-        catch (Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException) {
-            db.ChangeTracker.Clear();
-            return DomainFailure.Conflict($"Concurrency conflict on '{entity}' '{key}': the row changed after this request read it, so the request was not applied; retry it.");
-        }
-        catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) {
-            return MapUpdateFailure(db, entity, ex, uniqueColumns, uniqueIndexes);
-        }
-        catch (System.Exception) {
-            db.ChangeTracker.Clear();
-            throw;
+        for (var attempt = 0; ; attempt++) {
+            try {
+                await db.SaveChangesAsync(ct).ConfigureAwait(false);
+                return null;
+            }
+            catch (Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException) {
+                db.ChangeTracker.Clear();
+                return DomainFailure.Conflict($"Concurrency conflict on '{entity}' '{key}': the row changed after this request read it, so the request was not applied; retry it.");
+            }
+            catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) {
+                var mintedOffset = FindMintedColumn(ex, mintedColumns);
+                if (mintedOffset >= 0 && attempt < MaxMintedIdRetries
+                    && (db is not PolyDbContext retryPolicy || retryPolicy.AllowMintedIdRetry)
+                    && ReassignMintedColumn(db, mintedColumns, mintedOffset))
+                    continue;
+                return MapUpdateFailure(db, entity, ex, uniqueColumns, uniqueIndexes);
+            }
+            catch (System.Exception) {
+                db.ChangeTracker.Clear();
+                throw;
+            }
         }
     }
 
@@ -617,22 +643,365 @@ public static class PolyRuntimeStorage
         string entity,
         object? key,
         string[] uniqueColumns,
-        string[] uniqueIndexes) {
-        try {
-            db.SaveChanges();
-            return null;
+        string[] uniqueIndexes) =>
+        Save(db, entity, key, uniqueColumns, uniqueIndexes, System.Array.Empty<string>());
+
+    public static DomainFailure? Save(
+        Microsoft.EntityFrameworkCore.DbContext db,
+        string entity,
+        object? key,
+        string[] uniqueColumns,
+        string[] uniqueIndexes,
+        string[] mintedColumns) {
+        if (IsInMemory(db)) {
+            var inMemoryFailure = InMemoryUniqueFailure(db, uniqueColumns, uniqueIndexes);
+            if (inMemoryFailure != null) {
+                db.ChangeTracker.Clear();
+                return inMemoryFailure;
+            }
         }
-        catch (Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException) {
-            db.ChangeTracker.Clear();
-            return DomainFailure.Conflict($"Concurrency conflict on '{entity}' '{key}': the row changed after this request read it, so the request was not applied; retry it.");
+        for (var attempt = 0; ; attempt++) {
+            try {
+                db.SaveChanges();
+                return null;
+            }
+            catch (Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException) {
+                db.ChangeTracker.Clear();
+                return DomainFailure.Conflict($"Concurrency conflict on '{entity}' '{key}': the row changed after this request read it, so the request was not applied; retry it.");
+            }
+            catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) {
+                var mintedOffset = FindMintedColumn(ex, mintedColumns);
+                if (mintedOffset >= 0 && attempt < MaxMintedIdRetries
+                    && (db is not PolyDbContext retryPolicy || retryPolicy.AllowMintedIdRetry)
+                    && ReassignMintedColumn(db, mintedColumns, mintedOffset))
+                    continue;
+                return MapUpdateFailure(db, entity, ex, uniqueColumns, uniqueIndexes);
+            }
+            catch (System.Exception) {
+                db.ChangeTracker.Clear();
+                throw;
+            }
         }
-        catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) {
-            return MapUpdateFailure(db, entity, ex, uniqueColumns, uniqueIndexes);
+    }
+
+    /// <summary>Matches a unique violation to a Poly-minted column (entity, table, dbColumn, property, path, violation, prefix, form).</summary>
+    private static int FindMintedColumn(
+        Microsoft.EntityFrameworkCore.DbUpdateException ex,
+        string[] mintedColumns) {
+        if (mintedColumns.Length == 0 || !IsUniqueViolation(ex))
+            return -1;
+        var normalized = UniqueIdentifyingClause(NormalizeIdentifierText(ex.InnerException!.Message));
+        for (var i = 0; i < mintedColumns.Length; i += 8) {
+            if (MatchesUniqueColumn(normalized, mintedColumns[i + 1], mintedColumns[i + 2], mintedColumns[i + 3]))
+                return i;
         }
-        catch (System.Exception) {
-            db.ChangeTracker.Clear();
-            throw;
+        return -1;
+    }
+
+    /// <summary>Mints fresh UUID v7 values for a colliding minted entity and rewrites every tracked reference to the old id.</summary>
+    private static bool ReassignMintedColumn(
+        Microsoft.EntityFrameworkCore.DbContext db,
+        string[] mintedColumns,
+        int offset) {
+        var entityName = mintedColumns[offset];
+        var propertyName = mintedColumns[offset + 3];
+        var prefix = mintedColumns[offset + 6];
+        var form = mintedColumns[offset + 7];
+        var replacements = new System.Collections.Generic.List<(string Old, string New)>();
+        var guidReplacements = new System.Collections.Generic.List<(System.Guid Old, System.Guid New)>();
+        var reassigned = 0;
+        foreach (var entry in db.ChangeTracker.Entries()) {
+            if (entry.State != Microsoft.EntityFrameworkCore.EntityState.Added)
+                continue;
+            if (!string.Equals(entry.Metadata.ClrType.Name, entityName, StringComparison.Ordinal))
+                continue;
+            var info = entry.Entity.GetType().GetProperty(propertyName,
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
+            if (info is null || !info.CanRead || !info.CanWrite)
+                continue;
+            var oldValue = info.GetValue(entry.Entity);
+            if (oldValue is null)
+                continue;
+            var newGuid = System.Guid.CreateVersion7();
+            object newValue;
+            string oldText;
+            string newText;
+            if (string.Equals(form, "prefixed", StringComparison.Ordinal)) {
+                newText = prefix + newGuid.ToString("N");
+                newValue = newText;
+                oldText = oldValue.ToString()!;
+            }
+            else if (info.PropertyType == typeof(System.Guid)) {
+                oldText = oldValue is System.Guid oldGuidValue ? oldGuidValue.ToString() : oldValue.ToString()!;
+                newText = newGuid.ToString();
+                newValue = newGuid;
+            }
+            else {
+                oldText = oldValue.ToString()!;
+                newText = newGuid.ToString();
+                newValue = newText;
+            }
+            info.SetValue(entry.Entity, newValue);
+            replacements.Add((oldText, newText));
+            if (System.Guid.TryParse(oldText, out var oldGuid)) {
+                guidReplacements.Add((oldGuid, newGuid));
+                var oldCompact = oldGuid.ToString("N");
+                if (!string.Equals(oldCompact, oldText, StringComparison.Ordinal))
+                    replacements.Add((oldCompact, newGuid.ToString("N")));
+            }
+            reassigned++;
         }
+        if (reassigned == 0)
+            return false;
+        foreach (var entry in db.ChangeTracker.Entries()) {
+            if (entry.State != Microsoft.EntityFrameworkCore.EntityState.Added
+                && entry.State != Microsoft.EntityFrameworkCore.EntityState.Modified)
+                continue;
+            foreach (var info in entry.Entity.GetType().GetProperties(
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
+                | System.Reflection.BindingFlags.Instance)) {
+                if (info.GetIndexParameters().Length != 0 || !info.CanRead || !info.CanWrite)
+                    continue;
+                if (info.PropertyType == typeof(string)) {
+                    if (info.GetValue(entry.Entity) is not string text)
+                        continue;
+                    var updated = text;
+                    foreach (var replacement in replacements) {
+                        if (replacement.Old.Length == 0)
+                            continue;
+                        updated = updated.Replace(replacement.Old, replacement.New, StringComparison.Ordinal);
+                    }
+                    if (!string.Equals(updated, text, StringComparison.Ordinal))
+                        info.SetValue(entry.Entity, updated);
+                }
+                else if (info.PropertyType == typeof(System.Guid)) {
+                    if (info.GetValue(entry.Entity) is not System.Guid value)
+                        continue;
+                    foreach (var replacement in guidReplacements) {
+                        if (value == replacement.Old) {
+                            info.SetValue(entry.Entity, replacement.New);
+                            break;
+                        }
+                    }
+                }
+                else if (info.PropertyType == typeof(System.Guid?)) {
+                    if (info.GetValue(entry.Entity) is not System.Guid value)
+                        continue;
+                    foreach (var replacement in guidReplacements) {
+                        if (value == replacement.Old) {
+                            info.SetValue(entry.Entity, replacement.New);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        db.ChangeTracker.DetectChanges();
+        return true;
+    }
+
+    private static bool IsInMemory(Microsoft.EntityFrameworkCore.DbContext db) =>
+        string.Equals(db.Database.ProviderName, "Microsoft.EntityFrameworkCore.InMemory", System.StringComparison.Ordinal);
+
+    private static async System.Threading.Tasks.Task<DomainFailure?> InMemoryUniqueFailureAsync(
+        Microsoft.EntityFrameworkCore.DbContext db, string[] uniqueColumns, string[] uniqueIndexes,
+        System.Threading.CancellationToken ct) {
+        var pending = InMemoryPendingUniques(db, uniqueColumns, uniqueIndexes, out var duplicateFailure);
+        if (duplicateFailure != null)
+            return duplicateFailure;
+        var exists = typeof(PolyRuntimeStorage).GetMethod(nameof(InMemoryExistsAsync),
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        foreach (var candidate in pending) {
+            var task = (System.Threading.Tasks.Task<bool>)exists.MakeGenericMethod(candidate.Type.ClrType).Invoke(
+                null, [db, candidate.Properties, candidate.Values, candidate.Entity, ct])!;
+            if (await task.ConfigureAwait(false))
+                return candidate.Failure;
+        }
+        return null;
+    }
+
+    private static DomainFailure? InMemoryUniqueFailure(
+        Microsoft.EntityFrameworkCore.DbContext db, string[] uniqueColumns, string[] uniqueIndexes) {
+        var pending = InMemoryPendingUniques(db, uniqueColumns, uniqueIndexes, out var duplicateFailure);
+        if (duplicateFailure != null)
+            return duplicateFailure;
+        var exists = typeof(PolyRuntimeStorage).GetMethod(nameof(InMemoryExists),
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        foreach (var candidate in pending) {
+            if ((bool)exists.MakeGenericMethod(candidate.Type.ClrType).Invoke(
+                null, [db, candidate.Properties, candidate.Values, candidate.Entity])!)
+                return candidate.Failure;
+        }
+        return null;
+    }
+
+    private sealed record InMemoryCandidate(
+        Microsoft.EntityFrameworkCore.Metadata.IEntityType Type,
+        Microsoft.EntityFrameworkCore.Metadata.IProperty[] Properties,
+        object?[] Values,
+        object Entity,
+        DomainFailure Failure);
+
+    private static System.Collections.Generic.List<InMemoryCandidate> InMemoryPendingUniques(
+        Microsoft.EntityFrameworkCore.DbContext db, string[] uniqueColumns, string[] uniqueIndexes,
+        out DomainFailure? duplicateFailure) {
+        duplicateFailure = null;
+        var pending = new System.Collections.Generic.List<InMemoryCandidate>();
+        var seen = new System.Collections.Generic.Dictionary<string, object>();
+        foreach (var entry in db.ChangeTracker.Entries()) {
+            if (entry.State != Microsoft.EntityFrameworkCore.EntityState.Added
+                && entry.State != Microsoft.EntityFrameworkCore.EntityState.Modified)
+                continue;
+            var entityType = db.Model.FindEntityType(entry.Entity.GetType());
+            if (entityType is null)
+                continue;
+            foreach (var index in entityType.GetIndexes()) {
+                if (!index.IsUnique)
+                    continue;
+                var indexProperties = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.OfType<Microsoft.EntityFrameworkCore.Metadata.IProperty>(index.Properties));
+                var values = new object?[indexProperties.Length];
+                var usable = true;
+                var keyBuilder = new System.Text.StringBuilder();
+                keyBuilder.Append(entityType.Name).Append('|').Append(indexProperties.Length).Append('|');
+                foreach (var property in indexProperties)
+                    keyBuilder.Append(property.Name).Append('|');
+                for (var i = 0; i < indexProperties.Length; i++) {
+                    var value = entry.Property(indexProperties[i].Name).CurrentValue;
+                    values[i] = value;
+                    if (value is null) {
+                        usable = false;
+                        break;
+                    }
+                    keyBuilder.Append(System.Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture)).Append('|');
+                }
+                if (!usable)
+                    continue;
+                var failure = InMemoryFailureFor(entityType, index, uniqueColumns, uniqueIndexes);
+                var identityKey = keyBuilder.ToString();
+                if (seen.TryGetValue(identityKey, out var first) && !System.Object.ReferenceEquals(first, entry.Entity)) {
+                    duplicateFailure = failure;
+                    return pending;
+                }
+                seen[identityKey] = entry.Entity;
+                pending.Add(new InMemoryCandidate(entityType, indexProperties, values, entry.Entity, failure));
+            }
+        }
+        return pending;
+    }
+
+    private static DomainFailure InMemoryFailureFor(
+        Microsoft.EntityFrameworkCore.Metadata.IEntityType type,
+        Microsoft.EntityFrameworkCore.Metadata.IIndex index,
+        string[] uniqueColumns, string[] uniqueIndexes) {
+        var clrName = type.ClrType.Name;
+        var table = type.GetTableName() ?? clrName;
+        bool SameEntity(string path) =>
+            string.Equals(path, clrName, System.StringComparison.Ordinal)
+            || path.StartsWith(clrName + ".", System.StringComparison.Ordinal)
+            || path.EndsWith("." + clrName, System.StringComparison.Ordinal);
+        bool SameTable(string name) =>
+            string.Equals(name, table, System.StringComparison.Ordinal)
+            || string.Equals(name, clrName, System.StringComparison.Ordinal);
+        var indexProperties = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.OfType<Microsoft.EntityFrameworkCore.Metadata.IProperty>(index.Properties));
+        var columns = new string[indexProperties.Length];
+        for (var i = 0; i < indexProperties.Length; i++) {
+            var property = indexProperties[i];
+            var storeObject = Microsoft.EntityFrameworkCore.Metadata.StoreObjectIdentifier.Create(property.DeclaringType, Microsoft.EntityFrameworkCore.Metadata.StoreObjectType.Table);
+            columns[i] = (storeObject is { } store ? property.GetColumnName(store) : null) ?? property.Name;
+        }
+        for (var i = 0; i + 4 < uniqueColumns.Length; i += 5) {
+            if (!SameEntity(uniqueColumns[i + 3]))
+                continue;
+            if (columns.Length == 1
+                && (string.Equals(uniqueColumns[i + 1], columns[0], System.StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(uniqueColumns[i + 2], columns[0], System.StringComparison.OrdinalIgnoreCase)))
+                return DomainFailure.Unique(uniqueColumns[i + 4], uniqueColumns[i + 3]);
+            if (columns.Length > 1
+                && string.Equals(uniqueColumns[i + 2], string.Join(", ", columns), System.StringComparison.OrdinalIgnoreCase))
+                return DomainFailure.Unique(uniqueColumns[i + 4], uniqueColumns[i + 3]);
+        }
+        for (var i = 0; i + 3 < uniqueIndexes.Length; i += 4) {
+            if (!SameEntity(uniqueIndexes[i + 2]) && !SameTable(uniqueIndexes[i]))
+                continue;
+            var keyColumns = uniqueIndexes[i + 1].Split(',');
+            if (keyColumns.Length != columns.Length)
+                continue;
+            var matched = true;
+            foreach (var column in columns) {
+                var found = false;
+                foreach (var keyColumn in keyColumns)
+                    if (string.Equals(keyColumn, column, System.StringComparison.OrdinalIgnoreCase)) { found = true; break; }
+                if (!found) { matched = false; break; }
+            }
+            if (matched)
+                return DomainFailure.Unique(uniqueIndexes[i + 3], uniqueIndexes[i + 2]);
+        }
+        var names = string.Join(", ", System.Linq.Enumerable.Select(indexProperties, property => property.Name));
+        var path = indexProperties.Length == 1 ? $"{type.ClrType.Name}.{indexProperties[0].Name}" : type.ClrType.Name;
+        return DomainFailure.Unique(
+            $"Unique constraint violated: '{names}' value is already used on another '{type.ClrType.Name}'.",
+            path);
+    }
+
+    private static async System.Threading.Tasks.Task<bool> InMemoryExistsAsync<T>(
+        Microsoft.EntityFrameworkCore.DbContext db,
+        Microsoft.EntityFrameworkCore.Metadata.IProperty[] properties,
+        object?[] values,
+        object? exclude,
+        System.Threading.CancellationToken ct) where T : class {
+        var parameter = System.Linq.Expressions.Expression.Parameter(typeof(T), "row");
+        System.Linq.Expressions.Expression? body = null;
+        for (var i = 0; i < properties.Length; i++) {
+            var propertyCall = System.Linq.Expressions.Expression.Call(
+                typeof(Microsoft.EntityFrameworkCore.EF).GetMethod("Property", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)!
+                    .MakeGenericMethod(properties[i].ClrType),
+                parameter,
+                System.Linq.Expressions.Expression.Constant(properties[i].Name));
+            var equal = System.Linq.Expressions.Expression.Equal(
+                propertyCall, System.Linq.Expressions.Expression.Constant(values[i], properties[i].ClrType));
+            body = body is null ? equal : System.Linq.Expressions.Expression.AndAlso(body, equal);
+        }
+        var predicate = System.Linq.Expressions.Expression.Lambda<System.Func<T, bool>>(body!, parameter);
+        var query = System.Linq.Queryable.Where(db.Set<T>(), predicate);
+        var rows = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ToListAsync(query, ct).ConfigureAwait(false);
+        foreach (var row in rows)
+            if (!System.Object.ReferenceEquals(row, exclude) && !InMemoryDeleted(db, row))
+                return true;
+        return false;
+    }
+
+    private static bool InMemoryDeleted(Microsoft.EntityFrameworkCore.DbContext db, object? row) {
+        foreach (var entry in db.ChangeTracker.Entries()) {
+            if (entry.State == Microsoft.EntityFrameworkCore.EntityState.Deleted
+                && System.Object.ReferenceEquals(entry.Entity, row))
+                return true;
+        }
+        return false;
+    }
+
+    private static bool InMemoryExists<T>(
+        Microsoft.EntityFrameworkCore.DbContext db,
+        Microsoft.EntityFrameworkCore.Metadata.IProperty[] properties,
+        object?[] values,
+        object? exclude) where T : class {
+        var parameter = System.Linq.Expressions.Expression.Parameter(typeof(T), "row");
+        System.Linq.Expressions.Expression? body = null;
+        for (var i = 0; i < properties.Length; i++) {
+            var propertyCall = System.Linq.Expressions.Expression.Call(
+                typeof(Microsoft.EntityFrameworkCore.EF).GetMethod("Property", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)!
+                    .MakeGenericMethod(properties[i].ClrType),
+                parameter,
+                System.Linq.Expressions.Expression.Constant(properties[i].Name));
+            var equal = System.Linq.Expressions.Expression.Equal(
+                propertyCall, System.Linq.Expressions.Expression.Constant(values[i], properties[i].ClrType));
+            body = body is null ? equal : System.Linq.Expressions.Expression.AndAlso(body, equal);
+        }
+        var predicate = System.Linq.Expressions.Expression.Lambda<System.Func<T, bool>>(body!, parameter);
+        var query = System.Linq.Queryable.Where(db.Set<T>(), predicate);
+        foreach (var row in System.Linq.Enumerable.ToList(query))
+            if (!System.Object.ReferenceEquals(row, exclude) && !InMemoryDeleted(db, row))
+                return true;
+        return false;
     }
 
     private static DomainFailure? MapUpdateFailure(
@@ -759,17 +1128,20 @@ public static class PolyRuntimeStorage
     private static TResult RunCommitGroupTransactionCore<TResult>(
         Microsoft.EntityFrameworkCore.DbContext db,
         System.Func<TResult> body) where TResult : IDomainResult {
+        CrossDomainReadCache.Invalidate();
         var ambient = WorkspaceTransactionScope.CurrentTransaction;
         if (ambient != null) {
             EnlistAmbientTransaction(db, ambient);
             using var contextScope = WorkspaceDbContextScope.Enter(db);
-            return body();
+            try { return body(); }
+            finally { CrossDomainReadCache.Invalidate(); }
         }
         var callerTransaction = db.Database.CurrentTransaction;
         if (callerTransaction != null) {
             using (var callerScope = WorkspaceTransactionScope.Enter(callerTransaction.GetDbTransaction()))
             using (var contextScope = WorkspaceDbContextScope.Enter(db)) {
-                return body();
+                try { return body(); }
+                finally { CrossDomainReadCache.Invalidate(); }
             }
         }
         var transaction = db.Database.BeginTransaction();
@@ -791,6 +1163,7 @@ public static class PolyRuntimeStorage
             throw;
         }
         finally {
+            CrossDomainReadCache.Invalidate();
             scope.Dispose();
             transaction.Dispose();
         }
@@ -809,17 +1182,20 @@ public static class PolyRuntimeStorage
         Microsoft.EntityFrameworkCore.DbContext db,
         System.Func<System.Threading.Tasks.Task<TResult>> body,
         System.Threading.CancellationToken ct) where TResult : IDomainResult {
+        CrossDomainReadCache.Invalidate();
         var ambient = WorkspaceTransactionScope.CurrentTransaction;
         if (ambient != null) {
             EnlistAmbientTransaction(db, ambient);
             using var contextScope = WorkspaceDbContextScope.Enter(db);
-            return await body().ConfigureAwait(false);
+            try { return await body().ConfigureAwait(false); }
+            finally { CrossDomainReadCache.Invalidate(); }
         }
         var callerTransaction = db.Database.CurrentTransaction;
         if (callerTransaction != null) {
             using (var callerScope = WorkspaceTransactionScope.Enter(callerTransaction.GetDbTransaction()))
             using (var contextScope = WorkspaceDbContextScope.Enter(db)) {
-                return await body().ConfigureAwait(false);
+                try { return await body().ConfigureAwait(false); }
+                finally { CrossDomainReadCache.Invalidate(); }
             }
         }
         var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
@@ -841,6 +1217,7 @@ public static class PolyRuntimeStorage
             throw;
         }
         finally {
+            CrossDomainReadCache.Invalidate();
             scope.Dispose();
             await transaction.DisposeAsync().ConfigureAwait(false);
         }
@@ -972,6 +1349,91 @@ public static class PolyRuntimeStorage
     }
 }
 
+/// <summary>Per-action direct cross-domain read cache; a mutating call invalidates enclosing scopes.</summary>
+public sealed class CrossDomainReadScope : System.IDisposable
+{
+    private static readonly System.Threading.AsyncLocal<CrossDomainReadScope?> Current = new();
+    private readonly System.Collections.Generic.Dictionary<string, object?> _values = new(System.StringComparer.Ordinal);
+    private readonly CrossDomainReadScope? _parent;
+    private bool _disposed;
+
+    private CrossDomainReadScope(CrossDomainReadScope? parent) {
+        _parent = parent;
+    }
+
+    public static CrossDomainReadScope Begin() {
+        var scope = new CrossDomainReadScope(Current.Value);
+        Current.Value = scope;
+        return scope;
+    }
+
+    public static bool TryGet(string key, out object? value) {
+        for (var scope = Current.Value; scope is not null; scope = scope._parent) {
+            lock (scope._values) {
+                if (scope._values.TryGetValue(key, out value))
+                    return true;
+            }
+        }
+        value = null;
+        return false;
+    }
+
+    public static void Set(string key, object? value) {
+        var scope = Current.Value;
+        if (scope is null)
+            return;
+        lock (scope._values)
+            scope._values[key] = value;
+    }
+
+    public static void Invalidate() {
+        for (var scope = Current.Value; scope is not null; scope = scope._parent) {
+            lock (scope._values)
+                scope._values.Clear();
+        }
+    }
+
+    public void Dispose() {
+        if (_disposed)
+            return;
+        _disposed = true;
+        if (System.Object.ReferenceEquals(Current.Value, this))
+            Current.Value = _parent;
+    }
+}
+
+/// <summary>Cache helpers for generated direct cross-domain access adapters.</summary>
+public static class CrossDomainReadCache
+{
+    public static CrossDomainReadScope BeginScope() => CrossDomainReadScope.Begin();
+
+    public static string CacheKey(string scope, params object?[] parts) {
+        var builder = new System.Text.StringBuilder(scope);
+        foreach (var part in parts) {
+            if (part is null) {
+                builder.Append("|null");
+                continue;
+            }
+            var text = System.Convert.ToString(part, System.Globalization.CultureInfo.InvariantCulture) ?? "";
+            builder.Append('|').Append(text.Length).Append(':').Append(text);
+        }
+        return builder.ToString();
+    }
+
+    public static bool TryGet<T>(string key, out T? value) where T : class {
+        if (CrossDomainReadScope.TryGet(key, out var raw)) {
+            value = raw as T;
+            return true;
+        }
+        value = null;
+        return false;
+    }
+
+    public static void Set(string key, object? value) => CrossDomainReadScope.Set(key, value);
+
+    public static void Invalidate() => CrossDomainReadScope.Invalidate();
+}
+
 /// <summary>Shared EF Core DbContext base for generated domains: optimistic-concurrency version bumping around saves.</summary>
 public abstract class PolyDbContext : Microsoft.EntityFrameworkCore.DbContext
 {
@@ -986,6 +1448,18 @@ public abstract class PolyDbContext : Microsoft.EntityFrameworkCore.DbContext
 
     /// <summary>The shadow concurrency property name; a domain that already uses <c>Version</c> passes its renamed token.</summary>
     protected virtual string VersionPropertyName => _versionPropertyName;
+
+    private bool _allowMintedIdRetry = true;
+
+    /// <summary>
+    /// False after a request dispatched a subscription hook or cross-domain handler (which can
+    /// write through another context), so a minted-id collision returns the typed Unique failure
+    /// instead of retrying with an id another writer already observed.
+    /// </summary>
+    internal bool AllowMintedIdRetry => _allowMintedIdRetry;
+
+    /// <summary>Stops minted-id collision retry after an external contract-event dispatch observed the id.</summary>
+    public void DisableMintedIdRetry() => _allowMintedIdRetry = false;
 
     /// <summary>True when <paramref name="transaction"/> is active on this context's database target; a provider-aware generated context overrides this for same-target enlistment across connections.</summary>
     public virtual bool CanJoinSharedTransaction(System.Data.Common.DbTransaction transaction) =>
@@ -1075,7 +1549,7 @@ public abstract class PolyDbContext : Microsoft.EntityFrameworkCore.DbContext
     }
 
     private static bool IsAggregateParent(Microsoft.EntityFrameworkCore.Metadata.IForeignKey foreignKey) =>
-        foreignKey.PrincipalToDependent is { IsCollection: true };
+        foreignKey.FindAnnotation("Poly:AggregateParent")?.Value is true;
 
     private static bool HasAggregateParent(Microsoft.EntityFrameworkCore.Metadata.IEntityType entityType) {
         foreach (var foreignKey in entityType.GetForeignKeys()) {

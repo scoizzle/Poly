@@ -20,6 +20,7 @@ internal static class InitialEntryDomains {
           kids: many Kid
           leaves: many Leaf
           Make: action { create in kids { } }
+          Inspect: action require count kids < 10 and count leaves < 10 { }
           Bump: action { assign Total to Total + 1 }
           {{holderMembers}}
         }

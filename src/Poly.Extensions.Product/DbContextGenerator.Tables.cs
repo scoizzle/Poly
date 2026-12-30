@@ -160,11 +160,14 @@ public sealed partial class DbContextGenerator {
 
         // A navigation the exporter prints internal (public owner, internal target) is invisible to EF's
         // public-member discovery, so it is mapped explicitly, before its access mode is set below.
-        foreach (var nav in store.CollectionNavigations.Concat(store.ReferenceNavigations).Where(n => IsPrintedInternal(entity, n)))
+        // A many-to-many skip navigation is always mapped once per relationship, with its join entity and
+        // foreign-key columns pinned to the authored navigation names so read shape never changes the schema.
+        foreach (var nav in store.CollectionNavigations.Concat(store.ReferenceNavigations)
+                     .Where(n => EmitsExplicitMapping(entity, n)))
             bodyNodes.Add(BuildExplicitNavigationMapping(bParam, nav));
 
         // Collection navigations: set backing field access mode
-        foreach (var nav in store.CollectionNavigations) {
+        foreach (var nav in store.CollectionNavigations.Where(n => n.IsEmitted)) {
             // b.Metadata.FindNavigation("NavProp")!.SetPropertyAccessMode(PropertyAccessMode.Field)
             bodyNodes.Add(BuildNavigationConfigNode(bParam, nav));
         }
@@ -215,62 +218,152 @@ public sealed partial class DbContextGenerator {
         }
     }
 
-    private static Node BuildRelationshipConfig(Entity entity, StorageNavigation nav, StorageDeleteBehavior onDelete) {
-        var entityBuilder = new Invoke(new Member(new TypeReference("modelBuilder"), "Entity")) {
-            TypeArguments = [new TypeReference(entity.Name)]
-        };
-        var eParam = new Parameter("e");
-        Node chain = new Invoke(
-            new Member(entityBuilder, nav.IsCollection ? "HasMany" : "HasOne"),
-            new Lambda([eParam], new Member(eParam, nav.PropertyName)));
-
+    private Node BuildRelationshipConfig(Entity entity, StorageNavigation nav, StorageDeleteBehavior onDelete) {
+        var inverse = FindStorageNavigationOfRelationship(nav);
+        var inverseEmitted = inverse?.IsEmitted ?? false;
+        var keyName = ShadowFkTargetKeyName(nav);
+        var foreignKeyName = ShadowForeignKeyName(entity, nav, keyName);
+        var scalarFk = nav.ForeignKeyPropertyName;
+        var scalarPrincipalKey = nav.PrincipalKeyPropertyName;
+        var provenScalar = !nav.IsCollection && scalarFk is not null && scalarPrincipalKey is not null;
+        Node chain;
         var withMany = nav.IsCollection ? nav.InverseIsCollection : nav.InversePropertyName is null || nav.InverseIsCollection;
-        var withArgs = new List<Node>();
-        if (nav.InversePropertyName is { } inversePropertyName) {
-            var iParam = new Parameter("i");
-            withArgs.Add(new Lambda([iParam], new Member(iParam, inversePropertyName)));
-        }
-        chain = new Invoke(new Member(chain, withMany ? "WithMany" : "WithOne"), [.. withArgs]);
 
-        // A proven scalar FK reuses its existing column as the relationship foreign key, and names the
-        // principal key it holds, instead of letting EF add a duplicate shadow FK column. The proof lives
-        // in StorageAnalyzer (every create site writes the scalar from the same navigation and no effect
-        // changes either independently); an unproven navigation keeps EF's shadow FK.
-        if (!nav.IsCollection && nav.ForeignKeyPropertyName is { } foreignKey && nav.PrincipalKeyPropertyName is { } principalKey) {
-            // A one-to-one pair is a ReferenceReferenceBuilder, whose HasForeignKey/HasPrincipalKey
-            // expression overloads take the dependent/principal type argument; the one-to-many and
-            // unidirectional ReferenceCollectionBuilder overloads infer it.
-            var fkParam = new Parameter("e");
-            var fk = new Invoke(
-                new Member(chain, "HasForeignKey"),
-                new Lambda([fkParam], new Member(fkParam, foreignKey)));
-            if (!withMany)
-                fk = fk with { TypeArguments = [new TypeReference(entity.Name)] };
-            var keyParam = new Parameter("e");
-            var key = new Invoke(
-                new Member(fk, "HasPrincipalKey"),
-                new Lambda([keyParam], new Member(keyParam, principalKey)));
-            if (!withMany)
-                key = key with { TypeArguments = [new TypeReference(nav.TargetEntityName)] };
-            chain = key;
+        if (!nav.IsEmitted) {
+            // The navigation member is dropped; map the relationship from the dependent entity
+            // through the explicit shadow foreign key and principal shadow key only.
+            var anchorEntity = nav.IsCollection
+                ? _entities.FirstOrDefault(candidate => string.Equals(candidate.Name, nav.TargetEntityName, StringComparison.Ordinal))
+                : entity;
+            anchorEntity ??= entity;
+            var entityBuilder = new Invoke(new Member(new TypeReference("modelBuilder"), "Entity")) {
+                TypeArguments = [new TypeReference(anchorEntity.Name)]
+            };
+            var principalReference = nav.IsCollection
+                ? new NamedTypeReference(entity.Name)
+                : new NamedTypeReference(nav.TargetEntityName);
+            chain = new Invoke(new Member(entityBuilder, "HasOne")) {
+                TypeArguments = [principalReference]
+            };
+            var withArgs = new List<Node>();
+            if (nav.InversePropertyName is { } inversePropertyName && inverseEmitted && !nav.IsCollection) {
+                var iParam = new Parameter("i");
+                withArgs.Add(new Lambda([iParam], new Member(iParam, inversePropertyName)));
+            }
+            var manyFromDependent = nav.IsCollection || withMany;
+            chain = new Invoke(new Member(chain, manyFromDependent ? "WithMany" : "WithOne"), [.. withArgs]);
+            if (provenScalar) {
+                var fkParam = new Parameter("e");
+                var fk = new Invoke(new Member(chain, "HasForeignKey"),
+                    new Lambda([fkParam], new Member(fkParam, scalarFk!)));
+                if (!withMany)
+                    fk = fk with { TypeArguments = [new TypeReference(anchorEntity.Name)] };
+                var keyParam = new Parameter("e");
+                var key = new Invoke(new Member(fk, "HasPrincipalKey"),
+                    new Lambda([keyParam], new Member(keyParam, scalarPrincipalKey!)));
+                if (!withMany)
+                    key = key with { TypeArguments = [new TypeReference(nav.TargetEntityName)] };
+                chain = key;
+            }
+            else {
+                var fk = new Invoke(new Member(chain, "HasForeignKey"), new Constant(foreignKeyName));
+                var principalTypeName = nav.IsCollection ? entity.Name : nav.TargetEntityName;
+                if (!manyFromDependent)
+                    fk = fk with { TypeArguments = [new TypeReference(anchorEntity.Name)] };
+                var key = new Invoke(new Member(fk, "HasPrincipalKey"), new Constant(keyName));
+                if (!manyFromDependent)
+                    key = key with { TypeArguments = [new TypeReference(principalTypeName)] };
+                chain = key;
+            }
         }
-        // A one-to-one pair names its dependent end; EF cannot pick one (the model does not build without it).
-        else if (!nav.IsCollection && nav.InversePropertyName is not null && !nav.InverseIsCollection) {
-            chain = new Invoke(new Member(chain, "HasForeignKey"), new Constant(nav.PropertyName + "Id")) {
+        else {
+            var entityBuilder = new Invoke(new Member(new TypeReference("modelBuilder"), "Entity")) {
                 TypeArguments = [new TypeReference(entity.Name)]
             };
+            var eParam = new Parameter("e");
+            chain = new Invoke(
+                new Member(entityBuilder, nav.IsCollection ? "HasMany" : "HasOne"),
+                new Lambda([eParam], new Member(eParam, nav.PropertyName)));
+
+            var withArgs = new List<Node>();
+            if (nav.InversePropertyName is { } inversePropertyName && inverseEmitted) {
+                var iParam = new Parameter("i");
+                withArgs.Add(new Lambda([iParam], new Member(iParam, inversePropertyName)));
+            }
+            chain = new Invoke(new Member(chain, withMany ? "WithMany" : "WithOne"), [.. withArgs]);
+
+            if (provenScalar) {
+                var fkParam = new Parameter("e");
+                var fk = new Invoke(
+                    new Member(chain, "HasForeignKey"),
+                    new Lambda([fkParam], new Member(fkParam, scalarFk!)));
+                if (!withMany)
+                    fk = fk with { TypeArguments = [new TypeReference(entity.Name)] };
+                var keyParam = new Parameter("e");
+                var key = new Invoke(
+                    new Member(fk, "HasPrincipalKey"),
+                    new Lambda([keyParam], new Member(keyParam, scalarPrincipalKey!)));
+                if (!withMany)
+                    key = key with { TypeArguments = [new TypeReference(nav.TargetEntityName)] };
+                chain = key;
+            }
+            else if (!nav.IsCollection && nav.InversePropertyName is not null && !nav.InverseIsCollection) {
+                chain = new Invoke(new Member(chain, "HasForeignKey"), new Constant(foreignKeyName)) {
+                    TypeArguments = [new TypeReference(entity.Name)]
+                };
+                chain = new Invoke(new Member(chain, "HasPrincipalKey"), new Constant(keyName)) {
+                    TypeArguments = [new TypeReference(nav.TargetEntityName)]
+                };
+            }
+            else {
+                chain = new Invoke(new Member(chain, "HasForeignKey"), new Constant(foreignKeyName));
+                chain = new Invoke(new Member(chain, "HasPrincipalKey"), new Constant(keyName));
+            }
         }
 
         Node[] requiredArgs = nav.IsRequired ? [] : [new Constant(false)];
         chain = new Invoke(new Member(chain, "IsRequired"), requiredArgs);
-        return new Invoke(
+        chain = new Invoke(
             new Member(chain, "OnDelete"),
             new Member(new TypeReference("DeleteBehavior"), onDelete.ToString()));
+        if (IsAggregateParentNavigation(nav))
+            chain = new Invoke(new Member(chain, "HasAnnotation"),
+                new Constant("Poly:AggregateParent"), new Constant(true));
+        return chain;
     }
+
+    private StorageNavigation? FindStorageNavigationOfRelationship(StorageNavigation nav) {
+        if (nav.InversePropertyName is null)
+            return null;
+        if (!_storageLookup.TryGetValue(nav.TargetEntityName, out var targetStore))
+            return null;
+        return targetStore.CollectionNavigations.Concat(targetStore.ReferenceNavigations)
+            .FirstOrDefault(candidate => string.Equals(candidate.PropertyName, nav.InversePropertyName, StringComparison.Ordinal));
+    }
+
+    private static bool IsAggregateParentNavigation(StorageNavigation nav) =>
+        nav.IsCollection
+        || (nav.InversePropertyName is not null && nav.InverseIsCollection);
+
+    private string ShadowFkTargetKeyName(StorageNavigation nav) {
+        var principalName = nav.IsCollection ? nav.Source.Source.TypeName : nav.TargetEntityName;
+        var principalEntity = _entities.FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, principalName, StringComparison.Ordinal));
+        if (principalEntity is null || !_storageLookup.TryGetValue(principalName, out var store))
+            return "PolyId";
+        return ShadowKeyName(principalEntity, store);
+    }
+
+    private static string ShadowForeignKeyName(Entity entity, StorageNavigation nav, string principalKeyName) =>
+        nav.IsCollection
+            // No dependent navigation exists: EF names the shadow FK from the principal entity type.
+            ? entity.Name + principalKeyName
+            : nav.PropertyName + principalKeyName;
 
     /// <summary>The exporter's own rule (<see cref="DomainAccess.NavigationAccess"/>), not a copy of it.</summary>
     private bool IsPrintedInternal(Entity entity, StorageNavigation nav) =>
-        DomainAccess.NavigationAccess(entity, new NamedTypeReference(nav.TargetEntityName), _domain)
+        !nav.IsPublic
+        || DomainAccess.NavigationAccess(entity, new NamedTypeReference(nav.TargetEntityName), _domain)
             == AccessModifier.Internal;
 
     /// <summary>
@@ -291,6 +384,7 @@ public sealed partial class DbContextGenerator {
     /// <c>WithMany()</c>: <c>WithOne()</c> would store a one-to-many (#807).
     /// </summary>
     private Node BuildExplicitNavigationMapping(Parameter bParam, StorageNavigation nav) {
+        var inverseEmitted = FindStorageNavigationOfRelationship(nav)?.IsEmitted ?? false;
         var eParam = new Parameter("e");
         var navigation = new Invoke(
             new Member(bParam, nav.IsCollection ? "HasMany" : "HasOne"),
@@ -301,13 +395,113 @@ public sealed partial class DbContextGenerator {
             || (!nav.IsCollection && (nav.InversePropertyName is null || nav.InverseIsCollection));
 
         var withArgs = new List<Node>();
-        if (nav.InversePropertyName is { } inversePropertyName) {
+        if (nav.InversePropertyName is { } inversePropertyName && inverseEmitted) {
             var iParam = new Parameter("i");
             withArgs.Add(new Lambda([iParam], new Member(iParam, inversePropertyName)));
         }
 
-        return new Invoke(new Member(navigation, withMany ? "WithMany" : "WithOne"), [.. withArgs]);
+        Node chain = new Invoke(new Member(navigation, withMany ? "WithMany" : "WithOne"), [.. withArgs]);
+        if (MapsAsSkipNavigation(nav) && ResolveManyToManyJoin(nav) is { } join)
+            chain = AppendManyToManyJoin(chain, join);
+        return chain;
     }
+
+    /// <summary>
+    /// True when <paramref name="nav"/> gets an explicit EF mapping. A printed-internal navigation is invisible to
+    /// EF's public-member discovery. Every emitted many-to-many skip navigation is mapped too: once per paired
+    /// relationship (so the join table has one owner), and always for an unpaired many-to-many, because EF needs
+    /// the explicit <c>WithMany</c> to build a skip navigation over the join table.
+    /// </summary>
+    private bool EmitsExplicitMapping(Entity entity, StorageNavigation nav) {
+        if (!nav.IsEmitted)
+            return false;
+        if (!MapsAsSkipNavigation(nav))
+            return IsPrintedInternal(entity, nav);
+        if (nav.InversePropertyName is null)
+            return true;
+        var inverse = FindStorageNavigationOfRelationship(nav);
+        if (inverse is null || !inverse.IsEmitted)
+            return true;
+        var source = nav.Source.Source.TypeName;
+        var target = nav.TargetEntityName;
+        var comparison = string.CompareOrdinal(source, target);
+        return comparison < 0
+            || (comparison == 0 && string.CompareOrdinal(nav.PropertyName, inverse.PropertyName) < 0);
+    }
+
+    /// <summary>
+    /// The join table identity for a many-to-many navigation, derived from both authored navigations so it stays
+    /// identical whatever visibility the read plan gives either side. The table and join entity name concatenate
+    /// the two entity names in ordinal order; a column referencing an entity is the other entity's authored
+    /// navigation name (or the entity name when unpaired) plus the entity's shadow key name. EF's convention uses
+    /// these exact names when both navigations are present, so pinning them keeps master's physical schema.
+    /// </summary>
+    private ManyToManyJoin? ResolveManyToManyJoin(StorageNavigation nav) {
+        var sourceName = nav.Source.Source.TypeName;
+        var targetName = nav.TargetEntityName;
+        if (!_storageLookup.TryGetValue(sourceName, out var sourceStore)
+            || !_storageLookup.TryGetValue(targetName, out var targetStore))
+            return null;
+        var sourceEntity = _entities.FirstOrDefault(candidate => string.Equals(candidate.Name, sourceName, StringComparison.Ordinal));
+        var targetEntity = _entities.FirstOrDefault(candidate => string.Equals(candidate.Name, targetName, StringComparison.Ordinal));
+        if (sourceEntity is null || targetEntity is null)
+            return null;
+        StorageNavigation? inverse = null;
+        if (nav.InversePropertyName is { } inverseName) {
+            inverse = targetStore.CollectionNavigations.Concat(targetStore.ReferenceNavigations)
+                .FirstOrDefault(candidate =>
+                    string.Equals(candidate.PropertyName, inverseName, StringComparison.Ordinal)
+                    && string.Equals(candidate.TargetEntityName, sourceName, StringComparison.Ordinal));
+        }
+        var sourceKey = ShadowKeyName(sourceEntity, sourceStore);
+        var targetKey = ShadowKeyName(targetEntity, targetStore);
+        var sourceColumn = (inverse?.PropertyName ?? sourceEntity.Name) + sourceKey;
+        var targetColumn = nav.PropertyName + targetKey;
+        var sourceFirst = string.CompareOrdinal(sourceName, targetName) <= 0;
+        return new ManyToManyJoin(
+            JoinName: sourceFirst ? sourceName + targetName : targetName + sourceName,
+            SourceEntityName: sourceName,
+            SourceColumn: sourceColumn,
+            TargetEntityName: targetName,
+            TargetColumn: targetColumn,
+            FirstColumn: sourceFirst ? sourceColumn : targetColumn,
+            SecondColumn: sourceFirst ? targetColumn : sourceColumn,
+            FirstKey: sourceFirst ? sourceKey : targetKey,
+            SecondKey: sourceFirst ? targetKey : sourceKey);
+    }
+
+    private static Node AppendManyToManyJoin(Node chain, ManyToManyJoin join) {
+        static Node Relation(Parameter parameter, string entityName, string column) {
+            Node relation = new Invoke(
+                new Member(parameter, "HasOne"),
+                new TypeOf(new TypeReference(entityName)));
+            relation = new Invoke(new Member(relation, "WithMany"));
+            return new Invoke(new Member(relation, "HasForeignKey"), new Constant(column));
+        }
+        var right = new Parameter("r");
+        var left = new Parameter("l");
+        var joinEntity = new Parameter("j");
+        return new Invoke(
+            new Member(chain, "UsingEntity"),
+            new Constant(join.JoinName),
+            new Lambda([right], Relation(right, join.TargetEntityName, join.TargetColumn)),
+            new Lambda([left], Relation(left, join.SourceEntityName, join.SourceColumn)),
+            new Lambda([joinEntity], new Invoke(
+                new Member(joinEntity, "HasKey"),
+                new Constant(join.FirstColumn),
+                new Constant(join.SecondColumn))));
+    }
+
+    private sealed record ManyToManyJoin(
+        string JoinName,
+        string SourceEntityName,
+        string SourceColumn,
+        string TargetEntityName,
+        string TargetColumn,
+        string FirstColumn,
+        string SecondColumn,
+        string FirstKey,
+        string SecondKey);
 
     private static Node BuildNavigationConfigNode(Parameter bParam, StorageNavigation nav) {
         // b.Metadata.FindNavigation("NavProp")!.SetPropertyAccessMode(PropertyAccessMode.Field)

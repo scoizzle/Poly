@@ -454,6 +454,7 @@ public class AtomicityParityTests {
         Shelf: entity {
           Label: Text
           books: many Book
+          HasRoom: action require count books < 10 { }
         }
         Book: entity {
           Code: Text
@@ -483,6 +484,40 @@ public class AtomicityParityTests {
         });
     }
 
+    // The dropped-collection shape keeps working: without a read on Shelf.books, the peer has no collection
+    // member to clean up, and the failed action still leaves no trace.
+    private const string DroppedPeerDsl = """
+        domain PeersDropped
+        Shelf: entity {
+          Label: Text
+          books: many Book
+        }
+        Book: entity {
+          Code: Text
+          shelf: Shelf
+          owner: Owner optional
+        }
+        Owner: entity {
+          Count: Number range(0, 5) default(0)
+          books: many Book
+          Add: action (s: Shelf, code: Text, n: Number) {
+            create in books { shelf: s Code: code }
+            assign Count to n
+          }
+        }
+        """;
+
+    [Test]
+    public async Task CreateIn_WithDroppedPeerCollection_StillRollsBack() {
+        var (_, assembly) = Print(DroppedPeerDsl, "AtomicityPeerDroppedPrint");
+        await Assert.That(assembly.GetType("Shelf")!.GetProperty("Books", PrintedMembers.Any)).IsNull();
+        await AssertRollsBack(DroppedPeerDsl, "AtomicityPeerDroppedRollback", (side, fail) => {
+            var shelf = side.Create("Shelf", ("Label", "s"));
+            side.Create("Owner");
+            fail("Add", [("s", shelf), ("code", "c"), ("n", 9L)]);
+        });
+    }
+
     // A4: a by-type create whose child names an existing peer.
     [Test]
     public async Task CreateByType_WhenTheChildNamesAnExistingPeer_TakesTheChildOutOfThePeer() {
@@ -498,6 +533,29 @@ public class AtomicityParityTests {
     // only the source's.
     private const string RollbackLinkDsl = """
         domain RollbackLink
+        Book: entity {
+          title: Text default("t")
+          loans: many Loan
+          HasRoom: action require count loans < 10 { }
+        }
+        Loan: entity {
+          book: Book
+          library: Library
+        }
+        Library: entity {
+          lendCount: Number range(0, 1) default(0)
+          featured: Book
+          loans: many Loan
+          Lend: action () {
+            create in loans { book: featured }
+            assign lendCount to lendCount + 1
+          }
+        }
+        """;
+
+    // The same shape without the Book.loans read: the inverse collection is dropped.
+    private const string DroppedRollbackLinkDsl = """
+        domain RollbackLinkDropped
         Book: entity {
           title: Text default("t")
           loans: many Loan
@@ -541,20 +599,43 @@ public class AtomicityParityTests {
     }
 
     [Test]
-    public async Task RollbackLink_FailedLend_LeavesFeaturedBookLoansAppendedOnGeneratedCSharp() {
+    public async Task RollbackLink_FailedLend_KeepsBookLoansAndLeavesPhantomLoanOnGeneratedCSharp() {
         var (_, assembly) = Print(RollbackLinkDsl, "AtomicityRollbackLinkDirect");
         var book = ExportedCSharp.CreateEntity(assembly, "Book");
         var library = ExportedCSharp.CreateEntity(assembly, "Library", ("featured", book));
         var lend = library.GetType().GetMethods(PrintedMembers.Any).Single(m => m.Name == "Lend");
+        IList LibraryLoans() => (IList)library.GetType().GetProperty("Loans", PrintedMembers.Any)!.GetValue(library)!;
         IList BookLoans() => (IList)book.GetType().GetProperty("Loans", PrintedMembers.Any)!.GetValue(book)!;
 
         var first = lend.Invoke(library, [])!;
         await Assert.That((bool)first.GetType().GetProperty("IsSuccess")!.GetValue(first)!).IsTrue();
-        await Assert.That(BookLoans().Count).IsEqualTo(1).Because("a successful Lend appends to the Book's inverse collection");
+        await Assert.That(LibraryLoans().Count).IsEqualTo(1).Because("a successful Lend appends to Library.loans");
+        await Assert.That(BookLoans().Count).IsEqualTo(1).Because("the featured Book keeps its own loans collection");
 
         var second = lend.Invoke(library, [])!;
         await Assert.That((bool)second.GetType().GetProperty("IsSuccess")!.GetValue(second)!).IsFalse();
+        await Assert.That(LibraryLoans().Count).IsEqualTo(2)
+            .Because("the plain action keeps its in-memory create-in until the caller discards the scoped DbContext");
         await Assert.That(BookLoans().Count).IsEqualTo(2)
+            .Because("the plain action also keeps the child in the featured Book's canonical collection");
+    }
+
+    [Test]
+    public async Task RollbackLink_FailedLend_WithDroppedBookLoans_LeavesUnreadBookLoansDroppedAndLibraryLoansAppendedOnGeneratedCSharp() {
+        var (_, assembly) = Print(DroppedRollbackLinkDsl, "AtomicityRollbackLinkDroppedDirect");
+        var book = ExportedCSharp.CreateEntity(assembly, "Book");
+        var library = ExportedCSharp.CreateEntity(assembly, "Library", ("featured", book));
+        var lend = library.GetType().GetMethods(PrintedMembers.Any).Single(m => m.Name == "Lend");
+        IList LibraryLoans() => (IList)library.GetType().GetProperty("Loans", PrintedMembers.Any)!.GetValue(library)!;
+
+        await Assert.That(book.GetType().GetProperty("Loans", PrintedMembers.Any)).IsNull();
+        var first = lend.Invoke(library, [])!;
+        await Assert.That((bool)first.GetType().GetProperty("IsSuccess")!.GetValue(first)!).IsTrue();
+        await Assert.That(LibraryLoans().Count).IsEqualTo(1).Because("a successful Lend appends to Library.loans");
+
+        var second = lend.Invoke(library, [])!;
+        await Assert.That((bool)second.GetType().GetProperty("IsSuccess")!.GetValue(second)!).IsFalse();
+        await Assert.That(LibraryLoans().Count).IsEqualTo(2)
             .Because("the plain action keeps its in-memory create-in until the caller discards the scoped DbContext");
     }
 
@@ -639,7 +720,7 @@ public class AtomicityParityTests {
             var shelf = side.Create("Shelf", ("Label", "s"));
             side.Create("Owner");
             side.Invoke("Make", ("s", shelf), ("code", "c"), ("n", 1L));
-        }, "#0 {Label=\"s\"; _books=[#2]}\n#1 {Count=1}\n#2 {Code=\"c\"; Shelf=#0}\n");
+        }, "#0 {Label=\"s\"; _books=[#2]}\n#1 {Count=1}\n#2 {Code=\"c\"}\n");
 
         await Assert.That(problems.Count == 0).IsTrue().Because(string.Join("\n", problems));
     }
@@ -706,16 +787,16 @@ public class AtomicityParityTests {
         }
         """;
 
-    // Plain generated action: the unique-port probe and first assignment stay in memory when the later range
-    // assignment fails; the caller discards the scoped DbContext/transaction so nothing persists.
+    // Plain generated action: create emits no unique probe, and the assign-time unique-port probe plus first
+    // assignment stay in memory when the later range assignment fails; the caller discards the scoped context.
     [Test]
     public async Task Unique_WhenLaterAssignFails_ReturnsFailure_AndLeavesPlainMutation() {
         var (_, assembly) = Print(UniqueDsl, "AtomicityUnique");
         var port = new RecordingStoragePort();
         var type = assembly.GetType("Tag")!;
-        var tag = Unwrap(ExportedCSharp.InvokeCreate(type, ("code", "old"), ("db", port)));
+        var tag = Unwrap(ExportedCSharp.InvokeCreate(type, ("code", "old")));
         var rename = type.GetMethods(PrintedMembers.Any).Single(m => m.Name == "Rename");
-        await Assert.That(port.ExistsCalls).Contains(("U.Tag", "Code", "old"));
+        await Assert.That(port.ExistsCalls).IsEmpty();
 
         var result = rename.Invoke(tag, [.. rename.GetParameters()
             .Select(p => p.ParameterType.FullName == "Poly.Runtime.IStoragePort"
@@ -729,8 +810,8 @@ public class AtomicityParityTests {
         // The plain action keeps the earlier unique assignment in memory; the caller discards the context.
         await Assert.That(type.GetProperty("Code", PrintedMembers.Any)!.GetValue(tag)).IsEqualTo("new");
         await Assert.That(port.ExistsCalls).Contains(("U.Tag", "Code", "new"));
-        await Assert.That(port.Exists("U.Tag", "Code", "old")).IsFalse();
-        await Assert.That(port.Exists("U.Tag", "Code", "new")).IsFalse();
+        await Assert.That(port.HoldsKey("U.Tag", "Code", "old")).IsFalse();
+        await Assert.That(port.HoldsKey("U.Tag", "Code", "new")).IsFalse();
     }
 
     private static object Unwrap(object result) =>
@@ -862,27 +943,36 @@ public class AtomicityParityTests {
         await Assert.That(items.Count).IsEqualTo(1).Because("a committed root scope keeps the child");
     }
 
-    private sealed class ThrowingPort {
-        public bool Exists(string entity, string property, string value) => throw new InvalidOperationException("port down");
-        public bool TryReserve(string entity, string property, string value) => throw new InvalidOperationException("port down");
-        public void Release(string entity, string property, string value) { }
-        public void Record(string entity, string property, string value) { }
-    }
-
-    // A bare `Create` whose body throws leaves no scope open (the wrapper's `finally` rolls back), and the next bare
-    // `Create` with a good port succeeds and commits.
+    // A bare `Create` whose initial entry fails returns the typed failure; create accepts no storage port and
+    // emits no probe/record or action scope, and the next create with the same code succeeds cleanly.
     [Test]
-    public async Task Create_WhenTheBodyThrows_LeavesNoScopeOpenAndTheNextCreateCommits() {
-        var (_, assembly) = Print(EntryUniqueDsl, "AtomicityCreateThrows");
+    public async Task Create_WhenTheEntryFails_LeavesNoPortProbeAndNextCreateSucceeds() {
+        var (cs, assembly) = Print(EntryUniqueDsl, "AtomicityCreateThrows");
         var type = assembly.GetType("Kid")!;
+        var create = type.GetMethods(PrintedMembers.Any)
+            .Single(m => m.Name == "Create" && m.IsStatic);
+        await Assert.That(create.GetParameters().Any(p =>
+            string.Equals(p.ParameterType.FullName, "Poly.Runtime.IStoragePort", StringComparison.Ordinal))).IsFalse()
+            .Because("create emits no unique probe, so it accepts no storage port");
+        await Assert.That(cs).DoesNotContain("ExistsWithCode");
+        await Assert.That(cs).DoesNotContain("ActionScope");
+        await Assert.That(cs).DoesNotContain("__Snapshot");
+        await Assert.That(cs).DoesNotContain("Record(");
 
-        Assert.Throws<TargetInvocationException>(() => ExportedCSharp.InvokeCreate(type, ("code", "k"), ("db", new ThrowingPort())));
+        var failed = ExportedCSharp.InvokeCreate(type, ("code", "k"));
+        await Assert.That((bool)failed.GetType().GetProperty("IsSuccess")!.GetValue(failed)!).IsFalse();
+        var error = failed.GetType().GetProperty("Error")!.GetValue(failed)!;
+        await Assert.That(error.GetType().GetProperty("Kind")!.GetValue(error)!.ToString()).IsEqualTo("Range");
 
-        var port = new RecordingStoragePort();
-        var next = ExportedCSharp.InvokeCreate(type, ("code", "ok"), ("cap", 5L), ("db", port));
+        var next = ExportedCSharp.InvokeCreate(type, ("code", "k"), ("cap", 5L));
         await Assert.That((bool)next.GetType().GetProperty("IsSuccess")!.GetValue(next)!).IsTrue();
-        await Assert.That(port.ExistsCalls).Contains(("EntryUnique.Kid", "Code", "ok"));
-        await Assert.That(port.Exists("EntryUnique.Kid", "Code", "ok")).IsFalse();
+
+        var (_, _, exec) = EvolvedDomain.Executable(EntryUniqueDsl);
+        var simulatedFailure = exec.Create("Kid", new Dictionary<string, object?> { ["Code"] = "k" });
+        await Assert.That(simulatedFailure.Succeeded).IsFalse();
+        await Assert.That(simulatedFailure.Failure!.Kind).IsEqualTo(FailureKind.Range);
+        var simulatedNext = exec.Create("Kid", new Dictionary<string, object?> { ["Code"] = "k", ["Cap"] = 5L });
+        await Assert.That(simulatedNext.Succeeded).IsTrue();
     }
 
     // ── a unique key a failed create reserved (X-04) ──────────────────
@@ -897,27 +987,24 @@ public class AtomicityParityTests {
         }
         """;
 
-    // The storage library records a unique key as the LAST step before `Success` (`db.Record`), after the initial entry.
-    // The lock expected the unique guard to hold the key across a failed entry; it does not: the guard only checks that
-    // the key is free, and the failing entry returns before the key is recorded, on master (where the constructor threw)
-    // and now. So a create whose entry fails reserves nothing. What X-04 still owns is the key a create reserved when a
-    // LATER step of its action fails (`Unique_WhenTheActionRollsBack_LeavesTheNewKeyReserved_UntilX04`). The control
-    // keeps this from passing because the key is never recorded at all.
+    // Create emits no unique probe or record, and a failed entry leaves no reserved key or state behind: the same
+    // code succeeds on the next create on both hosts. The database unique index / simulator commit check owns save.
     [Test]
     public async Task Create_WhenTheEntryFails_ReservesNoUniqueKey() {
-        var (_, assembly) = Print(EntryUniqueDsl, "AtomicityEntryUnique");
-        var port = new RecordingStoragePort();
+        var (cs, assembly) = Print(EntryUniqueDsl, "AtomicityEntryUnique");
         var type = assembly.GetType("Kid")!;
+        await Assert.That(cs).DoesNotContain("ExistsWithCode");
+        await Assert.That(cs).DoesNotContain("Record(");
+        await Assert.That(type.GetMethods(PrintedMembers.Any)
+            .Single(m => m.Name == "Create" && m.IsStatic)
+            .GetParameters().Any(p =>
+                string.Equals(p.ParameterType.FullName, "Poly.Runtime.IStoragePort", StringComparison.Ordinal))).IsFalse();
 
-        var failed = ExportedCSharp.InvokeCreate(type, ("code", "k"), ("db", port));
-        var succeeded = ExportedCSharp.InvokeCreate(type, ("code", "ok"), ("cap", 5L), ("db", port));
+        var failed = ExportedCSharp.InvokeCreate(type, ("code", "k"));
+        var succeeded = ExportedCSharp.InvokeCreate(type, ("code", "k"), ("cap", 5L));
 
         await Assert.That((bool)failed.GetType().GetProperty("IsSuccess")!.GetValue(failed)!).IsFalse();
-        await Assert.That(port.Exists("EntryUnique.Kid", "Code", "k")).IsFalse();
         await Assert.That((bool)succeeded.GetType().GetProperty("IsSuccess")!.GetValue(succeeded)!).IsTrue();
-        await Assert.That(port.ExistsCalls).Contains(("EntryUnique.Kid", "Code", "ok"));
-        await Assert.That(port.Exists("EntryUnique.Kid", "Code", "ok")).IsFalse()
-            .Because("the printed module probes Exists and leaves unique keys to the host database index");
     }
 
     // ── the factory records what it created (F3, amendment 8) ─────────

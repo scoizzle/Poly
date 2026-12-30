@@ -192,8 +192,12 @@ public sealed class WorkspaceCodegenWave6Tests {
         return (assembly, texts);
     }
 
-    private static string RunProbe(Assembly assembly) =>
-        assembly.GetType("Wave6Probe.Probe")!.GetMethod("Run")!.Invoke(null, null) as string ?? "";
+    private static async Task<string> RunProbe(Assembly assembly) {
+        var result = assembly.GetType("Wave6Probe.Probe")!.GetMethod("Run")!.Invoke(null, null);
+        if (result is Task<string> pending)
+            return await pending;
+        return result as string ?? "";
+    }
 
     [Test]
     public async Task ConstructionInvariants_EnforcedInBothCreateFactories_WhilePredicatesStayQueries() {
@@ -235,41 +239,41 @@ public sealed class WorkspaceCodegenWave6Tests {
                     var port = new Port();
                     var sha40 = new string('a', 40);
                     var sha41 = new string('a', 41);
-                    var valid = RuleSet.Create(startLine: 1L, endLine: 2L, sha: sha40, db: port);
+                    var valid = RuleSet.Create(startLine: 1L, endLine: 2L, sha: sha40);
                     if (!valid.IsSuccess)
                         return "valid RuleSet rejected: " + valid.ErrorMessage;
 
-                    var lineFailure = RuleSet.Create(startLine: 5L, endLine: 1L, sha: sha40, db: port);
+                    var lineFailure = RuleSet.Create(startLine: 5L, endLine: 1L, sha: sha40);
                     var e1 = ExpectFailure(lineFailure, "LinesOrdered");
                     if (e1.Length > 0) return "lines: " + e1;
 
-                    var shaFailure = RuleSet.Create(startLine: 1L, endLine: 2L, sha: sha41, db: port);
+                    var shaFailure = RuleSet.Create(startLine: 1L, endLine: 2L, sha: sha41);
                     var e2 = ExpectFailure(shaFailure, "ShaLength");
                     if (e2.Length > 0) return "sha: " + e2;
 
-                    var implicationFailure = RuleSet.Create(startLine: 1L, endLine: 2L, sha: sha40, flag: true, db: port);
+                    var implicationFailure = RuleSet.Create(startLine: 1L, endLine: 2L, sha: sha40, flag: true);
                     var e3 = ExpectFailure(implicationFailure, "FlagImpliesValue");
                     if (e3.Length > 0) return "implication: " + e3;
 
-                    var implicationOk = RuleSet.Create(startLine: 1L, endLine: 2L, sha: sha40, flag: true, value: "x", db: port);
+                    var implicationOk = RuleSet.Create(startLine: 1L, endLine: 2L, sha: sha40, flag: true, value: "x");
                     if (!implicationOk.IsSuccess)
                         return "valid flag/value rejected: " + implicationOk.ErrorMessage;
 
-                    var pairFailure = RuleSet.Create(startLine: 1L, endLine: 2L, sha: sha40, mode: Mode.Beta, db: port);
+                    var pairFailure = RuleSet.Create(startLine: 1L, endLine: 2L, sha: sha40, mode: Mode.Beta);
                     var e4 = ExpectFailure(pairFailure, "Pair");
                     if (e4.Length > 0) return "pair: " + e4;
 
-                    var bundle = Bundle.Create(id: "b1", db: port);
+                    var bundle = Bundle.Create(id: "b1");
                     if (!bundle.IsSuccess)
                         return "bundle create failed: " + bundle.ErrorMessage;
-                    var goodItem = bundle.Value.AddItem(1L, 2L, sha40, db: port);
+                    var goodItem = bundle.Value.AddItem(1L, 2L, sha40);
                     if (!goodItem.IsSuccess)
                         return "predicate wrongly blocked action create: " + goodItem.ErrorMessage;
-                    var badItem = bundle.Value.AddItem(5L, 1L, sha40, db: port);
+                    var badItem = bundle.Value.AddItem(5L, 1L, sha40);
                     if (badItem.IsSuccess || badItem.Error?.Kind != DomainFailureKind.Policy
                         || badItem.Error.Guard != "LinesOrdered")
                         return $"action create policy failure wrong: {badItem.Error?.Kind}/{badItem.Error?.Guard}";
-                    var badSha = bundle.Value.AddItem(1L, 2L, sha41, db: port);
+                    var badSha = bundle.Value.AddItem(1L, 2L, sha41);
                     if (badSha.IsSuccess || badSha.Error?.Kind != DomainFailureKind.Policy
                         || badSha.Error.Guard != "ShaLength")
                         return $"action create sha failure wrong: {badSha.Error?.Kind}/{badSha.Error?.Guard}";
@@ -278,7 +282,7 @@ public sealed class WorkspaceCodegenWave6Tests {
             }
             """;
         var (assembly, files) = CompileWorkspaceAssembly(compiled, probe);
-        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        await Assert.That(await RunProbe(assembly)).IsEqualTo("ok");
         await Assert.That(files["Invariants/Item.cs"]).Contains("blocked by policy 'LinesOrdered'");
         await Assert.That(files["Invariants/Item.cs"]).DoesNotContain("blocked by policy 'Available'");
     }
@@ -296,66 +300,57 @@ public sealed class WorkspaceCodegenWave6Tests {
     }
 
     [Test]
-    public async Task ChildUniqueKey_IsEnforcedAtActionStateFactory_InMemoryAndSimulator() {
+    public async Task ChildUniqueKey_EnforcedAtSaveInHostAndSimulator_WithNoCreateProbe() {
         var compiled = Compile(("shards.poly", Shards));
         var documentSource = FileOf(compiled, "Shards", "ShardDocument.cs");
         await Assert.That(documentSource).Contains("DomainResult<ShardDocument> CreateWithState(");
-        await Assert.That(documentSource.Split("ExistsWithDocumentId(").Length - 1).IsEqualTo(3);
+        await Assert.That(documentSource).DoesNotContain("ExistsWithDocumentId");
+        await Assert.That(documentSource).DoesNotContain("db.Exists(");
         await Assert.That(documentSource).DoesNotContain("ActionScope");
 
         const string probe = """
             using System;
+            using System.Linq;
+            using System.Threading.Tasks;
+            using Microsoft.Data.Sqlite;
+            using Microsoft.EntityFrameworkCore;
             using Poly.Runtime;
             using Shards;
 
             namespace Wave6Probe;
             public static class Probe
             {
-                private static string ExpectDuplicate<T>(DomainResult<T> result)
+                public static async Task<string> Run()
                 {
-                    if (result.IsSuccess)
-                        return "duplicate child key accepted";
-                    if (result.Error?.Kind != DomainFailureKind.Unique)
-                        return $"wrong failure: kind={result.Error?.Kind} message={result.ErrorMessage}";
-                    return "";
-                }
-
-                private sealed class ProbePort : IStoragePort
-                {
-                    private readonly System.Collections.Generic.HashSet<(string, string, string)> _taken = new();
-                    public bool Exists(string entity, string property, string value)
-                    {
-                        // Mimic the database unique index: the first probe is free and the write
-                        // stores the key; later probes for the same value collide.
-                        return !_taken.Add((entity, property, value));
-                    }
-                    public bool ExistsKey(string entity, System.Collections.Generic.IReadOnlyList<string> properties, System.Collections.Generic.IReadOnlyList<string> values) => false;
-                }
-
-                public static string Run()
-                {
-                    var port = new ProbePort();
+                    using var connection = new SqliteConnection("Data Source=:memory:");
+                    connection.Open();
+                    var options = new DbContextOptionsBuilder<ShardsDbContext>().UseSqlite(connection).Options;
+                    using var db = new ShardsDbContext(options);
+                    db.Database.EnsureCreated();
                     var first = Shard.Create();
                     var second = Shard.Create();
                     if (!first.IsSuccess || !second.IsSuccess)
                         return $"shard create failed: {first.ErrorMessage}/{second.ErrorMessage}";
-                    var created = first.Value.AddDocument("doc-global", port);
+                    db.Set<Shard>().Add(first.Value);
+                    db.Set<Shard>().Add(second.Value);
+                    db.SaveChanges();
+                    var actions = new ShardActions(db);
+                    var created = await actions.AddDocumentAsync(first.Value.Id, "doc-global");
                     if (!created.IsSuccess)
                         return "first child create failed: " + created.ErrorMessage;
-                    var duplicate = second.Value.AddDocument("doc-global", port);
-                    var failure = ExpectDuplicate(duplicate);
-                    if (failure.Length > 0)
-                        return failure;
-                    if (second.Value.Documents.Count != 0)
-                        return "duplicate child stayed attached";
-                    var sameParentDuplicate = first.Value.AddDocument("doc-global", port);
-                    var sameParentFailure = ExpectDuplicate(sameParentDuplicate);
-                    return sameParentFailure.Length == 0 ? "ok" : sameParentFailure;
+                    var duplicate = await actions.AddDocumentAsync(second.Value.Id, "doc-global");
+                    if (duplicate.IsSuccess)
+                        return "duplicate child key accepted";
+                    if (duplicate.Error?.Kind != DomainFailureKind.Unique)
+                        return $"wrong failure: kind={duplicate.Error?.Kind} message={duplicate.ErrorMessage}";
+                    if (duplicate.Error.ElementPath != "ShardDocument.documentId")
+                        return "wrong path: " + duplicate.Error.ElementPath;
+                    return "ok";
                 }
             }
             """;
         var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
-        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        await Assert.That(await RunProbe(assembly)).IsEqualTo("ok");
 
         var simulator = new WorkspaceSimulator(compiled);
         var firstShard = simulator.Create("shards", "Shard");
@@ -464,8 +459,10 @@ public sealed class WorkspaceCodegenWave6ContractTests {
         return (assembly, texts);
     }
 
-    private static string RunProbe(Assembly assembly, string typeName = "Wave6Probe.Probe") {
+    private static async Task<string> RunProbe(Assembly assembly, string typeName = "Wave6Probe.Probe") {
         var result = assembly.GetType(typeName)!.GetMethod("Run")!.Invoke(null, null);
+        if (result is Task<string> pending)
+            return await pending;
         return result as string ?? "";
     }
 
@@ -513,7 +510,7 @@ public sealed class WorkspaceCodegenWave6ContractTests {
                 private static T Must<T>(DomainResult<T> result) =>
                     result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
 
-                public static string Run()
+                public static async Task<string> Run()
                 {
                     var port = new Port();
                     var entities = typeof(Probe).Assembly.GetTypes()
@@ -537,8 +534,8 @@ public sealed class WorkspaceCodegenWave6ContractTests {
 
                     var quota = Must(QuotaMeter.Create(id: "q1", entitlementId: "e1"));
 
-                    _ = Must(Entitlement.Create(id: "e1", limit: 4, used: 1, db: port));
-                    var allowed = quota.DelegateUsage(2, new Access()).GetAwaiter().GetResult();
+                    _ = Must(Entitlement.Create(id: "e1", limit: 4, used: 1));
+                    var allowed = await quota.DelegateUsageAsync(2, new Access());
                     if (!allowed.IsSuccess)
                         return $"threaded access interface failed: {allowed.ErrorMessage}";
                     return "ok";
@@ -546,13 +543,13 @@ public sealed class WorkspaceCodegenWave6ContractTests {
             }
             """;
         var (assembly, files) = CompileWorkspaceAssembly(compiled, probe);
-        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        await Assert.That(await RunProbe(assembly)).IsEqualTo("ok");
         var mcpHandlers = files["Mcp/McpHandlers.cs"];
         await Assert.That(mcpHandlers).Contains("private readonly IBillingEntitlementAccess _billingEntitlementAccess;");
         await Assert.That(mcpHandlers).Contains("public QuotaMeterActions(McpDbContext db, IBillingEntitlementAccess billingEntitlementAccess)");
         await Assert.That(mcpHandlers).Contains("ArgumentNullException.ThrowIfNull(billingEntitlementAccess);");
         await Assert.That(mcpHandlers).Contains("DelegateUsageAsync(");
-        await Assert.That(mcpHandlers).Contains("entity.DelegateUsage(quantity, _billingEntitlementAccess, ct)");
+        await Assert.That(mcpHandlers).Contains("entity.DelegateUsageAsync(quantity, _billingEntitlementAccess, ct)");
         await Assert.That(files["Mcp/QuotaMeter.cs"]).Contains("IBillingEntitlementAccess billingEntitlementAccess");
         await Assert.That(files["Mcp/QuotaMeter.cs"]).DoesNotContain("BillingEntitlementAccess { get; set; }");
         await Assert.That(files["Host/WorkspaceIntegration.cs"]).DoesNotContain("AttachTo");

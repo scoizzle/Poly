@@ -127,6 +127,43 @@ public sealed record RelationshipContractMetadata(
     IReadOnlyList<RelationshipContract> Contracts
 ) : IAnalysisMetadata;
 
+/// <summary>
+/// Authored read/write usage of each navigation, published by <see cref="NavigationReadAnalyzer"/>.
+/// A navigation is public when authored domain logic names it; unread sides stay internal for EF
+/// mapping and generated create/attach plumbing.
+/// </summary>
+public sealed record NavigationPlanMetadata(
+    IReadOnlyList<NavigationPlanEntry> Entries
+) : IAnalysisMetadata {
+    public NavigationPlanEntry? Find(string sourceEntityName, string navigationName) =>
+        Entries.FirstOrDefault(e =>
+            string.Equals(e.SourceEntityName, sourceEntityName, StringComparison.Ordinal)
+            && string.Equals(e.Name, navigationName, StringComparison.Ordinal));
+
+    public bool IsUsed(string sourceEntityName, string navigationName) =>
+        Find(sourceEntityName, navigationName)?.Used ?? true;
+
+    public bool IsEmitted(string sourceEntityName, string navigationName) =>
+        Find(sourceEntityName, navigationName) is not { } entry || entry.Used || entry.WriteOnly;
+
+    public bool IsWriteOnly(string sourceEntityName, string navigationName) =>
+        Find(sourceEntityName, navigationName) is { Used: false, WriteOnly: true };
+}
+
+/// <param name="Used">Authored domain logic (actions, policies, guards, stage hooks, subscriptions,
+/// entity-reference parameter reads) reads this navigation.</param>
+public sealed record NavigationPlanEntry(
+    string Name,
+    string SourceEntityName,
+    string TargetEntityName,
+    RelationshipCardinality Cardinality,
+    bool Used
+) {
+    /// <summary>Unread navigation retained internal for authored create/link writes or generated
+    /// create/attach plumbing; absent from the public surface.</summary>
+    public bool WriteOnly { get; init; }
+}
+
 /// <param name="IsRequired">The navigation is a required to-one (L-15a): a create must bind it, and the
 /// host refuses to unlink it.</param>
 /// <param name="CreateInFilledNavigation">The navigation of the target that <c>create in</c> over this

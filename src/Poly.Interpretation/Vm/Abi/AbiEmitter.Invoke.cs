@@ -29,6 +29,9 @@ public static partial class AbiEmitter {
             ? Block(call, Constant(0L))
             : RingCodec.ToFrame(call, returnType ?? call.Type, ctx.HeapLocal);
 
+    private static readonly MethodInfo GuidNewGuidInfo =
+        typeof(Guid).GetMethod(nameof(Guid.NewGuid))!;
+
     /// <summary>
     /// Invoke: for Lambda targets, compile the body inline (no separate delegate).
     /// </summary>
@@ -54,6 +57,11 @@ public static partial class AbiEmitter {
                     return recordInvoke;
                 var methodInfo = (method as ClrMethod)?.MethodInfo;
                 if (methodInfo is not null) {
+                    // Generated C# mints ids with Guid.CreateVersion7(); the simulator keeps its existing
+                    // minting behavior (Guid.NewGuid) so simulation outcomes do not change.
+                    if (methodInfo.DeclaringType == typeof(Guid)
+                        && string.Equals(methodInfo.Name, nameof(Guid.CreateVersion7), StringComparison.Ordinal))
+                        methodInfo = GuidNewGuidInfo;
                     if (TryEmitSyntaxEnumIsDefined(invoke, methodInfo, ctx) is { } syntaxEnumCheck)
                         return syntaxEnumCheck;
                     var receiver = ctx.OpenRing();

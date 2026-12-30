@@ -19,11 +19,7 @@ internal class Delivery
     public string Reference { get; private set; } = default!;
     public long Weight { get; private set; }
     public string Notes { get; private set; } = default!;
-    public Fleet.Truck Truck { get; private set; } = null!;
-    internal void AttachTruck(Fleet.Truck child)
-    {
-        this.Truck = child;
-    }
+    internal Fleet.Truck Truck { get; private set; } = null!;
     internal static DomainFailure? __ValidateConfirm(string notes)
     {
         if (notes == null)
@@ -72,8 +68,6 @@ internal class Delivery
         {
             return DomainResult<Delivery>.Failure(DomainFailure.Required("'Notes' is required.", "Delivery.Notes"));
         }
-        var __created = new Delivery(reference, weight, truck, notes);
-        truck.AttachDeliveries(__created);
-        return DomainResult<Delivery>.Success(__created);
+        return DomainResult<Delivery>.Success(new Delivery(reference, weight, truck, notes));
     }
 }

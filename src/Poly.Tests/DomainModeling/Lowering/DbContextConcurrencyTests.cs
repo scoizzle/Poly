@@ -450,8 +450,8 @@ public class DbContextConcurrencyTests {
         return model;
     }
 
-    private static object PrincipalWithTenant(EfModel model, DbContext db, string id) =>
-        GeneratedEntity.LoadAllWithInclude(model, db, "Principal", "Tenant")
+    private static object LoadPrincipal(EfModel model, DbContext db, string id) =>
+        GeneratedEntity.LoadAll(model, db, "Principal")
             .Single(p => (string)GeneratedEntity.Property(p, "Id")! == id);
 
     private static EfModel SeedAppendOnly() {
@@ -899,7 +899,7 @@ public class DbContextConcurrencyTests {
         using var first = model.NewContext();
         using var second = model.NewContext();
         var firstShard = GeneratedEntity.LoadWithInclude(model, first, "Shard", "Documents");
-        var secondDocument = GeneratedEntity.LoadWithInclude(model, second, "ShardDocument", "Shard");
+        var secondDocument = GeneratedEntity.LoadSingle(model, second, "ShardDocument");
 
         GeneratedEntity.Invoke(model, firstShard, "DeleteTenant");
         GeneratedEntity.Invoke(model, secondDocument, "FailLoad");
@@ -1126,14 +1126,14 @@ public class DbContextConcurrencyTests {
     }
 
     [Test]
-    public async Task AuthorizeOnTwoPrincipals_TenantIncluded_BothCommitAndOnlyEachDirectParentBumps() {
+    public async Task AuthorizeOnTwoPrincipals_BothCommitAndOnlyEachDirectParentBumps() {
         using var model = SeedTenant("McpTenantDirectParent");
         var baseline = Scalar(model, "SELECT Version FROM Tenants");
 
         using var first = model.NewContext();
         using var second = model.NewContext();
-        var p1 = PrincipalWithTenant(model, first, "p1");
-        var p2 = PrincipalWithTenant(model, second, "p2");
+        var p1 = LoadPrincipal(model, first, "p1");
+        var p2 = LoadPrincipal(model, second, "p2");
         GeneratedEntity.Invoke(model, p1, "Authorize", ("allowed", true));
         GeneratedEntity.Invoke(model, p2, "Authorize", ("allowed", true));
         await first.SaveChangesAsync();
@@ -1143,7 +1143,9 @@ public class DbContextConcurrencyTests {
         await Assert.That(Scalar(model, "SELECT Version FROM Principals WHERE Id = 'p1'")).IsEqualTo("1");
         await Assert.That(Scalar(model, "SELECT Version FROM Principals WHERE Id = 'p2'")).IsEqualTo("1");
         await Assert.That(Scalar(model, "SELECT Version FROM Tenants")).IsEqualTo(baseline);
-        await Assert.That(first.Entry(GeneratedEntity.Property(p1, "Tenant")!).State).IsEqualTo(EntityState.Unchanged);
+        // The unread Principal.tenant navigation is dropped; the principal's tenant FK is still tracked.
+        await Assert.That(GeneratedEntity.Type(model, "Principal").GetProperty("Tenant",
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)).IsNull();
     }
 
     [Test]
@@ -1154,8 +1156,8 @@ public class DbContextConcurrencyTests {
         using var first = model.NewContext();
         using var second = model.NewContext();
         using var renamer = model.NewContext();
-        var p1 = PrincipalWithTenant(model, first, "p1");
-        var p2 = PrincipalWithTenant(model, second, "p2");
+        var p1 = LoadPrincipal(model, first, "p1");
+        var p2 = LoadPrincipal(model, second, "p2");
         var tenant = GeneratedEntity.LoadSingle(model, renamer, "Tenant");
         Bump(first, p1);
         GeneratedEntity.Invoke(model, p1, "Authorize", ("allowed", true));
@@ -1184,19 +1186,26 @@ public class DbContextConcurrencyTests {
         model.Db.SaveChanges();
         model.Db.ChangeTracker.Clear();
 
+        var fk = model.Fk("Principal", "Tenant");
+        var fkName = fk.Properties.Single().Name;
+        var principalKeyName = fk.PrincipalKey.Properties.Single().Name;
         using var context = model.NewContext();
-        var tenants = GeneratedEntity.LoadAllWithInclude(model, context, "Tenant", "Principals");
+        var tenants = GeneratedEntity.LoadAll(model, context, "Tenant");
         var target = tenants.Single(t => (string)GeneratedEntity.Property(t, "Id")! == "t2");
-        var principal = PrincipalWithTenant(model, context, "p1");
-        context.Entry(principal).Reference("Tenant").CurrentValue = target;
+        var principal = LoadPrincipal(model, context, "p1");
+        context.Entry(principal).Property(fkName).CurrentValue =
+            context.Entry(target).Property(principalKeyName).CurrentValue;
         await context.SaveChangesAsync();
 
         await Assert.That(Scalar(model, "SELECT Version FROM Tenants WHERE Id = 't1'")).IsEqualTo("1");
         await Assert.That(Scalar(model, "SELECT Version FROM Tenants WHERE Id = 't2'")).IsEqualTo("1");
         await Assert.That(Scalar(model, "SELECT Version FROM Principals")).IsEqualTo("1");
         using var fresh = model.NewContext();
-        var reloaded = GeneratedEntity.Property(PrincipalWithTenant(model, fresh, "p1"), "Tenant")!;
-        await Assert.That(GeneratedEntity.Property(reloaded, "Id")).IsEqualTo("t2");
+        var reloaded = LoadPrincipal(model, fresh, "p1");
+        var freshTarget = GeneratedEntity.LoadAll(model, fresh, "Tenant")
+            .Single(t => (string)GeneratedEntity.Property(t, "Id")! == "t2");
+        await Assert.That(fresh.Entry(reloaded).Property(fkName).CurrentValue)
+            .IsEqualTo(fresh.Entry(freshTarget).Property(principalKeyName).CurrentValue);
     }
 
     [Test]

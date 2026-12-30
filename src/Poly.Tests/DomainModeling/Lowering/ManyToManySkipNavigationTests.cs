@@ -41,7 +41,8 @@ public sealed class ManyToManySkipNavigationTests {
         var shapes = omc.FindInvocations("WithOne").Concat(omc.FindInvocations("WithMany"))
             .Select(mapping => string.Join(".", Enumerable.Reverse(mapping.GetFluentChain())))
             .ToList();
-        await Assert.That(shapes).IsEquivalentTo(["HasMany.WithMany"]).Because(string.Join(",", shapes));
+        await Assert.That(shapes).Contains("HasMany.WithMany").Because(string.Join(",", shapes));
+        await Assert.That(shapes).DoesNotContain("HasMany.WithOne").Because(string.Join(",", shapes));
 
         // EF's navigation lookup does not see a skip navigation: the access-mode call must ask for the right one.
         var lookups = omc.FindInvocations("FindSkipNavigation").Concat(omc.FindInvocations("FindNavigation"))
@@ -95,6 +96,105 @@ public sealed class ManyToManySkipNavigationTests {
         await collection.LoadAsync();
         var loaded = (System.Collections.IEnumerable)collection.CurrentValue!;
         await Assert.That(loaded.Cast<object>().Count()).IsEqualTo(2);
+    }
+
+    // Bidirectional many-to-many; only Post.tags is read (policy), so the plan drops Tag.posts.
+    private const string OneSideRead = """
+        domain M2mOneSide
+        uses sqlite
+        Post: entity {
+          Slug: Text unique
+          Pinned: Boolean
+          tags: many Tag
+          Pin: action
+            require any tags where Featured == true
+          {
+            assign Pinned to true
+          }
+        }
+        Tag: entity {
+          Name: Text unique
+          Featured: Boolean
+          posts: many Post
+        }
+        """;
+
+    // Bidirectional many-to-many; neither side is read, so the plan keeps one side internal write-only.
+    private const string NeitherRead = """
+        domain M2mNeither
+        uses sqlite
+        Post: entity {
+          Slug: Text unique
+          tags: many Tag
+        }
+        Tag: entity {
+          Name: Text unique
+          posts: many Post
+        }
+        """;
+
+    private static async Task AssertMasterJoinTable(EfModel model) {
+        var join = model.Model.GetEntityTypes().Single(e => e.GetTableName() == "PostTag");
+        await Assert.That(join.Name).IsEqualTo("PostTag");
+        var columns = join.GetProperties().Select(p => p.GetColumnName())
+            .OrderBy(c => c, StringComparer.Ordinal).ToList();
+        await Assert.That(string.Join(",", columns)).IsEqualTo("PostsId,TagsId");
+        var primaryKey = join.FindPrimaryKey()!;
+        await Assert.That(string.Join(",", primaryKey.Properties.Select(p => p.GetColumnName())))
+            .IsEqualTo("PostsId,TagsId");
+        var foreignKeys = join.GetForeignKeys().Select(fk => fk.GetConstraintName())
+            .OrderBy(n => n, StringComparer.Ordinal).ToList();
+        await Assert.That(string.Join(",", foreignKeys))
+            .IsEqualTo("FK_PostTag_Posts_PostsId,FK_PostTag_Tags_TagsId");
+        var indexes = join.GetIndexes().Select(i => i.GetDatabaseName())
+            .OrderBy(n => n, StringComparer.Ordinal).ToList();
+        await Assert.That(string.Join(",", indexes)).IsEqualTo("IX_PostTag_TagsId");
+    }
+
+    [Test]
+    public async Task GeneratedModel_OneSideReadManyToMany_BootsReadsAndLinks() {
+        using var model = EfModel.Create(OneSideRead, "M2mOneSide");
+        await Assert.That(model.BuildError).IsNull().Because(model.BuildError ?? "");
+        model.EnsureSchema();
+        const BindingFlags any = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+        await Assert.That(model.Entity("Tag").ClrType.GetProperty("Posts", any)).IsNull();
+        await Assert.That(model.Entity("Post").GetSkipNavigations().Any(n => n.Name == "Tags")).IsTrue();
+        await AssertMasterJoinTable(model);
+
+        var post = GeneratedEntity.Create(model, "Post", ("Slug", "p1"), ("Pinned", false));
+        var tag = GeneratedEntity.Create(model, "Tag", ("Name", "featured"), ("Featured", true));
+        model.Db.AddRange(post, tag);
+        var attach = post.GetType().GetMethod("AttachTags", any)!;
+        attach.Invoke(post, [tag]);
+        await model.Db.SaveChangesAsync();
+        var key = model.Db.Entry(post).Property("Id").CurrentValue;
+        model.Db.ChangeTracker.Clear();
+
+        var loaded = (await model.Db.FindAsync(model.Entity("Post").ClrType, key))!;
+        var collection = model.Db.Entry(loaded).Collection("Tags");
+        await collection.LoadAsync();
+        var tags = ((System.Collections.IEnumerable)collection.CurrentValue!).Cast<object>().ToList();
+        await Assert.That(tags.Count).IsEqualTo(1);
+        GeneratedEntity.Invoke(model, loaded, "Pin");
+        await Assert.That((bool)GeneratedEntity.Property(loaded, "Pinned")!).IsTrue();
+    }
+
+    [Test]
+    public async Task GeneratedModel_NeitherReadManyToMany_KeepsMasterJoinTableNames() {
+        using var model = EfModel.Create(NeitherRead, "M2mNeither");
+        await Assert.That(model.BuildError).IsNull().Because(model.BuildError ?? "");
+        model.EnsureSchema();
+        const BindingFlags any = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+        await Assert.That(model.Entity("Post").ClrType.GetProperty("Tags", any)).IsNull();
+        await Assert.That(model.Entity("Tag").GetSkipNavigations().Any(n => n.Name == "Posts")).IsTrue();
+        await AssertMasterJoinTable(model);
+        var script = model.Db.Database.GenerateCreateScript();
+        await Assert.That(script).Contains("\"PostsId\" INTEGER NOT NULL");
+        await Assert.That(script).Contains("\"TagsId\" INTEGER NOT NULL");
+        await Assert.That(script).Contains("PK_PostTag");
+        await Assert.That(script).Contains("FK_PostTag_Posts_PostsId");
+        await Assert.That(script).Contains("FK_PostTag_Tags_TagsId");
+        await Assert.That(script).Contains("IX_PostTag_TagsId");
     }
 
     /// <summary>The emitted entity's own factory: its constructor is private and <c>Create</c> is the door.</summary>

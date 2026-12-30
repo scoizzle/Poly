@@ -27,7 +27,7 @@ public sealed partial class ModuleInstanceExecutor {
                 RequireRegisteredInTransaction(source);
                 RequireRegisteredInTransaction(target);
                 var contract = RequireContract(relationshipName, source, target);
-                if (IsLinkedCore(contract, source.Bag, target.Bag))
+                if (IsLinkedCore(contract, source, target))
                     return ModuleOutcome.Ok(change: LinkChange.AlreadyLinked);
                 // An instance cannot own itself (#1001); a cycle through other instances is a legal structure.
                 if (contract.SourceOwnsTarget && ReferenceEquals(source.Bag, target.Bag))
@@ -40,31 +40,40 @@ public sealed partial class ModuleInstanceExecutor {
                 // second owner is refused instead of holding a part it does not own.
                 if (contract.SourceOwnsTarget
                     && OwnerNavigationOfTarget(contract) is { } ownerNav
-                    && target.Bag.TryGetValue(DomainTypeMapping.ToPascalCase(ownerNav.Name), out var ownerValue)
-                    && ownerValue is not null
-                    && !ReferenceEquals(ownerValue, source.Bag))
+                    && ((target.Bag.TryGetValue(DomainTypeMapping.ToPascalCase(ownerNav.Name), out var ownerValue)
+                            && ownerValue is not null
+                            && !ReferenceEquals(ownerValue, source.Bag))
+                        || OwnerCount(contract, target) > 0))
                     return LinkFailure(
                         Relationship.OwnerViolationMessage(
                             relationshipName, contract.TargetEntityName, contract.SourceEntityName),
                         $"{source.EntityName}.{relationshipName}");
 
-                if (IsToMany(contract)) {
-                    var field = CollectionField(contract);
-                    if (source.Bag.TryGetValue(field, out var raw) && raw is IList list)
-                        list.Add(target.Bag);
-                    else
-                        source.Bag[field] = new List<object> { target.Bag };
-                }
-                else {
-                    if (ReadLinked(source.Bag, contract).Any())
-                        return LinkFailure(
-                            Relationship.LinkViolationMessage(relationshipName),
-                            $"{source.EntityName}.{relationshipName}");
-                    source.Bag[SingularField(contract)] = target.Bag;
+                var sourceEmitted = IsNavigationEmitted(contract);
+                var pairedInverse = PairedInverse(contract);
+                if (sourceEmitted || pairedInverse is null) {
+                    if (IsToMany(contract)) {
+                        var field = CollectionField(contract);
+                        if (source.Bag.TryGetValue(field, out var raw) && raw is IList list)
+                            list.Add(target.Bag);
+                        else
+                            source.Bag[field] = new List<object> { target.Bag };
+                    }
+                    else {
+                        if (LinkedTargetsOf(contract, source).Any())
+                            return LinkFailure(
+                                Relationship.LinkViolationMessage(relationshipName),
+                                $"{source.EntityName}.{relationshipName}");
+                        source.Bag[SingularField(contract)] = target.Bag;
+                    }
                 }
                 // A paired navigation is wired on both sides (#572): the two hosts agree, so notify-time
-                // resolution through the target's inverse navigation sees the same graph.
-                WirePairedInverse(contract, source, target);
+                // resolution through the target's inverse navigation sees the same graph. A dropped
+                // source member writes only the kept inverse edge, like the printed host's link.
+                if (sourceEmitted)
+                    WirePairedInverse(contract, source, target);
+                else if (pairedInverse is not null)
+                    WireDroppedSourceInverse(contract, source, target);
                 foreach (var field in SubscriberFields(contract))
                     AddSubscriber(target.Bag, field, source.Bag);
                 return ModuleOutcome.Ok(change: LinkChange.Linked);
@@ -87,9 +96,9 @@ public sealed partial class ModuleInstanceExecutor {
                 RequireRegisteredInTransaction(source);
                 RequireRegisteredInTransaction(target);
                 var contract = RequireContract(relationshipName, source, target);
-                if (!IsLinkedCore(contract, source.Bag, target.Bag))
+                if (!IsLinkedCore(contract, source, target))
                     return ModuleOutcome.Ok(change: LinkChange.NotLinked);
-                if (contract.SourceOwnsTarget && OwnerCount(contract, target.Bag) == 1)
+                if (contract.SourceOwnsTarget && OwnerCount(contract, target) == 1)
                     return LinkFailure(
                         Relationship.UnlinkViolationMessage(relationshipName),
                         $"{source.EntityName}.{relationshipName}");
@@ -109,13 +118,14 @@ public sealed partial class ModuleInstanceExecutor {
                         $"{source.EntityName}.{relationshipName}");
 
                 if (IsToMany(contract)) {
-                    var list = (IList)source.Bag[CollectionField(contract)]!;
-                    for (var i = list.Count - 1; i >= 0; i--) {
-                        if (ReferenceEquals(list[i], target.Bag))
-                            list.RemoveAt(i);
+                    if (source.Bag.TryGetValue(CollectionField(contract), out var raw) && raw is IList list) {
+                        for (var i = list.Count - 1; i >= 0; i--) {
+                            if (ReferenceEquals(list[i], target.Bag))
+                                list.RemoveAt(i);
+                        }
                     }
                 }
-                else {
+                else if (source.Bag.ContainsKey(SingularField(contract))) {
                     source.Bag[SingularField(contract)] = null;
                 }
                 // #1556: clear the inverse navigation too, so notify-time resolution through it cannot
@@ -134,7 +144,7 @@ public sealed partial class ModuleInstanceExecutor {
         ArgumentNullException.ThrowIfNull(target);
         lock (_gate) {
             var contract = ContractFor(relationshipName, source.EntityName);
-            return contract is not null && IsLinkedCore(contract, source.Bag, target.Bag);
+            return contract is not null && IsLinkedCore(contract, source, target);
         }
     }
 
@@ -146,12 +156,7 @@ public sealed partial class ModuleInstanceExecutor {
             var contract = ContractFor(relationshipName, source.EntityName);
             if (contract is null)
                 return [];
-            var targets = new List<ModuleInstance>();
-            foreach (var item in ReadLinked(source.Bag, contract)) {
-                if (item is not null && _byBag.TryGetValue(item, out var found))
-                    targets.Add(found);
-            }
-            return targets;
+            return LinkedTargetsOf(contract, source).ToList();
         }
     }
 
@@ -165,7 +170,7 @@ public sealed partial class ModuleInstanceExecutor {
                 var contract = ContractFor(relationshipName, owner.EntityName);
                 if (contract is not null
                     && string.Equals(contract.TargetEntityName, target.EntityName, StringComparison.Ordinal)
-                    && IsLinkedCore(contract, owner.Bag, target.Bag))
+                    && IsLinkedCore(contract, owner, target))
                     sources.Add(owner);
             }
             return sources;
@@ -185,8 +190,8 @@ public sealed partial class ModuleInstanceExecutor {
             foreach (var contract in ContractsFrom(owner.EntityName)) {
                 if (!contract.SourceOwnsTarget)
                     continue;
-                foreach (var item in ReadLinked(owner.Bag, contract)) {
-                    if (_byBag.ContainsKey(item) && seen.Add(item))
+                foreach (var child in LinkedTargetsOf(contract, owner)) {
+                    if (seen.Add(child.Bag))
                         count++;
                 }
             }
@@ -275,6 +280,26 @@ public sealed partial class ModuleInstanceExecutor {
         target.Bag[DomainTypeMapping.ToPascalCase(inverse.Name)] = source.Bag;
     }
 
+    private void WireDroppedSourceInverse(RelationshipContract contract, ModuleInstance source, ModuleInstance target) {
+        if (PairedInverse(contract) is not { } inverse)
+            return;
+        if (CreateInWiring.IsCollection(inverse)) {
+            var field = "_" + DomainTypeMapping.ToCamelCase(inverse.Name);
+            if (target.Bag.TryGetValue(field, out var raw) && raw is IList list) {
+                foreach (var item in list) {
+                    if (ReferenceEquals(item, source.Bag))
+                        return;
+                }
+                list.Add(source.Bag);
+            }
+            else {
+                target.Bag[field] = new List<object> { source.Bag };
+            }
+            return;
+        }
+        target.Bag[DomainTypeMapping.ToPascalCase(inverse.Name)] = source.Bag;
+    }
+
     private void ClearPairedInverse(RelationshipContract contract, ModuleInstance source, ModuleInstance target) {
         if (PairedInverse(contract) is not { } inverse)
             return;
@@ -316,21 +341,52 @@ public sealed partial class ModuleInstanceExecutor {
         }
     }
 
-    private static bool IsLinkedCore(
-        RelationshipContract contract, IDictionary<string, object?> source, IDictionary<string, object?> target) {
-        foreach (var item in ReadLinked(source, contract)) {
-            if (ReferenceEquals(item, target))
-                return true;
+    private bool IsNavigationEmitted(RelationshipContract contract) =>
+        _analysis.GetModuleMetadata<NavigationPlanMetadata>()?.IsEmitted(contract.SourceEntityName, contract.Name) ?? true;
+
+    private bool IsLinkedCore(RelationshipContract contract, ModuleInstance source, ModuleInstance target) =>
+        LinkedTargetsOf(contract, source).Any(found => ReferenceEquals(found.Bag, target.Bag));
+
+    /// <summary>Every registered target linked to <paramref name="source"/> over
+    /// <paramref name="contract"/>, from either the source's own field or the paired inverse field when the
+    /// source member was dropped from the module.</summary>
+    private IEnumerable<ModuleInstance> LinkedTargetsOf(RelationshipContract contract, ModuleInstance source) {
+        var seen = new HashSet<object>(Poly.Interpretation.ReferenceEqualityComparer.Instance);
+        foreach (var item in ReadLinked(source.Bag, contract)) {
+            if (item is not null && _byBag.TryGetValue(item, out var found) && seen.Add(found.Bag))
+                yield return found;
         }
-        return false;
+        if (IsNavigationEmitted(contract) || PairedInverse(contract) is not { } inverse)
+            yield break;
+        foreach (var owner in _order) {
+            if (!string.Equals(owner.EntityName, contract.TargetEntityName, StringComparison.Ordinal))
+                continue;
+            if (InverseHolds(owner.Bag, inverse, source.Bag) && seen.Add(owner.Bag))
+                yield return owner;
+        }
+    }
+
+    private static bool InverseHolds(IDictionary<string, object?> bag, Relationship inverse,
+        IDictionary<string, object?> sourceBag) {
+        if (CreateInWiring.IsCollection(inverse)) {
+            var field = "_" + DomainTypeMapping.ToCamelCase(inverse.Name);
+            if (!bag.TryGetValue(field, out var raw) || raw is string || raw is not System.Collections.IEnumerable items)
+                return false;
+            foreach (var item in items)
+                if (ReferenceEquals(item, sourceBag))
+                    return true;
+            return false;
+        }
+        var singular = DomainTypeMapping.ToPascalCase(inverse.Name);
+        return bag.TryGetValue(singular, out var value) && ReferenceEquals(value, sourceBag);
     }
 
     /// <summary>Inbound edges of the contract held by instances of its source entity.</summary>
-    private int OwnerCount(RelationshipContract contract, IDictionary<string, object?> target) {
+    private int OwnerCount(RelationshipContract contract, ModuleInstance target) {
         var count = 0;
         foreach (var owner in _order) {
             if (string.Equals(owner.EntityName, contract.SourceEntityName, StringComparison.Ordinal)
-                && IsLinkedCore(contract, owner.Bag, target))
+                && IsLinkedCore(contract, owner, target))
                 count++;
         }
         return count;
@@ -348,7 +404,7 @@ public sealed partial class ModuleInstanceExecutor {
         var relationship = source.Navigations.FirstOrDefault(nav =>
             string.Equals(nav.Name, contract.Name, StringComparison.Ordinal));
         if (relationship is not null
-            && DomainModuleLowering.SubscriptionInverse(source, relationship, target) is not null)
+            && DomainModuleLowering.SubscriptionInverse(source, relationship, target, _analysis) is not null)
             return [];
         var fields = new List<string>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -400,6 +456,6 @@ public sealed partial class ModuleInstanceExecutor {
                 list.RemoveAt(i);
         }
         if (list.Count == 0)
-            target[field] = null;
+            target.Remove(field);
     }
 }

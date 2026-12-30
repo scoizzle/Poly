@@ -211,8 +211,9 @@ public sealed class PolicyAggregateFactIntegrationTests {
         await Assert.That(Occurrences(applyReview, "x.MappingRows.Any(")).IsEqualTo(1);
         await Assert.That(applyReview).DoesNotContain("item0.EmitsColumn == false) ==");
         await Assert.That(applyReview).Contains(
-            "var result = entity.__ApplyReviewWithFacts(proposalKeyText, loaded.MappingRowsMatchingCount, "
-            + "loaded.ExcludedRowsMatchingCount, loaded.NoMappingRows, loaded.NoReviews);");
+            "var result = entity.__ApplyReviewWithFacts(proposalKeyText, new ProjectionResultApplyReviewFacts("
+            + "loaded.MappingRowsEmitsColumnCount, loaded.ExcludedRowsFactPresentCount, "
+            + "loaded.NoMappingRowsEmitsColumn, loaded.NoReviewsProposalKey));");
     }
 
     [Test]

@@ -37,6 +37,8 @@ internal sealed class DomainTypeDefinitionProvider : IQualifiedNameSource, IType
                 _types.TryAdd(type.Name, type);
             foreach (var enumType in contract.Enums)
                 _types.TryAdd(enumType.Name, enumType);
+            foreach (var entityKey in contract.EntityKeys)
+                _types.TryAdd(entityKey.ReferenceTypeName, entityKey.ToReferenceValueType());
         }
     }
 

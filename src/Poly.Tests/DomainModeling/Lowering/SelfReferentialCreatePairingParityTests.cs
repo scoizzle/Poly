@@ -49,7 +49,7 @@ public class SelfReferentialCreatePairingParityTests {
     }
 
     [Test]
-    public async Task CreateWithSelfNavigation_DeclaredViaPair_LandsInTheDeclaredCollection() {
+    public async Task CreateWithSelfNavigation_DeclaredViaPair_DropsUnreadCollectionAndKeepsWriteOnlyReferrer() {
         var scenario = ParityScenario.FromDsl(DeclaredDsl, "ParitySelfReferentialDeclaredVia");
 
         var (simulate, printed) = scenario.Run(side => {
@@ -62,7 +62,9 @@ public class SelfReferentialCreatePairingParityTests {
         foreach (var outcomes in new[] { simulate, printed }) {
             await Assert.That(outcomes[1].Success).IsTrue()
                 .Because($"step failed: {outcomes[1].ExceptionType} {outcomes[1].Message}");
-            await Assert.That(outcomes[2].State["friends"]).IsEqualTo("1");
+            await Assert.That(outcomes[1].State["referrer"]).IsEqualTo("1");
+            // friends is an unread collection, so the plan drops it; referrer stays emitted write-only.
+            await Assert.That(outcomes[2].State["friends"]).IsEqualTo("0");
         }
     }
 }

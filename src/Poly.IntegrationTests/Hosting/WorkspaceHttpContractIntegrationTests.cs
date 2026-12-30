@@ -87,4 +87,44 @@ public class WorkspaceHttpContractIntegrationTests {
             .ToHashSet(StringComparer.Ordinal);
         await Assert.That(manifestRoutes).IsEquivalentTo(routes);
     }
+
+    [Test]
+    public async Task Build_VerifyCompile_NamedConstrainedEntityPropertyEmitsScalarClientType() {
+        const string shop = """
+            domain Shop
+            uses sqlite
+            uses http
+
+            Sku: Text length(2, 12) pattern("^[A-Z0-9-]+$")
+
+            Item: entity key(Id) {
+              Id: Text
+              Sku: Sku
+              Alt: Sku optional
+              Label: Text
+            }
+            """;
+        var dir = HostingTestSupport.TempDir();
+        await File.WriteAllTextAsync(Path.Combine(dir, "shop.poly"), shop);
+        var output = Path.Combine(dir, "out");
+
+        var build = await Poly("build", dir, "--out", output, "--verify-compile");
+
+        await Assert.That(build.ExitCode).IsEqualTo(0).Because(build.Stdout + build.Stderr);
+        await Assert.That(build.Stdout).Contains("compile verification passed");
+        using var operations = JsonDocument.Parse(
+            await File.ReadAllTextAsync(Path.Combine(output, "ApiContract", "operations.json")));
+        var item = operations.RootElement.GetProperty("types").EnumerateArray()
+            .Single(type => type.GetProperty("name").GetString() == "Item");
+        var sku = item.GetProperty("properties").EnumerateArray()
+            .Single(property => property.GetProperty("name").GetString() == "sku");
+        await Assert.That(sku.GetProperty("type").GetString()).IsEqualTo("string");
+        var alt = item.GetProperty("properties").EnumerateArray()
+            .Single(property => property.GetProperty("name").GetString() == "alt");
+        await Assert.That(alt.GetProperty("type").GetString()).IsEqualTo("string?");
+        var contracts = await File.ReadAllTextAsync(Path.Combine(output, "ApiClient", "ApiContracts.g.cs"));
+        await Assert.That(contracts).Contains("public string Sku { get; init; }");
+        await Assert.That(contracts).Contains("public string? Alt { get; init; }");
+        await Assert.That(contracts).DoesNotContain("public Sku Sku");
+    }
 }

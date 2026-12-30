@@ -439,6 +439,58 @@ public sealed class HttpContractEmitterTests {
     }
 
     [Test]
+    public async Task NamedConstrainedEntityProperty_UsesScalarInManifestOpenApiAndClient() {
+        const string named = """
+            domain NamedProperty
+            uses sqlite
+            uses http
+
+            Sku: Text length(2, 12) pattern("^[A-Z0-9-]+$")
+
+            Item: entity key(Id) {
+              Id: Text
+              Sku: Sku
+              Alt: Sku optional
+              Label: Text
+            }
+            """;
+        var compiled = HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)
+            .Compile([new WorkspaceDocument("namedproperty.poly", named)]);
+        await Assert.That(compiled.Succeeded).IsTrue().Because(string.Join("; ",
+            compiled.Diagnostics.Select(diagnostic => $"{diagnostic.Code}: {diagnostic.Message}")));
+        var model = HttpContractModel.FromCatalog(compiled.Documents.Single().Catalog!, "NamedProperty")!;
+        var item = model.Types.Single(type => type.Name == "Item");
+        await Assert.That(item.Properties.Single(property => property.Name == "sku").Type).IsEqualTo("string");
+        await Assert.That(item.Properties.Single(property => property.Name == "alt").Type).IsEqualTo("string?");
+
+        var files = HttpContractEmitter.Plan([model]);
+        using var manifest = JsonDocument.Parse(FileText(files, HttpContractEmitter.OperationsPath));
+        var manifestItem = manifest.RootElement.GetProperty("types").EnumerateArray()
+            .Single(type => type.GetProperty("name").GetString() == "Item");
+        var manifestSku = manifestItem.GetProperty("properties").EnumerateArray()
+            .Single(property => property.GetProperty("name").GetString() == "sku");
+        await Assert.That(manifestSku.GetProperty("type").GetString()).IsEqualTo("string");
+        await Assert.That(manifestSku.GetProperty("constraints").GetProperty("maxLength").GetInt32()).IsEqualTo(12);
+
+        using var openApi = JsonDocument.Parse(FileText(files, HttpContractEmitter.OpenApiPath));
+        var openApiSku = openApi.RootElement.GetProperty("components").GetProperty("schemas")
+            .GetProperty("Item").GetProperty("properties").GetProperty("sku");
+        await Assert.That(openApiSku.GetProperty("type").GetString()).IsEqualTo("string");
+        await Assert.That(openApiSku.GetProperty("pattern").GetString()).IsEqualTo("^[A-Z0-9-]+$");
+
+        var contracts = FileText(files, HttpContractEmitter.ContractsPath);
+        var client = FileText(files, HttpContractEmitter.ClientPath);
+        await Assert.That(contracts).Contains("public string Sku { get; init; }");
+        await Assert.That(contracts).Contains("public string? Alt { get; init; }");
+        await Assert.That(contracts).DoesNotContain("public Sku Sku");
+        var diagnostics = ExportedCSharp.CompileWithWarningsAsErrors("NamedPropertyClient", [
+            ("ApiContracts.g.cs", contracts),
+            ("ApiClient.g.cs", client),
+        ]);
+        await Assert.That(string.Join("\n", diagnostics.Select(diagnostic => diagnostic.ToString()))).IsEqualTo("");
+    }
+
+    [Test]
     public async Task FrameworkNamedDomainTypes_ClientResolvesClientsTypesAndCompiles() {
         const string todo = """
             domain Todo

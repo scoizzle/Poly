@@ -832,6 +832,14 @@ internal sealed partial class RoslynLowering {
     }
 
     private Node LowerExpression(ExpressionSyntax expression, string site) {
+        var node = LowerExpressionCore(expression, site);
+        var constant = _model.GetConstantValue(expression, _cancellationToken);
+        if (constant.HasValue)
+            _constantFacts.Add((node, constant.Value));
+        return node;
+    }
+
+    private Node LowerExpressionCore(ExpressionSyntax expression, string site) {
         _cancellationToken.ThrowIfCancellationRequested();
         ExecutionStack.Ensure();
         switch (expression) {
@@ -1096,6 +1104,21 @@ internal sealed partial class RoslynLowering {
     private static string SpellType(INamedTypeSymbol? type) =>
         type?.ToDisplayString(CSharpSpelling.Type) ?? "";
 
+    private ITypeSymbol? StampedTypeOf(Node node) {
+        for (var i = _typeFacts.Count - 1; i >= 0; i--)
+            if (ReferenceEquals(_typeFacts[i].Node, node))
+                return _typeFacts[i].Type is RoslynTypeDefinition roslyn ? roslyn.Symbol : null;
+        return null;
+    }
+
+    private ITypeSymbol ArrayIndexOperandType(ExpressionSyntax expression) {
+        var info = _model.GetTypeInfo(expression, _cancellationToken);
+        return info.ConvertedType ?? info.Type ?? _compilation.GetSpecialType(SpecialType.System_Int32);
+    }
+
+    private IReadOnlyList<ITypeSymbol> ArrayIndexOperandTypes(SeparatedSyntaxList<ArgumentSyntax> arguments) =>
+        [.. arguments.Select(argument => ArrayIndexOperandType(argument.Expression))];
+
     private Node LowerElementAccess(ElementAccessExpressionSyntax access, string site) {
         var value = LowerExpression(access.Expression, ConversionSites.Operand);
         var symbol = _model.GetSymbolInfo(access, _cancellationToken).Symbol;
@@ -1107,7 +1130,13 @@ internal sealed partial class RoslynLowering {
             return Unsupported(access, "arguments", [.. operands]);
         }
         var type = _model.GetTypeInfo(access, _cancellationToken).Type;
-        ITypeMember? resolved = indexer is null ? null : new RoslynProperty(indexer, _types);
+        // C# array element access takes any index convertible to int, uint, long or ulong; the compiler's
+        // converted type states that wider operand type, so no narrowing conversion is invented.
+        ITypeMember? resolved = indexer is not null
+            ? new RoslynProperty(indexer, _types)
+            : _model.GetTypeInfo(access.Expression, _cancellationToken).Type is IArrayTypeSymbol array
+                ? new RoslynArrayIndexer(array, ArrayIndexOperandTypes(access.ArgumentList.Arguments), _types)
+                : null;
         return Stamp(new IndexAccess(value, [.. arguments]), access, site, type: type, resolvedMember: resolved);
     }
 
@@ -1153,6 +1182,14 @@ internal sealed partial class RoslynLowering {
             if (kind is null)
                 return Unsupported(operation, "binary-operator", built, rightOperand);
             var type = _model.GetTypeInfo(operation, _cancellationToken).Type;
+            // An enum bitwise expression's type is the enum, even where the enum member initializer's
+            // constant context makes Roslyn report the promoted integer type.
+            if ((operation.Kind() is SyntaxKind.BitwiseAndExpression or SyntaxKind.BitwiseOrExpression
+                or SyntaxKind.ExclusiveOrExpression)
+                && StampedTypeOf(built) is INamedTypeSymbol { TypeKind: TypeKind.Enum } enumType
+                && StampedTypeOf(rightOperand) is INamedTypeSymbol { TypeKind: TypeKind.Enum } rightEnum
+                && SymbolEqualityComparer.Default.Equals(enumType, rightEnum))
+                type = enumType;
             var nodeSite = chain.Count == 0 ? site : ConversionSites.Operand;
             built = Stamp(kind, operation, nodeSite, type: type);
         }
@@ -1215,9 +1252,6 @@ internal sealed partial class RoslynLowering {
         var targetType = _model.GetTypeInfo(cast.Type, _cancellationToken).Type;
         var target = LowerType(cast.Type, targetType);
         var operand = LowerExpression(cast.Expression, ConversionSites.Cast);
-        var constant = _model.GetConstantValue(cast.Expression, _cancellationToken);
-        if (constant.HasValue)
-            _constantFacts.Add((operand, constant.Value));
         var isChecked = cast.Parent is CheckedExpressionSyntax;
         var node = new TypeCast(operand, target, isChecked);
         var type = _model.GetTypeInfo(cast, _cancellationToken).Type ?? targetType;
@@ -1431,7 +1465,9 @@ internal sealed partial class RoslynLowering {
             arguments = lowered;
             return false;
         }
-        var slots = new Node?[parameters.Count];
+        var slots = new List<Node>?[parameters.Count];
+        var paramsIndex = parameters.Count > 0 && parameters[^1].IsParams ? parameters.Count - 1 : -1;
+        var paramsDirect = false;
         for (var i = 0; i < syntaxArguments.Count; i++) {
             var argument = syntaxArguments[i];
             int parameterIndex;
@@ -1449,29 +1485,52 @@ internal sealed partial class RoslynLowering {
                     arguments = lowered;
                     return false;
                 }
-            }
-            else {
-                parameterIndex = i;
-                if (parameterIndex >= parameters.Count) {
+                if (slots[parameterIndex] is not null) {
                     Gap(argument, "argument-name");
                     arguments = lowered;
                     return false;
                 }
+                slots[parameterIndex] = [lowered[i]];
+                if (parameterIndex == paramsIndex)
+                    paramsDirect = true;
+                continue;
             }
-            if (slots[parameterIndex] is not null) {
-                Gap(argument, "argument-name");
-                arguments = lowered;
-                return false;
+            parameterIndex = i;
+            if (parameterIndex >= parameters.Count) {
+                if (paramsIndex < 0) {
+                    Gap(argument, "argument-name");
+                    arguments = lowered;
+                    return false;
+                }
+                parameterIndex = paramsIndex;
             }
-            slots[parameterIndex] = lowered[i];
+            if (parameterIndex != paramsIndex) {
+                if (slots[parameterIndex] is not null) {
+                    Gap(argument, "argument-name");
+                    arguments = lowered;
+                    return false;
+                }
+                slots[parameterIndex] = [lowered[i]];
+            }
+            else {
+                if (paramsDirect) {
+                    Gap(argument, "argument-name");
+                    arguments = lowered;
+                    return false;
+                }
+                (slots[parameterIndex] ??= []).Add(lowered[i]);
+            }
         }
         var last = Array.FindLastIndex(slots, static slot => slot is not null);
         var anchor = syntaxArguments.Count > 0 ? syntaxArguments[0] : null;
+        var flattened = new List<Node>();
         for (var i = 0; i <= last; i++) {
-            if (slots[i] is null && anchor is not null)
-                slots[i] = OmittedArgument(anchor, parameters[i]);
+            if (slots[i] is { } slot)
+                flattened.AddRange(slot);
+            else if (anchor is not null)
+                flattened.Add(OmittedArgument(anchor, parameters[i]));
         }
-        arguments = [.. prefix, .. slots.Take(last + 1).Select(static slot => slot!)];
+        arguments = [.. prefix, .. flattened];
         return true;
     }
 

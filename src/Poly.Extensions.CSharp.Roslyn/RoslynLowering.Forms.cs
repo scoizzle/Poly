@@ -376,7 +376,11 @@ internal sealed partial class RoslynLowering {
             return Unsupported(elementBinding, "arguments", [.. operands]);
         }
         var type = _model.GetTypeInfo(elementBinding, _cancellationToken).Type;
-        ITypeMember? resolved = indexer is null ? null : new RoslynProperty(indexer, _types);
+        ITypeMember? resolved = indexer is not null
+            ? new RoslynProperty(indexer, _types)
+            : StampedTypeOf(receiver) is IArrayTypeSymbol array
+                ? new RoslynArrayIndexer(array, ArrayIndexOperandTypes(elementBinding.ArgumentList.Arguments), _types)
+                : null;
         return Stamp(new IndexAccess(receiver, [.. arguments]), elementBinding, site, type: type, resolvedMember: resolved);
     }
 
@@ -415,7 +419,7 @@ internal sealed partial class RoslynLowering {
                     if (size is OmittedArraySizeExpressionSyntax)
                         continue;
                     var value = LowerExpression(size, ConversionSites.Initializer);
-                    operands.Add(WrapConversion(value, null, _compilation.GetSpecialType(SpecialType.System_Int32),
+                    operands.Add(WrapConversion(value, null, ArrayIndexOperandType(size),
                         size, ConversionSites.Initializer));
                 }
             }

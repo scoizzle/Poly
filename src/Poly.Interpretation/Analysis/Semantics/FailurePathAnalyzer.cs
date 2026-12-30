@@ -479,7 +479,9 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
             Node node, bool conditional, bool argument, bool returned, bool assignedValue, bool underMember) {
             if (node is Variable named && string.Equals(named.Name, clause.VariableName, StringComparison.Ordinal))
                 return !conditional && (argument || returned || (assignedValue && !underMember));
-            var nextConditional = conditional || node is IfStatement or Conditional or SwitchStatement or SwitchExpression
+            // A conditional or switch expression produces one value on every path; its arms are not control-flow
+            // branches hiding the use, so an exception flowing through its result to an argument still handles it.
+            var nextConditional = conditional || node is IfStatement or SwitchStatement
                 or WhileLoop or DoWhileLoop or ForLoop or ForEachLoop or Lambda;
             var nextReturned = returned || node is Return or ThrowStatement or ThrowExpression;
             switch (node) {

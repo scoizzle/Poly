@@ -860,8 +860,14 @@ public static partial class CSharpReviewQueries {
         while (true) {
             if (current.Parent is AssignmentExpressionSyntax assignment && assignment.Left == current)
                 return true;
-            if (current.Parent is TupleExpressionSyntax tuple && tuple.Arguments.Any(argument => argument.Expression == current)) {
+            if (current.Parent is ArgumentSyntax { Parent: TupleExpressionSyntax tuple } tupleArgument
+                && tupleArgument.Expression == current) {
                 current = tuple;
+                continue;
+            }
+            if (current.Parent is TupleExpressionSyntax parentTuple
+                && parentTuple.Arguments.Any(item => item.Expression == current)) {
+                current = parentTuple;
                 continue;
             }
             if (current.Parent is ParenthesizedExpressionSyntax parenthesized && parenthesized.Expression == current) {

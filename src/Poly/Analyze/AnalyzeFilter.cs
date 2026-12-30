@@ -43,6 +43,20 @@ internal sealed record AnalyzeFilter {
     internal static IReadOnlyList<string> SeverityNames { get; } = ["warning", "hint", "information"];
     internal static IReadOnlyList<string> DimensionNames { get; } = [.. Enum.GetNames<ContractFieldDimension>()];
 
+    private static readonly HashSet<string> ConversionKinds = new(
+        Enum.GetNames<ConversionKind>(), StringComparer.OrdinalIgnoreCase);
+
+    private static readonly HashSet<string> ConversionTraitNames = new(
+        Enum.GetNames<ConversionTraits>().Where(static name => name != nameof(ConversionTraits.None)),
+        StringComparer.OrdinalIgnoreCase);
+
+    private static readonly HashSet<string> ConversionSiteNames = new(StringComparer.Ordinal) {
+        ConversionSites.Assignment, ConversionSites.Argument, ConversionSites.Return,
+        ConversionSites.Operand, ConversionSites.Initializer, ConversionSites.ForEach, ConversionSites.Cast,
+        "out-argument", "sql-into", "sql-set", "sql-insert-value",
+        "sql-predicate-column", "sql-predicate-value",
+    };
+
     internal static string? ParseFactKind(string text) =>
         FactKindNames.FirstOrDefault(name => name.Equals(text, StringComparison.OrdinalIgnoreCase));
 
@@ -61,9 +75,14 @@ internal sealed record AnalyzeFilter {
     /// <summary>True when the caller chose conversions specifically, so only conversion findings can match.</summary>
     internal bool ConversionOnly => ImplicitOnly || Lossy || From is not null || To is not null;
 
-    /// <summary>True when the query asks only for conversions (explicit fact=conversion or conversion-only filters).</summary>
+    private bool IsConversionShaped => ConversionOnly
+        || (Kinds.Count > 0 && Kinds.All(ConversionKinds.Contains))
+        || (Traits.Count > 0 && Traits.All(ConversionTraitNames.Contains))
+        || (Sites.Count > 0 && Sites.All(ConversionSiteNames.Contains));
+
+    /// <summary>True when the query asks only for conversions (explicit fact=conversion or conversion-shaped filters).</summary>
     internal bool RequestsOnlyConversions => FactKinds.Count == 0
-        ? ConversionOnly
+        ? IsConversionShaped
         : FactKinds.All(static kind => kind == AnalysisFactKinds.Conversion);
 
     internal bool Matches(AnalysisFinding finding) {

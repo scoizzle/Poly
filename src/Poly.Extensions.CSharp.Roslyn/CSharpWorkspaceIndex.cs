@@ -266,7 +266,7 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         if (matches.Count == 0) {
             var (metadataMatches, metadataProject) = ResolveMetadataSymbol(query, cancellationToken);
             if (metadataMatches.Count == 0) {
-                if (TextMatchesUnbound(tokens, out var textFile)) {
+                if (TextMatchesUnbound(tokens, cancellationToken, out var textFile)) {
                     var coverage = CoverageFor(query, tokens, cancellationToken: cancellationToken).ToList();
                     coverage.Add(new CoverageLedgerEntry(CoverageEntryKind.ReferenceUnresolved, "symbol", "unresolved", textFile));
                     return new CSharpReferenceAnswer(query, query, "", []) {
@@ -1065,6 +1065,8 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         ISymbol? target = null, CancellationToken cancellationToken = default) {
         var entries = new List<CoverageLedgerEntry>(_coverage);
         var implicitCallable = IsImplicitCallable(target);
+        if (implicitCallable)
+            entries.Add(new CoverageLedgerEntry(CoverageEntryKind.ConstructNotWalked, "implicit-member-uses", "not-walked"));
         foreach (var state in _states.Values) {
             if (state.Skipped.Count == 0)
                 continue;
@@ -1097,7 +1099,7 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         return new CoverageLedger(entries).Entries;
     }
 
-    private bool TextMatchesUnbound(IReadOnlyList<string> tokens, out string? file) {
+    private bool TextMatchesUnbound(IReadOnlyList<string> tokens, CancellationToken cancellationToken, out string? file) {
         file = null;
         if (tokens.Count == 0)
             return false;
@@ -1105,12 +1107,29 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         foreach (var state in _states.Values) {
             var skippedFiles = state.Skipped.Select(static skipped => skipped.Document.File).ToHashSet(StringComparer.Ordinal);
             foreach (var document in state.Documents) {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (skippedFiles.Contains(document.File))
                     continue;
                 if (!ContainsIdentifier(document.Text, last))
                     continue;
-                file = document.File;
-                return true;
+                if (!state.TreeByFile.TryGetValue(document.File, out var tree) || tree is null) {
+                    if (!ParseDocument(state, document, cancellationToken))
+                        continue;
+                    tree = state.TreeByFile.GetValueOrDefault(document.File);
+                    if (tree is null)
+                        continue;
+                }
+                var compilation = GetCompilation(state.Project.Name, cancellationToken);
+                var model = compilation.GetSemanticModel(tree);
+                foreach (var name in tree.GetRoot(cancellationToken).DescendantNodes().OfType<SimpleNameSyntax>()) {
+                    if (!string.Equals(name.Identifier.ValueText, last, StringComparison.Ordinal))
+                        continue;
+                    var info = model.GetSymbolInfo(name, cancellationToken);
+                    if (info.Symbol is null) {
+                        file = document.File;
+                        return true;
+                    }
+                }
             }
         }
         return false;

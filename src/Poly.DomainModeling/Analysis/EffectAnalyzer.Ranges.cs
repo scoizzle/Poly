@@ -76,8 +76,8 @@ internal sealed partial class EffectAnalyzer {
     /// <summary>
     /// The initializer's value in each stage context (V-18, #809): the value the invariant walk recorded at the
     /// create (<see cref="ActionStageInvariant.InitializerValues"/>), so it reads the guard, branch and assign facts
-    /// an assignment reads. A context with no record (a create in a loop body or after an effect the walk does not
-    /// model), and a create outside an action body, are judged against declared ranges, never left unverified.
+    /// an assignment reads. A context with no record (an entity-state read after an effect the walk does not model),
+    /// and a create outside an action body, are judged against declared ranges, never left unverified.
     /// </summary>
     private static IReadOnlyList<AbstractValue?> InitializerValues(
         AnalysisContext context, Domain domain, PropertyBinding initializer, Entity creatorEntity, Action? action) {

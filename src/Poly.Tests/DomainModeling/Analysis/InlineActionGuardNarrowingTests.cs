@@ -769,6 +769,50 @@ public sealed class InlineActionGuardNarrowingTests {
     }
 
     [Test]
+    public async Task Issue1775_InsufficientParameterGuardAfterCrossEntityInvoke_StillWarns() {
+        var (_, analysis) = Analyze("""
+            domain ReproLimit
+            uses persistence
+
+            Target: entity {
+              Id: Text unique prefixed("t_")
+              CheckValue: action (amount: Number)
+                require amount >= 0
+              {
+              }
+            }
+
+            Entry: entity {
+              Id: Text unique prefixed("e_")
+              limit: Number range(5, )
+            }
+
+            Holder: entity {
+              Id: Text unique prefixed("h_")
+              target: Target
+              entries: many Entry
+
+              Make: action (limitValue: Number)
+                require limitValue >= 1
+              {
+                if (limitValue > 0) {
+                  invoke target.CheckValue(amount: limitValue)
+                } else {
+                  invoke target.CheckValue(amount: 0)
+                }
+                create in entries {
+                  limit: limitValue
+                }
+              }
+            }
+            """);
+
+        var findings = ConstraintFindings(analysis);
+        await Assert.That(findings.Any(f => f.Severity == DiagnosticSeverity.Warning)).IsTrue()
+            .Because(string.Join(" | ", findings.Select(f => f.Code + ": " + f.Message)));
+    }
+
+    [Test]
     public async Task Issue1775_CrossEntityInvokeWriteBack_GuardedPropertyStillWarns() {
         var (_, analysis) = Analyze("""
             domain WriteBack

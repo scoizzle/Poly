@@ -55,8 +55,8 @@ public sealed record ActionStageInvariant(
     IReadOnlyDictionary<string, IReadOnlyList<Constraint>> MergedConstraints,
     IReadOnlyList<EffectPostcondition> Postconditions) {
     /// <summary>The values of the action's own create and create-in initializers in this context. An initializer
-    /// with no entry here (a create in a loop body, or after an effect the flow does not model) is judged against
-    /// declared ranges.</summary>
+    /// with no entry here (an entity-state read after an effect the flow does not model, or a create outside an
+    /// action body) is judged against declared ranges.</summary>
     public IReadOnlyList<InitializerValue> InitializerValues { get; init; } = [];
 }
 
@@ -470,10 +470,8 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
             Entity entity, Action action, IReadOnlyList<GuardedPolicy> guards, GuardAxes axes, Domain domain,
             List<RelationConflict>? conflicts = null, bool relations = true) {
         var env = new Dictionary<string, AbstractValue>(StringComparer.Ordinal);
-        foreach (var prop in EffectiveProperties(domain, entity)) {
+        foreach (var prop in EffectiveProperties(domain, entity))
             env[prop.Name] = AbstractValue.From(prop.Constraints);
-            MemberAccessFacts.Seed(env, prop.Name, prop.Type.TypeName, domain);
-        }
         Dictionary<string, AbstractValue>? paramEnv = null;
         if (action.Parameters.Count > 0) {
             paramEnv = new Dictionary<string, AbstractValue>(StringComparer.Ordinal);
@@ -1252,13 +1250,14 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
     /// The create initializers one stage context records for its action (#809): each one's value in the walk's
     /// environment at the create, so an initializer reads the guard, branch and assign facts an assignment reads.
     /// Only the context's own action's creates are recorded; a callee's creates are judged in the callee's context.
-    /// The environment is trusted for an initializer only while every effect walked so far is one the walk models
-    /// exactly (an assign, an <c>if</c>, a composite, a self-invoke it entered): after anything else, in the
-    /// branch it was in and every effect after it, nothing more is recorded, and those creates are judged against
-    /// declared ranges as before (lock amendments 1 and 3). Each arm of an <c>if</c> is its own path; after the
-    /// <c>if</c> the flag is the conjunction of the arms, and it never turns true again further along a path. An assign
-    /// recorded while it is false is listed in <see cref="UntrustedWrites"/> (see
-    /// <see cref="JudgeUntrustedWritesByPreconditions"/>), whose second walk sets <see cref="PreconditionGuardsOnly"/>.
+    /// The entity environment is trusted for an initializer only while every effect walked so far is one the walk
+    /// models exactly (an assign, an <c>if</c>, a composite, a self-invoke it entered): after anything else, in the
+    /// branch it was in and every effect after it, entity-state reads are judged against declared ranges as before
+    /// (lock amendments 1 and 3); only initializers reading immutable action parameters keep their recorded value.
+    /// Each arm of an <c>if</c> is its own path; after the <c>if</c> the flag is the conjunction of the arms, and it
+    /// never turns true again further along a path. An assign recorded while it is false is listed in
+    /// <see cref="UntrustedWrites"/> (see <see cref="JudgeUntrustedWritesByPreconditions"/>), whose second walk sets
+    /// <see cref="PreconditionGuardsOnly"/>.
     /// </summary>
     private sealed class WalkTrust(Action root, bool preconditionGuardsOnly, EffectWalkCache cache) {
         public Action Root { get; } = root;
@@ -1758,10 +1757,8 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
         // The target entity's environment: declared constraints, and the target parameters' bounds,
         // both refined by its own preconditions.
         var targetEnv = new Dictionary<string, AbstractValue>(StringComparer.Ordinal);
-        foreach (var prop in EffectiveProperties(domain, targetEntity)) {
+        foreach (var prop in EffectiveProperties(domain, targetEntity))
             targetEnv[prop.Name] = AbstractValue.From(prop.Constraints);
-            MemberAccessFacts.Seed(targetEnv, prop.Name, prop.Type.TypeName, domain);
-        }
         var targetParams = BuildCalleeParameterValues(targetAction,
             invoke.ParameterBindings.Select(binding =>
                 (binding.PropertyName, Eval(binding.Expression, entity, action, env, paramEnv, domain: domain))),
@@ -1805,10 +1802,8 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
         // Target environment: declared constraints and target parameter bounds refined by its own
         // preconditions and the predicate's named policy (a require-gate-style refinement).
         var targetEnv = new Dictionary<string, AbstractValue>(StringComparer.Ordinal);
-        foreach (var prop in EffectiveProperties(domain, targetEntity)) {
+        foreach (var prop in EffectiveProperties(domain, targetEntity))
             targetEnv[prop.Name] = AbstractValue.From(prop.Constraints);
-            MemberAccessFacts.Seed(targetEnv, prop.Name, prop.Type.TypeName, domain);
-        }
         var targetParams = BuildCalleeParameterValues(targetAction,
             efe.ParameterBindings.Select(binding =>
                 (binding.PropertyName, EvalForEachBinding(

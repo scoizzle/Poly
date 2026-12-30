@@ -141,9 +141,20 @@ public sealed partial class MinimalApiGenerator {
                 .Where(property => property.AccessModifier == AccessModifier.Public)
                 .Select(property => {
                     var fact = EntityPropertyFacts(entity, property.Name);
+                    Node propertyType;
+                    if (TryGetEffectiveProperty(entity, property.Name, out var domainProperty)
+                        && IsPublicReadDtoProperty(entity, domainProperty)) {
+                        var scalarType = ReadDtoScalarType(domainProperty);
+                        propertyType = IsRequiredProperty(entity, property.Name)
+                            ? scalarType
+                            : new OptionalTypeReference(scalarType);
+                    }
+                    else {
+                        propertyType = property.MemberType;
+                    }
                     return new HttpContractProperty(
                         JsonNamingPolicy.CamelCase.ConvertName(property.Name),
-                        RenderTypeNode(property.MemberType),
+                        RenderTypeNode(propertyType),
                         fact?.Default,
                         fact?.Constraints);
                 })

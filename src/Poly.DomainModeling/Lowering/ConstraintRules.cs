@@ -39,6 +39,73 @@ public static class ConstraintRules {
     public static string EqualsField(int index) =>
         index == 0 ? EqualsFieldPrefix : EqualsFieldPrefix + (index + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
 
+    /// <summary>
+    /// The pattern text for a generated DTO <c>[RegularExpression]</c>. DataAnnotations requires a
+    /// full-string match while the domain and JSON Schema match anywhere in the value; a pattern
+    /// not anchored at both ends is wrapped to preserve search semantics, with a trailing unescaped
+    /// <c>$</c> rewritten to absolute end (matching <see cref="PatternSemantics"/>).
+    /// </summary>
+    public static string RegularExpressionAttributePattern(string pattern) {
+        ArgumentNullException.ThrowIfNull(pattern);
+        if (IsStartAnchored(pattern) && IsEndAnchored(pattern) && !HasTopLevelAlternation(pattern))
+            return pattern;
+        return "[\\s\\S]*(?:" + PatternSemantics.EndAnchored(pattern) + ")[\\s\\S]*";
+    }
+
+    private static bool IsStartAnchored(string pattern) =>
+        pattern.StartsWith('^') || pattern.StartsWith("\\A", StringComparison.Ordinal);
+
+    private static bool IsEndAnchored(string pattern) {
+        if (pattern.Length == 0)
+            return false;
+        if (pattern[^1] == '$')
+            return BackslashRunBefore(pattern, pattern.Length - 1) % 2 == 0;
+        if (pattern.Length >= 2 && pattern[^1] == 'z')
+            return BackslashRunBefore(pattern, pattern.Length - 1) % 2 == 1;
+        return false;
+    }
+
+    /// <summary>"^a|b$" anchors only its branches; a top-level alternation is never fully anchored.</summary>
+    private static bool HasTopLevelAlternation(string pattern) {
+        var depth = 0;
+        var inClass = false;
+        for (var i = 0; i < pattern.Length; i++) {
+            var character = pattern[i];
+            if (character == '\\') {
+                i++;
+                continue;
+            }
+            if (inClass) {
+                if (character == ']')
+                    inClass = false;
+                continue;
+            }
+            if (character == '[') {
+                inClass = true;
+                continue;
+            }
+            if (character == '(') {
+                depth++;
+                continue;
+            }
+            if (character == ')') {
+                if (depth > 0)
+                    depth--;
+                continue;
+            }
+            if (character == '|' && depth == 0)
+                return true;
+        }
+        return false;
+    }
+
+    private static int BackslashRunBefore(string pattern, int index) {
+        var count = 0;
+        for (var i = index - 1; i >= 0 && pattern[i] == '\\'; i--)
+            count++;
+        return count;
+    }
+
     /// <summary>True when the reference names a locally declared named constrained type (which emits a record struct).</summary>
     public static bool IsLocalNamedType(Domain domain, DomainTypeReference type) =>
         type.NamedType is { } name
@@ -237,7 +304,8 @@ public static class ConstraintRules {
                         break;
                     }
                 case PatternConstraint pattern: {
-                        fields.Add(ConstField(PatternField(patternIndex), typeof(string), pattern.Pattern));
+                        fields.Add(ConstField(PatternField(patternIndex), typeof(string),
+                            RegularExpressionAttributePattern(pattern.Pattern)));
                         fields.Add(ConstField(MatchPatternField(patternIndex), typeof(string), PatternSemantics.EndAnchored(pattern.Pattern)));
                         patternIndex++;
                         break;

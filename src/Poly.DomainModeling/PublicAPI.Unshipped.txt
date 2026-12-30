@@ -6528,6 +6528,7 @@ static Poly.DomainModeling.Lowering.ConstraintRules.EqualsField(int index) -> st
 static Poly.DomainModeling.Lowering.ConstraintRules.IsLocalNamedType(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Ontology.DomainTypeReference! type) -> bool
 static Poly.DomainModeling.Lowering.ConstraintRules.MatchPatternField(int index) -> string!
 static Poly.DomainModeling.Lowering.ConstraintRules.PatternField(int index) -> string!
+static Poly.DomainModeling.Lowering.ConstraintRules.RegularExpressionAttributePattern(string! pattern) -> string!
 static Poly.DomainModeling.Lowering.ConstraintRules.RuleTypeName(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Ontology.DomainTypeReference! type, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Constraint!>! effectiveConstraints) -> string?
 Poly.DomainModeling.Analysis.ActionEntryPlan.SatisfiedEntryGuards.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ActionEntryGuard!>!
 Poly.DomainModeling.Analysis.ActionEntryPlan.SatisfiedEntryGuards.init -> void

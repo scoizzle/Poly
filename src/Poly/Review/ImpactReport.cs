@@ -13,8 +13,19 @@ internal static class ImpactReport {
             symbol = result.Symbol,
             symbolKind = result.SymbolKind,
             status = result.Status,
+            reason = result.Reason,
             mode = result.Mode,
             root = result.Root,
+            scope = new {
+                mode = result.Scope.Mode,
+                root = result.Scope.Root,
+                path = result.Scope.Path,
+                framework = result.Scope.Framework,
+                projects = result.Scope.Projects,
+                skippedProjects = result.Scope.SkippedProjects,
+                declaringProject = result.Scope.DeclaringProject,
+                searchProjects = result.Scope.SearchProjects,
+            },
             count = result.References.Count,
             declaringProject = result.DeclaringProject,
             dependentProjects = result.DependentProjects,
@@ -46,7 +57,10 @@ internal static class ImpactReport {
                 }),
             }),
             callers = result.Callers.Select(HitJson),
-            tests = result.Tests.Select(HitJson),
+            writes = result.Writes.Select(HitJson),
+            tests = result.TestsSkipped
+                ? (object)new { skipped = true }
+                : result.Tests.Select(HitJson).ToList(),
             coverage = new {
                 complete = result.Coverage.Count == 0,
                 entries = result.Coverage.Select(EntryJson),
@@ -54,7 +68,9 @@ internal static class ImpactReport {
             summary = new {
                 references = result.References.Count,
                 callers = result.Callers.Count,
+                writes = result.Writes.Count,
                 tests = result.Tests.Count,
+                testsSkipped = result.TestsSkipped,
                 projects = result.Projects.Count,
                 coverageComplete = result.Coverage.Count == 0,
             },
@@ -106,6 +122,15 @@ internal static class ImpactReport {
             if (result.Candidates.Count > 0)
                 text.Append(". Did you mean: ").Append(string.Join(", ", result.Candidates)).Append('?');
             text.Append('\n');
+            AppendScope(text, result.Scope);
+            return text.ToString();
+        }
+        if (result.Status == "unresolved") {
+            text.Append("symbol '").Append(result.Query).Append("' is unresolved: source text mentions it but no declaration bound");
+            if (result.Candidates.Count > 0)
+                text.Append(". Did you mean: ").Append(string.Join(", ", result.Candidates)).Append('?');
+            text.Append('\n');
+            AppendScope(text, result.Scope);
             return text.ToString();
         }
         if (result.Declaration is { } declaration) {
@@ -151,7 +176,15 @@ internal static class ImpactReport {
             foreach (var hit in result.Callers)
                 AppendHit(text, hit);
         }
-        if (result.Tests.Count > 0) {
+        if (result.Writes.Count > 0) {
+            text.Append("Writes (").Append(result.Writes.Count).Append("):\n");
+            foreach (var hit in result.Writes)
+                AppendHit(text, hit);
+        }
+        if (result.TestsSkipped) {
+            text.Append("Tests: skipped (includeTests=false)\n");
+        }
+        else if (result.Tests.Count > 0) {
             text.Append("Tests (").Append(result.Tests.Count).Append("):\n");
             foreach (var hit in result.Tests)
                 AppendHit(text, hit);
@@ -179,6 +212,15 @@ internal static class ImpactReport {
                 text.Append("  ").Append(hit.Member);
             if (!string.IsNullOrEmpty(hit.SourceLine))
                 text.Append("  ").Append(hit.SourceLine);
+            text.Append('\n');
+        }
+
+        static void AppendScope(StringBuilder text, ImpactScope scope) {
+            text.Append("searched: ").Append(scope.Mode).Append(' ').Append(scope.Path);
+            if (scope.Projects.Count > 0)
+                text.Append("  projects: ").Append(string.Join(", ", scope.Projects));
+            if (scope.SkippedProjects.Count > 0)
+                text.Append("  skipped tests: ").Append(string.Join(", ", scope.SkippedProjects));
             text.Append('\n');
         }
     }

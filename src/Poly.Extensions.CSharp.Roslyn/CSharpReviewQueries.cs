@@ -179,8 +179,11 @@ public static partial class CSharpReviewQueries {
                 hits.Add(new(MetadataFileName(target, request), 0, 0, 0, 0, "declaration (metadata)", target.Name, null));
             foreach (var declaration in target.DeclaringSyntaxReferences) {
                 cancellationToken.ThrowIfCancellationRequested();
-                var location = declaration.GetSyntax(cancellationToken).GetLocation();
+                var syntax = declaration.GetSyntax(cancellationToken);
+                var location = syntax.GetLocation();
                 AddHit(hits, location, "declaration", target.Name, EnclosingMember(compilation, location));
+                if (DeclarationWriteLocation(syntax, target) is { } writeLocation)
+                    AddHit(hits, writeLocation, "write", target.Name, EnclosingMember(compilation, writeLocation));
             }
             foreach (var tree in trees) {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -204,6 +207,7 @@ public static partial class CSharpReviewQueries {
                             if (found is null || !SameSymbol(found, target))
                                 break;
                             var kind = IsCallSite(name, target) ? "call"
+                                : IsWriteSite(name, target) ? "write"
                                 : target is ITypeSymbol or INamespaceSymbol ? "type"
                                 : "reference";
                             AddHit(hits, name.GetLocation(), kind, name.ToString(), EnclosingMember(compilation, name.GetLocation()));
@@ -641,7 +645,8 @@ public static partial class CSharpReviewQueries {
         return symbol.Name;
     }
 
-    internal static IReadOnlyList<string> MissingSymbolCandidates(string query, IEnumerable<ISymbol> candidates) {
+    internal static IReadOnlyList<string> MissingSymbolCandidates(
+        string query, IEnumerable<ISymbol> candidates, IEnumerable<string>? extraDisplays = null) {
         if (!query.Contains('.'))
             return [];
         var segments = query.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -655,6 +660,26 @@ public static partial class CSharpReviewQueries {
             var name = symbol is IMethodSymbol { MethodKind: MethodKind.Constructor } constructor
                 ? constructor.ContainingType?.Name ?? symbol.Name
                 : symbol.Name;
+            Score(name, QualifiedName(symbol), symbol.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat));
+        }
+        if (extraDisplays is not null) {
+            foreach (var display in extraDisplays) {
+                if (string.IsNullOrWhiteSpace(display))
+                    continue;
+                var name = display[(display.LastIndexOf('.') + 1)..];
+                Score(name, display, display);
+            }
+        }
+        if (scored.Count == 0)
+            return [];
+        return scored
+            .OrderByDescending(static pair => pair.Value)
+            .ThenBy(static pair => pair.Key, StringComparer.Ordinal)
+            .Take(5)
+            .Select(static pair => pair.Key)
+            .ToList();
+
+        void Score(string name, string qualifiedName, string display) {
             var score = 0;
             if (string.Equals(name, lastName, StringComparison.Ordinal))
                 score += 100;
@@ -666,21 +691,12 @@ public static partial class CSharpReviewQueries {
                 && EditDistance(name, lastName) <= Math.Min(3, Math.Max(1, lastName.Length / 3)))
                 score += 20;
             if (score == 0)
-                continue;
-            score += QualifiedName(symbol).Split('.', StringSplitOptions.RemoveEmptyEntries)
+                return;
+            score += qualifiedName.Split('.', StringSplitOptions.RemoveEmptyEntries)
                 .Count(segment => segments[..^1].Contains(segment, StringComparer.Ordinal)) * 10;
-            var display = symbol.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat);
             if (!scored.TryGetValue(display, out var existing) || score > existing)
                 scored[display] = score;
         }
-        if (scored.Count == 0)
-            return [];
-        return scored
-            .OrderByDescending(static pair => pair.Value)
-            .ThenBy(static pair => pair.Key, StringComparer.Ordinal)
-            .Take(5)
-            .Select(static pair => pair.Key)
-            .ToList();
     }
 
     private static int EditDistance(string left, string right) {
@@ -825,6 +841,59 @@ public static partial class CSharpReviewQueries {
         else if (parent is MemberBindingExpressionSyntax binding && ReferenceEquals(binding.Name, name))
             parent = binding.Parent;
         return parent is InvocationExpressionSyntax;
+    }
+
+    /// <summary>
+    /// Whether a simple name bound to a field or property is a write site: the left side of an assignment
+    /// (including compound, coalescing, object/with initializer and tuple assignment), an increment or decrement,
+    /// or an <c>out</c>/<c>ref</c> argument.
+    /// </summary>
+    internal static bool IsWriteSite(SimpleNameSyntax name, ISymbol target) {
+        if (target is not (IFieldSymbol or IPropertySymbol))
+            return false;
+        SyntaxNode expression = name;
+        if (name.Parent is MemberAccessExpressionSyntax access && ReferenceEquals(access.Name, name))
+            expression = access;
+        else if (name.Parent is MemberBindingExpressionSyntax binding && ReferenceEquals(binding.Name, name))
+            expression = binding;
+        var current = expression;
+        while (true) {
+            if (current.Parent is AssignmentExpressionSyntax assignment && assignment.Left == current)
+                return true;
+            if (current.Parent is TupleExpressionSyntax tuple && tuple.Arguments.Any(argument => argument.Expression == current)) {
+                current = tuple;
+                continue;
+            }
+            if (current.Parent is ParenthesizedExpressionSyntax parenthesized && parenthesized.Expression == current) {
+                current = parenthesized;
+                continue;
+            }
+            break;
+        }
+        current = expression;
+        while (current.Parent is ParenthesizedExpressionSyntax parenthesized && parenthesized.Expression == current)
+            current = parenthesized;
+        if (current.Parent is PrefixUnaryExpressionSyntax prefix && prefix.Operand == current
+            && prefix.Kind() is SyntaxKind.PreIncrementExpression or SyntaxKind.PreDecrementExpression)
+            return true;
+        if (current.Parent is PostfixUnaryExpressionSyntax postfix && postfix.Operand == current
+            && postfix.Kind() is SyntaxKind.PostIncrementExpression or SyntaxKind.PostDecrementExpression)
+            return true;
+        if (current.Parent is ArgumentSyntax argument && argument.Expression == current
+            && argument.RefKindKeyword.Kind() is SyntaxKind.OutKeyword or SyntaxKind.RefKeyword)
+            return true;
+        return false;
+    }
+
+    /// <summary>The declaration's initializer, when a field or property declaration writes the field or property there.</summary>
+    internal static Location? DeclarationWriteLocation(SyntaxNode declaration, ISymbol target) {
+        if (target is not (IFieldSymbol or IPropertySymbol))
+            return null;
+        return declaration switch {
+            VariableDeclaratorSyntax { Initializer: not null } variable => variable.Identifier.GetLocation(),
+            PropertyDeclarationSyntax { Initializer: not null } property => property.Identifier.GetLocation(),
+            _ => null,
+        };
     }
 
     internal static string? EnclosingMember(Compilation compilation, Location location) {

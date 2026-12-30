@@ -1,5 +1,9 @@
 using System.Collections.Immutable;
 
+using Poly.AbstractSyntax.Analysis;
+using Poly.AbstractSyntax.Nodes;
+using Poly.DomainModeling.Ontology;
+
 namespace Poly.DomainModeling.Compile;
 
 /// <summary>
@@ -36,6 +40,55 @@ public sealed class ArtifactCatalog {
     /// a workspace printer sets the exact needed set so unused <c>ByKeyAsync</c> methods are not emitted.
     /// </summary>
     public IReadOnlySet<string>? NeededCompositePolicyMethods { get; set; }
+
+    private CatalogIndex? _index;
+    private readonly object _indexGate = new();
+
+    /// <summary>
+    /// The one name index over this catalog. Built on first use and reused for the catalog's life;
+    /// later registrations are not visible, so read it only after the catalog is complete.
+    /// </summary>
+    public CatalogIndex Index {
+        get {
+            if (_index is not null)
+                return _index;
+            lock (_indexGate)
+                return _index ??= new CatalogIndex(this);
+        }
+    }
+
+    private CrossDomainAccessPlan? _crossDomainPlan;
+
+    /// <summary>
+    /// The emit-stage cross-domain access plan for this catalog's lowered module, or null when none
+    /// has been computed yet. One emit computes it once and every reader on the catalog shares it.
+    /// </summary>
+    public CrossDomainAccessPlan? CrossDomainPlan {
+        get => _crossDomainPlan;
+        set => _crossDomainPlan = value;
+    }
+
+    /// <summary>
+    /// Returns this catalog's cross-domain access plan, computing and attaching it once for the
+    /// catalog's entity/scaffolding trees and <see cref="AsyncSubscriptionHookInterfaces"/>.
+    /// </summary>
+    public CrossDomainAccessPlan GetOrCreateCrossDomainPlan(
+        Domain domain, AnalysisResult moduleAnalysis, IReadOnlySet<string>? asyncSubscriptionInterfaces = null) {
+        ArgumentNullException.ThrowIfNull(domain);
+        ArgumentNullException.ThrowIfNull(moduleAnalysis);
+        if (_crossDomainPlan is not null)
+            return _crossDomainPlan;
+        var types = new List<TypeDefinitionNode>();
+        foreach (var artifact in _artifacts) {
+            var id = artifact.Descriptor.Id;
+            if (id.Type is not ("entity" or "scaffolding"))
+                continue;
+            if (artifact.Payload is IReadOnlyList<TypeDefinitionNode> listed)
+                types.AddRange(listed);
+        }
+        return _crossDomainPlan = CrossDomainAccessPlan.Create(
+            domain, types, asyncSubscriptionInterfaces ?? AsyncSubscriptionHookInterfaces, moduleAnalysis);
+    }
 
     internal void AttachTo(DomainSession session) {
         ArgumentNullException.ThrowIfNull(session);

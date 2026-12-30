@@ -233,8 +233,7 @@ public sealed class MinimalApiHostArtifactContributor : IArtifactContributor {
         RequireHttpActionsInModule(domain, models.Behavior, catalog);
 
         var dbContextName = $"{domain.Name}DbContext";
-        var apiGen = new MinimalApiGenerator(domain, analysis, models, vendor,
-            new CatalogIndex(catalog));
+        var apiGen = new MinimalApiGenerator(domain, analysis, models, vendor, catalog.Index);
         var httpGen = new HttpFileGenerator(domain, analysis, models, "http://localhost:5201", apiGen.Routes);
         var programUnit = apiGen.TryGenerateCompilationUnit(dbContextName);
         if (apiGen.Refusal is { } refusal)

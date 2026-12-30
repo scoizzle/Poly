@@ -48,7 +48,13 @@ public sealed class HttpFileGenerator {
         _storageLookup = models.StorageLookup;
         _behaviorLookup = models.BehaviorLookup;
         _enumLookup = new Dictionary<string, EnumType>(DomainEnums.ByName(domain), StringComparer.Ordinal);
-        _routes = routes ?? new MinimalApiGenerator(domain, analysis, models).Routes;
+        if (routes is null) {
+            var collisions = new Lazy<HashSet<string>>(() =>
+                ApiRouteTable.ActionDtoCollisions(domain, analysis, _entities, _storageLookup, _behaviorLookup));
+            routes = ApiRouteTable.Build(domain, analysis, models,
+                (entity, action) => ApiRouteTable.ActionDtoName(collisions.Value, entity, action));
+        }
+        _routes = routes;
     }
 
     /// <summary>

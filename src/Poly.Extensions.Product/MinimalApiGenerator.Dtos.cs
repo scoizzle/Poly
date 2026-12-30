@@ -15,30 +15,8 @@ public sealed partial class MinimalApiGenerator {
     /// which missing-metadata callers fail on at Generate time.</summary>
     private readonly Lazy<HashSet<string>> _actionDtoCollisions;
 
-    private HashSet<string> ComputeActionDtoCollisions() {
-        var reserved = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var entity in _entities) {
-            if (!GetStorageEntity(entity).IsRoot || !CreatesDirectly(_entities, entity, GetCreateSlots(entity), _storageLookup, _domain, _analysis)) continue;
-            if (!HasCreateDto(entity)) continue;
-            reserved.Add($"{entity.Name}Dto");
-        }
-
-        var actionDtoCounts = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (var entity in _entities) {
-            foreach (var ia in GetBehaviorActions(entity)) {
-                if (ia.Parameters.Count == 0) continue;
-                var name = $"{DomainTypeMapping.ToPascalCase(ia.Name)}Dto";
-                actionDtoCounts[name] = actionDtoCounts.GetValueOrDefault(name) + 1;
-            }
-        }
-
-        var collisions = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var (name, count) in actionDtoCounts) {
-            if (count > 1 || reserved.Contains(name))
-                collisions.Add(name);
-        }
-        return collisions;
-    }
+    private HashSet<string> ComputeActionDtoCollisions() =>
+        ApiRouteTable.ActionDtoCollisions(_domain, _analysis, _entities, _storageLookup, _behaviorLookup);
 
     /// <summary>DTO type names already emitted into the current Program.cs unit — keeps
     /// stage-scoped duplicate actions from emitting the same type twice (CS0101).</summary>

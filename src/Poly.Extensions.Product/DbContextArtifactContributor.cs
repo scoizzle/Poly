@@ -25,7 +25,7 @@ public sealed class DbContextArtifactContributor : IArtifactContributor {
 
         var dbContextName = $"{domain.Name}DbContext";
         var fileName = $"{dbContextName}.cs";
-        var catalogIndex = new CatalogIndex(catalog);
+        var catalogIndex = catalog.Index;
         var implementsStoragePort = catalogIndex.RequiresStoragePort;
         var includeOutbox = DbContextGenerator.IncludesOutbox(domain);
         var includeInbox = DbContextGenerator.IncludesInbox(domain);

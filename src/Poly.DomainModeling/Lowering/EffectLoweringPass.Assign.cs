@@ -15,7 +15,7 @@ namespace Poly.DomainModeling.Lowering;
 // AssignEffect and its assign-time constraint-check machinery.
 public sealed partial class EffectLoweringPass {
     protected override Node Assign(AssignEffect a) {
-        var target = _expressionPass.LowerExpression(a.Target, Subject);
+        var target = _expressionPass.LowerAssignmentTarget(a.Target, Subject);
         // The target property decides the value's type: enum members, string literals,
         // the default(...) fold, Decimal literals and clock/session folds all adapt here.
         var assignProp = a.Target is PropertyAccess propAccess
@@ -76,7 +76,11 @@ public sealed partial class EffectLoweringPass {
         var storedValue = assignProp is not null && DateTimeNormalization.IsDateTimeType(assignProp.Type.TypeName)
             ? DateTimeNormalization.ToUtc(value.Value)
             : value.Value;
-        Node assignment = uniqueName is null && declaredKeyTarget is null && !needsConstraintWrap
+        var namedTarget = assignProp is not null && ConstraintRules.IsNamedStructMember(_domain, assignProp);
+        Func<Node, Node>? wrapForTarget = namedTarget
+            ? value => WrapNamedMemberValue(value, assignProp!, optionalTarget: assignProp!.Constraints.OfType<OptionalConstraint>().Any())
+            : null;
+        var assignment = uniqueName is null && declaredKeyTarget is null && !needsConstraintWrap && !namedTarget
             ? new Assignment(target.Value, storedValue)
             : WrapConstrainedAssign(
                 target.Value,
@@ -86,7 +90,8 @@ public sealed partial class EffectLoweringPass {
                 declaredKeyTarget,
                 declaredKey,
                 _expressionPass.MayBeAbsent(a.Value, name => _binderEntities?.GetValueOrDefault(name)),
-                guardFacts);
+                guardFacts,
+                wrapForTarget);
 
         if (presence.Guard is not null && (presence.ThroughHop || (requiredTarget && optionalMatch))) {
             Node absent = requiredTarget
@@ -97,12 +102,27 @@ public sealed partial class EffectLoweringPass {
                 // value-type slot: an optional Number target stores absent, as the printed C# does.
                 : new Assignment(target.Value, assignProp is null
                     ? new Constant(null)
-                    : TargetTypeAdapter.Adapt(new Constant(null), assignProp.Type, _context));
+                    : namedTarget
+                        ? WrapNamedMemberValue(new Constant(null), assignProp, optionalTarget: true)
+                        : TargetTypeAdapter.Adapt(new Constant(null), assignProp.Type, _context));
             assignment = new IfStatement(presence.Guard, new Block([assignment]), new Block([absent]));
         }
 
         return LoweredExpression.Before([target, value], assignment);
     }
+    /// <summary>Wraps a base scalar value into its named constrained struct (nullable for an optional slot).</summary>
+    private static Node WrapNamedMemberValue(Node value, Property property, bool optionalTarget) {
+        var named = new NamedTypeReference(property.Type.NamedType!);
+        if (!optionalTarget)
+            return new New(named, [value]);
+        if (value is Constant { Value: null })
+            return new Constant(null);
+        return new Conditional(
+            new Equal(value, new Constant(null)),
+            new Constant(null),
+            new New(named, [value]));
+    }
+
     /// <summary>
     /// True when <paramref name="value"/> is, or contains, a <c>match</c> whose analysed type can be absent. Such a
     /// match lowers to an optional local, so a required assign target needs the present value's own type on the
@@ -216,10 +236,9 @@ public sealed partial class EffectLoweringPass {
             || (_context.Parameters?.ContainsKey(sourceAccess.Name) ?? false))
             return false;
 
-        // The lowered RHS must be exactly Subject.Source: no clock/guid fold, no conversion, no enum rewrite.
-        if (value.Value is not Member { MemberName: var memberName } member
-            || !string.Equals(memberName, sourceAccess.Name, StringComparison.Ordinal)
-            || !Equals(member.Value, Subject))
+        // The lowered RHS must be exactly Subject.Source (a named source reads Subject.Source.Value):
+        // no clock/guid fold, no conversion, no enum rewrite.
+        if (!IsSubjectPropertyRead(value.Value, sourceAccess.Name))
             return false;
 
         if (!DirectRelationshipFacts.TryGetProperty(_domain, _entity, sourceAccess.Name, _analysis, out var source))
@@ -230,6 +249,20 @@ public sealed partial class EffectLoweringPass {
             return false;
 
         return SourceConstraintsImplyTarget(source, target);
+    }
+
+    private bool IsSubjectPropertyRead(Node value, string propertyName) {
+        if (value is Member { MemberName: "Value", Value: Member { MemberName: var wrapped, Value: var wrappedSubject } }
+            && string.Equals(wrapped, propertyName, StringComparison.Ordinal)
+            && wrappedSubject is ThisReference)
+            return true;
+        if (value is Member { MemberName: "Value", Value: Member { MemberName: var single, Value: var singleSubject } }
+            && string.Equals(single, propertyName, StringComparison.Ordinal)
+            && singleSubject is ThisReference)
+            return true;
+        return value is Member { MemberName: var memberName } member
+            && string.Equals(memberName, propertyName, StringComparison.Ordinal)
+            && Equals(member.Value, Subject);
     }
 
     /// <summary>
@@ -351,7 +384,8 @@ public sealed partial class EffectLoweringPass {
         Property? declaredKeyTarget,
         IReadOnlyList<Property>? declaredKey,
         bool valueMayBeAbsent,
-        ParameterGuardFacts? guardFacts = null) {
+        ParameterGuardFacts? guardFacts = null,
+        Func<Node, Node>? wrapForTarget = null) {
         var assignedVar = _names.Next("assignValue");
         var locals = new List<Node> { assignedVar };
         var nodes = new List<Node> {
@@ -377,7 +411,7 @@ public sealed partial class EffectLoweringPass {
             AppendDeclaredKeyAssignGuard(nodes, locals, declaredKeyTarget, declaredKey, assignedVar);
         }
 
-        nodes.Add(new Assignment(destination, assignedVar));
+        nodes.Add(new Assignment(destination, wrapForTarget is null ? assignedVar : wrapForTarget(assignedVar)));
         return new Block(nodes, locals);
     }
 
@@ -529,7 +563,16 @@ public sealed partial class EffectLoweringPass {
                         && !(facts.LengthMax is { } lengthMax && lengthMax <= length.MaxLength))
                         return false;
                     break;
-                case PatternConstraint or EqualityConstraint or UniqueConstraint:
+                case PatternConstraint pattern:
+                    if (facts.Patterns?.Contains(pattern.Pattern) != true)
+                        return false;
+                    break;
+                case EqualityConstraint equality:
+                    if (facts.EqualValues?.Any(value => value.GetType() == equality.ExpectedValue.GetType()
+                        && Equals(value, equality.ExpectedValue)) != true)
+                        return false;
+                    break;
+                case UniqueConstraint:
                     return false;
                 case RequiredConstraint:
                     if (!facts.NonNull)

@@ -26,6 +26,9 @@ public static class DomainAccess {
     internal static AccessModifier ForValue(Domain domain, ValueType valueType) =>
         WorkspaceDomainApi(domain) ? AccessModifier.Public : Of(valueType.Visibility);
 
+    internal static AccessModifier ForNamed(Domain domain, NamedConstrainedType namedType) =>
+        WorkspaceDomainApi(domain) ? AccessModifier.Public : Of(namedType.Visibility);
+
     internal static AccessModifier ForAction(Domain domain, Action action) =>
         WorkspaceDomainApi(domain) ? AccessModifier.Public : Of(action.Visibility);
 

@@ -3,6 +3,7 @@ using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Compile;
+using Poly.DomainModeling.Lowering;
 using Poly.Extensions.Storage;
 using Poly.Extensions.CSharp;
 
@@ -161,6 +162,14 @@ public sealed partial class MinimalApiGenerator {
         DirectRelationshipFacts.TryGetProperty(_domain, entity, name, _analysis, out property);
 
     private StorageEntity GetStorageEntity(Entity entity) => _storageLookup[entity.Name];
+
+    /// <summary>The base scalar value of an entity property read; a named-typed property unwraps its struct Value.</summary>
+    internal Node PropertyValueRead(Property property, Node target) {
+        var member = (Node)new Member(target, property.Name);
+        if (!ConstraintRules.IsNamedStructMember(_domain, property))
+            return member;
+        return new Member(member, "Value");
+    }
 
     private AggregateEntity GetAggregateEntity(Entity entity) => _aggregateLookup[entity.Name];
 
@@ -657,7 +666,7 @@ public sealed partial class MinimalApiGenerator {
         var row = new Parameter("e");
         return new Await(new Invoke(
             new Member(set, "FirstOrDefaultAsync"),
-            new Lambda([row], new Equal(new Member(row, keyProperty.Name), keyExpr))));
+            new Lambda([row], new Equal(PropertyValueRead(keyProperty, new Variable(row.Name)), keyExpr))));
     }
 
     /// <summary><see cref="ClrTypeNode"/> with the nullable annotation (<c>T?</c>).</summary>

@@ -1,5 +1,6 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
+using Poly.DomainModeling.Ontology.Constraints;
 
 using Action = Poly.DomainModeling.Ontology.Action;
 
@@ -15,21 +16,82 @@ internal sealed record ParameterGuardFacts(
     int? LengthMin = null,
     int? LengthMax = null,
     decimal? RangeMin = null,
-    decimal? RangeMax = null);
+    decimal? RangeMax = null,
+    IReadOnlyList<string>? Patterns = null,
+    IReadOnlyList<object>? EqualValues = null);
 
 internal static class ParameterGuardFactsExtractor {
     public static IReadOnlyDictionary<string, ParameterGuardFacts>? FromAction(Action action, Domain domain) {
-        if (!action.Policies.Any(p => p.IsInlineGuard))
+        var hasInline = action.Policies.Any(p => p.IsInlineGuard);
+        var hasReferenced = action.Parameters.Any(static p => p.Type.NamedType is not null || p.Type.ReferenceOwner is not null);
+        if (!hasInline && !hasReferenced)
             return null;
         var parameters = action.Parameters.ToDictionary(p => p.Name, p => IsIntegral(domain, p), StringComparer.Ordinal);
         if (parameters.Count == 0)
             return null;
         var names = parameters.Keys.ToHashSet(StringComparer.Ordinal);
         var facts = new Dictionary<string, ParameterGuardFacts>(StringComparer.Ordinal);
+        foreach (var parameter in action.Parameters) {
+            if (parameter.Type.NamedType is null && parameter.Type.ReferenceOwner is null)
+                continue;
+            facts[parameter.Name] = FromDeclaredConstraints(parameter);
+        }
         foreach (var policy in action.Policies.Where(p => p.IsInlineGuard))
             CollectConjuncts(policy.Expression, names, parameters, facts);
         return facts.Count == 0 ? null : facts;
     }
+
+    /// <summary>The entry facts a parameter's declared effective constraints prove (named/reference typed parameters).</summary>
+    internal static ParameterGuardFacts FromDeclaredConstraints(Property parameter) {
+        var facts = new ParameterGuardFacts();
+        var patterns = new List<string>();
+        var equals = new List<object>();
+        foreach (var constraint in parameter.Constraints) {
+            switch (constraint) {
+                case LengthConstraint length:
+                    facts = facts with {
+                        LengthMin = Max(facts.LengthMin, length.MinLength),
+                        LengthMax = Min(facts.LengthMax, length.MaxLength),
+                        NonNull = facts.NonNull || length.MinLength >= 1,
+                    };
+                    break;
+                case RangeConstraint range:
+                    facts = facts with {
+                        RangeMin = Max(facts.RangeMin, ToDecimalNullable(range.Minimum)),
+                        RangeMax = Min(facts.RangeMax, ToDecimalNullable(range.Maximum)),
+                    };
+                    break;
+                case PatternConstraint pattern:
+                    patterns.Add(pattern.Pattern);
+                    break;
+                case EqualityConstraint equality when equality.ExpectedValue is not null:
+                    equals.Add(equality.ExpectedValue);
+                    break;
+                case RequiredConstraint:
+                    facts = facts with { NonNull = true };
+                    break;
+            }
+        }
+        if (parameter.Type.NamedType is not null || parameter.Type.ReferenceOwner is not null)
+            facts = facts with { NonNull = true };
+        if (patterns.Count > 0)
+            facts = facts with { Patterns = patterns };
+        if (equals.Count > 0)
+            facts = facts with { EqualValues = equals };
+        return facts;
+    }
+
+    private static decimal? ToDecimalNullable(object? value) => value switch {
+        null => null,
+        decimal m => m,
+        long l => l,
+        int i => i,
+        double d => (decimal)d,
+        float f => (decimal)f,
+        short s => s,
+        byte b => b,
+        _ => null,
+    };
 
     private static bool IsIntegral(Domain domain, Property parameter) =>
         RuntimeAnalysisCache.ResolveClrType(domain, parameter.Type.TypeName) is { } clr
@@ -208,4 +270,159 @@ internal static class ParameterGuardFactsExtractor {
 
     private static decimal? Min(decimal? left, decimal? right) =>
         left is null ? right : right is null ? left : Math.Min(left.Value, right.Value);
+}
+
+/// <summary>
+/// Decides when an inline action <c>require</c> guard is already implied by the entry-declared
+/// effective constraints of named-constrained / property-reference parameters (#1807). Such a guard
+/// is satisfied at entry validation: lowering omits the runtime Policy guard and GuardSqlPass
+/// records it as satisfied-at-entry rather than translating or refusing it.
+/// </summary>
+internal static class ParameterConstraintImplication {
+    public static bool IsImpliedByParameters(Action action, DomainExpression expression, Domain domain) {
+        ArgumentNullException.ThrowIfNull(action);
+        ArgumentNullException.ThrowIfNull(expression);
+        ArgumentNullException.ThrowIfNull(domain);
+        var facts = new Dictionary<string, ParameterGuardFacts>(StringComparer.Ordinal);
+        foreach (var parameter in action.Parameters) {
+            if (parameter.Type.NamedType is null && parameter.Type.ReferenceOwner is null)
+                continue;
+            facts[parameter.Name] = ParameterGuardFactsExtractor.FromDeclaredConstraints(parameter);
+        }
+        if (facts.Count == 0)
+            return false;
+        return Implies(expression, facts);
+    }
+
+    private static bool Implies(DomainExpression expression, IReadOnlyDictionary<string, ParameterGuardFacts> facts) =>
+        expression switch {
+            Poly.DomainModeling.Ontology.And and => Implies(and.Left, facts) && Implies(and.Right, facts),
+            Poly.DomainModeling.Ontology.Or or => Implies(or.Left, facts) && Implies(or.Right, facts),
+            Comparison comparison => ComparisonImplied(comparison, facts),
+            _ => false,
+        };
+
+    private static bool ComparisonImplied(Comparison comparison, IReadOnlyDictionary<string, ParameterGuardFacts> facts) {
+        var left = comparison.Left;
+        var right = comparison.Right;
+        if (right is Literal { Value: null })
+            return comparison.Kind == ComparisonKind.NotEqual
+                && TryParameter(left, facts, out var nonNullName)
+                && facts[nonNullName].NonNull;
+        if (left is Literal { Value: null })
+            return comparison.Kind == ComparisonKind.NotEqual
+                && TryParameter(right, facts, out var nonNullRight)
+                && facts[nonNullRight].NonNull;
+
+        if (TryLength(left, facts, out var lengthName) && TryNumeric(right, out var lengthBound))
+            return LengthImplied(facts[lengthName], comparison.Kind, lengthBound);
+        if (TryLength(right, facts, out var lengthLeft) && TryNumeric(left, out var lengthValue))
+            return LengthImplied(facts[lengthLeft], Invert(comparison.Kind), lengthValue);
+
+        if (TryParameter(left, facts, out var name) && TryLiteral(right, out var rightValue))
+            return ValueImplied(facts[name], comparison.Kind, rightValue);
+        if (TryParameter(right, facts, out var rightName) && TryLiteral(left, out var leftValue))
+            return ValueImplied(facts[rightName], Invert(comparison.Kind), leftValue);
+
+        return false;
+    }
+
+    private static bool LengthImplied(ParameterGuardFacts facts, ComparisonKind kind, decimal bound) {
+        if (bound != decimal.Truncate(bound))
+            return false;
+        var min = (decimal)(facts.LengthMin ?? 0);
+        var max = (decimal)(facts.LengthMax ?? int.MaxValue);
+        return kind switch {
+            ComparisonKind.Equal => min == bound && max == bound,
+            ComparisonKind.LessThan => max < bound,
+            ComparisonKind.LessThanOrEqual => max <= bound,
+            ComparisonKind.GreaterThan => min > bound,
+            ComparisonKind.GreaterThanOrEqual => min >= bound,
+            ComparisonKind.NotEqual => bound < min || bound > max,
+            _ => false,
+        };
+    }
+
+    private static bool ValueImplied(ParameterGuardFacts facts, ComparisonKind kind, object? value) {
+        if (value is null)
+            return kind == ComparisonKind.NotEqual && facts.NonNull;
+        if (kind == ComparisonKind.Equal
+            && facts.EqualValues?.Any(candidate => candidate.GetType() == value.GetType() && Equals(candidate, value)) == true)
+            return true;
+        if (kind == ComparisonKind.NotEqual && facts.EqualValues is { Count: > 0 } equals
+            && equals.All(candidate => !(candidate.GetType() == value.GetType() && Equals(candidate, value))))
+            return true;
+        if (!TryDecimal(value, out var bound))
+            return false;
+        var min = facts.RangeMin ?? decimal.MinValue;
+        var max = facts.RangeMax ?? decimal.MaxValue;
+        return kind switch {
+            ComparisonKind.Equal => min == bound && max == bound,
+            ComparisonKind.LessThan => max < bound,
+            ComparisonKind.LessThanOrEqual => max <= bound,
+            ComparisonKind.GreaterThan => min > bound,
+            ComparisonKind.GreaterThanOrEqual => min >= bound,
+            ComparisonKind.NotEqual => bound < min || bound > max,
+            _ => false,
+        };
+    }
+
+    private static bool TryParameter(DomainExpression expression, IReadOnlyDictionary<string, ParameterGuardFacts> facts, out string name) {
+        var candidate = expression switch {
+            PropertyAccess property => property.Name,
+            ParameterAccess parameter => parameter.Name,
+            _ => null,
+        };
+        if (candidate is not null && facts.ContainsKey(candidate)) {
+            name = candidate;
+            return true;
+        }
+        name = "";
+        return false;
+    }
+
+    private static bool TryLength(DomainExpression expression, IReadOnlyDictionary<string, ParameterGuardFacts> facts, out string name) {
+        if (expression is FunctionCall { Name: "Length", Arguments: [var argument] }
+            && TryParameter(argument, facts, out name))
+            return true;
+        name = "";
+        return false;
+    }
+
+    private static bool TryNumeric(DomainExpression expression, out decimal value) {
+        if (TryLiteral(expression, out var literal) && TryDecimal(literal, out value))
+            return true;
+        value = 0m;
+        return false;
+    }
+
+    private static bool TryLiteral(DomainExpression expression, out object? value) {
+        if (expression is Literal { Value: var literal }) {
+            value = literal;
+            return true;
+        }
+        value = null;
+        return false;
+    }
+
+    private static bool TryDecimal(object? value, out decimal result) {
+        switch (value) {
+            case long l: result = l; return true;
+            case int i: result = i; return true;
+            case decimal m: result = m; return true;
+            case double d: result = (decimal)d; return true;
+            case float f: result = (decimal)f; return true;
+            case short s: result = s; return true;
+            case byte b: result = b; return true;
+            default: result = 0m; return false;
+        }
+    }
+
+    private static ComparisonKind Invert(ComparisonKind kind) => kind switch {
+        ComparisonKind.LessThan => ComparisonKind.GreaterThan,
+        ComparisonKind.LessThanOrEqual => ComparisonKind.GreaterThanOrEqual,
+        ComparisonKind.GreaterThan => ComparisonKind.LessThan,
+        ComparisonKind.GreaterThanOrEqual => ComparisonKind.LessThanOrEqual,
+        _ => kind,
+    };
 }

@@ -330,6 +330,44 @@ Project: entity {
 }
 ```
 
+Generated C# semantics:
+
+- A locally declared named constrained type emits a minimal value object in `Poly.Types.cs`:
+  `readonly record struct ProjectName(string Value)` (public when declared `public`, internal otherwise; a
+  workspace domain library follows the domain visibility rules). Required entity properties and value-type
+  fields typed with it emit that struct (`public ProjectName Name { get; private set; }`). Action parameters,
+  results, Create factory parameters, host DTOs and HTTP JSON keep the base scalar: JSON stays a scalar
+  string/number, and generated code converts explicitly with `new ProjectName(value)` on write and `.Value`
+  on read. An optional named slot stays the nullable base scalar so the simulator and printed C# agree on
+  absence without a nullable struct wrapper.
+- A property reference (`Owner.Property`) stays a plain base scalar on every surface (no wrapper, no
+  conversion, no allocation) and carries inherited effective constraints into validation, EF `HasMaxLength`
+  and the dialect length CHECK on every coupled column.
+- EF maps a named value object with `HasConversion(v => v.Value, v => new ProjectName(v))`; required
+  columns keep `IsRequired` and `HasMaxLength`/length CHECK semantics, and read DTO projections unwrap
+  `.Value` so GET/list stay scalar JSON.
+- Every named type and referenced source property gets one shared internal static rules class in
+  `Poly.Types.cs` (`ProjectNameRules`, `Project_NameRules`) with `const` bounds (`MinLength`, `MaxLength`,
+  `Minimum`, `Maximum`, `Pattern`/`MatchPattern`, `EqualsValue`). Constraint guards, DTO `[MinLength]`/
+  `[MaxLength]`/`[RegularExpression]`/`[AllowedValues]` attributes and EF `HasMaxLength` read those
+  constants; authored plain primitives keep their existing literal output.
+- Inherited and local effective constraints of a named-type/property-reference action parameter are in the
+  action-parameter envelope (DTO attributes) and are validated once at action entry in the shared
+  `__Validate{Action}` method used by both the generated HTTP host and the lowered entity action. A failure
+  is the constraint kind (`Length`, `Range`, `Pattern`, `Constraint`, `Required`) at
+  `{Entity}.{Action}.{Parameter}`, never a `Policy` guard, and it runs before the stage gate and load query.
+- An inline action `require` guard implied by those entry constraints (length/range/equality comparisons and
+  conjunctions) is removed from the action body and recorded in the SQL guard plan as
+  `SatisfiedAtEntry` with no predicate, refusal or hydration requirement; narrower or unrelated guards still
+  translate or refuse as before. Assigning such a parameter to a matching target elides the duplicate assign
+  guard.
+- Cross-domain references resolve through the exported contract surface (public named types, exported public
+  entity fields and their value facets); the consumer uses shared rules and base-scalar columns and exports
+  pin changes to `ContractSurfaceFingerprint`. A local narrowing intersects the inherited contract
+  (`Short: Project.Name length(1, 64)`) and enforces the narrowed bound at runtime, and a provably empty
+  intersection fails compilation with `DMTYPE003` (cycles `DMTYPE002`, unknown targets `DMTYPE001`,
+  unexported cross-domain targets `DMTYPE005`).
+
 ### Value types
 
 Named records without identity or lifecycle. A value type is a **contract payload or

@@ -196,9 +196,8 @@ public sealed partial class MinimalApiGenerator {
             var uri = new Invoke(
                 new Member(new TypeReference("string"), "Concat"),
                 new Constant(route + "/"),
-                RouteKeySegment(key, new Member(
-                    new Member(new Variable(resultVarName), "Value"),
-                    key.Property.Name)));
+                RouteKeySegment(key, PropertyValueRead(
+                    key.Property, new Member(new Variable(resultVarName), "Value"))));
             bodyNodes.Add(new Return(
                 new Invoke(
                     new Member(new TypeReference("Results"), "Created"),

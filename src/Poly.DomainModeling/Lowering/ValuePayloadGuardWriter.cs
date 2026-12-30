@@ -45,6 +45,11 @@ public static class ValuePayloadGuardWriter {
         Func<FailureLowering.Spec, Node> failureReturn, IReadOnlySet<string>? includedFields) {
         var guards = new List<Node>();
         foreach (var parameter in action.Parameters) {
+            if (ValueTypeOf(domain, parameter.Type.TypeName) is null
+                && (parameter.Type.NamedType is not null || parameter.Type.ReferenceOwner is not null)) {
+                AppendNamedParameterGuards(guards, entity, action, parameter, domain, analysis, failureReturn);
+                continue;
+            }
             if (ValueTypeOf(domain, parameter.Type.TypeName) is not { } valueType)
                 continue;
             var required = !parameter.Constraints.OfType<OptionalConstraint>().Any();
@@ -73,6 +78,28 @@ public static class ValuePayloadGuardWriter {
             }
         }
         return guards;
+    }
+
+    /// <summary>
+    /// Entry checks for an action parameter typed from a named constrained type or a property
+    /// reference: the same ConstraintCheckWriter checks a create/assign runs, on the canonical
+    /// base scalar at the parameter's own element path (<c>Entity.Action.Parameter</c>).
+    /// </summary>
+    private static void AppendNamedParameterGuards(
+        List<Node> guards, Entity entity, Action action, Property parameter, Domain domain,
+        INodeMetadataProvider analysis, Func<FailureLowering.Spec, Node> failureReturn) {
+        var value = (Node)new Parameter(parameter.Name);
+        var path = $"{entity.Name}.{action.Name}.{parameter.Name}";
+        var required = !parameter.Constraints.OfType<OptionalConstraint>().Any();
+        foreach (var check in ConstraintCheckWriter.ChecksForValueMember(
+                     parameter, required, domain, analysis,
+                     ConstraintCheckWriter.ConstraintCheckStyle.Create,
+                     value, nullableValue: !required, includeRequired: true)) {
+            guards.Add(new IfStatement(
+                check.GuardedCondition,
+                new Block([failureReturn(new FailureLowering.Spec(
+                    ConstraintCheckWriter.FailureKindOf(check.Kind), check.Message, path))])));
+        }
     }
 
     /// <summary>
@@ -120,6 +147,9 @@ public static class ValuePayloadGuardWriter {
         Func<FailureLowering.Spec, Node> failureReturn, string pathPrefix, HashSet<string> nesting) {
         var required = !prop.Constraints.OfType<OptionalConstraint>().Any();
         var path = $"{pathPrefix}.{prop.Name}";
+        if (ConstraintRules.IsNamedStructMember(domain, prop)) {
+            access = new Member(access, "Value");
+        }
         if (ValueTypeOf(domain, prop.Type.TypeName) is { } nested) {
             if (!nesting.Add(nested.Name))
                 throw new NotSupportedException(

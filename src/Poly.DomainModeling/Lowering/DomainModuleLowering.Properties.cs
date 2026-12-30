@@ -21,7 +21,7 @@ public sealed partial class DomainModuleLowering {
         foreach (var member in members) {
             var prop = valueType.Properties.First(candidate =>
                 string.Equals(candidate.Name, member.DomainName, StringComparison.Ordinal));
-            var propRef = MapDomainTypeRef(prop.Type, domain, metadata);
+            var propRef = MapMemberTypeRef(prop, domain, metadata);
             // A value member is required unless it is marked optional, and the DSL marks none
             // optional. An enum is a CLR value type with no way to carry absence, so the printed
             // record declares it nullable and the action-boundary guard enforces requiredness,
@@ -124,7 +124,7 @@ public sealed partial class DomainModuleLowering {
         Entity entity, Domain domain, INodeMetadataProvider metadata,
         EntityStructureMetadata esm, List<PropertyDefinitionNode> props) {
         foreach (var prop in DirectRelationshipFacts.GetProperties(domain, entity, metadata)) {
-            var propRef = MapDomainTypeRef(prop.Type, domain, metadata);
+            var propRef = MapMemberTypeRef(prop, domain, metadata);
             // Requiredness is the published fact: required is the default, `optional`
             // is its opt-out. No constraint re-scan decides nullability.
             var isRequired = esm.RequiredPropertyNames.Contains(prop.Name);

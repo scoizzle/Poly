@@ -161,7 +161,7 @@ public sealed partial class MinimalApiGenerator {
         foreach (var property in GetEffectiveProperties(entity)) {
             if (!IsPublicReadDtoProperty(entity, property))
                 continue;
-            args.Add(new Member(row, property.Name));
+            args.Add(PropertyValueRead(property, row));
         }
         foreach (var navigation in entity.Navigations) {
             if (DomainAccess.NavigationAccess(entity, new NamedTypeReference(navigation.Target.TypeName), _domain) != AccessModifier.Public)

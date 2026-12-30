@@ -1,3 +1,4 @@
+using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Lowering;
@@ -73,8 +74,13 @@ public sealed partial class MinimalApiGenerator {
                 if (domainAction is not null) {
                     // The implicit envelope is the analysis ActionParameterEnvelopeMetadata fact: what the
                     // action's own unconditional effects prove about the parameter.
-                    var attrs = BuildConstraintAttributes(
-                        clrType, _analysis.GetActionParameterEnvelope(domainAction, param.Name) ?? []);
+                    var envelope = _analysis.GetActionParameterEnvelope(domainAction, param.Name) ?? [];
+                    var domainParameter = domainAction.Parameters.FirstOrDefault(candidate =>
+                        string.Equals(candidate.Name, param.Name, StringComparison.Ordinal));
+                    var ruleType = domainParameter is null
+                        ? null
+                        : ConstraintRules.RuleTypeName(_domain, domainParameter.Type, envelope);
+                    var attrs = BuildConstraintAttributes(clrType, envelope, ruleType);
                     if (IsEnumTypeName(param.DomainType))
                         attrs = [EnumDataTypeAttribute(param.DomainType), .. attrs];
                     if (attrs.Count > 0) prop = prop with { Attributes = attrs };
@@ -111,8 +117,13 @@ public sealed partial class MinimalApiGenerator {
 
     /// <summary>Maps effective constraints to DataAnnotations validation attributes, when
     /// the CLR type can express them.</summary>
-    private static IReadOnlyList<AttributeNode> BuildConstraintAttributes(string clrType, IEnumerable<Constraint> constraints) {
+    private static IReadOnlyList<AttributeNode> BuildConstraintAttributes(
+        string clrType, IEnumerable<Constraint> constraints, string? ruleType = null) {
         var attrs = new List<AttributeNode>();
+        Expression ValueNode(Expression literal, string field) =>
+            ruleType is null ? literal : new Member(new NamedTypeReference(ruleType), field);
+        var patternIndex = 0;
+        var equalityIndex = 0;
         foreach (var constraint in constraints) {
             switch (constraint) {
                 case RangeConstraint r when IsNumericClrType(clrType):
@@ -124,11 +135,15 @@ public sealed partial class MinimalApiGenerator {
                     attrs.Add(new AttributeNode("Range", rangeArgs));
                     break;
                 case LengthConstraint l when clrType == "string":
-                    attrs.Add(new AttributeNode("MinLength", [new Constant(l.MinLength)]));
-                    attrs.Add(new AttributeNode("MaxLength", [new Constant(l.MaxLength)]));
+                    attrs.Add(new AttributeNode("MinLength",
+                        [ValueNode(new Constant(l.MinLength), ConstraintRules.MinLengthField)]));
+                    attrs.Add(new AttributeNode("MaxLength",
+                        [ValueNode(new Constant(l.MaxLength), ConstraintRules.MaxLengthField)]));
                     break;
                 case PatternConstraint p when clrType == "string":
-                    attrs.Add(new AttributeNode("RegularExpression", [new Constant(p.Pattern)]));
+                    attrs.Add(new AttributeNode("RegularExpression",
+                        [ValueNode(new Constant(p.Pattern), ConstraintRules.PatternField(patternIndex))]));
+                    patternIndex++;
                     break;
                 case RequiredConstraint when clrType == "string":
                     attrs.Add(new AttributeNode("Required", []));
@@ -137,7 +152,9 @@ public sealed partial class MinimalApiGenerator {
                 // the pinned value. (Enum unions are enforced by the CLR enum type; see the
                 // enum [EnumDataType] propagation.)
                 case EqualityConstraint eq:
-                    attrs.Add(new AttributeNode("AllowedValues", [new Constant(eq.ExpectedValue)]));
+                    attrs.Add(new AttributeNode("AllowedValues",
+                        [ValueNode(new Constant(eq.ExpectedValue), ConstraintRules.EqualsField(equalityIndex))]));
+                    equalityIndex++;
                     break;
             }
         }
@@ -191,7 +208,10 @@ public sealed partial class MinimalApiGenerator {
                 c is LengthConstraint or PatternConstraint or RequiredConstraint
                     or EqualityConstraint));
 
-            var attrs = BuildConstraintAttributes(clrType, effective);
+            var ruleType = TryGetEffectiveProperty(entity, param.Name, out var effectiveProperty)
+                ? ConstraintRules.RuleTypeName(_domain, effectiveProperty.Type, effective)
+                : null;
+            var attrs = BuildConstraintAttributes(clrType, effective, ruleType);
             // A Required string member is [Required]: its absence is the 400. A Defaulted or
             // Optional member may be omitted (the default applies, or it stays unset).
             if (param.Kind == CreateSlotKind.Required && clrType == "string" && attrs.All(a => a.Name != "Required"))

@@ -1197,7 +1197,7 @@ public sealed partial class MinimalApiGenerator {
         var store = GetStorageEntity(createdEntity);
         var key = RouteKeyFor(store);
         if (key.Property is { } property)
-            return new Member(valueExpr, property.Name);
+            return PropertyValueRead(property, valueExpr);
         // A shadow key has no CLR property to read before save: EF.Property is only valid inside a
         // LINQ query. Match the Create handler, which attributes the save to the created entity itself.
         return valueExpr;
@@ -1566,7 +1566,7 @@ public sealed partial class MinimalApiGenerator {
 
     private Node RouteKeyPredicate(Entity entity, StorageEntity store, RouteKey key, Node row, Node keyValue) {
         if (key.Property is { } property)
-            return new Equal(new Member(row, property.Name), keyValue);
+            return new Equal(PropertyValueRead(property, row), keyValue);
         var shadow = DbContextGenerator.ShadowKeyName(entity, store);
         var propertyCall = new Invoke(
             new Member(new NamedTypeReference("Microsoft.EntityFrameworkCore.EF"), "Property"),

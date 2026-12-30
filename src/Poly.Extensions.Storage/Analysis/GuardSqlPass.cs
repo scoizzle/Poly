@@ -125,6 +125,22 @@ public sealed class GuardSqlPass : INodeAnalyzer {
                     NavigationPaths(entity, guard.Expression)));
                 RefineParameterBounds(actionParameterBounds, guard.Expression, entity, domain, context);
             }
+            foreach (var satisfied in entryPlan.SatisfiedEntryGuards) {
+                actionGuards.Add(new SqlGuardGuardPlan(
+                    entity,
+                    action.Name,
+                    entryPlan.StageName,
+                    SqlGuardSiteKind.ActionPolicy,
+                    satisfied.Policy?.Name,
+                    satisfied.GuardName ?? satisfied.Guard ?? SqlGuardSiteKind.ActionPolicy.ToString(),
+                    satisfied.ElementPath,
+                    satisfied.Expression!,
+                    Predicate: null,
+                    Refusal: null,
+                    HydrationNavigationPaths: []) {
+                    SatisfiedAtEntry = true,
+                });
+            }
             foreach (var stageContext in entryPlan.StageContexts) {
                 var stageParameterBounds = SnapshotBounds(actionParameterBounds);
                 foreach (var guard in stageContext.StagePolicyGuards) {

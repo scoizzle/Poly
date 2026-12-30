@@ -623,7 +623,7 @@ public sealed partial class DomainModuleLowering {
     }
 
     /// <summary>The constructor's assignment of one slot: a property, a singular navigation, or a collection field.</summary>
-    private static Node ConstructorAssignment(CreateSlot slot, Parameter parameter) {
+    private static Node ConstructorAssignment(CreateSlot slot, Parameter parameter, Domain domain) {
         switch (slot.Shape) {
             case CreateSlotShape.Collection: {
                     var listType = new NamedTypeReference("List",
@@ -639,6 +639,11 @@ public sealed partial class DomainModuleLowering {
                     var value = DateTimeNormalization.IsDateTimeType(slot.Type.TypeName)
                         ? DateTimeNormalization.ToUtc(parameter)
                         : (Node)parameter;
+                    if (ConstraintRules.IsLocalNamedType(domain, slot.Type)
+                        && slot.Kind != CreateSlotKind.Optional) {
+                        var named = new NamedTypeReference(slot.Type.NamedType!);
+                        value = new New(named, [value]);
+                    }
                     return new Assignment(new Member(new ThisReference(), slot.Name), value);
                 }
         }
@@ -708,14 +713,14 @@ public sealed partial class DomainModuleLowering {
             if (slot.Kind == CreateSlotKind.Generated) {
                 var generatedParam = ConstructorParameter(slot, domain, metadata);
                 ctorParams.Add(generatedParam);
-                bodyNodes.Add(ConstructorAssignment(slot, generatedParam));
+                bodyNodes.Add(ConstructorAssignment(slot, generatedParam, domain));
                 ctorArgs.Add(AppendGeneratedSlot(entity, domain, metadata, slot, constraintChecks, slotLocals));
                 continue;
             }
             if (slot.Kind == CreateSlotKind.ActionInitialized) {
                 var initializedParam = ConstructorParameter(slot, domain, metadata);
                 ctorParams.Add(initializedParam);
-                bodyNodes.Add(ConstructorAssignment(slot, initializedParam));
+                bodyNodes.Add(ConstructorAssignment(slot, initializedParam, domain));
                 if (actionStateFactory) {
                     var actionParameter = CreateSlotParameter(slot, domain, metadata);
                     createParams.Add(actionParameter);
@@ -745,7 +750,7 @@ public sealed partial class DomainModuleLowering {
             }
             var ctorParam = ConstructorParameter(slot, domain, metadata);
             ctorParams.Add(ctorParam);
-            bodyNodes.Add(ConstructorAssignment(slot, ctorParam));
+            bodyNodes.Add(ConstructorAssignment(slot, ctorParam, domain));
             ctorArgs.Add(AppendCreateSlot(entity, domain, metadata, slot, parameter, constraintChecks, slotLocals));
         }
 

@@ -6514,3 +6514,21 @@ Poly.DomainModeling.Evolution.EvolutionBuilder.AddNamedConstrainedType(string! n
 Poly.DomainModeling.Evolution.AddImportedContractChange.NamedTypes.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Contract.ContractNamedType!>!
 Poly.DomainModeling.Evolution.AddImportedContractChange.NamedTypes.init -> void
 Poly.DomainModeling.Evolution.AddNamedConstrainedTypeChange.AddNamedConstrainedTypeChange(string! Name, Poly.DomainModeling.Ontology.DomainTypeReference! BaseType, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Constraint!>! Constraints, Poly.DomainModeling.Ontology.Visibility Visibility = Poly.DomainModeling.Ontology.Visibility.Internal) -> void
+Poly.DomainModeling.Lowering.ConstraintRules
+const Poly.DomainModeling.Lowering.ConstraintRules.EqualsFieldPrefix = "EqualsValue" -> string!
+const Poly.DomainModeling.Lowering.ConstraintRules.MatchPatternFieldPrefix = "MatchPattern" -> string!
+const Poly.DomainModeling.Lowering.ConstraintRules.MaxLengthField = "MaxLength" -> string!
+const Poly.DomainModeling.Lowering.ConstraintRules.MaximumField = "Maximum" -> string!
+const Poly.DomainModeling.Lowering.ConstraintRules.MinLengthField = "MinLength" -> string!
+const Poly.DomainModeling.Lowering.ConstraintRules.MinimumField = "Minimum" -> string!
+const Poly.DomainModeling.Lowering.ConstraintRules.PatternFieldPrefix = "Pattern" -> string!
+static Poly.DomainModeling.Lowering.ConstraintRules.BuildRuleTypes(Poly.DomainModeling.Ontology.Domain! domain) -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.TypeDefinitionNode!>!
+static Poly.DomainModeling.Lowering.ConstraintRules.EqualsField(int index) -> string!
+static Poly.DomainModeling.Lowering.ConstraintRules.IsLocalNamedType(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Ontology.DomainTypeReference! type) -> bool
+static Poly.DomainModeling.Lowering.ConstraintRules.MatchPatternField(int index) -> string!
+static Poly.DomainModeling.Lowering.ConstraintRules.PatternField(int index) -> string!
+static Poly.DomainModeling.Lowering.ConstraintRules.RuleTypeName(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Ontology.DomainTypeReference! type, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Constraint!>! effectiveConstraints) -> string?
+Poly.DomainModeling.Analysis.ActionEntryPlan.SatisfiedEntryGuards.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ActionEntryGuard!>!
+Poly.DomainModeling.Analysis.ActionEntryPlan.SatisfiedEntryGuards.init -> void
+Poly.DomainModeling.Analysis.ActionEntryPlan.IsSatisfiedEntryGuard(Poly.DomainModeling.Ontology.Policy! policy) -> bool
+static Poly.DomainModeling.Lowering.ConstraintRules.IsNamedStructMember(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Ontology.Property! property) -> bool

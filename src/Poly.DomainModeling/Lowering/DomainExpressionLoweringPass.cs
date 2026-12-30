@@ -37,6 +37,7 @@ public sealed partial class DomainExpressionLoweringPass : DomainExpressionDispa
     private readonly LocalNames _names;
     private readonly Dictionary<Node, PathRootMetadata> _pathMetadataOverrides;
     private IReadOnlyList<string> _activeCalls = [];
+    private bool _suppressNamedMemberUnwrap;
 
     /// <summary>
     /// Creates a pass using context from a <see cref="LoweringContext"/>.

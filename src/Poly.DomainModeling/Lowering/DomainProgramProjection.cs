@@ -112,6 +112,13 @@ public static class DomainProgramProjection {
             }
         }
 
+        foreach (var namedType in domain.Types.OfType<NamedConstrainedType>()) {
+            result.Add(DomainModuleLowering.BuildNamedConstrainedTypeDef(namedType, domain, metadata));
+            provenance?.AddType(namedType.Name, LoweringSourceLocations.Path(domain, namedType), LoweringSourceLocations.Own(namedType));
+        }
+        foreach (var ruleType in ConstraintRules.BuildRuleTypes(domain))
+            result.Add(ruleType);
+
         foreach (var valueType in domain.Types.OfType<ValueType>()) {
             result.Add(DomainModuleLowering.BuildValueTypeTypeDef(valueType, domain, metadata, DomainAccess.ForValue(domain, valueType)));
             provenance?.AddType(valueType.Name, LoweringSourceLocations.Path(domain, valueType), LoweringSourceLocations.Own(valueType));

@@ -89,8 +89,8 @@ internal static class OutlineCommand {
         if (!Directory.Exists(path))
             return false;
         var hasPoly = Directory.EnumerateFiles(path, "*.poly", SearchOption.TopDirectoryOnly).Any();
-        var hasCSharp = Directory.EnumerateFiles(path, "*.cs", SearchOption.AllDirectories).Any()
-            || Directory.EnumerateFiles(path, "*.csproj", SearchOption.AllDirectories).Any();
+        var hasCSharp = Directory.EnumerateFiles(path, "*.cs", SearchOption.TopDirectoryOnly).Any()
+            || Directory.EnumerateFiles(path, "*.csproj", SearchOption.TopDirectoryOnly).Any();
         return hasPoly && !hasCSharp;
     }
 

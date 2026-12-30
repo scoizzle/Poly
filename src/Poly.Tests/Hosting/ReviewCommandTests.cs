@@ -152,6 +152,24 @@ public class ReviewCommandTests {
     }
 
     [Test]
+    public async Task Outline_PolyDirectoryWithNestedGeneratedCSharp_ReportsThePolyWorkspace() {
+        var dir = HostingTestSupport.TempDir();
+        Write(dir, "sample.poly", """
+            domain Sample
+            Item: entity { Name: Text }
+            """);
+        Write(dir, Path.Combine("generated", "Sample.cs"), "namespace Generated; public sealed class Item { }");
+
+        var run = Run(["outline", dir, "--format", "json"]);
+
+        await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err);
+        var items = JsonNode.Parse(run.Out)!.AsArray();
+        await Assert.That(items.Any(item =>
+            (string)item!["kind"]! == "domain" && (string)item["name"]! == "Sample")).IsTrue();
+        await Assert.That(items.Any(item => (string)item!["kind"]! == "class")).IsFalse();
+    }
+
+    [Test]
     public async Task Outline_DirectoryWorkspace_IncludesCommitGroupsBoundaryAndCycleFacts() {
         var dir = HostingTestSupport.TempDir();
         Write(dir, "producer.poly", """

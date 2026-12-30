@@ -26,8 +26,7 @@ internal sealed record McpSessionCatalog(
     /// <summary>
     /// True when execution must add <see cref="ExecutionOverlayId"/> to these extensions: an overlay
     /// is configured, the document does not already load it, and it loads no library that provides the
-    /// unique storage constraint. The one rule shared by <see cref="McpSessionState.Execution"/> and
-    /// <c>poly_define</c>'s reuse guard.
+    /// unique storage constraint.
     /// </summary>
     public bool NeedsOverlay(IReadOnlyList<string> ids) {
         ArgumentNullException.ThrowIfNull(ids);

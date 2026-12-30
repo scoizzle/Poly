@@ -233,9 +233,6 @@ internal sealed class McpSessionStore(
     /// <summary>The composition root's optional execution overlay library.</summary>
     public string? ExecutionOverlayId => catalog.ExecutionOverlayId;
 
-    /// <summary>True when execution must add the overlay library to these extensions.</summary>
-    public bool NeedsExecutionOverlay(IReadOnlyList<string> ids) => catalog.NeedsOverlay(ids);
-
     /// <summary>The composition root's optional host-wired validation catalog.</summary>
     public LibraryCatalog? GateCatalog => catalog.GateCatalog;
 

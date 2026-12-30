@@ -35,38 +35,18 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
     private sealed class WalkState {
         public int Depth;
         public bool ExpectedTypesApplied;
-        public bool Memoize = true;
-        public Dictionary<Node, ITypeDefinition> ResolutionMemo = new(ReferenceEqualityComparer.Instance);
-        public Dictionary<Node, ITypeDefinition> ReturnSlotBodies = new(ReferenceEqualityComparer.Instance);
-        public Stack<ITypeDefinition?> ReturnSlotTargets = new();
     }
 
     public void Analyze(AnalysisContext context, Node node) {
         var state = context.GetOrAddState(static () => new WalkState());
         state.Depth++;
-        var pushed = false;
-        if (node is Lambda) {
-            state.ReturnSlotBodies.Remove(node);
-            state.ReturnSlotTargets.Push(null);
-            pushed = true;
-        }
-        else if (state.ReturnSlotBodies.Count > 0
-            && state.ReturnSlotBodies.Remove(node, out var returnTarget)) {
-            state.ReturnSlotTargets.Push(returnTarget);
-            pushed = true;
-        }
         try {
             AnalyzeEntry(context, node);
         }
         finally {
-            if (pushed)
-                state.ReturnSlotTargets.Pop();
             state.Depth--;
             if (state.Depth == 0 && !state.ExpectedTypesApplied) {
                 state.ExpectedTypesApplied = true;
-                state.Memoize = false;
-                state.ResolutionMemo.Clear();
-                state.ReturnSlotBodies.Clear();
                 ApplyExpectedTypes(context, node);
             }
         }
@@ -114,33 +94,22 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
             ? context.TypeSystem.ClrDefinitionOf(awaitable.GetResult.ReturnType) : declared;
     }
 
-    private static void RegisterReturnSlotBody(
-        AnalysisContext context, Node body, ITypeDefinition target) =>
-        context.GetOrAddState(static () => new WalkState()).ReturnSlotBodies[body] = target;
-
-    private static void UpdateResolutionMemo(AnalysisContext context, Node node, ITypeDefinition? type) {
-        if (context.GetState<WalkState>() is not { Memoize: true } state)
+    private static void MarkReturnSlots(
+        AnalysisContext context, Node? node, ITypeDefinition target) {
+        if (node is null or Lambda) return;
+        if (node is Return ret) {
+            if (ret.Value is not null)
+                context.SetMetadata(ret, new ReturnSlotMetadata(target));
             return;
-        if (type is null)
-            state.ResolutionMemo.Remove(node);
-        else
-            state.ResolutionMemo[node] = type;
+        }
+        foreach (var child in node.Children) MarkReturnSlots(context, child, target);
     }
 
     private void AnalyzeNode(AnalysisContext context, Node node) {
-        if (node is MethodDefinitionNode method) {
-            if (DeclaredReturnType(context, method) is { } methodReturn && method.Body is { } methodBody)
-                RegisterReturnSlotBody(context, methodBody, methodReturn);
-        }
-        else if (node is PropertyDefinitionNode property) {
-            if (ResolveNodeType(context, property.MemberType) is { } propertyReturn
-                && property.Getter?.Body is { } getterBody)
-                RegisterReturnSlotBody(context, getterBody, propertyReturn);
-        }
-        if (node is Return { Value: not null } ret
-            && context.GetState<WalkState>() is { ReturnSlotTargets.Count: > 0 } returnState
-            && returnState.ReturnSlotTargets.Peek() is { } returnTarget)
-            context.SetMetadata(ret, new ReturnSlotMetadata(returnTarget));
+        if (node is MethodDefinitionNode method && DeclaredReturnType(context, method) is { } methodReturn)
+            MarkReturnSlots(context, method.Body, methodReturn);
+        else if (node is PropertyDefinitionNode property && ResolveNodeType(context, property.MemberType) is { } propertyReturn)
+            MarkReturnSlots(context, property.Getter?.Body, propertyReturn);
         if (node is TryCatchFinally tcf) {
             AnalyzeTryCatchFinally(context, tcf);
             return;
@@ -178,30 +147,15 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
                 $"'{declared.Name}' is declared with {declared.GenericParameters.Count()} type parameter(s) and cannot be used with {generic.TypeArguments!.Count} type argument(s)");
         }
 
-        var returnBoundary = node is Return { Value: not null };
-        if (returnBoundary && context.GetState<WalkState>() is { } slotState)
-            slotState.ReturnSlotTargets.Push(null);
-        try {
-            this.AnalyzeChildren(context, node);
-        }
-        finally {
-            if (returnBoundary && context.GetState<WalkState>() is { } poppedState)
-                poppedState.ReturnSlotTargets.Pop();
-        }
+        this.AnalyzeChildren(context, node);
 
         // A block's or lambda's yield can only be typed once its children are: the
         // declaration a tail reads may be assigned inside a nested loop/block. The
         // pre-order pass above resolves structure; this settles the yield.
-        if (node is Block block && ResolveYieldType(context, block) is { } blockType) {
+        if (node is Block block && ResolveYieldType(context, block) is { } blockType)
             context.SetResolvedType(block, blockType);
-            UpdateResolutionMemo(context, block, blockType);
-        }
-        else if (node is Lambda lambda) {
-            var lambdaType = ResolveLambdaType(context, lambda);
-            if (lambdaType is not null)
-                context.SetResolvedType(lambda, lambdaType);
-            UpdateResolutionMemo(context, lambda, lambdaType);
-        }
+        else if (node is Lambda lambda && ResolveLambdaType(context, lambda) is { } lambdaType)
+            context.SetResolvedType(lambda, lambdaType);
     }
 
     /// <summary>The one owner of a single-write <c>const</c> local's constant metadata,
@@ -251,10 +205,8 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
         if (tcf.FinallyBlock is not null)
             Analyze(context, tcf.FinallyBlock);
         var tryType = context.GetResolvedType(tcf.TryBlock);
-        if (tryType is not null) {
+        if (tryType is not null)
             context.SetResolvedType(tcf, tryType);
-            UpdateResolutionMemo(context, tcf, tryType);
-        }
     }
 
     /// <summary>A use's type is its declaration's type, found through the binding.
@@ -392,41 +344,11 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
     /// The type of a node. An operator node the provider defines no operator for gets none, and neither does a parent that
     /// reads it.
     /// </summary>
-    /// <summary>Node kinds whose resolution is a pure type lookup: no context metadata/member writes
-    /// and no child traversal. Only their result can be memoized before the node is visited; every
-    /// other resolution publishes facts or diagnostics its own visit must still run.</summary>
-    private static bool IsPureResolution(Node node) => node is
-        Constant or InterpolatedString or And or Or or Not or Equal or NotEqual
-        or LessThan or LessThanOrEqual or GreaterThan or GreaterThanOrEqual
-        or TypeIs or TypeOf or PopCount or ThisReference or TypeDefinitionReference
-        or TypeReference or NamedTypeReference or CollectionTypeReference or OptionalTypeReference;
-
-    /// <summary>Nodes whose post-order resolution UpdateResolutionMemo settles for later readers.</summary>
-    private static bool HasSettledResolution(Node node) => node is
-        Block or Lambda or TryCatchFinally or SwitchStatement or SwitchExpression;
-
     private static ITypeDefinition? ResolveNodeType(AnalysisContext context, Node node) {
         // A node may have been rewritten to a type reference (a dotted CLR type name folded
         // as a member chain); resolve through the replacement, as the emitter does.
         if (context.GetNodeReplacement(node) is { } replaced && replaced != node)
             return ResolveNodeType(context, replaced);
-        var state = context.GetState<WalkState>();
-        if (state is { Memoize: true }
-            && (IsPureResolution(node) || HasSettledResolution(node))
-            && state.ResolutionMemo.TryGetValue(node, out var cached))
-            return cached;
-        var diagnosticCount = context.Diagnostics.Count;
-        var result = ResolveNodeTypeCore(context, node);
-        if (result is not null && diagnosticCount == context.Diagnostics.Count
-            && state is { Memoize: true } && IsPureResolution(node))
-            state.ResolutionMemo[node] = result;
-        return result;
-    }
-
-    internal static ITypeDefinition? BoolType(AnalysisContext context) =>
-        context.TypeSystem.ClrDefinitionOf(typeof(bool));
-
-    private static ITypeDefinition? ResolveNodeTypeCore(AnalysisContext context, Node node) {
         return node switch {
             Constant c => context.TypeSystem.ClrDefinitionOf(c.Value?.GetType() ?? typeof(object)),
             InterpolatedString => context.TypeSystem.ClrDefinitionOf(typeof(string)),
@@ -439,7 +361,7 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
             Divide div => ResolveOperatorResultType(context, OperatorKind.Divide, div.LeftHandValue, div.RightHandValue),
             Modulo mod => ResolveOperatorResultType(context, OperatorKind.Modulo, mod.LeftHandValue, mod.RightHandValue),
             UnaryMinus minus => ResolveUnaryResultType(context, OperatorKind.UnaryMinus, minus.Operand),
-            And => BoolType(context),
+            And => context.TypeSystem.ClrDefinitionOf(typeof(bool)),
             Or => context.TypeSystem.ClrDefinitionOf(typeof(bool)),
             Not => context.TypeSystem.ClrDefinitionOf(typeof(bool)),
             Equal => context.TypeSystem.ClrDefinitionOf(typeof(bool)),
@@ -485,7 +407,7 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
             UsingStatement => null,
             TryCatchFinally tcf => ResolveNodeType(context, tcf.TryBlock),
             SwitchStatement swt => ResolveSwitchType(context, swt),
-            IsPattern ip => context.GetResolvedType(ip) ?? BoolType(context),
+            IsPattern ip => context.GetResolvedType(ip) ?? ResolveNodeType(context, new Constant(true)),
             SwitchExpression sw => context.GetResolvedType(sw),
             Await aw => ResolveAwaitType(context, aw),
             Return r => r.Value is null ? null : ResolveNodeType(context, r.Value),
@@ -808,11 +730,8 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
             if (resolvedTypeArgument != null)
                 context.SetResolvedType(typeArgument, resolvedTypeArgument);
         }
-        var argumentTypes = new ITypeDefinition?[invoke.Arguments.Length];
-        for (var i = 0; i < invoke.Arguments.Length; i++) {
-            var argument = invoke.Arguments[i];
+        foreach (var argument in invoke.Arguments) {
             var argumentType = ResolveNodeType(context, argument);
-            argumentTypes[i] = argumentType;
             if (argumentType != null) {
                 context.SetResolvedType(argument, argumentType);
             }
@@ -822,9 +741,10 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
         if (method is not null) {
             context.SetResolvedMember(invoke, method);
             if (method.DeclaringTypeDefinition is AstCollectionTypeDefinition { Kind: CollectionKind.Set }) {
-                for (var i = 0; i < invoke.Arguments.Length; i++) {
-                    if (RecordFlowAnalysis.IsRecordFlowType(argumentTypes[i], context))
-                        context.ReportError(invoke.Arguments[i],
+                foreach (var argument in invoke.Arguments) {
+                    var argumentType = ResolveNodeType(context, argument);
+                    if (RecordFlowAnalysis.IsRecordFlowType(argumentType, context))
+                        context.ReportError(argument,
                             $"a record-typed value cannot cross into a HashSet on the VM ({method.Name}).");
                 }
             }

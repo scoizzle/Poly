@@ -178,9 +178,7 @@ each its own compilation unit; with no path and piped stdin, stdin is one docume
   ```
 
   Add `-p:PublishSingleFile=true` for a single file. Framework-dependent is enough; there is no
-  native AOT build. ReadyToRun is off: it sped up cold one-shot starts but slowed repeated
-  in-process `check`/`build` on UiBackend; see
-  [`docs/reference/ready-to-run-cli-evaluation.md`](docs/reference/ready-to-run-cli-evaluation.md).
+  native AOT build.
 
 ### List the type conversions in C# or PL/SQL source
 

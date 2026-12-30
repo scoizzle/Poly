@@ -1,12 +1,6 @@
 using System.Text.Json;
 
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
-
-using Poly.Compilation;
 using Poly.Diagnostics;
-using Poly.Mcp.Sessions;
-using Poly.Mcp.Surface;
 using Poly.Tests.Hosting;
 
 namespace Poly.Tests.Mcp;
@@ -14,9 +8,7 @@ namespace Poly.Tests.Mcp;
 /// <summary>
 /// Slice 2: MCP duplicate work. A document accepted by poly_define already ran the host wired
 /// gate compile; project export and csharp omission reuse it instead of compiling the text a
-/// second time. When the gate and model catalogs are the same catalog, poly_define also reuses
-/// the gate analysis instead of analyzing the document twice. Exports stay byte-for-byte equal
-/// whichever format or path ran first.
+/// second time. Exports stay byte-for-byte equal whichever format or path ran first.
 /// </summary>
 public sealed class ExportReuseAndDefineTests {
     private const string Shop = """
@@ -31,24 +23,6 @@ public sealed class ExportReuseAndDefineTests {
           Bump: action { assign Total to Total + 1 }
         }
         """;
-
-    private const string NoGate = """
-        domain GateAgree
-        uses sqlite
-
-        Agent: entity {
-          Handle: Text unique
-          Memo: Text optional
-        }
-        """;
-
-    private static McpSessionStore Store(string? overlay = null, LibraryCatalog? gate = null) =>
-        new(TimeProvider.System,
-            Options.Create(new McpSessionOptions()),
-            new McpSessionCatalog(ProductCatalog.Model, ProductCatalog.ImplicitIds, overlay, gate),
-            NullLogger<McpSessionStore>.Instance);
-
-    private static PolySurfaceHarness Surface(McpSessionStore store) => PolySurfaceHarness.Over(store);
 
     private static string Snapshot(string directory) => string.Join('\n', Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories)
         .Order(StringComparer.Ordinal)
@@ -115,27 +89,6 @@ public sealed class ExportReuseAndDefineTests {
 
     [Test]
     [NotInParallel]
-    public async Task Define_WhenGateAndModelCatalogsAgree_SkipsTheDuplicateModelAnalyze() {
-        var harness = Surface(Store());
-        var workspace = harness.Open("GateAgree");
-        var spans = VmTraceCapture.Start(PolyTracing.Source);
-        using (spans) {
-            var defined = harness.Define(workspace, NoGate);
-            await Assert.That(defined.Success).IsTrue().Because(defined.Summary);
-            await Assert.That(spans.All.Count(span => span.Name == "compile.document")).IsEqualTo(1)
-                .Because("the gate compile already analyzed the same catalog, so no second model analysis runs");
-        }
-        await Assert.That(harness.Store.TryGet(workspace, out var state)).IsTrue();
-        var agent = harness.Create(workspace, "Agent", """{"Handle":"a"}""");
-        await Assert.That(agent.Ok).IsTrue().Because(agent.Summary);
-        var duplicate = harness.Create(workspace, "Agent", """{"Handle":"a"}""");
-        await Assert.That(duplicate.Ok).IsFalse()
-            .Because("execution still runs the domain's unique constraint after the reused analysis");
-        await Assert.That(harness.Export(workspace, "csharp").Success).IsTrue();
-    }
-
-    [Test]
-    [NotInParallel]
     public async Task Define_WithDifferentGateCatalog_StillAnalyzesWithTheModelCatalog() {
         var harness = PolySurfaceHarness.New();
         var workspace = harness.Open("Shop");
@@ -146,26 +99,5 @@ public sealed class ExportReuseAndDefineTests {
             await Assert.That(spans.All.Count(span => span.Name == "compile.document")).IsEqualTo(2)
                 .Because("the wired gate catalog and the model catalog are different compilations");
         }
-    }
-
-    [Test]
-    [NotInParallel]
-    public async Task Define_WhenExecutionAddsAnOverlay_FallsBackToAFreshModelAnalysis() {
-        var harness = Surface(Store(overlay: ProductCatalog.GenericStorageId));
-        var workspace = harness.Open("OverlayFallback");
-        var doc = """
-            domain OverlayFallback
-            uses temporal
-            Item: entity { Name: Text }
-            """;
-        var spans = VmTraceCapture.Start(PolyTracing.Source);
-        using (spans) {
-            var defined = harness.Define(workspace, doc);
-            await Assert.That(defined.Success).IsTrue().Because(defined.Summary);
-            await Assert.That(spans.All.Count(span => span.Name == "compile.document")).IsEqualTo(2)
-                .Because("the overlay binds a different execution session, so the gate domain must not be reused");
-        }
-        var created = harness.Create(workspace, "Item", """{"Name":"x"}""");
-        await Assert.That(created.Ok).IsTrue().Because(created.Summary);
     }
 }

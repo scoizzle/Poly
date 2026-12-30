@@ -305,13 +305,9 @@ public static class HttpContractEmitter {
     private static void ResolveOperationIds(List<ResolvedOperation> operations) {
         var used = new HashSet<string>(StringComparer.Ordinal);
         foreach (var operation in operations) {
-            var name = operation.OperationId;
-            if (!used.Add(name)) {
-                var suffix = 2;
-                while (!used.Add(name + suffix))
-                    suffix++;
-                operation.OperationId = name + suffix;
-            }
+            if (!used.Add(operation.OperationId))
+                throw new InvalidOperationException(
+                    $"HTTP operation id '{operation.OperationId}' is produced more than once; rename the colliding domain, entity or action.");
         }
     }
 
@@ -496,7 +492,7 @@ public static class HttpContractEmitter {
                     }
                     writer.WriteEndObject();
                     var required = type.Properties
-                        .Where(property => !IsNullable(property.Type) && property.Default is null)
+                        .Where(property => !IsNullable(property.Type))
                         .Select(property => property.Name)
                         .ToList();
                     if (required.Count > 0) {
@@ -755,7 +751,7 @@ public static class HttpContractEmitter {
             foreach (var property in type.Properties) {
                 var csharpName = EscapeIdentifier(PascalCase(property.Name));
                 builder.Append("    public ").Append(CSharpType(property.Type, typeNames)).Append(' ').Append(csharpName).Append(" { get; init; }");
-                var initializer = PropertyInitializer(property, csharpName, enumNames);
+                var initializer = PropertyInitializer(property, enumNames);
                 if (initializer is not null)
                     builder.Append(" = ").Append(initializer).Append(';');
                 builder.Append('\n');
@@ -776,10 +772,9 @@ public static class HttpContractEmitter {
         return builder.ToString();
     }
 
-    private static string? PropertyInitializer(
-        HttpContractProperty property, string csharpName, IReadOnlySet<string> enumNames) {
-        if (property.Default is { } defaultValue)
-            return CSharpDefault(defaultValue, property.Type, csharpName, enumNames);
+    private static string? PropertyInitializer(HttpContractProperty property, IReadOnlySet<string> enumNames) {
+        if (property.Default is { } defaultValue && IsNullable(property.Type))
+            return CSharpDefault(defaultValue, property.Type, enumNames);
         if (IsNullable(property.Type))
             return null;
         if (IsListType(property.Type))
@@ -789,18 +784,13 @@ public static class HttpContractEmitter {
         return "default!";
     }
 
-    private static string CSharpDefault(
-        JsonElement value, string propertyType, string csharpName, IReadOnlySet<string> enumNames) {
+    private static string CSharpDefault(JsonElement value, string propertyType, IReadOnlySet<string> enumNames) {
         var underlying = IsNullable(propertyType) ? propertyType[..^1] : propertyType;
         switch (value.ValueKind) {
             case JsonValueKind.String: {
                     var text = value.GetString() ?? "";
-                    if (enumNames.Contains(underlying)) {
-                        var enumType = string.Equals(csharpName, underlying, StringComparison.Ordinal)
-                            ? "global::" + ClientNamespace + "." + underlying
-                            : underlying;
-                        return enumType + "." + EscapeIdentifier(text);
-                    }
+                    if (enumNames.Contains(underlying))
+                        return "global::" + ClientNamespace + "." + underlying + "." + EscapeIdentifier(text);
                     if (underlying == "char" && text.Length == 1)
                         return "'" + EscapeCharLiteral(text[0]) + "'";
                     return "\"" + EscapeStringLiteral(text) + "\"";

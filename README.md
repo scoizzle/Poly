@@ -146,7 +146,8 @@ each its own compilation unit; with no path and piped stdin, stdin is one docume
   `Problem` extension `code`). Operation ids are always qualified deterministically as
   `<DomainStem><Lineage>Async` — the domain stem plus the operation's own entity/action lineage
   (`OrdersGetOrderAsync`, `OrdersListOrderLinesAsync`, `OrdersOrderFreezeAsync`) — so adding an
-  unrelated domain or a colliding action never renames an existing client method. Void action
+  unrelated domain or a colliding action never renames an existing client method; a collision
+  that cannot be avoided by lineage fails the build instead of adding an unstable suffix. Void action
   endpoints return `204 No Content` (`Results.NoContent()`). One read DTO serves both root and
   nested projections, so to-one navigation properties are nullable across the generated host DTO,
   manifest, OpenAPI and client, matching the `null` nested projections serialize. The files are

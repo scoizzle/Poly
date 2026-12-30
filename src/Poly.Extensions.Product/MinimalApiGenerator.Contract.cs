@@ -86,7 +86,7 @@ public sealed partial class MinimalApiGenerator {
                     if (GetPropertyRange(entity, property.Name) is { } range)
                         effective.Add(range);
                     effective.AddRange(property.Constraints.Where(static c =>
-                        c is LengthConstraint or PatternConstraint or RequiredConstraint or EqualityConstraint));
+                        c is LengthConstraint or PatternConstraint));
                     facts[(createType, property.Name)] = new ContractPropertyFacts(
                         BuildContractConstraints(effective, clrType),
                         ContractDefault(property));
@@ -272,14 +272,10 @@ public sealed partial class MinimalApiGenerator {
         var prefix = IdentifierStem(_domainName);
         var names = candidates.Select(candidate => prefix + candidate).ToList();
         var used = new HashSet<string>(StringComparer.Ordinal);
-        for (var i = 0; i < names.Count; i++) {
-            var name = names[i];
-            if (!used.Add(name)) {
-                var suffix = 2;
-                while (!used.Add(name + suffix))
-                    suffix++;
-                names[i] = name + suffix;
-            }
+        foreach (var name in names) {
+            if (!used.Add(name))
+                throw new InvalidOperationException(
+                    $"Domain '{_domainName}' produces HTTP operation id '{name}' more than once; rename the colliding entity or action.");
         }
         return names;
     }

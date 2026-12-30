@@ -2427,7 +2427,8 @@ on 404 only for the declared `notFoundNull` stable problem code, which the gener
 routes emit as the `Problem` extension `code`). Operation ids are always
 `<DomainStem><Lineage>Async` — domain stem plus the operation's own entity/action lineage
 (`OrdersGetOrderAsync`, `OrdersListOrderLinesAsync`, `OrdersOrderFreezeAsync`) — so unrelated
-domains or colliding actions never rename existing client methods. Void action endpoints return
+domains or colliding actions never rename existing client methods; unavoidable collisions fail the
+build rather than adding an unstable suffix. Void action endpoints return
 `204 No Content`. One read DTO serves root and nested projections, so to-one navigation properties
 are nullable in the host DTO, manifest, OpenAPI and client. These files are deterministic, tracked
 in `poly-workspace.manifest`, and `PolyWorkspace.slnx` lists `ApiClient/ApiClient.csproj`.

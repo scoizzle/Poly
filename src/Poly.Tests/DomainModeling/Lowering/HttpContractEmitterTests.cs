@@ -440,6 +440,7 @@ public sealed class HttpContractEmitterTests {
               Price: Decimal default(1.5) range(0, 999)
               Active: Boolean default(true)
               Note: Text default("none")
+              Tier: Text default("tier")
               Level: Tier default(Basic)
               Freeze: action { assign Name to "frozen" }
             }
@@ -473,6 +474,7 @@ public sealed class HttpContractEmitterTests {
         await Assert.That(priceDefault.GetRawText()).IsEqualTo("1.5");
         await Assert.That(itemProperties["active"].GetProperty("default").GetBoolean()).IsTrue();
         await Assert.That(itemProperties["note"].GetProperty("default").GetString()).IsEqualTo("none");
+        await Assert.That(itemProperties["tier"].GetProperty("default").GetString()).IsEqualTo("tier");
         await Assert.That(itemProperties["level"].GetProperty("default").GetString()).IsEqualTo("Basic");
 
         var detailJson = manifestRoot.GetProperty("operations").EnumerateArray()
@@ -496,7 +498,12 @@ public sealed class HttpContractEmitterTests {
         await Assert.That(itemSchema.GetProperty("quantity").GetProperty("default").GetInt64()).IsEqualTo(0);
         await Assert.That(itemSchema.GetProperty("price").GetProperty("default").GetDecimal()).IsEqualTo(1.5m);
         await Assert.That(itemSchema.GetProperty("note").GetProperty("default").GetString()).IsEqualTo("none");
+        await Assert.That(itemSchema.GetProperty("tier").GetProperty("default").GetString()).IsEqualTo("tier");
         await Assert.That(itemSchema.GetProperty("level").GetProperty("default").GetString()).IsEqualTo("Basic");
+        var readRequired = schemas.GetProperty("ItemReadDto").GetProperty("required").EnumerateArray()
+            .Select(name => name.GetString()!).ToList();
+        foreach (var expected in new[] { "id", "name", "code", "quantity", "price", "active", "note", "tier", "level" })
+            await Assert.That(readRequired).Contains(expected);
 
         var createDtoSchema = schemas.GetProperty("ItemDto").GetProperty("properties");
         var nullableName = createDtoSchema.GetProperty("name");
@@ -523,11 +530,14 @@ public sealed class HttpContractEmitterTests {
 
         var contracts = FileText(files, HttpContractEmitter.ContractsPath);
         var client = FileText(files, HttpContractEmitter.ClientPath);
-        await Assert.That(contracts).Contains("public decimal Price { get; init; } = 1.5m;");
-        await Assert.That(contracts).Contains("public long Quantity { get; init; } = 0;");
-        await Assert.That(contracts).Contains("public string Note { get; init; } = \"none\";");
-        await Assert.That(contracts).Contains("public Tier Level { get; init; } = Tier.Basic;");
-        await Assert.That(contracts).Contains("public bool Active { get; init; } = true;");
+        await Assert.That(contracts).Contains("public decimal? Price { get; init; } = 1.5m;");
+        await Assert.That(contracts).Contains("public long? Quantity { get; init; } = 0;");
+        await Assert.That(contracts).Contains("public string? Note { get; init; } = \"none\";");
+        await Assert.That(contracts).Contains("public string? Tier { get; init; } = \"tier\";");
+        await Assert.That(contracts).Contains("public Tier? Level { get; init; } = global::Poly.Generated.Client.Tier.Basic;");
+        await Assert.That(contracts).Contains("public bool? Active { get; init; } = true;");
+        await Assert.That(contracts).DoesNotContain("public long Quantity { get; init; } = 0;");
+        await Assert.That(contracts).DoesNotContain("public decimal Price { get; init; } = 1.5m;");
         var diagnostics = ExportedCSharp.CompileWithWarningsAsErrors("CatalogContractClient", [
             ("ApiContracts.g.cs", contracts),
             ("ApiClient.g.cs", client),

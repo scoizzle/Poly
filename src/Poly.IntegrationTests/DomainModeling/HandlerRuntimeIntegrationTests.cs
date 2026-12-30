@@ -171,7 +171,7 @@ public sealed class HandlerRuntimeIntegrationTests {
         var reloaded = GeneratedEntity.Find(model, verify, "Profile", 1);
         await Assert.That(Text(reloaded, "status")).IsEqualTo("blocked");
         await Assert.That(Sources.Value["SimplerHandlers.cs"]).Contains(
-            "_db.Profiles.Where(x => x.Id == id).Select(x => new EvaluateLoad(x, !x.Preconditions.Any(item0 => item0.Blocked == true))).SingleOrDefaultAsync(ct)");
+            "_db.Profiles.Where(x => x.Id == id).Select(x => new EvaluateLoad(x, !x.Preconditions.Any(item0 => item0.Blocked))).SingleOrDefaultAsync(ct)");
     }
 
     [Test]
@@ -207,7 +207,7 @@ public sealed class HandlerRuntimeIntegrationTests {
         var query = MethodSource(handlers, "ProduceAllowedAsync(string id", "\n    }\n}");
         await Assert.That(query).Contains("AsNoTracking()");
         await Assert.That(query).Contains("Select(x => (bool?)");
-        await Assert.That(query).Contains("!x.Contradictions.Any(item0 => item0.Open == true)");
+        await Assert.That(query).Contains("!x.Contradictions.Any(item0 => item0.Open)");
         await Assert.That(query).DoesNotContain(".Include(x => x.Contradictions)");
         await Assert.That(query).Contains("DomainResult<bool>.Failure(DomainFailure.MissingTarget(");
     }
@@ -549,15 +549,15 @@ public sealed class HandlerRuntimeIntegrationTests {
         var hasLate = MethodSource(handlers, "HasLateAsync(string id", "\n    }\n");
         await Assert.That(hasLate).Contains(".AsNoTracking()");
         await Assert.That(hasLate).Contains("Select(x => (bool?)");
-        await Assert.That(hasLate).Contains("x.Loans.Any(item0 => item0.Overdue == true)");
+        await Assert.That(hasLate).Contains("x.Loans.Any(item0 => item0.Overdue)");
         await Assert.That(hasLate).DoesNotContain(".Include(x => x.Loans)");
         var noLate = MethodSource(handlers, "NoLateAsync(string id", "\n    }\n");
         await Assert.That(noLate).Contains(".AsNoTracking()");
-        await Assert.That(noLate).Contains("!x.Loans.Any(item0 => item0.Overdue == true)");
+        await Assert.That(noLate).Contains("!x.Loans.Any(item0 => item0.Overdue)");
         await Assert.That(noLate).DoesNotContain(".Include(x => x.Loans)");
         var hasOverdue = MethodSource(handlers, "HasOverdueAsync(string id", "\n    }\n");
         await Assert.That(hasOverdue).Contains(".AsNoTracking()");
-        await Assert.That(hasOverdue).Contains("x.Loans.Any(item0 => item0.Overdue == true)");
+        await Assert.That(hasOverdue).Contains("x.Loans.Any(item0 => item0.Overdue)");
         await Assert.That(hasOverdue).DoesNotContain(".Include(x => x.Loans)");
         foreach (var query in new[] { hasLate, noLate, hasOverdue })
             await Assert.That(query).Contains("DomainResult<bool>.Failure(DomainFailure.MissingTarget(");
@@ -671,7 +671,7 @@ public sealed class HandlerRuntimeIntegrationTests {
         // The handler loads the graph the body reads once, projects the guard's existence fact beside the root,
         // and lets the entity's facts method evaluate its guards.
         await Assert.That(evaluate).DoesNotContain("GuardState(");
-        await Assert.That(evaluate).Contains(".Select(x => new EvaluateLoad(x, !x.Preconditions.Any(item0 => item0.Blocked == true)))");
+        await Assert.That(evaluate).Contains(".Select(x => new EvaluateLoad(x, !x.Preconditions.Any(item0 => item0.Blocked)))");
         await Assert.That(evaluate).DoesNotContain(".Include(x => x.Preconditions");
         await Assert.That(evaluate).Contains(".Include(x => x.Notes)");
         await Assert.That(evaluate).Contains(".Include(x => x.Entitlement)");

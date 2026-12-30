@@ -202,14 +202,14 @@ public sealed class PolicyAggregateFactIntegrationTests {
 
         await Assert.That(applyReview).Contains(
             "var loaded = await _db.ProjectionResults.Where(x => x.Id == id).Select(x => new ApplyReviewLoad(x, "
-            + "x.MappingRows.Count(item0 => item0.EmitsColumn == true), x.ExcludedRows.Count(item0 => item0.FactPresent == true), "
-            + "!x.MappingRows.Any(item0 => item0.EmitsColumn == false), !x.Reviews.Any(item0 => ");
+            + "x.MappingRows.Count(item0 => item0.EmitsColumn), x.ExcludedRows.Count(item0 => item0.FactPresent), "
+            + "!x.MappingRows.Any(item0 => !item0.EmitsColumn), !x.Reviews.Any(item0 => ");
         await Assert.That(applyReview).Contains("SingleOrDefaultAsync(ct)");
         await Assert.That(applyReview).DoesNotContain(".Include(");
         await Assert.That(applyReview).DoesNotContain("AsSplitQuery");
         // NoSilentRows and the inline require read the same emptiness test: one EXISTS, no COUNT for it.
         await Assert.That(Occurrences(applyReview, "x.MappingRows.Any(")).IsEqualTo(1);
-        await Assert.That(applyReview).DoesNotContain("item0.EmitsColumn == false) ==");
+        await Assert.That(applyReview).Contains("!x.MappingRows.Any(item0 => !item0.EmitsColumn)");
         await Assert.That(applyReview).Contains(
             "var result = entity.__ApplyReviewWithFacts(proposalKeyText, new ProjectionResultApplyReviewFacts("
             + "loaded.MappingRowsEmitsColumnCount, loaded.ExcludedRowsFactPresentCount, "

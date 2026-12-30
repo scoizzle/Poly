@@ -453,7 +453,7 @@ public sealed class ReadPathSqlIntegrationTests {
         await Assert.That(source).Contains("BINARY");
         var hasOpen = MethodSource(source, "HasOpenAsync(string id", "\n    }\n");
         // `count notes where p > 0` and `== 0` only ask for emptiness: EXISTS, never a COUNT over every note.
-        await Assert.That(hasOpen).Contains("(bool?)x.Notes.Any(item0 => item0.Status != null && Microsoft.EntityFrameworkCore.EF.Functions.Collate(item0.Status, \"BINARY\") == \"OPEN\")");
+        await Assert.That(hasOpen).Contains("(bool?)x.Notes.Any(item0 => Microsoft.EntityFrameworkCore.EF.Functions.Collate(item0.Status, \"BINARY\") == \"OPEN\")");
         await Assert.That(hasOpen).DoesNotContain(".Count(");
         var noOpen = MethodSource(source, "NoOpenAsync(string id", "\n    }\n");
         await Assert.That(noOpen).Contains("(bool?)!x.Notes.Any(item0 => ");
@@ -505,7 +505,7 @@ public sealed class ReadPathSqlIntegrationTests {
         await Assert.That(addEntry).DoesNotContain(".Include(");
         await Assert.That(addEntry).Contains("entity.__AddEntryWithFacts(codeText, new LedgerAddEntryFacts(loaded.NoEntriesCode))");
         var addKeyed = MethodSource(source, "AddKeyedAsync(string id", "\n    }\n");
-        await Assert.That(addKeyed).Contains(".Select(x => new AddKeyedLoad(x, !x.Entries.Any(item0 => item0.Key != null && ");
+        await Assert.That(addKeyed).Contains(".Select(x => new AddKeyedLoad(x, !x.Entries.Any(item0 => Microsoft.EntityFrameworkCore.EF.Functions.Collate(item0.Key, \"BINARY\") == Microsoft.EntityFrameworkCore.EF.Functions.Collate(keyText, \"BINARY\")))");
         await Assert.That(addKeyed).DoesNotContain(".Include(");
         await Assert.That(addKeyed).Contains("entity.__AddKeyedWithFacts(keyText, new LedgerAddKeyedFacts(loaded.NoEntriesKey))");
         var append = MethodSource(source, "AppendEntryAsync(string id", "\n    }\n");
@@ -585,7 +585,7 @@ public sealed class ReadPathSqlIntegrationTests {
         var retag = MethodSource(source, "RetagAsync(string id", "\n    }\n");
         // The hop is still loaded for the entity's guard; the collection guard is a projected fact beside it.
         await Assert.That(retag).Contains(".Include(x => x.Tag)");
-        await Assert.That(retag).Contains(".Select(x => new RetagLoad(x, !x.Notes.Any(item0 => item0.Status != null && ");
+        await Assert.That(retag).Contains(".Select(x => new RetagLoad(x, !x.Notes.Any(item0 => Microsoft.EntityFrameworkCore.EF.Functions.Collate(item0.Status, \"BINARY\") == \"OPEN\")))");
         await Assert.That(retag).DoesNotContain(".Include(x => x.Notes");
         await Assert.That(retag).Contains("entity.__RetagWithFacts(nextLabel, new BoxRetagFacts(loaded.NoNotesStatus))");
 
@@ -792,7 +792,7 @@ public sealed class ReadPathSqlIntegrationTests {
         await Assert.That(deadlineOrdering).Contains("var atUtc = DateTimeInstant.ToUtc(at);");
         await Assert.That(deadlineOrdering).Contains("!x.PlanChanges.Any(item0 => item0.Deadline != null && item0.Deadline >= atUtc)");
         var deadlineEquality = MethodSource(source, "ChangePlanDeadlineEqualityAsync(string id", "\n    }\n");
-        await Assert.That(deadlineEquality).Contains("!x.PlanChanges.Any(item0 => item0.Deadline != null && item0.Deadline == atUtc)");
+        await Assert.That(deadlineEquality).Contains("!x.PlanChanges.Any(item0 => item0.Deadline == atUtc)");
 
         var replay = MethodSource(source, "ReplayKeyedUsageAsync(string id", "\n    }\n");
         await Assert.That(replay).Contains("var eventAtUtc = DateTimeInstant.ToUtc(eventAt);");

@@ -52,7 +52,7 @@ public sealed partial class MinimalApiGenerator {
         bool allowArithmetic = true) {
         try {
             var translator = new PolicySqlTranslator(this, entity.Name, subject, parameters, parameterEntities, allowArithmetic);
-            var value = translator.Translate(expression);
+            var value = translator.TranslatePredicate(expression, entity.Name, subject);
             return translator.ToBool(value);
         }
         catch (SqlPolicyRefusal) {
@@ -177,6 +177,7 @@ public sealed partial class MinimalApiGenerator {
         private readonly bool _allowArithmetic;
         private readonly HashSet<string> _activePolicies = new(StringComparer.Ordinal);
         private int _nextLambda;
+        private bool _inPredicate;
 
         public PolicySqlTranslator(
             MinimalApiGenerator gen,
@@ -199,10 +200,24 @@ public sealed partial class MinimalApiGenerator {
         public SqlValue Translate(DomainExpression expression) => Translate(expression, _rootEntityName, _rootSubject);
 
         public Node TranslateBody(DomainExpression expression, string entityName, Node subject) =>
-            ToBool(Translate(expression, entityName, subject));
+            ToBool(TranslatePredicate(expression, entityName, subject));
 
         public SqlValue TranslateValue(DomainExpression expression, string entityName, Node subject) =>
-            Translate(expression, entityName, subject);
+            InContext(inPredicate: false, () => Translate(expression, entityName, subject));
+
+        public SqlValue TranslatePredicate(DomainExpression expression, string entityName, Node subject) =>
+            InContext(inPredicate: true, () => Translate(expression, entityName, subject));
+
+        private SqlValue InContext(bool inPredicate, Func<SqlValue> translate) {
+            var previous = _inPredicate;
+            _inPredicate = inPredicate;
+            try {
+                return translate();
+            }
+            finally {
+                _inPredicate = previous;
+            }
+        }
 
         private SqlValue Translate(DomainExpression expression, string entityName, Node subject) {
             switch (expression) {
@@ -651,6 +666,31 @@ public sealed partial class MinimalApiGenerator {
             return true;
         }
 
+        private static bool TrySimplifyBooleanComparison(ComparisonKind kind, SqlValue left, SqlValue right, out SqlValue result) {
+            result = null!;
+            if (kind is not (ComparisonKind.Equal or ComparisonKind.NotEqual)
+                || left.Kind != SqlValueKind.Boolean || right.Kind != SqlValueKind.Boolean)
+                return false;
+            bool constant;
+            SqlValue other;
+            if (left.Node is Constant { Value: bool leftValue }) {
+                constant = leftValue;
+                other = right;
+            }
+            else if (right.Node is Constant { Value: bool rightValue }) {
+                constant = rightValue;
+                other = left;
+            }
+            else {
+                return false;
+            }
+            if (other.Nullable || other.Node is Constant)
+                return false;
+            var negate = kind == ComparisonKind.Equal ? !constant : constant;
+            result = new SqlValue(negate ? new SN.Not(other.Node) : other.Node, SqlValueKind.Boolean, false);
+            return true;
+        }
+
         private SqlValue CombineComparison(ComparisonKind kind, SqlValue left, SqlValue right) {
             if (left.Kind == SqlValueKind.Null || right.Kind == SqlValueKind.Null) {
                 if (left.Kind == SqlValueKind.Null && right.Kind == SqlValueKind.Null) {
@@ -696,6 +736,9 @@ public sealed partial class MinimalApiGenerator {
                 // parameter keeps its caller's Kind in SQL, so the guard falls back to the in-memory method.
                 throw new SqlPolicyRefusal("DateTime comparison with an action parameter cannot promise instant parity in SQL.");
             }
+
+            if (TrySimplifyBooleanComparison(kind, left, right, out var boolean))
+                return boolean;
 
             var l = left.Node;
             var r = right.Node;
@@ -748,9 +791,13 @@ public sealed partial class MinimalApiGenerator {
                     return new SqlValue(new SN.Or(bothNull, bothPresent), SqlValueKind.Boolean, false);
                 }
                 if (left.Nullable)
-                    return new SqlValue(new SN.And(new NotEqual(left.Node, new Constant(null!)), BaseCompare()), SqlValueKind.Boolean, false);
+                    return _inPredicate
+                        ? new SqlValue(BaseCompare(), SqlValueKind.Boolean, false)
+                        : new SqlValue(new SN.And(new NotEqual(left.Node, new Constant(null!)), BaseCompare()), SqlValueKind.Boolean, false);
                 if (right.Nullable)
-                    return new SqlValue(new SN.And(new NotEqual(right.Node, new Constant(null!)), BaseCompare()), SqlValueKind.Boolean, false);
+                    return _inPredicate
+                        ? new SqlValue(BaseCompare(), SqlValueKind.Boolean, false)
+                        : new SqlValue(new SN.And(new NotEqual(right.Node, new Constant(null!)), BaseCompare()), SqlValueKind.Boolean, false);
                 return new SqlValue(BaseCompare(), SqlValueKind.Boolean, false);
             }
             if (kind == ComparisonKind.NotEqual) {
@@ -788,7 +835,7 @@ public sealed partial class MinimalApiGenerator {
                 throw new SqlPolicyRefusal($"Quantifier '{relationshipName}' is not a collection.");
             var navigation = new Member(subject, DomainTypeMapping.ToPascalCase(relationship.Name));
             var param = new Parameter($"item{_nextLambda++}");
-            var translatedBody = ToBool(Translate(body, relationship.Target.TypeName, param));
+            var translatedBody = ToBool(TranslatePredicate(body, relationship.Target.TypeName, param));
             var predicate = new Lambda([param], translatedBody);
             return kind switch {
                 QuantifierKind.Any => new SqlValue(
@@ -815,7 +862,7 @@ public sealed partial class MinimalApiGenerator {
             }
             else {
                 var param = new Parameter($"item{_nextLambda++}");
-                var body = ToBool(Translate(count.Body, relationship.Target.TypeName, param));
+                var body = ToBool(TranslatePredicate(count.Body, relationship.Target.TypeName, param));
                 any = new Invoke(new Member(navigation, "Any"), new Lambda([param], body));
             }
             return new SqlValue(nonEmpty ? any : new SN.Not(any), SqlValueKind.Boolean, false);
@@ -832,7 +879,7 @@ public sealed partial class MinimalApiGenerator {
             }
             else {
                 var param = new Parameter($"item{_nextLambda++}");
-                var body = ToBool(Translate(count.Body, relationship.Target.TypeName, param));
+                var body = ToBool(TranslatePredicate(count.Body, relationship.Target.TypeName, param));
                 rawCount = new Invoke(new Member(navigation, "Count"), new Lambda([param], body));
             }
             return new SqlValue(rawCount, SqlValueKind.Integer, false, null, null, "int") {

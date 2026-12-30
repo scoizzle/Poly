@@ -1,6 +1,7 @@
 using System.Data.Common;
 using System.Reflection;
 using System.Text;
+using System.Text.Json;
 
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -396,7 +397,7 @@ public sealed class NavigationDirectionIntegrationTests {
         foreach (var (parent, child) in new[] { ("p1", "c1"), ("p2", "c2") }) {
             using var added = await oracle.Client.PostAsync($"/api/parents/{parent}/addchild",
                 new StringContent($$"""{"Code":"{{child}}","Title":"t"}""", Encoding.UTF8, "application/json"));
-            await Assert.That((int)added.StatusCode).IsEqualTo(200)
+            await Assert.That((int)added.StatusCode).IsEqualTo(204)
                 .Because(await added.Content.ReadAsStringAsync());
         }
 
@@ -407,7 +408,7 @@ public sealed class NavigationDirectionIntegrationTests {
         }
         using (var right = await oracle.Client.PostAsync("/api/parents/p1/children/c1/finish",
             new StringContent("{}", Encoding.UTF8, "application/json"))) {
-            await Assert.That((int)right.StatusCode).IsEqualTo(200)
+            await Assert.That((int)right.StatusCode).IsEqualTo(204)
                 .Because(await right.Content.ReadAsStringAsync());
         }
         var databasePath = oracle.DatabasePath
@@ -514,7 +515,7 @@ public sealed class NavigationDirectionIntegrationTests {
         await Assert.That(result.Success).IsTrue().Because(result.Errors is null ? "" : string.Join("; ", result.Errors));
         var program = HostSource(result);
         await Assert.That(program).Contains("IReadOnlyList<ChildReadDto> Children");
-        await Assert.That(program).Contains("ParentReadDto Parent");
+        await Assert.That(program).Contains("ParentReadDto? Parent");
         await Assert.That(program).Contains("db.Parents.AsNoTracking().Select(row => new ParentReadDto(");
         await Assert.That(program).DoesNotContain("Include(");
         await Assert.That(program).DoesNotContain("db.Parents.ToListAsync()");
@@ -522,5 +523,30 @@ public sealed class NavigationDirectionIntegrationTests {
         using var model = EfModel.Create(dsl, "NavDtoInteg").EnsureSchema();
         await Assert.That(model.Entity("Child").GetForeignKeys()
             .Count(fk => fk.PrincipalEntityType.ClrType.Name == "Parent")).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task ReadDto_NestedRequiredNavigation_SerializesNullOnHostResponse() {
+        var fixture = new PackOracleDomain("NestedRoute", NestedActionFixture, "/api/parents");
+        await using var oracle = await PackOracle.BootAsync(fixture);
+        using (var created = await oracle.Client.PostAsync("/api/parents",
+            new StringContent("""{"Code":"np1"}""", Encoding.UTF8, "application/json"))) {
+            await Assert.That((int)created.StatusCode).IsEqualTo(201)
+                .Because(await created.Content.ReadAsStringAsync());
+        }
+        using (var added = await oracle.Client.PostAsync("/api/parents/np1/addchild",
+            new StringContent("""{"Code":"nc1","Title":"t"}""", Encoding.UTF8, "application/json"))) {
+            await Assert.That((int)added.StatusCode).IsEqualTo(204)
+                .Because(await added.Content.ReadAsStringAsync());
+        }
+        using var response = await oracle.Client.GetAsync("/api/parents");
+        await Assert.That((int)response.StatusCode).IsEqualTo(200)
+            .Because(await response.Content.ReadAsStringAsync());
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var parent = document.RootElement.EnumerateArray()
+            .Single(element => element.GetProperty("code").GetString() == "np1");
+        var child = parent.GetProperty("children").EnumerateArray().Single();
+        await Assert.That(child.TryGetProperty("parent", out var nestedParent)).IsTrue();
+        await Assert.That(nestedParent.ValueKind).IsEqualTo(JsonValueKind.Null);
     }
 }

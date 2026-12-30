@@ -71,7 +71,7 @@ app.MapPost("/api/pairs/{id}/both", async (int id, BothDto dto, TDbCtx db, PairA
         var result = await actions.BothAsync(id, dto.V).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            return Results.Ok("ok");
+            return Results.NoContent();
         }
         else
         {
@@ -96,7 +96,7 @@ app.MapPost("/api/pairs/{id}/conflict", async (int id, ConflictDto dto, TDbCtx d
         var result = await actions.ConflictAsync(id, dto.S).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            return Results.Ok("ok");
+            return Results.NoContent();
         }
         else
         {

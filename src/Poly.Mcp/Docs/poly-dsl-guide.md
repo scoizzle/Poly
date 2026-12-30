@@ -2420,25 +2420,35 @@ a producer does not, and no project references another domain's project, entitie
 
 When the workspace has at least one `uses http` domain, the build also writes at `<out>/` (no flag
 needed): `ApiContract/operations.json` (versioned operation manifest: `version` 1, namespace
-`Poly.Generated.Client`, ordered-property types and operations with `operationId`, `domain`,
-`method`, `path`, `pathParameters`, `request`, `response`, `successStatus`, `failureCodes`
-(the model-declared codes for the operation's action/create prefix, its entity constraint codes,
-and its route/handler not-found/conflict/entity-reference codes; cascaded failures propagated
-from other invoked or subscribed domains are not enumerated), `errors` for
-400/401/403/404/409/422/500 and `notFoundNull`), `ApiContract/openapi.json` (OpenAPI 3.1.0; each
-operation carries `x-poly-failure-codes` with the same array, and when two domains mount the same
-method and path the document is split into per-domain `ApiContract/openapi.<Domain>.json` so keys
-stay unique), and `ApiClient/` (a `net11.0` `PolyApiClient` project with `ApiContracts.g.cs` and
-`ApiClient.g.cs` in namespace `Poly.Generated.Client`, an injected `HttpClient`, a
-`CancellationToken` on every method, `JsonSerializerDefaults.Web` with
-`JsonStringEnumConverter` matching the host's enum wire format, framework types written
-`global::`-qualified so domain type names cannot shadow them, and
+`Poly.Generated.Client`, ordered-property types with language-neutral JSON `default` values and
+`constraints` (`minLength`, `maxLength`, `minimum`, `maximum`, `pattern`), and operations with
+stable `operationId`, `domain`, `method`, `path`, `pathParameters`, `request`, `response`,
+`successStatus` (`201` create, `204` bodyless void action, `200` read or valued action),
+`failureCodes` (the model-declared codes for the operation's action/create prefix, its entity
+constraint codes, and its route/handler not-found/conflict/entity-reference codes; cascaded
+failures propagated from other invoked or subscribed domains are not enumerated), `errors` for
+400/401/403/404/409/422/500 and `notFoundNull`), `ApiContract/openapi.json` (OpenAPI 3.1.0
+matching the manifest, carrying constraints and defaults, `x-poly-domain`,
+`x-poly-failure-codes` from the same route-model array and `x-poly-notFoundNull`, with
+System.Text.Json-style nullability: `type: [T, "null"]` for inline schemas and `$ref` + null
+`anyOf` only for references; when two domains mount the same method and path the document is split
+into per-domain `ApiContract/openapi.<Domain>.json` so keys stay unique), and `ApiClient/` (a
+`net11.0` `PolyApiClient` project with `ApiContracts.g.cs` and `ApiClient.g.cs` in namespace
+`Poly.Generated.Client`, an injected `HttpClient`, a `CancellationToken` on every method,
+`JsonSerializerDefaults.Web` with `JsonStringEnumConverter` matching the host's enum wire format,
+framework types written `global::`-qualified so domain type names cannot shadow them, and
 `PolyApiException(StatusCode, Problem)` with a `Code` property; a detail route returns null on
 404 only for the declared `notFoundNull` stable problem code, which the generated detail routes
 emit as the `Problem` extension `code`). Detail not-found codes keep their established lowercase
 snake form (`<domain>.<entity>_not_found`) while all other model failure codes use the
-dot-separated model-name scheme above. These files are deterministic, tracked in
-`poly-workspace.manifest`, and `PolyWorkspace.slnx` lists `ApiClient/ApiClient.csproj`.
+dot-separated model-name scheme above. Operation ids are always
+`<DomainStem><Lineage>Async` — domain stem plus the operation's own entity/action lineage
+(`OrdersGetOrderAsync`, `OrdersListOrderLinesAsync`, `OrdersOrderFreezeAsync`) — so unrelated
+domains or colliding actions never rename existing client methods; unavoidable collisions fail the
+build rather than adding an unstable suffix. Void action endpoints return
+`204 No Content`. One read DTO serves root and nested projections, so to-one navigation properties
+are nullable in the host DTO, manifest, OpenAPI and client. These files are deterministic, tracked
+in `poly-workspace.manifest`, and `PolyWorkspace.slnx` lists `ApiClient/ApiClient.csproj`.
 
 The written project targets `net11.0`, is a web project when the domain has an HTTP host
 (`Program.cs`), and references the packages the loaded libraries declare — `Microsoft.EntityFrameworkCore.Sqlite` and

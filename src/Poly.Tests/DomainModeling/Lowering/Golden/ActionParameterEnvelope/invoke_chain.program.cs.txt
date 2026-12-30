@@ -67,7 +67,7 @@ app.MapPost("/api/meters/{id}/bump", async (int id, BumpDto dto, TDbCtx db, Mete
         var result = await actions.BumpAsync(id, dto.Amount).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            return Results.Ok("ok");
+            return Results.NoContent();
         }
         else
         {
@@ -92,7 +92,7 @@ app.MapPost("/api/meters/{id}/ship", async (int id, ShipDto dto, TDbCtx db, Mete
         var result = await actions.ShipAsync(id, dto.Amt).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            return Results.Ok("ok");
+            return Results.NoContent();
         }
         else
         {

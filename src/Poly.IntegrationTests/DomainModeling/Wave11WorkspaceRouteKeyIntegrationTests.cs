@@ -68,7 +68,7 @@ public sealed class Wave11WorkspaceRouteKeyIntegrationTests {
             await Assert.That((int)other.StatusCode).IsEqualTo(201).Because(await other.Content.ReadAsStringAsync());
 
         using (var changed = await oracle.Client.PostAsync("/api/accts/a1/change", Json("""{"PlanId":"p1"}""")))
-            await Assert.That((int)changed.StatusCode).IsEqualTo(200).Because(await changed.Content.ReadAsStringAsync());
+            await Assert.That((int)changed.StatusCode).IsEqualTo(204).Because(await changed.Content.ReadAsStringAsync());
         using (var read = await oracle.Client.GetAsync("/api/accts/a1"))
             await Assert.That(NumberProperty(await read.Content.ReadAsStringAsync(), "Cost")).IsEqualTo(10);
 

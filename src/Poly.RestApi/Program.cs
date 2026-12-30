@@ -97,9 +97,9 @@ app.MapPost("/api/books", async (BookDto dto, LibraryDbContext db, BookActions a
     return Results.Created(string.Concat("/api/books/", System.Uri.EscapeDataString(bookResult.Value.ISBN)), bookResult.Value);
 });
 
-app.MapGet("/api/patrons", async (LibraryDbContext db) => await db.Patrons.AsNoTracking().Select(row => new PatronReadDto(row.Name, row.Email, row.MemberSince, row.Status, row.MaxItems, row.CurrentBorrowCount, row.OutstandingFines, row.Loans.Select(loan => new LoanReadDto(loan.Status, loan.CheckedOutAt, loan.DueDate, loan.ReturnedAt, loan.TimesRenewed, null!, null!, loan.CurrentStage)).ToList(), row.Fines.Select(fine => new FineReadDto(fine.Amount, fine.Reason, fine.DateIssued, fine.Paid, null!, fine.CurrentStage)).ToList(), row.CurrentStage)).ToListAsync().ConfigureAwait(false));
+app.MapGet("/api/patrons", async (LibraryDbContext db) => await db.Patrons.AsNoTracking().Select(row => new PatronReadDto(row.Name, row.Email, row.MemberSince, row.Status, row.MaxItems, row.CurrentBorrowCount, row.OutstandingFines, row.Loans.Select(loan => new LoanReadDto(loan.Status, loan.CheckedOutAt, loan.DueDate, loan.ReturnedAt, loan.TimesRenewed, null, null, loan.CurrentStage)).ToList(), row.Fines.Select(fine => new FineReadDto(fine.Amount, fine.Reason, fine.DateIssued, fine.Paid, null, fine.CurrentStage)).ToList(), row.CurrentStage)).ToListAsync().ConfigureAwait(false));
 
-app.MapGet("/api/patrons/{email}", async (string email, LibraryDbContext db) => (await db.Patrons.AsNoTracking().Where(row => row.Email == email).Select(row => new PatronReadDto(row.Name, row.Email, row.MemberSince, row.Status, row.MaxItems, row.CurrentBorrowCount, row.OutstandingFines, row.Loans.Select(loan => new LoanReadDto(loan.Status, loan.CheckedOutAt, loan.DueDate, loan.ReturnedAt, loan.TimesRenewed, null!, null!, loan.CurrentStage)).ToList(), row.Fines.Select(fine => new FineReadDto(fine.Amount, fine.Reason, fine.DateIssued, fine.Paid, null!, fine.CurrentStage)).ToList(), row.CurrentStage)).FirstOrDefaultAsync().ConfigureAwait(false) is PatronReadDto patron ? Results.Ok(patron) : StatusProblem(404, "Not Found", null, "library.patron_not_found")));
+app.MapGet("/api/patrons/{email}", async (string email, LibraryDbContext db) => (await db.Patrons.AsNoTracking().Where(row => row.Email == email).Select(row => new PatronReadDto(row.Name, row.Email, row.MemberSince, row.Status, row.MaxItems, row.CurrentBorrowCount, row.OutstandingFines, row.Loans.Select(loan => new LoanReadDto(loan.Status, loan.CheckedOutAt, loan.DueDate, loan.ReturnedAt, loan.TimesRenewed, null, null, loan.CurrentStage)).ToList(), row.Fines.Select(fine => new FineReadDto(fine.Amount, fine.Reason, fine.DateIssued, fine.Paid, null, fine.CurrentStage)).ToList(), row.CurrentStage)).FirstOrDefaultAsync().ConfigureAwait(false) is PatronReadDto patron ? Results.Ok(patron) : StatusProblem(404, "Not Found", null, "library.patron_not_found")));
 
 app.MapPost("/api/patrons", async (PatronDto dto, LibraryDbContext db, PatronActions actions) => {
     if (dto.Email != null && dto.Email.Contains("/"))
@@ -222,7 +222,7 @@ app.MapPost("/api/patrons/{email}/suspend", async (string email, LibraryDbContex
         var result = await actions.SuspendAsync(email).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            return Results.Ok("ok");
+            return Results.NoContent();
         }
         {
             return Problem(result.Error!);
@@ -246,7 +246,7 @@ app.MapPost("/api/patrons/{email}/closeaccount", async (string email, LibraryDbC
         var result = await actions.CloseAccountAsync(email).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            return Results.Ok("ok");
+            return Results.NoContent();
         }
         {
             return Problem(result.Error!);
@@ -270,7 +270,7 @@ app.MapPost("/api/patrons/{email}/reinstate", async (string email, LibraryDbCont
         var result = await actions.ReinstateAsync(email).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            return Results.Ok("ok");
+            return Results.NoContent();
         }
         {
             return Problem(result.Error!);
@@ -303,7 +303,7 @@ app.MapPost("/api/patrons/{email}/loans/{id}/renew", async (string email, int id
         var result = await actions.RenewAsync(id).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            return Results.Ok("ok");
+            return Results.NoContent();
         }
         {
             return Problem(result.Error!);
@@ -336,7 +336,7 @@ app.MapPost("/api/patrons/{email}/loans/{id}/markoverdue", async (string email, 
         var result = await actions.MarkOverdueAsync(id).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            return Results.Ok("ok");
+            return Results.NoContent();
         }
         {
             return Problem(result.Error!);
@@ -369,7 +369,7 @@ app.MapPost("/api/patrons/{email}/loans/{id}/return", async (string email, int i
         var result = await actions.ReturnAsync(id).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            return Results.Ok("ok");
+            return Results.NoContent();
         }
         {
             return Problem(result.Error!);
@@ -402,7 +402,7 @@ app.MapPost("/api/patrons/{email}/fines/{id}/pay", async (string email, int id, 
         var result = await actions.PayAsync(id).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            return Results.Ok("ok");
+            return Results.NoContent();
         }
         {
             return Problem(result.Error!);
@@ -435,7 +435,7 @@ app.MapPost("/api/patrons/{email}/fines/{id}/waive", async (string email, int id
         var result = await actions.WaiveAsync(id).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            return Results.Ok("ok");
+            return Results.NoContent();
         }
         {
             return Problem(result.Error!);

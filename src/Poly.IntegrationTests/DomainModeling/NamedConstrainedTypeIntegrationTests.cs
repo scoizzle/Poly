@@ -175,7 +175,7 @@ public sealed class NamedConstrainedTypeIntegrationTests {
         // Valid rename succeeds and reads back through the converted column.
         using (var renamed = await oracle.Client.PostAsync("/api/projects/p1/rename",
             new StringContent("""{"NameText":"Renamed"}""", Encoding.UTF8, "application/json")))
-            await Assert.That((int)renamed.StatusCode).IsEqualTo(200).Because(await renamed.Content.ReadAsStringAsync());
+            await Assert.That((int)renamed.StatusCode).IsEqualTo(204).Because(await renamed.Content.ReadAsStringAsync());
         using (var detail = await oracle.Client.GetAsync("/api/projects/p1"))
         using (var json = JsonDocument.Parse(await detail.Content.ReadAsStringAsync()))
             await Assert.That(json.RootElement.GetProperty("name").GetString()).IsEqualTo("Renamed");
@@ -190,7 +190,7 @@ public sealed class NamedConstrainedTypeIntegrationTests {
         }
         using (var set = await oracle.Client.PostAsync("/api/projects/p1/setnote",
             new StringContent("""{"NoteText":"Hello"}""", Encoding.UTF8, "application/json")))
-            await Assert.That((int)set.StatusCode).IsEqualTo(200).Because(await set.Content.ReadAsStringAsync());
+            await Assert.That((int)set.StatusCode).IsEqualTo(204).Because(await set.Content.ReadAsStringAsync());
 
         // Optional named/reference parameter with the author's null guard: null/omitted is Policy at entry,
         // never silently accepted, and the DTO has no [Required] binder rejection.
@@ -211,7 +211,7 @@ public sealed class NamedConstrainedTypeIntegrationTests {
         }
         using (var validGuard = await oracle.Client.PostAsync("/api/projects/p1/setmemoguarded",
             new StringContent("""{"Memo":"Guarded"}""", Encoding.UTF8, "application/json")))
-            await Assert.That((int)validGuard.StatusCode).IsEqualTo(200).Because(await validGuard.Content.ReadAsStringAsync());
+            await Assert.That((int)validGuard.StatusCode).IsEqualTo(204).Because(await validGuard.Content.ReadAsStringAsync());
 
         // Without the guard, an optional parameter accepts null and clears the optional target,
         // while a present invalid value still fails its value constraints.
@@ -226,7 +226,7 @@ public sealed class NamedConstrainedTypeIntegrationTests {
         foreach (var body in new[] { "{}", """{"Memo":null}""" }) {
             using var plain = await oracle.Client.PostAsync("/api/projects/p1/setmemoplain",
                 new StringContent(body, Encoding.UTF8, "application/json"));
-            await Assert.That((int)plain.StatusCode).IsEqualTo(200).Because(body + ": " + await plain.Content.ReadAsStringAsync());
+            await Assert.That((int)plain.StatusCode).IsEqualTo(204).Because(body + ": " + await plain.Content.ReadAsStringAsync());
             using var detail = await oracle.Client.GetAsync("/api/projects/p1");
             using var json = JsonDocument.Parse(await detail.Content.ReadAsStringAsync());
             await Assert.That(json.RootElement.GetProperty("note").ValueKind).IsEqualTo(JsonValueKind.Null);
@@ -322,7 +322,7 @@ public sealed class NamedConstrainedTypeIntegrationTests {
             await Assert.That((int)detail.StatusCode).IsEqualTo(200).Because(await detail.Content.ReadAsStringAsync());
         using (var renamed = await oracle.Client.PostAsync("/api/projects/p1/rename",
             new StringContent("""{"Name":"Two"}""", Encoding.UTF8, "application/json")))
-            await Assert.That((int)renamed.StatusCode).IsEqualTo(200).Because(await renamed.Content.ReadAsStringAsync());
+            await Assert.That((int)renamed.StatusCode).IsEqualTo(204).Because(await renamed.Content.ReadAsStringAsync());
         using (var detail = await oracle.Client.GetAsync("/api/projects/p1"))
         using (var json = JsonDocument.Parse(await detail.Content.ReadAsStringAsync()))
             await Assert.That(json.RootElement.GetProperty("name").GetString()).IsEqualTo("Two");
@@ -338,7 +338,7 @@ public sealed class NamedConstrainedTypeIntegrationTests {
             await Assert.That((int)detail.StatusCode).IsEqualTo(200).Because(await detail.Content.ReadAsStringAsync());
         using (var relabeled = await oracle.Client.PostAsync("/api/counters/5/relabel",
             new StringContent("""{"Label":"Six"}""", Encoding.UTF8, "application/json")))
-            await Assert.That((int)relabeled.StatusCode).IsEqualTo(200).Because(await relabeled.Content.ReadAsStringAsync());
+            await Assert.That((int)relabeled.StatusCode).IsEqualTo(204).Because(await relabeled.Content.ReadAsStringAsync());
     }
 
     [Test]

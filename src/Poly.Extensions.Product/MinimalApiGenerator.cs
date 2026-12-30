@@ -1,13 +1,11 @@
-using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Lowering;
-using Poly.Extensions.Storage;
 using Poly.Extensions.CSharp;
-
-
+using Poly.Extensions.Storage;
 using Poly.Interpretation;
 namespace Poly.Extensions.Product;
 
@@ -662,10 +660,18 @@ public sealed partial class MinimalApiGenerator {
         new(new Invoke(new Variable("Problem"), new NullForgiving(new Member(result, "Error"))));
 
     /// <summary>A ProblemDetails response with no domain failure behind it.</summary>
-    private static Node ProblemResponse(int status, string title, string? detail = null) =>
-        detail is null
+    private static Node ProblemResponse(int status, string title, string? detail = null, string? code = null) {
+        if (code is not null)
+            return new Invoke(
+                new Variable("StatusProblem"),
+                new Constant(status),
+                new Constant(title),
+                detail is null ? new Constant(null!) : new Constant(detail),
+                new Constant(code));
+        return detail is null
             ? new Invoke(new Variable("StatusProblem"), new Constant(status), new Constant(title))
             : new Invoke(new Variable("StatusProblem"), new Constant(status), new Constant(title), new Constant(detail));
+    }
 
     /// <summary>
     /// A shadow key is the primary key, so <c>FindAsync</c> matches it. A natural

@@ -40,7 +40,7 @@ using (var scope = app.Services.CreateScope())
 
 app.MapGet("/api/pairs", async (TDbCtx db) => await db.Pairs.AsNoTracking().Select(row => new PairReadDto(row.Lo, row.Hi, row.Code, row.Tag)).ToListAsync().ConfigureAwait(false));
 
-app.MapGet("/api/pairs/{id}", async (int id, TDbCtx db) => (await db.Pairs.AsNoTracking().Where(row => Microsoft.EntityFrameworkCore.EF.Property<int>(row, "Id") == id).Select(row => new PairReadDto(row.Lo, row.Hi, row.Code, row.Tag)).FirstOrDefaultAsync().ConfigureAwait(false) is PairReadDto pair ? Results.Ok(pair) : StatusProblem(404, "Not Found")));
+app.MapGet("/api/pairs/{id}", async (int id, TDbCtx db) => (await db.Pairs.AsNoTracking().Where(row => Microsoft.EntityFrameworkCore.EF.Property<int>(row, "Id") == id).Select(row => new PairReadDto(row.Lo, row.Hi, row.Code, row.Tag)).FirstOrDefaultAsync().ConfigureAwait(false) is PairReadDto pair ? Results.Ok(pair) : StatusProblem(404, "Not Found", null, "t.pair_not_found")));
 
 app.MapPost("/api/pairs", async (PairDto dto, TDbCtx db, PairActions actions) => {
     if (dto.Lo == null)
@@ -125,8 +125,14 @@ static IResult Problem(Poly.Runtime.DomainFailure failure)
 }
 
 
-static IResult StatusProblem(int status, string title, string? detail = null)
+static IResult StatusProblem(int status, string title, string? detail = null, string? code = null)
 {
+    if (code != null)
+    {
+        var extensions = new Dictionary<string, object?>();
+        extensions["code"] = code;
+        return Results.Problem(detail, null, status, title, null, extensions);
+    }
     return Results.Problem(detail, null, status, title);
 }
 

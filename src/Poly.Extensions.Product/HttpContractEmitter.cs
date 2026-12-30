@@ -1,0 +1,846 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace Poly.Extensions.Product;
+
+/// <summary>One emitted contract file, relative to the workspace output root.</summary>
+public sealed record HttpContractFile(string RelativePath, string Text);
+
+/// <summary>Emits the machine-readable HTTP contract manifest, OpenAPI document and C# API client.</summary>
+public static class HttpContractEmitter {
+    public const string OperationsPath = "contracts/operations.json";
+    public const string OpenApiPath = "contracts/openapi.json";
+    public const string ProjectPath = "ApiClient/ApiClient.csproj";
+    public const string ContractsPath = "ApiClient/ApiContracts.g.cs";
+    public const string ClientPath = "ApiClient/ApiClient.g.cs";
+
+    private const string ClientNamespace = "Poly.Generated.Client";
+
+    private static readonly Regex TypeIdentifierPattern = new(@"[A-Za-z_][A-Za-z0-9_]*", RegexOptions.Compiled);
+
+    private static readonly string[] ErrorStatuses = ["400", "401", "403", "404", "409", "422"];
+
+    private static readonly IReadOnlyDictionary<string, string> ErrorDescriptions =
+        new Dictionary<string, string>(StringComparer.Ordinal) {
+            ["400"] = "Bad Request",
+            ["401"] = "Unauthorized",
+            ["403"] = "Forbidden",
+            ["404"] = "Not Found",
+            ["409"] = "Conflict",
+            ["422"] = "Unprocessable Entity",
+        };
+
+    private static readonly HashSet<string> Keywords = new(StringComparer.Ordinal) {
+        "abstract", "as", "base", "bool", "break", "byte", "case", "catch", "char", "checked", "class",
+        "const", "continue", "decimal", "default", "delegate", "do", "double", "else", "enum", "event",
+        "explicit", "extern", "false", "finally", "fixed", "float", "for", "foreach", "goto", "if",
+        "implicit", "in", "int", "interface", "internal", "is", "lock", "long", "namespace", "new",
+        "null", "object", "operator", "out", "override", "params", "private", "protected", "public",
+        "readonly", "ref", "return", "sbyte", "sealed", "short", "sizeof", "stackalloc", "static",
+        "string", "struct", "switch", "this", "throw", "true", "try", "typeof", "uint", "ulong",
+        "unchecked", "unsafe", "ushort", "using", "virtual", "void", "volatile", "while",
+    };
+
+    private static readonly HashSet<string> ValueTypeKeywords = new(StringComparer.Ordinal) {
+        "bool", "byte", "sbyte", "short", "ushort", "int", "uint", "long", "ulong",
+        "float", "double", "decimal", "char", "DateTime", "DateOnly", "TimeOnly", "TimeSpan", "Guid",
+    };
+
+    /// <summary>Plans the contract files for the given models; empty when no model is present.</summary>
+    public static IReadOnlyList<HttpContractFile> Plan(IReadOnlyList<HttpContractModel> models) {
+        ArgumentNullException.ThrowIfNull(models);
+        if (models.Count == 0)
+            return [];
+
+        var orderedModels = models
+            .GroupBy(model => model.Domain, StringComparer.Ordinal)
+            .Select(group => group.First())
+            .OrderBy(model => model.Domain, StringComparer.Ordinal)
+            .ToList();
+
+        var entries = new List<TypeEntry>();
+        var entryByKey = new Dictionary<(string Domain, string Name, string Shape), TypeEntry>();
+        var modelTypeMaps = new List<Dictionary<string, TypeEntry>>();
+        for (var modelIndex = 0; modelIndex < orderedModels.Count; modelIndex++) {
+            var model = orderedModels[modelIndex];
+            var map = new Dictionary<string, TypeEntry>(StringComparer.Ordinal);
+            foreach (var type in model.Types) {
+                var shape = ShapeKey(type);
+                var key = (type.Domain, type.Name, shape);
+                if (!entryByKey.TryGetValue(key, out var entry)) {
+                    entry = new TypeEntry(type, modelIndex, shape);
+                    entries.Add(entry);
+                    entryByKey[key] = entry;
+                }
+                if (!map.TryGetValue(type.Name, out var existing)
+                    || (string.Equals(type.Domain, model.Domain, StringComparison.Ordinal)
+                        && !string.Equals(existing.Type.Domain, model.Domain, StringComparison.Ordinal)))
+                    map[type.Name] = entry;
+            }
+            modelTypeMaps.Add(map);
+        }
+
+        var orderedEntries = entries
+            .OrderBy(entry => entry.Type.Domain, StringComparer.Ordinal)
+            .ThenBy(entry => entry.Type.Name, StringComparer.Ordinal)
+            .ThenBy(entry => entry.Shape, StringComparer.Ordinal)
+            .ToList();
+        foreach (var group in orderedEntries.GroupBy(entry => entry.Type.Name, StringComparer.Ordinal)) {
+            var list = group.ToList();
+            if (list.Count > 1) {
+                foreach (var entry in list)
+                    entry.ResolvedName = DomainStem(entry.Type.Domain) + entry.Type.Name;
+            }
+            else {
+                list[0].ResolvedName = list[0].Type.Name;
+            }
+        }
+        var usedNames = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in orderedEntries) {
+            var name = entry.ResolvedName;
+            if (!usedNames.Add(name)) {
+                var suffix = 2;
+                while (!usedNames.Add(name + suffix))
+                    suffix++;
+                entry.ResolvedName = name + suffix;
+            }
+        }
+
+        var modelNameMaps = modelTypeMaps
+            .Select(map => map.ToDictionary(pair => pair.Key, pair => pair.Value.ResolvedName, StringComparer.Ordinal))
+            .ToArray();
+        var problemEntry = entries.FirstOrDefault(entry =>
+                entry.Type.Name == "Problem" && entry.Type.Domain.Length == 0)
+            ?? entries.FirstOrDefault(entry => entry.Type.Name == "Problem");
+        var problemName = problemEntry?.ResolvedName ?? "Problem";
+
+        var manifestTypes = entries
+            .OrderBy(entry => entry.ResolvedName, StringComparer.Ordinal)
+            .Select(entry => ResolveType(entry, modelNameMaps[entry.OwnerModelIndex]))
+            .ToList();
+
+        var resolvedOperations = new List<ResolvedOperation>();
+        for (var modelIndex = 0; modelIndex < orderedModels.Count; modelIndex++) {
+            var model = orderedModels[modelIndex];
+            var map = modelNameMaps[modelIndex];
+            foreach (var operation in model.Operations) {
+                resolvedOperations.Add(new ResolvedOperation(
+                    model.Domain,
+                    operation.OperationId,
+                    operation.Method,
+                    operation.Path,
+                    operation.PathParameters
+                        .Select(parameter => new HttpContractParameter(parameter.Name, RewriteType(parameter.Type, map)))
+                        .ToList(),
+                    RewriteNullableType(operation.Request, map),
+                    RewriteNullableType(operation.Response, map),
+                    operation.SuccessStatus,
+                    operation.NotFoundNullCode));
+            }
+        }
+        ResolveOperationIds(resolvedOperations);
+
+        var schemaNames = manifestTypes.Select(type => type.Name).ToHashSet(StringComparer.Ordinal);
+        var enumNames = manifestTypes
+            .Where(type => type.Kind == HttpContractTypeKind.Enum)
+            .Select(type => type.Name)
+            .ToHashSet(StringComparer.Ordinal);
+
+        return [
+            new HttpContractFile(OperationsPath, WriteOperationsJson(manifestTypes, resolvedOperations, problemName)),
+            new HttpContractFile(OpenApiPath, WriteOpenApiJson(manifestTypes, resolvedOperations, problemName)),
+            new HttpContractFile(ProjectPath, ProjectSource),
+            new HttpContractFile(ContractsPath, WriteContractsSource(manifestTypes, enumNames, problemName)),
+            new HttpContractFile(ClientPath, WriteClientSource(resolvedOperations, enumNames, problemName)),
+        ];
+    }
+
+    private sealed class TypeEntry {
+        public TypeEntry(HttpContractType type, int ownerModelIndex, string shape) {
+            Type = type;
+            OwnerModelIndex = ownerModelIndex;
+            Shape = shape;
+            ResolvedName = type.Name;
+        }
+
+        public HttpContractType Type { get; }
+        public int OwnerModelIndex { get; }
+        public string Shape { get; }
+        public string ResolvedName { get; set; }
+    }
+
+    private sealed class ResolvedOperation {
+        public ResolvedOperation(
+            string domain,
+            string operationId,
+            string method,
+            string path,
+            IReadOnlyList<HttpContractParameter> pathParameters,
+            string? request,
+            string? response,
+            int successStatus,
+            string? notFoundNullCode) {
+            Domain = domain;
+            OperationId = operationId;
+            Method = method;
+            Path = path;
+            PathParameters = pathParameters;
+            Request = request;
+            Response = response;
+            SuccessStatus = successStatus;
+            NotFoundNullCode = notFoundNullCode;
+        }
+
+        public string Domain { get; }
+        public string OperationId { get; set; }
+        public string Method { get; }
+        public string Path { get; }
+        public IReadOnlyList<HttpContractParameter> PathParameters { get; }
+        public string? Request { get; }
+        public string? Response { get; }
+        public int SuccessStatus { get; }
+        public string? NotFoundNullCode { get; }
+    }
+
+    private static string ShapeKey(HttpContractType type) {
+        var builder = new StringBuilder();
+        builder.Append(type.Kind).Append('|');
+        foreach (var member in type.Members)
+            builder.Append(member).Append(',');
+        builder.Append('|');
+        foreach (var property in type.Properties)
+            builder.Append(property.Name).Append(':').Append(property.Type).Append('=').Append(property.Default ?? "\0").Append(';');
+        return builder.ToString();
+    }
+
+    private static string DomainStem(string domain) {
+        if (string.IsNullOrWhiteSpace(domain))
+            return "Shared";
+        var parts = domain.Split(['.', '-', '_', ' '], StringSplitOptions.RemoveEmptyEntries);
+        var stem = string.Concat(parts.Select(part =>
+            part.Length == 0 ? "" : char.ToUpperInvariant(part[0]) + part[1..]));
+        var builder = new StringBuilder(stem.Length);
+        foreach (var character in stem) {
+            if (char.IsLetterOrDigit(character) || character == '_')
+                builder.Append(character);
+        }
+        if (builder.Length == 0)
+            return "Shared";
+        if (char.IsDigit(builder[0]))
+            builder.Insert(0, 'D');
+        return builder.ToString();
+    }
+
+    private static HttpContractType ResolveType(TypeEntry entry, IReadOnlyDictionary<string, string> nameMap) {
+        var type = entry.Type;
+        if (type.Kind == HttpContractTypeKind.Enum) {
+            return new HttpContractType(
+                type.Domain,
+                entry.ResolvedName,
+                type.Kind,
+                [],
+                [.. type.Members]);
+        }
+        var properties = type.Properties
+            .Select(property => new HttpContractProperty(
+                property.Name,
+                RewriteType(property.Type, nameMap),
+                property.Default))
+            .ToList();
+        return new HttpContractType(type.Domain, entry.ResolvedName, type.Kind, properties, []);
+    }
+
+    private static string RewriteType(string type, IReadOnlyDictionary<string, string> nameMap) =>
+        TypeIdentifierPattern.Replace(type, match =>
+            nameMap.TryGetValue(match.Value, out var resolved) ? resolved : match.Value);
+
+    private static string? RewriteNullableType(string? type, IReadOnlyDictionary<string, string> nameMap) =>
+        type is null ? null : RewriteType(type, nameMap);
+
+    private static void ResolveOperationIds(List<ResolvedOperation> operations) {
+        void PrefixDuplicates(Func<ResolvedOperation, string> prefix) {
+            var counts = operations
+                .GroupBy(operation => operation.OperationId, StringComparer.Ordinal)
+                .ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal);
+            foreach (var operation in operations) {
+                if (counts[operation.OperationId] > 1)
+                    operation.OperationId = prefix(operation) + operation.OperationId;
+            }
+        }
+
+        PrefixDuplicates(operation => DomainStem(operation.Domain));
+        var used = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var operation in operations) {
+            var name = operation.OperationId;
+            if (!used.Add(name)) {
+                var suffix = 2;
+                while (!used.Add(name + suffix))
+                    suffix++;
+                operation.OperationId = name + suffix;
+            }
+        }
+    }
+
+    private static string WriteOperationsJson(
+        IReadOnlyList<HttpContractType> types,
+        IReadOnlyList<ResolvedOperation> operations,
+        string problemName) {
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream, JsonOptions())) {
+            writer.WriteStartObject();
+            writer.WriteNumber("version", 1);
+            writer.WriteString("namespace", ClientNamespace);
+            writer.WriteStartArray("types");
+            foreach (var type in types) {
+                writer.WriteStartObject();
+                writer.WriteString("name", type.Name);
+                if (type.Kind == HttpContractTypeKind.Enum) {
+                    writer.WriteString("kind", "enum");
+                    writer.WriteStartArray("members");
+                    foreach (var member in type.Members)
+                        writer.WriteStringValue(member);
+                    writer.WriteEndArray();
+                }
+                else {
+                    writer.WriteStartArray("properties");
+                    foreach (var property in type.Properties) {
+                        writer.WriteStartObject();
+                        writer.WriteString("name", property.Name);
+                        writer.WriteString("type", property.Type);
+                        if (property.Default is not null)
+                            writer.WriteString("default", property.Default);
+                        writer.WriteEndObject();
+                    }
+                    writer.WriteEndArray();
+                }
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+            writer.WriteStartArray("operations");
+            foreach (var operation in operations) {
+                writer.WriteStartObject();
+                writer.WriteString("operationId", operation.OperationId);
+                writer.WriteString("method", operation.Method);
+                writer.WriteString("path", operation.Path);
+                writer.WriteStartArray("pathParameters");
+                foreach (var parameter in operation.PathParameters) {
+                    writer.WriteStartObject();
+                    writer.WriteString("name", parameter.Name);
+                    writer.WriteString("type", parameter.Type);
+                    writer.WriteEndObject();
+                }
+                writer.WriteEndArray();
+                if (operation.Request is not null)
+                    writer.WriteString("request", operation.Request);
+                if (operation.Response is not null)
+                    writer.WriteString("response", operation.Response);
+                writer.WriteNumber("successStatus", operation.SuccessStatus);
+                writer.WriteStartObject("errors");
+                foreach (var status in ErrorStatuses)
+                    writer.WriteString(status, problemName);
+                writer.WriteEndObject();
+                if (operation.NotFoundNullCode is not null)
+                    writer.WriteString("notFoundNull", operation.NotFoundNullCode);
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+        }
+        return FinishJson(stream);
+    }
+
+    private static string WriteOpenApiJson(
+        IReadOnlyList<HttpContractType> types,
+        IReadOnlyList<ResolvedOperation> operations,
+        string problemName) {
+        var schemaNames = types.Select(type => type.Name).ToHashSet(StringComparer.Ordinal);
+        var paths = new Dictionary<string, List<ResolvedOperation>>(StringComparer.Ordinal);
+        foreach (var operation in operations) {
+            if (!paths.TryGetValue(operation.Path, out var list)) {
+                list = [];
+                paths[operation.Path] = list;
+            }
+            list.Add(operation);
+        }
+
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream, JsonOptions())) {
+            writer.WriteStartObject();
+            writer.WriteString("openapi", "3.1.0");
+            writer.WriteStartObject("info");
+            writer.WriteString("title", "Poly Generated API");
+            writer.WriteString("version", "1.0.0");
+            writer.WriteEndObject();
+            writer.WriteStartObject("paths");
+            foreach (var (path, pathOperations) in paths) {
+                writer.WriteStartObject(path);
+                foreach (var operation in pathOperations) {
+                    writer.WriteStartObject(operation.Method.ToLowerInvariant());
+                    writer.WriteString("operationId", operation.OperationId);
+                    writer.WriteStartArray("tags");
+                    writer.WriteStringValue("poly");
+                    writer.WriteEndArray();
+                    if (operation.PathParameters.Count > 0) {
+                        writer.WriteStartArray("parameters");
+                        foreach (var parameter in operation.PathParameters) {
+                            writer.WriteStartObject();
+                            writer.WriteString("name", parameter.Name);
+                            writer.WriteString("in", "path");
+                            writer.WriteBoolean("required", true);
+                            writer.WritePropertyName("schema");
+                            WriteSchema(writer, parameter.Type, schemaNames);
+                            writer.WriteEndObject();
+                        }
+                        writer.WriteEndArray();
+                    }
+                    if (operation.Request is not null) {
+                        writer.WriteStartObject("requestBody");
+                        writer.WriteBoolean("required", true);
+                        writer.WriteStartObject("content");
+                        writer.WriteStartObject("application/json");
+                        writer.WritePropertyName("schema");
+                        WriteSchema(writer, operation.Request, schemaNames);
+                        writer.WriteEndObject();
+                        writer.WriteEndObject();
+                        writer.WriteEndObject();
+                    }
+                    writer.WriteStartObject("responses");
+                    writer.WriteStartObject(operation.SuccessStatus.ToString(CultureInfo.InvariantCulture));
+                    writer.WriteString("description", "Success");
+                    if (operation.Response is not null) {
+                        writer.WriteStartObject("content");
+                        writer.WriteStartObject("application/json");
+                        writer.WritePropertyName("schema");
+                        WriteSchema(writer, operation.Response, schemaNames);
+                        writer.WriteEndObject();
+                        writer.WriteEndObject();
+                    }
+                    writer.WriteEndObject();
+                    foreach (var status in ErrorStatuses) {
+                        writer.WriteStartObject(status);
+                        writer.WriteString("description", ErrorDescriptions[status]);
+                        writer.WriteStartObject("content");
+                        writer.WriteStartObject("application/problem+json");
+                        writer.WriteStartObject("schema");
+                        writer.WriteString("$ref", $"#/components/schemas/{problemName}");
+                        writer.WriteEndObject();
+                        writer.WriteEndObject();
+                        writer.WriteEndObject();
+                        writer.WriteEndObject();
+                    }
+                    writer.WriteEndObject();
+                    writer.WriteEndObject();
+                }
+                writer.WriteEndObject();
+            }
+            writer.WriteEndObject();
+            writer.WriteStartObject("components");
+            writer.WriteStartObject("schemas");
+            foreach (var type in types) {
+                writer.WriteStartObject(type.Name);
+                if (type.Kind == HttpContractTypeKind.Enum) {
+                    writer.WriteString("type", "string");
+                    writer.WriteStartArray("enum");
+                    foreach (var member in type.Members)
+                        writer.WriteStringValue(member);
+                    writer.WriteEndArray();
+                }
+                else {
+                    writer.WriteString("type", "object");
+                    writer.WriteStartObject("properties");
+                    foreach (var property in type.Properties) {
+                        writer.WritePropertyName(property.Name);
+                        WriteSchema(writer, property.Type, schemaNames);
+                    }
+                    writer.WriteEndObject();
+                    var required = type.Properties
+                        .Where(property => !IsNullable(property.Type) && property.Default is null)
+                        .Select(property => property.Name)
+                        .ToList();
+                    if (required.Count > 0) {
+                        writer.WriteStartArray("required");
+                        foreach (var name in required)
+                            writer.WriteStringValue(name);
+                        writer.WriteEndArray();
+                    }
+                }
+                writer.WriteEndObject();
+            }
+            writer.WriteEndObject();
+            writer.WriteEndObject();
+            writer.WriteEndObject();
+        }
+        return FinishJson(stream);
+    }
+
+    private static void WriteSchema(Utf8JsonWriter writer, string type, IReadOnlySet<string> schemaNames) {
+        if (IsNullable(type)) {
+            writer.WriteStartObject();
+            writer.WriteStartArray("anyOf");
+            WriteSchemaCore(writer, type[..^1], schemaNames);
+            writer.WriteStartObject();
+            writer.WriteString("type", "null");
+            writer.WriteEndObject();
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+            return;
+        }
+        WriteSchemaCore(writer, type, schemaNames);
+    }
+
+    private static void WriteSchemaCore(Utf8JsonWriter writer, string type, IReadOnlySet<string> schemaNames) {
+        if (string.Equals(type, "byte[]", StringComparison.Ordinal)) {
+            writer.WriteStartObject();
+            writer.WriteString("type", "string");
+            writer.WriteString("format", "byte");
+            writer.WriteEndObject();
+            return;
+        }
+        if (type.EndsWith("[]", StringComparison.Ordinal)) {
+            WriteArraySchema(writer, type[..^2], schemaNames);
+            return;
+        }
+        if (type.StartsWith("IReadOnlyList<", StringComparison.Ordinal) && type.EndsWith('>')) {
+            WriteArraySchema(writer, type["IReadOnlyList<".Length..^1], schemaNames);
+            return;
+        }
+        if (schemaNames.Contains(type)) {
+            writer.WriteStartObject();
+            writer.WriteString("$ref", $"#/components/schemas/{type}");
+            writer.WriteEndObject();
+            return;
+        }
+        writer.WriteStartObject();
+        switch (type) {
+            case "string":
+                writer.WriteString("type", "string");
+                break;
+            case "bool":
+                writer.WriteString("type", "boolean");
+                break;
+            case "int" or "short" or "byte" or "sbyte" or "uint" or "ushort":
+                writer.WriteString("type", "integer");
+                writer.WriteString("format", "int32");
+                break;
+            case "long" or "ulong":
+                writer.WriteString("type", "integer");
+                writer.WriteString("format", "int64");
+                break;
+            case "decimal" or "double" or "float":
+                writer.WriteString("type", "number");
+                break;
+            case "DateTime":
+                writer.WriteString("type", "string");
+                writer.WriteString("format", "date-time");
+                break;
+            case "DateOnly":
+                writer.WriteString("type", "string");
+                writer.WriteString("format", "date");
+                break;
+            case "TimeOnly":
+                writer.WriteString("type", "string");
+                writer.WriteString("format", "time");
+                break;
+            case "Guid":
+                writer.WriteString("type", "string");
+                writer.WriteString("format", "uuid");
+                break;
+            case "TimeSpan":
+                writer.WriteString("type", "string");
+                break;
+            default:
+                writer.WriteString("type", "string");
+                break;
+        }
+        writer.WriteEndObject();
+    }
+
+    private static void WriteArraySchema(Utf8JsonWriter writer, string itemType, IReadOnlySet<string> schemaNames) {
+        writer.WriteStartObject();
+        writer.WriteString("type", "array");
+        writer.WritePropertyName("items");
+        WriteSchema(writer, itemType, schemaNames);
+        writer.WriteEndObject();
+    }
+
+    private static string FinishJson(MemoryStream stream) {
+        var text = Encoding.UTF8.GetString(stream.ToArray()).Replace("\r\n", "\n", StringComparison.Ordinal);
+        return text.EndsWith('\n') ? text : text + "\n";
+    }
+
+    private static JsonWriterOptions JsonOptions() => new() {
+        Indented = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
+    private static bool IsNullable(string type) => type.EndsWith('?');
+
+    private static bool IsListType(string type) =>
+        type.EndsWith("[]", StringComparison.Ordinal)
+        || (type.StartsWith("IReadOnlyList<", StringComparison.Ordinal) && type.EndsWith('>'));
+
+    private static bool IsValueType(string type, IReadOnlySet<string> enumNames) {
+        if (IsListType(type))
+            return false;
+        return ValueTypeKeywords.Contains(type) || enumNames.Contains(type);
+    }
+
+    private static string PascalCase(string name) =>
+        string.IsNullOrEmpty(name) ? name : char.ToUpperInvariant(name[0]) + name[1..];
+
+    private static string EscapeIdentifier(string name) =>
+        Keywords.Contains(name) ? "@" + name : name;
+
+    private static string EscapeStringLiteral(string text) {
+        var builder = new StringBuilder(text.Length + 8);
+        foreach (var character in text) {
+            switch (character) {
+                case '\\': builder.Append("\\\\"); break;
+                case '"': builder.Append("\\\""); break;
+                case '\r': builder.Append("\\r"); break;
+                case '\n': builder.Append("\\n"); break;
+                case '\t': builder.Append("\\t"); break;
+                default: builder.Append(character); break;
+            }
+        }
+        return builder.ToString();
+    }
+
+    private const string ProjectSource = """
+        <Project Sdk="Microsoft.NET.Sdk">
+          <PropertyGroup>
+            <TargetFramework>net11.0</TargetFramework>
+            <Nullable>enable</Nullable>
+            <ImplicitUsings>disable</ImplicitUsings>
+            <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+            <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+          </PropertyGroup>
+        </Project>
+
+        """;
+
+    private static string WriteContractsSource(
+        IReadOnlyList<HttpContractType> types,
+        IReadOnlySet<string> enumNames,
+        string problemName) {
+        var builder = new StringBuilder();
+        builder.Append("// <auto-generated/>\n");
+        builder.Append("#nullable enable\n\n");
+        builder.Append("using System;\n");
+        builder.Append("using System.Collections.Generic;\n");
+        builder.Append("using System.Text.Json.Serialization;\n\n");
+        builder.Append("namespace ").Append(ClientNamespace).Append(";\n\n");
+        foreach (var type in types) {
+            if (type.Kind == HttpContractTypeKind.Enum) {
+                builder.Append("public enum ").Append(type.Name).Append('\n');
+                builder.Append("{\n");
+                foreach (var member in type.Members)
+                    builder.Append("    ").Append(EscapeIdentifier(member)).Append(",\n");
+                builder.Append("}\n\n");
+                continue;
+            }
+            builder.Append("public sealed record ").Append(type.Name).Append('\n');
+            builder.Append("{\n");
+            foreach (var property in type.Properties) {
+                var csharpName = EscapeIdentifier(PascalCase(property.Name));
+                builder.Append("    public ").Append(property.Type).Append(' ').Append(csharpName).Append(" { get; init; }");
+                var initializer = PropertyInitializer(property, enumNames);
+                if (initializer is not null)
+                    builder.Append(" = ").Append(initializer).Append(';');
+                builder.Append('\n');
+            }
+            builder.Append("}\n\n");
+        }
+        builder.Append("public sealed class PolyApiException : Exception\n");
+        builder.Append("{\n");
+        builder.Append("    public int StatusCode { get; }\n");
+        builder.Append("    public ").Append(problemName).Append("? Problem { get; }\n\n");
+        builder.Append("    public PolyApiException(int statusCode, ").Append(problemName).Append("? problem)\n");
+        builder.Append("        : base(problem?.Detail is { Length: > 0 } detail ? detail : $\"Request failed with status {statusCode}.\")\n");
+        builder.Append("    {\n");
+        builder.Append("        StatusCode = statusCode;\n");
+        builder.Append("        Problem = problem;\n");
+        builder.Append("    }\n");
+        builder.Append("}\n");
+        return builder.ToString();
+    }
+
+    private static string? PropertyInitializer(HttpContractProperty property, IReadOnlySet<string> enumNames) {
+        if (property.Default is not null)
+            return property.Default;
+        if (IsNullable(property.Type))
+            return null;
+        if (IsListType(property.Type))
+            return "[]";
+        if (IsValueType(property.Type, enumNames))
+            return null;
+        return "default!";
+    }
+
+    private static string WriteClientSource(
+        IReadOnlyList<ResolvedOperation> operations,
+        IReadOnlySet<string> enumNames,
+        string problemName) {
+        var builder = new StringBuilder();
+        builder.Append("// <auto-generated/>\n");
+        builder.Append("#nullable enable\n\n");
+        builder.Append("using System;\n");
+        builder.Append("using System.Collections.Generic;\n");
+        builder.Append("using System.Globalization;\n");
+        builder.Append("using System.Net;\n");
+        builder.Append("using System.Net.Http;\n");
+        builder.Append("using System.Net.Http.Json;\n");
+        builder.Append("using System.Text.Json;\n");
+        builder.Append("using System.Threading;\n");
+        builder.Append("using System.Threading.Tasks;\n\n");
+        builder.Append("namespace ").Append(ClientNamespace).Append(";\n\n");
+        builder.Append("public sealed class PolyApiClient\n");
+        builder.Append("{\n");
+        builder.Append("    private readonly HttpClient _http;\n");
+        builder.Append("    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);\n\n");
+        builder.Append("    public PolyApiClient(HttpClient http)\n");
+        builder.Append("    {\n");
+        builder.Append("        ArgumentNullException.ThrowIfNull(http);\n");
+        builder.Append("        _http = http;\n");
+        builder.Append("    }\n\n");
+        builder.Append("    private static string EscapePath(object value) => Uri.EscapeDataString(Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty);\n");
+
+        foreach (var operation in operations)
+            WriteClientMethod(builder, operation, enumNames, problemName);
+
+        builder.Append("\n    private static async Task<").Append(problemName).Append("?> ReadProblemAsync(HttpResponseMessage response, CancellationToken cancellationToken)\n");
+        builder.Append("    {\n");
+        builder.Append("        var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);\n");
+        builder.Append("        if (string.IsNullOrWhiteSpace(body))\n");
+        builder.Append("            return null;\n");
+        builder.Append("        try\n");
+        builder.Append("        {\n");
+        builder.Append("            return JsonSerializer.Deserialize<").Append(problemName).Append(">(body, JsonOptions);\n");
+        builder.Append("        }\n");
+        builder.Append("        catch (JsonException)\n");
+        builder.Append("        {\n");
+        builder.Append("            return null;\n");
+        builder.Append("        }\n");
+        builder.Append("    }\n");
+        builder.Append("}\n");
+        return builder.ToString();
+    }
+
+    private static void WriteClientMethod(
+        StringBuilder builder,
+        ResolvedOperation operation,
+        IReadOnlySet<string> enumNames,
+        string problemName) {
+        var reserved = new HashSet<string>(
+            operation.PathParameters.Select(parameter => parameter.Name).Append("request").Append("cancellationToken"),
+            StringComparer.Ordinal);
+        string Fresh(string preferred) {
+            var name = preferred;
+            var suffix = 2;
+            while (!reserved.Add(name))
+                name = preferred + suffix++;
+            return name;
+        }
+
+        var pathName = Fresh("path");
+        var requestName = Fresh("httpRequest");
+        var responseName = Fresh("response");
+        var problemVar = Fresh("problem");
+        var streamName = Fresh("stream");
+
+        var parameters = new List<string>();
+        foreach (var parameter in operation.PathParameters)
+            parameters.Add($"{parameter.Type} {EscapeIdentifier(parameter.Name)}");
+        if (operation.Request is not null)
+            parameters.Add($"{operation.Request} request");
+        parameters.Add("CancellationToken cancellationToken = default");
+        var returnType = operation.Response is null ? "Task" : $"Task<{operation.Response}>";
+
+        builder.Append('\n');
+        builder.Append("    public async ").Append(returnType).Append(' ').Append(operation.OperationId)
+            .Append('(').Append(string.Join(", ", parameters)).Append(")\n");
+        builder.Append("    {\n");
+        builder.Append("        var ").Append(pathName).Append(" = ");
+        builder.Append(PathExpression(operation)).Append(";\n");
+        builder.Append("        using var ").Append(requestName).Append(" = new HttpRequestMessage(HttpMethod.")
+            .Append(HttpMethodName(operation.Method)).Append(", ").Append(pathName).Append(");\n");
+        if (operation.Request is not null)
+            builder.Append("        ").Append(requestName).Append(".Content = JsonContent.Create(request, options: JsonOptions);\n");
+        builder.Append("        using var ").Append(responseName).Append(" = await _http.SendAsync(")
+            .Append(requestName).Append(", HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);\n");
+        builder.Append("        if (").Append(responseName).Append(".IsSuccessStatusCode)\n");
+        builder.Append("        {\n");
+        if (operation.Response is null) {
+            builder.Append("            return;\n");
+        }
+        else {
+            var nullable = IsNullable(operation.Response);
+            var underlying = nullable ? operation.Response[..^1] : operation.Response;
+            var generic = IsValueType(underlying, enumNames) ? underlying + "?" : underlying;
+            builder.Append("            using var ").Append(streamName).Append(" = await ")
+                .Append(responseName).Append(".Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);\n");
+            var read = $"await JsonSerializer.DeserializeAsync<{generic}>({streamName}, JsonOptions, cancellationToken).ConfigureAwait(false)";
+            if (nullable)
+                builder.Append("            return ").Append(read).Append(";\n");
+            else
+                builder.Append("            return ").Append(read)
+                    .Append(" ?? throw new InvalidOperationException(\"The response body was empty.\");\n");
+        }
+        builder.Append("        }\n");
+        builder.Append("        var ").Append(problemVar).Append(" = await ReadProblemAsync(")
+            .Append(responseName).Append(", cancellationToken).ConfigureAwait(false);\n");
+        if (operation.NotFoundNullCode is not null && IsNullable(operation.Response ?? "")) {
+            builder.Append("        if (").Append(responseName).Append(".StatusCode == HttpStatusCode.NotFound && ")
+                .Append(problemVar).Append("?.Code == \"").Append(EscapeStringLiteral(operation.NotFoundNullCode)).Append("\")\n");
+            builder.Append("        {\n");
+            builder.Append("            return null;\n");
+            builder.Append("        }\n");
+        }
+        builder.Append("        throw new PolyApiException((int)").Append(responseName).Append(".StatusCode, ")
+            .Append(problemVar).Append(");\n");
+        builder.Append("    }\n");
+    }
+
+    private static string PathExpression(ResolvedOperation operation) {
+        if (operation.PathParameters.Count == 0)
+            return "\"" + EscapeStringLiteral(operation.Path) + "\"";
+        var builder = new StringBuilder("$\"");
+        var path = operation.Path;
+        var index = 0;
+        while (index < path.Length) {
+            var open = path.IndexOf('{', index);
+            if (open < 0) {
+                builder.Append(EscapeInterpolatedLiteral(path[index..]));
+                break;
+            }
+            builder.Append(EscapeInterpolatedLiteral(path[index..open]));
+            var close = path.IndexOf('}', open + 1);
+            if (close < 0) {
+                builder.Append(EscapeInterpolatedLiteral(path[open..]));
+                break;
+            }
+            var name = path[(open + 1)..close];
+            builder.Append("{EscapePath(").Append(EscapeIdentifier(name)).Append(")}");
+            index = close + 1;
+        }
+        builder.Append('"');
+        return builder.ToString();
+    }
+
+    private static string EscapeInterpolatedLiteral(string text) =>
+        EscapeStringLiteral(text).Replace("{", "{{", StringComparison.Ordinal).Replace("}", "}}", StringComparison.Ordinal);
+
+    private static string HttpMethodName(string method) => method.ToUpperInvariant() switch {
+        "GET" => "Get",
+        "POST" => "Post",
+        "PUT" => "Put",
+        "DELETE" => "Delete",
+        "PATCH" => "Patch",
+        "HEAD" => "Head",
+        "OPTIONS" => "Options",
+        _ => throw new InvalidOperationException($"Unknown HTTP method '{method}'."),
+    };
+}

@@ -65,7 +65,7 @@ public sealed partial class MinimalApiGenerator {
                     },
                     new Invoke(new Member(new TypeReference("Results"), "Ok"),
                         new Variable(camelName)),
-                    ProblemResponse(404, "Not Found")))));
+                    ProblemResponse(404, "Not Found", code: ApiRouteTable.NotFoundCode(_domainName, entity.Name))))));
 
         // POST endpoint for root entities (S3: proper Entity.Create + result handling)
         if (store.IsRoot && CreatesDirectly(_entities, entity, GetCreateSlots(entity), _storageLookup, _domain, _analysis)) {
@@ -366,7 +366,7 @@ public sealed partial class MinimalApiGenerator {
             Init("__read", childLoad),
             new IfStatement(
                 new Equal(new Variable("__read"), new Constant(null!)),
-                new Block(new Return(ProblemResponse(404, "Not Found")))),
+                new Block(new Return(ProblemResponse(404, "Not Found", code: ApiRouteTable.NotFoundCode(_domainName, entity.Name))))),
             new Return(new Invoke(new Member(new TypeReference("Results"), "Ok"), new Variable("__read"))),
         };
         statements.Add(new Invoke(

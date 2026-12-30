@@ -40,7 +40,7 @@ using (var scope = app.Services.CreateScope())
 
 app.MapGet("/api/items", async (TDbCtx db) => await db.Items.AsNoTracking().Select(row => new ItemReadDto(row.Sku, row.Name)).ToListAsync().ConfigureAwait(false));
 
-app.MapGet("/api/items/{sku}", async (string sku, TDbCtx db) => (await db.Items.AsNoTracking().Where(row => row.Sku == sku).Select(row => new ItemReadDto(row.Sku, row.Name)).FirstOrDefaultAsync().ConfigureAwait(false) is ItemReadDto item ? Results.Ok(item) : StatusProblem(404, "Not Found")));
+app.MapGet("/api/items/{sku}", async (string sku, TDbCtx db) => (await db.Items.AsNoTracking().Where(row => row.Sku == sku).Select(row => new ItemReadDto(row.Sku, row.Name)).FirstOrDefaultAsync().ConfigureAwait(false) is ItemReadDto item ? Results.Ok(item) : StatusProblem(404, "Not Found", null, "t.item_not_found")));
 
 app.MapPost("/api/items", async (ItemDto dto, TDbCtx db, ItemActions actions) => {
     if (dto.Sku != null && dto.Sku.Contains("/"))
@@ -95,8 +95,14 @@ static IResult Problem(Poly.Runtime.DomainFailure failure)
 }
 
 
-static IResult StatusProblem(int status, string title, string? detail = null)
+static IResult StatusProblem(int status, string title, string? detail = null, string? code = null)
 {
+    if (code != null)
+    {
+        var extensions = new Dictionary<string, object?>();
+        extensions["code"] = code;
+        return Results.Problem(detail, null, status, title, null, extensions);
+    }
     return Results.Problem(detail, null, status, title);
 }
 

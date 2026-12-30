@@ -328,7 +328,7 @@ internal static class ActionEntryPlanFacts {
             null,
             stageName,
             stageName,
-            "Stage",
+            nameof(FailureKind.Stage),
             $"'{action.Name}' requires stage '{stageName}' on entity '{entity.Name}'.",
             $"{entity.Name}.{action.Name}",
             stageName);

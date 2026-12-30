@@ -18,7 +18,7 @@ internal static class AnalyzeMcpTool {
     internal const string Name = "poly_analyze";
 
     private const string DescriptionStart = """
-        Static findings in C# or PL/SQL source under the code root (not .poly models; use poly_check): conversions (CNV), failure paths (FLP), data contracts (DCT), cross-boundary reachability, and coverage gaps. Paged: cursor=page.nextCursor until null; limit bounds findings and coverage entries; summary=true counts only; coverage.complete=false means gaps. Use poly_impact for symbols. Codes/traits: poly://guide/analyze-codes.
+        Findings in C#/PL/SQL source under code root (not .poly; use poly_check): conversions (CNV), failure paths (FLP), data contracts (DCT), boundary reachability, coverage gaps. Paged: cursor=page.nextCursor until null; limit bounds findings and coverage entries; summary=true counts only; complete=false means gaps. Use poly_impact for symbols. Codes/traits: poly://guide/analyze-codes.
         """;
 
     private const string ReadOnlySource = """
@@ -138,9 +138,9 @@ internal static class AnalyzeMcpTool {
             [Description("With --allow-project-eval, target framework for a multi-target .csproj.")] string? framework = null,
             [Description("PL/SQL schema files (DDL .sql or ALL_TAB_COLUMNS .csv/.json) inside the code root; C# only with contract.")] string[]? schema = null,
             [Description("PL/SQL char unit: byte (default) or char.")] string? lengthSemantics = null,
-            [Description("Optional filters: fact, kind, trait, site, implicitOnly, from, to; conversion filters imply fact conversion.")] JsonElement? filter = null,
-            [Description("Optional contract/boundary inputs: contract, providerPaths, acrossBoundary, boundary.")] JsonElement? contracts = null,
-            [Description("Input assemblies or directories inside the code root (not output references).")] string[]? references = null,
+            [Description("Filters: fact, kind, trait, site, implicitOnly, from, to; conversion filters imply fact conversion.")] JsonElement? filter = null,
+            [Description("Contract/boundary inputs: contract, providerPaths, acrossBoundary, boundary.")] JsonElement? contracts = null,
+            [Description("Input assemblies inside code root (not output references).")] string[]? references = null,
             [Description("Findings per page (1-1000, default 100); bounds coverage entries.")] int? limit = null,
             [Description("page.nextCursor from the previous page.")] string? cursor = null,
             [Description("Counts and coverage.summary only (default false).")] bool summary = false) {

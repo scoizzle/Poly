@@ -45,16 +45,16 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
     private const int InlineLimit = 4000;
 
     private const string DefineDescription = """
-        Apply one .poly document (poly) or edit the stored document (edit); pass one of them, or on first call use path alone to open a directory workspace. apply:false dry-runs. Omit workspace for implicit default (handle in state.workspace); first-call name names it. Rejection changes nothing; apply clears instances. Read poly://guide.
+        Apply one .poly document (poly) or edit the stored document (edit); pass one of them, or on first call use path alone to open a directory workspace. apply:false dry-runs. Omit workspace for implicit default (handle in state.workspace); first-call name names it. Rejection changes nothing; apply clears instances.
         """;
     private const string CheckDescription = """
-        Prove the model: whole-model verdict when neither select nor expression is given, else exactly one (select element path; expression DSL claim with optional bindings). Returns proven (all writes verified), violated, or unknown (unverified writes or empty model); findings carry path/position. Read-only; poly_inspect reads elements, poly_define fixes.
+        Prove the model: whole-model verdict if neither select nor expression, else exactly one (select element path; expression DSL claim with optional bindings); Returns proven (all writes verified), violated, or unknown (unverified writes or empty model); findings carry path/position. Read-only; poly_inspect reads elements, poly_define fixes.
         """;
     private const string InspectDescription = """
-        Read the model without proving it (use poly_check for verdicts). Omit select for overview, or pass one path: Entity, Entity.Member, Entity.Stage.Action (or Entity.Action if unambiguous), enum/value type/function. Brief by default; detail="full" adds actionWrites, commitGroups (cross-aggregate writes) and sqlGuardRefusals facts. Unknown/ambiguous paths return ELEMENT_NOT_FOUND with candidates. Read-only.
+        Read the model (use poly_check for verdicts). Omit select for overview, or pass one path: Entity, Entity.Member, Entity.Stage.Action (or Entity.Action if unambiguous), enum/value type/function. Brief by default; detail="full" adds actionWrites, commitGroups (cross-aggregate writes) and sqlGuardRefusals facts. Unknown/ambiguous paths return ELEMENT_NOT_FOUND with candidates. Read-only.
         """;
     private const string ExportDescription = """
-        Export from the current model: dsl, json-schema, csharp, markdown, html, json-ld, shacl or project. Others return data.content inline up to 4 KB, else content-addressed temp file {path,bytes,sha256} (inline:true forces content). project needs absolute out; writes <out>/<Domain>/ as poly build does, replaces stale owned files, returns data.command/files/hasHost; runnable host needs uses http+sqlite, else it writes a library (hasHost:false). Read poly://guide.
+        Export: dsl, json-schema, csharp, markdown, html, json-ld, shacl or project. Others return data.content inline up to 4 KB, else content-addressed temp file {path,bytes,sha256} (inline:true forces content). project needs absolute out; writes <out>/<Domain>/ as poly build does, replaces stale owned files, returns data.command/files/hasHost; runnable host needs uses http+sqlite, else it writes a library (hasHost:false). Read poly://guide.
         """;
     private const string SimulateDescription = """
         Run an ordered scenario; one trace entry per step. Failed steps are trace entries with ok=false, not failed calls. Read poly://guide/simulate for ops, aliases, domains and autoDeliver/drain.
@@ -123,7 +123,7 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
         [Description("First-call implicit workspace name.")] string? name = null,
         [Description("First-call *.poly directory for a multi-domain workspace; no poly/edit.")] string? path = null,
         [Description("Complete .poly document; one of poly or edit (or path alone).")] string? poly = null,
-        [Description("JSON string of an ops array: add {parent,dsl} (parent \"\" is top level, e.g. {\"op\":\"add\",\"parent\":\"\",\"dsl\":\"uses http\"}), remove {path}, replace {path,dsl}; e.g. [{\"op\":\"add\",\"parent\":\"Product\",\"dsl\":\"Amount: Decimal\"}]. Needs poly applied first.")] string? edit = null,
+        [Description("JSON text of ops array: add {parent,dsl} (parent \"\" is top level, e.g. uses http), remove {path}, replace {path,dsl}; e.g. [{\"op\":\"add\",\"parent\":\"Product\",\"dsl\":\"Amount: Decimal\"}]. Needs poly applied first.")] string? edit = null,
         [Description("Apply when valid (default true); false dry-runs.")] bool apply = true) {
         var explicitWorkspace = !string.IsNullOrWhiteSpace(workspace);
         var hasName = !string.IsNullOrWhiteSpace(name);

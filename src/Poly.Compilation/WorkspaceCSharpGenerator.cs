@@ -1018,8 +1018,6 @@ public static class WorkspaceCSharpGenerator {
         var entityLiteral = EscapeString(surface.Entity);
         const string InlineAttribute =
             "[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]";
-        string StartCall(string member) =>
-            $"PolyRuntimeTracing.StartCrossDomainCall(\"{producerDomainLiteral}\", \"{entityLiteral}\", \"{EscapeString(member)}\", ct)";
         void EmitTracedMethodPair(string methodName, string taskType, string declarations, string arguments, string member) {
             var escapedName = Escape(methodName);
             var coreName = Escape(methodName + "Core");
@@ -1027,7 +1025,7 @@ public static class WorkspaceCSharpGenerator {
             sb.AppendLine($"    {InlineAttribute}");
             sb.AppendLine($"    public {taskType} {escapedName}({declarations}) =>");
             sb.AppendLine("        PolyRuntimeTracing.IsEnabled()");
-            sb.AppendLine($"            ? PolyRuntimeTracing.TraceAsync({StartCall(member)}, {coreName}({arguments}))");
+            sb.AppendLine($"            ? PolyRuntimeTracing.TraceCrossDomainCallAsync(\"{producerDomainLiteral}\", \"{entityLiteral}\", \"{EscapeString(member)}\", ct, () => {coreName}({arguments}))");
             sb.AppendLine($"            : {coreName}({arguments});");
             sb.AppendLine();
             sb.AppendLine($"    private async {taskType} {coreName}({declarations})");

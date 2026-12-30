@@ -21,7 +21,7 @@ internal sealed class BookActions
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    public Task<DomainResult<Book>> CreateAsync(string title, string author, string isbn, long pages, Genre genre, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceAsync(PolyRuntimeTracing.StartAction("Library", "Book", "Create", ct), this.CreateAsyncCore(title, author, isbn, pages, genre, ct)) : this.CreateAsyncCore(title, author, isbn, pages, genre, ct));
+    public Task<DomainResult<Book>> CreateAsync(string title, string author, string isbn, long pages, Genre genre, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Library", "Book", "Create", ct, () => this.CreateAsyncCore(title, author, isbn, pages, genre, ct)) : this.CreateAsyncCore(title, author, isbn, pages, genre, ct));
 
     private async Task<DomainResult<Book>> CreateAsyncCore(string title, string author, string isbn, long pages, Genre genre, CancellationToken ct = default)
     {
@@ -46,7 +46,7 @@ internal sealed class PatronActions
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    public Task<DomainResult<Patron>> CreateAsync(string name, string email, long maxItems, DateOnly? memberSince, PatronStatus? status, long? currentBorrowCount, long? outstandingFines, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceAsync(PolyRuntimeTracing.StartAction("Library", "Patron", "Create", ct), this.CreateAsyncCore(name, email, maxItems, memberSince, status, currentBorrowCount, outstandingFines, ct)) : this.CreateAsyncCore(name, email, maxItems, memberSince, status, currentBorrowCount, outstandingFines, ct));
+    public Task<DomainResult<Patron>> CreateAsync(string name, string email, long maxItems, DateOnly? memberSince, PatronStatus? status, long? currentBorrowCount, long? outstandingFines, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Library", "Patron", "Create", ct, () => this.CreateAsyncCore(name, email, maxItems, memberSince, status, currentBorrowCount, outstandingFines, ct)) : this.CreateAsyncCore(name, email, maxItems, memberSince, status, currentBorrowCount, outstandingFines, ct));
 
     private async Task<DomainResult<Patron>> CreateAsyncCore(string name, string email, long maxItems, DateOnly? memberSince, PatronStatus? status, long? currentBorrowCount, long? outstandingFines, CancellationToken ct = default)
     {
@@ -61,7 +61,7 @@ internal sealed class PatronActions
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    public Task<DomainResult<Loan>> CheckOutAsync(string email, string? bookId, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceAsync(PolyRuntimeTracing.StartAction("Library", "Patron", "CheckOut", ct), this.CheckOutAsyncCore(email, bookId, ct)) : this.CheckOutAsyncCore(email, bookId, ct));
+    public Task<DomainResult<Loan>> CheckOutAsync(string email, string? bookId, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Library", "Patron", "CheckOut", ct, () => this.CheckOutAsyncCore(email, bookId, ct)) : this.CheckOutAsyncCore(email, bookId, ct));
 
     private async Task<DomainResult<Loan>> CheckOutAsyncCore(string email, string? bookId, CancellationToken ct = default)
     {
@@ -91,7 +91,7 @@ internal sealed class PatronActions
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    public Task<DomainResult> SuspendAsync(string email, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceAsync(PolyRuntimeTracing.StartAction("Library", "Patron", "Suspend", ct), this.SuspendAsyncCore(email, ct)) : this.SuspendAsyncCore(email, ct));
+    public Task<DomainResult> SuspendAsync(string email, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Library", "Patron", "Suspend", ct, () => this.SuspendAsyncCore(email, ct)) : this.SuspendAsyncCore(email, ct));
 
     private async Task<DomainResult> SuspendAsyncCore(string email, CancellationToken ct = default)
     {
@@ -111,7 +111,7 @@ internal sealed class PatronActions
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    public Task<DomainResult> CloseAccountAsync(string email, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceAsync(PolyRuntimeTracing.StartAction("Library", "Patron", "CloseAccount", ct), this.CloseAccountAsyncCore(email, ct)) : this.CloseAccountAsyncCore(email, ct));
+    public Task<DomainResult> CloseAccountAsync(string email, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Library", "Patron", "CloseAccount", ct, () => this.CloseAccountAsyncCore(email, ct)) : this.CloseAccountAsyncCore(email, ct));
 
     private async Task<DomainResult> CloseAccountAsyncCore(string email, CancellationToken ct = default)
     {
@@ -131,7 +131,7 @@ internal sealed class PatronActions
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    public Task<DomainResult> ReinstateAsync(string email, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceAsync(PolyRuntimeTracing.StartAction("Library", "Patron", "Reinstate", ct), this.ReinstateAsyncCore(email, ct)) : this.ReinstateAsyncCore(email, ct));
+    public Task<DomainResult> ReinstateAsync(string email, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Library", "Patron", "Reinstate", ct, () => this.ReinstateAsyncCore(email, ct)) : this.ReinstateAsyncCore(email, ct));
 
     private async Task<DomainResult> ReinstateAsyncCore(string email, CancellationToken ct = default)
     {
@@ -224,7 +224,7 @@ internal sealed class LoanActions
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    public Task<DomainResult> RenewAsync(int id, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceAsync(PolyRuntimeTracing.StartAction("Library", "Loan", "Renew", ct), this.RenewAsyncCore(id, ct)) : this.RenewAsyncCore(id, ct));
+    public Task<DomainResult> RenewAsync(int id, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Library", "Loan", "Renew", ct, () => this.RenewAsyncCore(id, ct)) : this.RenewAsyncCore(id, ct));
 
     private async Task<DomainResult> RenewAsyncCore(int id, CancellationToken ct = default)
     {
@@ -244,7 +244,7 @@ internal sealed class LoanActions
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    public Task<DomainResult> MarkOverdueAsync(int id, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceAsync(PolyRuntimeTracing.StartAction("Library", "Loan", "MarkOverdue", ct), this.MarkOverdueAsyncCore(id, ct)) : this.MarkOverdueAsyncCore(id, ct));
+    public Task<DomainResult> MarkOverdueAsync(int id, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Library", "Loan", "MarkOverdue", ct, () => this.MarkOverdueAsyncCore(id, ct)) : this.MarkOverdueAsyncCore(id, ct));
 
     private async Task<DomainResult> MarkOverdueAsyncCore(int id, CancellationToken ct = default)
     {
@@ -264,7 +264,7 @@ internal sealed class LoanActions
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    public Task<DomainResult> ReturnAsync(int id, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceAsync(PolyRuntimeTracing.StartAction("Library", "Loan", "Return", ct), this.ReturnAsyncCore(id, ct)) : this.ReturnAsyncCore(id, ct));
+    public Task<DomainResult> ReturnAsync(int id, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Library", "Loan", "Return", ct, () => this.ReturnAsyncCore(id, ct)) : this.ReturnAsyncCore(id, ct));
 
     private async Task<DomainResult> ReturnAsyncCore(int id, CancellationToken ct = default)
     {
@@ -294,7 +294,7 @@ internal sealed class FineActions
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    public Task<DomainResult> PayAsync(int id, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceAsync(PolyRuntimeTracing.StartAction("Library", "Fine", "Pay", ct), this.PayAsyncCore(id, ct)) : this.PayAsyncCore(id, ct));
+    public Task<DomainResult> PayAsync(int id, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Library", "Fine", "Pay", ct, () => this.PayAsyncCore(id, ct)) : this.PayAsyncCore(id, ct));
 
     private async Task<DomainResult> PayAsyncCore(int id, CancellationToken ct = default)
     {
@@ -314,7 +314,7 @@ internal sealed class FineActions
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    public Task<DomainResult> WaiveAsync(int id, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceAsync(PolyRuntimeTracing.StartAction("Library", "Fine", "Waive", ct), this.WaiveAsyncCore(id, ct)) : this.WaiveAsyncCore(id, ct));
+    public Task<DomainResult> WaiveAsync(int id, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Library", "Fine", "Waive", ct, () => this.WaiveAsyncCore(id, ct)) : this.WaiveAsyncCore(id, ct));
 
     private async Task<DomainResult> WaiveAsyncCore(int id, CancellationToken ct = default)
     {
@@ -344,7 +344,7 @@ internal sealed class PremiumPatronActions
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    public Task<DomainResult<PremiumPatron>> CreateAsync(string name, string email, long rewardPoints, bool priorityAccess, PremiumTier? tier, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceAsync(PolyRuntimeTracing.StartAction("Library", "PremiumPatron", "Create", ct), this.CreateAsyncCore(name, email, rewardPoints, priorityAccess, tier, ct)) : this.CreateAsyncCore(name, email, rewardPoints, priorityAccess, tier, ct));
+    public Task<DomainResult<PremiumPatron>> CreateAsync(string name, string email, long rewardPoints, bool priorityAccess, PremiumTier? tier, CancellationToken ct = default) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync("Library", "PremiumPatron", "Create", ct, () => this.CreateAsyncCore(name, email, rewardPoints, priorityAccess, tier, ct)) : this.CreateAsyncCore(name, email, rewardPoints, priorityAccess, tier, ct));
 
     private async Task<DomainResult<PremiumPatron>> CreateAsyncCore(string name, string email, long rewardPoints, bool priorityAccess, PremiumTier? tier, CancellationToken ct = default)
     {
@@ -406,7 +406,7 @@ internal static class LibraryHandlerSupport
     private static readonly string[] UniqueIndexes = [];
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    internal static Task<DomainFailure?> SaveAsync(DbContext db, string entity, object? key, CancellationToken ct) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceAsync(PolyRuntimeTracing.StartCommit("Library", entity, ct), LibraryHandlerSupport.SaveAsyncCore(db, entity, key, ct)) : LibraryHandlerSupport.SaveAsyncCore(db, entity, key, ct));
+    internal static Task<DomainFailure?> SaveAsync(DbContext db, string entity, object? key, CancellationToken ct) => (PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceCommitAsync("Library", entity, ct, () => LibraryHandlerSupport.SaveAsyncCore(db, entity, key, ct)) : LibraryHandlerSupport.SaveAsyncCore(db, entity, key, ct));
 
     private static Task<DomainFailure?> SaveAsyncCore(DbContext db, string entity, object? key, CancellationToken ct) => PolyRuntimeStorage.SaveAsync(db, entity, key, ct, UniqueColumns, UniqueIndexes);
 

@@ -117,33 +117,30 @@ public sealed partial class MinimalApiGenerator {
         ? new Invoke(new Member(returnType, "Success"))
         : new Invoke(new Member(returnType, "Success"), new NullForgiving(new Default()));
 
-    private static Node TracingStartCall(string method, bool includeCancellation, params string[] arguments) {
-        var nodes = new List<Node>(arguments.Select(argument => (Node)new Constant(argument)));
-        if (includeCancellation)
-            nodes.Add(new Variable("ct"));
-        return new Invoke(new Member(new NamedTypeReference("PolyRuntimeTracing", "Poly.Runtime"), method), nodes.ToArray());
-    }
-
     private static AttributeNode AggressiveInliningAttribute() => new(
         "System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)",
         []);
 
     /// <summary>Splits a handler into a non-async listener-gated wrapper and an unchanged private async core.
-    /// With no listener attached the wrapper calls the core directly with no scope, state machine or
+    /// With no listener attached the wrapper calls the core directly with no scope, state machine, lambda or
     /// try/finally, so tracing costs effectively nothing.</summary>
-    private static IReadOnlyList<MethodDefinitionNode> WithTracing(MethodDefinitionNode method, Node startCall) {
+    private static IReadOnlyList<MethodDefinitionNode> WithTracing(MethodDefinitionNode method, string traceMethod, params string[] arguments) {
         var body = method.Body ?? throw new InvalidOperationException($"Generated method '{method.Name}' has no body to trace.");
         var coreName = method.Name + "Core";
         Invoke CoreCall() => new(
             new Member(new ThisReference(), coreName),
             [.. (method.Parameters ?? []).Select(parameter => (Node)new Variable(parameter.Name))]);
+        Node TraceCall() => new Invoke(
+            new Member(new NamedTypeReference("PolyRuntimeTracing", "Poly.Runtime"), traceMethod),
+            [
+                .. arguments.Select(argument => (Node)new Constant(argument)),
+                new Variable("ct"),
+                new Lambda([], CoreCall()),
+            ]);
         var wrapperBody = new Block([
             new Return(new Conditional(
                 new Invoke(new Member(new NamedTypeReference("PolyRuntimeTracing", "Poly.Runtime"), "IsEnabled")),
-                new Invoke(
-                    new Member(new NamedTypeReference("PolyRuntimeTracing", "Poly.Runtime"), "TraceAsync"),
-                    startCall,
-                    CoreCall()),
+                TraceCall(),
                 CoreCall())),
         ]);
         var wrapper = method with {
@@ -502,7 +499,7 @@ public sealed partial class MinimalApiGenerator {
                     parameters,
                     new Block([new Return(ConfiguredAwait(call))]),
                     IsAsync: true),
-                TracingStartCall("StartAction", includeCancellation: true, _domain.Name, entity.Name, "Create"));
+                "TraceActionAsync", _domain.Name, entity.Name, "Create");
         }
         return WithTracing(
             new MethodDefinitionNode(
@@ -511,7 +508,7 @@ public sealed partial class MinimalApiGenerator {
                 parameters,
                 CrossDomainReadScope(new Block(nodes, bodyLocals), CrossDomainPlan.MethodReadsCached(entity.Name, "Create")),
                 IsAsync: true),
-            TracingStartCall("StartAction", includeCancellation: true, _domain.Name, entity.Name, "Create"));
+            "TraceActionAsync", _domain.Name, entity.Name, "Create");
     }
 
     private string CreateHandlerMethodName(Entity entity) =>
@@ -768,7 +765,7 @@ public sealed partial class MinimalApiGenerator {
             }
             return WithTracing(
                 DefineHandler(CrossDomainReadScope(new Block(nodes, locals), readsCrossDomainCache)),
-                TracingStartCall("StartAction", includeCancellation: true, _domain.Name, entity.Name, action.Name));
+                "TraceActionAsync", _domain.Name, entity.Name, action.Name);
         }
 
         var guardPlan = FindActionGuardPlan(entity, action);
@@ -2070,11 +2067,11 @@ public sealed partial class MinimalApiGenerator {
                 new Return(new Conditional(
                     new Invoke(new Member(new NamedTypeReference("PolyRuntimeTracing", "Poly.Runtime"), "IsEnabled")),
                     new Invoke(
-                        new Member(new NamedTypeReference("PolyRuntimeTracing", "Poly.Runtime"), "TraceAsync"),
-                        new Invoke(
-                            new Member(new NamedTypeReference("PolyRuntimeTracing", "Poly.Runtime"), "StartCommit"),
-                            new Constant(_domain.Name), new Variable("entity"), new Variable("ct")),
-                        CoreCall()),
+                        new Member(new NamedTypeReference("PolyRuntimeTracing", "Poly.Runtime"), "TraceCommitAsync"),
+                        new Constant(_domain.Name),
+                        new Variable("entity"),
+                        new Variable("ct"),
+                        new Lambda([], CoreCall())),
                     CoreCall())),
             ]),
             IsStatic: true,

@@ -130,16 +130,16 @@ public sealed class WorkspaceTracingCodegenTests {
             "System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)");
         await Assert.That(integration).Contains("PolyRuntimeTracing.IsEnabled()");
         await Assert.That(integration).Contains(
-            "? PolyRuntimeTracing.TraceAsync(PolyRuntimeTracing.StartCrossDomainCall(\"Billing\", \"Entitlement\", \"Bump\", ct), BumpAsyncCore(Id, ct))");
+            "? PolyRuntimeTracing.TraceCrossDomainCallAsync(\"Billing\", \"Entitlement\", \"Bump\", ct, () => BumpAsyncCore(Id, ct))");
         await Assert.That(integration).Contains(": BumpAsyncCore(Id, ct);");
         await Assert.That(integration).Contains(
             "private async Task<DomainResult> BumpAsyncCore(string Id, CancellationToken ct = default)");
         await Assert.That(integration).Contains(
-            "PolyRuntimeTracing.StartCrossDomainCall(\"Billing\", \"Entitlement\", \"Title\", ct)");
+            "PolyRuntimeTracing.TraceCrossDomainCallAsync(\"Billing\", \"Entitlement\", \"Title\", ct, () =>");
         await Assert.That(integration).Contains(
-            "PolyRuntimeTracing.StartCrossDomainCall(\"Billing\", \"Entitlement\", \"Positive\", ct)");
+            "PolyRuntimeTracing.TraceCrossDomainCallAsync(\"Billing\", \"Entitlement\", \"Positive\", ct, () =>");
         await Assert.That(integration).Contains(
-            "PolyRuntimeTracing.StartCrossDomainCall(\"Billing\", \"Entitlement\", \"OwnerActive\", ct)");
+            "PolyRuntimeTracing.TraceCrossDomainCallAsync(\"Billing\", \"Entitlement\", \"OwnerActive\", ct, () =>");
         await Assert.That(integration).Contains("return __cached!;");
         await Assert.That(integration).Contains(
             "return DomainResult<bool>.Success(row.Positive());");

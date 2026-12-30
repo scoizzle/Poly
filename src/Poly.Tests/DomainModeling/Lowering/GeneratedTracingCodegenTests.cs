@@ -71,7 +71,7 @@ public sealed class GeneratedTracingCodegenTests {
                 .Any(ancestor => ancestor is LambdaExpressionSyntax));
 
     private static async Task<MethodDeclarationSyntax> AssertTracedWrapperAndCore(
-        string handlers, string className, string methodName, string startCall) {
+        string handlers, string className, string methodName, string traceCall) {
         var type = CSharpSyntaxTree.ParseText(handlers).GetRoot().DescendantNodes()
             .OfType<ClassDeclarationSyntax>()
             .Single(candidate => candidate.Identifier.ValueText == className);
@@ -85,10 +85,8 @@ public sealed class GeneratedTracingCodegenTests {
             .Contains("System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)");
         await Assert.That(wrapperText).DoesNotContain("__activity");
         await Assert.That(wrapperText).DoesNotContain("using var");
-        await Assert.That(wrapperText).DoesNotContain("StartCommit");
-        await Assert.That(wrapperText).Contains(startCall);
-        await Assert.That(wrapperText).Contains("PolyRuntimeTracing.TraceAsync(");
-        await Assert.That(wrapperText).Contains($"this.{methodName}Core(");
+        await Assert.That(wrapperText).Contains(traceCall);
+        await Assert.That(wrapperText).Contains($"() => this.{methodName}Core(");
         await Assert.That(wrapperText).Contains("PolyRuntimeTracing.IsEnabled()");
         var conditional = ((ParenthesizedExpressionSyntax)wrapper.ExpressionBody!.Expression).Expression as ConditionalExpressionSyntax
             ?? (ConditionalExpressionSyntax)wrapper.ExpressionBody!.Expression;
@@ -118,11 +116,11 @@ public sealed class GeneratedTracingCodegenTests {
         await Assert.That(handlers).DoesNotContain("__activity");
 
         var create = await AssertTracedWrapperAndCore(handlers, "ItemActions", "CreateAsync",
-            """PolyRuntimeTracing.StartAction("Shop", "Item", "Create", ct)""");
+            """PolyRuntimeTracing.TraceActionAsync("Shop", "Item", "Create", ct, () => this.CreateAsyncCore(""");
         await Assert.That(create.ReturnType.ToString()).IsEqualTo("Task<DomainResult<Item>>");
 
         var publish = await AssertTracedWrapperAndCore(handlers, "ItemActions", "PublishAsync",
-            """PolyRuntimeTracing.StartAction("Shop", "Item", "Publish", ct)""");
+            """PolyRuntimeTracing.TraceActionAsync("Shop", "Item", "Publish", ct, () => this.PublishAsyncCore(""");
         var publishCore = CSharpSyntaxTree.ParseText(handlers).GetRoot().DescendantNodes()
             .OfType<ClassDeclarationSyntax>()
             .Single(type => type.Identifier.ValueText == "ItemActions")
@@ -135,7 +133,7 @@ public sealed class GeneratedTracingCodegenTests {
             .Because("the core returns the domain result directly; TraceAsync records the outcome");
 
         await AssertTracedWrapperAndCore(handlers, "ItemActions", "RenameAsync",
-            """PolyRuntimeTracing.StartAction("Shop", "Item", "Rename", ct)""");
+            """PolyRuntimeTracing.TraceActionAsync("Shop", "Item", "Rename", ct, () => this.RenameAsyncCore(""");
         var renameCore = CSharpSyntaxTree.ParseText(handlers).GetRoot().DescendantNodes()
             .OfType<ClassDeclarationSyntax>()
             .Single(type => type.Identifier.ValueText == "ItemActions")
@@ -155,8 +153,8 @@ public sealed class GeneratedTracingCodegenTests {
             .Select(method => method.Identifier.ValueText)
             .Single(name => !name.EndsWith("Core", StringComparison.Ordinal));
         var apply = await AssertTracedWrapperAndCore(handlers, "TrackerActions", applyName,
-            """PolyRuntimeTracing.StartSubscription("Shop", "Tracker", "sub:""");
-        await Assert.That(apply.ToString()).Contains("""PolyRuntimeTracing.StartSubscription("Shop", "Tracker", "sub:""");
+            """PolyRuntimeTracing.TraceSubscriptionAsync("Shop", "Tracker", "sub:""");
+        await Assert.That(apply.ToString()).Contains("""PolyRuntimeTracing.TraceSubscriptionAsync("Shop", "Tracker", "sub:""");
         var core = Methods(handlers, applyName + "Core").Single();
         await Assert.That(OuterReturns(core).Any()).IsTrue();
         foreach (var ret in OuterReturns(core))
@@ -181,8 +179,7 @@ public sealed class GeneratedTracingCodegenTests {
         await Assert.That(saveAsync.Modifiers.Any(SyntaxKind.StaticKeyword)).IsTrue();
         await Assert.That(saveAsyncText).Contains("System.Runtime.CompilerServices.MethodImpl");
         await Assert.That(saveAsyncText).Contains("PolyRuntimeTracing.IsEnabled()");
-        await Assert.That(saveAsyncText).Contains("""PolyRuntimeTracing.StartCommit("Shop", entity, ct)""");
-        await Assert.That(saveAsyncText).Contains("PolyRuntimeTracing.TraceAsync(");
+        await Assert.That(saveAsyncText).Contains("""PolyRuntimeTracing.TraceCommitAsync("Shop", entity, ct, () => ShopHandlerSupport.SaveAsyncCore(""");
         await Assert.That(saveAsyncText).Contains("SaveAsyncCore(");
         var conditional = ((ParenthesizedExpressionSyntax)saveAsync.ExpressionBody!.Expression).Expression as ConditionalExpressionSyntax
             ?? (ConditionalExpressionSyntax)saveAsync.ExpressionBody!.Expression;

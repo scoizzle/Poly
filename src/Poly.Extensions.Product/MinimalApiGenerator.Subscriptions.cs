@@ -748,6 +748,6 @@ public sealed partial class MinimalApiGenerator {
         }
         return WithTracing(
             method,
-            TracingStartCall("StartSubscription", includeCancellation: true, _domain.Name, entity.Name, entry.SubscriptionId));
+            "TraceSubscriptionAsync", _domain.Name, entity.Name, entry.SubscriptionId);
     }
 }

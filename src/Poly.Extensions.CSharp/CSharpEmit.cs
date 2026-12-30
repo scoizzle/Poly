@@ -120,71 +120,41 @@ public static class CSharpEmit {
             [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
             public static bool IsEnabled() => Source.HasListeners();
 
-            public static async System.Threading.Tasks.Task<DomainResult> TraceAsync(Scope scope, System.Threading.Tasks.Task<DomainResult> task) {
+            public static System.Threading.Tasks.Task<T> TraceActionAsync<T>(
+                string domain, string entity, string action, System.Threading.CancellationToken ct, System.Func<System.Threading.Tasks.Task<T>> body) =>
+                TraceCore($"{entity}.{action}", domain, entity, action, ct, body);
+
+            public static System.Threading.Tasks.Task<T> TraceCommitAsync<T>(
+                string domain, string entity, System.Threading.CancellationToken ct, System.Func<System.Threading.Tasks.Task<T>> body) =>
+                TraceCore($"commit.{entity}", domain, entity, "commit", ct, body);
+
+            public static System.Threading.Tasks.Task<T> TraceCrossDomainCallAsync<T>(
+                string domain, string entity, string action, System.Threading.CancellationToken ct, System.Func<System.Threading.Tasks.Task<T>> body) =>
+                TraceCore($"call.{domain}.{entity}.{action}", domain, entity, action, ct, body);
+
+            public static System.Threading.Tasks.Task<T> TraceSubscriptionAsync<T>(
+                string domain, string entity, string subscriptionId, System.Threading.CancellationToken ct, System.Func<System.Threading.Tasks.Task<T>> body) =>
+                TraceCore($"subscription.{entity}.{subscriptionId}", domain, entity, subscriptionId, ct, body);
+
+            private static async System.Threading.Tasks.Task<T> TraceCore<T>(
+                string name, string domain, string entity, string action, System.Threading.CancellationToken ct, System.Func<System.Threading.Tasks.Task<T>> body) {
+                using var activity = Begin(name, domain, entity, action, ct);
                 try {
-                    return scope.Complete(await task.ConfigureAwait(false));
+                    return activity.Complete(await body().ConfigureAwait(false));
                 } finally {
-                    scope.Dispose();
+                    activity.Dispose();
                 }
             }
-
-            public static async System.Threading.Tasks.Task<DomainResult<T>> TraceAsync<T>(Scope scope, System.Threading.Tasks.Task<DomainResult<T>> task) {
-                try {
-                    return scope.Complete(await task.ConfigureAwait(false));
-                } finally {
-                    scope.Dispose();
-                }
-            }
-
-            public static async System.Threading.Tasks.Task<DomainFailure?> TraceAsync(Scope scope, System.Threading.Tasks.Task<DomainFailure?> task) {
-                try {
-                    return scope.Complete(await task.ConfigureAwait(false));
-                } finally {
-                    scope.Dispose();
-                }
-            }
-
-            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-            public static Scope StartAction(string domain, string entity, string action, System.Threading.CancellationToken ct = default) =>
-                Source.HasListeners() ? StartActionCore(domain, entity, action, ct) : default;
 
             [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
             public static Scope StartCommit(string domain, string entity, System.Threading.CancellationToken ct = default) =>
-                Source.HasListeners() ? StartCommitCore(domain, entity, ct) : default;
-
-            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-            public static Scope StartCrossDomainCall(string domain, string entity, string action, System.Threading.CancellationToken ct = default) =>
-                Source.HasListeners() ? StartCrossDomainCallCore(domain, entity, action, ct) : default;
-
-            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-            public static Scope StartSubscription(string domain, string entity, string subscriptionId, System.Threading.CancellationToken ct = default) =>
-                Source.HasListeners() ? StartSubscriptionCore(domain, entity, subscriptionId, ct) : default;
+                Source.HasListeners() ? Begin($"commit.{entity}", domain, entity, "commit", ct) : default;
 
             [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
             public static Scope StartOutboxDrain(string domain, string entity, string subscriptionId, System.Threading.CancellationToken ct = default) =>
-                Source.HasListeners() ? StartOutboxDrainCore(domain, entity, subscriptionId, ct) : default;
+                Source.HasListeners() ? Begin("outbox.drain", domain, entity, subscriptionId, ct) : default;
 
-            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-            private static Scope StartActionCore(string domain, string entity, string action, System.Threading.CancellationToken ct) =>
-                Start(domain, entity, action, $"{entity}.{action}", ct);
-
-            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-            private static Scope StartCommitCore(string domain, string entity, System.Threading.CancellationToken ct) =>
-                Start(domain, entity, "commit", $"commit.{entity}", ct);
-
-            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-            private static Scope StartCrossDomainCallCore(string domain, string entity, string action, System.Threading.CancellationToken ct) =>
-                Start(domain, entity, action, $"call.{domain}.{entity}.{action}", ct);
-
-            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-            private static Scope StartSubscriptionCore(string domain, string entity, string subscriptionId, System.Threading.CancellationToken ct) =>
-                Start(domain, entity, subscriptionId, $"subscription.{entity}.{subscriptionId}", ct);
-
-            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-            private static Scope StartOutboxDrainCore(string domain, string entity, string subscriptionId, System.Threading.CancellationToken ct) =>
-                Start(domain, entity, subscriptionId, "outbox.drain", ct);
-
-            private static Scope Start(string domain, string entity, string action, string name, System.Threading.CancellationToken ct) {
+            private static Scope Begin(string name, string domain, string entity, string action, System.Threading.CancellationToken ct) {
                 var activity = Source.StartActivity(name);
                 if (activity is null)
                     return default;
@@ -208,16 +178,8 @@ public static class CSharpEmit {
                 public System.Diagnostics.Activity? Activity => _activity;
 
                 [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-                public DomainResult Complete(DomainResult result) =>
+                public T Complete<T>(T result) =>
                     _activity is null ? result : CompleteCore(result);
-
-                [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-                public DomainResult<T> Complete<T>(DomainResult<T> result) =>
-                    _activity is null ? result : CompleteCore(result);
-
-                [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-                public DomainFailure? Complete(DomainFailure? failure) =>
-                    _activity is null ? failure : CompleteCore(failure);
 
                 [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
                 public void CompleteOutcome(string? failureOutcome) {
@@ -226,39 +188,23 @@ public static class CSharpEmit {
                 }
 
                 [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-                private DomainResult CompleteCore(DomainResult result) {
-                    if (result.IsSuccess) {
-                        _activity!.SetTag("outcome", "success");
-                    } else {
-                        var outcome = result.Error!.Kind.ToString();
-                        _activity!.SetTag("outcome", outcome);
-                        _activity.SetStatus(System.Diagnostics.ActivityStatusCode.Error, outcome);
-                    }
-                    return result;
-                }
-
-                [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-                private DomainResult<T> CompleteCore<T>(DomainResult<T> result) {
-                    if (result.IsSuccess) {
-                        _activity!.SetTag("outcome", "success");
-                    } else {
-                        var outcome = result.Error!.Kind.ToString();
-                        _activity!.SetTag("outcome", outcome);
-                        _activity.SetStatus(System.Diagnostics.ActivityStatusCode.Error, outcome);
-                    }
-                    return result;
-                }
-
-                [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-                private DomainFailure? CompleteCore(DomainFailure? failure) {
-                    if (failure is null) {
-                        _activity!.SetTag("outcome", "success");
-                    } else {
+                private T CompleteCore<T>(T result) {
+                    if (result is IDomainResult domainResult) {
+                        if (domainResult.IsSuccess) {
+                            _activity!.SetTag("outcome", "success");
+                        } else {
+                            var outcome = domainResult.Error!.Kind.ToString();
+                            _activity!.SetTag("outcome", outcome);
+                            _activity.SetStatus(System.Diagnostics.ActivityStatusCode.Error, outcome);
+                        }
+                    } else if (result is DomainFailure failure) {
                         var outcome = failure.Kind.ToString();
                         _activity!.SetTag("outcome", outcome);
                         _activity.SetStatus(System.Diagnostics.ActivityStatusCode.Error, outcome);
+                    } else {
+                        _activity!.SetTag("outcome", "success");
                     }
-                    return failure;
+                    return result;
                 }
 
                 [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]

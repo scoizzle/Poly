@@ -217,40 +217,55 @@ public sealed partial class MinimalApiGenerator {
         return ConfiguredAwait(childAny);
     }
 
-    /// <summary>Target entities whose dropped collection create-in is recorded on the entity
+    /// <summary>Target entities whose dropped collection create-in this action records on the entity
     /// for the handler to attach to its DbSet.</summary>
-    private IReadOnlyList<Entity> CapturedCreatedTargets(Entity entity) {
+    private IReadOnlyList<Entity> CapturedCreatedTargets(Entity entity, BehaviorAction action) {
         var plan = NavigationPlan;
-        if (plan is null || !DomainModuleLowering.NeedsCreatedChildCapture(entity, plan))
+        if (plan is null)
             return [];
-        return entity.Navigations
-            .Where(rel => DomainModuleLowering.CapturesCreatedChild(entity, rel, plan))
-            .Select(rel => _entities.FirstOrDefault(e => string.Equals(e.Name, rel.Target.TypeName, StringComparison.Ordinal)))
-            .Where(target => target is not null)
-            .Select(target => target!)
-            .Distinct()
-            .ToList();
+        var targets = new List<Entity>();
+        foreach (var (rel, target) in ActionCreateInTargets(entity, action)) {
+            if (DomainModuleLowering.CapturesCreatedChild(entity, rel, plan) && !targets.Contains(target))
+                targets.Add(target);
+        }
+        return targets;
     }
 
     /// <summary>Target entities created by an action's create-in whose parent collection member is
     /// dropped: the returned created child must be added to its DbSet so EF discovers the row.</summary>
     private IReadOnlyList<Entity> DroppedCollectionCreatedTargets(Entity entity, BehaviorAction action) {
-        var targets = new List<Entity>();
         var plan = NavigationPlan;
         if (plan is null)
-            return targets;
+            return [];
+        var targets = new List<Entity>();
+        foreach (var (rel, target) in ActionCreateInTargets(entity, action)) {
+            if (rel.Cardinality is not (RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany))
+                continue;
+            if (plan.IsEmitted(entity.Name, rel.Name))
+                continue;
+            if (!targets.Contains(target))
+                targets.Add(target);
+        }
+        return targets;
+    }
+
+    /// <summary>Dropped collection relationships an action creates in, across every same-named
+    /// definition on the entity and its stages.</summary>
+    private IReadOnlyList<(Relationship Relationship, Entity Target)> ActionCreateInTargets(
+        Entity entity, BehaviorAction action) {
+        var found = new List<(Relationship Relationship, Entity Target)>();
         void Walk(Effect effect) {
             switch (effect) {
                 case Poly.DomainModeling.Ontology.Effects.CreateEntityInRelationshipEffect createIn: {
                         var rel = entity.Navigations.FirstOrDefault(nav =>
                             string.Equals(nav.Name, createIn.RelationshipName, StringComparison.Ordinal));
-                        if (rel is null || rel.Cardinality is not (RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany))
+                        if (rel is null
+                            || rel.Cardinality is not (RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany))
                             break;
-                        if (plan.IsEmitted(entity.Name, rel.Name))
-                            break;
-                        var target = _entities.FirstOrDefault(e => string.Equals(e.Name, rel.Target.TypeName, StringComparison.Ordinal));
-                        if (target is not null && !targets.Contains(target))
-                            targets.Add(target);
+                        var target = _entities.FirstOrDefault(e =>
+                            string.Equals(e.Name, rel.Target.TypeName, StringComparison.Ordinal));
+                        if (target is not null)
+                            found.Add((rel, target));
                         break;
                     }
                 case Poly.DomainModeling.Ontology.Effects.CompositeEffect composite:
@@ -274,6 +289,6 @@ public sealed partial class MinimalApiGenerator {
                      .Where(candidate => string.Equals(candidate.Name, action.Name, StringComparison.Ordinal)))
             foreach (var effect in definition.Effects)
                 Walk(effect);
-        return targets;
+        return found;
     }
 }

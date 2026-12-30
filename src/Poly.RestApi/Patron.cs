@@ -133,7 +133,7 @@ internal class Patron
         {
             return DomainResult<Loan>.Failure(__create2.Error!.At("Patron.CheckOut"));
         }
-        return DomainResult<Loan>.Success(__create2.Value);
+        return __create2;
     }
     internal DomainResult Suspend()
     {

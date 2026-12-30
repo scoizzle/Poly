@@ -863,7 +863,7 @@ public sealed partial class MinimalApiGenerator {
         var entityMethodName = factPlan is not null ? factPlan.FactsMethod.Name : action.Name;
         actionNodes.Add(new Assignment(resultVar, EntityInvocation(
             entity.Name, entityMethodName, entityVar, invokeArgs, new Variable("ct"))));
-        var capturedCreatedTargets = CapturedCreatedTargets(entity);
+        var capturedCreatedTargets = CapturedCreatedTargets(entity, action);
         Variable? createdItems = null;
         if (capturedCreatedTargets.Count > 0) {
             createdItems = new Variable("__createdItems");
@@ -902,8 +902,7 @@ public sealed partial class MinimalApiGenerator {
             }
             actionNodes.Add(new ForEachLoop(createdItem, createdItems, new Block(loopBody)));
         }
-        else if (capturedCreatedTargets.Count == 0
-            && action.ResultTypeName is { } returnedTypeName
+        if (action.ResultTypeName is { } returnedTypeName
             && DroppedCollectionCreatedTargets(entity, action).Any(target =>
                 string.Equals(target.Name, returnedTypeName, StringComparison.Ordinal))) {
             var resultValue = new Member(resultVar, "Value");

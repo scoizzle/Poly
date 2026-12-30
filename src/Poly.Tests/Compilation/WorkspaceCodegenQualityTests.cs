@@ -332,4 +332,64 @@ public sealed class WorkspaceCodegenQualityTests {
         await Assert.That(runtime).Contains("MissingHandler = 14,");
         await Assert.That(runtime).Contains("MissingTarget = 15");
     }
+
+    [Test]
+    public async Task WorkspaceCompile_CreatedChildMachinery_IsPerActionAndCreateResultFoldsDirectly() {
+        const string attach = """
+            domain AttachCase
+
+            Doc: entity key(Id) {
+              Id: Text unique prefixed("doc_")
+              title: Text
+              ticks: Number default(0)
+              entries: many Entry
+              notes: many Note
+
+              Capture: action (text: Text) {
+                create in notes { text: text }
+              }
+              Join: action (text: Text) -> Entry {
+                create in entries { text: text }
+              }
+              Tick: action { assign ticks to ticks + 1 }
+            }
+
+            Entry: entity key(Id) {
+              Id: Text unique prefixed("ent_")
+              text: Text
+              doc: Doc
+
+              Ping: action { invoke doc.Tick }
+            }
+
+            Note: entity key(Id) {
+              Id: Text unique prefixed("note_")
+              text: Text
+              doc: Doc
+
+              Ping: action { invoke doc.Tick }
+            }
+            """;
+        var compiled = Compile(("attach.poly", attach));
+        await Assert.That(compiled.Succeeded).IsTrue().Because(
+            string.Join("; ", compiled.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
+        var files = compiled.Documents.Single().Files
+            .ToDictionary(file => file.FileName, file => file.Source, StringComparer.Ordinal);
+        var handlers = files["AttachCaseHandlers.cs"];
+        var joinStart = handlers.IndexOf("JoinAsync(string id", StringComparison.Ordinal);
+        var join = handlers[joinStart..handlers.IndexOf("\n    }\n", joinStart, StringComparison.Ordinal)];
+        var captureStart = handlers.IndexOf("CaptureAsync(string id", StringComparison.Ordinal);
+        var capture = handlers[captureStart..handlers.IndexOf("\n    }\n", captureStart, StringComparison.Ordinal)];
+        var tickStart = handlers.IndexOf("TickAsync(string id", StringComparison.Ordinal);
+        var tick = handlers[tickStart..handlers.IndexOf("\n    }\n", tickStart, StringComparison.Ordinal)];
+        await Assert.That(join).Contains("_db.Entries.Add(result.Value);");
+        await Assert.That(join).DoesNotContain("__TakeCreated");
+        await Assert.That(capture).Contains("entity.__TakeCreated()");
+        await Assert.That(capture).Contains("_db.Notes.Add(__created0)");
+        await Assert.That(tick).DoesNotContain("__TakeCreated");
+        await Assert.That(handlers).DoesNotContain("new List<object>()");
+        await Assert.That(files["Doc.cs"]).Contains("return System.Array.Empty<object>();");
+        await Assert.That(files["Doc.cs"]).Contains("return __create0;");
+        await Assert.That(files["Doc.cs"]).DoesNotContain("DomainResult<Entry>.Success(__create0.Value)");
+    }
 }

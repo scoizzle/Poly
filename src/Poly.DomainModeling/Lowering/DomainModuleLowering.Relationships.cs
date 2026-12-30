@@ -293,9 +293,12 @@ public sealed partial class DomainModuleLowering {
             Body: new Block([
                 new IfStatement(
                     new Equal(field, new Constant(null!)),
-                    new Block([new Return(new New(listType))])),
-                new Assignment(taken, new New(listType, [field])),
-                new Invoke(new Member(field, "Clear")),
+                    new Block([new Return(new Invoke(
+                        new Member(new NamedTypeReference("System.Array"), "Empty")) {
+                            TypeArguments = [objectType]
+                        })])),
+                new Assignment(taken, field),
+                new Assignment(field, new Constant(null!)),
                 new Return(taken),
             ], [taken]),
             AccessModifier: AccessModifier.Internal));

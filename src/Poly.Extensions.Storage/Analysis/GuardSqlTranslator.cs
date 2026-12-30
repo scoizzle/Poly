@@ -160,7 +160,7 @@ internal sealed class GuardSqlTranslator {
                     var target = Translate(access.Target, entityName, subject);
                     if (target.Kind is SqlGuardValueKind.Other or SqlGuardValueKind.Null)
                         throw Refuse(SqlGuardRefusalKind.UnsupportedMemberAccess,
-                            $"Member access on '{target.Kind}' is not translatable.");
+                            $"Member access '{StructuralExpressionPrinter.PrintExpression(access)}' is not SQL-translatable.");
                     return new SqlGuardValue(
                         new Member(target.Node, DomainTypeMapping.ToPascalCase(access.MemberName)),
                         SqlGuardValueKind.Other,

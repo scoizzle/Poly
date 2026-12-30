@@ -134,7 +134,8 @@ public static class HttpContractEmitter {
                     operation.Method,
                     operation.Path,
                     operation.PathParameters
-                        .Select(parameter => new HttpContractParameter(parameter.Name, RewriteType(parameter.Type, map)))
+                        .Select(parameter => new HttpContractParameter(
+                            parameter.Name, RewriteType(parameter.Type, map), parameter.Constraints))
                         .ToList(),
                     RewriteNullableType(operation.Request, map),
                     RewriteNullableType(operation.Response, map),
@@ -240,8 +241,12 @@ public static class HttpContractEmitter {
         foreach (var member in type.Members)
             builder.Append(member).Append(',');
         builder.Append('|');
-        foreach (var property in type.Properties)
-            builder.Append(property.Name).Append(':').Append(property.Type).Append('=').Append(property.Default ?? "\0").Append(';');
+        foreach (var property in type.Properties) {
+            builder.Append(property.Name).Append(':').Append(property.Type)
+                .Append('=').Append(property.Default?.GetRawText() ?? "\0")
+                .Append('#').Append(ConstraintsKey(property.Constraints))
+                .Append(';');
+        }
         return builder.ToString();
     }
 
@@ -263,6 +268,13 @@ public static class HttpContractEmitter {
         return builder.ToString();
     }
 
+    private static string ConstraintsKey(HttpContractConstraints? constraints) {
+        if (constraints is null || constraints.IsEmpty)
+            return "";
+        return string.Create(CultureInfo.InvariantCulture,
+            $"{constraints.MinLength?.ToString(CultureInfo.InvariantCulture)},{constraints.MaxLength?.ToString(CultureInfo.InvariantCulture)},{constraints.Minimum?.GetRawText()},{constraints.Maximum?.GetRawText()},{constraints.Pattern}");
+    }
+
     private static HttpContractType ResolveType(TypeEntry entry, IReadOnlyDictionary<string, string> nameMap) {
         var type = entry.Type;
         if (type.Kind == HttpContractTypeKind.Enum) {
@@ -277,7 +289,8 @@ public static class HttpContractEmitter {
             .Select(property => new HttpContractProperty(
                 property.Name,
                 RewriteType(property.Type, nameMap),
-                property.Default))
+                property.Default,
+                property.Constraints))
             .ToList();
         return new HttpContractType(type.Domain, entry.ResolvedName, type.Kind, properties, []);
     }
@@ -290,26 +303,11 @@ public static class HttpContractEmitter {
         type is null ? null : RewriteType(type, nameMap);
 
     private static void ResolveOperationIds(List<ResolvedOperation> operations) {
-        void PrefixDuplicates(Func<ResolvedOperation, string> prefix) {
-            var counts = operations
-                .GroupBy(operation => operation.OperationId, StringComparer.Ordinal)
-                .ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal);
-            foreach (var operation in operations) {
-                if (counts[operation.OperationId] > 1)
-                    operation.OperationId = prefix(operation) + operation.OperationId;
-            }
-        }
-
-        PrefixDuplicates(operation => DomainStem(operation.Domain));
         var used = new HashSet<string>(StringComparer.Ordinal);
         foreach (var operation in operations) {
-            var name = operation.OperationId;
-            if (!used.Add(name)) {
-                var suffix = 2;
-                while (!used.Add(name + suffix))
-                    suffix++;
-                operation.OperationId = name + suffix;
-            }
+            if (!used.Add(operation.OperationId))
+                throw new InvalidOperationException(
+                    $"HTTP operation id '{operation.OperationId}' is produced more than once; rename the colliding domain, entity or action.");
         }
     }
 
@@ -339,8 +337,11 @@ public static class HttpContractEmitter {
                         writer.WriteStartObject();
                         writer.WriteString("name", property.Name);
                         writer.WriteString("type", property.Type);
-                        if (property.Default is not null)
-                            writer.WriteString("default", property.Default);
+                        if (property.Default is { } defaultValue) {
+                            writer.WritePropertyName("default");
+                            defaultValue.WriteTo(writer);
+                        }
+                        WriteManifestConstraints(writer, property.Constraints);
                         writer.WriteEndObject();
                     }
                     writer.WriteEndArray();
@@ -360,6 +361,7 @@ public static class HttpContractEmitter {
                     writer.WriteStartObject();
                     writer.WriteString("name", parameter.Name);
                     writer.WriteString("type", parameter.Type);
+                    WriteManifestConstraints(writer, parameter.Constraints);
                     writer.WriteEndObject();
                 }
                 writer.WriteEndArray();
@@ -411,6 +413,8 @@ public static class HttpContractEmitter {
                     writer.WriteStartObject(operation.Method.ToLowerInvariant());
                     writer.WriteString("operationId", operation.OperationId);
                     writer.WriteString("x-poly-domain", operation.Domain);
+                    if (operation.NotFoundNullCode is { } notFoundNull)
+                        writer.WriteString("x-poly-notFoundNull", notFoundNull);
                     writer.WriteStartArray("tags");
                     writer.WriteStringValue("poly");
                     writer.WriteEndArray();
@@ -422,7 +426,7 @@ public static class HttpContractEmitter {
                             writer.WriteString("in", "path");
                             writer.WriteBoolean("required", true);
                             writer.WritePropertyName("schema");
-                            WriteSchema(writer, parameter.Type, schemaNames);
+                            WriteSchema(writer, parameter.Type, schemaNames, parameter.Constraints);
                             writer.WriteEndObject();
                         }
                         writer.WriteEndArray();
@@ -484,11 +488,11 @@ public static class HttpContractEmitter {
                     writer.WriteStartObject("properties");
                     foreach (var property in type.Properties) {
                         writer.WritePropertyName(property.Name);
-                        WriteSchema(writer, property.Type, schemaNames);
+                        WritePropertySchema(writer, property, schemaNames);
                     }
                     writer.WriteEndObject();
                     var required = type.Properties
-                        .Where(property => !IsNullable(property.Type) && property.Default is null)
+                        .Where(property => !IsNullable(property.Type))
                         .Select(property => property.Name)
                         .ToList();
                     if (required.Count > 0) {
@@ -507,94 +511,145 @@ public static class HttpContractEmitter {
         return FinishJson(stream);
     }
 
-    private static void WriteSchema(Utf8JsonWriter writer, string type, IReadOnlySet<string> schemaNames) {
-        if (IsNullable(type)) {
-            writer.WriteStartObject();
-            writer.WriteStartArray("anyOf");
-            WriteSchemaCore(writer, type[..^1], schemaNames);
-            writer.WriteStartObject();
-            writer.WriteString("type", "null");
-            writer.WriteEndObject();
-            writer.WriteEndArray();
-            writer.WriteEndObject();
+    private static void WriteManifestConstraints(Utf8JsonWriter writer, HttpContractConstraints? constraints) {
+        if (constraints is null || constraints.IsEmpty)
             return;
-        }
-        WriteSchemaCore(writer, type, schemaNames);
-    }
-
-    private static void WriteSchemaCore(Utf8JsonWriter writer, string type, IReadOnlySet<string> schemaNames) {
-        if (string.Equals(type, "byte[]", StringComparison.Ordinal)) {
-            writer.WriteStartObject();
-            writer.WriteString("type", "string");
-            writer.WriteString("contentEncoding", "base64");
-            writer.WriteEndObject();
-            return;
-        }
-        if (type.EndsWith("[]", StringComparison.Ordinal)) {
-            WriteArraySchema(writer, type[..^2], schemaNames);
-            return;
-        }
-        if (type.StartsWith("IReadOnlyList<", StringComparison.Ordinal) && type.EndsWith('>')) {
-            WriteArraySchema(writer, type["IReadOnlyList<".Length..^1], schemaNames);
-            return;
-        }
-        if (schemaNames.Contains(type)) {
-            writer.WriteStartObject();
-            writer.WriteString("$ref", $"#/components/schemas/{type}");
-            writer.WriteEndObject();
-            return;
-        }
-        writer.WriteStartObject();
-        switch (type) {
-            case "string":
-                writer.WriteString("type", "string");
-                break;
-            case "bool":
-                writer.WriteString("type", "boolean");
-                break;
-            case "int" or "short" or "byte" or "sbyte" or "uint" or "ushort":
-                writer.WriteString("type", "integer");
-                writer.WriteString("format", "int32");
-                break;
-            case "long" or "ulong":
-                writer.WriteString("type", "integer");
-                writer.WriteString("format", "int64");
-                break;
-            case "decimal" or "double" or "float":
-                writer.WriteString("type", "number");
-                break;
-            case "DateTime":
-                writer.WriteString("type", "string");
-                writer.WriteString("format", "date-time");
-                break;
-            case "DateOnly":
-                writer.WriteString("type", "string");
-                writer.WriteString("format", "date");
-                break;
-            case "TimeOnly":
-                writer.WriteString("type", "string");
-                writer.WriteString("format", "time");
-                break;
-            case "Guid":
-                writer.WriteString("type", "string");
-                writer.WriteString("format", "uuid");
-                break;
-            case "TimeSpan":
-                writer.WriteString("type", "string");
-                break;
-            default:
-                writer.WriteString("type", "string");
-                break;
-        }
+        writer.WriteStartObject("constraints");
+        WriteConstraintFields(writer, constraints);
         writer.WriteEndObject();
     }
 
-    private static void WriteArraySchema(Utf8JsonWriter writer, string itemType, IReadOnlySet<string> schemaNames) {
+    private static void WriteConstraintFields(Utf8JsonWriter writer, HttpContractConstraints constraints) {
+        if (constraints.MinLength is { } minLength)
+            writer.WriteNumber("minLength", minLength);
+        if (constraints.MaxLength is { } maxLength)
+            writer.WriteNumber("maxLength", maxLength);
+        if (constraints.Minimum is { } minimum) {
+            writer.WritePropertyName("minimum");
+            minimum.WriteTo(writer);
+        }
+        if (constraints.Maximum is { } maximum) {
+            writer.WritePropertyName("maximum");
+            maximum.WriteTo(writer);
+        }
+        if (constraints.Pattern is { } pattern)
+            writer.WriteString("pattern", pattern);
+    }
+
+    private static void WritePropertySchema(Utf8JsonWriter writer, HttpContractProperty property, IReadOnlySet<string> schemaNames) {
         writer.WriteStartObject();
-        writer.WriteString("type", "array");
+        WriteSchemaBody(writer, property.Type, schemaNames, property.Constraints, property.Default);
+        writer.WriteEndObject();
+    }
+
+    private static void WriteSchema(
+        Utf8JsonWriter writer,
+        string type,
+        IReadOnlySet<string> schemaNames,
+        HttpContractConstraints? constraints = null) {
+        writer.WriteStartObject();
+        WriteSchemaBody(writer, type, schemaNames, constraints, null);
+        writer.WriteEndObject();
+    }
+
+    private static void WriteSchemaBody(
+        Utf8JsonWriter writer,
+        string type,
+        IReadOnlySet<string> schemaNames,
+        HttpContractConstraints? constraints,
+        JsonElement? defaultValue) {
+        var nullable = IsNullable(type);
+        var core = nullable ? type[..^1] : type;
+        if (schemaNames.Contains(core)) {
+            if (nullable) {
+                writer.WriteStartArray("anyOf");
+                writer.WriteStartObject();
+                writer.WriteString("$ref", $"#/components/schemas/{core}");
+                writer.WriteEndObject();
+                writer.WriteStartObject();
+                writer.WriteString("type", "null");
+                writer.WriteEndObject();
+                writer.WriteEndArray();
+            }
+            else {
+                writer.WriteString("$ref", $"#/components/schemas/{core}");
+            }
+        }
+        else if (string.Equals(core, "byte[]", StringComparison.Ordinal)) {
+            WriteSchemaType(writer, "string", nullable);
+            writer.WriteString("contentEncoding", "base64");
+        }
+        else if (core.EndsWith("[]", StringComparison.Ordinal)) {
+            WriteArraySchemaBody(writer, core[..^2], schemaNames, nullable);
+        }
+        else if (core.StartsWith("IReadOnlyList<", StringComparison.Ordinal) && core.EndsWith('>')) {
+            WriteArraySchemaBody(writer, core["IReadOnlyList<".Length..^1], schemaNames, nullable);
+        }
+        else {
+            switch (core) {
+                case "bool":
+                    WriteSchemaType(writer, "boolean", nullable);
+                    break;
+                case "int" or "short" or "byte" or "sbyte" or "uint" or "ushort":
+                    WriteSchemaType(writer, "integer", nullable);
+                    writer.WriteString("format", "int32");
+                    break;
+                case "long" or "ulong":
+                    WriteSchemaType(writer, "integer", nullable);
+                    writer.WriteString("format", "int64");
+                    break;
+                case "decimal" or "double" or "float":
+                    WriteSchemaType(writer, "number", nullable);
+                    break;
+                case "DateTime":
+                    WriteSchemaType(writer, "string", nullable);
+                    writer.WriteString("format", "date-time");
+                    break;
+                case "DateOnly":
+                    WriteSchemaType(writer, "string", nullable);
+                    writer.WriteString("format", "date");
+                    break;
+                case "TimeOnly":
+                    WriteSchemaType(writer, "string", nullable);
+                    writer.WriteString("format", "time");
+                    break;
+                case "Guid":
+                    WriteSchemaType(writer, "string", nullable);
+                    writer.WriteString("format", "uuid");
+                    break;
+                default:
+                    WriteSchemaType(writer, "string", nullable);
+                    break;
+            }
+        }
+        if (constraints is not null && !constraints.IsEmpty)
+            WriteConstraintFields(writer, constraints);
+        if (defaultValue is { } value) {
+            writer.WritePropertyName("default");
+            value.WriteTo(writer);
+        }
+    }
+
+    private static void WriteSchemaType(Utf8JsonWriter writer, string type, bool nullable) {
+        if (nullable) {
+            writer.WriteStartArray("type");
+            writer.WriteStringValue(type);
+            writer.WriteStringValue("null");
+            writer.WriteEndArray();
+        }
+        else {
+            writer.WriteString("type", type);
+        }
+    }
+
+    private static void WriteArraySchemaBody(
+        Utf8JsonWriter writer,
+        string itemType,
+        IReadOnlySet<string> schemaNames,
+        bool nullable) {
+        WriteSchemaType(writer, "array", nullable);
         writer.WritePropertyName("items");
         WriteSchema(writer, itemType, schemaNames);
-        writer.WriteEndObject();
     }
 
     private static string FinishJson(MemoryStream stream) {
@@ -718,8 +773,8 @@ public static class HttpContractEmitter {
     }
 
     private static string? PropertyInitializer(HttpContractProperty property, IReadOnlySet<string> enumNames) {
-        if (property.Default is not null)
-            return property.Default;
+        if (property.Default is { } defaultValue && IsNullable(property.Type))
+            return CSharpDefault(defaultValue, property.Type, enumNames);
         if (IsNullable(property.Type))
             return null;
         if (IsListType(property.Type))
@@ -728,6 +783,45 @@ public static class HttpContractEmitter {
             return null;
         return "default!";
     }
+
+    private static string CSharpDefault(JsonElement value, string propertyType, IReadOnlySet<string> enumNames) {
+        var underlying = IsNullable(propertyType) ? propertyType[..^1] : propertyType;
+        switch (value.ValueKind) {
+            case JsonValueKind.String: {
+                    var text = value.GetString() ?? "";
+                    if (enumNames.Contains(underlying))
+                        return "global::" + ClientNamespace + "." + underlying + "." + EscapeIdentifier(text);
+                    if (underlying == "char" && text.Length == 1)
+                        return "'" + EscapeCharLiteral(text[0]) + "'";
+                    return "\"" + EscapeStringLiteral(text) + "\"";
+                }
+            case JsonValueKind.True:
+                return "true";
+            case JsonValueKind.False:
+                return "false";
+            case JsonValueKind.Number: {
+                    var raw = value.GetRawText();
+                    return underlying switch {
+                        "decimal" => raw + "m",
+                        "float" => raw + "f",
+                        "ulong" => raw + "UL",
+                        "uint" => raw + "U",
+                        _ => raw,
+                    };
+                }
+            default:
+                return "default!";
+        }
+    }
+
+    private static string EscapeCharLiteral(char character) => character switch {
+        '\\' => "\\\\",
+        '\'' => "\\'",
+        '\r' => "\\r",
+        '\n' => "\\n",
+        '\t' => "\\t",
+        _ => character.ToString(),
+    };
 
     private static string WriteClientSource(
         IReadOnlyList<ResolvedOperation> operations,

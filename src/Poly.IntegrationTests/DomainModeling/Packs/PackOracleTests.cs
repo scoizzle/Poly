@@ -1,10 +1,11 @@
-using Poly.Extensions.Storage;
 using System.Diagnostics;
 using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+
+using Poly.Extensions.Storage;
 
 namespace Poly.IntegrationTests.DomainModeling.Packs;
 
@@ -35,7 +36,7 @@ public class PackOracleTests {
 
         using var added = await oracle.Client.PostAsync(
             "/api/orders/ORD1/addline", new StringContent("""{"Qty":5}""", Encoding.UTF8, "application/json"));
-        await Assert.That((int)added.StatusCode).IsEqualTo(200);
+        await Assert.That((int)added.StatusCode).IsEqualTo(204);
 
         // OrderLine is a root here (no inverse), so it is listed at the top level rather than under the order.
         // The generated seed row (#595) is also listed, so assert the created line is present, not the count.
@@ -60,7 +61,7 @@ public class PackOracleTests {
 
         using var added = await oracle.Client.PostAsync(
             "/api/orders/ORD1/addline", new StringContent("""{"Qty":5}""", Encoding.UTF8, "application/json"));
-        await Assert.That((int)added.StatusCode).IsEqualTo(200);
+        await Assert.That((int)added.StatusCode).IsEqualTo(204);
 
         using var lines = await oracle.Client.GetAsync("/api/orders/ORD1/lines");
         await Assert.That(lines.StatusCode).IsEqualTo(HttpStatusCode.OK);
@@ -78,7 +79,7 @@ public class PackOracleTests {
 
         using var issued = await oracle.Client.PostAsync(
             "/api/orders/ORD1/issue", new StringContent("""{"Note":"paid"}""", Encoding.UTF8, "application/json"));
-        await Assert.That((int)issued.StatusCode).IsEqualTo(200);
+        await Assert.That((int)issued.StatusCode).IsEqualTo(204);
 
         // A unidirectional to-one target is a root, so it is listed at the top level (with the seed row, #595).
         using var receipts = await oracle.Client.GetAsync("/api/receipts");
@@ -100,7 +101,7 @@ public class PackOracleTests {
 
         using var added = await oracle.Client.PostAsync(
             "/api/orders/ORD1/addline", new StringContent("""{"Qty":5}""", Encoding.UTF8, "application/json"));
-        await Assert.That((int)added.StatusCode).IsEqualTo(200);
+        await Assert.That((int)added.StatusCode).IsEqualTo(204);
 
         // No 500 from a serialisation cycle: the line's internal Order navigation is omitted from its JSON.
         using var lines = await oracle.Client.GetAsync("/api/orders/ORD1/lines");
@@ -125,7 +126,7 @@ public class PackOracleTests {
         foreach (var (code, qty) in new[] { ("ORD1", 5), ("ORD1", 6), ("ORD2", 7) }) {
             using var added = await oracle.Client.PostAsync(
                 $"/api/orders/{code}/addline", new StringContent($$"""{"Qty":{{qty}}}""", Encoding.UTF8, "application/json"));
-            await Assert.That((int)added.StatusCode).IsEqualTo(200);
+            await Assert.That((int)added.StatusCode).IsEqualTo(204);
         }
 
         async Task<int[]> QtysAsync(string code) {
@@ -158,7 +159,7 @@ public class PackOracleTests {
 
         using var issued = await oracle.Client.PostAsync(
             "/api/orders/ORD1/issue", new StringContent("""{"Note":"paid"}""", Encoding.UTF8, "application/json"));
-        await Assert.That((int)issued.StatusCode).IsEqualTo(200);
+        await Assert.That((int)issued.StatusCode).IsEqualTo(204);
 
         using var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={oracle.DatabasePath};Mode=ReadOnly");
         connection.Open();
@@ -244,7 +245,7 @@ public class PackOracleTests {
                 await Assert.That((int)created.StatusCode).IsEqualTo(201);
                 using var held = await first.Client.PostAsync(
                     "/api/shipments/S1/hold", new StringContent("""{"Reason":"docs"}""", Encoding.UTF8, "application/json"));
-                await Assert.That((int)held.StatusCode).IsEqualTo(200);
+                await Assert.That((int)held.StatusCode).IsEqualTo(204);
                 database = first.DatabasePath!;
             }
 
@@ -261,7 +262,7 @@ public class PackOracleTests {
             using var cleared = await second.Client.PostAsync(
                 $"/api/shipments/S1/holds/{holdId}/clear",
                 new StringContent("{}", Encoding.UTF8, "application/json"));
-            await Assert.That((int)cleared.StatusCode).IsEqualTo(200);
+            await Assert.That((int)cleared.StatusCode).IsEqualTo(204);
 
             using var holds = JsonDocument.Parse(await second.Client.GetStringAsync("/api/shipments/S1/holds"));
             await Assert.That(holds.RootElement[0].GetProperty("cleared").GetBoolean()).IsTrue();
@@ -284,11 +285,11 @@ public class PackOracleTests {
 
         using var added = await oracle.Client.PostAsync(
             "/api/orders/ORD1/addline", new StringContent("""{"Qty":5}""", Encoding.UTF8, "application/json"));
-        await Assert.That((int)added.StatusCode).IsEqualTo(200);
+        await Assert.That((int)added.StatusCode).IsEqualTo(204);
 
         using var tagged = await oracle.Client.PostAsync(
             "/api/orders/ORD1/tagit", new StringContent("""{"Label":"t1"}""", Encoding.UTF8, "application/json"));
-        await Assert.That((int)tagged.StatusCode).IsEqualTo(200);
+        await Assert.That((int)tagged.StatusCode).IsEqualTo(204);
 
         // Detail: the collection and the single link both arrive loaded.
         using var detail = await oracle.Client.GetAsync("/api/orders/ORD1");
@@ -558,7 +559,7 @@ public class PackOracleTests {
         using var ticket = await oracle.Client.PostAsync("/api/tickets", Json("""{"Code":"T1","Ok":false}"""));
         await Assert.That((int)ticket.StatusCode).IsEqualTo(201);
         using var cancelled = await oracle.Client.PostAsync("/api/tickets/T1/cancel", Json("{}"));
-        await Assert.That((int)cancelled.StatusCode).IsEqualTo(200);
+        await Assert.That((int)cancelled.StatusCode).IsEqualTo(204);
         using var cancelledAgain = await oracle.Client.PostAsync("/api/tickets/T1/cancel", Json("{}"));
         await ExpectProblem(cancelledAgain, 409, "Stage",
             "'Cancel' requires stage 'Draft' on entity 'Ticket'.", "Ticket.Cancel", "Draft");
@@ -637,7 +638,7 @@ public class PackOracleTests {
         var seed = await CountAsync();
 
         using var first = await ExtendAsync();
-        await Assert.That((int)first.StatusCode).IsEqualTo(200);
+        await Assert.That((int)first.StatusCode).IsEqualTo(204);
         await Assert.That(await CountAsync()).IsEqualTo(seed + 1);
 
         foreach (var attempt in new[] { "second", "third" }) {
@@ -664,10 +665,10 @@ public class PackOracleTests {
         await Assert.That((int)project.StatusCode).IsEqualTo(201);
 
         using var filed = await oracle.Client.PostAsync("/api/projects/P1/filetask", Json("""{"WhoId":"a@x.io"}"""));
-        await Assert.That((int)filed.StatusCode).IsEqualTo(200);
+        await Assert.That((int)filed.StatusCode).IsEqualTo(204);
 
         using var triaged = await oracle.Client.PostAsync("/api/projects/P1/tasks/1/triage", Json("{}"));
-        await Assert.That((int)triaged.StatusCode).IsEqualTo(200).Because(await triaged.Content.ReadAsStringAsync());
+        await Assert.That((int)triaged.StatusCode).IsEqualTo(204).Because(await triaged.Content.ReadAsStringAsync());
 
         using var tasks = JsonDocument.Parse(await oracle.Client.GetStringAsync("/api/projects/P1/tasks"));
         await Assert.That(tasks.RootElement.GetArrayLength()).IsEqualTo(1);
@@ -737,7 +738,7 @@ public class PackOracleTests {
 
         // The task is the only row in Tasks: a task is not a root and is never seeded (#595).
         using var filedOverHttp = await oracle.Client.PostAsync("/api/projects/P2/fileunassigned", Json("{}"));
-        await Assert.That((int)filedOverHttp.StatusCode).IsEqualTo(200).Because(await filedOverHttp.Content.ReadAsStringAsync());
+        await Assert.That((int)filedOverHttp.StatusCode).IsEqualTo(204).Because(await filedOverHttp.Content.ReadAsStringAsync());
 
         using var refusedOverHttp = await oracle.Client.PostAsync("/api/projects/P2/tasks/1/triage", Json("{}"));
         var body = await refusedOverHttp.Content.ReadAsStringAsync();
@@ -833,7 +834,7 @@ public class PackOracleTests {
         using var accepted = await oracle.Client.PostAsync(
             "/api/warehouses/WH2/bad",
             new StringContent("""{"Units":100000}""", Encoding.UTF8, "application/json"));
-        await Assert.That((int)accepted.StatusCode).IsEqualTo(200);
+        await Assert.That((int)accepted.StatusCode).IsEqualTo(204);
 
         using var after = JsonDocument.Parse(await oracle.Client.GetStringAsync("/api/warehouses/WH2"));
         await Assert.That(after.RootElement.GetProperty("capacity").GetInt64()).IsEqualTo(101);
@@ -873,7 +874,7 @@ public class PackOracleTests {
         using var charged = await oracle.Client.PostAsync(
             "/api/invoice24bs/INV1/charge",
             new StringContent("""{"Cost":{"Amount":5,"Currency":"USD"}}""", Encoding.UTF8, "application/json"));
-        await Assert.That((int)charged.StatusCode).IsEqualTo(200);
+        await Assert.That((int)charged.StatusCode).IsEqualTo(204);
 
         using var after = JsonDocument.Parse(await oracle.Client.GetStringAsync("/api/invoice24bs/INV1"));
         await Assert.That(after.RootElement.GetProperty("hits").GetInt64()).IsEqualTo(7);
@@ -894,7 +895,7 @@ public class PackOracleTests {
         using var bumped = await oracle.Client.PostAsync(
             "/api/tallies/t1/bump",
             new StringContent("{}", Encoding.UTF8, "application/json"));
-        await Assert.That((int)bumped.StatusCode).IsEqualTo(200);
+        await Assert.That((int)bumped.StatusCode).IsEqualTo(204);
 
         using var snapshot = JsonDocument.Parse(await oracle.Client.GetStringAsync("/api/tallies/t1"));
         await Assert.That(snapshot.RootElement.GetProperty("n").GetInt64()).IsEqualTo(1);
@@ -914,16 +915,16 @@ public class PackOracleTests {
         static StringContent Empty() => new("{}", Encoding.UTF8, "application/json");
 
         using (var submitted = await oracle.Client.PostAsync("/api/orders/1/submit", Empty()))
-            await Assert.That((int)submitted.StatusCode).IsEqualTo(200);
+            await Assert.That((int)submitted.StatusCode).IsEqualTo(204);
 
         var responses = await Task.WhenAll(Enumerable.Range(0, 8)
             .Select(_ => oracle.Client.PostAsync("/api/orders/1/ship", Empty())));
         try {
             var statuses = responses.Select(r => (int)r.StatusCode).ToArray();
-            await Assert.That(statuses.Count(s => s == 200)).IsEqualTo(1)
+            await Assert.That(statuses.Count(s => s == 204)).IsEqualTo(1)
                 .Because("exactly one save may win the transition; got " + string.Join(",", statuses));
 
-            foreach (var loser in responses.Where(r => (int)r.StatusCode != 200)) {
+            foreach (var loser in responses.Where(r => (int)r.StatusCode != 204)) {
                 await Assert.That((int)loser.StatusCode).IsEqualTo(409)
                     .Because("a save that lost the race is a conflict, never a second transition and never a server error");
                 await Assert.That(loser.Content.Headers.ContentType?.MediaType).IsEqualTo("application/problem+json");
@@ -960,9 +961,9 @@ public class PackOracleTests {
                 "/api/tallies/t1/bump", new StringContent("{}", Encoding.UTF8, "application/json"))));
         try {
             var statuses = responses.Select(r => (int)r.StatusCode).ToArray();
-            var successes = statuses.Count(s => s == 200);
+            var successes = statuses.Count(s => s == 204);
             await Assert.That(successes).IsGreaterThanOrEqualTo(1);
-            await Assert.That(statuses.Count(s => s is not (200 or 409))).IsEqualTo(0)
+            await Assert.That(statuses.Count(s => s is not (204 or 409))).IsEqualTo(0)
                 .Because("a lost update is a conflict, never a server error; got " + string.Join(",", statuses));
 
             foreach (var loser in responses.Where(r => (int)r.StatusCode == 409)) {
@@ -1202,7 +1203,7 @@ public class PackOracleTests {
         using var set = await oracle.Client.PostAsync(
             "/api/things/t1/set", new StringContent(
                 $$"""{"At":"{{maybe}}"}""", Encoding.UTF8, "application/json"));
-        await Assert.That((int)set.StatusCode).IsEqualTo(200).Because(await set.Content.ReadAsStringAsync());
+        await Assert.That((int)set.StatusCode).IsEqualTo(204).Because(await set.Content.ReadAsStringAsync());
 
         using var read = await oracle.Client.GetAsync("/api/things/t1");
         await Assert.That(read.StatusCode).IsEqualTo(HttpStatusCode.OK);
@@ -1257,7 +1258,7 @@ public class PackOracleTests {
 
         using var extended = await oracle.Client.PostAsync(
             "/api/slots/a/extend", new StringContent("{}", Encoding.UTF8, "application/json"));
-        await Assert.That((int)extended.StatusCode).IsEqualTo(200).Because(await extended.Content.ReadAsStringAsync());
+        await Assert.That((int)extended.StatusCode).IsEqualTo(204).Because(await extended.Content.ReadAsStringAsync());
 
         using var read = await oracle.Client.GetAsync("/api/slots/a");
         await Assert.That((int)read.StatusCode).IsEqualTo(200);
@@ -1285,7 +1286,7 @@ public class PackOracleTests {
 
         using var joined = await oracle.Client.PostAsync(
             "/api/students/a@b/join", new StringContent("""{"CourseId":42}""", Encoding.UTF8, "application/json"));
-        await Assert.That((int)joined.StatusCode).IsEqualTo(200).Because(await joined.Content.ReadAsStringAsync());
+        await Assert.That((int)joined.StatusCode).IsEqualTo(204).Because(await joined.Content.ReadAsStringAsync());
 
         using var read = await oracle.Client.GetAsync("/api/students/a@b");
         await Assert.That(read.StatusCode).IsEqualTo(HttpStatusCode.OK);
@@ -1315,7 +1316,7 @@ public class PackOracleTests {
         await Assert.That((int)day.StatusCode).IsEqualTo(201).Because(await day.Content.ReadAsStringAsync());
         using var attended = await oracle.Client.PostAsync(
             "/api/students/a@b/attend", new StringContent("""{"DayId":"2026-01-05"}""", Encoding.UTF8, "application/json"));
-        await Assert.That((int)attended.StatusCode).IsEqualTo(200).Because(await attended.Content.ReadAsStringAsync());
+        await Assert.That((int)attended.StatusCode).IsEqualTo(204).Because(await attended.Content.ReadAsStringAsync());
         using var absentDay = await oracle.Client.PostAsync(
             "/api/students/a@b/attend", new StringContent("{}", Encoding.UTF8, "application/json"));
         await Assert.That((int)absentDay.StatusCode).IsEqualTo(404).Because(await absentDay.Content.ReadAsStringAsync());

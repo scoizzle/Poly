@@ -39,15 +39,15 @@ public class InvoicingSampleTests {
 
         await Seed(oracle);
         using (var added = await Post(oracle, $"{Invoice}/addline", """{"Description":"Work","Quantity":4,"UnitPrice":150.25}"""))
-            await ExpectStatus(added, 200);
+            await ExpectStatus(added, 204);
         using (var issued = await Post(oracle, $"{Invoice}/issue", "{}"))
-            await ExpectStatus(issued, 200);
+            await ExpectStatus(issued, 204);
         using (var first = await Post(oracle, $"{Invoice}/recordpayment", """{"Reference":"W1","Amount":300}"""))
-            await ExpectStatus(first, 200);
+            await ExpectStatus(first, 204);
         using (var second = await Post(oracle, $"{Invoice}/recordpayment", """{"Reference":"W2","Amount":301}"""))
-            await ExpectStatus(second, 200);
+            await ExpectStatus(second, 204);
         using (var closed = await Post(oracle, $"{Invoice}/close", "{}"))
-            await ExpectStatus(closed, 200);
+            await ExpectStatus(closed, 204);
 
         await AssertInvoice(oracle, balance: 0m, payments: ["W1", "W2"], stage: "Paid");
     }
@@ -73,9 +73,9 @@ public class InvoicingSampleTests {
             await ExpectProblem(zero, 400, "Range", "Invoice.AddLine.InvoiceLine.Quantity", null);
 
         using (var added = await Post(oracle, $"{Invoice}/addline", """{"Description":"Work","Quantity":4,"UnitPrice":150.25}"""))
-            await ExpectStatus(added, 200);
+            await ExpectStatus(added, 204);
         using (var issued = await Post(oracle, $"{Invoice}/issue", "{}"))
-            await ExpectStatus(issued, 200);
+            await ExpectStatus(issued, 204);
         using (var late = await Post(oracle, $"{Invoice}/addline", """{"Description":"Late","Quantity":1,"UnitPrice":1}"""))
             await ExpectProblem(late, 409, "Stage", "Invoice.AddLine", "Draft");
 
@@ -84,7 +84,7 @@ public class InvoicingSampleTests {
         await AssertInvoice(oracle, balance: 601m, payments: []);
 
         using (var paid = await Post(oracle, $"{Invoice}/recordpayment", """{"Reference":"W2","Amount":600}"""))
-            await ExpectStatus(paid, 200);
+            await ExpectStatus(paid, 204);
         using (var close = await Post(oracle, $"{Invoice}/close", "{}"))
             await ExpectProblem(close, 422, "Policy", "Invoice.Close", "Settled");
         using (var cancel = await Post(oracle, $"{Invoice}/cancel", "{}"))
@@ -111,7 +111,7 @@ public class InvoicingSampleTests {
         await using var changed = await PackOracle.BootAsync(new PackOracleDomain("Invoicing", relaxed, "/api/customers"));
         await Seed(changed);
         using var answer = await IssueOverCreditLimit(changed);
-        await ExpectStatus(answer, 200);
+        await ExpectStatus(answer, 204);
         await AssertInvoice(changed, stage: "Issued");
     }
 
@@ -130,7 +130,7 @@ public class InvoicingSampleTests {
     /// <summary>One line of 2 x 600 (a total of 1200) against a credit limit of 1000, then issue.</summary>
     private static async Task<HttpResponseMessage> IssueOverCreditLimit(PackOracle oracle) {
         using (var added = await Post(oracle, $"{Invoice}/addline", """{"Description":"Work","Quantity":2,"UnitPrice":600}"""))
-            await ExpectStatus(added, 200);
+            await ExpectStatus(added, 204);
         return await Post(oracle, $"{Invoice}/issue", "{}");
     }
 

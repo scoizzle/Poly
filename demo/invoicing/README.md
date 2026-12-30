@@ -48,7 +48,7 @@ Now edit the rule:
 WithinCreditLimit: policy { Total <= customer CreditLimit * 1.5 }
 ```
 
-Rebuild and rerun (`dotnet run --project demo/invoicing ...`). The same issue now returns `200`.
+Rebuild and rerun (`dotnet run --project demo/invoicing ...`). The same issue now returns `204`.
 
 A policy edit like this runs against the existing `invoicing.db`. A change to stored shape does not:
 adding a field to an entity makes the host refuse to start against the old database, with a message

@@ -104,39 +104,42 @@ public sealed class HttpContractEmitterTests {
             await Assert.That(operation.Request).IsEqualTo(route.RequestDto);
             await Assert.That(operation.PathParameters.Select(parameter => parameter.Name).ToList())
                 .IsEquivalentTo(route.RouteParameters);
-            await Assert.That(operation.SuccessStatus).IsEqualTo(route.Kind == ApiRouteKind.Create ? 201 : 200);
+            var expectedStatus = route.Kind == ApiRouteKind.Create ? 201
+                : route.Kind == ApiRouteKind.Action && operation.Response is null ? 204
+                : 200;
+            await Assert.That(operation.SuccessStatus).IsEqualTo(expectedStatus);
         }
 
-        var list = model.Operations.Single(operation => operation.OperationId == "ListOrdersAsync");
+        var list = model.Operations.Single(operation => operation.OperationId == "OrdersListOrdersAsync");
         await Assert.That(list.Path).IsEqualTo("/api/orders");
         await Assert.That(list.Response).IsEqualTo("IReadOnlyList<OrderReadDto>");
 
-        var detail = model.Operations.Single(operation => operation.OperationId == "GetOrderAsync");
+        var detail = model.Operations.Single(operation => operation.OperationId == "OrdersGetOrderAsync");
         await Assert.That(detail.Path).IsEqualTo("/api/orders/{id}");
         await Assert.That(detail.Response).IsEqualTo("OrderReadDto?");
         await Assert.That(detail.NotFoundNullCode).IsEqualTo("orders.order_not_found");
         await Assert.That(detail.PathParameters.Single().Name).IsEqualTo("id");
         await Assert.That(detail.PathParameters.Single().Type).IsEqualTo("string");
 
-        var create = model.Operations.Single(operation => operation.OperationId == "CreateOrderAsync");
+        var create = model.Operations.Single(operation => operation.OperationId == "OrdersCreateOrderAsync");
         await Assert.That(create.Method).IsEqualTo("POST");
         await Assert.That(create.Request).IsEqualTo("OrderDto");
         await Assert.That(create.Response).IsEqualTo("Order");
         await Assert.That(create.SuccessStatus).IsEqualTo(201);
 
-        var childList = model.Operations.Single(operation => operation.OperationId == "ListOrderLinesAsync");
+        var childList = model.Operations.Single(operation => operation.OperationId == "OrdersListOrderLinesAsync");
         await Assert.That(childList.Path).IsEqualTo("/api/orders/{id}/lines");
         await Assert.That(childList.Response).IsEqualTo("IReadOnlyList<LineReadDto>");
 
-        var childDetail = model.Operations.Single(operation => operation.OperationId == "GetOrderLineAsync");
+        var childDetail = model.Operations.Single(operation => operation.OperationId == "OrdersGetOrderLineAsync");
         await Assert.That(childDetail.Response).IsEqualTo("LineReadDto?");
         await Assert.That(childDetail.NotFoundNullCode).IsEqualTo("orders.line_not_found");
 
-        var record = model.Operations.Single(operation => operation.OperationId == "RecordAsync");
+        var record = model.Operations.Single(operation => operation.OperationId == "OrdersOrderRecordAsync");
         await Assert.That(record.Request).IsEqualTo("RecordDto");
         await Assert.That(record.Response).IsNull();
 
-        var freeze = model.Operations.Single(operation => operation.OperationId == "FreezeAsync");
+        var freeze = model.Operations.Single(operation => operation.OperationId == "OrdersOrderFreezeAsync");
         await Assert.That(freeze.Request).IsNull();
         await Assert.That(freeze.Response).IsNull();
 
@@ -208,7 +211,7 @@ public sealed class HttpContractEmitterTests {
         var manifestOperations = manifestRoot.GetProperty("operations").EnumerateArray().ToList();
         await Assert.That(manifestOperations.Count).IsEqualTo(model.Operations.Count);
         var detailJson = manifestOperations.Single(operation =>
-            operation.GetProperty("operationId").GetString() == "GetOrderAsync");
+            operation.GetProperty("operationId").GetString() == "OrdersGetOrderAsync");
         await Assert.That(detailJson.GetProperty("notFoundNull").GetString()).IsEqualTo("orders.order_not_found");
         await Assert.That(detailJson.GetProperty("errors").GetProperty("404").GetString()).IsEqualTo("Problem");
         await Assert.That(detailJson.TryGetProperty("request", out _)).IsFalse();
@@ -312,7 +315,7 @@ public sealed class HttpContractEmitterTests {
         await Assert.That(contracts).Contains("public sealed record Problem");
         await Assert.That(contracts).Contains("public sealed class PolyApiException : global::System.Exception");
         await Assert.That(client).Contains("public sealed class PolyApiClient");
-        await Assert.That(client).Contains("public async global::System.Threading.Tasks.Task<OrderReadDto?> GetOrderAsync(string id, global::System.Threading.CancellationToken cancellationToken = default)");
+        await Assert.That(client).Contains("public async global::System.Threading.Tasks.Task<OrderReadDto?> OrdersGetOrderAsync(string id, global::System.Threading.CancellationToken cancellationToken = default)");
         await Assert.That(client).Contains("global::System.Net.HttpStatusCode.NotFound");
         await Assert.That(client).Contains("orders.order_not_found");
         await Assert.That(client).Contains("new global::System.Text.Json.Serialization.JsonStringEnumConverter()");
@@ -343,7 +346,7 @@ public sealed class HttpContractEmitterTests {
         await Assert.That(compiled.Succeeded).IsTrue().Because(string.Join("; ",
             compiled.Diagnostics.Select(diagnostic => $"{diagnostic.Code}: {diagnostic.Message}")));
         var model = HttpContractModel.FromCatalog(compiled.Documents.Single().Catalog!, "Named")!;
-        var create = model.Operations.Single(operation => operation.OperationId == "CreateProjectAsync");
+        var create = model.Operations.Single(operation => operation.OperationId == "NamedCreateProjectAsync");
         await Assert.That(create.Response).IsEqualTo("ProjectReadDto");
     }
 
@@ -381,5 +384,368 @@ public sealed class HttpContractEmitterTests {
             ("ApiClient.g.cs", client),
         ]);
         await Assert.That(string.Join("\n", diagnostics.Select(diagnostic => diagnostic.ToString()))).IsEqualTo("");
+    }
+
+    [Test]
+    public async Task VoidAction_Declares204Bodyless_AndHostReturnsNoContent() {
+        var compiled = Compile();
+        var orders = Document(compiled, "orders.poly");
+        var model = HttpContractModel.FromCatalog(orders.Catalog!, "Orders")!;
+
+        var freeze = model.Operations.Single(operation => operation.OperationId == "OrdersOrderFreezeAsync");
+        await Assert.That(freeze.SuccessStatus).IsEqualTo(204);
+        await Assert.That(freeze.Response).IsNull();
+        var record = model.Operations.Single(operation => operation.OperationId == "OrdersOrderRecordAsync");
+        await Assert.That(record.SuccessStatus).IsEqualTo(204);
+        var addLine = model.Operations.Single(operation => operation.OperationId == "OrdersOrderAddLineAsync");
+        await Assert.That(addLine.SuccessStatus).IsEqualTo(200);
+        await Assert.That(addLine.Response).IsEqualTo("Line");
+
+        var program = orders.Files.Single(file => file.FileName == "Program.cs").Source;
+        await Assert.That(program).Contains("return Results.NoContent();");
+        await Assert.That(program).DoesNotContain("Results.Ok(\"ok\")");
+
+        var files = HttpContractEmitter.Plan([model]);
+        using var manifest = JsonDocument.Parse(FileText(files, HttpContractEmitter.OperationsPath));
+        var freezeJson = manifest.RootElement.GetProperty("operations").EnumerateArray()
+            .Single(operation => operation.GetProperty("operationId").GetString() == "OrdersOrderFreezeAsync");
+        await Assert.That(freezeJson.GetProperty("successStatus").GetInt32()).IsEqualTo(204);
+        await Assert.That(freezeJson.TryGetProperty("response", out _)).IsFalse();
+
+        using var openApi = JsonDocument.Parse(FileText(files, HttpContractEmitter.OpenApiPath));
+        var postFreeze = openApi.RootElement.GetProperty("paths").GetProperty("/api/orders/{id}/freeze").GetProperty("post");
+        var responses = postFreeze.GetProperty("responses");
+        await Assert.That(responses.TryGetProperty("204", out var noContent)).IsTrue();
+        await Assert.That(noContent.TryGetProperty("content", out _)).IsFalse();
+        await Assert.That(responses.TryGetProperty("200", out _)).IsFalse();
+
+        var client = FileText(files, HttpContractEmitter.ClientPath);
+        await Assert.That(client).Contains("public async global::System.Threading.Tasks.Task OrdersOrderFreezeAsync(");
+    }
+
+    [Test]
+    public async Task ConstraintsDefaultsAndNotFoundNull_CarryIntoManifestAndOpenApi() {
+        const string dsl = """
+            domain Catalog
+            uses sqlite
+            uses http
+
+            public enum Tier { Basic, Pro }
+
+            Item: entity key(Id) {
+              Id: Text length(3, 12) pattern("^[A-Z]+$")
+              Name: Text length(2, 40)
+              Code: Text pattern("^[A-Z]{2}-[0-9]+$")
+              Quantity: Number default(0) range(0, 500)
+              Price: Decimal default(1.5) range(0, 999)
+              Active: Boolean default(true)
+              Note: Text default("none")
+              Tier: Text default("tier")
+              Level: Tier default(Basic)
+              Freeze: action { assign Name to "frozen" }
+            }
+            """;
+        var compiled = HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)
+            .Compile([new WorkspaceDocument("catalog.poly", dsl)]);
+        await Assert.That(compiled.Succeeded).IsTrue().Because(string.Join("; ",
+            compiled.Diagnostics.Select(diagnostic => $"{diagnostic.Code}: {diagnostic.Message}")));
+        var model = HttpContractModel.FromCatalog(compiled.Documents.Single().Catalog!, "Catalog")!;
+        var files = HttpContractEmitter.Plan([model]);
+
+        using var manifest = JsonDocument.Parse(FileText(files, HttpContractEmitter.OperationsPath));
+        var manifestRoot = manifest.RootElement;
+        var itemJson = manifestRoot.GetProperty("types").EnumerateArray()
+            .Single(type => type.GetProperty("name").GetString() == "Item");
+        var itemProperties = itemJson.GetProperty("properties").EnumerateArray()
+            .ToDictionary(property => property.GetProperty("name").GetString()!, property => property);
+        await Assert.That(itemProperties["name"].GetProperty("constraints").GetProperty("minLength").GetInt32()).IsEqualTo(2);
+        await Assert.That(itemProperties["name"].GetProperty("constraints").GetProperty("maxLength").GetInt32()).IsEqualTo(40);
+        await Assert.That(itemProperties["code"].GetProperty("constraints").GetProperty("pattern").GetString())
+            .IsEqualTo("^[A-Z]{2}-[0-9]+$");
+        await Assert.That(itemProperties["quantity"].GetProperty("constraints").GetProperty("minimum").GetInt64()).IsEqualTo(0);
+        await Assert.That(itemProperties["quantity"].GetProperty("constraints").GetProperty("maximum").GetInt64()).IsEqualTo(500);
+        await Assert.That(itemProperties["price"].GetProperty("constraints").GetProperty("maximum").GetDecimal()).IsEqualTo(999m);
+
+        var quantityDefault = itemProperties["quantity"].GetProperty("default");
+        var priceDefault = itemProperties["price"].GetProperty("default");
+        await Assert.That(quantityDefault.ValueKind).IsEqualTo(JsonValueKind.Number);
+        await Assert.That(quantityDefault.GetRawText()).IsEqualTo("0");
+        await Assert.That(priceDefault.ValueKind).IsEqualTo(JsonValueKind.Number);
+        await Assert.That(priceDefault.GetRawText()).IsEqualTo("1.5");
+        await Assert.That(itemProperties["active"].GetProperty("default").GetBoolean()).IsTrue();
+        await Assert.That(itemProperties["note"].GetProperty("default").GetString()).IsEqualTo("none");
+        await Assert.That(itemProperties["tier"].GetProperty("default").GetString()).IsEqualTo("tier");
+        await Assert.That(itemProperties["level"].GetProperty("default").GetString()).IsEqualTo("Basic");
+
+        var detailJson = manifestRoot.GetProperty("operations").EnumerateArray()
+            .Single(operation => operation.TryGetProperty("notFoundNull", out _));
+        var notFoundNull = detailJson.GetProperty("notFoundNull").GetString()!;
+        await Assert.That(notFoundNull).IsEqualTo("catalog.item_not_found");
+        var pathParameter = detailJson.GetProperty("pathParameters").EnumerateArray().Single();
+        await Assert.That(pathParameter.GetProperty("constraints").GetProperty("minLength").GetInt32()).IsEqualTo(3);
+        await Assert.That(pathParameter.GetProperty("constraints").GetProperty("maxLength").GetInt32()).IsEqualTo(12);
+        await Assert.That(pathParameter.GetProperty("constraints").GetProperty("pattern").GetString()).IsEqualTo("^[A-Z]+$");
+
+        using var openApi = JsonDocument.Parse(FileText(files, HttpContractEmitter.OpenApiPath));
+        var schemas = openApi.RootElement.GetProperty("components").GetProperty("schemas");
+        var itemSchema = schemas.GetProperty("Item").GetProperty("properties");
+        await Assert.That(itemSchema.GetProperty("name").GetProperty("minLength").GetInt32()).IsEqualTo(2);
+        await Assert.That(itemSchema.GetProperty("name").GetProperty("maxLength").GetInt32()).IsEqualTo(40);
+        await Assert.That(itemSchema.GetProperty("code").GetProperty("pattern").GetString())
+            .IsEqualTo("^[A-Z]{2}-[0-9]+$");
+        await Assert.That(itemSchema.GetProperty("quantity").GetProperty("minimum").GetInt64()).IsEqualTo(0);
+        await Assert.That(itemSchema.GetProperty("quantity").GetProperty("maximum").GetInt64()).IsEqualTo(500);
+        await Assert.That(itemSchema.GetProperty("quantity").GetProperty("default").GetInt64()).IsEqualTo(0);
+        await Assert.That(itemSchema.GetProperty("price").GetProperty("default").GetDecimal()).IsEqualTo(1.5m);
+        await Assert.That(itemSchema.GetProperty("note").GetProperty("default").GetString()).IsEqualTo("none");
+        await Assert.That(itemSchema.GetProperty("tier").GetProperty("default").GetString()).IsEqualTo("tier");
+        await Assert.That(itemSchema.GetProperty("level").GetProperty("default").GetString()).IsEqualTo("Basic");
+        var readRequired = schemas.GetProperty("ItemReadDto").GetProperty("required").EnumerateArray()
+            .Select(name => name.GetString()!).ToList();
+        foreach (var expected in new[] { "id", "name", "code", "quantity", "price", "active", "note", "tier", "level" })
+            await Assert.That(readRequired).Contains(expected);
+
+        var createDtoSchema = schemas.GetProperty("ItemDto").GetProperty("properties");
+        var nullableName = createDtoSchema.GetProperty("name");
+        await Assert.That(nullableName.GetProperty("type").EnumerateArray().Select(value => value.GetString()!).ToList())
+            .IsEquivalentTo(["string", "null"]);
+        await Assert.That(nullableName.TryGetProperty("anyOf", out _)).IsFalse();
+        await Assert.That(nullableName.GetProperty("minLength").GetInt32()).IsEqualTo(2);
+        await Assert.That(nullableName.GetProperty("maxLength").GetInt32()).IsEqualTo(40);
+
+        var detailOperation = openApi.RootElement.GetProperty("paths")
+            .EnumerateObject()
+            .SelectMany(path => path.Value.EnumerateObject()
+                .Where(method => method.Value.ValueKind == JsonValueKind.Object
+                    && method.Value.TryGetProperty("operationId", out var id)
+                    && id.GetString() == detailJson.GetProperty("operationId").GetString())
+                .Select(method => method.Value))
+            .Single();
+        await Assert.That(detailOperation.GetProperty("x-poly-notFoundNull").GetString()).IsEqualTo(notFoundNull);
+        var parameterSchema = detailOperation.GetProperty("parameters").EnumerateArray().Single()
+            .GetProperty("schema");
+        await Assert.That(parameterSchema.GetProperty("minLength").GetInt32()).IsEqualTo(3);
+        await Assert.That(parameterSchema.GetProperty("maxLength").GetInt32()).IsEqualTo(12);
+        await Assert.That(parameterSchema.GetProperty("pattern").GetString()).IsEqualTo("^[A-Z]+$");
+
+        var contracts = FileText(files, HttpContractEmitter.ContractsPath);
+        var client = FileText(files, HttpContractEmitter.ClientPath);
+        await Assert.That(contracts).Contains("public decimal? Price { get; init; } = 1.5m;");
+        await Assert.That(contracts).Contains("public long? Quantity { get; init; } = 0;");
+        await Assert.That(contracts).Contains("public string? Note { get; init; } = \"none\";");
+        await Assert.That(contracts).Contains("public string? Tier { get; init; } = \"tier\";");
+        await Assert.That(contracts).Contains("public Tier? Level { get; init; } = global::Poly.Generated.Client.Tier.Basic;");
+        await Assert.That(contracts).Contains("public bool? Active { get; init; } = true;");
+        await Assert.That(contracts).DoesNotContain("public long Quantity { get; init; } = 0;");
+        await Assert.That(contracts).DoesNotContain("public decimal Price { get; init; } = 1.5m;");
+        var diagnostics = ExportedCSharp.CompileWithWarningsAsErrors("CatalogContractClient", [
+            ("ApiContracts.g.cs", contracts),
+            ("ApiClient.g.cs", client),
+        ]);
+        await Assert.That(string.Join("\n", diagnostics.Select(diagnostic => diagnostic.ToString()))).IsEqualTo("");
+
+        var problems = OpenApi31Problems(openApi.RootElement);
+        await Assert.That(string.Join("\n", problems)).IsEqualTo("");
+    }
+
+    [Test]
+    public async Task NestedReadDtoNavigation_IsNullableInGeneratedHostManifestOpenApiAndClient() {
+        var compiled = Compile();
+        var orders = Document(compiled, "orders.poly");
+        var model = HttpContractModel.FromCatalog(orders.Catalog!, "Orders")!;
+
+        var lineReadDto = model.Types.Single(type => type.Name == "LineReadDto");
+        var orderProperty = lineReadDto.Properties.Single(property => property.Name == "order");
+        await Assert.That(orderProperty.Type).IsEqualTo("OrderReadDto?");
+
+        var files = HttpContractEmitter.Plan([model]);
+        using var manifest = JsonDocument.Parse(FileText(files, HttpContractEmitter.OperationsPath));
+        var manifestLine = manifest.RootElement.GetProperty("types").EnumerateArray()
+            .Single(type => type.GetProperty("name").GetString() == "LineReadDto");
+        var manifestOrder = manifestLine.GetProperty("properties").EnumerateArray()
+            .Single(property => property.GetProperty("name").GetString() == "order");
+        await Assert.That(manifestOrder.GetProperty("type").GetString()).IsEqualTo("OrderReadDto?");
+
+        using var openApi = JsonDocument.Parse(FileText(files, HttpContractEmitter.OpenApiPath));
+        var lineSchema = openApi.RootElement.GetProperty("components").GetProperty("schemas").GetProperty("LineReadDto");
+        var orderSchema = lineSchema.GetProperty("properties").GetProperty("order");
+        var alternatives = orderSchema.GetProperty("anyOf").EnumerateArray().ToList();
+        await Assert.That(alternatives.Any(schema =>
+            schema.TryGetProperty("type", out var type) && type.GetString() == "null")).IsTrue();
+        await Assert.That(alternatives.Any(schema =>
+            schema.TryGetProperty("$ref", out var reference)
+            && reference.GetString() == "#/components/schemas/OrderReadDto")).IsTrue();
+        await Assert.That(lineSchema.TryGetProperty("required", out var required)).IsTrue();
+        var requiredNames = required.EnumerateArray().Select(name => name.GetString()!).ToList();
+        await Assert.That(requiredNames.Contains("order")).IsFalse();
+        await Assert.That(requiredNames).IsEquivalentTo(["id", "qty"]);
+
+        var contracts = FileText(files, HttpContractEmitter.ContractsPath);
+        await Assert.That(contracts).Contains("public OrderReadDto? Order { get; init; }");
+        var generatedDtos = orders.Files.Single(file => file.FileName.EndsWith("Dtos.cs", StringComparison.Ordinal)).Source;
+        await Assert.That(generatedDtos).Contains("public LineReadDto(string id, long qty, OrderReadDto? order)");
+    }
+
+    private static IReadOnlyList<string> OpenApi31Problems(JsonElement root) {
+        var problems = new List<string>();
+        var allowedTypes = new HashSet<string>(StringComparer.Ordinal) {
+            "string", "number", "integer", "boolean", "array", "object", "null",
+        };
+        if (root.ValueKind != JsonValueKind.Object) {
+            problems.Add("document is not an object");
+            return problems;
+        }
+        if (!root.TryGetProperty("openapi", out var version)
+            || version.ValueKind != JsonValueKind.String
+            || !version.GetString()!.StartsWith("3.1.", StringComparison.Ordinal))
+            problems.Add("openapi version is not 3.1.x");
+        if (!root.TryGetProperty("info", out var info)
+            || info.ValueKind != JsonValueKind.Object
+            || !info.TryGetProperty("title", out _) || !info.TryGetProperty("version", out _))
+            problems.Add("info does not carry title and version");
+        var schemaRefs = new List<string>();
+        void WalkSchema(JsonElement schema, string location) {
+            if (schema.ValueKind != JsonValueKind.Object) {
+                problems.Add($"{location}: schema is not an object");
+                return;
+            }
+            if (schema.TryGetProperty("$ref", out var reference)) {
+                if (reference.ValueKind != JsonValueKind.String
+                    || !reference.GetString()!.StartsWith("#/components/schemas/", StringComparison.Ordinal))
+                    problems.Add($"{location}: invalid $ref");
+                else
+                    schemaRefs.Add(reference.GetString()!);
+                return;
+            }
+            if (schema.TryGetProperty("type", out var type)) {
+                if (type.ValueKind == JsonValueKind.String) {
+                    if (!allowedTypes.Contains(type.GetString()!))
+                        problems.Add($"{location}: invalid type '{type.GetString()}'");
+                }
+                else if (type.ValueKind == JsonValueKind.Array) {
+                    var values = type.EnumerateArray().Select(item => item.GetString()).ToList();
+                    if (values.Count == 0 || values.Any(value => value is null || !allowedTypes.Contains(value))
+                        || values.Distinct(StringComparer.Ordinal).Count() != values.Count)
+                        problems.Add($"{location}: invalid type array");
+                }
+                else {
+                    problems.Add($"{location}: type is neither string nor array");
+                }
+            }
+            if (schema.TryGetProperty("items", out var items))
+                WalkSchema(items, location + ".items");
+            if (schema.TryGetProperty("properties", out var properties)) {
+                if (properties.ValueKind != JsonValueKind.Object) problems.Add($"{location}: properties is not an object");
+                else {
+                    foreach (var property in properties.EnumerateObject())
+                        WalkSchema(property.Value, location + ".properties." + property.Name);
+                }
+            }
+            if (schema.TryGetProperty("required", out var required)) {
+                if (required.ValueKind != JsonValueKind.Array
+                    || required.EnumerateArray().Any(item => item.ValueKind != JsonValueKind.String))
+                    problems.Add($"{location}: required is not a string array");
+            }
+            foreach (var keyword in new[] { "minLength", "maxLength" }) {
+                if (schema.TryGetProperty(keyword, out var bound)
+                    && (bound.ValueKind != JsonValueKind.Number || !bound.TryGetInt32(out var number) || number < 0))
+                    problems.Add($"{location}: invalid {keyword}");
+            }
+            foreach (var keyword in new[] { "minimum", "maximum" }) {
+                if (schema.TryGetProperty(keyword, out var bound) && bound.ValueKind != JsonValueKind.Number)
+                    problems.Add($"{location}: invalid {keyword}");
+            }
+            if (schema.TryGetProperty("pattern", out var pattern) && pattern.ValueKind != JsonValueKind.String)
+                problems.Add($"{location}: invalid pattern");
+            foreach (var keyword in new[] { "anyOf", "oneOf" }) {
+                if (!schema.TryGetProperty(keyword, out var alternatives))
+                    continue;
+                if (alternatives.ValueKind != JsonValueKind.Array || alternatives.GetArrayLength() == 0) {
+                    problems.Add($"{location}: invalid {keyword}");
+                    continue;
+                }
+                var index = 0;
+                foreach (var alternative in alternatives.EnumerateArray())
+                    WalkSchema(alternative, $"{location}.{keyword}[{index++}]");
+            }
+        }
+
+        var operationIds = new HashSet<string>(StringComparer.Ordinal);
+        if (!root.TryGetProperty("paths", out var paths) || paths.ValueKind != JsonValueKind.Object) {
+            problems.Add("paths is not an object");
+        }
+        else {
+            foreach (var path in paths.EnumerateObject()) {
+                if (!path.Name.StartsWith('/')) problems.Add($"path '{path.Name}' does not start with '/'");
+                if (path.Value.ValueKind != JsonValueKind.Object) {
+                    problems.Add($"path '{path.Name}' is not an object");
+                    continue;
+                }
+                foreach (var method in path.Value.EnumerateObject()) {
+                    if (method.Name is not ("get" or "put" or "post" or "delete" or "patch" or "head" or "options" or "trace"))
+                        continue;
+                    var location = $"{method.Name} {path.Name}";
+                    var operation = method.Value;
+                    if (!operation.TryGetProperty("operationId", out var operationId)
+                        || operationId.ValueKind != JsonValueKind.String
+                        || string.IsNullOrEmpty(operationId.GetString()))
+                        problems.Add($"{location}: missing operationId");
+                    else if (!operationIds.Add(operationId.GetString()!))
+                        problems.Add($"{location}: duplicate operationId");
+                    if (!operation.TryGetProperty("responses", out var responses)
+                        || responses.ValueKind != JsonValueKind.Object
+                        || !responses.EnumerateObject().Any())
+                        problems.Add($"{location}: missing responses");
+                    else {
+                        foreach (var response in responses.EnumerateObject()) {
+                            if (response.Name != "default"
+                                && (response.Name.Length != 3 || !response.Name.All(char.IsDigit)))
+                                problems.Add($"{location}: invalid response key '{response.Name}'");
+                            if (response.Value.ValueKind != JsonValueKind.Object
+                                || !response.Value.TryGetProperty("description", out var description)
+                                || description.ValueKind != JsonValueKind.String)
+                                problems.Add($"{location}: response '{response.Name}' lacks description");
+                            if (response.Value.TryGetProperty("content", out var content)) {
+                                if (content.ValueKind != JsonValueKind.Object)
+                                    problems.Add($"{location}: response '{response.Name}' content is not an object");
+                                else {
+                                    foreach (var media in content.EnumerateObject()) {
+                                        if (!media.Value.TryGetProperty("schema", out var mediaSchema))
+                                            problems.Add($"{location}: media '{media.Name}' lacks schema");
+                                        else
+                                            WalkSchema(mediaSchema, $"{location}.{response.Name}.{media.Name}");
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (operation.TryGetProperty("requestBody", out var requestBody)
+                        && requestBody.TryGetProperty("content", out var requestContent)) {
+                        foreach (var media in requestContent.EnumerateObject()) {
+                            if (!media.Value.TryGetProperty("schema", out var requestSchema))
+                                problems.Add($"{location}: request media '{media.Name}' lacks schema");
+                            else
+                                WalkSchema(requestSchema, $"{location}.requestBody.{media.Name}");
+                        }
+                    }
+                }
+            }
+        }
+        JsonElement schemas = default;
+        if (!root.TryGetProperty("components", out var components)
+            || !components.TryGetProperty("schemas", out schemas)
+            || schemas.ValueKind != JsonValueKind.Object) {
+            problems.Add("components.schemas is not an object");
+        }
+        else {
+            foreach (var schema in schemas.EnumerateObject())
+                WalkSchema(schema.Value, "components.schemas." + schema.Name);
+        }
+        foreach (var reference in schemaRefs.Distinct(StringComparer.Ordinal)) {
+            var name = reference["#/components/schemas/".Length..];
+            if (schemas.ValueKind != JsonValueKind.Object || !schemas.TryGetProperty(name, out _))
+                problems.Add($"unresolved schema reference '{reference}'");
+        }
+        return problems;
     }
 }

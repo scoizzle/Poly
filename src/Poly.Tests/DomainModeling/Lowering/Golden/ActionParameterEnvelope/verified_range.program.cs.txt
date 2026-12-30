@@ -71,7 +71,7 @@ app.MapPost("/api/gauges/{id}/setlevel", async (int id, SetLevelDto dto, TDbCtx 
         var result = await actions.SetLevelAsync(id, dto.V).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            return Results.Ok("ok");
+            return Results.NoContent();
         }
         else
         {
@@ -96,7 +96,7 @@ app.MapPost("/api/gauges/{id}/setpeak", async (int id, SetPeakDto dto, TDbCtx db
         var result = await actions.SetPeakAsync(id, dto.V).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            return Results.Ok("ok");
+            return Results.NoContent();
         }
         else
         {
@@ -121,7 +121,7 @@ app.MapPost("/api/gauges/{id}/surge", async (int id, TDbCtx db, GaugeActions act
         var result = await actions.SurgeAsync(id).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            return Results.Ok("ok");
+            return Results.NoContent();
         }
         else
         {

@@ -127,19 +127,32 @@ each its own compilation unit; with no path and piped stdin, stdin is one docume
 - **HTTP contracts:** when a directory workspace contains at least one `uses http` domain,
   `poly build <dir> --out <out>` also writes at the output root `ApiContract/operations.json`
   (versioned operation manifest: `version` 1, `namespace` `Poly.Generated.Client`, `types` with
-  ordered properties, and `operations` with `operationId`, `domain`, `method`, `path`,
-  `pathParameters`, `request`, `response`, `successStatus`, `errors` for 400/401/403/404/409/422/500
-  and `notFoundNull`), `ApiContract/openapi.json` (OpenAPI 3.1.0; when two domains mount the same
-  method and path it is split into per-domain `ApiContract/openapi.<Domain>.json` so keys stay
-  unique), and `ApiClient/` (a `net11.0` `PolyApiClient` project with `ApiContracts.g.cs` in
-  namespace `Poly.Generated.Client` and an injected `HttpClient`, a `CancellationToken` on every
-  method, `JsonSerializerDefaults.Web` with `JsonStringEnumConverter` (matching the host's enum
-  wire format), framework types written `global::`-qualified so domain type names cannot shadow
-  them, and `PolyApiException(StatusCode, Problem)`; a detail route returns null on 404 only for its
+  ordered properties carrying language-neutral JSON `default` values and `constraints`
+  (`minLength`, `maxLength`, `minimum`, `maximum`, `pattern`), and `operations` with a stable
+  `operationId`, `domain`, `method`, `path`, `pathParameters`, `request`, `response`,
+  `successStatus` (`201` create, `204` bodyless void action, `200` read or valued action),
+  `errors` for 400/401/403/404/409/422/500 and `notFoundNull`), `ApiContract/openapi.json`
+  (OpenAPI 3.1.0 matching the manifest, carrying the same constraints and defaults, `x-poly-domain`
+  and `x-poly-notFoundNull`, with System.Text.Json-style nullability: `type: [T, "null"]` for
+  inline schemas and `$ref` + null `anyOf` only where a reference requires it; when two domains
+  mount the same method and path it is split into per-domain `ApiContract/openapi.<Domain>.json`
+  so keys stay unique), and `ApiClient/` (a `net11.0` `PolyApiClient` project with
+  `ApiContracts.g.cs` in namespace `Poly.Generated.Client` and an injected `HttpClient`, a
+  `CancellationToken` on every method, `JsonSerializerDefaults.Web` with
+  `JsonStringEnumConverter` (matching the host's enum wire format), framework types written
+  `global::`-qualified so domain type names cannot shadow them, and
+  `PolyApiException(StatusCode, Problem)`; a detail route returns null on 404 only for its
   declared `notFoundNull` stable problem code, which the generated detail routes emit as the
-  `Problem` extension `code`). The files are deterministic, emitted only for workspaces with
-  HTTP domains, tracked in `poly-workspace.manifest`, and `PolyWorkspace.slnx` lists
-  `ApiClient/ApiClient.csproj`.
+  `Problem` extension `code`). Operation ids are always qualified deterministically as
+  `<DomainStem><Lineage>Async` — the domain stem plus the operation's own entity/action lineage
+  (`OrdersGetOrderAsync`, `OrdersListOrderLinesAsync`, `OrdersOrderFreezeAsync`) — so adding an
+  unrelated domain or a colliding action never renames an existing client method; a collision
+  that cannot be avoided by lineage fails the build instead of adding an unstable suffix. Void action
+  endpoints return `204 No Content` (`Results.NoContent()`). One read DTO serves both root and
+  nested projections, so to-one navigation properties are nullable across the generated host DTO,
+  manifest, OpenAPI and client, matching the `null` nested projections serialize. The files are
+  deterministic, emitted only for workspaces with HTTP domains, tracked in
+  `poly-workspace.manifest`, and `PolyWorkspace.slnx` lists `ApiClient/ApiClient.csproj`.
 - **`--target <id>`** is the host target forwarded to the compile. Known targets: `posix`. Any
   other id, including a wrong-case spelling, is `DSL0005` and the message lists the known
   targets. It is a host fact, never read from a `uses` line. A package that declares targets

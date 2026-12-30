@@ -29,6 +29,7 @@ public sealed class PersistenceEmitLibrary : IDomainLibrary, ILibrarySelectionRu
         _ = builder.StorageTypeMaps;
         builder.AddAnalyzer(new StoragePass());
         builder.AddAnalyzer(new PersistenceSurfacePass());
+        builder.AddAnalyzer(new GuardSqlPass());
         builder.AddConstraintCompiler(new UniqueConstraintCompiler(Id));
         if (_contributor is not null) {
             builder.AddArtifactContributor(_contributor);

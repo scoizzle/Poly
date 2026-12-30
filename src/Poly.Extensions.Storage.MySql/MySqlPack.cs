@@ -27,6 +27,7 @@ public sealed class MySqlLibrary : IDomainLibrary, IStoreVendorLibrary, ILibrary
         builder.AddStorageConvention(new MySqlUniqueKeyConvention());
         builder.AddAnalyzer(new StoragePass());
         builder.AddAnalyzer(new PersistenceSurfacePass());
+        builder.AddAnalyzer(new GuardSqlPass());
         builder.AddConstraintCompiler(new UniqueConstraintCompiler(Id));
         if (_contributor is not null)
             builder.AddArtifactContributor(_contributor);

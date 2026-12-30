@@ -218,11 +218,10 @@ public sealed partial class MinimalApiGenerator {
             && effectConditions.Count == 0)
             return null;
 
-        var parameterEntities = ParameterEntitiesOf(definition);
+        var actionPlan = RequireGuardSqlActionPlan(entity, definition);
         var usedParameterNames = GuardLocalNames(definition, reservedNames);
-        var normalizedDateTimes = new List<NormalizedDateTimeParameter>();
-        var parameterValues = BuildPolicyParameterValues(
-            definition, parameterEntities, usedParameterNames, normalizedDateTimes);
+        var render = BuildGuardRenderContext(actionPlan, usedParameterNames);
+        var normalizedDateTimes = render.NormalizedDateTimes.ToList();
         // A term the entity method never evaluates, or one the handler already decides in SQL (an aggregate fact
         // the facts method takes), loads nothing.
         var skipped = new HashSet<DomainExpression>(
@@ -233,7 +232,6 @@ public sealed partial class MinimalApiGenerator {
         IReadOnlySet<DomainExpression> vacuous = skipped;
         var ignored = new HashSet<DomainExpression>(vacuous, Poly.Interpretation.ReferenceEqualityComparer.Instance);
         var collectionLoads = new Dictionary<string, CollectionLoadAccumulator>(StringComparer.Ordinal);
-        var subject = new Variable("x");
         foreach (var spec in GuardSpecs(entity, resolved, entryPlan)) {
             if (spec.Expression is null)
                 continue;
@@ -242,7 +240,7 @@ public sealed partial class MinimalApiGenerator {
             if (RootCollectionReferences(entity, spec.Expression).Count == 0)
                 continue;
             if (TryDeriveCollectionIncludes(
-                    entity, spec.Expression, subject, parameterValues, parameterEntities,
+                    entity, spec.Expression, actionPlan, render,
                     collectionLoads, usedParameterNames, vacuous, out var termLoads, out var termIgnored)) {
                 foreach (var node in termIgnored)
                     ignored.Add(node);
@@ -260,7 +258,7 @@ public sealed partial class MinimalApiGenerator {
                 if (references.Count == 0 || references.Any(mutated.Contains))
                     continue;
                 if (TryDeriveCollectionIncludes(
-                        entity, condition, subject, parameterValues, parameterEntities,
+                        entity, condition, actionPlan, render,
                         collectionLoads, usedParameterNames, vacuous: decided, out var termLoads, out var termIgnored)) {
                     foreach (var node in termIgnored)
                         effectIgnored.Add(node);
@@ -319,9 +317,8 @@ public sealed partial class MinimalApiGenerator {
     private bool TryDeriveCollectionIncludes(
         Entity rootEntity,
         DomainExpression expression,
-        Node rootSubject,
-        IReadOnlyDictionary<string, SqlValue> parameterValues,
-        IReadOnlyDictionary<string, Entity> parameterEntities,
+        SqlGuardActionPlan actionPlan,
+        SqlGuardRenderContext render,
         Dictionary<string, CollectionLoadAccumulator> globalLoads,
         HashSet<string> usedParameterNames,
         IReadOnlySet<DomainExpression>? vacuous,
@@ -363,14 +360,14 @@ public sealed partial class MinimalApiGenerator {
             if (accumulator.Unfiltered)
                 return true;
             var predicate = TryTranslateGuardCollectionBody(
-                rootEntity, rootSubject, target, accumulator.Item, body, parameterValues, parameterEntities);
+                actionPlan, render, target, accumulator.Item, body);
             if (predicate is null && allowPartialConjunction) {
                 // any/none over a conjunction only needs every row that can satisfy the whole body.
                 // Filtering by the conjunction's translatable terms keeps a superset of matching rows,
                 // so the entity action still evaluates the exact guard over loaded rows. A row limit
                 // on that superset could keep only rows that fail the rest of the body.
                 predicate = TryTranslateGuardCollectionConjunction(
-                    rootEntity, rootSubject, target, accumulator.Item, body, parameterValues, parameterEntities);
+                    actionPlan, render, target, accumulator.Item, body);
                 takeBound = null;
             }
             if (predicate is null)
@@ -420,9 +417,9 @@ public sealed partial class MinimalApiGenerator {
                 return false;
             if (ContainsCollectionRead(rootEntity, other, new HashSet<string>(StringComparer.Ordinal)))
                 return false;
-            var translated = TryTranslateGuardValue(rootEntity, rootSubject, other, parameterValues, parameterEntities);
+            var translated = TryRenderGuardValue(actionPlan, render, rootEntity.Name, other);
             // EF cannot translate a filtered include's row limit correlated to the root row.
-            if (translated is null || translated.Kind != SqlValueKind.Integer || translated.Nullable
+            if (translated is null || translated.Kind != SqlGuardValueKind.Integer || translated.Nullable
                 || translated.Node is Member)
                 return false;
             var plusOne = kind is ComparisonKind.Equal or ComparisonKind.NotEqual
@@ -601,14 +598,26 @@ public sealed partial class MinimalApiGenerator {
         return true;
     }
 
-    private Node? TryTranslateGuardCollectionConjunction(
-        Entity rootEntity,
-        Node rootSubject,
+    private Node? TryTranslateGuardCollectionBody(
+        SqlGuardActionPlan actionPlan,
+        SqlGuardRenderContext render,
         Entity targetEntity,
         Node targetSubject,
-        DomainExpression expression,
-        IReadOnlyDictionary<string, SqlValue> parameterValues,
-        IReadOnlyDictionary<string, Entity> parameterEntities) {
+        DomainExpression expression) {
+        var translation = actionPlan.FindTranslation(
+            targetEntity.Name, SqlGuardTranslationKind.Predicate, expression);
+        if (translation?.Predicate is not { } predicate)
+            return null;
+        var itemName = targetSubject is Parameter parameter ? parameter.Name : null;
+        return render.Render(predicate, itemName);
+    }
+
+    private Node? TryTranslateGuardCollectionConjunction(
+        SqlGuardActionPlan actionPlan,
+        SqlGuardRenderContext render,
+        Entity targetEntity,
+        Node targetSubject,
+        DomainExpression expression) {
         var conjuncts = new List<DomainExpression>();
         CollectConjuncts(expression, conjuncts);
         if (conjuncts.Count < 2)
@@ -616,7 +625,7 @@ public sealed partial class MinimalApiGenerator {
         Node? combined = null;
         foreach (var conjunct in conjuncts) {
             var translated = TryTranslateGuardCollectionBody(
-                rootEntity, rootSubject, targetEntity, targetSubject, conjunct, parameterValues, parameterEntities);
+                actionPlan, render, targetEntity, targetSubject, conjunct);
             if (translated is null)
                 continue;
             combined = combined is null ? translated : new SN.And(combined, translated);

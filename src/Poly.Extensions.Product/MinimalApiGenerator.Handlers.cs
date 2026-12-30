@@ -1417,7 +1417,9 @@ public sealed partial class MinimalApiGenerator {
         Node BuildKeyPredicate(Node row) => declaredKey is { Count: > 0 }
             ? DeclaredKeyPredicate(declaredKey, keySpecs.Select(spec => (spec.ParamName, spec.Type, spec.Property!)).ToList(), row)
             : RouteKeyPredicate(entity, store, key, row, new Variable(keyParamNames[0]));
-        var predicate = policy is null ? null : TryTranslatePolicyPredicate(entity, x, policy.Expression);
+        var predicate = policy is null
+            ? null
+            : GuardSqlPlan.FindPolicyPlan(entity, policy)?.Translation.Predicate;
         if (predicate is not null && !IsAsyncEntityMethod(entity.Name, policyName)) {
             _handlersNeedLinq = true;
             // One no-tracking scalar query answers both existence and the policy value: null means no

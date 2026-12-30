@@ -1,6 +1,7 @@
 using System.Text.Json;
 
 using Poly.Mcp.Tools;
+using Poly.Tests.DomainModeling.Analysis;
 
 namespace Poly.Tests.Mcp;
 
@@ -150,6 +151,46 @@ public class DomainFactsTests {
         await Assert.That(json).Contains("inline:Demo.Run.Published");
         await Assert.That(json).Contains("\"carriedFields\":[");
         await Assert.That(json).Contains("\"observableKind\":\"Stage\"");
+    }
+
+    [Test]
+    public async Task GetDomainAnalysis_AndOverview_ExposeNonSqlGuardRefusals() {
+        var (sessionId, _) = McpTestTools.Store.Create("GuardRefusals");
+        var dsl = McpTestTools.Surface.Define(sessionId, GuardSqlPassTests.RefusalFixture);
+        if (!dsl.Success)
+            throw new InvalidOperationException(string.Join("; ", dsl.Findings.Select(f => f.Message).Concat([dsl.Summary])));
+
+        var response = McpTestTools.Query.GetDomainAnalysis(sessionId);
+        await Assert.That(response.Success).IsTrue();
+        var data = (AnalysisData)response.Data!;
+        await Assert.That(data.SqlGuardRefusals).IsNotNull();
+        var reasons = data.SqlGuardRefusals!.Select(f => f.ReasonKind).ToHashSet();
+        await Assert.That(reasons).Contains("DateTimeParameterComparison");
+        await Assert.That(reasons).Contains("CompositeEquality");
+        await Assert.That(reasons).Contains("StringCollation");
+        await Assert.That(reasons).Contains("StringLength");
+        await Assert.That(reasons).Contains("ArithmeticOverflow");
+
+        var date = data.SqlGuardRefusals!.First(f =>
+            f.ReasonKind == "DateTimeParameterComparison" && f.ActionName == "DateCompare");
+        await Assert.That(date.EntityName).IsEqualTo("Ledger");
+        await Assert.That(date.SiteKind).IsEqualTo("ActionPolicy");
+        await Assert.That(date.ElementPath).Contains("DateCompare");
+        await Assert.That(date.Message).Contains("DateTime comparison");
+        await Assert.That(data.SqlGuardRefusals!.Any(f =>
+            f.SiteKind == "AggregateFact" && f.ActionName == "DateCompare"
+            && f.ReasonKind == "DateTimeParameterComparison")).IsTrue();
+
+        var json = JsonSerializer.Serialize(response);
+        await Assert.That(json).Contains("\"sqlGuardRefusals\":[");
+        await Assert.That(json).Contains("\"reasonKind\":\"DateTimeParameterComparison\"");
+        await Assert.That(json).Contains("\"reasonKind\":\"ArithmeticOverflow\"");
+
+        var overview = (DomainOverviewData)McpTestTools.Query.GetDomainOverview(sessionId).Data!;
+        await Assert.That(overview.SqlGuardRefusals).IsNotNull();
+        await Assert.That(overview.SqlGuardRefusals!.Select(f => f.ReasonKind).ToHashSet()).Contains("CompositeEquality");
+        await Assert.That(JsonSerializer.Serialize(McpTestTools.Query.GetDomainOverview(sessionId)))
+            .Contains("\"sqlGuardRefusals\":[");
     }
 
     [Test]

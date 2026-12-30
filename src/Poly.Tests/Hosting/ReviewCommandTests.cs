@@ -4,6 +4,7 @@ using Poly.Extensions.CSharp.Roslyn;
 using Poly.Extensions.Ingestion;
 using Poly.Hosting;
 using Poly.Tests.Ingestion;
+using Poly.Tests.DomainModeling.Analysis;
 
 namespace Poly.Tests.Hosting;
 
@@ -225,6 +226,43 @@ public class ReviewCommandTests {
         await Assert.That(textRun.Out).Contains("commit-group  commit-group boundary:Producer.Run.Published");
         await Assert.That(textRun.Out).Contains("reason=");
         await Assert.That(textRun.Out).Contains("requiresCycleBackstop=True");
+    }
+
+    [Test]
+    public async Task Outline_Poly_ExposesNonSqlGuardRefusalsWithTypedReasonsAndPaths() {
+        var dir = HostingTestSupport.TempDir();
+        var file = Write(dir, "refusals.poly", GuardSqlPassTests.RefusalFixture);
+
+        var jsonRun = Run(["outline", file, "--format", "json"]);
+        await Assert.That(jsonRun.Exit).IsEqualTo(0).Because(jsonRun.Err);
+        var items = JsonNode.Parse(jsonRun.Out)!.AsArray();
+        var refusals = items.Where(item => (string)item!["kind"]! == "sql-guard-refusal").ToList();
+        await Assert.That(refusals.Count).IsGreaterThanOrEqualTo(5);
+        var reasons = refusals.Select(item => (string)item!["reasonKind"]!).ToHashSet();
+        await Assert.That(reasons).Contains("DateTimeParameterComparison");
+        await Assert.That(reasons).Contains("CompositeEquality");
+        await Assert.That(reasons).Contains("StringCollation");
+        await Assert.That(reasons).Contains("StringLength");
+        await Assert.That(reasons).Contains("ArithmeticOverflow");
+
+        var date = refusals.Single(item =>
+            (string)item!["reasonKind"]! == "DateTimeParameterComparison"
+            && (string?)item["actionName"] == "DateCompare"
+            && (string?)item["siteKind"] == "ActionPolicy");
+        await Assert.That((string)date!["entityName"]!).IsEqualTo("Ledger");
+        await Assert.That((string)date["guardName"]!).Contains("none entries where due");
+        await Assert.That((string)date["elementPath"]!).Contains("DateCompare");
+        await Assert.That((string)date["message"]!).Contains("DateTime comparison");
+        await Assert.That(refusals.Any(item =>
+            (string?)item!["siteKind"] == "AggregateFact"
+            && (string?)item["actionName"] == "DateCompare"
+            && (string?)item["reasonKind"] == "DateTimeParameterComparison")).IsTrue();
+
+        var textRun = Run(["outline", file]);
+        await Assert.That(textRun.Exit).IsEqualTo(0).Because(textRun.Err);
+        await Assert.That(textRun.Out).Contains("sql-guard-refusal");
+        await Assert.That(textRun.Out).Contains("reason=DateTimeParameterComparison");
+        await Assert.That(textRun.Out).Contains("reason=ArithmeticOverflow");
     }
 
     [Test]

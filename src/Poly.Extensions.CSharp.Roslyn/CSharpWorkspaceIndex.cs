@@ -146,6 +146,15 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
             }
             _states[project.Name] = new(project, settings, documents, globals, external);
         }
+        foreach (var project in _projects) {
+            foreach (var reference in project.ProjectReferences) {
+                if (!_byName.ContainsKey(reference))
+                    continue;
+                if (!_dependents.TryGetValue(reference, out var dependents))
+                    _dependents[reference] = dependents = [];
+                dependents.Add(project.Name);
+            }
+        }
         span?.SetTag("documents", loadedDocuments);
         span?.SetTag("references", _referenceByPath.Count);
     }
@@ -155,23 +164,25 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
             return false;
         using var span = PolyTracing.Start("query.impact.parse");
         span?.SetTag("project", state.Project.Name);
-        var added = false;
         var parsed = 0;
+        var addedTree = false;
         foreach (var document in state.Documents) {
             cancellationToken.ThrowIfCancellationRequested();
             if (state.TreeByFile.ContainsKey(document.File))
                 continue;
-            if (ParseDocument(state, document, cancellationToken)) {
-                added = true;
+            if (ParseDocument(state, document, cancellationToken, invalidate: false)) {
                 parsed++;
+                addedTree = true;
             }
         }
+        if (addedTree)
+            InvalidateCompilationsAfterParse(state.Project.Name);
         span?.SetTag("documents", parsed);
         span?.SetTag("documents.total", state.Documents.Count);
-        return added;
+        return addedTree;
     }
 
-    private bool ParseDocument(ProjectState state, RawDocument document, CancellationToken cancellationToken) {
+    private bool ParseDocument(ProjectState state, RawDocument document, CancellationToken cancellationToken, bool invalidate = true) {
         if (state.TreeByFile.ContainsKey(document.File))
             return false;
         var tree = CSharpSyntaxTree.ParseText(SourceText.From(document.Text), state.Settings.Parse, document.File,
@@ -190,6 +201,8 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         }
         state.TreeByFile[document.File] = tree;
         state.ParsedTrees.Add(tree);
+        if (invalidate)
+            InvalidateCompilationsAfterParse(state.Project.Name);
         lock (_cacheGate) {
             _searchCache.Clear();
             _searchCacheOrder.Clear();
@@ -197,15 +210,31 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         return true;
     }
 
-    private void EnsureParsedClosure(string projectName, CancellationToken cancellationToken, ref bool added) {
+    private void InvalidateCompilationsAfterParse(string projectName) {
+        if (_compilations.Count == 0)
+            return;
+        var pending = new Stack<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        pending.Push(projectName);
+        while (pending.TryPop(out var current)) {
+            if (!seen.Add(current))
+                continue;
+            _compilations.Remove(current);
+            if (!_dependents.TryGetValue(current, out var dependents))
+                continue;
+            foreach (var dependent in dependents)
+                pending.Push(dependent);
+        }
+    }
+
+    private void EnsureParsedClosure(string projectName, CancellationToken cancellationToken) {
         var pending = new Stack<string>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         pending.Push(projectName);
         while (pending.TryPop(out var current)) {
             if (!seen.Add(current) || !_states.TryGetValue(current, out var state))
                 continue;
-            if (ParseAllDocuments(state, cancellationToken))
-                added = true;
+            ParseAllDocuments(state, cancellationToken);
             foreach (var referenced in state.Project.ProjectReferences) {
                 if (_states.ContainsKey(referenced))
                     pending.Push(referenced);
@@ -500,16 +529,12 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         IReadOnlyList<string> nameTokens = DeclarationTokens(segment);
         if (nameTokens.Count == 0)
             nameTokens = tokens;
-        foreach (var token in nameTokens) {
-            if (ContainsIdentifier(text, token))
-                return true;
-        }
+        if (ContainsAnyIdentifier(text, nameTokens))
+            return true;
         // A too-complex document outside the declaration name still needs parsing when it mentions a
         // type or member of the query; the leading namespace token is the broadest and is skipped.
-        for (var i = tokens.Count > 1 ? 1 : 0; i < tokens.Count; i++) {
-            if (ContainsIdentifier(text, tokens[i]))
-                return true;
-        }
+        if (ContainsAnyIdentifier(text, tokens, tokens.Count > 1 ? 1 : 0))
+            return true;
         if ((segment.Equals("Item", StringComparison.Ordinal) || query.Contains("this[", StringComparison.OrdinalIgnoreCase))
             && text.Contains("this[", StringComparison.Ordinal))
             return true;
@@ -532,25 +557,6 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         var dot = trimmed.LastIndexOf('.');
         var segment = dot >= 0 ? trimmed[(dot + 1)..] : trimmed;
         return segment.Length == 0 ? null : segment;
-    }
-
-    private static bool ContainsAnyToken(string text, IReadOnlyList<string> tokens) {
-        foreach (var token in tokens) {
-            if (text.Contains(token, StringComparison.Ordinal))
-                return true;
-        }
-        return false;
-    }
-
-    private static bool ContainsAnyName(string text, HashSet<string> names) {
-        var candidates = names.Count > 1
-            ? names.Where(static name => name is not ("var" or "dynamic" or "nint" or "nuint"))
-            : names;
-        foreach (var name in candidates) {
-            if (text.Contains(name, StringComparison.Ordinal))
-                return true;
-        }
-        return false;
     }
 
     private static bool HasCandidateDeclaration(SyntaxTree tree, string query, CancellationToken cancellationToken) {
@@ -660,33 +666,16 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         return (matches, matchedProjects, candidates);
     }
 
-    private static bool TextMayHoldCandidate(string text, string lastName) {
-        var index = 0;
-        while (index < text.Length) {
-            if (!char.IsLetter(text[index]) && text[index] != '_') {
-                index++;
-                continue;
-            }
-            var start = index++;
-            while (index < text.Length && (char.IsLetterOrDigit(text[index]) || text[index] == '_'))
-                index++;
-            var length = index - start;
-            if (length == 0)
-                continue;
-            if (length == lastName.Length) {
-                if (text.AsSpan(start, length).Equals(lastName, StringComparison.Ordinal)
-                    || text.AsSpan(start, length).Equals(lastName, StringComparison.OrdinalIgnoreCase))
-                    return true;
-            }
-            if (length >= lastName.Length && length >= 3
-                && text.AsSpan(start, length).Contains(lastName, StringComparison.OrdinalIgnoreCase))
+    private static bool TextMayHoldCandidate(string text, string lastName) =>
+        VisitCodeIdentifiers(text, (start, length) => {
+            var identifier = text.AsSpan(start, length);
+            if (length == lastName.Length && identifier.Equals(lastName, StringComparison.OrdinalIgnoreCase))
                 return true;
-            if (length >= 3 && lastName.Length >= 3 && Math.Abs(length - lastName.Length) <= 3
-                && CSharpReviewQueries.CouldScoreCandidateName(text.Substring(start, length), lastName))
+            if (length >= lastName.Length && length >= 3 && identifier.Contains(lastName, StringComparison.OrdinalIgnoreCase))
                 return true;
-        }
-        return false;
-    }
+            return length >= 3 && lastName.Length >= 3 && Math.Abs(length - lastName.Length) <= 3
+                && CSharpReviewQueries.CouldScoreCandidateName(text.Substring(start, length), lastName);
+        });
 
     private static string CandidateSignature(SyntaxNode node, string name) => node switch {
         MethodDeclarationSyntax method => $"{name}({ParameterTypes(method.ParameterList)})",
@@ -857,17 +846,6 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
     }
 
     private List<string> DependentClosure(string declaringProject) {
-        if (_dependents.Count == 0) {
-            foreach (var project in _projects) {
-                foreach (var reference in project.ProjectReferences) {
-                    if (!_byName.ContainsKey(reference))
-                        continue;
-                    if (!_dependents.TryGetValue(reference, out var list))
-                        _dependents[reference] = list = [];
-                    list.Add(project.Name);
-                }
-            }
-        }
         var result = new List<string>();
         var queue = new Queue<string>();
         queue.Enqueue(declaringProject);
@@ -887,10 +865,7 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
     private CSharpCompilation GetCompilation(string project, CancellationToken cancellationToken = default) {
         if (_compilations.TryGetValue(project, out var existing))
             return existing;
-        var added = false;
-        EnsureParsedClosure(project, cancellationToken, ref added);
-        if (added)
-            _compilations.Clear();
+        EnsureParsedClosure(project, cancellationToken);
         return BuildCompilation(project, cancellationToken);
     }
 
@@ -1113,18 +1088,149 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         return false;
     }
 
-    private static bool ContainsIdentifier(string text, string name) {
+    private static bool ContainsIdentifier(string text, string name) =>
+        VisitCodeIdentifiers(text, (start, length) => text.AsSpan(start, length).Equals(name, StringComparison.Ordinal));
+
+    private static bool ContainsAnyIdentifier(string text, IReadOnlyList<string> names, int startIndex = 0) {
+        if (startIndex >= names.Count)
+            return false;
+        return VisitCodeIdentifiers(text, (start, length) => {
+            var identifier = text.AsSpan(start, length);
+            for (var i = startIndex; i < names.Count; i++) {
+                if (identifier.Equals(names[i], StringComparison.Ordinal))
+                    return true;
+            }
+            return false;
+        });
+    }
+
+    private static bool ContainsAnyName(string text, HashSet<string> names) {
+        var lookup = names.GetAlternateLookup<ReadOnlySpan<char>>();
+        var skipInferenceKeywords = names.Count > 1;
+        return VisitCodeIdentifiers(text, (start, length) => {
+            var identifier = text.AsSpan(start, length);
+            if (skipInferenceKeywords && (identifier.SequenceEqual("var") || identifier.SequenceEqual("dynamic")
+                || identifier.SequenceEqual("nint") || identifier.SequenceEqual("nuint")))
+                return false;
+            return lookup.Contains(identifier);
+        });
+    }
+
+    /// <summary>
+    /// Walks identifiers in C# code, skipping comments, preprocessor directives, character literals and
+    /// ordinary/verbatim/raw string literals. Interpolated strings are scanned as code (their holes hold
+    /// code and literal text can only add a false positive), so the scan never hides a reference.
+    /// </summary>
+    private static bool VisitCodeIdentifiers(string text, Func<int, int, bool> visit) {
         var index = 0;
-        while ((index = text.IndexOf(name, index, StringComparison.Ordinal)) >= 0) {
-            var before = index == 0 || !IsIdentifierPart(text[index - 1]);
-            var afterIndex = index + name.Length;
-            var after = afterIndex >= text.Length || !IsIdentifierPart(text[afterIndex]);
-            if (before && after)
-                return true;
-            index += name.Length;
+        while (index < text.Length) {
+            var current = text[index];
+            if (current == '/' && index + 1 < text.Length) {
+                if (text[index + 1] == '/') {
+                    index += 2;
+                    while (index < text.Length && text[index] is not ('\n' or '\r'))
+                        index++;
+                    continue;
+                }
+                if (text[index + 1] == '*') {
+                    index += 2;
+                    while (index + 1 < text.Length && !(text[index] == '*' && text[index + 1] == '/'))
+                        index++;
+                    index = index + 1 < text.Length ? index + 2 : text.Length;
+                    continue;
+                }
+            }
+            if (current == '#' && (index == 0 || text[index - 1] is '\n' or '\r')) {
+                index++;
+                while (index < text.Length && text[index] is not ('\n' or '\r'))
+                    index++;
+                continue;
+            }
+            var verbatim = current == '@' && index + 1 < text.Length && text[index + 1] == '"';
+            var quote = current == '"' || verbatim;
+            if (quote) {
+                var interpolated = (current == '"' && index > 0 && text[index - 1] == '$')
+                    || (verbatim && index > 0 && text[index - 1] == '$');
+                if (interpolated) {
+                    index++;
+                    if (verbatim && index < text.Length && text[index] == '"')
+                        index++;
+                    continue;
+                }
+                if (current == '"' && text.AsSpan(index).StartsWith("\"\"\"")) {
+                    index += 3;
+                    while (index + 2 < text.Length && !(text[index] == '"' && text[index + 1] == '"' && text[index + 2] == '"'))
+                        index++;
+                    index = index + 2 < text.Length ? index + 3 : text.Length;
+                    continue;
+                }
+                if (verbatim)
+                    index++;
+                if (index < text.Length && text[index] == '"')
+                    index++;
+                while (index < text.Length) {
+                    if (verbatim) {
+                        if (text[index] == '"') {
+                            if (index + 1 < text.Length && text[index + 1] == '"') {
+                                index += 2;
+                                continue;
+                            }
+                            index++;
+                            break;
+                        }
+                    }
+                    else {
+                        if (text[index] == '\\') {
+                            index += 2;
+                            continue;
+                        }
+                        if (text[index] == '"') {
+                            index++;
+                            break;
+                        }
+                        if (text[index] is '\n' or '\r')
+                            break;
+                    }
+                    index++;
+                }
+                continue;
+            }
+            if (current == '\'') {
+                index++;
+                while (index < text.Length) {
+                    if (text[index] == '\\') {
+                        index += 2;
+                        continue;
+                    }
+                    if (text[index] == '\'') {
+                        index++;
+                        break;
+                    }
+                    if (text[index] is '\n' or '\r')
+                        break;
+                    index++;
+                }
+                continue;
+            }
+            if (IsIdentifierStart(current) || (current == '@' && index + 1 < text.Length && IsIdentifierStart(text[index + 1]))) {
+                if (current == '@')
+                    index++;
+                var start = index;
+                if (index < text.Length && IsIdentifierStart(text[index])) {
+                    index++;
+                    while (index < text.Length && IsIdentifierPart(text[index]))
+                        index++;
+                    if (visit(start, index - start))
+                        return true;
+                }
+                continue;
+            }
+            index++;
         }
         return false;
     }
+
+    private static bool IsIdentifierStart(char value) => char.IsLetter(value) || value == '_';
 
     private static bool IsIdentifierPart(char value) => char.IsLetterOrDigit(value) || value == '_';
 

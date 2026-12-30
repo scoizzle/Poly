@@ -210,6 +210,41 @@ public sealed class CrossDomainDirectCallAnalysisTests {
     }
 
     [Test]
+    public async Task RefParameter_LengthGuardsOnKeyMember_CreateInitializerVerifies() {
+        const string consumer = """
+            domain Consumer
+            uses authoring
+
+            Entry: entity {
+              Id: Text unique prefixed("e_")
+              label: Text length(1, 128)
+            }
+
+            Holder: entity {
+              Id: Text unique prefixed("h_")
+              entries: many Entry
+
+              Make: action (run: ProposalRef)
+                require Length(run.Id) > 0
+                require Length(run.Id) <= 128
+              {
+                create in entries {
+                  label: run.Id
+                }
+              }
+            }
+            """;
+        var result = Compile(("authoring.poly", Producer), ("consumer.poly", consumer));
+        var document = Document(result, "consumer.poly");
+        var findings = document.Diagnostics
+            .Where(d => d.Code is DomainModelDiagnosticCodes.ConstraintUndecided
+                or DomainModelDiagnosticCodes.EffectConstraintViolation)
+            .ToList();
+        await Assert.That(findings).IsEmpty()
+            .Because(string.Join(" | ", findings.Select(f => $"{f.Code}: {f.Message}")));
+    }
+
+    [Test]
     public async Task RefParameter_ForwardedToLocalAction_Compiles() {
         const string consumer = """
             domain Consumer

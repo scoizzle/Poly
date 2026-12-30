@@ -52,7 +52,7 @@ public class ProjectExportLoopTests {
         // The host stays up across two SDK builds.
         using var host = await PolyProcess.McpAsync(lifetime: TimeSpan.FromMinutes(9));
         await host.InitializeAsync();
-        var workspace = (await host.ToolAsync("poly_workspace", new JsonObject { ["name"] = "Billing" }))["state"]!["workspace"]!.GetValue<string>();
+        var workspace = (await host.ToolAsync("poly_check", new JsonObject()))["state"]!["workspace"]!.GetValue<string>();
         Task<JsonNode> Call(string tool, JsonObject arguments) {
             arguments["workspace"] = workspace;
             return host.ToolAsync(tool, arguments);

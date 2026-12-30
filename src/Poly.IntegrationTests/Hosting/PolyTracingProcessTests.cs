@@ -55,20 +55,19 @@ public class PolyTracingProcessTests {
         using var host = await PolyProcess.McpAsync(TimeSpan.FromSeconds(30), cancellationToken, options: ["--trace", "--trace-file", trace]);
         await host.InitializeAsync();
 
-        var workspaceAnswer = await host.ToolAsync("poly_workspace", new JsonObject { ["name"] = "Traced" });
-        var workspace = workspaceAnswer["state"]!["workspace"]!.GetValue<string>();
         var define = await host.ToolAsync("poly_define", new JsonObject {
-            ["workspace"] = workspace,
+            ["name"] = "Traced",
             ["poly"] = "domain Traced\nThing: entity {\n  Name: Text\n}\n",
         });
         await Assert.That(define["ok"]?.GetValue<bool>()).IsTrue().Because(define.ToJsonString());
+        var workspace = define["state"]!["workspace"]!.GetValue<string>();
         var simulate = await host.ToolAsync("poly_simulate", new JsonObject {
             ["workspace"] = workspace,
             ["steps"] = new JsonArray(JsonNode.Parse("""{"op":"create","entity":"Thing","properties":{"Name":"a"}}""")!),
         });
         await Assert.That(simulate["ok"]?.GetValue<bool>()).IsTrue().Because(simulate.ToJsonString());
-        var guide = await host.ToolAsync("poly_guide", new JsonObject { ["bogus"] = 1 });
-        await Assert.That(guide["errorCode"]?.GetValue<string>()).IsEqualTo("UNKNOWN_ARGUMENT");
+        var rejected = await host.ToolAsync("poly_check", new JsonObject { ["bogus"] = 1 });
+        await Assert.That(rejected["errorCode"]?.GetValue<string>()).IsEqualTo("UNKNOWN_ARGUMENT");
 
         List<JsonObject> rows = [];
         var deadline = DateTime.UtcNow.AddSeconds(10);
@@ -81,9 +80,9 @@ public class PolyTracingProcessTests {
                     rows = [];
                 }
             }
-            if (rows.Any(row => row["name"]?.GetValue<string>() == "mcp.poly_guide")
+            if (rows.Any(row => row["name"]?.GetValue<string>() == "mcp.poly_check")
                 && rows.Any(row => row["type"]?.GetValue<string>() == "summary"
-                    && row["rootName"]?.GetValue<string>() == "mcp.poly_guide"))
+                    && row["rootName"]?.GetValue<string>() == "mcp.poly_check"))
                 break;
             await Task.Delay(50, cancellationToken);
         }
@@ -92,22 +91,20 @@ public class PolyTracingProcessTests {
             rows.FirstOrDefault(row => row["name"]?.GetValue<string>() == name);
         static string? Tag(JsonObject span, string key) => span["tags"]?[key]?.GetValue<string>();
 
-        var workspaceSpan = Named(rows, "mcp.poly_workspace");
         var defineSpan = Named(rows, "mcp.poly_define");
         var simulateSpan = Named(rows, "mcp.poly_simulate");
-        var guideSpan = Named(rows, "mcp.poly_guide");
-        await Assert.That(workspaceSpan).IsNotNull();
+        var rejectedSpan = Named(rows, "mcp.poly_check");
         await Assert.That(defineSpan).IsNotNull();
         await Assert.That(simulateSpan).IsNotNull();
-        await Assert.That(guideSpan).IsNotNull();
+        await Assert.That(rejectedSpan).IsNotNull();
 
-        foreach (var span in new[] { workspaceSpan!, defineSpan!, simulateSpan!, guideSpan! })
+        foreach (var span in new[] { defineSpan!, simulateSpan!, rejectedSpan! })
             await Assert.That(span["parent"]).IsNull();
-        await Assert.That(Tag(workspaceSpan!, "tool.name")).IsEqualTo("poly_workspace");
-        await Assert.That(workspaceSpan!["tags"]?["ok"]?.GetValue<bool>()).IsTrue();
-        await Assert.That(Tag(defineSpan!, "workspace")).IsEqualTo(workspace);
-        await Assert.That(guideSpan!["status"]?.GetValue<string>()).IsEqualTo("error");
-        await Assert.That(Tag(guideSpan!, "error_code")).IsEqualTo("UNKNOWN_ARGUMENT");
+        await Assert.That(Tag(defineSpan!, "tool.name")).IsEqualTo("poly_define");
+        await Assert.That(defineSpan!["tags"]?["ok"]?.GetValue<bool>()).IsTrue();
+        await Assert.That(Tag(simulateSpan!, "workspace")).IsEqualTo(workspace);
+        await Assert.That(rejectedSpan!["status"]?.GetValue<string>()).IsEqualTo("error");
+        await Assert.That(Tag(rejectedSpan!, "error_code")).IsEqualTo("UNKNOWN_ARGUMENT");
 
         var defineId = defineSpan!["spanId"]!.GetValue<string>();
         var documentSpans = rows.Where(row => row["name"]?.GetValue<string>() == "compile.document").ToList();
@@ -128,13 +125,13 @@ public class PolyTracingProcessTests {
         await Assert.That(scenario!["tags"]?["steps"]?.GetValue<int>()).IsEqualTo(1);
 
         // The tool root's summary is already in the file while the MCP process is still running.
-        var guideSummary = rows.FirstOrDefault(row => row["type"]?.GetValue<string>() == "summary"
-            && row["rootName"]?.GetValue<string>() == "mcp.poly_guide");
-        await Assert.That(guideSummary).IsNotNull();
-        await Assert.That(guideSummary!["traceId"]?.GetValue<string>()).IsEqualTo(guideSpan!["traceId"]?.GetValue<string>());
-        await Assert.That(guideSummary["slowest"]!.AsArray().All(item => item!["tags"] is JsonObject)).IsTrue();
-        await Assert.That(guideSummary["byName"]!.AsArray().Any(item =>
-            item!["name"]?.GetValue<string>() == "mcp.poly_guide"
+        var rejectedSummary = rows.FirstOrDefault(row => row["type"]?.GetValue<string>() == "summary"
+            && row["rootName"]?.GetValue<string>() == "mcp.poly_check");
+        await Assert.That(rejectedSummary).IsNotNull();
+        await Assert.That(rejectedSummary!["traceId"]?.GetValue<string>()).IsEqualTo(rejectedSpan!["traceId"]?.GetValue<string>());
+        await Assert.That(rejectedSummary["slowest"]!.AsArray().All(item => item!["tags"] is JsonObject)).IsTrue();
+        await Assert.That(rejectedSummary["byName"]!.AsArray().Any(item =>
+            item!["name"]?.GetValue<string>() == "mcp.poly_check"
             && item["count"]?.GetValue<long>() == 1)).IsTrue();
     }
 
@@ -152,7 +149,7 @@ public class PolyTracingProcessTests {
         using var host = await PolyProcess.McpAsync(TimeSpan.FromSeconds(30), cancellationToken, options: ["--trace", "--trace-file", trace]);
         await host.InitializeAsync();
 
-        var workspaceAnswer = await host.ToolAsync("poly_workspace", new JsonObject { ["path"] = workspaceDir });
+        var workspaceAnswer = await host.ToolAsync("poly_define", new JsonObject { ["path"] = workspaceDir });
         var workspace = workspaceAnswer["state"]!["workspace"]!.GetValue<string>();
         await Assert.That(workspaceAnswer["ok"]?.GetValue<bool>()).IsTrue().Because(workspaceAnswer.ToJsonString());
         var simulate = await host.ToolAsync("poly_simulate", new JsonObject {
@@ -176,7 +173,7 @@ public class PolyTracingProcessTests {
             await Task.Delay(50, cancellationToken);
         }
 
-        var workspaceRoot = rows.FirstOrDefault(row => row["name"]?.GetValue<string>() == "mcp.poly_workspace"
+        var workspaceRoot = rows.FirstOrDefault(row => row["name"]?.GetValue<string>() == "mcp.poly_define"
             && row["parent"] is null);
         var simulateRoot = rows.FirstOrDefault(row => row["name"]?.GetValue<string>() == "mcp.poly_simulate"
             && row["parent"] is null);
@@ -199,7 +196,7 @@ public class PolyTracingProcessTests {
         await Assert.That(simulateSpan["tags"]?["step.results"]?.GetValue<int>() ?? -1).IsGreaterThanOrEqualTo(1);
 
         var summaries = rows.Where(row => row["type"]?.GetValue<string>() == "summary").ToList();
-        var workspaceSummary = summaries.FirstOrDefault(row => row["rootName"]?.GetValue<string>() == "mcp.poly_workspace");
+        var workspaceSummary = summaries.FirstOrDefault(row => row["rootName"]?.GetValue<string>() == "mcp.poly_define");
         var simulateSummary = summaries.FirstOrDefault(row => row["rootName"]?.GetValue<string>() == "mcp.poly_simulate");
         await Assert.That(workspaceSummary).IsNotNull();
         await Assert.That(simulateSummary).IsNotNull();
@@ -223,7 +220,7 @@ public class PolyTracingProcessTests {
         var trace = Path.Combine(dir, "shared.jsonl");
         using var host = await PolyProcess.McpAsync(TimeSpan.FromSeconds(30), cancellationToken, options: ["--trace-file", trace]);
         await host.InitializeAsync();
-        await host.ToolAsync("poly_guide", new JsonObject());
+        await host.ToolAsync("poly_check", new JsonObject());
 
         var run = await PolyProcess.RunAsync(new ChildSpec(PolyProcess.HostFiles("Poly").Dll, ["check", poly]) {
             Env = PolyProcess.Children.Env(new Dictionary<string, string?> { ["POLY_TRACE_FILE"] = trace }),

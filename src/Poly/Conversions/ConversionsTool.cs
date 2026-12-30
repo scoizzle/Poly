@@ -10,8 +10,9 @@ using Poly.Mcp;
 namespace Poly.Hosting.Conversions;
 
 /// <summary>
-/// Answers <c>poly_conversions</c> with the command's own query and JSON writer, a page at a time and within a
-/// <see cref="CodeRoot"/>. Nothing is kept between calls: each reads the files again.
+/// Answers the <c>poly conversions</c> command (and its request contract) with the command's own query and JSON
+/// writer, a page at a time and within a <see cref="CodeRoot"/>; the removed <c>poly_conversions</c> MCP tool used
+/// the same contract. Nothing is kept between calls: each reads the files again.
 /// </summary>
 internal sealed class ConversionsTool(ConversionQueries queries, CodeRoot root) {
     internal const int DefaultLimit = 100;

@@ -107,8 +107,7 @@ public class DataContractAnalyzeToolTests {
         var root = Fixture();
         var command = await Analyze(
             Path.Combine(root, "consumer"), "--schema", Path.Combine(root, "schema.sql"),
-            "--contract", Path.Combine(root, "map.json"), "--dimension", "Nullability",
-            "--table", "ODPT.REC", "--column", "NAME", "--json");
+            "--contract", Path.Combine(root, "map.json"), "--fact", "data-contract", "--json");
         await Assert.That(command.ExitCode).IsEqualTo(3).Because(command.Stderr);
         await Assert.That(command.Stderr).IsEmpty();
         var expected = JsonNode.Parse(command.Stdout)!.AsObject();
@@ -118,10 +117,8 @@ public class DataContractAnalyzeToolTests {
             var arguments = new JsonObject {
                 ["path"] = "consumer",
                 ["schema"] = new JsonArray("schema.sql"),
-                ["contract"] = "map.json",
-                ["dimension"] = new JsonArray("Nullability"),
-                ["table"] = new JsonArray("ODPT.REC"),
-                ["column"] = new JsonArray("NAME"),
+                ["filter"] = new JsonObject { ["fact"] = new JsonArray("data-contract") },
+                ["contracts"] = new JsonObject { ["contract"] = "map.json" },
             };
             var (isError, errorCode, body) = await CallAsync(host, arguments);
             await Assert.That(isError).IsFalse().Because(errorCode ?? "no error code");
@@ -129,15 +126,17 @@ public class DataContractAnalyzeToolTests {
             var actual = body!.AsObject();
             var findings = actual["findings"]!.AsArray();
             var diagnostics = actual["diagnostics"]!.AsArray();
-            await Assert.That(findings.Count).IsEqualTo(1);
-            await Assert.That(diagnostics.Count).IsEqualTo(1);
-            await Assert.That((string)findings[0]!["member"]!).IsEqualTo("Demo.Rec.Name");
-            await Assert.That((string)findings[0]!["factKind"]!).IsEqualTo("data-contract");
-            await Assert.That((string)findings[0]!["dimension"]!).IsEqualTo("Nullability");
-            await Assert.That((string)diagnostics[0]!["code"]!).IsEqualTo((string)findings[0]!["code"]!);
-            await Assert.That((string)diagnostics[0]!["message"]!).IsEqualTo((string)findings[0]!["message"]!);
-            await Assert.That((string)diagnostics[0]!["file"]!).IsEqualTo("Rec.cs");
-            await Assert.That((int)actual["page"]!["total"]!).IsEqualTo(1);
+            await Assert.That(findings.Count).IsEqualTo(3);
+            await Assert.That(diagnostics.Count).IsEqualTo(findings.Count);
+            var nameFinding = findings.Single(static finding => (string)finding!["member"]! == "Demo.Rec.Name")!;
+            await Assert.That((string)nameFinding["factKind"]!).IsEqualTo("data-contract");
+            await Assert.That((string)nameFinding["dimension"]!).IsEqualTo("Nullability");
+            for (var i = 0; i < findings.Count; i++) {
+                await Assert.That((string)diagnostics[i]!["code"]!).IsEqualTo((string)findings[i]!["code"]!);
+                await Assert.That((string)diagnostics[i]!["message"]!).IsEqualTo((string)findings[i]!["message"]!);
+                await Assert.That((string)diagnostics[i]!["file"]!).IsEqualTo("Rec.cs");
+            }
+            await Assert.That((int)actual["page"]!["total"]!).IsEqualTo(3);
             actual.Remove("page");
             await Assert.That(actual.ToJsonString()).IsEqualTo(expected.ToJsonString());
 
@@ -155,9 +154,11 @@ public class DataContractAnalyzeToolTests {
         var providerArguments = new JsonObject {
             ["path"] = "consumer",
             ["schema"] = new JsonArray("schema.sql"),
-            ["contract"] = "map.json",
-            ["providerPaths"] = new JsonArray("provider"),
-            ["fact"] = new JsonArray("data-contract"),
+            ["filter"] = new JsonObject { ["fact"] = new JsonArray("data-contract") },
+            ["contracts"] = new JsonObject {
+                ["contract"] = "map.json",
+                ["providerPaths"] = new JsonArray("provider"),
+            },
         };
         var (providerError, providerCode, providerBody) = await CallAsync(providerHost, providerArguments);
         await Assert.That(providerError).IsFalse().Because(providerCode ?? "no error code");
@@ -190,7 +191,8 @@ public class DataContractAnalyzeToolTests {
         }
 
         JsonObject WithContract(string contract) => new() {
-            ["path"] = "consumer", ["schema"] = new JsonArray("schema.sql"), ["contract"] = contract,
+            ["path"] = "consumer", ["schema"] = new JsonArray("schema.sql"),
+            ["contracts"] = new JsonObject { ["contract"] = contract },
         };
 
         await AssertRefused(WithContract("../" + Path.GetFileName(outside) + "/map.json"), "PATH_REFUSED");
@@ -203,15 +205,32 @@ public class DataContractAnalyzeToolTests {
             ["path"] = "consumer", ["schema"] = new JsonArray("schema.sql"),
         }, "INVALID_ARGUMENT");
         await AssertRefused(new JsonObject {
-            ["path"] = "consumer", ["contract"] = "map.json", ["dimension"] = new JsonArray("sideways"),
+            ["path"] = "consumer",
+            ["contracts"] = new JsonObject { ["contract"] = "map.json" },
+            ["filter"] = new JsonObject { ["dimension"] = new JsonArray("sideways") },
         }, "INVALID_ARGUMENT");
         await AssertRefused(new JsonObject {
-            ["path"] = "consumer", ["contract"] = "map.json", ["column"] = new JsonArray(" "),
+            ["path"] = "consumer",
+            ["contracts"] = new JsonObject { ["contract"] = "map.json" },
+            ["filter"] = new JsonObject { ["column"] = new JsonArray(" ") },
         }, "INVALID_ARGUMENT");
+        await AssertRefused(new JsonObject {
+            ["path"] = "consumer",
+            ["contracts"] = new JsonObject { ["contract"] = "map.json", ["table"] = new JsonArray("T") },
+        }, "INVALID_ARGUMENT");
+        await AssertRefused(new JsonObject {
+            ["path"] = "consumer",
+            ["contracts"] = new JsonObject { ["contract"] = "map.json" },
+            ["filter"] = new JsonObject { ["fact"] = new JsonArray() },
+        }, "INVALID_ARGUMENT");
+        await AssertRefused(new JsonObject {
+            ["path"] = "consumer", ["contract"] = "map.json",
+        }, "UNKNOWN_ARGUMENT");
 
         Write(root, "consumer/consumer.pks", "CREATE OR REPLACE PACKAGE consumer IS PROCEDURE P; END consumer; /");
         await AssertRefused(new JsonObject {
-            ["path"] = "consumer/consumer.pks", ["language"] = "plsql", ["contract"] = "map.json",
+            ["path"] = "consumer/consumer.pks", ["language"] = "plsql",
+            ["contracts"] = new JsonObject { ["contract"] = "map.json" },
         }, "INVALID_ARGUMENT");
     }
 
@@ -221,10 +240,10 @@ public class DataContractAnalyzeToolTests {
         using var host = await StartAsync(root);
         var command = await Analyze(
             Path.Combine(root, "consumer"), "--schema", Path.Combine(root, "schema.sql"),
-            "--contract", Path.Combine(root, "map.json"), "--json");
+            "--contract", Path.Combine(root, "map.json"), "--fact", "data-contract", "--json");
         await Assert.That(command.ExitCode).IsEqualTo(3).Because(command.Stderr);
         var expected = JsonNode.Parse(command.Stdout)!;
-        await Assert.That(expected["findings"]!.AsArray().Count).IsEqualTo(4);
+        await Assert.That(expected["findings"]!.AsArray().Count).IsEqualTo(3);
 
         var listedFindings = new JsonArray();
         var listedDiagnostics = new JsonArray();
@@ -234,7 +253,8 @@ public class DataContractAnalyzeToolTests {
             var arguments = new JsonObject {
                 ["path"] = "consumer",
                 ["schema"] = new JsonArray("schema.sql"),
-                ["contract"] = "map.json",
+                ["filter"] = new JsonObject { ["fact"] = new JsonArray("data-contract") },
+                ["contracts"] = new JsonObject { ["contract"] = "map.json" },
                 ["limit"] = 1,
                 ["cursor"] = cursor,
             };
@@ -250,7 +270,7 @@ public class DataContractAnalyzeToolTests {
             await Assert.That((string)diagnostics[0]!["message"]!).IsEqualTo((string)findings[0]!["message"]!);
             await Assert.That((int)page["page"]!["offset"]!).IsEqualTo(offset);
             await Assert.That((int)page["page"]!["count"]!).IsEqualTo(1);
-            await Assert.That((int)page["page"]!["total"]!).IsEqualTo(4);
+            await Assert.That((int)page["page"]!["total"]!).IsEqualTo(3);
             foreach (var finding in findings)
                 listedFindings.Add(finding!.DeepClone());
             foreach (var diagnostic in diagnostics)
@@ -259,7 +279,7 @@ public class DataContractAnalyzeToolTests {
             offset++;
         } while (cursor is not null);
 
-        await Assert.That(offset).IsEqualTo(4);
+        await Assert.That(offset).IsEqualTo(3);
         await Assert.That(listedFindings.ToJsonString()).IsEqualTo(expected["findings"]!.ToJsonString());
         await Assert.That(listedDiagnostics.ToJsonString()).IsEqualTo(expected["diagnostics"]!.ToJsonString());
     }

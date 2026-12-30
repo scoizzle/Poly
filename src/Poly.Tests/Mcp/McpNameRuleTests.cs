@@ -73,15 +73,15 @@ public class McpNameRuleTests {
     [Arguments("1Domain")]
     [Arguments("My-Domain")]
     [Arguments("stage")]
-    public async Task CreateDomainSession_WithNameTheDslRefuses_CreatesNoSession(string name) {
-        var response = Surface.Workspace(name: name);
+    public async Task DefineImplicit_WithNameTheDslRefuses_CreatesNoSession(string name) {
+        var harness = PolySurfaceHarness.New();
+        var response = harness.DefineImplicit(name: name, poly: "domain D\nA: entity { N: Text }\n");
 
         await Assert.That(response.Success).IsFalse();
         await Assert.That(response.Summary).Contains("is not a valid name");
         await Assert.That(response.Workspace).IsNull();
-        // Other tests create sessions in parallel, so look for this name rather than count sessions.
-        var created = McpTestTools.Store.ListSessions()
-            .Any(id => McpTestTools.Store.TryGet(id, out var state) && state.Domain.Name == name);
+        var created = harness.Store.ListSessions()
+            .Any(id => harness.Store.TryGet(id, out var state) && state.Domain.Name == name);
         await Assert.That(created).IsFalse();
     }
 }

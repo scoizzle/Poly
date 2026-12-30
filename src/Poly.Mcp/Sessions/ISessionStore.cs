@@ -44,6 +44,24 @@ internal interface ISessionStore {
         string sessionId,
         Func<Domain, DomainSession, AnalysisResult?, EvolutionResult> mutate);
 
+    /// <summary>The implicit default workspace id, when one has been created and still exists.</summary>
+    string? DefaultSessionId { get; }
+
+    /// <summary>Makes an existing session the implicit default workspace.</summary>
+    void SetDefaultSession(string sessionId);
+
+    /// <summary>Returns the implicit default workspace, creating it with <paramref name="domainName"/> when absent.</summary>
+    string GetOrCreateDefault(string domainName);
+
+    /// <summary>
+    /// Atomically installs <paramref name="candidateId"/> as the implicit default workspace. An existing
+    /// live default is kept unless it is a lazily-created read-only placeholder that
+    /// <paramref name="replaceExisting"/> accepts; otherwise the candidate is removed. Returns the winning
+    /// default id, its state and whether the candidate was installed.
+    /// </summary>
+    (string SessionId, McpSessionState State, bool Installed) TryInstallDefault(
+        string candidateId, Func<McpSessionState, bool> replaceExisting);
+
     /// <summary>All active session ids.</summary>
     IReadOnlyList<string> ListSessions();
 

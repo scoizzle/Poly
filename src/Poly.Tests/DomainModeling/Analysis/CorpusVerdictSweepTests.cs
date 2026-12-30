@@ -55,7 +55,7 @@ public class CorpusVerdictSweepTests {
 
     /// <summary>The document inside <c>poly_guide</c>'s quickstart: from its <c>domain</c> line to the first blank line.</summary>
     internal static string QuickstartDocument() {
-        var path = Path.Combine(GuideBlocks.RepoRoot(), "src", "Poly.Mcp", "Surface", "PolySurfaceTools.cs");
+        var path = Path.Combine(GuideBlocks.RepoRoot(), "src", "Poly.Mcp", "Surface", "PolySurfaceResources.cs");
         var lines = File.ReadAllLines(path);
         var start = Array.FindIndex(lines, l => Regex.IsMatch(l, @"^\s*domain Shop\s*$"));
         if (start < 0) throw new InvalidOperationException("The quickstart has no 'domain Shop' document.");

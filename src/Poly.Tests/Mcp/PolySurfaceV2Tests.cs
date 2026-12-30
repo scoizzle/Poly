@@ -14,8 +14,8 @@ using Poly.Tests.Hosting;
 namespace Poly.Tests.Mcp;
 
 /// <summary>
-/// Contract tests for the v2 surface: seven outcome tools, one envelope, explicit
-/// workspace handle, and the author → prove → export/simulate loop.
+/// Contract tests for the v2 surface: five outcome tools, one envelope, implicit
+/// default workspace with optional handles, and the author → prove → export/simulate loop.
 /// </summary>
 public class PolySurfaceV2Tests {
     private const string Valid = """
@@ -40,60 +40,195 @@ public class PolySurfaceV2Tests {
         new(McpTestTools.Store, NullLogger<PolySurfaceTools>.Instance);
 
     private static string Open(PolySurfaceTools surface, string name = "V2") {
-        var response = surface.Workspace(name: name);
-        return response.State!.Workspace;
+        _ = surface;
+        return McpTestTools.Store.Create(name).SessionId;
     }
 
     [Test]
-    public async Task Open_CreatesWorkspaceWithState() {
-        var surface = Surface();
-        var response = surface.Workspace(name: "Orders");
+    public async Task Define_WithoutWorkspace_CreatesImplicitDefaultAndReturnsHandle() {
+        var harness = PolySurfaceHarness.New();
 
-        await Assert.That(response.Ok).IsTrue();
-        await Assert.That(response.State).IsNotNull();
-        await Assert.That(response.State!.Model).IsEqualTo("Orders");
-        await Assert.That(response.State.Revision).IsEqualTo(0);
-        await Assert.That(response.Next.Any(n => n.StartsWith("poly_define", StringComparison.Ordinal))).IsTrue();
+        var response = harness.DefineImplicit(poly: Valid);
+
+        await Assert.That(response.Success).IsTrue().Because(response.Summary);
+        await Assert.That(response.Workspace).IsNotNull();
+        await Assert.That(response.Model).IsEqualTo("V2");
+        await Assert.That(response.Revision).IsEqualTo(1);
+        await Assert.That(response.Next.Any(n => n.StartsWith("poly_check(workspace:\"", StringComparison.Ordinal))).IsTrue();
+        var again = harness.DefineImplicit(poly: Valid);
+        await Assert.That(again.Workspace).IsEqualTo(response.Workspace);
+        await Assert.That(again.Revision).IsEqualTo(2);
     }
 
     [Test]
-    public async Task Open_ListReturnsHandles() {
-        var surface = Surface();
-        var created = surface.Workspace(name: "Listed");
+    public async Task Define_WithName_OnlyAppliesOnFirstImplicitCall() {
+        var harness = PolySurfaceHarness.New();
 
-        var listed = surface.Workspace(op: "list");
+        var named = harness.DefineImplicit(name: "Orders", poly: Valid, apply: false);
+        await Assert.That(named.Success).IsTrue().Because(named.Summary);
+        await Assert.That(named.Model).IsEqualTo("Orders");
+        await Assert.That(named.Revision).IsEqualTo(0);
 
-        await Assert.That(listed.Ok).IsTrue();
-        await Assert.That(listed.Data).IsNotNull();
-        await Assert.That(created.State).IsNotNull();
+        var secondName = harness.DefineImplicit(name: "Other", poly: Valid);
+        await Assert.That(secondName.Success).IsFalse();
+        await Assert.That(secondName.Code).IsEqualTo("INVALID_ARGUMENT");
+        await Assert.That(secondName.Workspace).IsEqualTo(named.Workspace);
+        await Assert.That(secondName.Revision).IsEqualTo(0);
+
+        var explicitWithName = harness.Define(named.Workspace!, name: "Other", poly: Valid);
+        await Assert.That(explicitWithName.Success).IsFalse();
+        await Assert.That(explicitWithName.Code).IsEqualTo("INVALID_ARGUMENT");
+        await Assert.That(explicitWithName.Workspace).IsEqualTo(named.Workspace);
     }
 
     [Test]
-    public async Task Guide_DefaultIsShortAndTopicDelegates() {
-        var surface = Surface();
+    public async Task Define_WithPath_CreatesMultiDomainDefaultAndRejectsPolyOrEdit() {
+        var dir = HostingTestSupport.TempDir();
+        await File.WriteAllTextAsync(Path.Combine(dir, "mcp.poly"), """
+            domain Mcp
+            Thing: entity { Name: Text }
+            """);
+        var harness = PolySurfaceHarness.New();
 
-        var quickstart = surface.Guide();
-        var section = surface.Guide("3");
+        var combined = harness.DefineImplicit(path: dir, poly: Valid);
+        await Assert.That(combined.Success).IsFalse();
+        await Assert.That(combined.Code).IsEqualTo("INVALID_ARGUMENT");
 
-        await Assert.That(quickstart.Ok).IsTrue();
-        var guide = JsonSerializer.SerializeToNode(quickstart.Data)!["guide"]!.GetValue<string>();
-        await Assert.That(guide.Length).IsLessThan(2000);
-        await Assert.That(guide).Contains("poly_define");
-        await Assert.That(section.Ok).IsTrue();
-        await Assert.That(section.Data).IsNotNull();
+        var opened = harness.DefineImplicit(path: dir);
+        await Assert.That(opened.Success).IsTrue().Because(opened.Summary);
+        await Assert.That(opened.Workspace).IsNotNull();
+        var data = JsonSerializer.SerializeToNode(opened.Data)!;
+        await Assert.That(data["domains"]!.AsArray().Select(n => n!.GetValue<string>())).Contains("mcp");
+
+        var afterPath = harness.DefineImplicit(path: dir);
+        await Assert.That(afterPath.Success).IsFalse();
+        await Assert.That(afterPath.Code).IsEqualTo("INVALID_ARGUMENT");
+    }
+
+    [Test]
+    public async Task ReadOnlyFirstCall_ThenDefineWithPath_ReplacesEmptyPlaceholderDefault() {
+        var dir = HostingTestSupport.TempDir();
+        await File.WriteAllTextAsync(Path.Combine(dir, "mcp.poly"), """
+            domain Mcp
+            Thing: entity { Name: Text }
+            """);
+        var harness = PolySurfaceHarness.New();
+
+        var inspected = harness.InspectImplicit();
+        await Assert.That(inspected.Success).IsTrue().Because(inspected.Summary);
+        var placeholder = inspected.Workspace!;
+        await Assert.That(harness.Store.DefaultSessionId).IsEqualTo(placeholder);
+
+        var opened = harness.DefineImplicit(path: dir);
+        await Assert.That(opened.Success).IsTrue().Because(opened.Summary);
+        await Assert.That(opened.Workspace).IsNotNull();
+        await Assert.That(opened.Workspace).IsNotEqualTo(placeholder);
+        await Assert.That(harness.Store.DefaultSessionId).IsEqualTo(opened.Workspace);
+        await Assert.That(harness.Store.TryGet(placeholder, out _)).IsFalse()
+            .Because("the replaced empty placeholder must not linger as an orphan session");
+        var data = JsonSerializer.SerializeToNode(opened.Data)!;
+        await Assert.That(data["domains"]!.AsArray().Select(n => n!.GetValue<string>())).Contains("mcp");
+
+        var second = harness.DefineImplicit(path: dir);
+        await Assert.That(second.Success).IsFalse();
+        await Assert.That(second.Code).IsEqualTo("INVALID_ARGUMENT");
+        await Assert.That(second.Workspace).IsEqualTo(opened.Workspace);
+    }
+
+    [Test]
+    public async Task ReadOnlyFirstCall_ThenDefineWithName_ReplacesEmptyPlaceholderDefault() {
+        var harness = PolySurfaceHarness.New();
+
+        var checkedFirst = harness.CheckImplicit();
+        await Assert.That(checkedFirst.Success).IsTrue().Because(checkedFirst.Summary);
+        var placeholder = checkedFirst.Workspace!;
+
+        var orders = Valid.Replace("domain V2", "domain Orders", StringComparison.Ordinal);
+        var named = harness.DefineImplicit(name: "Orders", poly: orders);
+        await Assert.That(named.Success).IsTrue().Because(named.Summary);
+        await Assert.That(named.Workspace).IsNotNull();
+        await Assert.That(named.Workspace).IsNotEqualTo(placeholder);
+        await Assert.That(named.Model).IsEqualTo("Orders");
+        await Assert.That(named.Revision).IsEqualTo(1);
+        await Assert.That(harness.Store.DefaultSessionId).IsEqualTo(named.Workspace);
+        await Assert.That(harness.Store.TryGet(placeholder, out _)).IsFalse()
+            .Because("the replaced empty placeholder must not linger as an orphan session");
+
+        var secondName = harness.DefineImplicit(name: "Other", poly: orders);
+        await Assert.That(secondName.Success).IsFalse();
+        await Assert.That(secondName.Code).IsEqualTo("INVALID_ARGUMENT");
+        await Assert.That(secondName.Workspace).IsEqualTo(named.Workspace);
+    }
+
+    [Test]
+    public async Task ConcurrentFirstDefineAndReadOnlyCall_ShareOneDefaultWithoutOrphans() {
+        var harness = PolySurfaceHarness.New();
+        using var start = new ManualResetEventSlim(false);
+
+        var define = Task.Run(() => {
+            start.Wait(TimeSpan.FromSeconds(10));
+            return harness.DefineImplicit(name: "Race", poly: Valid);
+        });
+        var check = Task.Run(() => {
+            start.Wait(TimeSpan.FromSeconds(10));
+            return harness.CheckImplicit();
+        });
+        start.Set();
+        var results = await Task.WhenAll(define, check);
+
+        var defined = results[0];
+        await Assert.That(defined.Success).IsTrue().Because(defined.Summary);
+        await Assert.That(harness.Store.DefaultSessionId).IsEqualTo(defined.Workspace);
+        await Assert.That(harness.Store.ListSessions()).Contains(defined.Workspace!);
+        await Assert.That(harness.Store.ListSessions().Count).IsEqualTo(1)
+            .Because("no losing candidate session or orphan default may remain");
+    }
+
+    [Test]
+    public async Task ConcurrentFirstNamedDefines_OneWinsAndNoOrphanDefaultRemains() {
+        var harness = PolySurfaceHarness.New();
+        using var start = new ManualResetEventSlim(false);
+
+        var first = Task.Run(() => {
+            start.Wait(TimeSpan.FromSeconds(10));
+            return harness.DefineImplicit(name: "First", poly: Valid);
+        });
+        var second = Task.Run(() => {
+            start.Wait(TimeSpan.FromSeconds(10));
+            return harness.DefineImplicit(name: "Second", poly: Valid);
+        });
+        start.Set();
+        var results = await Task.WhenAll(first, second);
+
+        var winners = results.Where(result => result.Success).ToList();
+        await Assert.That(winners.Count).IsEqualTo(1)
+            .Because(string.Join("; ", results.Select(result => $"{result.Code}:{result.Summary}")));
+        var winner = winners[0];
+        await Assert.That(harness.Store.DefaultSessionId).IsEqualTo(winner.Workspace);
+        await Assert.That(harness.Store.ListSessions()).IsEquivalentTo(new[] { winner.Workspace! });
+    }
+
+    [Test]
+    public async Task GuideText_DefaultIsShortAndTopicDelegates() {
+        var quickstart = PolyGuide.Text(null);
+        var section = PolyGuide.Text("3");
+
+        await Assert.That(quickstart).IsNotNull();
+        await Assert.That(quickstart!.Length).IsLessThan(2000);
+        await Assert.That(quickstart).Contains("poly_define");
+        await Assert.That(section).IsNotNull();
+        await Assert.That(PolyGuide.Text("analyze-codes")).Contains("CNV0001");
+        await Assert.That(PolyGuide.Text("simulate")).Contains("sourceInstanceId");
     }
 
     [Test]
     [Arguments("14")]
     [Arguments("Stability in this release")]
-    public async Task Guide_StabilitySection_IsFoundByNumberAndByTitle(string topic) {
-        var surface = Surface();
+    public async Task GuideText_StabilitySection_IsFoundByNumberAndByTitle(string topic) {
+        var guide = PolyGuide.Text(topic);
 
-        var response = surface.Guide(topic);
-
-        await Assert.That(response.Ok).IsTrue();
-        var guide = JsonSerializer.SerializeToNode(response.Data)!["guide"]!.GetValue<string>();
-        await Assert.That(guide).Contains("Known wrong");
+        await Assert.That(guide).IsNotNull();
+        await Assert.That(guide!).Contains("Known wrong");
     }
 
     [Test]
@@ -101,7 +236,7 @@ public class PolySurfaceV2Tests {
         var surface = Surface();
         var workspace = Open(surface);
 
-        var response = surface.Define(workspace, Valid);
+        var response = surface.Define(workspace, poly: Valid);
 
         await Assert.That(response.Ok).IsTrue();
         await Assert.That(response.State!.Revision).IsEqualTo(1);
@@ -113,15 +248,15 @@ public class PolySurfaceV2Tests {
     public async Task Define_RejectedDocumentLeavesRevisionAndReportsFindings() {
         var surface = Surface();
         var workspace = Open(surface);
-        await Assert.That(surface.Define(workspace, Valid).Ok).IsTrue();
+        await Assert.That(surface.Define(workspace, poly: Valid).Ok).IsTrue();
         var revision = surface.Inspect(workspace).State!.Revision;
 
-        var response = surface.Define(workspace, Invalid);
+        var response = surface.Define(workspace, poly: Invalid);
 
         await Assert.That(response.Ok).IsFalse();
         await Assert.That(response.State!.Revision).IsEqualTo(revision);
         await Assert.That(response.Findings.Any(f => f.Code == "DMEFF008")).IsTrue();
-        await Assert.That(response.Next.Any(n => n.StartsWith("poly_guide", StringComparison.Ordinal))).IsTrue();
+        await Assert.That(response.Next.Any(n => n.StartsWith("poly_define", StringComparison.Ordinal))).IsTrue();
     }
 
     [Test]
@@ -129,7 +264,7 @@ public class PolySurfaceV2Tests {
         var surface = Surface();
         var workspace = Open(surface);
 
-        var dry = surface.Define(workspace, Valid, apply: false);
+        var dry = surface.Define(workspace, poly: Valid, apply: false);
         var overview = surface.Inspect(workspace);
 
         await Assert.That(dry.Ok).IsTrue();
@@ -143,7 +278,7 @@ public class PolySurfaceV2Tests {
     public async Task Check_ProvenForAValidModel() {
         var surface = Surface();
         var workspace = Open(surface);
-        await Assert.That(surface.Define(workspace, Valid).Ok).IsTrue();
+        await Assert.That(surface.Define(workspace, poly: Valid).Ok).IsTrue();
 
         var response = surface.Check(workspace);
 
@@ -157,7 +292,7 @@ public class PolySurfaceV2Tests {
     public async Task PolyCheck_UnverifiedWrite_IsUnknown() {
         var surface = Surface();
         var workspace = Open(surface);
-        await Assert.That(surface.Define(workspace, """
+        await Assert.That(surface.Define(workspace, poly: """
             domain V2
             Box: entity {
               S: Text length(1, 3)
@@ -181,7 +316,7 @@ public class PolySurfaceV2Tests {
     public async Task PolyCheck_SelectOnCleanAction_IsProvenWhileTheWholeModelIsUnknown() {
         var surface = Surface();
         var workspace = Open(surface);
-        await Assert.That(surface.Define(workspace, """
+        await Assert.That(surface.Define(workspace, poly: """
             domain V2
             Box: entity {
               S: Text length(1, 3)
@@ -209,7 +344,7 @@ public class PolySurfaceV2Tests {
     public async Task PolyCheck_SelectStageActionByUnqualifiedName_KeepsItsOwnFinding() {
         var surface = Surface();
         var workspace = Open(surface);
-        await Assert.That(surface.Define(workspace, """
+        await Assert.That(surface.Define(workspace, poly: """
             domain V2
             A: entity {
               N: Number range(0, 10) default(0)
@@ -237,7 +372,7 @@ public class PolySurfaceV2Tests {
     public async Task PolyCheck_PatternWrite_IsUnknown() {
         var surface = Surface();
         var workspace = Open(surface);
-        await Assert.That(surface.Define(workspace, """
+        await Assert.That(surface.Define(workspace, poly: """
             domain V2
             Box: entity {
               A: Text pattern("^a+$")
@@ -273,22 +408,21 @@ public class PolySurfaceV2Tests {
     }
 
     [Test]
-    public async Task Check_UnknownWhenArgumentSpecificProofIsRequested() {
+    public async Task CheckSchema_HasNoArgsParameterAndSelectStillProves() {
         var surface = Surface();
         var workspace = Open(surface);
-        await Assert.That(surface.Define(workspace, Valid).Ok).IsTrue();
+        await Assert.That(surface.Define(workspace, poly: Valid).Ok).IsTrue();
 
-        var response = surface.Check(workspace, select: "Product.Submit", args: """{"delta":500}""");
-
+        var response = surface.Check(workspace, select: "Product.Submit");
         var data = JsonSerializer.SerializeToNode(response.Data)!;
-        await Assert.That(data["verdict"]!.GetValue<string>()).IsEqualTo("unknown");
+        await Assert.That(data["verdict"]!.GetValue<string>()).IsEqualTo("proven");
     }
 
     [Test]
     public async Task Inspect_OverviewEntityAndMember() {
         var surface = Surface();
         var workspace = Open(surface);
-        await Assert.That(surface.Define(workspace, Valid).Ok).IsTrue();
+        await Assert.That(surface.Define(workspace, poly: Valid).Ok).IsTrue();
 
         var overview = surface.Inspect(workspace);
         var entity = surface.Inspect(workspace, "Product", detail: "full");
@@ -305,14 +439,14 @@ public class PolySurfaceV2Tests {
     public async Task Export_InlineJsonSchemaAndLargeFilePath() {
         var surface = Surface();
         var workspace = Open(surface);
-        await Assert.That(surface.Define(workspace, Valid).Ok).IsTrue();
+        await Assert.That(surface.Define(workspace, poly: Valid).Ok).IsTrue();
 
-        var schema = surface.Export(workspace, "json-schema");
+        var schema = surface.Export("json-schema", workspace);
         var schemaData = JsonSerializer.SerializeToNode(schema.Data)!;
         await Assert.That(schema.Ok).IsTrue();
         await Assert.That(schemaData["content"]!.GetValue<string>()).Contains("\"$schema\"");
 
-        var csharp = surface.Export(workspace, "csharp");
+        var csharp = surface.Export("csharp", workspace);
         var csharpData = JsonSerializer.SerializeToNode(csharp.Data)!;
         await Assert.That(csharp.Ok).IsTrue();
         var hasContent = csharpData["content"] is JsonValue content && !string.IsNullOrWhiteSpace(content.GetValue<string>());
@@ -327,7 +461,7 @@ public class PolySurfaceV2Tests {
     public async Task Simulate_CreateInvokeAndGetWithAlias() {
         var surface = Surface();
         var workspace = Open(surface);
-        await Assert.That(surface.Define(workspace, Valid).Ok).IsTrue();
+        await Assert.That(surface.Define(workspace, poly: Valid).Ok).IsTrue();
 
         var steps = """
             [
@@ -336,7 +470,7 @@ public class PolySurfaceV2Tests {
               {"op":"get","instanceId":"p1"}
             ]
             """;
-        var response = surface.Simulate(workspace, JsonSerializer.SerializeToElement(steps));
+        var response = surface.Simulate(JsonSerializer.SerializeToElement(steps), workspace);
 
         var data = JsonSerializer.SerializeToNode(response.Data)!;
         await Assert.That(response.Ok).IsTrue();
@@ -350,7 +484,7 @@ public class PolySurfaceV2Tests {
     public async Task Simulate_SnapshotKeepsUserPropertyNamedPaidSubscribers() {
         var surface = Surface();
         var workspace = Open(surface, "SubscriberSnapshot");
-        await Assert.That(surface.Define(workspace, """
+        await Assert.That(surface.Define(workspace, poly: """
             domain SubscriberSnapshot
             Newsletter: entity {
               paidSubscribers: Number default(0)
@@ -363,7 +497,7 @@ public class PolySurfaceV2Tests {
               {"op":"get","instanceId":"n1"}
             ]
             """;
-        var response = surface.Simulate(workspace, JsonSerializer.SerializeToElement(steps));
+        var response = surface.Simulate(JsonSerializer.SerializeToElement(steps), workspace);
 
         var data = JsonSerializer.SerializeToNode(response.Data)!;
         await Assert.That(response.Ok).IsTrue();
@@ -409,13 +543,13 @@ public class PolySurfaceV2Tests {
     public async Task Simulate_RejectedInputDoesNotResetInstances() {
         var surface = Surface();
         var workspace = Open(surface);
-        await Assert.That(surface.Define(workspace, Valid).Ok).IsTrue();
-        var created = surface.Simulate(workspace,
-            JsonSerializer.SerializeToElement("""[{"op":"create","entity":"Product","properties":{"Total":1}}]"""));
+        await Assert.That(surface.Define(workspace, poly: Valid).Ok).IsTrue();
+        var created = surface.Simulate(
+            JsonSerializer.SerializeToElement("""[{"op":"create","entity":"Product","properties":{"Total":1}}]"""), workspace);
         await Assert.That(created.State!.Instances).IsEqualTo(1);
         var revision = created.State.Revision;
 
-        var rejected = surface.Simulate(workspace, JsonSerializer.SerializeToElement("not json"), reset: true);
+        var rejected = surface.Simulate(JsonSerializer.SerializeToElement("not json"), workspace, reset: true);
 
         await Assert.That(rejected.Ok).IsFalse();
         await Assert.That(rejected.State!.Instances).IsEqualTo(1);
@@ -426,9 +560,9 @@ public class PolySurfaceV2Tests {
     public async Task Simulate_NonObjectStepKeepsTheEnvelope() {
         var surface = Surface();
         var workspace = Open(surface);
-        await Assert.That(surface.Define(workspace, Valid).Ok).IsTrue();
+        await Assert.That(surface.Define(workspace, poly: Valid).Ok).IsTrue();
 
-        var response = surface.Simulate(workspace, JsonSerializer.SerializeToElement("""["create"]"""));
+        var response = surface.Simulate(JsonSerializer.SerializeToElement("""["create"]"""), workspace);
 
         await Assert.That(response.Ok).IsTrue();
         var data = JsonSerializer.SerializeToNode(response.Data)!;
@@ -439,10 +573,10 @@ public class PolySurfaceV2Tests {
     public async Task Export_EveryFormatReturnsNonEmptyContent() {
         var surface = Surface();
         var workspace = Open(surface);
-        await Assert.That(surface.Define(workspace, Valid).Ok).IsTrue();
+        await Assert.That(surface.Define(workspace, poly: Valid).Ok).IsTrue();
 
         foreach (var format in new[] { "dsl", "json-schema", "csharp", "markdown", "html", "json-ld", "shacl" }) {
-            var response = surface.Export(workspace, format);
+            var response = surface.Export(format, workspace);
             var data = JsonSerializer.SerializeToNode(response.Data)!;
             await Assert.That(response.Ok).IsTrue();
             var content = data["content"]?.GetValue<string>();
@@ -457,21 +591,10 @@ public class PolySurfaceV2Tests {
     }
 
     [Test]
-    public async Task Open_ListIncludesTheCreatedWorkspace() {
-        var surface = Surface();
-        var created = surface.Workspace(name: "Listed");
-        var listed = surface.Workspace(op: "list");
-        var data = JsonSerializer.SerializeToNode(listed.Data)!;
-
-        await Assert.That(data["sessions"]!.AsArray()
-            .Select(s => s!["workspace"]!.GetValue<string>())).Contains(created.State!.Workspace);
-    }
-
-    [Test]
     public async Task Simulate_LinkEvaluateUnlinkAndList() {
         var surface = Surface();
         var workspace = Open(surface);
-        var defined = surface.Define(workspace, """
+        var defined = surface.Define(workspace, poly: """
             domain Sim
             Line: entity { Sku: Text }
             Order: entity {
@@ -482,7 +605,7 @@ public class PolySurfaceV2Tests {
             """);
         await Assert.That(defined.Ok).IsTrue();
 
-        var response = surface.Simulate(workspace, JsonSerializer.SerializeToElement("""
+        var response = surface.Simulate(JsonSerializer.SerializeToElement("""
             [
               {"op":"create","entity":"Order","properties":{"Total":10},"as":"o"},
               {"op":"create","entity":"Line","properties":{"Sku":"A"},"as":"l"},
@@ -493,7 +616,7 @@ public class PolySurfaceV2Tests {
               {"op":"unlink","sourceInstanceId":"o","relationship":"lines","targetInstanceId":"l"},
               {"op":"list","entity":"Line"}
             ]
-            """));
+            """), workspace);
 
         var data = JsonSerializer.SerializeToNode(response.Data)!;
         await Assert.That(response.Ok).IsTrue();
@@ -525,7 +648,7 @@ public class PolySurfaceV2Tests {
             }
             """);
         var harness = PolySurfaceHarness.New();
-        var opened = harness.Workspace(path: dir);
+        var opened = harness.DefineImplicit(path: dir);
         await Assert.That(opened.Success).IsTrue().Because(opened.Summary);
         var workspace = opened.Workspace!;
 
@@ -577,7 +700,7 @@ public class PolySurfaceV2Tests {
     public async Task Simulate_GuardBlockedStepAndReset() {
         var surface = Surface();
         var workspace = Open(surface);
-        var defined = surface.Define(workspace, """
+        var defined = surface.Define(workspace, poly: """
             domain Guard
             Task: entity {
               Locked: Boolean
@@ -588,31 +711,31 @@ public class PolySurfaceV2Tests {
             """);
         await Assert.That(defined.Ok).IsTrue();
 
-        var stopped = surface.Simulate(workspace, JsonSerializer.SerializeToElement("""
+        var stopped = surface.Simulate(JsonSerializer.SerializeToElement("""
             [
               {"op":"create","entity":"Task","properties":{"Locked":true,"Attempts":0},"as":"t"},
               {"op":"invoke","instanceId":"t","action":"Run"},
               {"op":"get","instanceId":"t"}
             ]
-            """));
+            """), workspace);
         var stoppedData = JsonSerializer.SerializeToNode(stopped.Data)!;
         await Assert.That(stopped.Ok).IsTrue();
         await Assert.That(stoppedData["trace"]!.AsArray().Count).IsEqualTo(2)
             .Because("the guard-blocked invoke is a failed step and stopOnError defaults true");
         await Assert.That(stoppedData["failedAt"]!.GetValue<int>()).IsEqualTo(1);
 
-        var reset = surface.Simulate(workspace, JsonSerializer.SerializeToElement("""[{"op":"list","entity":"Task"}]"""), reset: true);
+        var reset = surface.Simulate(JsonSerializer.SerializeToElement("""[{"op":"list","entity":"Task"}]"""), workspace, reset: true);
         var resetData = JsonSerializer.SerializeToNode(reset.Data)!;
         await Assert.That(resetData["trace"]![0]!["data"]!["count"]!.GetValue<int>()).IsEqualTo(0)
             .Because("reset clears instances before the steps run");
 
-        var continued = surface.Simulate(workspace, JsonSerializer.SerializeToElement("""
+        var continued = surface.Simulate(JsonSerializer.SerializeToElement("""
             [
               {"op":"create","entity":"Task","properties":{"Locked":false,"Attempts":0},"as":"t"},
               {"op":"invoke","instanceId":"t","action":"Run"},
               {"op":"get","instanceId":"t"}
             ]
-            """), stopOnError: false);
+            """), workspace, stopOnError: false);
         var continuedData = JsonSerializer.SerializeToNode(continued.Data)!;
         await Assert.That(continuedData["trace"]!.AsArray().Count).IsEqualTo(3);
         await Assert.That(continuedData["failedAt"]).IsNull();
@@ -622,7 +745,7 @@ public class PolySurfaceV2Tests {
     public async Task Check_ExpressionReturnsAVerdict() {
         var surface = Surface();
         var workspace = Open(surface);
-        await Assert.That(surface.Define(workspace, Valid).Ok).IsTrue();
+        await Assert.That(surface.Define(workspace, poly: Valid).Ok).IsTrue();
 
         var truthy = surface.Check(workspace, expression: "Total > 100", bindings: """{"Total":150}""");
         var falsy = surface.Check(workspace, expression: "Total > 100", bindings: """{"Total":50}""");
@@ -639,7 +762,7 @@ public class PolySurfaceV2Tests {
         // declared function was DMFUN001, and a pure expression needed a dummy binding.
         var surface = Surface();
         var workspace = Open(surface);
-        await Assert.That(surface.Define(workspace, """
+        await Assert.That(surface.Define(workspace, poly: """
             domain Probe
             F: entity { N: Number default(0) }
             function Within(x: Number, lo: Number, hi: Number): Boolean = x >= lo and x <= hi
@@ -662,7 +785,7 @@ public class PolySurfaceV2Tests {
         // synthetic domain carried none of the model's enums.
         var surface = Surface();
         var workspace = Open(surface);
-        await Assert.That(surface.Define(workspace, """
+        await Assert.That(surface.Define(workspace, poly: """
             domain Probe
             Grade: enum { Junior, Senior }
             Emp: entity { Level: Grade default(Junior) }
@@ -682,7 +805,7 @@ public class PolySurfaceV2Tests {
         // #497: the message pointed at a `propertiesJson` parameter the tool does not have.
         var surface = Surface();
         var workspace = Open(surface);
-        await Assert.That(surface.Define(workspace, Valid).Ok).IsTrue();
+        await Assert.That(surface.Define(workspace, poly: Valid).Ok).IsTrue();
 
         var check = surface.Check(workspace, expression: "NonExistent == 1", bindings: """{"Total":5}""");
 
@@ -697,7 +820,7 @@ public class PolySurfaceV2Tests {
     public async Task Check_ExpressionUnknownFunction_FailsClosed() {
         var surface = Surface();
         var workspace = Open(surface);
-        await Assert.That(surface.Define(workspace, Valid).Ok).IsTrue();
+        await Assert.That(surface.Define(workspace, poly: Valid).Ok).IsTrue();
 
         var check = surface.Check(workspace, expression: "Nope(1)");
 
@@ -710,10 +833,10 @@ public class PolySurfaceV2Tests {
     public async Task Define_DryRunInvalid_LeavesRevision() {
         var surface = Surface();
         var workspace = Open(surface);
-        await Assert.That(surface.Define(workspace, Valid).Ok).IsTrue();
+        await Assert.That(surface.Define(workspace, poly: Valid).Ok).IsTrue();
         var revision = surface.Inspect(workspace).State!.Revision;
 
-        var dry = surface.Define(workspace, Invalid, apply: false);
+        var dry = surface.Define(workspace, poly: Invalid, apply: false);
 
         await Assert.That(dry.Ok).IsFalse();
         await Assert.That(dry.State!.Revision).IsEqualTo(revision);
@@ -730,7 +853,7 @@ public class PolySurfaceV2Tests {
             .Select(method => (Method: method, Attribute: method.GetCustomAttribute<McpServerToolAttribute>()))
             .Where(pair => pair.Attribute?.Name is not null)
             .ToList();
-        await Assert.That(tools.Count).IsEqualTo(7);
+        await Assert.That(tools.Count).IsEqualTo(5);
 
         foreach (var (method, attribute) in tools) {
             var tool = PolySurfaceTools.McpTools().Single(candidate => candidate.ProtocolTool.Name == attribute!.Name);
@@ -778,49 +901,11 @@ public class PolySurfaceV2Tests {
     }
 
     [Test]
-    public async Task Open_CloseRemovesTheWorkspace() {
-        var surface = Surface();
-        var workspace = Open(surface, "Closable");
-
-        var closed = surface.Workspace(op: "close", workspace: workspace);
-        var after = surface.Inspect(workspace);
-        var listed = surface.Workspace(op: "list");
-        var sessions = JsonSerializer.SerializeToNode(listed.Data)!["sessions"]!.AsArray()
-            .Select(s => s!["workspace"]!.GetValue<string>())
-            .ToList();
-
-        await Assert.That(closed.Ok).IsTrue();
-        await Assert.That(closed.State).IsNull();
-        await Assert.That(closed.Summary).Contains("closed");
-        await Assert.That(after.Ok).IsFalse();
-        await Assert.That(after.ErrorCode).IsEqualTo("WORKSPACE_REQUIRED");
-        await Assert.That(sessions).DoesNotContain(workspace);
-    }
-
-    [Test]
-    public async Task Open_CloseUnknownWorkspaceFailsCleanly() {
-        var response = Surface().Workspace(op: "close", workspace: "missing");
+    public async Task UnknownWorkspace_ReturnsWorkspaceNotFoundWithNextSketch() {
+        var response = Surface().Define("missing", poly: Valid);
 
         await Assert.That(response.Ok).IsFalse();
         await Assert.That(response.ErrorCode).IsEqualTo("WORKSPACE_NOT_FOUND");
-        await Assert.That(response.Next).Contains("poly_workspace");
-    }
-
-    [Test]
-    public async Task Open_UnknownOpFailsCleanly() {
-        var response = Surface().Workspace(op: "destroy");
-
-        await Assert.That(response.Ok).IsFalse();
-        await Assert.That(response.ErrorCode).IsEqualTo("UNKNOWN_OP");
-        await Assert.That(response.Summary).Contains("create, list, or close");
-    }
-
-    [Test]
-    public async Task UnknownWorkspace_ReturnsWorkspaceRequired() {
-        var response = Surface().Define("missing", Valid);
-
-        await Assert.That(response.Ok).IsFalse();
-        await Assert.That(response.ErrorCode).IsEqualTo("WORKSPACE_REQUIRED");
-        await Assert.That(response.Next).Contains("poly_workspace");
+        await Assert.That(response.Next.Any(n => n.StartsWith("poly_define(poly:", StringComparison.Ordinal))).IsTrue();
     }
 }

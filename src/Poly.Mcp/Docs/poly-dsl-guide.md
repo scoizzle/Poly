@@ -8,9 +8,17 @@
 > Do **not** use constructs from experiment docs (`POLY-DSL-MINIMAL.md`, `DOMAIN-DSL-SPEC.md`) —
 > they include lab syntax not accepted by the MCP tools.
 
-> **MCP surface:** `poly_guide`, `poly_workspace`, `poly_define`, `poly_check`,
-> `poly_inspect`, `poly_export`, `poly_simulate`. The 30-tool v1 surface was removed;
-> names such as `apply_dsl` in older sections refer to it historically.
+> **MCP surface:** `poly_define`, `poly_check`, `poly_inspect`, `poly_export`, `poly_simulate`
+> (plus `poly_analyze` and `poly_impact` with `--code-root`). The guide is served as resources:
+> `poly://guide` (quickstart), `poly://guide/{section}` (heading number or title, including `http`),
+> `poly://guide/simulate` (step shapes and fields) and `poly://guide/analyze-codes` (CNV/FLP/DCT
+> codes and traits). The 30-tool v1 surface was removed; names such as `apply_dsl` in older
+> sections refer to it historically.
+> Stateful tools take an optional `workspace`; omitting it uses the server's implicit default
+> workspace and every response returns the handle in `state.workspace`. `poly_define` on the
+> first call takes `name` (domain name) or `path` (a directory of `*.poly` documents compiled as
+> a multi-domain workspace; not with `poly`/`edit`), and neither `name` nor `path` is accepted once
+> the default workspace exists or when `workspace` is passed.
 > `poly_inspect` takes one element path as `select`: `Entity`, `Entity.Member`, `Entity.Stage.Action`, `Enum.Member`, or an enum, value type or function name; an unresolvable path returns `ELEMENT_NOT_FOUND` with candidates. A same-named entity action and stage action make `Entity.Action` ambiguous: use `Entity.Stage.Action`, or the domain-prefixed `Domain/Entity/Action` (which prefers the entity-level member) for the entity-level one.
 > `poly_check` with `select: "Entity.Action"` adds `data.witness`: one entry per stage context
 > (`stageName`, `preconditions`, `properties[].min/max`, `postconditions`) copied from the
@@ -26,8 +34,9 @@
 > `poly_inspect` gives, so a typo cannot read as an undecided proof.
 > `poly_export` inlines an artifact up to 4 KB; a larger one is written to the OS temp directory as
 > `poly-<workspace>-<format>-<sha16>.<ext>` and returned as `{path, bytes, sha256}`. Identical content
-> reuses the same file, and `poly_workspace(op:"close")` removes those temp files. `format:"project"`
-> is the exception: it writes a directory you name and that stays (section 11).
+> reuses the same file; the server removes those temp files when the workspace is removed or
+> evicted. `format:"project"` is the exception: it writes a directory you name and that stays
+> (section 11).
 > `poly_check` on a model that declares nothing answers `unknown` with `data.reason` `emptyModel`:
 > there is nothing to prove.
 > Each result's text block is a prose summary (outcome, `workspace:` handle, findings, `next:`
@@ -2284,7 +2293,7 @@ every other export use the model alone.
 It answers `directory`, `files`, `removed`, `hasHost` and
 `command` (`dotnet run …`, or `dotnet build …` for a document with no host, which is a library
 project). It leaves the model, its revision and its live instances as they were, and
-`poly_workspace(op:"close")` does not remove the directory. A refusal is `ok:false` with an
+Removing or evicting the workspace does not remove the directory. A refusal is `ok:false` with an
 `errorCode`: `INVALID_ARGUMENT` (`out` is missing or relative, `out` with another format, or
 `inline` with `project`), `PROJECT_NO_DOCUMENT` (nothing applied yet), `PROJECT_DOCUMENT_REFUSED`
 (the document does not build as a project; `findings` say why), `PROJECT_OUTPUT_REFUSED` (the
@@ -2602,7 +2611,7 @@ Author a closed set as an **enum**, not a property constraint.
 List `uses http` and a storage library (`uses sqlite`) under the `domain` line. A `uses` list replaces
 the implicit libraries, so `uses http` alone is refused: the host needs a store. Then
 `poly_export(format:"project", out:"/absolute/dir")`, or `poly build`, writes the app, and the
-returned `dotnet run` command serves it. `poly_guide(topic:"http")` returns this contract: the four
+returned `dotnet run` command serves it. The `poly://guide/http` resource returns this contract: the four
 sections that follow.
 
 ### HTTP failures (`uses http`)
@@ -2686,17 +2695,21 @@ the body is still **not stable** (section 14).
 
 ## 12. Dual Authoring Path
 
-**Batch** (`apply_dsl`): Write the full domain in `.poly` and apply in one shot.
-**Replaces** the entire session domain — not merged incrementally.
+**Batch** (`poly_define(poly: "<document>")`): Write the full domain in `.poly` and apply
+it in one shot. **Replaces** the entire stored domain — not merged incrementally.
 
-`validate_dsl` is the dry run for the same document: it parses, evolves, and analyzes
-without changing the session, and returns structured findings (severity, diagnostic code,
-element path, message). Iterate `validate_dsl` until a document has zero errors, then
-`apply_dsl` it; a failed `apply_dsl` returns the same findings and changes nothing.
+`poly_define(poly: "<document>", apply: false)` is the dry run for the same document: it
+parses, evolves, and analyzes without changing the stored model, and returns structured
+findings (severity, diagnostic code, element path, message). Iterate `apply: false` until a
+document has zero errors, then apply it; a failed `poly_define` returns the same findings
+and changes nothing.
 
-**Incremental** (unified tools): `add(kind, payload)` creates one element and
-`remove(kind, payload)` deletes one by identity. `kind` is case-sensitive. `payload` is a
-JSON object. An unknown kind, a missing field, or an unknown enum value fails closed.
+**Editing** (`poly_define(edit: "[...]")`): splice `add`/`remove`/`replace` ops into the
+stored document; see *Editing the applied document* below.
+
+The older v1 names `apply_dsl`, `validate_dsl`, `add`, `remove` and their payload shapes
+below are historical; the shipped authoring surface is `poly_define(poly)` and
+`poly_define(edit)`. The legacy payload reference follows for context.
 
 `add` payloads:
 
@@ -2731,7 +2744,7 @@ JSON object. An unknown kind, a missing field, or an unknown enum value fails cl
   declared on more than one source entity.
 - `policy`: `{"entityName":"Order","name":"Adult"}`. Add `"stageName"` to remove a stage
   policy or `"actionName"` to remove an action policy (at most one of the two).
-- `constraint`: not supported. Use `apply_dsl`.
+- `constraint`: not supported. Use `poly_define(poly)` or `poly_define(edit)`.
 
 A new name is a letter or `_`, then letters, digits, or `_`, and not a DSL keyword. A
 property may also be named `Text`, `Number`, or `Boolean` when its type is a primitive.
@@ -2740,7 +2753,7 @@ it as `@ref`. Builtin type keywords (`string`, `int`) stay keywords when they ar
 
 ### Editing the applied document (`poly_define edit`)
 
-`poly_define(workspace, edit: "[...]")` changes the document you last applied instead of
+`poly_define(edit: "[...]")` (with the implicit default workspace or an explicit `workspace`) changes the document you last applied instead of
 re-sending it. Pass exactly one of `poly` or `edit`. The ops splice your own stored text, so
 comments, order and formatting survive; the result runs through the same analysis gate and
 revision bump as a whole-document define. A rejected edit changes nothing.
@@ -2790,7 +2803,7 @@ with `poly`. Comments are invisible to the tokenizer: `remove` deletes a member'
 comment but can orphan a comment on the line above it, and `replace` can leave a trailing
 comment describing the old member.
 
-**Golden workflow:** `poly_guide` → write `.poly` → `poly_define(apply:false)` →
+**Golden workflow:** read `poly://guide` → write `.poly` → `poly_define(apply:false)` →
 `poly_define` → `poly_check` → `poly_export(format:"dsl")` → `poly_simulate` → `poly_export(format:"project", out:"/absolute/dir")`.
 
 ## 13. Example (Round-Trip Safe)
@@ -2825,7 +2838,7 @@ Order: entity {
 }
 ```
 
-This domain parses, analyzes clean, and round-trips through `apply_dsl` → `export_dsl`.
+This domain parses, analyzes clean, and round-trips through `poly_define` → `poly_export(format: "dsl")`.
 
 ## 14. Stability in this release
 
@@ -2957,7 +2970,7 @@ key and runs a different scenario.
 | `list` | — | `entity` (filter to one entity) |
 | `drain` | — | `domain` (workspace) — delivers deferred external-relay events |
 
-For a workspace opened from a directory (`poly_workspace(path: ...)` in MCP, or `poly simulate <dir>`
+For a workspace opened from a directory (`poly_define(path: ...)` on the first MCP call, or `poly simulate <dir>`
 in the CLI), every step also accepts an optional `domain` (defaults to the primary domain), and
 `create`/`invoke`/`get`/`list` target that domain's instance map. A successful producer action or
 stage entry observed by a subscriber subscription dispatches synchronously in the caller's execution

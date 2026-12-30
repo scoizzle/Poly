@@ -35,8 +35,8 @@ public class PolyCheckFindingsTests {
         new(McpTestTools.Store, NullLogger<PolySurfaceTools>.Instance);
 
     private static string Define(PolySurfaceTools surface, string name, string source) {
-        var workspace = surface.Workspace(name: name).State!.Workspace;
-        var defined = surface.Define(workspace, source);
+        var workspace = McpTestTools.Store.Create(name).SessionId;
+        var defined = surface.Define(workspace, poly: source);
         if (!defined.Ok)
             throw new InvalidOperationException(string.Join("; ", defined.Findings.Select(f => f.Message)));
         return workspace;
@@ -47,15 +47,15 @@ public class PolyCheckFindingsTests {
     [Test]
     public async Task Check_PlacesAWholeModelFinding_WhereDefinePlacesIt() {
         var surface = Surface();
-        var workspace = surface.Workspace(name: "Positions").State!.Workspace;
+        var workspace = McpTestTools.Store.Create("Positions").SessionId;
 
         // A dry run is the define half that lists the findings; apply lists only the counts.
-        var dry = surface.Define(workspace, Unwritten, apply: false);
+        var dry = surface.Define(workspace, poly: Unwritten, apply: false);
         var fromDefine = dry.Findings.FirstOrDefault(f => f.Code == "DMREL002")
             ?? throw new InvalidOperationException("dry-run codes: " + string.Join(",", dry.Findings.Select(f => f.Code)));
         await Assert.That(fromDefine.Line).IsNotNull().Because("poly_define places the finding");
 
-        var defined = surface.Define(workspace, Unwritten);
+        var defined = surface.Define(workspace, poly: Unwritten);
         await Assert.That(defined.Ok).IsTrue();
 
         var response = surface.Check(workspace);
@@ -97,11 +97,11 @@ public class PolyCheckFindingsTests {
             }
             """;
         var surface = Surface();
-        var workspace = surface.Workspace(name: "EffectPositions").State!.Workspace;
-        var fromDefine = surface.Define(workspace, source, apply: false).Findings.Single(f => f.Code == "DMCS003");
+        var workspace = McpTestTools.Store.Create("EffectPositions").SessionId;
+        var fromDefine = surface.Define(workspace, poly: source, apply: false).Findings.Single(f => f.Code == "DMCS003");
         await Assert.That((fromDefine.Line, fromDefine.Column)).IsEqualTo((5, 5));
 
-        await Assert.That(surface.Define(workspace, source).Ok).IsTrue();
+        await Assert.That(surface.Define(workspace, poly: source).Ok).IsTrue();
         var fromCheck = surface.Check(workspace).Findings.Single(f => f.Code == "DMCS003");
 
         await Assert.That((fromCheck.Line, fromCheck.Column)).IsEqualTo((fromDefine.Line, fromDefine.Column));

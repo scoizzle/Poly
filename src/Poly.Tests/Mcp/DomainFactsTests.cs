@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 using Poly.Mcp.Tools;
 using Poly.Tests.DomainModeling.Analysis;
@@ -25,6 +26,41 @@ public class DomainFactsTests {
           {
             assign Qty to 50
           }
+        }
+        """;
+
+    private const string CrossAggregateSource = """
+        domain Demo
+
+        Root: entity key(Id) {
+          Id: Text
+          Name: Text default("")
+          children: many Child
+          other: Other optional
+          Rename: action { assign Name to "renamed" }
+          TouchOther: action { invoke other.Change }
+        }
+
+        Child: entity key(Id) {
+          Id: Text
+          root: Root
+          flag: Boolean default(false)
+          Draft: stage {
+            Publish: action { transition to Published }
+          }
+          Published: stage { }
+        }
+
+        Other: entity key(Id) {
+          Id: Text
+          Name: Text default("")
+          Change: action { assign Name to "changed" }
+        }
+
+        Watcher: entity {
+          seen: Boolean default(false)
+          child: Child optional
+          when child Published { assign seen to true }
         }
         """;
 
@@ -212,40 +248,7 @@ public class DomainFactsTests {
     [Test]
     public async Task GetDomainAnalysis_AndOverview_ExposeAggregateCommitGroupAndCrossAggregateWriteFacts() {
         var (sessionId, _) = McpTestTools.Store.Create("AggregateFacts");
-        var dsl = McpTestTools.Surface.Define(sessionId, """
-            domain Demo
-
-            Root: entity key(Id) {
-              Id: Text
-              Name: Text default("")
-              children: many Child
-              other: Other optional
-              Rename: action { assign Name to "renamed" }
-              TouchOther: action { invoke other.Change }
-            }
-
-            Child: entity key(Id) {
-              Id: Text
-              root: Root
-              flag: Boolean default(false)
-              Draft: stage {
-                Publish: action { transition to Published }
-              }
-              Published: stage { }
-            }
-
-            Other: entity key(Id) {
-              Id: Text
-              Name: Text default("")
-              Change: action { assign Name to "changed" }
-            }
-
-            Watcher: entity {
-              seen: Boolean default(false)
-              child: Child optional
-              when child Published { assign seen to true }
-            }
-            """);
+        var dsl = McpTestTools.Surface.Define(sessionId, CrossAggregateSource);
         if (!dsl.Success)
             throw new InvalidOperationException(string.Join("; ", dsl.Findings.Select(f => f.Message).Concat([dsl.Summary])));
 
@@ -279,4 +282,119 @@ public class DomainFactsTests {
         await Assert.That(json).Contains("\"actionWrites\":[");
     }
 
+    [Test]
+    public async Task SurfaceInspect_ExposesNonSqlGuardRefusals_AndCheckStaysClean() {
+        var surface = McpTestTools.Surface;
+        var workspace = surface.Open("InspectRefusals");
+        var defined = surface.Define(workspace, GuardSqlPassTests.RefusalFixture);
+        await Assert.That(defined.Success).IsTrue().Because(defined.Summary);
+        await Assert.That(McpTestTools.Store.TryGet(workspace, out var before)).IsTrue();
+        var analysisBefore = before.LatestAnalysis;
+        var diagnosticsBefore = JsonSerializer.Serialize(analysisBefore!.Diagnostics.Select(d => new { d.Severity, d.Code, d.Message }));
+
+        var overview = surface.Inspect(workspace);
+        await Assert.That(overview.Success).IsTrue().Because(overview.Summary);
+        var overviewRefusals = overview.Data!["sqlGuardRefusals"]!.AsArray();
+        await Assert.That(overviewRefusals.Any(n =>
+            n!["reasonKind"]!.GetValue<string>() == "DateTimeParameterComparison"
+            && n["siteKind"]!.GetValue<string>() == "ActionPolicy"
+            && n["entityName"]!.GetValue<string>() == "Ledger"
+            && n["actionName"]!.GetValue<string>() == "DateCompare"
+            && !string.IsNullOrWhiteSpace(n["elementPath"]!.GetValue<string>())
+            && !string.IsNullOrWhiteSpace(n["message"]!.GetValue<string>()))).IsTrue();
+
+        var action = surface.Inspect(workspace, "Ledger.DateCompare", "full");
+        await Assert.That(action.Success).IsTrue().Because(action.Summary);
+        var actionRefusals = action.Data!["sqlGuardRefusals"]!.AsArray();
+        await Assert.That(actionRefusals.Any(n =>
+            n!["reasonKind"]!.GetValue<string>() == "DateTimeParameterComparison"
+            && n["elementPath"]!.GetValue<string>().Contains("DateCompare")
+            && n["message"]!.GetValue<string>().Contains("DateTime"))).IsTrue();
+        await Assert.That(action.Data!["description"]!.GetValue<string>()).IsEqualTo(action.Summary);
+        await Assert.That(action.Data!["detail"]!.GetValue<string>()).IsEqualTo(action.Summary);
+
+        var entity = surface.Inspect(workspace, "Ledger", "full");
+        await Assert.That(entity.Success).IsTrue().Because(entity.Summary);
+        var entityRefusals = entity.Data!["sqlGuardRefusals"]!.AsArray();
+        await Assert.That(entityRefusals.Any(n =>
+            n!["reasonKind"]!.GetValue<string>() == "CompositeEquality"
+            && n["entityName"]!.GetValue<string>() == "Ledger")).IsTrue();
+
+        var brief = surface.Inspect(workspace, "Ledger.DateCompare");
+        await Assert.That(brief.Success).IsTrue().Because(brief.Summary);
+        var briefKeys = brief.Data!.AsObject().Select(kv => kv.Key).ToList();
+        await Assert.That(briefKeys).IsEquivalentTo(new[] { "description" });
+        await Assert.That(brief.Data!["description"]!.GetValue<string>()).IsEqualTo(brief.Summary);
+
+        var check = surface.Check(workspace);
+        await Assert.That(check.Success).IsTrue().Because(check.Summary);
+        await Assert.That(check.Data!["errorCount"]!.GetValue<int>()).IsEqualTo(0);
+        await Assert.That(check.Data!["warningCount"]!.GetValue<int>()).IsEqualTo(0);
+        await Assert.That(check.Data!["verdict"]!.GetValue<string>()).IsNotEqualTo("violated");
+        await Assert.That(check.Findings.Any(f => f.Severity is "Error" or "Warning")).IsFalse();
+
+        await Assert.That(McpTestTools.Store.TryGet(workspace, out var after)).IsTrue();
+        await Assert.That(ReferenceEquals(after.LatestAnalysis, analysisBefore)).IsTrue();
+        await Assert.That(JsonSerializer.Serialize(after.LatestAnalysis!.Diagnostics.Select(d => new { d.Severity, d.Code, d.Message })))
+            .IsEqualTo(diagnosticsBefore);
+    }
+
+    [Test]
+    public async Task SurfaceInspect_ExposesCrossAggregateWriteFacts_AndCheckStaysClean() {
+        var surface = McpTestTools.Surface;
+        var workspace = surface.Open("InspectAggregate");
+        var defined = surface.Define(workspace, CrossAggregateSource);
+        await Assert.That(defined.Success).IsTrue().Because(defined.Summary);
+        await Assert.That(McpTestTools.Store.TryGet(workspace, out var before)).IsTrue();
+        var analysisBefore = before.LatestAnalysis;
+        var diagnosticsBefore = JsonSerializer.Serialize(analysisBefore!.Diagnostics.Select(d => new { d.Severity, d.Code, d.Message }));
+
+        var overview = surface.Inspect(workspace);
+        await Assert.That(overview.Success).IsTrue().Because(overview.Summary);
+        var groups = overview.Data!["commitGroups"]!.AsArray();
+        var group = groups.Single(g => g!["commitGroup"]!.GetValue<string>() == "inline:Demo.Root.Published")!;
+        await Assert.That(group["crossesAggregateBoundary"]!.GetValue<bool>()).IsTrue();
+        await Assert.That(group["crossAggregateWrites"]!.AsArray()
+            .Any(w => w!["targetEntityName"]!.GetValue<string>() == "Watcher")).IsTrue();
+        var overviewWrites = overview.Data!["actionWrites"]!.AsArray();
+        await Assert.That(overviewWrites.Any(w =>
+            w!["actionName"]!.GetValue<string>() == "TouchOther"
+            && w["crossesAggregateBoundary"]!.GetValue<bool>()
+            && w["writes"]!.AsArray().Any(t => t!["entityName"]!.GetValue<string>() == "Other"))).IsTrue();
+
+        var touchOther = surface.Inspect(workspace, "Root.TouchOther", "full");
+        await Assert.That(touchOther.Success).IsTrue().Because(touchOther.Summary);
+        var writes = touchOther.Data!["actionWrites"]!.AsArray();
+        await Assert.That(writes.Count).IsEqualTo(1);
+        await Assert.That(writes[0]!["actionName"]!.GetValue<string>()).IsEqualTo("TouchOther");
+        await Assert.That(writes[0]!["crossesAggregateBoundary"]!.GetValue<bool>()).IsTrue();
+        await Assert.That(writes[0]!["writes"]![0]!["entityName"]!.GetValue<string>()).IsEqualTo("Other");
+
+        var publish = surface.Inspect(workspace, "Child.Draft.Publish", "full");
+        await Assert.That(publish.Success).IsTrue().Because(publish.Summary);
+        var publishGroups = publish.Data!["commitGroups"]!.AsArray();
+        await Assert.That(publishGroups.Any(g =>
+            g!["commitGroup"]!.GetValue<string>() == "inline:Demo.Root.Published"
+            && g["crossAggregateWrites"]!.AsArray().Any(w => w!["targetEntityName"]!.GetValue<string>() == "Watcher"))).IsTrue();
+
+        var root = surface.Inspect(workspace, "Root", "full");
+        await Assert.That(root.Success).IsTrue().Because(root.Summary);
+        await Assert.That(root.Data!["actionWrites"]!.AsArray().Any(w =>
+            w!["actionName"]!.GetValue<string>() == "TouchOther")).IsTrue();
+        await Assert.That(root.Data!["commitGroups"]!.AsArray().Any(g =>
+            g!["commitGroup"]!.GetValue<string>() == "inline:Demo.Root.Published"
+            && g["crossAggregateWrites"]!.AsArray().Any(w => w!["targetEntityName"]!.GetValue<string>() == "Watcher"))).IsTrue();
+
+        var check = surface.Check(workspace);
+        await Assert.That(check.Success).IsTrue().Because(check.Summary);
+        await Assert.That(check.Data!["errorCount"]!.GetValue<int>()).IsEqualTo(0);
+        await Assert.That(check.Data!["warningCount"]!.GetValue<int>()).IsEqualTo(0);
+        await Assert.That(check.Data!["verdict"]!.GetValue<string>()).IsNotEqualTo("violated");
+        await Assert.That(check.Findings.Any(f => f.Severity is "Error" or "Warning")).IsFalse();
+
+        await Assert.That(McpTestTools.Store.TryGet(workspace, out var after)).IsTrue();
+        await Assert.That(ReferenceEquals(after.LatestAnalysis, analysisBefore)).IsTrue();
+        await Assert.That(JsonSerializer.Serialize(after.LatestAnalysis!.Diagnostics.Select(d => new { d.Severity, d.Code, d.Message })))
+            .IsEqualTo(diagnosticsBefore);
+    }
 }

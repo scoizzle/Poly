@@ -26,26 +26,42 @@ internal sealed class AnalyzeTool(AnalyzeQueries queries, CodeRoot root) {
                 throw new PackageInputException($"unknown language '{request.Language}'; use {PackageInput.CSharp} or {PackageInput.PlSql}.");
             if (request.LengthSemantics is not (null or "byte" or "char"))
                 throw new PackageInputException($"unknown lengthSemantics '{request.LengthSemantics}'; use byte or char.");
-            var filter = new AnalyzeFilter {
-                FactKinds = [.. request.FactKinds.Select(static value => Parse(value, "fact kind", AnalyzeFilter.ParseFactKind, AnalyzeFilter.FactKindNames))],
-                Kinds = [.. request.Kinds.Select(static value => Parse(value, "kind", AnalyzeFilter.ParseKind, AnalyzeFilter.KindNames))],
-                Sites = request.Sites,
-                Categories = request.Categories,
-                Traits = [.. request.Traits.Select(static value => Parse(value, "trait", AnalyzeFilter.ParseTrait, AnalyzeFilter.TraitNames))],
-                Severities = [.. request.Severities.Select(static value => Parse(value, "severity", AnalyzeFilter.ParseSeverity, AnalyzeFilter.SeverityNames))],
-                Members = request.Members,
-                Consumers = request.Consumers ?? [],
-                Providers = request.Providers ?? [],
-                Dimensions = [.. (request.Dimensions ?? []).Select(static value => Parse(value, "dimension", AnalyzeFilter.ParseDimension, AnalyzeFilter.DimensionNames))],
-                Tables = request.Tables ?? [],
-                Columns = request.Columns ?? [],
-                BoundaryOnly = request.AcrossBoundary,
-                ImplicitOnly = request.ImplicitOnly,
-                Lossy = request.Lossy,
-                From = request.From,
-                To = request.To,
-            };
-            var providerPaths = request.ProviderPaths ?? [];
+            var nestedContracts = request.Contracts;
+            var nestedFilter = request.Filter;
+            var acrossBoundary = nestedContracts is not null ? nestedContracts.AcrossBoundary ?? false : request.AcrossBoundary;
+            var filter = nestedFilter is not null
+                ? new AnalyzeFilter {
+                    FactKinds = [.. (nestedFilter.Fact ?? []).Select(static value => Parse(value, "fact kind", AnalyzeFilter.ParseFactKind, AnalyzeFilter.FactKindNames))],
+                    Kinds = [.. (nestedFilter.Kind ?? []).Select(static value => Parse(value, "kind", AnalyzeFilter.ParseKind, AnalyzeFilter.KindNames))],
+                    Sites = nestedFilter.Site ?? [],
+                    Traits = [.. (nestedFilter.Trait ?? []).Select(static value => Parse(value, "trait", AnalyzeFilter.ParseTrait, AnalyzeFilter.TraitNames))],
+                    BoundaryOnly = acrossBoundary,
+                    ImplicitOnly = nestedFilter.ImplicitOnly ?? false,
+                    From = nestedFilter.From,
+                    To = nestedFilter.To,
+                }
+                : new AnalyzeFilter {
+                    FactKinds = [.. request.FactKinds.Select(static value => Parse(value, "fact kind", AnalyzeFilter.ParseFactKind, AnalyzeFilter.FactKindNames))],
+                    Kinds = [.. request.Kinds.Select(static value => Parse(value, "kind", AnalyzeFilter.ParseKind, AnalyzeFilter.KindNames))],
+                    Sites = request.Sites,
+                    Categories = request.Categories,
+                    Traits = [.. request.Traits.Select(static value => Parse(value, "trait", AnalyzeFilter.ParseTrait, AnalyzeFilter.TraitNames))],
+                    Severities = [.. request.Severities.Select(static value => Parse(value, "severity", AnalyzeFilter.ParseSeverity, AnalyzeFilter.SeverityNames))],
+                    Members = request.Members,
+                    Consumers = request.Consumers ?? [],
+                    Providers = request.Providers ?? [],
+                    Dimensions = [.. (request.Dimensions ?? []).Select(static value => Parse(value, "dimension", AnalyzeFilter.ParseDimension, AnalyzeFilter.DimensionNames))],
+                    Tables = request.Tables ?? [],
+                    Columns = request.Columns ?? [],
+                    BoundaryOnly = request.AcrossBoundary,
+                    ImplicitOnly = request.ImplicitOnly,
+                    Lossy = request.Lossy,
+                    From = request.From,
+                    To = request.To,
+                };
+            var providerPaths = nestedContracts is not null ? nestedContracts.ProviderPaths ?? [] : request.ProviderPaths ?? [];
+            var boundary = nestedContracts is not null ? nestedContracts.Boundary : request.Boundary;
+            var contract = nestedContracts is not null ? nestedContracts.Contract : request.Contract;
             if (providerPaths.Any(string.IsNullOrWhiteSpace))
                 throw new PackageInputException("a provider path is empty.");
             var references = request.References ?? [];
@@ -55,11 +71,19 @@ internal sealed class AnalyzeTool(AnalyzeQueries queries, CodeRoot root) {
                 || (request.Tables ?? []).Any(string.IsNullOrWhiteSpace)
                 || (request.Columns ?? []).Any(string.IsNullOrWhiteSpace))
                 throw new PackageInputException("a filter is empty.");
-            if (request.Boundary is not null && string.IsNullOrWhiteSpace(request.Boundary))
+            if (nestedFilter is not null
+                && ((nestedFilter.Fact ?? []).Any(string.IsNullOrWhiteSpace)
+                    || (nestedFilter.Kind ?? []).Any(string.IsNullOrWhiteSpace)
+                    || (nestedFilter.Trait ?? []).Any(string.IsNullOrWhiteSpace)
+                    || (nestedFilter.Site ?? []).Any(string.IsNullOrWhiteSpace)
+                    || (nestedFilter.From is not null && string.IsNullOrWhiteSpace(nestedFilter.From))
+                    || (nestedFilter.To is not null && string.IsNullOrWhiteSpace(nestedFilter.To))))
+                throw new PackageInputException("a filter is empty.");
+            if (boundary is not null && string.IsNullOrWhiteSpace(boundary))
                 throw new PackageInputException("boundary is empty.");
-            if (request.Contract is not null && string.IsNullOrWhiteSpace(request.Contract))
+            if (contract is not null && string.IsNullOrWhiteSpace(contract))
                 throw new PackageInputException("contract is empty.");
-            var allowSchemas = request.Contract is not null;
+            var allowSchemas = contract is not null;
             var resolvedReferences = references.Select(root.Resolve).ToList();
             var input = new PackageInput(request.Path) {
                 Language = request.Language, Framework = request.Framework, Schemas = request.Schemas,
@@ -73,8 +97,8 @@ internal sealed class AnalyzeTool(AnalyzeQueries queries, CodeRoot root) {
                     References = resolvedReferences,
                 })
                 .ToList();
-            var options = new AnalyzeOptions(providerInputs, request.Boundary, root, request.Contract, root);
-            var answer = await queries.RunAsync(input, filter, cancellationToken, options);
+            var options = new AnalyzeOptions(providerInputs, boundary, root, contract, root);
+            var answer = await queries.RunAsync(input, filter, cancellationToken, options, includeAllConversions: filter.RequestsOnlyConversions);
 
             var summaryOnly = request.Summary;
             if (summaryOnly && request.Cursor is not null)

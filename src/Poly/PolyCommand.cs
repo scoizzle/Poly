@@ -197,18 +197,17 @@ internal static class PolyCommand {
             TreatUnmatchedTokensAsErrors = false,
         };
         command.Options.Add(new HelpOption());
-        var codeRoot = ValueOption("--code-root", "Also serve poly_conversions, poly_analyze and poly_impact, which read source files in this directory and nothing outside it.");
+        var codeRoot = ValueOption("--code-root", "Also serve poly_analyze and poly_impact, which read source files in this directory and nothing outside it.");
         codeRoot.Validators.Add(result => {
             if (result.Tokens.Count > 1 || result.IdentifierTokenCount > 1)
                 result.AddError("--code-root is given once.");
         });
         command.Options.Add(codeRoot);
         var allowProjectEval = new Option<bool>("--allow-project-eval") {
-            Description = "With --code-root, let poly_conversions and poly_analyze evaluate .csproj files inside the root with MSBuild, which runs that project's build logic and imports above the root and resolves project references, framework, ImplicitUsings, DefineConstants and Nullable; analyzer and AdditionalFiles items leading outside the root are skipped and listed in coverage. Off by default: a .csproj is then refused.",
+            Description = "With --code-root, let poly_analyze evaluate .csproj files inside the root with MSBuild, which runs that project's build logic and imports above the root and resolves project references, framework, ImplicitUsings, DefineConstants and Nullable; analyzer and AdditionalFiles items leading outside the root are skipped and listed in coverage. Off by default: a .csproj is then refused.",
         };
         command.Options.Add(allowProjectEval);
         command.SetAction(async (parseResult, cancellationToken) => {
-            Func<ConversionsRequest, CancellationToken, Task<ConversionsAnswer>>? conversions = null;
             Func<AnalyzeRequest, CancellationToken, Task<AnalyzeAnswer>>? analyze = null;
             Func<ImpactRequest, CancellationToken, Task<ImpactAnswer>>? impact = null;
             var allowProjectEvaluation = parseResult.GetValue(allowProjectEval);
@@ -219,7 +218,6 @@ internal static class PolyCommand {
             if (LastValue(parseResult, codeRoot) is { } directory) {
                 try {
                     var root = new CodeRoot(directory, allowProjectEvaluation: allowProjectEvaluation);
-                    conversions = new ConversionsTool(Conversions(), root).AnswerAsync;
                     analyze = new AnalyzeTool(Analyze(), root).AnswerAsync;
                     impact = new ImpactTool(new ImpactQueries(allowProjectEvaluation, root)).AnswerAsync;
                 }
@@ -235,7 +233,6 @@ internal static class PolyCommand {
                 cancellationToken,
                 executionOverlayId: ProductCatalog.GenericStorageId,
                 gateCatalog: ProductCatalog.Catalog,
-                conversions: conversions,
                 analyze: analyze,
                 impact: impact,
                 allowProjectEvaluation: allowProjectEvaluation);

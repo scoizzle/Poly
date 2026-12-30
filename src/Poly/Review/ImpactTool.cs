@@ -10,8 +10,8 @@ internal sealed class ImpactTool(ImpactQueries queries) {
     internal async Task<ImpactAnswer> AnswerAsync(ImpactRequest request, CancellationToken cancellationToken) {
         try {
             var result = await queries.RunAsync(new ImpactQueryRequest(
-                request.Symbol, request.Path, request.Framework, request.References, request.LangVersion, request.Defines,
-                request.Callers), cancellationToken);
+                request.Symbol, request.Path, request.Framework, request.References, null, [],
+                request.Sites, request.IncludeTests), cancellationToken);
             using var document = JsonDocument.Parse(ImpactReport.Json(result));
             return new ImpactAnswer(document.RootElement.Clone(), ImpactReport.Text(result));
         }

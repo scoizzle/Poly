@@ -58,7 +58,16 @@ internal sealed record EntityDetailData(
     [property: JsonPropertyName("actions")] IReadOnlyList<ActionData> Actions,
     [property: JsonPropertyName("policies")] IReadOnlyList<string> Policies,
     [property: JsonPropertyName("navigations")] IReadOnlyList<NavigationData>? Navigations = null
-);
+) {
+    [JsonPropertyName("commitGroups"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<CommitGroupFact>? CommitGroups { get; init; }
+
+    [JsonPropertyName("actionWrites"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ActionWriteFact>? ActionWrites { get; init; }
+
+    [JsonPropertyName("sqlGuardRefusals"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<SqlGuardRefusalFact>? SqlGuardRefusals { get; init; }
+}
 
 internal sealed record PropertyData(
     [property: JsonPropertyName("name")] string Name,
@@ -422,6 +431,29 @@ internal sealed class QueryTool(ISessionStore store, ILogger<QueryTool> logger) 
                 Affordances: ["get_domain_overview", "add"]
             );
 
+        var entityGroups = state.LatestAnalysis is null
+            ? []
+            : BuildCommitGroups(state.LatestAnalysis, state.Domain)
+                .Where(g => string.Equals(g.ProducerEntityName, detail.Name, StringComparison.Ordinal)
+                    || string.Equals(g.ProducerAggregateRoot, detail.Name, StringComparison.Ordinal)
+                    || (g.MemberObservables?.Any(o =>
+                        string.Equals(o.ProducerEntityName, detail.Name, StringComparison.Ordinal)
+                        || string.Equals(o.ProducerAggregateRoot, detail.Name, StringComparison.Ordinal)) ?? false)
+                    || g.SubscriberSteps.Any(s => string.Equals(s.ConsumerEntityName, detail.Name, StringComparison.Ordinal))
+                    || (g.CrossAggregateWrites?.Any(w =>
+                        string.Equals(w.ConsumerEntityName, detail.Name, StringComparison.Ordinal)
+                        || string.Equals(w.ConsumerAggregateRoot, detail.Name, StringComparison.Ordinal)
+                        || string.Equals(w.TargetEntityName, detail.Name, StringComparison.Ordinal)
+                        || string.Equals(w.TargetAggregateRoot, detail.Name, StringComparison.Ordinal)) ?? false))
+                .ToList();
+        var entityWrites = state.LatestAnalysis is null
+            ? []
+            : BuildActionWrites(state.LatestAnalysis.GetMetadata<CommitGroupPlanMetadata>(state.Domain))
+                .Where(w => string.Equals(w.EntityName, detail.Name, StringComparison.Ordinal))
+                .ToList();
+        var entityRefusals = BuildSqlGuardRefusals(state.LatestAnalysis, state.Domain)
+            .Where(r => string.Equals(r.EntityName, detail.Name, StringComparison.Ordinal))
+            .ToList();
         var data = new EntityDetailData(
             detail.Name,
             detail.Properties.Select(p => new PropertyData(p.Name, p.TypeName, p.ConstraintCount)).ToList(),
@@ -433,7 +465,11 @@ internal sealed class QueryTool(ISessionStore store, ILogger<QueryTool> logger) 
             detail.Policies.Select(p => p.Name).ToList(),
             detail.Navigations.Select(n => new NavigationData(
                 n.RelationshipName, n.RelatedEntityName, n.Role, n.Cardinality, n.SourceOwnsTarget)).ToList()
-        );
+        ) {
+            CommitGroups = entityGroups.Count > 0 ? entityGroups : null,
+            ActionWrites = entityWrites.Count > 0 ? entityWrites : null,
+            SqlGuardRefusals = entityRefusals.Count > 0 ? entityRefusals : null,
+        };
 
         // Stage actions live under Stages[].ActionNames; reporting only the entity-level
         // count reads as "0 actions" for an entity whose actions are all stage actions.
@@ -655,7 +691,7 @@ internal sealed class QueryTool(ISessionStore store, ILogger<QueryTool> logger) 
         );
     }
 
-    private static List<SqlGuardRefusalFact> BuildSqlGuardRefusals(AnalysisResult? analysis, Domain domain) {
+    internal static List<SqlGuardRefusalFact> BuildSqlGuardRefusals(AnalysisResult? analysis, Domain domain) {
         if (analysis is null)
             return [];
         var plan = analysis.GetSqlGuardPlan(domain);
@@ -670,7 +706,7 @@ internal sealed class QueryTool(ISessionStore store, ILogger<QueryTool> logger) 
                 guard.Entity.Name,
                 guard.ActionName,
                 guard.StageName,
-                guard.GuardName,
+                guard.PolicyName ?? guard.GuardName,
                 null,
                 guard.ElementPath,
                 refusal.Kind.ToString(),
@@ -693,7 +729,7 @@ internal sealed class QueryTool(ISessionStore store, ILogger<QueryTool> logger) 
         return result;
     }
 
-    private static List<CommitGroupFact> BuildCommitGroups(AnalysisResult analysis, Domain domain) {
+    internal static List<CommitGroupFact> BuildCommitGroups(AnalysisResult analysis, Domain domain) {
         var plan = analysis.GetMetadata<CommitGroupPlanMetadata>(domain);
         var subscriptionPlan = analysis.GetMetadata<DomainSubscriptionPlanMetadata>(domain);
         var entriesById = (subscriptionPlan?.Entries ?? [])
@@ -779,7 +815,7 @@ internal sealed class QueryTool(ISessionStore store, ILogger<QueryTool> logger) 
             entry.RequiresCycleBackstop,
             entry.CycleTerminationProven);
 
-    private static List<ActionWriteFact> BuildActionWrites(CommitGroupPlanMetadata? plan) =>
+    internal static List<ActionWriteFact> BuildActionWrites(CommitGroupPlanMetadata? plan) =>
         plan is null
             ? []
             : plan.ActionWrites.Select(write => new ActionWriteFact(

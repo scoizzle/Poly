@@ -41,8 +41,8 @@ public class LinkEffectDoorTests {
 
     private static (PolySurfaceTools Surface, string Workspace, long Revision) WithPriorModel() {
         var surface = Surface();
-        var workspace = surface.Workspace(name: "Board").State!.Workspace;
-        var defined = surface.Define(workspace, Prior);
+        var workspace = McpTestTools.Store.Create("Board").SessionId;
+        var defined = surface.Define(workspace, poly: Prior);
         return (surface, workspace, defined.State!.Revision);
     }
 
@@ -51,7 +51,7 @@ public class LinkEffectDoorTests {
         var (surface, workspace, revision) = WithPriorModel();
         await Assert.That(revision).IsEqualTo(1);
 
-        var response = surface.Define(workspace, Dsl);
+        var response = surface.Define(workspace, poly: Dsl);
 
         await Assert.That(response.Ok).IsFalse();
         await Assert.That(response.Findings.Count(f => f.Code == "DMEFF020")).IsEqualTo(1);
@@ -59,7 +59,7 @@ public class LinkEffectDoorTests {
         var check = surface.Check(workspace);
         await Assert.That(check.State!.Revision).IsEqualTo(revision);
         await Assert.That(check.State.Entities).IsEqualTo(2);
-        await Assert.That(JsonSerializer.Serialize(surface.Export(workspace, "dsl").Data))
+        await Assert.That(JsonSerializer.Serialize(surface.Export("dsl", workspace).Data))
             .Contains("assign Note").And.DoesNotContain("link Active");
         await Assert.That(JsonSerializer.Serialize(surface.Inspect(workspace, "Board.Move").Data))
             .DoesNotContain("link Active");
@@ -69,7 +69,7 @@ public class LinkEffectDoorTests {
     public async Task PolyDefine_DryRun_RefusesWithDMEFF020_AndChangesNothing() {
         var (surface, workspace, revision) = WithPriorModel();
 
-        var response = surface.Define(workspace, Dsl, apply: false);
+        var response = surface.Define(workspace, poly: Dsl, apply: false);
 
         await Assert.That(response.Ok).IsFalse();
         await Assert.That(response.Findings.Count(f => f.Code == "DMEFF020")).IsEqualTo(1);

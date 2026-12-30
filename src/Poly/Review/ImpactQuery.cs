@@ -16,7 +16,8 @@ internal sealed record ImpactQueryRequest(
     IReadOnlyList<string> References,
     string? LangVersion,
     IReadOnlyList<string> Defines,
-    bool Callers = false);
+    string Sites = "all",
+    bool IncludeTests = true);
 
 internal sealed record ImpactReference(
     string? Project,
@@ -42,11 +43,22 @@ internal sealed record ImpactDeclaration(
     internal string? SourceLine { get; init; }
 }
 
+internal sealed record ImpactScope(
+    string Mode,
+    string? Root,
+    string Path,
+    string? Framework,
+    IReadOnlyList<string> Projects,
+    IReadOnlyList<string> SkippedProjects,
+    string? DeclaringProject,
+    IReadOnlyList<string> SearchProjects);
+
 internal sealed record ImpactResult(
     string Query,
     string Symbol,
     string SymbolKind,
     string Status,
+    string? Reason,
     string Mode,
     string? Root,
     string? DeclaringProject,
@@ -56,8 +68,11 @@ internal sealed record ImpactResult(
     IReadOnlyList<ImpactReference> References,
     IReadOnlyList<ImpactProjectGroup> Projects,
     IReadOnlyList<ImpactReference> Callers,
+    IReadOnlyList<ImpactReference> Writes,
     IReadOnlyList<ImpactReference> Tests,
-    IReadOnlyList<CoverageLedgerEntry> Coverage);
+    bool TestsSkipped,
+    IReadOnlyList<CoverageLedgerEntry> Coverage,
+    ImpactScope Scope);
 
 /// <summary>
 /// The impact query behind <c>poly refs</c> and <c>poly_impact</c>: a package (file or loose directory) uses the
@@ -70,6 +85,7 @@ internal sealed class ImpactQueries {
     private readonly CodeRoot? _root;
     private readonly object _gate = new();
     private readonly Dictionary<string, CachedWorkspace> _cache = new(StringComparer.Ordinal);
+    private long _cacheClock;
     private IReadOnlyList<string>? _defaultAssemblies;
 
     internal ImpactQueries(bool allowProjectEvaluation = false, CodeRoot? root = null) {
@@ -81,7 +97,8 @@ internal sealed class ImpactQueries {
         using var span = PolyTracing.Start("query.impact");
         span?.SetTag("symbol", request.Symbol);
         span?.SetTag("path", request.Path);
-        span?.SetTag("callers", request.Callers);
+        span?.SetTag("sites", request.Sites);
+        span?.SetTag("includeTests", request.IncludeTests);
         try {
             var result = await RunCoreAsync(request, cancellationToken).ConfigureAwait(false);
             span?.SetTag("query", result.Query);
@@ -104,6 +121,10 @@ internal sealed class ImpactQueries {
     private async Task<ImpactResult> RunCoreAsync(ImpactQueryRequest request, CancellationToken cancellationToken) {
         ArgumentException.ThrowIfNullOrWhiteSpace(request.Symbol);
         ArgumentException.ThrowIfNullOrWhiteSpace(request.Path);
+        var sites = string.IsNullOrWhiteSpace(request.Sites) ? "all" : request.Sites.Trim().ToLowerInvariant();
+        if (sites is not ("all" or "callers" or "writes"))
+            throw new PackageInputException($"unknown sites value '{request.Sites}'; use all, callers or writes.");
+        request = request with { Sites = sites };
         var path = _root is null ? request.Path : _root.Resolve(request.Path);
         if (!File.Exists(path) && !Directory.Exists(path))
             throw new PackageInputException($"no such file or directory: {request.Path}");
@@ -127,15 +148,18 @@ internal sealed class ImpactQueries {
             Within = _root,
         };
         var package = await ReviewCommandSupport.CSharpRequestAsync(input, cancellationToken);
+        IReadOnlyList<CoverageLedgerEntry> packageCoverage = request.IncludeTests
+            ? []
+            : [new CoverageLedgerEntry(CoverageEntryKind.Excluded, "tests", "includeTests=false")];
         CSharpReferenceAnswer answer;
         try {
             answer = CSharpReviewQueries.References(package, request.Symbol, cancellationToken);
         }
         catch (SymbolNotFoundException missing) {
-            return Empty(request, "package", full, "notFound", missing.Candidates, []);
+            return Empty(request, "package", full, "notFound", missing.Candidates, packageCoverage);
         }
         catch (AmbiguousSymbolException ambiguous) {
-            return Empty(request, "package", full, "ambiguous", ambiguous.Candidates, []);
+            return Empty(request, "package", full, "ambiguous", ambiguous.Candidates, packageCoverage);
         }
         var hits = answer.References;
         var lineCache = new Dictionary<string, string[]>(StringComparer.Ordinal);
@@ -144,7 +168,7 @@ internal sealed class ImpactQueries {
             hit.Kind, hit.Text, hit.Member, LooksLikeTest(hit.File, hit.Member, false)) {
             SourceLine = SourceLineAt(Path.Combine(package.Root, hit.File), hit.Line, lineCache),
         }).ToList();
-        return BuildPackageResult(request, answer, "package", full, mapped);
+        return BuildPackageResult(request, answer, "package", full, mapped, packageCoverage);
     }
 
     private sealed record WatchedFile(string Path, long Length, long Ticks);
@@ -169,6 +193,7 @@ internal sealed class ImpactQueries {
         internal IReadOnlyList<CoverageLedgerEntry> HostCoverage { get; } = hostCoverage;
         internal int ProjectCount { get; } = projectCount;
         internal int DocumentCount { get; } = documentCount;
+        internal long LastUsed { get; set; }
 
         internal bool Unchanged() {
             foreach (var file in files) {
@@ -221,12 +246,15 @@ internal sealed class ImpactQueries {
         span?.SetTag("symbol", request.Symbol);
         var resolvedReferences = request.References.Select(reference => _root is null ? reference : _root.Resolve(reference)).ToList();
         var scopeKey = string.Join('\u001f', full, request.Framework ?? "", request.LangVersion ?? "",
-            string.Join(';', request.Defines), string.Join(';', resolvedReferences));
+            string.Join(';', request.Defines), string.Join(';', resolvedReferences),
+            request.IncludeTests ? "tests" : "no-tests");
         CachedWorkspace? cached = null;
         lock (_gate) {
             if (_cache.TryGetValue(scopeKey, out var existing)) {
-                if (existing.Unchanged() && existing.TryAcquire())
+                if (existing.Unchanged() && existing.TryAcquire()) {
+                    existing.LastUsed = ++_cacheClock;
                     cached = existing;
+                }
                 else {
                     _cache.Remove(scopeKey);
                     existing.Retire();
@@ -362,9 +390,14 @@ internal sealed class ImpactQueries {
             hostCoverage.Add(new CoverageLedgerEntry(CoverageEntryKind.ConstructNotWalked, "framework", "not-evaluated"));
         var projects = new List<CSharpWorkspaceProject>();
         var watchedExtraFiles = new List<string>();
+        var skippedTestProjects = new List<string>();
         foreach (var node in graph.Nodes) {
             if (!node.Exists || (_root is not null && !Allowed(node.FullPath)))
                 continue;
+            if (!request.IncludeTests && node.IsTest) {
+                skippedTestProjects.Add(node.RelativePath);
+                continue;
+            }
             var external = referencePaths.ToList();
             foreach (var rawReference in node.ExternalReferences) {
                 if (_root is null) {
@@ -414,6 +447,15 @@ internal sealed class ImpactQueries {
                 AccessibilityUncertain = !node.SettingsComplete,
             });
         }
+        if (!request.IncludeTests) {
+            if (skippedTestProjects.Count == 0) {
+                hostCoverage.Add(new CoverageLedgerEntry(CoverageEntryKind.Excluded, "tests", "includeTests=false"));
+            }
+            else {
+                foreach (var skippedProject in skippedTestProjects)
+                    hostCoverage.Add(new CoverageLedgerEntry(CoverageEntryKind.Excluded, "tests", "includeTests=false", skippedProject));
+            }
+        }
 
         void WatchSnapshot(ProjectGraphFile file) {
             if (!seenFiles.Add(file.Path))
@@ -459,6 +501,7 @@ internal sealed class ImpactQueries {
         lock (_gate) {
             if (_cache.TryGetValue(scopeKey, out var existing)) {
                 if (existing.Fingerprint == fingerprint && existing.Unchanged() && existing.TryAcquire()) {
+                    existing.LastUsed = ++_cacheClock;
                     candidate.Retire();
                     selected = existing;
                 }
@@ -481,11 +524,12 @@ internal sealed class ImpactQueries {
 
         CachedWorkspace StoreWorkspace(string key, CachedWorkspace workspace) {
             while (_cache.Count >= 4) {
-                var oldest = _cache.Keys.First();
+                var oldest = _cache.MinBy(static entry => entry.Value.LastUsed).Key;
                 var evicted = _cache[oldest];
                 _cache.Remove(oldest);
                 evicted.Retire();
             }
+            workspace.LastUsed = ++_cacheClock;
             _cache[key] = workspace;
             workspace.TryAcquire();
             return workspace;
@@ -501,21 +545,31 @@ internal sealed class ImpactQueries {
             answer = cached.Index.Search(request.Symbol, cancellationToken);
         }
         var coverage = activeCoverage.Concat(answer.Coverage).ToList();
+        List<string> skippedProjects = request.IncludeTests
+            ? []
+            : activeGraph.Nodes.Where(node => node.Exists && node.IsTest && Allowed(node.FullPath))
+                .Select(static node => node.RelativePath).Order(StringComparer.Ordinal).ToList();
+        var projects = activeGraph.Nodes.Where(node => node.Exists && (request.IncludeTests || !node.IsTest) && Allowed(node.FullPath))
+            .Select(static node => node.RelativePath).Order(StringComparer.Ordinal).ToList();
+        var searchProjects = SearchProjectsFor(activeGraph, answer.DeclaringProject, projects);
+        var scope = new ImpactScope("workspace", activeGraph.Root, request.Path, request.Framework,
+            projects, skippedProjects, answer.DeclaringProject, searchProjects);
         if (answer.Status != "resolved") {
             var emptyAnswer = answer with { Coverage = new CoverageLedger(coverage).Entries };
-            return Build(request, emptyAnswer, "workspace", activeGraph.Root, activeGraph, [], activeNodes, coverage);
+            return Build(request, emptyAnswer, "workspace", activeGraph.Root, activeGraph, [], activeNodes, coverage, scope);
         }
         var lineCache = new Dictionary<string, string[]>(StringComparer.Ordinal);
         var mapped = answer.References.Select(hit => MapHit(hit, activeGraph, activeNodes, lineCache)).ToList();
-        return Build(request, answer, "workspace", activeGraph.Root, activeGraph, mapped, activeNodes, coverage);
+        return Build(request, answer, "workspace", activeGraph.Root, activeGraph, mapped, activeNodes, coverage, scope);
     }
 
     private ImpactResult Build(
         ImpactQueryRequest request, CSharpReferenceAnswer answer, string mode, string root,
         ProjectGraph graph, IReadOnlyList<ImpactReference> mapped, Dictionary<string, ProjectGraphNode> nodes,
-        IReadOnlyList<CoverageLedgerEntry> coverage) {
-        var display = request.Callers ? mapped.Where(static hit => hit.Kind == "call").ToList() : mapped;
+        IReadOnlyList<CoverageLedgerEntry> coverage, ImpactScope scope) {
+        var display = DisplayFor(request, mapped);
         var callers = mapped.Where(static hit => hit.Kind == "call").ToList();
+        var writes = mapped.Where(static hit => hit.Kind == "write").ToList();
         var tests = mapped.Where(static hit => hit.IsTest).ToList();
         var declarationHit = mapped.FirstOrDefault(static hit => hit.Kind is "declaration" or "declaration (metadata)");
         var declaration = declarationHit is null ? null : new ImpactDeclaration(
@@ -529,6 +583,7 @@ internal sealed class ImpactQueries {
             answer.Symbol,
             answer.SymbolKind,
             answer.Status,
+            ReasonFor(answer.Status),
             mode,
             root,
             answer.DeclaringProject,
@@ -538,30 +593,80 @@ internal sealed class ImpactQueries {
             display,
             groups,
             callers,
+            writes,
             tests,
-            new CoverageLedger(coverage).Entries);
+            !request.IncludeTests,
+            new CoverageLedger(coverage).Entries,
+            scope);
     }
 
     private static ImpactResult BuildPackageResult(
-        ImpactQueryRequest request, CSharpReferenceAnswer answer, string mode, string root, IReadOnlyList<ImpactReference> mapped) {
-        var display = request.Callers ? mapped.Where(static hit => hit.Kind == "call").ToList() : mapped;
-        var callers = mapped.Where(static hit => hit.Kind == "call").ToList();
-        var tests = mapped.Where(static hit => hit.IsTest).ToList();
+        ImpactQueryRequest request, CSharpReferenceAnswer answer, string mode, string root, IReadOnlyList<ImpactReference> mapped,
+        IReadOnlyList<CoverageLedgerEntry> coverage) {
+        IReadOnlyList<ImpactReference> visible = request.IncludeTests ? mapped : [.. mapped.Where(static hit => !hit.IsTest)];
+        var display = DisplayFor(request, visible);
+        var callers = visible.Where(static hit => hit.Kind == "call").ToList();
+        var writes = visible.Where(static hit => hit.Kind == "write").ToList();
+        var tests = visible.Where(static hit => hit.IsTest).ToList();
         var declarationHit = mapped.FirstOrDefault(static hit => hit.Kind is "declaration" or "declaration (metadata)");
         var declaration = declarationHit is null ? null : new ImpactDeclaration(
             null, declarationHit.File, declarationHit.SolutionFile, declarationHit.Line, declarationHit.Column,
             declarationHit.EndLine, declarationHit.EndColumn, declarationHit.Kind, declarationHit.Member) {
             SourceLine = declarationHit.SourceLine,
         };
+        var scope = new ImpactScope(mode, root, request.Path, request.Framework, [], [], null, []);
         return new ImpactResult(
-            request.Symbol, answer.Symbol, answer.SymbolKind, "resolved", mode, root, null, [], [], declaration,
-            display, Group(display), callers, tests, []);
+            request.Symbol, answer.Symbol, answer.SymbolKind, "resolved", null, mode, root, null, [], [], declaration,
+            display, Group(display), callers, writes, tests, !request.IncludeTests,
+            new CoverageLedger(coverage).Entries, scope);
     }
 
     private static ImpactResult Empty(
         ImpactQueryRequest request, string mode, string root, string status, IReadOnlyList<string> candidates,
-        IReadOnlyList<CoverageLedgerEntry> coverage) =>
-        new(request.Symbol, request.Symbol, "", status, mode, root, null, [], candidates, null, [], [], [], [], coverage);
+        IReadOnlyList<CoverageLedgerEntry> coverage) {
+        var scope = new ImpactScope(mode, root, request.Path, request.Framework, [], [], null, []);
+        return new(request.Symbol, request.Symbol, "", status, ReasonFor(status), mode, root, null, [], candidates, null,
+            [], [], [], [], [], !request.IncludeTests, new CoverageLedger(coverage).Entries, scope);
+    }
+
+    private static IReadOnlyList<string> SearchProjectsFor(
+        ProjectGraph graph, string? declaringProject, IReadOnlyList<string> available) {
+        if (declaringProject is null || !available.Contains(declaringProject, StringComparer.Ordinal))
+            return available;
+        var availableSet = available.ToHashSet(StringComparer.Ordinal);
+        var dependents = graph.Edges
+            .Where(edge => availableSet.Contains(edge.From) && availableSet.Contains(edge.To))
+            .GroupBy(static edge => edge.To, StringComparer.Ordinal)
+            .ToDictionary(static group => group.Key, static group => group.Select(static edge => edge.From).ToList(), StringComparer.Ordinal);
+        var searched = new List<string>();
+        var queue = new Queue<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal) { declaringProject };
+        queue.Enqueue(declaringProject);
+        while (queue.TryDequeue(out var current)) {
+            searched.Add(current);
+            if (!dependents.TryGetValue(current, out var next))
+                continue;
+            foreach (var dependent in next) {
+                if (seen.Add(dependent))
+                    queue.Enqueue(dependent);
+            }
+        }
+        return searched.Order(StringComparer.Ordinal).ToList();
+    }
+
+    private static IReadOnlyList<ImpactReference> DisplayFor(ImpactQueryRequest request, IReadOnlyList<ImpactReference> mapped) =>
+        request.Sites switch {
+            "callers" => mapped.Where(static hit => hit.Kind == "call").ToList(),
+            "writes" => mapped.Where(static hit => hit.Kind == "write").ToList(),
+            _ => mapped,
+        };
+
+    private static string? ReasonFor(string status) => status switch {
+        "notFound" => "noDeclaration",
+        "unresolved" => "textMatchUnbound",
+        "ambiguous" => "ambiguousName",
+        _ => null,
+    };
 
     private static IReadOnlyList<ImpactProjectGroup> Group(IReadOnlyList<ImpactReference> hits) =>
         [.. hits.GroupBy(hit => hit.Project ?? "", StringComparer.Ordinal)

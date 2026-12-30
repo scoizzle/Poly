@@ -228,41 +228,58 @@ internal sealed class PolySurfaceHarness {
                 ProductCatalog.Catalog),
             NullLogger<McpSessionStore>.Instance));
 
-    /// <summary>Creates a workspace and returns its handle.</summary>
+    /// <summary>Creates an explicit workspace in the store and returns its handle.</summary>
     public string Open(string? name = null) =>
-        Workspace(name: name).Workspace
-            ?? throw new InvalidOperationException("poly_workspace returned no handle.");
+        Store.Create(name ?? "Domain").SessionId;
 
-    public HarnessResult Guide(string? topic = null) => Decode(_surface.Guide(topic));
+    public HarnessResult Guide(string? topic = null) {
+        var text = PolyGuide.Text(topic);
+        var envelope = new JsonObject {
+            ["ok"] = text is not null,
+            ["summary"] = text is not null ? "Poly guide." : $"Unknown guide section '{topic}'.",
+            ["findings"] = new JsonArray(),
+            ["data"] = text is null ? null : new JsonObject { ["guide"] = text },
+            ["next"] = new JsonArray(),
+        };
+        return HarnessResult.FromEnvelope(envelope);
+    }
 
-    public HarnessResult Workspace(string? op = null, string? name = null, string? workspace = null, string? path = null) =>
-        Decode(_surface.Workspace(op, name, workspace, path));
+    public HarnessResult Define(string workspace, string? poly = null, bool apply = true, string? edit = null, string? name = null, string? path = null) =>
+        Decode(_surface.Define(workspace, name, path, poly, edit, apply));
 
-    public HarnessResult Define(string workspace, string? poly = null, bool apply = true, string? edit = null) =>
-        Decode(_surface.Define(workspace, poly, apply, edit));
+    public HarnessResult DefineImplicit(string? name = null, string? path = null, string? poly = null, string? edit = null, bool apply = true) =>
+        Decode(_surface.Define(workspace: null, name: name, path: path, poly: poly, edit: edit, apply: apply));
 
     /// <summary>Sugar over <see cref="Define"/> with <c>edit</c>.</summary>
     public HarnessResult Edit(string workspace, string ops, bool apply = true) =>
         Define(workspace, edit: ops, apply: apply);
 
     public HarnessResult Check(
-        string workspace, string? select = null, string? args = null, string? expression = null, string? bindings = null) =>
-        Decode(_surface.Check(workspace, select, args, expression, bindings));
+        string workspace, string? select = null, string? expression = null, string? bindings = null) =>
+        Decode(_surface.Check(workspace, select, expression, bindings));
 
     public HarnessResult Inspect(string workspace, string? select = null, string? detail = null) =>
         Decode(_surface.Inspect(workspace, select, detail));
 
+    /// <summary>Omits workspace, so the surface resolves/creates the implicit default.</summary>
+    public HarnessResult InspectImplicit(string? select = null, string? detail = null) =>
+        Decode(_surface.Inspect(workspace: null, select, detail));
+
+    /// <summary>Omits workspace, so the surface resolves/creates the implicit default.</summary>
+    public HarnessResult CheckImplicit(string? select = null, string? expression = null, string? bindings = null) =>
+        Decode(_surface.Check(workspace: null, select, expression, bindings));
+
     /// <summary>Inline by default: the harness never reads a temp-file <c>path</c>.</summary>
     public HarnessResult Export(string workspace, string format, bool inline = true) =>
-        Decode(_surface.Export(workspace, format, inline));
+        Decode(_surface.Export(format, workspace, inline));
 
     /// <summary>The project export, or <paramref name="format"/> given an <c>out</c> it must refuse.</summary>
     public HarnessResult ExportTo(string workspace, string? directory, string format = "project", bool inline = false) =>
-        Decode(_surface.Export(workspace, format, inline, directory));
+        Decode(_surface.Export(format, workspace, inline, directory));
 
     /// <remarks>Assert a step through <c>Step(i).Ok</c>; <c>Success</c> only means the scenario ran, not that every step did.</remarks>
     public HarnessResult Simulate(string workspace, string steps, bool reset = false, bool stopOnError = true, bool autoDeliver = true) =>
-        Decode(_surface.Simulate(workspace, JsonSerializer.SerializeToElement(steps), reset, stopOnError, autoDeliver));
+        Decode(_surface.Simulate(JsonSerializer.SerializeToElement(steps), workspace, reset, stopOnError, autoDeliver));
 
     /// <remarks>Assert a step through <c>Step(i).Ok</c>; <c>Success</c> only means the scenario ran, not that every step did.</remarks>
     public HarnessResult Simulate(string workspace, params SimStep[] steps) =>

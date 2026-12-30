@@ -36,8 +36,8 @@ public class PolyCheckWitnessTests {
         new(McpTestTools.Store, NullLogger<PolySurfaceTools>.Instance);
 
     private static string Define(PolySurfaceTools surface, string name, string source) {
-        var workspace = surface.Workspace(name: name).State!.Workspace;
-        var defined = surface.Define(workspace, source);
+        var workspace = McpTestTools.Store.Create(name).SessionId;
+        var defined = surface.Define(workspace, poly: source);
         if (!defined.Ok)
             throw new InvalidOperationException(string.Join("; ", defined.Findings.Select(f => f.Message)));
         return workspace;
@@ -66,16 +66,12 @@ public class PolyCheckWitnessTests {
     }
 
     [Test]
-    public async Task Check_SelectActionWithArgs_StaysUnknownAndStillCarriesTheWitness() {
-        var surface = Surface();
-        var workspace = Define(surface, "WitnessB", WithInvariant);
+    public async Task CheckSchema_DoesNotPublishRemovedArgsParameter() {
+        var tool = PolySurfaceTools.McpTools().Single(candidate => candidate.ProtocolTool.Name == "poly_check");
+        var properties = tool.ProtocolTool.InputSchema.GetProperty("properties").EnumerateObject()
+            .Select(property => property.Name).Order(StringComparer.Ordinal).ToList();
 
-        var response = surface.Check(workspace, select: "Item.Run", args: """{"delta":500}""");
-
-        var data = Data(response);
-        await Assert.That(data["verdict"]!.GetValue<string>()).IsEqualTo("unknown");
-        await Assert.That(response.Summary).Contains("argument-specific proofs are not implemented");
-        await Assert.That(data["witness"]!.AsArray().Count).IsEqualTo(1);
+        await Assert.That(properties).IsEquivalentTo(new[] { "bindings", "expression", "select", "workspace" });
     }
 
     [Test]

@@ -58,6 +58,15 @@ internal sealed record InspectedElement(
 
     [JsonPropertyName("returnType"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ReturnType { get; init; }
+
+    [JsonPropertyName("commitGroups"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<CommitGroupFact>? CommitGroups { get; init; }
+
+    [JsonPropertyName("actionWrites"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<Poly.Mcp.Tools.ActionWriteFact>? ActionWrites { get; init; }
+
+    [JsonPropertyName("sqlGuardRefusals"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<SqlGuardRefusalFact>? SqlGuardRefusals { get; init; }
 }
 
 internal sealed record ElementMatchData(
@@ -260,7 +269,34 @@ internal static class InspectService {
         sb.Append($", {action.Effects.Count} effect(s), {action.Policies.Count} guard(s).");
         if (transitionTargets.Count > 0)
             sb.Append($" Transitions to: {string.Join(", ", transitionTargets)}.");
-        return Ok(element, sb.ToString());
+
+        // Read-only facts (#1773): action writes, cross-aggregate commit groups the action
+        // participates in, and typed non-SQL guard refusals. Facts never change the summary or a verdict.
+        var actionWrites = QueryTool.BuildActionWrites(analysis.GetMetadata<CommitGroupPlanMetadata>(state.Domain))
+            .Where(w => string.Equals(w.EntityName, element.Entity, StringComparison.Ordinal)
+                && string.Equals(w.ActionName, element.Name, StringComparison.Ordinal)
+                && string.Equals(w.StageName, element.Stage, StringComparison.Ordinal))
+            .ToList();
+        var refusals = QueryTool.BuildSqlGuardRefusals(analysis, state.Domain)
+            .Where(r => string.Equals(r.EntityName, element.Entity, StringComparison.Ordinal)
+                && string.Equals(r.ActionName, element.Name, StringComparison.Ordinal)
+                && string.Equals(r.StageName, element.Stage, StringComparison.Ordinal))
+            .ToList();
+        var commitGroups = QueryTool.BuildCommitGroups(analysis, state.Domain)
+            .Where(g => (string.Equals(g.ProducerEntityName, element.Entity, StringComparison.Ordinal)
+                    && string.Equals(g.ObservableKind, nameof(SubscriptionObservableKind.Stage), StringComparison.Ordinal)
+                    && transitionTargets.Contains(g.ObservableName, StringComparer.Ordinal))
+                || (element.Stage is not null
+                    && g.SubscriberSteps.Any(s => string.Equals(s.ConsumerEntityName, element.Entity, StringComparison.Ordinal)
+                        && string.Equals(s.ConsumerStageName, element.Stage, StringComparison.Ordinal)))
+                || (g.CrossAggregateWrites?.Any(w => string.Equals(w.ConsumerEntityName, element.Entity, StringComparison.Ordinal)
+                    && string.Equals(w.ConsumerStageName, element.Stage, StringComparison.Ordinal)) ?? false))
+            .ToList();
+        return Ok(element, sb.ToString(), e => e with {
+            ActionWrites = actionWrites.Count > 0 ? actionWrites : null,
+            CommitGroups = commitGroups.Count > 0 ? commitGroups : null,
+            SqlGuardRefusals = refusals.Count > 0 ? refusals : null,
+        });
     }
 
     private static InspectOutcome DescribePolicy(string workspace, McpSessionState state, ElementRef element, Policy policy) {
@@ -274,7 +310,13 @@ internal static class InspectService {
         var expression = DescribeExpression(policy.Expression);
         var sb = new StringBuilder();
         sb.Append($"Policy '{element.Name}' on entity '{entity.Name}' ({ScopeOf(entity, policy)} scope): {expression.PlainEnglish}.");
-        return Ok(element, sb.ToString(), expression: expression);
+        var refusals = QueryTool.BuildSqlGuardRefusals(analysis, state.Domain)
+            .Where(r => string.Equals(r.EntityName, element.Entity, StringComparison.Ordinal)
+                && string.Equals(r.GuardName, policy.Name, StringComparison.Ordinal))
+            .ToList();
+        return Ok(element, sb.ToString(), e => e with {
+            SqlGuardRefusals = refusals.Count > 0 ? refusals : null,
+        }, expression: expression);
     }
 
     private static string ScopeOf(Entity entity, Policy policy) {

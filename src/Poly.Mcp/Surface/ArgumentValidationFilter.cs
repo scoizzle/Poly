@@ -105,9 +105,7 @@ internal static class ArgumentValidator {
             }
         }
 
-        // A required, absent workspace is a host status, not an argument error: hand it to the
-        // tool body, whose TryWorkspace produces the one WORKSPACE_REQUIRED envelope. It is only
-        // reported when every other argument is well-formed, so a defect here is never masked.
+        // A synthetic spec may still require workspace; the tool body owns that status envelope.
         var insertWorkspace = spec.Any(argument => argument.Name == "workspace" && argument.Required)
             && (arguments is null || !arguments.ContainsKey("workspace"));
 
@@ -121,8 +119,8 @@ internal static class ArgumentValidator {
             foreach (var argument in spec) {
                 if (!arguments.TryGetValue(argument.Name, out var value))
                     continue;
-                // TryWorkspace owns WORKSPACE_REQUIRED for an explicit null too (characterised on
-                // master); a non-null wrong type is still INVALID_ARGUMENT.
+                // A required workspace's null is handed to the tool body; a non-null wrong type
+                // is still INVALID_ARGUMENT.
                 if (value.ValueKind == JsonValueKind.Null && argument.Name == "workspace" && argument.Required)
                     continue;
                 if (!Accepts(argument.JsonTypes, value))
@@ -177,7 +175,7 @@ internal static class ArgumentValidationFilter {
                 var name = tool.ProtocolTool.Name;
                 var outcome = ArgumentValidator.Validate(name, context.Params?.Arguments, ArgumentSpecCatalog.For(tool), ArgumentLimits.Registry);
                 if (outcome.Verdict is { } verdict)
-                    return Error(name, verdict.Message, verdict.ErrorCode);
+                    return Error(name, verdict.Message, verdict.ErrorCode, context.Params?.Arguments);
                 if (outcome.InsertEmptyWorkspace && context.Params is { } parameters) {
                     parameters.Arguments ??= new Dictionary<string, JsonElement>(StringComparer.Ordinal);
                     parameters.Arguments["workspace"] = JsonSerializer.SerializeToElement("");
@@ -188,13 +186,31 @@ internal static class ArgumentValidationFilter {
         };
     }
 
-    private static CallToolResult Error(string tool, string message, string errorCode) {
+    private static readonly Dictionary<string, string> MinimalSketches = new(StringComparer.Ordinal) {
+        ["poly_define"] = "poly_define(poly:\"<document>\")",
+        ["poly_check"] = "poly_check()",
+        ["poly_inspect"] = "poly_inspect()",
+        ["poly_export"] = "poly_export(format:\"dsl\")",
+        ["poly_simulate"] = "poly_simulate(steps:\"[]\")",
+        ["poly_analyze"] = "poly_analyze(path:\".\")",
+        ["poly_impact"] = "poly_impact(symbol:\"<symbol>\")",
+    };
+
+    private static CallToolResult Error(string tool, string message, string errorCode, IDictionary<string, JsonElement>? arguments) {
+        var sketch = arguments is not null
+            && arguments.TryGetValue("workspace", out var workspace)
+            && workspace.ValueKind == JsonValueKind.String
+            && !string.IsNullOrWhiteSpace(workspace.GetString())
+                ? $"{tool}(workspace:\"{workspace.GetString()}\")"
+                : MinimalSketches.TryGetValue(tool, out var minimal)
+                    ? minimal
+                    : $"{tool}()";
         var envelope = new {
             ok = false,
             summary = message,
             findings = Array.Empty<object>(),
             data = (object?)null,
-            next = new[] { tool },
+            next = new[] { sketch },
             state = (object?)null,
             errorCode,
         };

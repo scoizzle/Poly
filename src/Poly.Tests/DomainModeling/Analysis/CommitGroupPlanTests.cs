@@ -297,4 +297,70 @@ public sealed class CommitGroupPlanTests {
         await Assert.That(group.CrossesAggregateBoundary).IsFalse();
     }
 
+    [Test]
+    public async Task RefParameterCrossDomainInvokes_ReadOnlySkipped_MutatingRecordsProducerTarget() {
+        const string producer = """
+            domain Producer
+
+            public entity Container key(Id) {
+              Id: Text
+              Ready: Boolean
+              public action CheckReady (sliceNameText: Text) { }
+              public action Touch { assign Ready to true }
+            }
+            """;
+        const string consumer = """
+            domain Consumer
+            uses producer
+
+            public entity Holder key(Id) {
+              Id: Text
+              Flag: Boolean default(false)
+              CheckOnly: action (container: ContainerRef) {
+                invoke container.CheckReady(sliceNameText: "x")
+              }
+              Mutate: action (container: ContainerRef) {
+                invoke container.Touch
+              }
+              AssignAndCheck: action (container: ContainerRef) {
+                assign Flag to true
+                invoke container.CheckReady(sliceNameText: "x")
+              }
+            }
+            """;
+        var result = HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)
+            .Analyze([
+                new WorkspaceDocument("producer.poly", producer),
+                new WorkspaceDocument("consumer.poly", consumer),
+            ]);
+        await Assert.That(result.Succeeded).IsTrue().Because(
+            string.Join("; ", result.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
+        var document = result.Documents.Single(d => Path.GetFileName(d.File) == "consumer.poly");
+        var domain = document.Domain!;
+        var plan = document.Analysis!.GetMetadata<CommitGroupPlanMetadata>(domain)!;
+
+        var checkOnly = plan.FindActionWrite("Holder", "CheckOnly", null);
+        await Assert.That(checkOnly).IsNull();
+
+        var mutate = plan.FindActionWrite("Holder", "Mutate", null);
+        await Assert.That(mutate).IsNotNull();
+        await Assert.That(mutate!.CrossesAggregateBoundary).IsTrue();
+        var mutateWrite = mutate.Writes.Single();
+        await Assert.That(mutateWrite.DomainName).IsEqualTo("Producer");
+        await Assert.That(mutateWrite.EntityName).IsEqualTo("Container");
+        await Assert.That(mutateWrite.AggregateRoot).IsEqualTo("Container");
+        await Assert.That(mutateWrite.EffectKind).IsEqualTo("invoke");
+        await Assert.That(mutateWrite.CrossesAggregateBoundary).IsTrue();
+
+        var assignAndCheck = plan.FindActionWrite("Holder", "AssignAndCheck", null);
+        await Assert.That(assignAndCheck).IsNotNull();
+        await Assert.That(assignAndCheck!.CrossesAggregateBoundary).IsFalse();
+        var ownWrite = assignAndCheck.Writes.Single();
+        await Assert.That(ownWrite.DomainName).IsEqualTo("Consumer");
+        await Assert.That(ownWrite.EntityName).IsEqualTo("Holder");
+        await Assert.That(ownWrite.AggregateRoot).IsEqualTo("Holder");
+        await Assert.That(ownWrite.EffectKind).IsEqualTo("assign");
+        await Assert.That(ownWrite.CrossesAggregateBoundary).IsFalse();
+    }
+
 }

@@ -14,7 +14,8 @@ namespace Poly.Tests.TestHelpers;
 internal static class McpTestTools {
     public static readonly McpSessionStore Store = new(
         TimeProvider.System,
-        Options.Create(new McpSessionOptions()),
+        // One process-wide store shared by parallel tests: capacity eviction would let one test drop another's session.
+        Options.Create(new McpSessionOptions { MaxSessions = 0 }),
         new McpSessionCatalog(
             ProductCatalog.Model,
             ProductCatalog.ImplicitIds,

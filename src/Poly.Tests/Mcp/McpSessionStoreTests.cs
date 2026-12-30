@@ -87,6 +87,41 @@ public class McpSessionStoreTests {
     }
 
     [Test]
+    public async Task Create_OverMaxSessions_EvictsLeastRecentlyUsedAndItsExportFiles() {
+        var time = new FakeTime(new DateTimeOffset(2026, 10, 14, 12, 0, 0, TimeSpan.Zero));
+        var store = new McpSessionStore(
+            time,
+            Options.Create(new McpSessionOptions { IdleTimeout = TimeSpan.FromHours(1), MaxSessions = 4, SweepInterval = TimeSpan.Zero }),
+            new McpSessionCatalog(ProductCatalog.Model, ProductCatalog.ImplicitIds),
+            NullLogger<McpSessionStore>.Instance);
+        var ids = new List<string>();
+        for (var i = 0; i < 4; i++) {
+            time.Advance(TimeSpan.FromSeconds(1));
+            ids.Add(store.Create($"S{i}").SessionId);
+        }
+        var evictedFile = Path.Combine(Path.GetTempPath(), $"poly-{Guid.NewGuid():N}-capacity.cs");
+        await File.WriteAllTextAsync(evictedFile, "evicted");
+        try {
+            store.RecordExportedFile(ids[0], evictedFile);
+            time.Advance(TimeSpan.FromSeconds(1));
+            await Assert.That(store.TryGet(ids[1], out _)).IsTrue();
+
+            time.Advance(TimeSpan.FromSeconds(1));
+            var newest = store.Create("S4").SessionId;
+
+            var remaining = store.ListSessions();
+            await Assert.That(remaining.Count).IsEqualTo(4);
+            await Assert.That(remaining).DoesNotContain(ids[0]);
+            await Assert.That(remaining).Contains(ids[1]);
+            await Assert.That(remaining).Contains(newest);
+            await Assert.That(File.Exists(evictedFile)).IsFalse();
+        }
+        finally {
+            File.Delete(evictedFile);
+        }
+    }
+
+    [Test]
     public async Task TryModifyInstances_DifferentSessions_DoNotBlockEachOther() {
         var store = NewStore(TimeProvider.System, TimeSpan.FromHours(1));
         var (first, _) = store.Create("First");

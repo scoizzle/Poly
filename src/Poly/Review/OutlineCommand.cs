@@ -91,11 +91,58 @@ internal static class OutlineCommand {
         var hasPoly = Directory.EnumerateFiles(path, "*.poly", SearchOption.TopDirectoryOnly).Any();
         if (!hasPoly)
             return false;
-        var csharpFiles = Directory.EnumerateFiles(path, "*.cs", SearchOption.AllDirectories).ToList();
-        if (csharpFiles.Count > 0)
-            return csharpFiles.All(IsGeneratedCSharp);
-        return !Directory.EnumerateFiles(path, "*.csproj", SearchOption.AllDirectories).Any();
+        var hasSource = false;
+        var hasProject = false;
+        foreach (var file in EnumerateInputFiles(path)) {
+            if (file.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)) {
+                hasProject = true;
+                continue;
+            }
+            if (!file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+                continue;
+            hasSource = true;
+            if (!IsGeneratedCSharp(file))
+                return false;
+        }
+        return hasSource || !hasProject;
     }
+
+    /// <summary>Files under a directory, skipping build output and hidden trees the way the source loader does.</summary>
+    private static IEnumerable<string> EnumerateInputFiles(string root) {
+        var pending = new Stack<string>();
+        pending.Push(Path.GetFullPath(root));
+        while (pending.TryPop(out var current)) {
+            IEnumerable<string> entries;
+            try {
+                entries = Directory.EnumerateFiles(current);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) {
+                continue;
+            }
+            foreach (var file in entries)
+                yield return file;
+            IEnumerable<string> directories;
+            try {
+                directories = Directory.EnumerateDirectories(current);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) {
+                continue;
+            }
+            foreach (var directory in directories) {
+                var name = Path.GetFileName(directory);
+                if (IsExcludedDirectory(name))
+                    continue;
+                pending.Push(directory);
+            }
+        }
+    }
+
+    private static bool IsExcludedDirectory(string name) =>
+        !string.IsNullOrEmpty(name)
+        && (name is "node_modules"
+            || name.StartsWith('.')
+            || string.Equals(name, "bin", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(name, "obj", StringComparison.OrdinalIgnoreCase));
 
     private static bool IsGeneratedCSharp(string file) {
         using var reader = new StreamReader(file);

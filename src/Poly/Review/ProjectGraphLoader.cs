@@ -323,8 +323,7 @@ internal static class ProjectGraphLoader {
                 continue;
             }
             foreach (var entry in entries) {
-                var name = Path.GetFileName(entry);
-                if (name is "bin" or "obj" or "node_modules" || name.StartsWith('.'))
+                if (IsExcludedDirectory(Path.GetFileName(entry)))
                     continue;
                 pending.Push(entry);
             }
@@ -635,12 +634,47 @@ internal static class ProjectGraphLoader {
                 "^" + System.Text.RegularExpressions.Regex.Escape(Path.GetFullPath(Path.Combine(directory, normalized)))
                     .Replace("\\*", ".*").Replace("\\?", ".") + "$",
                 OperatingSystem.IsWindows() ? System.Text.RegularExpressions.RegexOptions.IgnoreCase : System.Text.RegularExpressions.RegexOptions.None);
-            foreach (var file in Directory.EnumerateFiles(baseDirectory, "*", SearchOption.AllDirectories)) {
+            foreach (var file in EnumerateFilesSkippingBuildOutput(baseDirectory)) {
                 if (regex.IsMatch(Path.GetFullPath(file)))
                     yield return Path.GetFullPath(file);
             }
         }
     }
+
+    private static IEnumerable<string> EnumerateFilesSkippingBuildOutput(string root) {
+        var pending = new Stack<string>();
+        pending.Push(root);
+        while (pending.TryPop(out var current)) {
+            IEnumerable<string> files;
+            try {
+                files = Directory.EnumerateFiles(current);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) {
+                continue;
+            }
+            foreach (var file in files)
+                yield return file;
+            IEnumerable<string> directories;
+            try {
+                directories = Directory.EnumerateDirectories(current);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) {
+                continue;
+            }
+            foreach (var directory in directories) {
+                if (IsExcludedDirectory(Path.GetFileName(directory)))
+                    continue;
+                pending.Push(directory);
+            }
+        }
+    }
+
+    private static bool IsExcludedDirectory(string name) =>
+        !string.IsNullOrEmpty(name)
+        && (name is "node_modules"
+            || name.StartsWith('.')
+            || string.Equals(name, "bin", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(name, "obj", StringComparison.OrdinalIgnoreCase));
 
     private static IEnumerable<string> EnumerateProjects(string directory) {
         var pending = new Stack<string>();
@@ -655,8 +689,7 @@ internal static class ProjectGraphLoader {
             }
             foreach (var entry in entries) {
                 if (Directory.Exists(entry)) {
-                    var name = Path.GetFileName(entry);
-                    if (name is "bin" or "obj" || name.StartsWith('.'))
+                    if (IsExcludedDirectory(Path.GetFileName(entry)))
                         continue;
                     pending.Push(entry);
                 }

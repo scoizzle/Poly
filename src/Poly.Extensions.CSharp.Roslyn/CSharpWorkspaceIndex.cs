@@ -1,6 +1,4 @@
 using System.Collections.Concurrent;
-using System.Reflection.Metadata;
-using System.Reflection.PortableExecutable;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -61,9 +59,6 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
     private readonly Dictionary<string, CSharpReferenceAnswer> _searchCache = new(StringComparer.Ordinal);
     private readonly Queue<string> _searchCacheOrder = new();
     private readonly object _cacheGate = new();
-    private readonly Dictionary<string, IReadOnlyList<ISymbol>> _metadataSymbolsByProject = new(StringComparer.Ordinal);
-    private HashSet<string>? _metadataNames;
-    private bool _metadataNamesUnavailable;
 
     private sealed record RawDocument(string File, string Text);
 
@@ -151,6 +146,15 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
             }
             _states[project.Name] = new(project, settings, documents, globals, external);
         }
+        foreach (var project in _projects) {
+            foreach (var reference in project.ProjectReferences) {
+                if (!_byName.ContainsKey(reference))
+                    continue;
+                if (!_dependents.TryGetValue(reference, out var dependents))
+                    _dependents[reference] = dependents = [];
+                dependents.Add(project.Name);
+            }
+        }
         span?.SetTag("documents", loadedDocuments);
         span?.SetTag("references", _referenceByPath.Count);
     }
@@ -160,23 +164,25 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
             return false;
         using var span = PolyTracing.Start("query.impact.parse");
         span?.SetTag("project", state.Project.Name);
-        var added = false;
         var parsed = 0;
+        var addedTree = false;
         foreach (var document in state.Documents) {
             cancellationToken.ThrowIfCancellationRequested();
             if (state.TreeByFile.ContainsKey(document.File))
                 continue;
-            if (ParseDocument(state, document, cancellationToken)) {
-                added = true;
+            if (ParseDocument(state, document, cancellationToken, invalidate: false)) {
                 parsed++;
+                addedTree = true;
             }
         }
+        if (addedTree)
+            InvalidateCompilationsAfterParse(state.Project.Name);
         span?.SetTag("documents", parsed);
         span?.SetTag("documents.total", state.Documents.Count);
-        return added;
+        return addedTree;
     }
 
-    private bool ParseDocument(ProjectState state, RawDocument document, CancellationToken cancellationToken) {
+    private bool ParseDocument(ProjectState state, RawDocument document, CancellationToken cancellationToken, bool invalidate = true) {
         if (state.TreeByFile.ContainsKey(document.File))
             return false;
         var tree = CSharpSyntaxTree.ParseText(SourceText.From(document.Text), state.Settings.Parse, document.File,
@@ -195,6 +201,8 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         }
         state.TreeByFile[document.File] = tree;
         state.ParsedTrees.Add(tree);
+        if (invalidate)
+            InvalidateCompilationsAfterParse(state.Project.Name);
         lock (_cacheGate) {
             _searchCache.Clear();
             _searchCacheOrder.Clear();
@@ -202,15 +210,31 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         return true;
     }
 
-    private void EnsureParsedClosure(string projectName, CancellationToken cancellationToken, ref bool added) {
+    private void InvalidateCompilationsAfterParse(string projectName) {
+        if (_compilations.Count == 0)
+            return;
+        var pending = new Stack<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        pending.Push(projectName);
+        while (pending.TryPop(out var current)) {
+            if (!seen.Add(current))
+                continue;
+            _compilations.Remove(current);
+            if (!_dependents.TryGetValue(current, out var dependents))
+                continue;
+            foreach (var dependent in dependents)
+                pending.Push(dependent);
+        }
+    }
+
+    private void EnsureParsedClosure(string projectName, CancellationToken cancellationToken) {
         var pending = new Stack<string>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         pending.Push(projectName);
         while (pending.TryPop(out var current)) {
             if (!seen.Add(current) || !_states.TryGetValue(current, out var state))
                 continue;
-            if (ParseAllDocuments(state, cancellationToken))
-                added = true;
+            ParseAllDocuments(state, cancellationToken);
             foreach (var referenced in state.Project.ProjectReferences) {
                 if (_states.ContainsKey(referenced))
                     pending.Push(referenced);
@@ -495,10 +519,21 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
     }
 
     private static bool DocumentMayDeclare(string text, string query, IReadOnlyList<string> tokens) {
-        if (ContainsAnyToken(text, tokens))
-            return true;
         var segment = query.Contains('.') ? query[(query.LastIndexOf('.') + 1)..] : query;
-        if (segment is "ctor" or "cctor")
+        if (segment is "ctor" or "cctor") {
+            var typeSegment = DeclaringTypeSegment(query);
+            return typeSegment is null ? true : ContainsIdentifier(text, typeSegment);
+        }
+        // Only an identifier in the query's final declaration name can name the declared symbol; the
+        // namespace and container segments are not declaration names and would parse most of the workspace.
+        IReadOnlyList<string> nameTokens = DeclarationTokens(segment);
+        if (nameTokens.Count == 0)
+            nameTokens = tokens;
+        if (ContainsAnyIdentifier(text, nameTokens))
+            return true;
+        // A too-complex document outside the declaration name still needs parsing when it mentions a
+        // type or member of the query; the leading namespace token is the broadest and is skipped.
+        if (ContainsAnyIdentifier(text, tokens, tokens.Count > 1 ? 1 : 0))
             return true;
         if ((segment.Equals("Item", StringComparison.Ordinal) || query.Contains("this[", StringComparison.OrdinalIgnoreCase))
             && text.Contains("this[", StringComparison.Ordinal))
@@ -512,23 +547,16 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         return false;
     }
 
-    private static bool ContainsAnyToken(string text, IReadOnlyList<string> tokens) {
-        foreach (var token in tokens) {
-            if (text.Contains(token, StringComparison.Ordinal))
-                return true;
-        }
-        return false;
-    }
-
-    private static bool ContainsAnyName(string text, HashSet<string> names) {
-        var candidates = names.Count > 1
-            ? names.Where(static name => name is not ("var" or "dynamic" or "nint" or "nuint"))
-            : names;
-        foreach (var name in candidates) {
-            if (text.Contains(name, StringComparison.Ordinal))
-                return true;
-        }
-        return false;
+    private static string? DeclaringTypeSegment(string query) {
+        var trimmed = query.TrimEnd('.');
+        if (trimmed.EndsWith(".cctor", StringComparison.Ordinal))
+            trimmed = trimmed[..^".cctor".Length];
+        else if (trimmed.EndsWith(".ctor", StringComparison.Ordinal))
+            trimmed = trimmed[..^".ctor".Length];
+        trimmed = trimmed.TrimEnd('.');
+        var dot = trimmed.LastIndexOf('.');
+        var segment = dot >= 0 ? trimmed[(dot + 1)..] : trimmed;
+        return segment.Length == 0 ? null : segment;
     }
 
     private static bool HasCandidateDeclaration(SyntaxTree tree, string query, CancellationToken cancellationToken) {
@@ -598,53 +626,66 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         CSharpReviewQueries.PreferSynthesizedProperties(matches, matchedProjects);
         IReadOnlyList<string> candidates = [];
         if (matches.Count == 0 && query.Contains('.')) {
-            var pool = new List<ISymbol>();
-            var poolSeen = new HashSet<string>(StringComparer.Ordinal);
-            var extraDisplays = new List<string>();
-            var extraSeen = new HashSet<string>(StringComparer.Ordinal);
-            var poolTokens = Regex.Matches(query, "[A-Za-z_][A-Za-z0-9_]*")
-                .Select(static match => match.Value).Where(static token => !_keywords.Contains(token))
-                .Distinct(StringComparer.Ordinal).ToList();
-            foreach (var project in _projects) {
-                cancellationToken.ThrowIfCancellationRequested();
-                var state = _states[project.Name];
-                foreach (var skipped in state.Skipped) {
-                    if (!ContainsAnyToken(skipped.Document.Text, poolTokens))
-                        continue;
-                    foreach (var node in skipped.Tree.GetRoot(cancellationToken).DescendantNodes()) {
-                        if (!CSharpReviewQueries.MayDeclareNode(node))
-                            continue;
-                        var name = CSharpReviewQueries.DeclaredName(node) ?? CSharpReviewQueries.DeclarationSyntaxName(node);
-                        if (string.IsNullOrEmpty(name))
-                            continue;
-                        var container = SyntaxContainer(node);
-                        var display = container is null ? name : $"{container}.{name}";
-                        if (extraSeen.Add(display))
-                            extraDisplays.Add(display);
+            var lastName = query[(query.LastIndexOf('.') + 1)..];
+            if (lastName.Length > 0) {
+                var extraDisplays = new List<string>();
+                var extraSeen = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var project in _projects) {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var state = _states[project.Name];
+                    foreach (var skipped in state.Skipped)
+                        AddSyntaxDisplays(skipped.Tree);
+                    foreach (var document in state.Documents) {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        var tree = state.TreeByFile.TryGetValue(document.File, out var parsed) && parsed is not null
+                            ? parsed
+                            : TextMayHoldCandidate(document.Text, lastName)
+                                ? CSharpSyntaxTree.ParseText(SourceText.From(document.Text), state.Settings.Parse, document.File, cancellationToken: cancellationToken)
+                                : null;
+                        if (tree is not null)
+                            AddSyntaxDisplays(tree);
                     }
-                }
-                if (!state.Documents.Any(document => ContainsAnyToken(document.Text, poolTokens)))
-                    continue;
-                var compilation = GetCompilation(project.Name, cancellationToken);
-                var trees = MatchingDocuments(state, document => ContainsAnyToken(document.Text, poolTokens), cancellationToken);
-                if (trees.Count == 0)
-                    continue;
-                foreach (var tree in trees) {
-                    var model = compilation.GetSemanticModel(tree);
-                    foreach (var node in tree.GetRoot(cancellationToken).DescendantNodes()) {
-                        if (!CSharpReviewQueries.MayDeclareNode(node))
-                            continue;
-                        foreach (var symbol in CSharpReviewQueries.DeclaredSymbols(node, model, cancellationToken)) {
-                            if (symbol is not null && poolSeen.Add(SymbolIdentity(symbol)))
-                                pool.Add(symbol);
+
+                    void AddSyntaxDisplays(SyntaxTree candidateTree) {
+                        foreach (var node in candidateTree.GetRoot(cancellationToken).DescendantNodes()) {
+                            if (!CSharpReviewQueries.MayDeclareNode(node))
+                                continue;
+                            var name = CSharpReviewQueries.DeclaredName(node) ?? CSharpReviewQueries.DeclarationSyntaxName(node);
+                            if (string.IsNullOrEmpty(name) || !CSharpReviewQueries.CouldScoreCandidateName(name, lastName))
+                                continue;
+                            var container = SyntaxContainer(node);
+                            var display = container is null ? name : $"{container}.{CandidateSignature(node, name)}";
+                            if (extraSeen.Add(display))
+                                extraDisplays.Add(display);
                         }
                     }
                 }
+                candidates = CSharpReviewQueries.MissingSymbolCandidates(query, [], extraDisplays);
             }
-            candidates = CSharpReviewQueries.MissingSymbolCandidates(query, pool, extraDisplays);
         }
         return (matches, matchedProjects, candidates);
     }
+
+    private static bool TextMayHoldCandidate(string text, string lastName) =>
+        VisitCodeIdentifiers(text, (start, length) => {
+            var identifier = text.AsSpan(start, length);
+            if (length == lastName.Length && identifier.Equals(lastName, StringComparison.OrdinalIgnoreCase))
+                return true;
+            if (length >= lastName.Length && length >= 3 && identifier.Contains(lastName, StringComparison.OrdinalIgnoreCase))
+                return true;
+            return length >= 3 && lastName.Length >= 3 && Math.Abs(length - lastName.Length) <= 3
+                && CSharpReviewQueries.CouldScoreCandidateName(text.Substring(start, length), lastName);
+        });
+
+    private static string CandidateSignature(SyntaxNode node, string name) => node switch {
+        MethodDeclarationSyntax method => $"{name}({ParameterTypes(method.ParameterList)})",
+        ConstructorDeclarationSyntax constructor => $"{name}({ParameterTypes(constructor.ParameterList)})",
+        LocalFunctionStatementSyntax local => $"{name}({ParameterTypes(local.ParameterList)})",
+        _ => name,
+    };
+
+    private static string ParameterTypes(ParameterListSyntax parameters) =>
+        string.Join(", ", parameters.Parameters.Select(static parameter => parameter.Type?.ToString() ?? ""));
 
     private static string? SyntaxContainer(SyntaxNode node) {
         var parts = new List<string>();
@@ -683,103 +724,27 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
     }
 
     private (List<ISymbol> Matches, string? Project) ResolveMetadataSymbol(string query, CancellationToken cancellationToken) {
-        var lookupNames = MetadataLookupNames(query);
-        if (lookupNames.Count > 0) {
-            EnsureMetadataNames(cancellationToken);
-            if (!_metadataNamesUnavailable && !lookupNames.Any(_metadataNames!.Contains))
-                return ([], null);
-        }
-        foreach (var project in _projects) {
-            var symbols = EnsureMetadataSymbols(project, cancellationToken);
-            var matches = symbols
-                .Where(symbol => CSharpReviewQueries.MayMatch(symbol, query) && CSharpReviewQueries.Matches(symbol, query))
-                .GroupBy(SymbolIdentity, StringComparer.Ordinal).Select(static group => group.First()).ToList();
-            if (matches.Count > 0)
-                return (matches, null);
-        }
-        return ([], null);
-    }
-
-    private static List<string> MetadataLookupNames(string query) =>
-        [.. Regex.Matches(query, "[A-Za-z_][A-Za-z0-9_]*")
-            .Select(static match => match.Value)
-            .Where(static token => !_keywords.Contains(token))
-            .Distinct(StringComparer.Ordinal)];
-
-    private static void AddMetadataName(HashSet<string> names, string raw) {
-        if (raw.Length == 0)
-            return;
-        names.Add(raw);
-        var tick = raw.IndexOf('`');
-        if (tick > 0)
-            names.Add(raw[..tick]);
-        if (raw.Contains('.', StringComparison.Ordinal)) {
-            foreach (var part in raw.Split('.', StringSplitOptions.RemoveEmptyEntries)) {
-                names.Add(part);
-                var partTick = part.IndexOf('`');
-                if (partTick > 0)
-                    names.Add(part[..partTick]);
+        CSharpCompilation? compilation;
+        lock (_metadataGate) {
+            if (_metadataCompilation is null) {
+                var references = _states.Values
+                    .SelectMany(static state => state.ExternalReferences)
+                    .Distinct()
+                    .ToList();
+                if (references.Count == 0)
+                    return ([], null);
+                _metadataCompilation = CSharpCompilation.Create(
+                    "__ImpactMetadata", [], references,
+                    new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
             }
+            compilation = _metadataCompilation;
         }
-    }
-
-    private void EnsureMetadataNames(CancellationToken cancellationToken) {
-        if (_metadataNames is not null)
-            return;
-        var names = new HashSet<string>(StringComparer.Ordinal) { "dynamic", "nint", "nuint", "var" };
-        foreach (var (path, reference) in _referenceByPath) {
-            if (reference is null)
-                continue;
-            cancellationToken.ThrowIfCancellationRequested();
-            try {
-                using var stream = File.OpenRead(path);
-                using var pe = new PEReader(stream);
-                if (!pe.HasMetadata) {
-                    _metadataNamesUnavailable = true;
-                    continue;
-                }
-                var reader = pe.GetMetadataReader();
-                foreach (var handle in reader.TypeDefinitions) {
-                    var definition = reader.GetTypeDefinition(handle);
-                    AddMetadataName(names, reader.GetString(definition.Name));
-                    var ns = reader.GetString(definition.Namespace);
-                    if (ns.Length > 0) {
-                        foreach (var segment in ns.Split('.', StringSplitOptions.RemoveEmptyEntries))
-                            names.Add(segment);
-                    }
-                }
-                foreach (var handle in reader.MethodDefinitions)
-                    AddMetadataName(names, reader.GetString(reader.GetMethodDefinition(handle).Name));
-                foreach (var handle in reader.FieldDefinitions)
-                    AddMetadataName(names, reader.GetString(reader.GetFieldDefinition(handle).Name));
-                foreach (var handle in reader.PropertyDefinitions)
-                    AddMetadataName(names, reader.GetString(reader.GetPropertyDefinition(handle).Name));
-                foreach (var handle in reader.EventDefinitions)
-                    AddMetadataName(names, reader.GetString(reader.GetEventDefinition(handle).Name));
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
-                or BadImageFormatException or InvalidOperationException or ArgumentException) {
-                _metadataNamesUnavailable = true;
-            }
-        }
-        _metadataNames = names;
-    }
-
-    private IReadOnlyList<ISymbol> EnsureMetadataSymbols(CSharpWorkspaceProject project, CancellationToken cancellationToken) {
-        if (_metadataSymbolsByProject.TryGetValue(project.Name, out var existing))
-            return existing;
-        var references = _states[project.Name].ExternalReferences.Distinct().ToList();
-        var compilation = CSharpCompilation.Create("__ImpactMetadata", [], references,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        var seen = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
-        var symbols = new List<ISymbol>();
-        foreach (var reference in references) {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (compilation.GetAssemblyOrModuleSymbol(reference) is IAssemblySymbol assembly)
-                CSharpReviewQueries.CollectMetadataSymbols(assembly.GlobalNamespace, seen, symbols);
-        }
-        _metadataSymbolsByProject[project.Name] = symbols;
-        return symbols;
+        var lookup = CSharpReviewQueries.LookupMetadataSymbols(compilation, query, cancellationToken);
+        var matches = lookup.Matches
+            .GroupBy(SymbolIdentity, StringComparer.Ordinal)
+            .Select(static group => group.First())
+            .ToList();
+        return (matches, null);
     }
 
     private enum AccessKind { Private, Internal, Protected, ProtectedOrInternal, Public }
@@ -881,17 +846,6 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
     }
 
     private List<string> DependentClosure(string declaringProject) {
-        if (_dependents.Count == 0) {
-            foreach (var project in _projects) {
-                foreach (var reference in project.ProjectReferences) {
-                    if (!_byName.ContainsKey(reference))
-                        continue;
-                    if (!_dependents.TryGetValue(reference, out var list))
-                        _dependents[reference] = list = [];
-                    list.Add(project.Name);
-                }
-            }
-        }
         var result = new List<string>();
         var queue = new Queue<string>();
         queue.Enqueue(declaringProject);
@@ -911,14 +865,13 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
     private CSharpCompilation GetCompilation(string project, CancellationToken cancellationToken = default) {
         if (_compilations.TryGetValue(project, out var existing))
             return existing;
-        var added = false;
-        EnsureParsedClosure(project, cancellationToken, ref added);
-        if (added)
-            _compilations.Clear();
+        EnsureParsedClosure(project, cancellationToken);
         return BuildCompilation(project, cancellationToken);
     }
 
     private readonly Dictionary<string, CSharpCompilation> _compilations = new(StringComparer.Ordinal);
+    private readonly object _metadataGate = new();
+    private CSharpCompilation? _metadataCompilation;
 
     private CSharpCompilation BuildCompilation(string projectName, CancellationToken cancellationToken) {
         if (_compilations.TryGetValue(projectName, out var existing))
@@ -1135,18 +1088,264 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         return false;
     }
 
-    private static bool ContainsIdentifier(string text, string name) {
+    private static bool ContainsIdentifier(string text, string name) =>
+        VisitCodeIdentifiers(text, (start, length) => text.AsSpan(start, length).Equals(name, StringComparison.Ordinal));
+
+    private static bool ContainsAnyIdentifier(string text, IReadOnlyList<string> names, int startIndex = 0) {
+        if (startIndex >= names.Count)
+            return false;
+        return VisitCodeIdentifiers(text, (start, length) => {
+            var identifier = text.AsSpan(start, length);
+            for (var i = startIndex; i < names.Count; i++) {
+                if (identifier.Equals(names[i], StringComparison.Ordinal))
+                    return true;
+            }
+            return false;
+        });
+    }
+
+    private static bool ContainsAnyName(string text, HashSet<string> names) {
+        var lookup = names.GetAlternateLookup<ReadOnlySpan<char>>();
+        var skipInferenceKeywords = names.Count > 1;
+        return VisitCodeIdentifiers(text, (start, length) => {
+            var identifier = text.AsSpan(start, length);
+            if (skipInferenceKeywords && (identifier.SequenceEqual("var") || identifier.SequenceEqual("dynamic")
+                || identifier.SequenceEqual("nint") || identifier.SequenceEqual("nuint")))
+                return false;
+            return lookup.Contains(identifier);
+        });
+    }
+
+    /// <summary>
+    /// Walks identifiers in C# code, skipping comments, preprocessor directives, character literals,
+    /// ordinary/verbatim/raw string literals and interpolation-literal text while still visiting code
+    /// inside interpolation holes. Rare raw interpolated or six-plus-quote delimiter forms fall back to
+    /// scanning every identifier in the file so a reference can never be hidden.
+    /// </summary>
+    private static bool VisitCodeIdentifiers(string text, Func<int, int, bool> visit) {
         var index = 0;
-        while ((index = text.IndexOf(name, index, StringComparison.Ordinal)) >= 0) {
-            var before = index == 0 || !IsIdentifierPart(text[index - 1]);
-            var afterIndex = index + name.Length;
-            var after = afterIndex >= text.Length || !IsIdentifierPart(text[afterIndex]);
-            if (before && after)
-                return true;
-            index += name.Length;
+        return ScanCode(text, ref index, visit, inHole: false, depth: 0);
+    }
+
+    private static bool ScanCode(
+        string text, ref int index, Func<int, int, bool> visit, bool inHole, int depth) {
+        if (depth > 64)
+            return VisitIdentifiersRaw(text, visit);
+        var braceDepth = 0;
+        while (index < text.Length) {
+            var current = text[index];
+            if (inHole) {
+                if (current == '{') {
+                    braceDepth++;
+                    index++;
+                    continue;
+                }
+                if (current == '}') {
+                    index++;
+                    if (braceDepth == 0)
+                        return false;
+                    braceDepth--;
+                    continue;
+                }
+            }
+            if (current == '/' && index + 1 < text.Length) {
+                if (text[index + 1] == '/') {
+                    index += 2;
+                    while (index < text.Length && text[index] is not ('\n' or '\r'))
+                        index++;
+                    continue;
+                }
+                if (text[index + 1] == '*') {
+                    index += 2;
+                    while (index + 1 < text.Length && !(text[index] == '*' && text[index + 1] == '/'))
+                        index++;
+                    index = index + 1 < text.Length ? index + 2 : text.Length;
+                    continue;
+                }
+            }
+            if (current == '#' && (index == 0 || text[index - 1] is '\n' or '\r')) {
+                index++;
+                while (index < text.Length && text[index] is not ('\n' or '\r'))
+                    index++;
+                continue;
+            }
+            if (TryGetStringToken(text, index, out var dollars, out var verbatim, out var quotes, out var quoteIndex)) {
+                if (quotes >= 6 || (quotes >= 3 && dollars > 0))
+                    return VisitIdentifiersRaw(text, visit);
+                index = quoteIndex;
+                if (ScanString(text, ref index, dollars, verbatim, quotes, visit, depth))
+                    return true;
+                continue;
+            }
+            if (current == '\'') {
+                index++;
+                while (index < text.Length) {
+                    if (text[index] == '\\') {
+                        index += 2;
+                        continue;
+                    }
+                    if (text[index] == '\'') {
+                        index++;
+                        break;
+                    }
+                    if (text[index] is '\n' or '\r')
+                        break;
+                    index++;
+                }
+                continue;
+            }
+            if (IsIdentifierStart(current) || (current == '@' && index + 1 < text.Length && IsIdentifierStart(text[index + 1]))) {
+                if (current == '@')
+                    index++;
+                var start = index;
+                if (index < text.Length && IsIdentifierStart(text[index])) {
+                    index++;
+                    while (index < text.Length && IsIdentifierPart(text[index]))
+                        index++;
+                    if (visit(start, index - start))
+                        return true;
+                }
+                continue;
+            }
+            index++;
         }
         return false;
     }
+
+    private static bool ScanString(
+        string text, ref int index, int dollars, bool verbatim, int quotes,
+        Func<int, int, bool> visit, int depth) {
+        var raw = !verbatim && quotes >= 3;
+        if (raw) {
+            index += quotes;
+            while (index < text.Length) {
+                if (text[index] == '"') {
+                    var run = 0;
+                    while (index + run < text.Length && text[index + run] == '"')
+                        run++;
+                    if (run >= quotes) {
+                        index += quotes;
+                        return false;
+                    }
+                    index += run;
+                    continue;
+                }
+                index++;
+            }
+            return false;
+        }
+        var interpolated = dollars > 0;
+        index++; // opening quote
+        while (index < text.Length) {
+            var current = text[index];
+            if (verbatim && current == '"') {
+                if (index + 1 < text.Length && text[index + 1] == '"') {
+                    index += 2;
+                    continue;
+                }
+                index++;
+                return false;
+            }
+            if (!verbatim && current == '\\') {
+                index = index + 1 < text.Length ? index + 2 : text.Length;
+                continue;
+            }
+            if (!verbatim && current == '"') {
+                index++;
+                return false;
+            }
+            if (interpolated && current == '{') {
+                if (index + 1 < text.Length && text[index + 1] == '{') {
+                    index += 2;
+                    continue;
+                }
+                index++;
+                if (ScanCode(text, ref index, visit, inHole: true, depth + 1))
+                    return true;
+                continue;
+            }
+            if (interpolated && current == '}') {
+                if (index + 1 < text.Length && text[index + 1] == '}') {
+                    index += 2;
+                    continue;
+                }
+                index++;
+                continue;
+            }
+            if (!verbatim && current is '\n' or '\r')
+                return false;
+            index++;
+        }
+        return false;
+    }
+
+    private static bool TryGetStringToken(
+        string text, int index, out int dollars, out bool verbatim, out int quotes, out int quoteIndex) {
+        dollars = 0;
+        verbatim = false;
+        quotes = 0;
+        quoteIndex = index;
+        var i = index;
+        if (i < text.Length && text[i] == '$') {
+            while (i < text.Length && text[i] == '$') {
+                dollars++;
+                i++;
+            }
+            if (i < text.Length && text[i] == '@') {
+                verbatim = true;
+                i++;
+            }
+        }
+        else if (i < text.Length && text[i] == '@') {
+            if (i + 1 < text.Length && text[i + 1] == '$') {
+                verbatim = true;
+                i++;
+                while (i < text.Length && text[i] == '$') {
+                    dollars++;
+                    i++;
+                }
+            }
+            else if (i + 1 < text.Length && text[i + 1] == '"') {
+                verbatim = true;
+                i++;
+            }
+            else {
+                return false;
+            }
+        }
+        if (i >= text.Length || text[i] != '"')
+            return false;
+        quoteIndex = i;
+        while (i < text.Length && text[i] == '"') {
+            quotes++;
+            i++;
+        }
+        return true;
+    }
+
+    private static bool VisitIdentifiersRaw(string text, Func<int, int, bool> visit) {
+        var index = 0;
+        while (index < text.Length) {
+            var current = text[index];
+            if (IsIdentifierStart(current) || (current == '@' && index + 1 < text.Length && IsIdentifierStart(text[index + 1]))) {
+                if (current == '@')
+                    index++;
+                var start = index;
+                if (index < text.Length && IsIdentifierStart(text[index])) {
+                    index++;
+                    while (index < text.Length && IsIdentifierPart(text[index]))
+                        index++;
+                    if (visit(start, index - start))
+                        return true;
+                }
+                continue;
+            }
+            index++;
+        }
+        return false;
+    }
+
+    private static bool IsIdentifierStart(char value) => char.IsLetter(value) || value == '_';
 
     private static bool IsIdentifierPart(char value) => char.IsLetterOrDigit(value) || value == '_';
 
@@ -1159,6 +1358,17 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
     };
 
     public void Dispose() {
+        _states.Clear();
+        _compilations.Clear();
+        lock (_metadataGate)
+            _metadataCompilation = null;
         _referenceByPath.Clear();
+        _dependents.Clear();
+        _parseErrors.Clear();
+        _coverage.Clear();
+        lock (_cacheGate) {
+            _searchCache.Clear();
+            _searchCacheOrder.Clear();
+        }
     }
 }

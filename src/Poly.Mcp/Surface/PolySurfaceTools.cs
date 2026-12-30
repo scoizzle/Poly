@@ -45,7 +45,7 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
     private const int InlineLimit = 4000;
 
     private const string DefineDescription = """
-        Apply one .poly document (poly) or edit the stored document (edit); pass one of them, or on first call use path alone to open a directory workspace. apply:false dry-runs. Omit workspace for implicit default (handle in state.workspace); first-call name names it. Rejection changes nothing; apply clears instances.
+        Apply one .poly document (poly) or edit the stored one (edit). apply:false dry-runs. Omit workspace for implicit default (handle in state.workspace); first call: name (domain) or path (dir workspace), not both; path takes no poly/edit. Rejection changes nothing; apply clears instances.
         """;
     private const string CheckDescription = """
         Prove the model: whole-model verdict if neither select nor expression, else exactly one (select element path; expression DSL claim with optional bindings); Returns proven (all writes verified), violated, or unknown (unverified writes or empty model); findings carry path/position. Read-only; poly_inspect reads elements, poly_define fixes.
@@ -120,8 +120,8 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
     [McpServerTool(Name = "poly_define", Title = "Define the domain", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false, UseStructuredContent = true), Description(DefineDescription)]
     public PolyResponse Define(
         [Description("Handle; omit for default.")] string? workspace = null,
-        [Description("First-call implicit workspace name.")] string? name = null,
-        [Description("First-call *.poly directory for a multi-domain workspace; no poly/edit.")] string? path = null,
+        [Description("First call only: single-domain name (default Domain); not with path.")] string? name = null,
+        [Description("First call only: *.poly directory workspace; no name/poly/edit.")] string? path = null,
         [Description("Complete .poly document; one of poly or edit (or path alone).")] string? poly = null,
         [Description("JSON text of ops array: add {parent,dsl} (parent \"\" is top level, e.g. uses http), remove {path}, replace {path,dsl}; e.g. [{\"op\":\"add\",\"parent\":\"Product\",\"dsl\":\"Amount: Decimal\"}]. Needs poly applied first.")] string? edit = null,
         [Description("Apply when valid (default true); false dry-runs.")] bool apply = true) {
@@ -139,7 +139,8 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
         }
 
         if (hasName && hasPath)
-            return DefineInvalid("name and path cannot be combined: pass one, or omit both for a default named Domain.");
+            return DefineInvalid(
+                "name and path cannot be combined: name names a single-document workspace, while path opens a directory workspace whose domain names come from its .poly files. Pass at most one, or omit both for a single-domain workspace named Domain.");
 
         if (store.DefaultSessionId is { } existing && store.TryGet(existing, out var defaultState)) {
             if (!hasName && !hasPath)
@@ -350,6 +351,18 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
         if (ResolveWorkspace(workspace, "poly_check", out var id, out var workspaceState) is { } failure)
             return failure;
 
+        if (!string.IsNullOrWhiteSpace(expression) && workspaceState.WorkspaceDomains.Count > 1) {
+            var domainNames = string.Join(", ", workspaceState.WorkspaceDomains.Select(domain => domain.Domain.Name));
+            return new PolyResponse(
+                Ok: false,
+                Summary: $"poly_check expression targets one model, but this directory workspace has {workspaceState.WorkspaceDomains.Count} domains ({domainNames}). Select an element with a domain-qualified path instead, or use a single-document workspace.",
+                Findings: [],
+                Data: null,
+                Next: Next(id, "poly_check", "poly_inspect"),
+                State: StateOf(id),
+                ErrorCode: "INVALID_ARGUMENT");
+        }
+
         if (!string.IsNullOrWhiteSpace(expression)) {
             var evaluated = _oracle.OracleExpression(
                 expression, string.IsNullOrWhiteSpace(bindings) ? "{}" : bindings, workspaceState.Domain);
@@ -373,49 +386,135 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
                 State: StateOf(id));
         }
 
-        var analysis = _query.GetDomainAnalysis(id);
-        if (!analysis.Success) {
-            return new PolyResponse(
-                Ok: false,
-                Summary: analysis.Message,
-                Findings: FindingsFrom(analysis),
-                Data: analysis.Data,
-                Next: Next(id, "poly_define", "poly_check"),
-                State: StateOf(id));
+        var isWorkspace = workspaceState.WorkspaceDomains.Count > 0;
+        var checkDomains = new List<CheckDomain>();
+        if (!isWorkspace) {
+            var analysis = _query.GetDomainAnalysis(id);
+            if (!analysis.Success) {
+                return new PolyResponse(
+                    Ok: false,
+                    Summary: analysis.Message,
+                    Findings: FindingsFrom(analysis),
+                    Data: analysis.Data,
+                    Next: Next(id, "poly_define", "poly_check"),
+                    State: StateOf(id));
+            }
+            checkDomains.Add(new CheckDomain(workspaceState.DomainStates[0], analysis, CheckFindings(analysis, workspaceState)));
+        }
+        else {
+            foreach (var domain in workspaceState.WorkspaceDomains) {
+                var analysis = _query.GetDomainAnalysis(id, domain.Domain, domain.Analysis, workspaceState.Revision);
+                if (!analysis.Success) {
+                    return new PolyResponse(
+                        Ok: false,
+                        Summary: analysis.Message,
+                        Findings: FindingsFrom(analysis),
+                        Data: analysis.Data,
+                        Next: Next(id, "poly_define", "poly_check"),
+                        State: StateOf(id));
+                }
+                var findings = domain.Diagnostics.Count > 0
+                    ? domain.Diagnostics
+                        .Where(d => d.Severity != Severities.Information)
+                        .Select(DslTool.FindingOf)
+                        .Select(PolyFindingOf)
+                        .DistinctBy(f => (f.Code, f.Path, f.Message, f.Line, f.Column))
+                        .ToList()
+                    : AllFindings(analysis);
+                checkDomains.Add(new CheckDomain(domain, analysis, findings));
+            }
         }
 
-        var allFindings = CheckFindings(analysis, workspaceState);
+        var allFindings = checkDomains.SelectMany(domain => domain.Findings).ToList();
         var selectMatched = true;
         string? scopePath = null;
         IReadOnlyList<ActionInvariantFact>? witness = null;
+        CheckDomain? selectedDomain = null;
         if (!string.IsNullOrWhiteSpace(select)) {
-            var normalized = NormalizeSelect(select, workspaceState.Domain.Name);
-            scopePath = normalized;
-            var selectParts = normalized.Split('/');
-            if (selectParts.Length == 2 && analysis.Data is AnalysisData { ActionInvariants: { } invariants }) {
-                var contexts = invariants
-                    .Where(i => string.Equals(i.EntityName, selectParts[0], StringComparison.Ordinal)
-                        && string.Equals(i.ActionName, selectParts[1], StringComparison.Ordinal))
-                    .ToList();
-                witness = contexts.Count > 0 ? contexts : null;
-            }
-            var focused = allFindings.Where(f => PathMatches(f.Path, normalized)).ToList();
-            selectMatched = focused.Count > 0 || ElementExists(workspaceState.Domain, normalized);
-            allFindings = focused;
+            if (isWorkspace) {
+                var matchingDomains = checkDomains.Where(domain => {
+                    var local = NormalizeSelect(select, domain.Domain.Domain.Name);
+                    return string.Equals(select.Trim(), domain.Domain.Domain.Name, StringComparison.Ordinal)
+                        || ElementExists(domain.Domain.Domain, local)
+                        || domain.Findings.Any(f => PathMatches(f.Path, local));
+                }).ToList();
+                var resolvedStrictly = false;
+                if (matchingDomains.Count == 1) {
+                    selectedDomain = matchingDomains[0];
+                }
+                else {
+                    if (!InspectService.TryResolveSelection(workspaceState, select, out var resolvedDomain, out _, out var inspectFailure)) {
+                        return new PolyResponse(
+                            Ok: false,
+                            Summary: inspectFailure!.Summary,
+                            Findings: [],
+                            Data: inspectFailure.Data,
+                            Next: Next(id, "poly_inspect", "poly_check"),
+                            State: StateOf(id),
+                            ErrorCode: inspectFailure.ErrorCode ?? InspectService.ElementNotFoundCode);
+                    }
+                    selectedDomain = checkDomains.First(domain => ReferenceEquals(domain.Domain.Domain, resolvedDomain!.Domain));
+                    resolvedStrictly = true;
+                }
 
-            // #534: a typo used to answer ok with an "unknown" verdict, indistinguishable from a
-            // legitimately undecided proof. The resolver, not a second guess, says whether the path names anything.
-            if (!selectMatched) {
-                var inspected = InspectService.Inspect(id, workspaceState, select, _query);
-                if (!inspected.Ok)
-                    return new PolyResponse(
-                        Ok: false,
-                        Summary: inspected.Summary,
-                        Findings: [],
-                        Data: inspected.Data,
-                        Next: Next(id, "poly_inspect", "poly_check"),
-                        State: StateOf(id),
-                        ErrorCode: inspected.ErrorCode ?? InspectService.ElementNotFoundCode);
+                var normalized = NormalizeSelect(select, selectedDomain.Domain.Domain.Name);
+                scopePath = normalized;
+                var selectParts = normalized.Split('/');
+                if (selectParts.Length == 2 && selectedDomain.Analysis.Data is AnalysisData { ActionInvariants: { } invariants }) {
+                    var contexts = invariants
+                        .Where(i => string.Equals(i.EntityName, selectParts[0], StringComparison.Ordinal)
+                            && string.Equals(i.ActionName, selectParts[1], StringComparison.Ordinal))
+                        .ToList();
+                    witness = contexts.Count > 0 ? contexts : null;
+                }
+                var focused = selectedDomain.Findings.Where(f => PathMatches(f.Path, normalized)).ToList();
+                selectMatched = resolvedStrictly
+                    || focused.Count > 0
+                    || ElementExists(selectedDomain.Domain.Domain, normalized)
+                    || string.Equals(select.Trim(), selectedDomain.Domain.Domain.Name, StringComparison.Ordinal);
+                allFindings = focused;
+                if (!selectMatched) {
+                    var inspected = InspectService.Inspect(id, workspaceState, select, _query);
+                    if (!inspected.Ok)
+                        return new PolyResponse(
+                            Ok: false,
+                            Summary: inspected.Summary,
+                            Findings: [],
+                            Data: inspected.Data,
+                            Next: Next(id, "poly_inspect", "poly_check"),
+                            State: StateOf(id),
+                            ErrorCode: inspected.ErrorCode ?? InspectService.ElementNotFoundCode);
+                }
+            }
+            else {
+                var normalized = NormalizeSelect(select, workspaceState.Domain.Name);
+                scopePath = normalized;
+                var selectParts = normalized.Split('/');
+                if (selectParts.Length == 2 && checkDomains[0].Analysis.Data is AnalysisData { ActionInvariants: { } invariants }) {
+                    var contexts = invariants
+                        .Where(i => string.Equals(i.EntityName, selectParts[0], StringComparison.Ordinal)
+                            && string.Equals(i.ActionName, selectParts[1], StringComparison.Ordinal))
+                        .ToList();
+                    witness = contexts.Count > 0 ? contexts : null;
+                }
+                var focused = allFindings.Where(f => PathMatches(f.Path, normalized)).ToList();
+                selectMatched = focused.Count > 0 || ElementExists(workspaceState.Domain, normalized);
+                allFindings = focused;
+
+                // #534: a typo used to answer ok with an "unknown" verdict, indistinguishable from a
+                // legitimately undecided proof. The resolver, not a second guess, says whether the path names anything.
+                if (!selectMatched) {
+                    var inspected = InspectService.Inspect(id, workspaceState, select, _query);
+                    if (!inspected.Ok)
+                        return new PolyResponse(
+                            Ok: false,
+                            Summary: inspected.Summary,
+                            Findings: [],
+                            Data: inspected.Data,
+                            Next: Next(id, "poly_inspect", "poly_check"),
+                            State: StateOf(id),
+                            ErrorCode: inspected.ErrorCode ?? InspectService.ElementNotFoundCode);
+                }
             }
         }
 
@@ -430,15 +529,29 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
         var errorCount = reportable.Count(f => string.Equals(f.Severity, "Error", StringComparison.OrdinalIgnoreCase));
         var warningCount = reportable.Count(f => string.Equals(f.Severity, "Warning", StringComparison.OrdinalIgnoreCase));
         // The primitives are seeded, so a workspace that holds nothing else has nothing to prove.
-        var emptyModel = workspaceState.Domain.Children.All(child => child is PrimitiveType);
+        var emptyModel = checkDomains.All(domain => domain.Domain.Domain.Children.All(child => child is PrimitiveType));
         // "proven" is V-04's verdict, never "no errors": a write analysis could not verify is unknown.
-        var verification = workspaceState.LatestAnalysis?.GetVerification(workspaceState.Domain, scopePath);
-        var unverified = verification?.UnverifiedWrites.Count ?? 0;
+        var unverified = 0;
+        var proven = false;
+        if (isWorkspace) {
+            IReadOnlyList<CheckDomain> scoped = selectedDomain is not null ? [selectedDomain] : checkDomains;
+            var summaries = scoped
+                .Select(domain => domain.Domain.Analysis?.GetVerification(
+                    domain.Domain.Domain, selectedDomain is not null ? scopePath : null))
+                .ToList();
+            unverified = summaries.Sum(summary => summary?.UnverifiedWrites.Count ?? 0);
+            proven = summaries.Count > 0 && summaries.All(summary => summary?.Verdict == CheckVerdict.Proven);
+        }
+        else {
+            var verification = workspaceState.LatestAnalysis?.GetVerification(workspaceState.Domain, scopePath);
+            unverified = verification?.UnverifiedWrites.Count ?? 0;
+            proven = verification?.Verdict == CheckVerdict.Proven;
+        }
         var verdict = !selectMatched
             ? "unknown"
             : errorCount > 0 ? "violated"
             : emptyModel ? "unknown"
-            : verification?.Verdict == CheckVerdict.Proven ? "proven" : "unknown";
+            : proven ? "proven" : "unknown";
 
         var summary = verdict switch {
             "violated" => $"Violated: {errorCount} error(s), {warningCount} warning(s), {hintCount} hint(s).",
@@ -506,6 +619,18 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
         [Description("Absolute parent dir for project (writes <out>/<Domain>/); required for project, refused otherwise.")] string? @out = null) {
         if (ResolveWorkspace(workspace, "poly_export", out var id, out var workspaceState) is { } failure)
             return failure;
+
+        if (workspaceState.WorkspaceDomains.Count > 1) {
+            var domainNames = string.Join(", ", workspaceState.WorkspaceDomains.Select(domain => domain.Domain.Name));
+            return new PolyResponse(
+                Ok: false,
+                Summary: $"poly_export targets one model, but this directory workspace has {workspaceState.WorkspaceDomains.Count} domains ({domainNames}). Export from a single-document workspace, or run poly build on the directory.",
+                Findings: [],
+                Data: null,
+                Next: Next(id, "poly_inspect", "poly_define"),
+                State: StateOf(id),
+                ErrorCode: "INVALID_ARGUMENT");
+        }
 
         var normalized = format.Trim().ToLowerInvariant();
         if (normalized == "project")
@@ -1165,6 +1290,8 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
 
         return [];
     }
+
+    private sealed record CheckDomain(McpWorkspaceDomain Domain, DomainToolResponse Analysis, List<PolyFinding> Findings);
 
     /// <summary>
     /// The current model's findings. An applied document keeps the findings its compile placed, so poly_check names

@@ -92,42 +92,168 @@ internal sealed record ElementNotFoundData(
 internal static class InspectService {
     public const string ElementNotFoundCode = "ELEMENT_NOT_FOUND";
 
-    public static InspectOutcome Inspect(string workspace, McpSessionState state, string? select, QueryTool query) {
-        if (string.IsNullOrWhiteSpace(select))
-            return FromResponse(query.GetDomainOverview(workspace));
+    private abstract record Resolution;
+    private sealed record ResolvedDomainElement(McpWorkspaceDomain Domain, ElementRef Element) : Resolution;
+    private sealed record AmbiguousResolution(IReadOnlyList<ResolvedDomainElement> Matches) : Resolution;
+    private sealed record NotFoundResolution(
+        NotFoundReason Reason,
+        IReadOnlyList<string> Candidates,
+        McpWorkspaceDomain? Domain,
+        ElementRef? Partial,
+        string Message) : Resolution;
 
-        if (!ElementPath.TryParse(select, out var path, out var parseError)) {
-            return new InspectOutcome(false, $"The select path is malformed: {parseError}",
-                new ElementNotFoundData("unknown", []), ElementNotFoundCode);
+    public static InspectOutcome Inspect(string workspace, McpSessionState state, string? select, QueryTool query) {
+        var domains = state.DomainStates;
+        if (string.IsNullOrWhiteSpace(select)) {
+            if (state.WorkspaceDomains.Count > 1)
+                return WorkspaceOverview(workspace, state, domains);
+            return FromResponse(query.GetDomainOverview(workspace));
         }
 
-        return ElementPathResolver.Resolve(state.Domain, path!) switch {
-            ElementRef element => Describe(workspace, state, element, query),
-            ElementAmbiguous ambiguous => Ambiguous(state.Domain, select, ambiguous),
-            ElementNotFound notFound => NotFound(notFound),
+        if (!TryResolveSelection(state, select, out var domain, out var element, out var failure))
+            return failure!;
+
+        return Describe(workspace, state, domains, domain!, element!, query);
+    }
+
+    /// <summary>Resolves a select path across every document of the workspace; a failure is the inspect refusal to return.</summary>
+    internal static bool TryResolveSelection(
+        McpSessionState state,
+        string select,
+        out McpWorkspaceDomain? domain,
+        out ElementRef? element,
+        out InspectOutcome? failure) {
+        domain = null;
+        element = null;
+        failure = null;
+        var domains = state.DomainStates;
+        if (!ElementPath.TryParse(select, out var path, out var parseError)) {
+            failure = new InspectOutcome(false, $"The select path is malformed: {parseError}",
+                new ElementNotFoundData("unknown", []), ElementNotFoundCode);
+            return false;
+        }
+
+        switch (Resolve(domains, path!)) {
+            case ResolvedDomainElement resolved:
+                domain = resolved.Domain;
+                element = resolved.Element;
+                return true;
+            case AmbiguousResolution ambiguous:
+                failure = Ambiguous(domains, select, ambiguous);
+                return false;
+            case NotFoundResolution notFound:
+                failure = NotFound(domains, notFound);
+                return false;
+            default:
+                throw new InvalidOperationException("Unknown element resolution.");
+        }
+    }
+
+    private static Resolution Resolve(IReadOnlyList<McpWorkspaceDomain> domains, ElementPath path) {
+        var multi = domains.Count > 1;
+        var perDomain = domains
+            .Select(d => ToResolution(d, ElementPathResolver.Resolve(d.Domain, path), multi))
+            .ToList();
+        var matches = perDomain.SelectMany(MatchesOf).ToList();
+        if (matches.Count == 1)
+            return matches[0];
+        if (matches.Count > 1)
+            return new AmbiguousResolution(matches);
+
+        var notFounds = perDomain.OfType<NotFoundResolution>().ToList();
+        if (notFounds.Count == 0)
+            throw new InvalidOperationException("Unknown element resolution.");
+        var deepestDepth = notFounds.Max(candidate => Depth(candidate.Partial));
+        var deepest = notFounds.Where(candidate => Depth(candidate.Partial) == deepestDepth).ToList();
+        var best = deepest[0];
+        if (deepest.Count == 1)
+            return best;
+        var candidates = deepest
+            .SelectMany(candidate => candidate.Candidates)
+            .Distinct(StringComparer.Ordinal)
+            .Take(10)
+            .ToList();
+        return best with { Candidates = candidates };
+    }
+
+    private static Resolution ToResolution(McpWorkspaceDomain domain, ElementResolution resolution, bool multi) =>
+        resolution switch {
+            ElementRef element => new ResolvedDomainElement(domain, element),
+            ElementAmbiguous ambiguous => new AmbiguousResolution(
+                [.. ambiguous.Matches.Select(match => new ResolvedDomainElement(domain, match))]),
+            ElementNotFound notFound => new NotFoundResolution(
+                notFound.Reason,
+                multi
+                    ? [.. notFound.Candidates.Select(candidate => $"{domain.Domain.Name}.{candidate}")]
+                    : notFound.Candidates,
+                domain,
+                notFound.Partial,
+                notFound.Message),
             _ => throw new InvalidOperationException("Unknown element resolution."),
         };
+
+    private static IEnumerable<ResolvedDomainElement> MatchesOf(Resolution resolution) => resolution switch {
+        ResolvedDomainElement resolved => [resolved],
+        AmbiguousResolution ambiguous => ambiguous.Matches,
+        _ => [],
+    };
+
+    private static int Depth(ElementRef? partial) =>
+        partial is { Kind: not ElementKind.Domain } element
+            ? element.Canonical.Count(static c => c == '.') + 1
+            : 0;
+
+    private static InspectOutcome WorkspaceOverview(
+        string workspace, McpSessionState state, IReadOnlyList<McpWorkspaceDomain> domains) {
+        var entries = domains.Select(domain => QueryTool.OverviewData(domain.Domain, domain.Analysis)).ToList();
+        var primary = QueryTool.OverviewData(state.Domain, state.LatestAnalysis);
+        var commitGroups = entries.SelectMany(entry => entry.CommitGroups ?? []).ToList();
+        var actionWrites = entries.SelectMany(entry => entry.ActionWrites ?? []).ToList();
+        var refusals = entries.SelectMany(entry => entry.SqlGuardRefusals ?? []).ToList();
+        var overview = primary with {
+            EntityCount = entries.Sum(entry => entry.EntityCount),
+            EntityNames = [.. entries.SelectMany(entry => entry.EntityNames).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
+            PrimitiveCount = entries.Sum(entry => entry.PrimitiveCount),
+            RelationshipCount = entries.Sum(entry => entry.RelationshipCount),
+            ValueTypeCount = entries.Sum(entry => entry.ValueTypeCount),
+            CommitGroups = commitGroups.Count > 0 ? commitGroups : null,
+            ActionWrites = actionWrites.Count > 0 ? actionWrites : null,
+            SqlGuardRefusals = refusals.Count > 0 ? refusals : null,
+            Domains = entries,
+        };
+        var names = string.Join(", ", entries.Select(entry => $"{entry.Name} ({entry.EntityCount} entities)"));
+        return new InspectOutcome(
+            true,
+            $"Workspace '{workspace}' has {entries.Count} domains: {names}. Select an element by name or Domain.Element.",
+            overview);
     }
 
     private static InspectOutcome FromResponse(DomainToolResponse response) =>
         new(response.Success, response.Message, response.Data);
 
-    private static InspectOutcome NotFound(ElementNotFound notFound) =>
-        new(false, notFound.Message,
+    private static InspectOutcome NotFound(IReadOnlyList<McpWorkspaceDomain> domains, NotFoundResolution notFound) {
+        var partialPath = notFound.Partial is { } partial && notFound.Domain is { } domain
+            ? SelectingPath(domains, domain, partial) ?? DisplayPath(domain, partial.Canonical, domains.Count > 1)
+            : null;
+        return new InspectOutcome(false, notFound.Message,
             new ElementNotFoundData(notFound.Reason == NotFoundReason.Unknown ? "unknown" : "notAddressable", notFound.Candidates) {
-                Partial = notFound.Partial?.Canonical,
+                Partial = partialPath,
             },
             ElementNotFoundCode);
+    }
 
-    private static InspectOutcome Ambiguous(Domain domain, string select, ElementAmbiguous ambiguous) {
+    private static InspectOutcome Ambiguous(IReadOnlyList<McpWorkspaceDomain> domains, string select, AmbiguousResolution ambiguous) {
         // A path the tool offers must select: each match is offered in the first form that
         // re-resolves to that very element.
-        var offered = ambiguous.Matches.Select(m => (Match: m, Path: SelectingPath(domain, m))).ToList();
+        var multi = domains.Count > 1;
+        var offered = ambiguous.Matches.Select(m => (Match: m, Path: SelectingPath(domains, m.Domain, m.Element))).ToList();
         var matches = offered
-            .Select(o => new ElementMatchData(KindName(o.Match.Kind), o.Path ?? o.Match.Canonical))
+            .Select(o => new ElementMatchData(
+                KindName(o.Match.Element.Kind),
+                o.Path ?? DisplayPath(o.Match.Domain, o.Match.Element.Canonical, multi)))
             .ToList();
         var unselectable = offered.Where(static o => o.Path is null)
-            .Select(static o => $"{KindName(o.Match.Kind)} {o.Match.Canonical}")
+            .Select(o => $"{KindName(o.Match.Element.Kind)} {DisplayPath(o.Match.Domain, o.Match.Element.Canonical, multi)}")
             .ToList();
         var summary = $"'{select}' is ambiguous: it matches "
             + string.Join("; ", matches.Select(m => $"{m.Kind} {m.Path}"))
@@ -140,37 +266,55 @@ internal static class InspectService {
             ElementNotFoundCode);
     }
 
+    private static string DisplayPath(McpWorkspaceDomain domain, string canonical, bool multi) =>
+        multi
+        && !string.Equals(canonical, domain.Domain.Name, StringComparison.Ordinal)
+        && !canonical.StartsWith(domain.Domain.Name + ".", StringComparison.Ordinal)
+            ? $"{domain.Domain.Name}.{canonical}"
+            : canonical;
+
     /// <summary>The dotted or exact form of <paramref name="element"/> that re-resolves to that element, or null when none does.</summary>
-    private static string? SelectingPath(Domain domain, ElementRef element) {
-        foreach (var form in new[] { element.Canonical, element.AnalysisPath }) {
+    private static string? SelectingPath(IReadOnlyList<McpWorkspaceDomain> domains, McpWorkspaceDomain context, ElementRef element) {
+        var multi = domains.Count > 1;
+        string[] forms = multi
+            ? [element.Canonical, $"{context.Domain.Name}.{element.Canonical}", element.AnalysisPath]
+            : [element.Canonical, element.AnalysisPath];
+        foreach (var form in forms) {
             if (ElementPath.TryParse(form, out var path, out _)
-                && ElementPathResolver.Resolve(domain, path!) is ElementRef resolved
-                && (element.Node is null ? resolved.AnalysisPath == element.AnalysisPath : ReferenceEquals(resolved.Node, element.Node)))
+                && Resolve(domains, path!) is ResolvedDomainElement resolved
+                && ReferenceEquals(resolved.Domain.Domain, context.Domain)
+                && (element.Node is null ? resolved.Element.AnalysisPath == element.AnalysisPath : ReferenceEquals(resolved.Element.Node, element.Node)))
                 return form;
         }
 
         return null;
     }
 
-    private static InspectOutcome Describe(string workspace, McpSessionState state, ElementRef element, QueryTool query) {
-        var domain = state.Domain;
+    private static InspectOutcome Describe(
+        string workspace,
+        McpSessionState state,
+        IReadOnlyList<McpWorkspaceDomain> domains,
+        McpWorkspaceDomain context,
+        ElementRef element,
+        QueryTool query) {
+        var domain = context.Domain;
         var outcome = element.Kind switch {
-            ElementKind.Domain => FromResponse(query.GetDomainOverview(workspace)),
-            ElementKind.Entity => FromResponse(query.GetEntityDetail(workspace, element.Name)),
+            ElementKind.Domain => FromResponse(query.GetDomainOverview(workspace, domain, context.Analysis, state.Revision)),
+            ElementKind.Entity => FromResponse(query.GetEntityDetail(workspace, domain, context.Analysis, element.Name, state.Revision)),
             ElementKind.Property => DescribeProperty(element, (Property)element.Node!),
             ElementKind.Enum => DescribeEnum(element, (EnumType)element.Node!),
             ElementKind.EnumMember => DescribeEnumMember(element, domain),
             ElementKind.ValueType => DescribeValueType(element, (ValueType)element.Node!),
             ElementKind.Function => DescribeFunction(element, (DomainFunction)element.Node!),
-            ElementKind.Navigation => DescribeNavigation(workspace, state, element, (Relationship)element.Node!),
-            ElementKind.Stage => DescribeStage(workspace, state, element, (Stage)element.Node!),
-            ElementKind.EntityAction or ElementKind.StageAction => DescribeAction(workspace, state, element, (Poly.DomainModeling.Ontology.Action)element.Node!),
-            ElementKind.Policy => DescribePolicy(workspace, state, element, (Policy)element.Node!),
+            ElementKind.Navigation => DescribeNavigation(workspace, context, element, (Relationship)element.Node!),
+            ElementKind.Stage => DescribeStage(workspace, context, element, (Stage)element.Node!),
+            ElementKind.EntityAction or ElementKind.StageAction => DescribeAction(workspace, context, element, (Poly.DomainModeling.Ontology.Action)element.Node!),
+            ElementKind.Policy => DescribePolicy(workspace, context, element, (Policy)element.Node!),
             _ => throw new InvalidOperationException($"Unhandled element kind {element.Kind}."),
         };
         // data.path is a selector: the form that selects this element, not just its dotted name.
         return outcome.Data is InspectedElement described
-            ? outcome with { Data = described with { Path = SelectingPath(domain, element) ?? element.Canonical } }
+            ? outcome with { Data = described with { Path = SelectingPath(domains, context, element) ?? element.Canonical } }
             : outcome;
     }
 
@@ -209,10 +353,10 @@ internal static class InspectService {
 
     // ── Kinds whose detail needs the analysis ───────────────────
 
-    private static InspectOutcome DescribeNavigation(string workspace, McpSessionState state, ElementRef element, Relationship relationship) {
-        if (state.LatestAnalysis is null)
+    private static InspectOutcome DescribeNavigation(string workspace, McpWorkspaceDomain context, ElementRef element, Relationship relationship) {
+        if (context.Analysis is null)
             return NoAnalysis(workspace);
-        if (state.LatestAnalysis.GetRelationshipLookup(state.Domain) is null)
+        if (context.Analysis.GetRelationshipLookup(context.Domain) is null)
             return new InspectOutcome(false, $"Session analysis is missing DomainCatalogMetadata (relationship lookup) required to describe relationship '{element.Name}'.", null);
 
         var cardinality = relationship.Cardinality switch {
@@ -230,17 +374,18 @@ internal static class InspectService {
         return Ok(element, sb.ToString(), e => e with { Target = relationship.Target.TypeName, Cardinality = cardinality });
     }
 
-    private static InspectOutcome DescribeStage(string workspace, McpSessionState state, ElementRef element, Stage stage) {
-        var analysis = state.LatestAnalysis;
+    private static InspectOutcome DescribeStage(string workspace, McpWorkspaceDomain context, ElementRef element, Stage stage) {
+        var analysis = context.Analysis;
         if (analysis is null)
             return NoAnalysis(workspace);
 
-        var entity = state.Domain.Types.OfType<Entity>().First(e => string.Equals(e.Name, element.Entity, StringComparison.Ordinal));
+        var domain = context.Domain;
+        var entity = domain.Types.OfType<Entity>().First(e => string.Equals(e.Name, element.Entity, StringComparison.Ordinal));
         if (analysis.GetStructure(entity) is null)
             return new InspectOutcome(false, $"Session analysis is missing EntityStructureMetadata required to describe stage '{element.Name}'.", null);
 
-        var effectiveActionCount = analysis.GetEffectiveActions(state.Domain, entity, element.Name).Count;
-        var effectivePolicyCount = analysis.GetEffectivePolicies(state.Domain, entity, element.Name).Count;
+        var effectiveActionCount = analysis.GetEffectiveActions(domain, entity, element.Name).Count;
+        var effectivePolicyCount = analysis.GetEffectivePolicies(domain, entity, element.Name).Count;
         var sb = new StringBuilder();
         sb.Append($"Stage '{element.Name}' on entity '{entity.Name}' with {effectiveActionCount} effective actions, {effectivePolicyCount} effective policies, {stage.Subscriptions.Count} subscriptions.");
         if (stage.OnEntryEffects.Count > 0)
@@ -252,11 +397,12 @@ internal static class InspectService {
         return Ok(element, sb.ToString());
     }
 
-    private static InspectOutcome DescribeAction(string workspace, McpSessionState state, ElementRef element, Poly.DomainModeling.Ontology.Action action) {
-        var analysis = state.LatestAnalysis;
+    private static InspectOutcome DescribeAction(string workspace, McpWorkspaceDomain context, ElementRef element, Poly.DomainModeling.Ontology.Action action) {
+        var analysis = context.Analysis;
         if (analysis is null)
             return NoAnalysis(workspace);
-        if (!analysis.HasCatalog(state.Domain))
+        var domain = context.Domain;
+        if (!analysis.HasCatalog(domain))
             return new InspectOutcome(false, $"Session analysis is missing DomainCatalogMetadata required to describe action '{element.Name}'.", null);
 
         var transitionTargets = analysis.GetMetadata<ActionCapabilityMetadata>(action)?.View.TransitionTargets.Select(static t => t.Name).ToList() ?? [];
@@ -272,17 +418,17 @@ internal static class InspectService {
 
         // Read-only facts (#1773): action writes, cross-aggregate commit groups the action
         // participates in, and typed non-SQL guard refusals. Facts never change the summary or a verdict.
-        var actionWrites = QueryTool.BuildActionWrites(analysis.GetMetadata<CommitGroupPlanMetadata>(state.Domain))
+        var actionWrites = QueryTool.BuildActionWrites(analysis.GetMetadata<CommitGroupPlanMetadata>(domain))
             .Where(w => string.Equals(w.EntityName, element.Entity, StringComparison.Ordinal)
                 && string.Equals(w.ActionName, element.Name, StringComparison.Ordinal)
                 && string.Equals(w.StageName, element.Stage, StringComparison.Ordinal))
             .ToList();
-        var refusals = QueryTool.BuildSqlGuardRefusals(analysis, state.Domain)
+        var refusals = QueryTool.BuildSqlGuardRefusals(analysis, domain)
             .Where(r => string.Equals(r.EntityName, element.Entity, StringComparison.Ordinal)
                 && string.Equals(r.ActionName, element.Name, StringComparison.Ordinal)
                 && string.Equals(r.StageName, element.Stage, StringComparison.Ordinal))
             .ToList();
-        var commitGroups = QueryTool.BuildCommitGroups(analysis, state.Domain)
+        var commitGroups = QueryTool.BuildCommitGroups(analysis, domain)
             .Where(g => (string.Equals(g.ProducerEntityName, element.Entity, StringComparison.Ordinal)
                     && string.Equals(g.ObservableKind, nameof(SubscriptionObservableKind.Stage), StringComparison.Ordinal)
                     && transitionTargets.Contains(g.ObservableName, StringComparer.Ordinal))
@@ -299,18 +445,19 @@ internal static class InspectService {
         });
     }
 
-    private static InspectOutcome DescribePolicy(string workspace, McpSessionState state, ElementRef element, Policy policy) {
-        var analysis = state.LatestAnalysis;
+    private static InspectOutcome DescribePolicy(string workspace, McpWorkspaceDomain context, ElementRef element, Policy policy) {
+        var analysis = context.Analysis;
         if (analysis is null)
             return NoAnalysis(workspace);
-        if (!analysis.HasCatalog(state.Domain))
+        var domain = context.Domain;
+        if (!analysis.HasCatalog(domain))
             return new InspectOutcome(false, $"Session analysis is missing DomainCatalogMetadata required to describe policy '{element.Name}'.", null);
 
-        var entity = state.Domain.Types.OfType<Entity>().First(e => string.Equals(e.Name, element.Entity, StringComparison.Ordinal));
+        var entity = domain.Types.OfType<Entity>().First(e => string.Equals(e.Name, element.Entity, StringComparison.Ordinal));
         var expression = DescribeExpression(policy.Expression);
         var sb = new StringBuilder();
         sb.Append($"Policy '{element.Name}' on entity '{entity.Name}' ({ScopeOf(entity, policy)} scope): {expression.PlainEnglish}.");
-        var refusals = QueryTool.BuildSqlGuardRefusals(analysis, state.Domain)
+        var refusals = QueryTool.BuildSqlGuardRefusals(analysis, domain)
             .Where(r => string.Equals(r.EntityName, element.Entity, StringComparison.Ordinal)
                 && string.Equals(r.GuardName, policy.Name, StringComparison.Ordinal))
             .ToList();

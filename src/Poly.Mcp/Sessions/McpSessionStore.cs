@@ -16,6 +16,15 @@ using Poly.Extensions.Storage;
 
 namespace Poly.Mcp.Sessions;
 
+/// <summary>One compiled document of a directory workspace: its source, placed diagnostics, domain, analysis and session.</summary>
+internal sealed record McpWorkspaceDomain(
+    string File,
+    string SourceText,
+    Domain Domain,
+    AnalysisResult? Analysis,
+    DomainSession Session,
+    IReadOnlyList<CompileDiagnostic> Diagnostics);
+
 /// <summary>
 /// MCP session state: holds the current <see cref="Domain"/> root,
 /// the analysis of that root, a monotonically increasing revision number,
@@ -205,6 +214,20 @@ internal sealed record McpSessionState(
     /// replaces the state without this, clearing the workspace simulation.
     /// </summary>
     public WorkspaceSimulator? WorkspaceSimulator { get; init; }
+
+    /// <summary>
+    /// Every compiled document of a directory workspace opened by <c>poly_define(path: ...)</c>;
+    /// empty for a single-document workspace. The primary document also backs the single-model fields above.
+    /// </summary>
+    public IReadOnlyList<McpWorkspaceDomain> WorkspaceDomains { get; init; } = [];
+
+    /// <summary>
+    /// The workspace's domains, or the single primary model when this is not a directory workspace.
+    /// </summary>
+    public IReadOnlyList<McpWorkspaceDomain> DomainStates =>
+        WorkspaceDomains.Count > 0
+            ? WorkspaceDomains
+            : [new McpWorkspaceDomain("", SourceText ?? "", Domain, LatestAnalysis, Modeling, SourceDiagnostics ?? [])];
 
     public IReadOnlyDictionary<string, IDictionary<string, object?>> InstanceMap =>
         ExecutorIfCreated is { } executor
@@ -405,8 +428,17 @@ internal sealed class McpSessionStore(
         var domain = primary.Domain!;
         var analysis = primary.Analysis;
         var modeling = primary.Session!;
+        var sourceByFile = documents.ToDictionary(document => document.File, document => document.Text, StringComparer.Ordinal);
+        var workspaceDomains = compiled.Documents.Select(document => new McpWorkspaceDomain(
+            document.File,
+            sourceByFile.GetValueOrDefault(document.File, ""),
+            document.Domain!,
+            document.Analysis,
+            document.Session!,
+            [.. document.Diagnostics])).ToList();
         var state = new McpSessionState(domain, analysis, Revision: 0, modeling, Catalog: catalog) {
             WorkspaceSimulator = simulator,
+            WorkspaceDomains = workspaceDomains,
         };
         var previous = _sessions.TryRemove(sessionId, out var old) ? old : null;
         _sessions[sessionId] = new Entry(state, NowTicks);

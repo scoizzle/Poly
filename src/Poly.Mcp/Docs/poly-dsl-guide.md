@@ -16,10 +16,12 @@
 > sections refer to it historically.
 > Stateful tools take an optional `workspace`; omitting it uses the server's implicit default
 > workspace and every response returns the handle in `state.workspace`. `poly_define` on the
-> first call takes `name` (domain name) or `path` (a directory of `*.poly` documents compiled as
-> a multi-domain workspace; not with `poly`/`edit`), and neither `name` nor `path` is accepted once
-> the default workspace exists or when `workspace` is passed.
-> `poly_inspect` takes one element path as `select`: `Entity`, `Entity.Member`, `Entity.Stage.Action`, `Enum.Member`, or an enum, value type or function name; an unresolvable path returns `ELEMENT_NOT_FOUND` with candidates. A same-named entity action and stage action make `Entity.Action` ambiguous: use `Entity.Stage.Action`, or the domain-prefixed `Domain/Entity/Action` (which prefers the entity-level member) for the entity-level one.
+> first call takes at most one of `name` (single-domain workspace name) or `path` (a directory of
+> `*.poly` documents compiled as a multi-domain workspace whose domain names come from the files;
+> not with `name`/`poly`/`edit`), and neither `name` nor `path` is accepted once the default
+> workspace exists or when `workspace` is passed.
+> `poly_inspect` takes one element path as `select`: `Entity`, `Entity.Member`, `Entity.Stage.Action`, `Enum.Member`, or an enum, value type or function name; an unresolvable path returns `ELEMENT_NOT_FOUND` with candidates. In a directory workspace it resolves across every document: `Domain.Entity` (or `Domain/Entity`) selects a sibling, an unqualified name resolves when unique across the workspace, and a name shared by sibling domains returns `ELEMENT_NOT_FOUND` reason `ambiguous` listing the qualified candidates; an overview lists every domain. A same-named entity action and stage action make `Entity.Action` ambiguous: use `Entity.Stage.Action`, or the domain-prefixed `Domain/Entity/Action` (which prefers the entity-level member) for the entity-level one.
+> In a directory workspace `poly_check` covers every document and resolves `select` the same way as `poly_inspect` (including domain-qualified and unambiguous unqualified names); `poly_export` and `poly_check(expression:...)` target one model and are refused when the directory workspace has more than one domain.
 > `poly_check` with `select: "Entity.Action"` adds `data.witness`: one entry per stage context
 > (`stageName`, `preconditions`, `properties[].min/max`, `postconditions`) copied from the
 > analyzer's range/precondition facts; absent when the analysis published none. Only an

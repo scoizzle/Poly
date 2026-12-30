@@ -44,20 +44,16 @@ public sealed class GeneratedTracingHelperTests {
     public async Task Helper_StartMethodsCheckListenersBeforeAllocating() {
         var helper = HelperSection(CSharpEmit.RuntimeSource());
         var starts = new[] { "StartAction", "StartCommit", "StartCrossDomainCall", "StartSubscription", "StartOutboxDrain" };
-        await Assert.That(helper.Split("if (!Source.HasListeners())", StringSplitOptions.None).Length - 1)
-            .IsEqualTo(starts.Length);
         await Assert.That(helper).Contains("public readonly struct Scope");
         foreach (var method in starts) {
-            var signature = $" Scope {method}(";
+            var signature = $"public static Scope {method}(";
             var start = helper.IndexOf(signature, StringComparison.Ordinal);
             await Assert.That(start).IsGreaterThan(-1);
-            var bodyStart = helper.IndexOf('{', start);
-            var end = helper.IndexOf("return Start(", bodyStart, StringComparison.Ordinal);
-            var check = helper.IndexOf("if (!Source.HasListeners())", bodyStart, StringComparison.Ordinal);
-            await Assert.That(check).IsGreaterThan(bodyStart);
-            await Assert.That(check).IsLessThan(end);
-            await Assert.That(helper.IndexOf("return default;", bodyStart, StringComparison.Ordinal))
-                .IsGreaterThan(check).And.IsLessThan(end);
+            var end = helper.IndexOf(';', start);
+            await Assert.That(end).IsGreaterThan(start);
+            var body = helper[start..end];
+            await Assert.That(body).Contains("Source.HasListeners()");
+            await Assert.That(body).Contains("default");
         }
     }
 

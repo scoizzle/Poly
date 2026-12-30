@@ -779,6 +779,8 @@ public class ContributedMethodTests {
             _ = builder.StorageTypeMaps;
             builder.AddAnalyzer(new StoragePass());
             builder.AddAnalyzer(new PersistenceSurfacePass());
+            builder.AddAnalyzer(new GuardSqlPass());
+            builder.AddAnalyzer(new QueryLoadPlanPass());
         }
     }
 

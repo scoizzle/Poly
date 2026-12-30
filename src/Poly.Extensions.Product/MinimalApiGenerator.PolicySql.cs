@@ -14,11 +14,9 @@ namespace Poly.Extensions.Product;
 // GuardSqlPass plan. All expression-to-SQL translation and refusal classification lives in the
 // storage pass; product only substitutes handler-local names into the published AST nodes.
 public sealed partial class MinimalApiGenerator {
-    private sealed record NormalizedDateTimeParameter(string ParameterName, string LocalName);
-
     private sealed record SqlGuardRenderContext(
         IReadOnlyDictionary<string, string> VariableRenames,
-        IReadOnlyList<NormalizedDateTimeParameter> NormalizedDateTimes) {
+        IReadOnlyList<QueryLoadNormalizedDateTimeParameter> NormalizedDateTimes) {
         public Node Render(Node node, string? itemName = null) =>
             RenderSqlGuardNode(node, VariableRenames, itemName);
 
@@ -45,18 +43,16 @@ public sealed partial class MinimalApiGenerator {
             $"SqlGuardPlanMetadata has no plan for action '{entity.Name}.{definition.Name}'.");
 
     private static SqlGuardRenderContext BuildGuardRenderContext(
-        SqlGuardActionPlan actionPlan, ISet<string> usedNames) {
+        IReadOnlyList<QueryLoadNormalizedDateTimeParameter> normalizedParameters, ISet<string> usedNames) {
         var renames = new Dictionary<string, string>(StringComparer.Ordinal);
-        var normalized = new List<NormalizedDateTimeParameter>();
-        foreach (var parameter in actionPlan.Parameters) {
-            if (!parameter.IsNormalizedDateTime)
-                continue;
-            var localName = parameter.Name + "Utc";
+        var normalized = new List<QueryLoadNormalizedDateTimeParameter>();
+        foreach (var parameter in normalizedParameters) {
+            var localName = parameter.PreferredLocalName;
             var suffix = 2;
             while (!usedNames.Add(localName))
-                localName = parameter.Name + "Utc" + suffix++;
-            renames[parameter.NormalizedLocalName!] = localName;
-            normalized.Add(new NormalizedDateTimeParameter(parameter.Name, localName));
+                localName = parameter.PreferredLocalName + suffix++;
+            renames[parameter.CanonicalSqlName] = localName;
+            normalized.Add(parameter with { PreferredLocalName = localName });
         }
         return new SqlGuardRenderContext(renames, normalized);
     }
@@ -177,14 +173,5 @@ public sealed partial class MinimalApiGenerator {
             default:
                 return node;
         }
-    }
-
-    private SqlGuardValue? TryRenderGuardValue(
-        SqlGuardActionPlan actionPlan, SqlGuardRenderContext render, string rootEntityName,
-        DomainExpression expression) {
-        var translation = actionPlan.FindTranslation(null, SqlGuardTranslationKind.Value, expression);
-        if (translation?.Value is not { } value)
-            return null;
-        return value with { Node = render.Render(value.Node) };
     }
 }

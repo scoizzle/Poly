@@ -578,9 +578,13 @@ public sealed partial class MinimalApiGenerator {
         Node query = new Invoke(
             new Member(DbMember(Pluralizer.Pluralize(entity.Name)), "Where"),
             new Lambda([new Parameter("x")], predicate));
-        var reads = ReadsOfSubscriptionEntry(entity, entry);
-        var thisReads = reads.Roots.FirstOrDefault(root => string.Equals(root.Name, "this", StringComparison.Ordinal))?.Children ?? [];
-        query = BuildLoadedQuery(query, entity.Name, thisReads, noTracking: false);
+        var loadPlan = QueryLoadPlans.FindSubscriptionEntryPlan(entry)
+            ?? throw new InvalidOperationException(
+                $"QueryLoadPlanMetadata has no subscription entry plan for '{entry.SubscriptionId}'.");
+        var rootPlan = loadPlan.RootPlans.FirstOrDefault(root => string.Equals(root.Name, "this", StringComparison.Ordinal))
+            ?? new QueryLoadRootPlan("this", entity.Name, [], loadPlan.Estimates, QueryLoadShape.Single,
+                QueryLoadSplitReason.None, null, false);
+        query = BuildLoadedQuery(query, rootPlan, noTracking: false);
         _handlersNeedLinq = true;
         var entitiesVar = new Variable("entities");
         locals.Add(entitiesVar);

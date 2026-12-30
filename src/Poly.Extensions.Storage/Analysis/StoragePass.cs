@@ -58,21 +58,23 @@ public sealed class StoragePass : INodeAnalyzer {
         EffectTopologyMetadata? topologyMeta;
         OwnershipAggregateMetadata? aggregateMeta;
         if (_analysis is null) {
-            topologyMeta = context.RequireMetadata<EffectTopologyMetadata>(domain);
-            aggregateMeta = context.RequireMetadata<OwnershipAggregateMetadata>(domain);
-            _ = context.RequireMetadata<DomainCatalogMetadata>(domain);
-            _ = context.RequireModuleMetadata<DomainTypeLookupMetadata>();
-            _ = context.RequireModuleMetadata<RelationshipLookupMetadata>();
-            _ = context.RequireModuleMetadata<NavigationPlanMetadata>();
-            _ = context.RequireModuleMetadata<RelationshipContractMetadata>();
-            foreach (var entity in domain.Types.OfType<Entity>()) {
-                _ = context.RequireMetadata<DirectRelationshipMetadata>(entity);
-                _ = context.RequireMetadata<EntityStructureMetadata>(entity);
-                foreach (var action in entity.Actions)
-                    _ = context.RequireMetadata<ActionInvariantMetadata>(action);
-                foreach (var stage in entity.Stages)
-                    foreach (var action in stage.Actions)
+            topologyMeta = context.GetMetadata<EffectTopologyMetadata>(domain);
+            aggregateMeta = context.GetMetadata<OwnershipAggregateMetadata>(domain);
+            if (topologyMeta is not null || aggregateMeta is not null) {
+                _ = context.RequireMetadata<DomainCatalogMetadata>(domain);
+                _ = context.RequireModuleMetadata<DomainTypeLookupMetadata>();
+                _ = context.RequireModuleMetadata<RelationshipLookupMetadata>();
+                _ = context.RequireModuleMetadata<NavigationPlanMetadata>();
+                _ = context.RequireModuleMetadata<RelationshipContractMetadata>();
+                foreach (var entity in domain.Types.OfType<Entity>()) {
+                    _ = context.RequireMetadata<DirectRelationshipMetadata>(entity);
+                    _ = context.RequireMetadata<EntityStructureMetadata>(entity);
+                    foreach (var action in entity.Actions)
                         _ = context.RequireMetadata<ActionInvariantMetadata>(action);
+                    foreach (var stage in entity.Stages)
+                        foreach (var action in stage.Actions)
+                            _ = context.RequireMetadata<ActionInvariantMetadata>(action);
+                }
             }
         }
         else {

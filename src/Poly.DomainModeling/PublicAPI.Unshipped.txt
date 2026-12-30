@@ -6339,3 +6339,176 @@ static Poly.DomainModeling.Analysis.ActionEntryStagePlan.operator !=(Poly.Domain
 static Poly.DomainModeling.Analysis.ActionEntryStagePlan.operator ==(Poly.DomainModeling.Analysis.ActionEntryStagePlan? left, Poly.DomainModeling.Analysis.ActionEntryStagePlan? right) -> bool
 static Poly.DomainModeling.Analysis.ActionEntryValidationShape.operator !=(Poly.DomainModeling.Analysis.ActionEntryValidationShape? left, Poly.DomainModeling.Analysis.ActionEntryValidationShape? right) -> bool
 static Poly.DomainModeling.Analysis.ActionEntryValidationShape.operator ==(Poly.DomainModeling.Analysis.ActionEntryValidationShape? left, Poly.DomainModeling.Analysis.ActionEntryValidationShape? right) -> bool
+Poly.DomainModeling.Analysis.ActionReadBinding
+Poly.DomainModeling.Analysis.ActionReadBinding.<Clone>$() -> Poly.DomainModeling.Analysis.ActionReadBinding!
+Poly.DomainModeling.Analysis.ActionReadBinding.ActionReadBinding(string! Name, string! Entity, string! Path) -> void
+Poly.DomainModeling.Analysis.ActionReadBinding.Deconstruct(out string! Name, out string! Entity, out string! Path) -> void
+Poly.DomainModeling.Analysis.ActionReadBinding.Entity.get -> string!
+Poly.DomainModeling.Analysis.ActionReadBinding.Entity.init -> void
+Poly.DomainModeling.Analysis.ActionReadBinding.Equals(Poly.DomainModeling.Analysis.ActionReadBinding? other) -> bool
+Poly.DomainModeling.Analysis.ActionReadBinding.Name.get -> string!
+Poly.DomainModeling.Analysis.ActionReadBinding.Name.init -> void
+Poly.DomainModeling.Analysis.ActionReadBinding.Path.get -> string!
+Poly.DomainModeling.Analysis.ActionReadBinding.Path.init -> void
+Poly.DomainModeling.Analysis.ActionReadCrossDomainAccess
+Poly.DomainModeling.Analysis.ActionReadCrossDomainAccess.<Clone>$() -> Poly.DomainModeling.Analysis.ActionReadCrossDomainAccess!
+Poly.DomainModeling.Analysis.ActionReadCrossDomainAccess.ActionName.get -> string?
+Poly.DomainModeling.Analysis.ActionReadCrossDomainAccess.ActionName.init -> void
+Poly.DomainModeling.Analysis.ActionReadCrossDomainAccess.ActionReadCrossDomainAccess(Poly.DomainModeling.Analysis.ActionReadCrossDomainKind Kind, string! TargetEntity, Poly.DomainModeling.Analysis.CrossDomainAccessTarget! Target, string? PolicyName = null, string? ActionName = null, Poly.DomainModeling.Ontology.DomainExpression? Expression = null, Poly.DomainModeling.Ontology.Effect? Effect = null) -> void
+Poly.DomainModeling.Analysis.ActionReadCrossDomainAccess.Deconstruct(out Poly.DomainModeling.Analysis.ActionReadCrossDomainKind Kind, out string! TargetEntity, out Poly.DomainModeling.Analysis.CrossDomainAccessTarget! Target, out string? PolicyName, out string? ActionName, out Poly.DomainModeling.Ontology.DomainExpression? Expression, out Poly.DomainModeling.Ontology.Effect? Effect) -> void
+Poly.DomainModeling.Analysis.ActionReadCrossDomainAccess.Effect.get -> Poly.DomainModeling.Ontology.Effect?
+Poly.DomainModeling.Analysis.ActionReadCrossDomainAccess.Effect.init -> void
+Poly.DomainModeling.Analysis.ActionReadCrossDomainAccess.Equals(Poly.DomainModeling.Analysis.ActionReadCrossDomainAccess? other) -> bool
+Poly.DomainModeling.Analysis.ActionReadCrossDomainAccess.Expression.get -> Poly.DomainModeling.Ontology.DomainExpression?
+Poly.DomainModeling.Analysis.ActionReadCrossDomainAccess.Expression.init -> void
+Poly.DomainModeling.Analysis.ActionReadCrossDomainAccess.Kind.get -> Poly.DomainModeling.Analysis.ActionReadCrossDomainKind
+Poly.DomainModeling.Analysis.ActionReadCrossDomainAccess.Kind.init -> void
+Poly.DomainModeling.Analysis.ActionReadCrossDomainAccess.PolicyName.get -> string?
+Poly.DomainModeling.Analysis.ActionReadCrossDomainAccess.PolicyName.init -> void
+Poly.DomainModeling.Analysis.ActionReadCrossDomainAccess.Target.get -> Poly.DomainModeling.Analysis.CrossDomainAccessTarget!
+Poly.DomainModeling.Analysis.ActionReadCrossDomainAccess.Target.init -> void
+Poly.DomainModeling.Analysis.ActionReadCrossDomainAccess.TargetEntity.get -> string!
+Poly.DomainModeling.Analysis.ActionReadCrossDomainAccess.TargetEntity.init -> void
+Poly.DomainModeling.Analysis.ActionReadCrossDomainKind
+Poly.DomainModeling.Analysis.ActionReadCrossDomainKind.Invoke = 1 -> Poly.DomainModeling.Analysis.ActionReadCrossDomainKind
+Poly.DomainModeling.Analysis.ActionReadCrossDomainKind.MemberRead = 0 -> Poly.DomainModeling.Analysis.ActionReadCrossDomainKind
+Poly.DomainModeling.Analysis.ActionReadNode
+Poly.DomainModeling.Analysis.ActionReadNode.<Clone>$() -> Poly.DomainModeling.Analysis.ActionReadNode!
+Poly.DomainModeling.Analysis.ActionReadNode.ActionReadNode(string! Navigation, bool IsCollection, string! TargetEntity, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ActionReadNode!>! Children, bool ItemsDescended, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ActionReadRequirement!>! Requirements) -> void
+Poly.DomainModeling.Analysis.ActionReadNode.Children.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ActionReadNode!>!
+Poly.DomainModeling.Analysis.ActionReadNode.Children.init -> void
+Poly.DomainModeling.Analysis.ActionReadNode.Deconstruct(out string! Navigation, out bool IsCollection, out string! TargetEntity, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ActionReadNode!>! Children, out bool ItemsDescended, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ActionReadRequirement!>! Requirements) -> void
+Poly.DomainModeling.Analysis.ActionReadNode.Equals(Poly.DomainModeling.Analysis.ActionReadNode? other) -> bool
+Poly.DomainModeling.Analysis.ActionReadNode.IsCollection.get -> bool
+Poly.DomainModeling.Analysis.ActionReadNode.IsCollection.init -> void
+Poly.DomainModeling.Analysis.ActionReadNode.IsIterated.get -> bool
+Poly.DomainModeling.Analysis.ActionReadNode.ItemsDescended.get -> bool
+Poly.DomainModeling.Analysis.ActionReadNode.ItemsDescended.init -> void
+Poly.DomainModeling.Analysis.ActionReadNode.Navigation.get -> string!
+Poly.DomainModeling.Analysis.ActionReadNode.Navigation.init -> void
+Poly.DomainModeling.Analysis.ActionReadNode.Render() -> string!
+Poly.DomainModeling.Analysis.ActionReadNode.Requirements.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ActionReadRequirement!>!
+Poly.DomainModeling.Analysis.ActionReadNode.Requirements.init -> void
+Poly.DomainModeling.Analysis.ActionReadNode.TargetEntity.get -> string!
+Poly.DomainModeling.Analysis.ActionReadNode.TargetEntity.init -> void
+Poly.DomainModeling.Analysis.ActionReadPlan
+Poly.DomainModeling.Analysis.ActionReadPlan.<Clone>$() -> Poly.DomainModeling.Analysis.ActionReadPlan!
+Poly.DomainModeling.Analysis.ActionReadPlan.ActionReadPlan(Poly.DomainModeling.Analysis.ActionReadPlanKind Kind, string! Entity, string! Name, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ActionReadRoot!>! Roots, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ActionReadCrossDomainAccess!>! CrossDomainReads, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ActionReadBinding!>! Bindings) -> void
+Poly.DomainModeling.Analysis.ActionReadPlan.Bindings.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ActionReadBinding!>!
+Poly.DomainModeling.Analysis.ActionReadPlan.Bindings.init -> void
+Poly.DomainModeling.Analysis.ActionReadPlan.CrossDomainReads.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ActionReadCrossDomainAccess!>!
+Poly.DomainModeling.Analysis.ActionReadPlan.CrossDomainReads.init -> void
+Poly.DomainModeling.Analysis.ActionReadPlan.Deconstruct(out Poly.DomainModeling.Analysis.ActionReadPlanKind Kind, out string! Entity, out string! Name, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ActionReadRoot!>! Roots, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ActionReadCrossDomainAccess!>! CrossDomainReads, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ActionReadBinding!>! Bindings) -> void
+Poly.DomainModeling.Analysis.ActionReadPlan.Entity.get -> string!
+Poly.DomainModeling.Analysis.ActionReadPlan.Entity.init -> void
+Poly.DomainModeling.Analysis.ActionReadPlan.Equals(Poly.DomainModeling.Analysis.ActionReadPlan? other) -> bool
+Poly.DomainModeling.Analysis.ActionReadPlan.Filter(System.Collections.Generic.IReadOnlySet<Poly.DomainModeling.Ontology.DomainExpression!>? ignoredGuardNodes = null, System.Collections.Generic.IReadOnlySet<Poly.DomainModeling.Ontology.DomainExpression!>? ignoredEffectConditionNodes = null, System.Collections.Generic.IReadOnlySet<Poly.DomainModeling.Ontology.DomainExpression!>? decidedNodes = null) -> Poly.DomainModeling.Analysis.ActionReadPlan!
+Poly.DomainModeling.Analysis.ActionReadPlan.IncludeRelationship.get -> bool
+Poly.DomainModeling.Analysis.ActionReadPlan.IncludeRelationship.init -> void
+Poly.DomainModeling.Analysis.ActionReadPlan.Kind.get -> Poly.DomainModeling.Analysis.ActionReadPlanKind
+Poly.DomainModeling.Analysis.ActionReadPlan.Kind.init -> void
+Poly.DomainModeling.Analysis.ActionReadPlan.Name.get -> string!
+Poly.DomainModeling.Analysis.ActionReadPlan.Name.init -> void
+Poly.DomainModeling.Analysis.ActionReadPlan.Policy.get -> Poly.DomainModeling.Ontology.Policy?
+Poly.DomainModeling.Analysis.ActionReadPlan.Policy.init -> void
+Poly.DomainModeling.Analysis.ActionReadPlan.Render() -> string!
+Poly.DomainModeling.Analysis.ActionReadPlan.Roots.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ActionReadRoot!>!
+Poly.DomainModeling.Analysis.ActionReadPlan.Roots.init -> void
+Poly.DomainModeling.Analysis.ActionReadPlan.StageName.get -> string?
+Poly.DomainModeling.Analysis.ActionReadPlan.StageName.init -> void
+Poly.DomainModeling.Analysis.ActionReadPlan.SubscriptionEntry.get -> Poly.DomainModeling.Analysis.SubscriptionPlanEntry?
+Poly.DomainModeling.Analysis.ActionReadPlan.SubscriptionEntry.init -> void
+Poly.DomainModeling.Analysis.ActionReadPlanExtensions
+Poly.DomainModeling.Analysis.ActionReadPlanKind
+Poly.DomainModeling.Analysis.ActionReadPlanKind.Action = 0 -> Poly.DomainModeling.Analysis.ActionReadPlanKind
+Poly.DomainModeling.Analysis.ActionReadPlanKind.Create = 2 -> Poly.DomainModeling.Analysis.ActionReadPlanKind
+Poly.DomainModeling.Analysis.ActionReadPlanKind.Policy = 1 -> Poly.DomainModeling.Analysis.ActionReadPlanKind
+Poly.DomainModeling.Analysis.ActionReadPlanKind.Subscription = 3 -> Poly.DomainModeling.Analysis.ActionReadPlanKind
+Poly.DomainModeling.Analysis.ActionReadPlanKind.SubscriptionEntry = 4 -> Poly.DomainModeling.Analysis.ActionReadPlanKind
+Poly.DomainModeling.Analysis.ActionReadPlanMetadata
+Poly.DomainModeling.Analysis.ActionReadPlanMetadata.<Clone>$() -> Poly.DomainModeling.Analysis.ActionReadPlanMetadata!
+Poly.DomainModeling.Analysis.ActionReadPlanMetadata.ActionPlans.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ActionReadPlan!>!
+Poly.DomainModeling.Analysis.ActionReadPlanMetadata.ActionPlans.init -> void
+Poly.DomainModeling.Analysis.ActionReadPlanMetadata.ActionReadPlanMetadata(System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ActionReadPlan!>! ActionPlans, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ActionReadPlan!>! PolicyPlans, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ActionReadPlan!>! CreatePlans, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ActionReadPlan!>! SubscriptionPlans, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ActionReadPlan!>! SubscriptionEntryPlans) -> void
+Poly.DomainModeling.Analysis.ActionReadPlanMetadata.CreatePlans.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ActionReadPlan!>!
+Poly.DomainModeling.Analysis.ActionReadPlanMetadata.CreatePlans.init -> void
+Poly.DomainModeling.Analysis.ActionReadPlanMetadata.Deconstruct(out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ActionReadPlan!>! ActionPlans, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ActionReadPlan!>! PolicyPlans, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ActionReadPlan!>! CreatePlans, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ActionReadPlan!>! SubscriptionPlans, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ActionReadPlan!>! SubscriptionEntryPlans) -> void
+Poly.DomainModeling.Analysis.ActionReadPlanMetadata.Equals(Poly.DomainModeling.Analysis.ActionReadPlanMetadata? other) -> bool
+Poly.DomainModeling.Analysis.ActionReadPlanMetadata.FindActionPlan(Poly.DomainModeling.Ontology.Entity! entity, Poly.DomainModeling.Ontology.Action! action) -> Poly.DomainModeling.Analysis.ActionReadPlan?
+Poly.DomainModeling.Analysis.ActionReadPlanMetadata.FindActionPlan(string! entityName, string! actionName) -> Poly.DomainModeling.Analysis.ActionReadPlan?
+Poly.DomainModeling.Analysis.ActionReadPlanMetadata.FindCreatePlan(Poly.DomainModeling.Ontology.Entity! entity) -> Poly.DomainModeling.Analysis.ActionReadPlan?
+Poly.DomainModeling.Analysis.ActionReadPlanMetadata.FindCreatePlan(string! entityName) -> Poly.DomainModeling.Analysis.ActionReadPlan?
+Poly.DomainModeling.Analysis.ActionReadPlanMetadata.FindPolicyPlan(Poly.DomainModeling.Ontology.Entity! entity, string! policyName) -> Poly.DomainModeling.Analysis.ActionReadPlan?
+Poly.DomainModeling.Analysis.ActionReadPlanMetadata.FindPolicyPlan(string! entityName, string! policyName) -> Poly.DomainModeling.Analysis.ActionReadPlan?
+Poly.DomainModeling.Analysis.ActionReadPlanMetadata.FindSubscriptionEntryPlan(Poly.DomainModeling.Analysis.SubscriptionPlanEntry! entry) -> Poly.DomainModeling.Analysis.ActionReadPlan?
+Poly.DomainModeling.Analysis.ActionReadPlanMetadata.FindSubscriptionPlan(Poly.DomainModeling.Ontology.Entity! watcher, string! relationshipName, bool includeRelationship = true) -> Poly.DomainModeling.Analysis.ActionReadPlan?
+Poly.DomainModeling.Analysis.ActionReadPlanMetadata.PolicyPlans.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ActionReadPlan!>!
+Poly.DomainModeling.Analysis.ActionReadPlanMetadata.PolicyPlans.init -> void
+Poly.DomainModeling.Analysis.ActionReadPlanMetadata.SubscriptionEntryPlans.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ActionReadPlan!>!
+Poly.DomainModeling.Analysis.ActionReadPlanMetadata.SubscriptionEntryPlans.init -> void
+Poly.DomainModeling.Analysis.ActionReadPlanMetadata.SubscriptionPlans.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ActionReadPlan!>!
+Poly.DomainModeling.Analysis.ActionReadPlanMetadata.SubscriptionPlans.init -> void
+Poly.DomainModeling.Analysis.ActionReadRequirement
+Poly.DomainModeling.Analysis.ActionReadRequirement.<Clone>$() -> Poly.DomainModeling.Analysis.ActionReadRequirement!
+Poly.DomainModeling.Analysis.ActionReadRequirement.ActionReadRequirement(System.Collections.Generic.IReadOnlySet<Poly.DomainModeling.Ontology.DomainExpression!>! GuardBarriers, System.Collections.Generic.IReadOnlySet<Poly.DomainModeling.Ontology.DomainExpression!>! EffectConditionBarriers, System.Collections.Generic.IReadOnlySet<Poly.DomainModeling.Ontology.DomainExpression!>! DecidedBarriers) -> void
+Poly.DomainModeling.Analysis.ActionReadRequirement.DecidedBarriers.get -> System.Collections.Generic.IReadOnlySet<Poly.DomainModeling.Ontology.DomainExpression!>!
+Poly.DomainModeling.Analysis.ActionReadRequirement.DecidedBarriers.init -> void
+Poly.DomainModeling.Analysis.ActionReadRequirement.Deconstruct(out System.Collections.Generic.IReadOnlySet<Poly.DomainModeling.Ontology.DomainExpression!>! GuardBarriers, out System.Collections.Generic.IReadOnlySet<Poly.DomainModeling.Ontology.DomainExpression!>! EffectConditionBarriers, out System.Collections.Generic.IReadOnlySet<Poly.DomainModeling.Ontology.DomainExpression!>! DecidedBarriers) -> void
+Poly.DomainModeling.Analysis.ActionReadRequirement.EffectConditionBarriers.get -> System.Collections.Generic.IReadOnlySet<Poly.DomainModeling.Ontology.DomainExpression!>!
+Poly.DomainModeling.Analysis.ActionReadRequirement.EffectConditionBarriers.init -> void
+Poly.DomainModeling.Analysis.ActionReadRequirement.Equals(Poly.DomainModeling.Analysis.ActionReadRequirement? other) -> bool
+Poly.DomainModeling.Analysis.ActionReadRequirement.GuardBarriers.get -> System.Collections.Generic.IReadOnlySet<Poly.DomainModeling.Ontology.DomainExpression!>!
+Poly.DomainModeling.Analysis.ActionReadRequirement.GuardBarriers.init -> void
+Poly.DomainModeling.Analysis.ActionReadRequirement.Survives(System.Collections.Generic.IReadOnlySet<Poly.DomainModeling.Ontology.DomainExpression!>? ignoredGuardNodes, System.Collections.Generic.IReadOnlySet<Poly.DomainModeling.Ontology.DomainExpression!>? ignoredEffectConditionNodes, System.Collections.Generic.IReadOnlySet<Poly.DomainModeling.Ontology.DomainExpression!>? decidedNodes) -> bool
+Poly.DomainModeling.Analysis.ActionReadRoot
+Poly.DomainModeling.Analysis.ActionReadRoot.<Clone>$() -> Poly.DomainModeling.Analysis.ActionReadRoot!
+Poly.DomainModeling.Analysis.ActionReadRoot.ActionReadRoot(string! Name, string! Entity, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ActionReadNode!>! Children) -> void
+Poly.DomainModeling.Analysis.ActionReadRoot.Children.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ActionReadNode!>!
+Poly.DomainModeling.Analysis.ActionReadRoot.Children.init -> void
+Poly.DomainModeling.Analysis.ActionReadRoot.Deconstruct(out string! Name, out string! Entity, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ActionReadNode!>! Children) -> void
+Poly.DomainModeling.Analysis.ActionReadRoot.Entity.get -> string!
+Poly.DomainModeling.Analysis.ActionReadRoot.Entity.init -> void
+Poly.DomainModeling.Analysis.ActionReadRoot.Equals(Poly.DomainModeling.Analysis.ActionReadRoot? other) -> bool
+Poly.DomainModeling.Analysis.ActionReadRoot.Name.get -> string!
+Poly.DomainModeling.Analysis.ActionReadRoot.Name.init -> void
+Poly.DomainModeling.Analysis.ActionReadRoot.Render() -> string!
+override Poly.DomainModeling.Analysis.ActionReadBinding.Equals(object? obj) -> bool
+override Poly.DomainModeling.Analysis.ActionReadBinding.GetHashCode() -> int
+override Poly.DomainModeling.Analysis.ActionReadBinding.ToString() -> string!
+override Poly.DomainModeling.Analysis.ActionReadCrossDomainAccess.Equals(object? obj) -> bool
+override Poly.DomainModeling.Analysis.ActionReadCrossDomainAccess.GetHashCode() -> int
+override Poly.DomainModeling.Analysis.ActionReadCrossDomainAccess.ToString() -> string!
+override Poly.DomainModeling.Analysis.ActionReadNode.Equals(object? obj) -> bool
+override Poly.DomainModeling.Analysis.ActionReadNode.GetHashCode() -> int
+override Poly.DomainModeling.Analysis.ActionReadNode.ToString() -> string!
+override Poly.DomainModeling.Analysis.ActionReadPlan.Equals(object? obj) -> bool
+override Poly.DomainModeling.Analysis.ActionReadPlan.GetHashCode() -> int
+override Poly.DomainModeling.Analysis.ActionReadPlan.ToString() -> string!
+override Poly.DomainModeling.Analysis.ActionReadPlanMetadata.Equals(object? obj) -> bool
+override Poly.DomainModeling.Analysis.ActionReadPlanMetadata.GetHashCode() -> int
+override Poly.DomainModeling.Analysis.ActionReadPlanMetadata.ToString() -> string!
+override Poly.DomainModeling.Analysis.ActionReadRequirement.Equals(object? obj) -> bool
+override Poly.DomainModeling.Analysis.ActionReadRequirement.GetHashCode() -> int
+override Poly.DomainModeling.Analysis.ActionReadRequirement.ToString() -> string!
+override Poly.DomainModeling.Analysis.ActionReadRoot.Equals(object? obj) -> bool
+override Poly.DomainModeling.Analysis.ActionReadRoot.GetHashCode() -> int
+override Poly.DomainModeling.Analysis.ActionReadRoot.ToString() -> string!
+static Poly.DomainModeling.Analysis.ActionReadBinding.operator !=(Poly.DomainModeling.Analysis.ActionReadBinding? left, Poly.DomainModeling.Analysis.ActionReadBinding? right) -> bool
+static Poly.DomainModeling.Analysis.ActionReadBinding.operator ==(Poly.DomainModeling.Analysis.ActionReadBinding? left, Poly.DomainModeling.Analysis.ActionReadBinding? right) -> bool
+static Poly.DomainModeling.Analysis.ActionReadCrossDomainAccess.operator !=(Poly.DomainModeling.Analysis.ActionReadCrossDomainAccess? left, Poly.DomainModeling.Analysis.ActionReadCrossDomainAccess? right) -> bool
+static Poly.DomainModeling.Analysis.ActionReadCrossDomainAccess.operator ==(Poly.DomainModeling.Analysis.ActionReadCrossDomainAccess? left, Poly.DomainModeling.Analysis.ActionReadCrossDomainAccess? right) -> bool
+static Poly.DomainModeling.Analysis.ActionReadNode.operator !=(Poly.DomainModeling.Analysis.ActionReadNode? left, Poly.DomainModeling.Analysis.ActionReadNode? right) -> bool
+static Poly.DomainModeling.Analysis.ActionReadNode.operator ==(Poly.DomainModeling.Analysis.ActionReadNode? left, Poly.DomainModeling.Analysis.ActionReadNode? right) -> bool
+static Poly.DomainModeling.Analysis.ActionReadPlan.Merge(Poly.DomainModeling.Analysis.ActionReadPlanKind kind, string! entity, string! name, System.Collections.Generic.IEnumerable<Poly.DomainModeling.Analysis.ActionReadPlan!>! plans, bool? includeRelationship = null) -> Poly.DomainModeling.Analysis.ActionReadPlan!
+static Poly.DomainModeling.Analysis.ActionReadPlan.operator !=(Poly.DomainModeling.Analysis.ActionReadPlan? left, Poly.DomainModeling.Analysis.ActionReadPlan? right) -> bool
+static Poly.DomainModeling.Analysis.ActionReadPlan.operator ==(Poly.DomainModeling.Analysis.ActionReadPlan? left, Poly.DomainModeling.Analysis.ActionReadPlan? right) -> bool
+static Poly.DomainModeling.Analysis.ActionReadPlanExtensions.GetActionReadPlan(this Poly.AbstractSyntax.Analysis.INodeMetadataProvider! provider, Poly.DomainModeling.Ontology.Domain! domain) -> Poly.DomainModeling.Analysis.ActionReadPlanMetadata?
+static Poly.DomainModeling.Analysis.ActionReadPlanExtensions.GetPolicyReadPlan(this Poly.AbstractSyntax.Analysis.INodeMetadataProvider! provider, Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Ontology.Entity! entity, string! policyName) -> Poly.DomainModeling.Analysis.ActionReadPlan?
+static Poly.DomainModeling.Analysis.ActionReadPlanExtensions.RequireActionReadPlan(this Poly.AbstractSyntax.Analysis.INodeMetadataProvider! provider, Poly.DomainModeling.Ontology.Domain! domain) -> Poly.DomainModeling.Analysis.ActionReadPlanMetadata!
+static Poly.DomainModeling.Analysis.ActionReadPlanMetadata.operator !=(Poly.DomainModeling.Analysis.ActionReadPlanMetadata? left, Poly.DomainModeling.Analysis.ActionReadPlanMetadata? right) -> bool
+static Poly.DomainModeling.Analysis.ActionReadPlanMetadata.operator ==(Poly.DomainModeling.Analysis.ActionReadPlanMetadata? left, Poly.DomainModeling.Analysis.ActionReadPlanMetadata? right) -> bool
+static Poly.DomainModeling.Analysis.ActionReadRequirement.operator !=(Poly.DomainModeling.Analysis.ActionReadRequirement? left, Poly.DomainModeling.Analysis.ActionReadRequirement? right) -> bool
+static Poly.DomainModeling.Analysis.ActionReadRequirement.operator ==(Poly.DomainModeling.Analysis.ActionReadRequirement? left, Poly.DomainModeling.Analysis.ActionReadRequirement? right) -> bool
+static Poly.DomainModeling.Analysis.ActionReadRoot.operator !=(Poly.DomainModeling.Analysis.ActionReadRoot? left, Poly.DomainModeling.Analysis.ActionReadRoot? right) -> bool
+static Poly.DomainModeling.Analysis.ActionReadRoot.operator ==(Poly.DomainModeling.Analysis.ActionReadRoot? left, Poly.DomainModeling.Analysis.ActionReadRoot? right) -> bool
+Poly.DomainModeling.Analysis.ActionReadPlanMetadata.FindActionPlan(Poly.DomainModeling.Ontology.Entity! entity, string! actionName) -> Poly.DomainModeling.Analysis.ActionReadPlan?

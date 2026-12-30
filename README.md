@@ -170,8 +170,17 @@ each its own compilation unit; with no path and piped stdin, stdin is one docume
   ./.tools/poly --help
   ```
 
-  Or `dotnet publish src/Poly/Poly.csproj -c Release -p:PublishSingleFile=true` for a single file.
-  Framework-dependent is enough; there is no native AOT build.
+  To publish a runnable CLI directory, framework-dependent and outside the repo:
+
+  ```bash
+  dotnet publish src/Poly/Poly.csproj -c Release -o ./poly-publish
+  ./poly-publish/Poly --help
+  ```
+
+  Add `-p:PublishSingleFile=true` for a single file. Framework-dependent is enough; there is no
+  native AOT build. ReadyToRun is off: it sped up cold one-shot starts but slowed repeated
+  in-process `check`/`build` on UiBackend; see
+  [`docs/reference/ready-to-run-cli-evaluation.md`](docs/reference/ready-to-run-cli-evaluation.md).
 
 ### List the type conversions in C# or PL/SQL source
 

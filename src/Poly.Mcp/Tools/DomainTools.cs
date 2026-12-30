@@ -46,7 +46,11 @@ internal sealed record DomainOverviewData(
     [property: JsonPropertyName("commitGroups")] IReadOnlyList<CommitGroupFact>? CommitGroups = null,
     [property: JsonPropertyName("actionWrites")] IReadOnlyList<ActionWriteFact>? ActionWrites = null,
     [property: JsonPropertyName("sqlGuardRefusals")] IReadOnlyList<SqlGuardRefusalFact>? SqlGuardRefusals = null
-);
+) {
+    /// <summary>Every workspace domain's overview, present only on a multi-domain directory workspace.</summary>
+    [JsonPropertyName("domains"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<DomainOverviewData>? Domains { get; init; }
+}
 
 /// <summary>
 /// Structured entity detail payload for <c>get_entity_detail</c>.
@@ -383,33 +387,42 @@ internal sealed class QueryTool(ISessionStore store, ILogger<QueryTool> logger) 
         if (!store.TryGet(sessionId, out var state))
             return Failure_NotFound(sessionId);
         logger.LogDebug("get_domain_overview {SessionId}", sessionId);
+        return GetDomainOverview(sessionId, state.Domain, state.LatestAnalysis, state.Revision);
+    }
 
-        var overview = DomainQueries.Overview(state.Domain);
-        var entityNames = DomainQueries.ListEntities(state.Domain);
-        var overviewGroups = state.LatestAnalysis is null
+    /// <summary>Overview of one domain in a session's workspace.</summary>
+    internal DomainToolResponse GetDomainOverview(string sessionId, Domain domain, AnalysisResult? analysis, long revision) {
+        var overviewData = OverviewData(domain, analysis);
+        var overview = DomainQueries.Overview(domain);
+        return new DomainToolResponse(
+            Success: true,
+            Message: $"Domain '{overview.Name}': {overview.EntityCount} entities, {overview.PrimitiveTypeCount} primitives, {overview.RelationshipCount} relationships.",
+            SessionId: sessionId,
+            Revision: revision,
+            Data: overviewData,
+            Affordances: overview.EntityCount == 0
+                ? ["add"]
+                : ["get_entity_detail", "add"]
+        );
+    }
+
+    /// <summary>The overview payload for one domain, shared by the primary and workspace-domain endpoints.</summary>
+    internal static DomainOverviewData OverviewData(Domain domain, AnalysisResult? analysis) {
+        var overview = DomainQueries.Overview(domain);
+        var entityNames = DomainQueries.ListEntities(domain);
+        var overviewGroups = analysis is null
             ? []
-            : BuildCommitGroups(state.LatestAnalysis, state.Domain);
-        var overviewPlan = state.LatestAnalysis?.GetMetadata<CommitGroupPlanMetadata>(state.Domain);
+            : BuildCommitGroups(analysis, domain);
+        var overviewPlan = analysis?.GetMetadata<CommitGroupPlanMetadata>(domain);
         var overviewWrites = overviewPlan is null ? [] : BuildActionWrites(overviewPlan);
-        var overviewRefusals = BuildSqlGuardRefusals(state.LatestAnalysis, state.Domain);
-        var data = new DomainOverviewData(
+        var overviewRefusals = BuildSqlGuardRefusals(analysis, domain);
+        return new DomainOverviewData(
             overview.Name, overview.EntityCount, entityNames,
             overview.PrimitiveTypeCount, overview.RelationshipCount,
             overview.ValueTypeCount,
             overviewGroups.Count > 0 ? overviewGroups : null,
             overviewWrites.Count > 0 ? overviewWrites : null,
             overviewRefusals.Count > 0 ? overviewRefusals : null
-        );
-
-        return new DomainToolResponse(
-            Success: true,
-            Message: $"Domain '{overview.Name}': {overview.EntityCount} entities, {overview.PrimitiveTypeCount} primitives, {overview.RelationshipCount} relationships.",
-            SessionId: sessionId,
-            Revision: state.Revision,
-            Data: data,
-            Affordances: overview.EntityCount == 0
-                ? ["add"]
-                : ["get_entity_detail", "add"]
         );
     }
 
@@ -421,8 +434,13 @@ internal sealed class QueryTool(ISessionStore store, ILogger<QueryTool> logger) 
         [Description("Name of the entity to inspect")] string entityName) {
         if (!store.TryGet(sessionId, out var state))
             return Failure_NotFound(sessionId);
+        return GetEntityDetail(sessionId, state.Domain, state.LatestAnalysis, entityName, state.Revision);
+    }
 
-        var detail = DomainQueries.GetEntity(state.Domain, entityName, state.LatestAnalysis);
+    /// <summary>Entity detail for one domain in a session's workspace.</summary>
+    internal DomainToolResponse GetEntityDetail(
+        string sessionId, Domain domain, AnalysisResult? analysis, string entityName, long revision) {
+        var detail = DomainQueries.GetEntity(domain, entityName, analysis);
         if (detail is null)
             return new DomainToolResponse(
                 Success: false,
@@ -431,9 +449,9 @@ internal sealed class QueryTool(ISessionStore store, ILogger<QueryTool> logger) 
                 Affordances: ["get_domain_overview", "add"]
             );
 
-        var entityGroups = state.LatestAnalysis is null
+        var entityGroups = analysis is null
             ? []
-            : BuildCommitGroups(state.LatestAnalysis, state.Domain)
+            : BuildCommitGroups(analysis, domain)
                 .Where(g => string.Equals(g.ProducerEntityName, detail.Name, StringComparison.Ordinal)
                     || string.Equals(g.ProducerAggregateRoot, detail.Name, StringComparison.Ordinal)
                     || (g.MemberObservables?.Any(o =>
@@ -446,12 +464,12 @@ internal sealed class QueryTool(ISessionStore store, ILogger<QueryTool> logger) 
                         || string.Equals(w.TargetEntityName, detail.Name, StringComparison.Ordinal)
                         || string.Equals(w.TargetAggregateRoot, detail.Name, StringComparison.Ordinal)) ?? false))
                 .ToList();
-        var entityWrites = state.LatestAnalysis is null
+        var entityWrites = analysis is null
             ? []
-            : BuildActionWrites(state.LatestAnalysis.GetMetadata<CommitGroupPlanMetadata>(state.Domain))
+            : BuildActionWrites(analysis.GetMetadata<CommitGroupPlanMetadata>(domain))
                 .Where(w => string.Equals(w.EntityName, detail.Name, StringComparison.Ordinal))
                 .ToList();
-        var entityRefusals = BuildSqlGuardRefusals(state.LatestAnalysis, state.Domain)
+        var entityRefusals = BuildSqlGuardRefusals(analysis, domain)
             .Where(r => string.Equals(r.EntityName, detail.Name, StringComparison.Ordinal))
             .ToList();
         var data = new EntityDetailData(
@@ -479,7 +497,7 @@ internal sealed class QueryTool(ISessionStore store, ILogger<QueryTool> logger) 
             Message: $"Entity '{entityName}': {detail.Properties.Count} properties, {detail.Stages.Count} stages, "
                 + $"{detail.Actions.Count} entity-level actions, {stageActionCount} stage actions.",
             SessionId: sessionId,
-            Revision: state.Revision,
+            Revision: revision,
             Data: data,
             Affordances: ["add", "get_domain_overview"]
         );
@@ -494,8 +512,12 @@ internal sealed class QueryTool(ISessionStore store, ILogger<QueryTool> logger) 
         [Description("Session ID")] string sessionId) {
         if (!store.TryGet(sessionId, out var state))
             return Failure_NotFound(sessionId);
+        return GetDomainAnalysis(sessionId, state.Domain, state.LatestAnalysis, state.Revision);
+    }
 
-        if (state.LatestAnalysis is null)
+    /// <summary>Analysis facts for one domain in a session's workspace.</summary>
+    internal DomainToolResponse GetDomainAnalysis(string sessionId, Domain domain, AnalysisResult? analysis, long revision) {
+        if (analysis is null)
             return new DomainToolResponse(
                 Success: false,
                 Message: "No analysis available.",
@@ -503,36 +525,36 @@ internal sealed class QueryTool(ISessionStore store, ILogger<QueryTool> logger) 
                 Affordances: ["get_domain_overview"]
             );
 
-        var summary = DomainQueries.GetAnalysisSummary(state.LatestAnalysis, state.Domain);
+        var summary = DomainQueries.GetAnalysisSummary(analysis, domain);
 
         // SA′.3: Count hint diagnostics separately from infoCount (Hint ≠ Information severity).
-        var hintCount = state.LatestAnalysis.Diagnostics
+        var hintCount = analysis.Diagnostics
             .Count(d => d.Severity == DiagnosticSeverity.Hint);
 
         // ── Structured facts from LatestAnalysis metadata ──
 
-        var entityCount = state.Domain.Types.OfType<Entity>().Count();
-        var relationshipCount = state.LatestAnalysis.GetAllRelationships(state.Domain).Count;
+        var entityCount = domain.Types.OfType<Entity>().Count();
+        var relationshipCount = analysis.GetAllRelationships(domain).Count;
 
         // Root entities from the resolved ownership aggregate: a parentless entity is a
         // root there. The structure bag alone only knows "declares a required reference",
         // which is a different question and reads as non-root for reference-only shapes
         // (Lead.account) that the aggregate resolves as roots.
-        var aggregate = state.LatestAnalysis.GetMetadata<OwnershipAggregateMetadata>(state.Domain)?.Aggregate;
+        var aggregate = analysis.GetMetadata<OwnershipAggregateMetadata>(domain)?.Aggregate;
         var rootEntityNames = aggregate is not null
             ? aggregate.Entities.Where(e => e.IsRoot).Select(e => e.Name).ToList()
-            : state.Domain.Types.OfType<Entity>()
-                .Where(e => state.LatestAnalysis.GetStructure(e)?.IsRoot == true)
+            : domain.Types.OfType<Entity>()
+                .Where(e => analysis.GetStructure(e)?.IsRoot == true)
                 .Select(e => e.Name)
                 .ToList();
 
         // Topology summary from EffectTopologyMetadata
-        var topology = state.LatestAnalysis.GetMetadata<EffectTopologyMetadata>(state.Domain)?.Topology;
+        var topology = analysis.GetMetadata<EffectTopologyMetadata>(domain)?.Topology;
         var createInCount = topology?.CreateInRelations.Count ?? 0;
         var subscriptionCount = topology?.Subscriptions.Count ?? 0;
 
         // Action names from the published behavior bag
-        var behavior = state.LatestAnalysis.GetMetadata<BehaviorMetadata>(state.Domain)?.Behavior;
+        var behavior = analysis.GetMetadata<BehaviorMetadata>(domain)?.Behavior;
         var actionSummary = behavior?.Entities
             .SelectMany(e => e.Actions.Select(a => new ActionFact(
                 EntityName: e.Name,
@@ -542,7 +564,7 @@ internal sealed class QueryTool(ISessionStore store, ILogger<QueryTool> logger) 
             .ToList();
 
         // Infrastructure boolean
-        var hasStorage = state.LatestAnalysis.GetMetadata<StorageMappingMetadata>(state.Domain) is not null;
+        var hasStorage = analysis.GetMetadata<StorageMappingMetadata>(domain) is not null;
 
         // Aggregate ownership from OwnershipAggregateMetadata (OwnershipAggregatePass)
         // Aggregate ownership (OwnershipAggregateMetadata) — `aggregate` is read above for roots.
@@ -575,7 +597,7 @@ internal sealed class QueryTool(ISessionStore store, ILogger<QueryTool> logger) 
 
         // Stages (and entity-level subscriptions) with non-empty dispatch plans —
         // SubscriptionDispatchPlanMetadata published by RuntimeContractAnalyzer.
-        var domainPlan = state.LatestAnalysis.GetMetadata<DomainSubscriptionPlanMetadata>(state.Domain);
+        var domainPlan = analysis.GetMetadata<DomainSubscriptionPlanMetadata>(domain);
         var planEntries = domainPlan?.Entries ?? [];
         SubscriptionPlanFact PlanFact(
             string entityName, string? stageName, string relName,
@@ -615,15 +637,15 @@ internal sealed class QueryTool(ISessionStore store, ILogger<QueryTool> logger) 
         }
 
         var subscriptionPlans = new List<SubscriptionPlanFact>();
-        foreach (var entity in state.Domain.Types.OfType<Entity>()) {
-            var entityPlan = state.LatestAnalysis.GetMetadata<SubscriptionDispatchPlanMetadata>(entity);
+        foreach (var entity in domain.Types.OfType<Entity>()) {
+            var entityPlan = analysis.GetMetadata<SubscriptionDispatchPlanMetadata>(entity);
             if (entityPlan is not null) {
                 foreach (var (relName, entries) in entityPlan.ByRelationshipName) {
                     subscriptionPlans.Add(PlanFact(entity.Name, null, relName, entries));
                 }
             }
             foreach (var stage in entity.Stages) {
-                var stagePlan = state.LatestAnalysis.GetMetadata<SubscriptionDispatchPlanMetadata>(stage);
+                var stagePlan = analysis.GetMetadata<SubscriptionDispatchPlanMetadata>(stage);
                 if (stagePlan is not null) {
                     foreach (var (relName, entries) in stagePlan.ByRelationshipName) {
                         subscriptionPlans.Add(PlanFact(entity.Name, stage.Name, relName, entries));
@@ -633,21 +655,21 @@ internal sealed class QueryTool(ISessionStore store, ILogger<QueryTool> logger) 
         }
 
         // Commit groups: one producer aggregate root observable with ordered inline subscriber steps.
-        var commitGroups = BuildCommitGroups(state.LatestAnalysis, state.Domain);
-        var actionWrites = BuildActionWrites(state.LatestAnalysis.GetMetadata<CommitGroupPlanMetadata>(state.Domain));
-        var sqlGuardRefusals = BuildSqlGuardRefusals(state.LatestAnalysis, state.Domain);
+        var commitGroups = BuildCommitGroups(analysis, domain);
+        var actionWrites = BuildActionWrites(analysis.GetMetadata<CommitGroupPlanMetadata>(domain));
+        var sqlGuardRefusals = BuildSqlGuardRefusals(analysis, domain);
 
         var actionInvariants = new List<ActionInvariantFact>();
         var guardClosed = new List<GuardClosedFact>();
-        foreach (var entity in state.Domain.Types.OfType<Entity>().OrderBy(e => e.Name, StringComparer.Ordinal)) {
-            var closed = state.LatestAnalysis.GetStructure(entity)?.GuardClosedPropertyNames;
+        foreach (var entity in domain.Types.OfType<Entity>().OrderBy(e => e.Name, StringComparer.Ordinal)) {
+            var closed = analysis.GetStructure(entity)?.GuardClosedPropertyNames;
             if (closed is { Count: > 0 })
                 guardClosed.Add(new GuardClosedFact(entity.Name, closed.Order(StringComparer.Ordinal).ToList()));
 
             var actions = entity.Actions.Concat(entity.Stages.SelectMany(s => s.Actions))
                 .OrderBy(a => a.Name, StringComparer.Ordinal);
             foreach (var action in actions) {
-                var meta = state.LatestAnalysis.GetMetadata<ActionInvariantMetadata>(action);
+                var meta = analysis.GetMetadata<ActionInvariantMetadata>(action);
                 if (meta is null) continue;
                 foreach (var ctx in meta.StageContexts.OrderBy(c => c.StageName, StringComparer.Ordinal))
                     actionInvariants.Add(ToInvariantFact(entity, action, ctx));
@@ -684,7 +706,7 @@ internal sealed class QueryTool(ISessionStore store, ILogger<QueryTool> logger) 
             Success: true,
             Message: message,
             SessionId: sessionId,
-            Revision: state.Revision,
+            Revision: revision,
             Data: data,
             Diagnostics: summary.Messages.Count > 0 ? summary.Messages : null,
             Affordances: ["get_domain_overview"]

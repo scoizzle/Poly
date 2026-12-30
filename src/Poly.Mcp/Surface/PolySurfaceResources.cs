@@ -41,13 +41,14 @@ internal static class PolyGuide {
 
     internal const string Quickstart = """
         Poly models a domain as one executable .poly document: entities, typed properties
-        with constraints, stages, actions, and policies. Write the domain down, let the
-        analyzer prove it, then export or simulate it.
+        with constraints, stages, actions and policies. Write it down, prove it, then
+        export or simulate it.
 
         Workflow: poly_define(poly) -> poly_check -> poly_export or poly_simulate.
         The first stateful call creates the implicit default workspace; its handle is
         returned in state.workspace. Pass workspace only to target another handle.
-        poly_define(edit: "[...]") edits the stored document in place with ops:
+        First call: name (single-domain) or path (dir; files name domains), one only.
+        poly_define(edit: "[...]") edits the document in place with ops:
         {"op":"add","parent":"Product","dsl":"Amount: Decimal"}, add a top-level
         uses line with {"op":"add","parent":"","dsl":"uses http"}, remove a member
         with {"op":"remove","path":"Product.Note"}, or replace with
@@ -64,21 +65,21 @@ internal static class PolyGuide {
         }
 
         Rules: properties are required unless `optional`; types are Text, Number
-        (64-bit integer), Decimal, Boolean, Date, DateTime, Time, Duration, Guid,
+        (int64), Decimal, Boolean, Date, DateTime, Time, Duration, Guid,
         enums or inline navigations (`lines: many Line`). Constraints follow the
         type, e.g. Number/Decimal range(min,max) inclusive, Text length(min,max);
         guards use `require Policy`; a first-stage `entry { assign Field to value }`
         initializes a field.
 
-        Guide sections (poly://guide/{number or title}): 0 principles, 2 enums,
+        Guide (poly://guide/{number or title}): 0 principles, 2 enums,
         3 entities/properties, 4 navigations, 5 stages, 6 actions, 7 subscriptions,
         8 policies, 9 effects, 10 unsupported, 11 additional, 12 authoring,
-        13 example, 14 stability, 15 simulating; also poly://guide/http,
+        13 example, 14 stability, 15 simulating; poly://guide/http,
         poly://guide/simulate, poly://guide/analyze-codes.
 
-        To get a running app, list `uses http` and `uses sqlite` under the domain line, then
+        For a running app, list `uses http` and `uses sqlite` under the domain line, then
         poly_export(format: "project", out: "/absolute/dir"). It writes a project and returns
-        the `dotnet run` command. poly://guide/http is that app's contract.
+        the `dotnet run` command; poly://guide/http is its contract.
         """;
 
     internal const string SimulateReference = """

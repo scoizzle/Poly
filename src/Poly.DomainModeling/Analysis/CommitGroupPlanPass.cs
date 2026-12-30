@@ -99,7 +99,6 @@ internal sealed class CommitGroupPlanPass : INodeAnalyzer {
                     topology,
                     consumer,
                     entry.Effects,
-                    null,
                     originDomain,
                     originRoot,
                     out var targets);
@@ -176,7 +175,6 @@ internal sealed class CommitGroupPlanPass : INodeAnalyzer {
             topology,
             entity,
             action.Effects,
-            action,
             domain.Name,
             root,
             out var targets);
@@ -204,7 +202,6 @@ internal sealed class CommitGroupPlanPass : INodeAnalyzer {
         EffectTopology topology,
         Entity subject,
         IReadOnlyList<Effect> effects,
-        Action? callerAction,
         string originDomain,
         string originRoot,
         out List<AggregateWriteTarget> targets) {
@@ -247,23 +244,6 @@ internal sealed class CommitGroupPlanPass : INodeAnalyzer {
                                 AddTarget(currentSubject.Name, "invoke");
                                 break;
                             }
-                            var relationship = FindRelationship(currentSubject, invoke.TargetRelationship);
-                            if (relationship is not null) {
-                                if (CrossDomainAccess.TryResolveRelationshipTarget(
-                                        domain, relationship, out _, out _, out var surface)
-                                    && IsCrossDomainActionReadOnly(invoke, surface))
-                                    break;
-                                AddRelationshipTarget(relationship, "invoke");
-                                break;
-                            }
-                            if (callerAction is not null
-                                && CrossDomainAccess.TryResolveRefParameterTarget(
-                                    domain, callerAction, invoke.TargetRelationship, out var contract, out var key, out var refSurface)) {
-                                if (IsCrossDomainActionReadOnly(invoke, refSurface))
-                                    break;
-                                AddExplicitTarget(ContractDomainName(contract), key.Entity, key.Entity, "invoke");
-                                break;
-                            }
                             if (context.GetMetadata<CrossDomainInvokeMetadata>(invoke) is { } crossDomain) {
                                 if (crossDomain.Action.IsReadOnly)
                                     break;
@@ -274,7 +254,11 @@ internal sealed class CommitGroupPlanPass : INodeAnalyzer {
                                     "invoke");
                                 break;
                             }
-                            AddTarget(invoke.TargetRelationship, "invoke");
+                            var relationship = FindRelationship(currentSubject, invoke.TargetRelationship);
+                            if (relationship is not null)
+                                AddRelationshipTarget(relationship, "invoke");
+                            else
+                                AddTarget(invoke.TargetRelationship, "invoke");
                             break;
                         }
                     case ForEachInvokeEffect forEachInvoke: {
@@ -315,14 +299,6 @@ internal sealed class CommitGroupPlanPass : INodeAnalyzer {
                 return;
             }
             AddTarget(relationship.Target.TypeName, effectKind);
-        }
-
-        bool IsCrossDomainActionReadOnly(InvokeActionEffect invoke, ContractEntitySurface? surface) {
-            if (context.GetMetadata<CrossDomainInvokeMetadata>(invoke) is { } crossDomain)
-                return crossDomain.Action.IsReadOnly;
-            var action = surface?.Actions.FirstOrDefault(candidate =>
-                string.Equals(candidate.Name, invoke.ActionName, StringComparison.Ordinal));
-            return action?.IsReadOnly == true;
         }
 
         void AddTarget(string entityName, string effectKind) {

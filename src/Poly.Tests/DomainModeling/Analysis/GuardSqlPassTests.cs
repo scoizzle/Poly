@@ -3,6 +3,7 @@ using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology;
+using Poly.Extensions.CSharp;
 using Poly.Extensions.Storage;
 using Poly.Tests.TestHelpers;
 
@@ -159,6 +160,7 @@ public class GuardSqlPassTests {
             uses persistence
 
             AuthorKind: enum { Human, Bot }
+            Other: enum { Bot, Human }
 
             Ledger: entity key(Id) {
               Id: Text unique
@@ -186,10 +188,17 @@ public class GuardSqlPassTests {
             .Where(g => g.ActionName == "Apply" && g.SiteKind == SqlGuardSiteKind.ActionPolicy)
             .ToList();
         await Assert.That(parameterGuards.Count).IsEqualTo(2);
+        var renderer = new CSharpGenerator(analysis);
         foreach (var guard in parameterGuards) {
             await Assert.That(guard.Refusal).IsNull();
             await Assert.That(guard.Predicate).IsNotNull();
         }
+        var parameterPredicates = parameterGuards
+            .Select(guard => renderer.GenerateExpression(guard.Predicate!))
+            .ToList();
+        await Assert.That(parameterPredicates).Contains("kind == AuthorKind.Human");
+        await Assert.That(parameterPredicates.Any(text => text.Contains("AuthorKind.Bot"))).IsTrue();
+        await Assert.That(parameterPredicates.Any(text => text.Contains("Other."))).IsFalse();
 
         var entityPropertyGuards = plan.Guards
             .Where(g => g.ActionName == "CheckEntity" && g.SiteKind == SqlGuardSiteKind.ActionPolicy)
@@ -199,6 +208,11 @@ public class GuardSqlPassTests {
             await Assert.That(guard.Refusal).IsNull();
             await Assert.That(guard.Predicate).IsNotNull();
         }
+        var entityPredicates = entityPropertyGuards
+            .Select(guard => renderer.GenerateExpression(guard.Predicate!))
+            .ToList();
+        await Assert.That(entityPredicates).Contains("x.Status == AuthorKind.Human");
+        await Assert.That(entityPredicates.Any(text => text.Contains("AuthorKind.Bot"))).IsTrue();
     }
 
     [Test]

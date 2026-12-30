@@ -31,6 +31,7 @@ Poly.Extensions.CSharp.CSharpAnalyzerFacade.Analyze(Poly.AbstractSyntax.Node! ro
 Poly.Extensions.CSharp.CSharpGenerator.CSharpGenerator(Poly.AbstractSyntax.Analysis.AnalysisResult! analysisResult) -> void
 Poly.Extensions.CSharp.CSharpGenerator.Generate(Poly.AbstractSyntax.Node! node) -> string!
 Poly.Extensions.CSharp.CSharpGenerator.Generate(Poly.AbstractSyntax.Nodes.CompilationUnitNode! unit) -> string!
+Poly.Extensions.CSharp.CSharpGenerator.GenerateExpression(Poly.AbstractSyntax.Node! node) -> string!
 Poly.Extensions.CSharp.CSharpGenerator.Generate(System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.TypeDefinitionNode!>! typeDefs) -> string!
 Poly.Extensions.CSharp.CSharpGenerator.Generate(System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.TypeDefinitionNode!>! typeDefs, System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Node!>? testStatements) -> string!
 Poly.Extensions.CSharp.CSharpReadResult.CSharpReadResult(Poly.AbstractSyntax.Nodes.CompilationUnitNode! value) -> void

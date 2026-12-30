@@ -1,3 +1,4 @@
+using Poly.Diagnostics;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Runtime.Support;
 using Poly.DomainModeling.Analysis;
@@ -17,8 +18,11 @@ public sealed partial class ModuleInstanceExecutor {
     public ModuleOutcome Create(string entityName, IReadOnlyDictionary<string, object?> values) {
         ArgumentException.ThrowIfNullOrEmpty(entityName);
         ArgumentNullException.ThrowIfNull(values);
+        using var span = PolyTracing.Start("simulate.create");
+        span?.SetTag("domain", _domain.Name);
+        span?.SetTag("entity", entityName);
         lock (_gate) {
-            return TracedOperation("create", entityName, "Create", () => {
+            var outcome = TracedOperation("create", entityName, "Create", () => {
                 SyncSubscriptionBodies();
                 _born.Clear();
                 var entity = RequireEntity(entityName);
@@ -191,6 +195,8 @@ public sealed partial class ModuleInstanceExecutor {
                 }
                 return ModuleOutcome.Ok(instance, AdoptCreatedChildren());
             }, constraintThrows: true);
+            span?.SetTag("succeeded", outcome.Succeeded);
+            return outcome;
         }
     }
     /// <summary>

@@ -1115,6 +1115,7 @@ internal sealed class DslTool(ISessionStore store, ILogger<DslTool> logger) {
         // has not bound a lowered module to the cache yet.
         var gateCompiler = HostCompilation.CreateCompiler(
             gateCatalog, store.ImplicitIds, defaultDomainName: "Imported");
+        gateCompiler.Purpose = "gate";
         var gated = gateCompiler.Compile(polyText, "<workspace>");
         if (!gated.Succeeded)
             return new DslCompileResult(gated, gated.DomainName ?? "",
@@ -1132,6 +1133,7 @@ internal sealed class DslTool(ISessionStore store, ILogger<DslTool> logger) {
             return new DslCompileResult(gated, gated.DomainName ?? "Imported", null, Gate: gated);
         var modelCompiler = HostCompilation.CreateCompiler(
             modelCatalog, store.ImplicitIds, defaultDomainName: "Imported");
+        modelCompiler.Purpose = "model";
         var core = modelCompiler.Analyze(polyText, "<workspace>");
         if (core.Analysis is null)
             return new DslCompileResult(core, core.DomainName ?? "", RejectedBeforeAnalysis(core), Gate: gated);

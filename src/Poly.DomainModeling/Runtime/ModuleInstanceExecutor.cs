@@ -1,6 +1,7 @@
 using System.Diagnostics;
 
 using Poly.AbstractSyntax;
+using Poly.Diagnostics;
 using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
@@ -90,16 +91,25 @@ public sealed partial class ModuleInstanceExecutor {
     internal ModuleInstanceExecutor(Domain domain, VmTraceOptions traceOptions) {
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(traceOptions);
-        _domain = domain;
-        _traceOptions = traceOptions;
-        _module = [.. RuntimeAnalysisCache.GetOrLower(domain).Select(BindParameterBodies)];
-        _moduleEntities = MapModuleEntities(_module);
-        _analysis = RuntimeAnalysisCache.Analysis(domain);
-        _moduleTypeSystem = RuntimeAnalysisCache.Session(domain).ModuleTypeSystem;
-        (_types, _declarations) = BuildTypes(_module, _moduleTypeSystem);
-        _port = new ModuleStoragePort(_staticScope, _moduleTypeSystem, _declarations, _traceOptions) {
-            LiveKeyExists = LiveUniqueKeyExists,
-        };
+        using var span = PolyTracing.Start("simulate.executor");
+        span?.SetTag("domain", domain.Name);
+        try {
+            _domain = domain;
+            _traceOptions = traceOptions;
+            _module = [.. RuntimeAnalysisCache.GetOrLower(domain).Select(BindParameterBodies)];
+            span?.SetTag("module.types", _module.Count);
+            _moduleEntities = MapModuleEntities(_module);
+            _analysis = RuntimeAnalysisCache.Analysis(domain);
+            _moduleTypeSystem = RuntimeAnalysisCache.Session(domain).ModuleTypeSystem;
+            (_types, _declarations) = BuildTypes(_module, _moduleTypeSystem);
+            _port = new ModuleStoragePort(_staticScope, _moduleTypeSystem, _declarations, _traceOptions) {
+                LiveKeyExists = LiveUniqueKeyExists,
+            };
+        }
+        catch (Exception ex) {
+            PolyTracing.RecordException(span, ex);
+            throw;
+        }
     }
 
     private static Activity? BeginOperationTrace(string kind, string entity, string method) {
@@ -171,17 +181,25 @@ public sealed partial class ModuleInstanceExecutor {
 
     private static (IReadOnlyList<ITypeSource> Sources, AstTypeRegistry Declarations) BuildTypes(
         IReadOnlyList<TypeDefinitionNode> module, ITypeSystem typeSystem) {
-        // The module and the single-source support scaffold are one compilation unit with the
-        // Poly.Runtime using, so a module's short DomainResult/DomainFailure/IStoragePort names
-        // bind the support nodes.
-        var unit = new CompilationUnitNode(
-            ["Poly.Runtime"], null, [.. module, .. RuntimeSupport.Types], null);
-        var analysis = Interpreter.Analyze(unit, typeSystem);
-        var declarations = analysis.TypeSystem.Sources
-            .OfType<AstTypeRegistry>()
-            .FirstOrDefault()
-            ?? throw new InvalidOperationException("the module's declarations were not registered");
-        return ([declarations], declarations);
+        using var span = PolyTracing.Start("simulate.analyze");
+        span?.SetTag("module.types", module.Count);
+        try {
+            // The module and the single-source support scaffold are one compilation unit with the
+            // Poly.Runtime using, so a module's short DomainResult/DomainFailure/IStoragePort names
+            // bind the support nodes.
+            var unit = new CompilationUnitNode(
+                ["Poly.Runtime"], null, [.. module, .. RuntimeSupport.Types], null);
+            var analysis = Interpreter.Analyze(unit, typeSystem);
+            var declarations = analysis.TypeSystem.Sources
+                .OfType<AstTypeRegistry>()
+                .FirstOrDefault()
+                ?? throw new InvalidOperationException("the module's declarations were not registered");
+            return ([declarations], declarations);
+        }
+        catch (Exception ex) {
+            PolyTracing.RecordException(span, ex);
+            throw;
+        }
     }
 
     /// <summary>
@@ -922,18 +940,27 @@ public sealed partial class ModuleInstanceExecutor {
         string entityName, string name, Node body, IReadOnlyList<Parameter> parameters) {
         if (_compiled.TryGetValue((entityName, name), out var cached) && ReferenceEquals(cached.Body, body))
             return cached;
-        // The ABI emitter compiles an invoked action's body into the caller's frame, so compile depth grows
-        // with the length of an invoke chain: 34 legal links aborted the process on a default stack (#1115).
-        // The pass runs on the compiler doors' parse stack, as the analysis, lowering and print passes do
-        // (ExecutionStack.RunOnParseStack), and the emitter probes what is left so a chain too deep for that
-        // stack is a typed failure, never an abort.
-        return ExecutionStack.RunOnParseStack(
-            () => CompileOnThisThread(entityName, body, parameters)) switch {
-                CompiledBody compiled => CacheCompiled(entityName, name, compiled),
-                InvokeChainTooDeep refusal => refusal,
-                StackBudgetSpent refusal => refusal,
-                CompileRejected refusal => refusal,
-            };
+        using var span = PolyTracing.Start("simulate.compile");
+        span?.SetTag("entity", entityName);
+        span?.SetTag("method", name);
+        try {
+            // The ABI emitter compiles an invoked action's body into the caller's frame, so compile depth grows
+            // with the length of an invoke chain: 34 legal links aborted the process on a default stack (#1115).
+            // The pass runs on the compiler doors' parse stack, as the analysis, lowering and print passes do
+            // (ExecutionStack.RunOnParseStack), and the emitter probes what is left so a chain too deep for that
+            // stack is a typed failure, never an abort.
+            return ExecutionStack.RunOnParseStack(
+                () => CompileOnThisThread(entityName, body, parameters)) switch {
+                    CompiledBody compiled => CacheCompiled(entityName, name, compiled),
+                    InvokeChainTooDeep refusal => refusal,
+                    StackBudgetSpent refusal => refusal,
+                    CompileRejected refusal => refusal,
+                };
+        }
+        catch (Exception ex) {
+            PolyTracing.RecordException(span, ex);
+            throw;
+        }
     }
 
     private CompiledBody CacheCompiled(string entityName, string name, CompiledBody compiled) {

@@ -514,7 +514,7 @@ public sealed partial class DomainSession {
                 && ReferenceEquals(cached.Module, module))
                 return cached;
 
-            var vm = AnalyzeModule(module, ModuleTypeSystem);
+            var vm = AnalyzeModule(module, ModuleTypeSystem, domain.Name);
             VmAnalysisCount++;
             _compiled = new CompiledDomain(domain, analysis, module, vm, RuntimeAnalysisCache.Provenance(domain));
             return _compiled;
@@ -526,16 +526,22 @@ public sealed partial class DomainSession {
     /// <c>Poly.Runtime</c> support types (<see cref="RuntimeSupport.Types"/>) are analyzed in
     /// the same unit as the module's own declarations.
     /// </summary>
-    public static AnalysisResult AnalyzeModule(IReadOnlyList<TypeDefinitionNode> module, Poly.Introspection.ITypeSystem typeSystem) {
+    public static AnalysisResult AnalyzeModule(IReadOnlyList<TypeDefinitionNode> module, Poly.Introspection.ITypeSystem typeSystem) =>
+        AnalyzeModule(module, typeSystem, domain: null);
+
+    internal static AnalysisResult AnalyzeModule(
+        IReadOnlyList<TypeDefinitionNode> module, Poly.Introspection.ITypeSystem typeSystem, string? domain) {
         ArgumentNullException.ThrowIfNull(module);
         ArgumentNullException.ThrowIfNull(typeSystem);
         using var span = PolyTracing.Start("compile.module_analysis");
         span?.SetTag("module.types", module.Count);
+        if (!string.IsNullOrEmpty(domain))
+            span?.SetTag("domain", domain);
         try {
             var analysis = Interpreter.Analyzer.Analyze(
                 new CompilationUnitNode(["Poly.Runtime"], null, [.. module, .. RuntimeSupport.Types], null),
                 settings: AnalysisSettings.Default.With(typeSystem));
-            RecordAnalysis(span, null, analysis, "compile.module_analysis.pass");
+            RecordAnalysis(span, domain, analysis, "compile.module_analysis.pass");
             return analysis;
         }
         catch (Exception ex) {

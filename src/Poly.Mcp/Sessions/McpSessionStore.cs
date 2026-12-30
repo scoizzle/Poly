@@ -132,7 +132,7 @@ internal sealed record McpSessionState(
         get {
             var execution = Execution;
             lock (_produceGate)
-                return _produced ??= PolyCompiler.Produce(execution.Session, Domain, execution.Analysis, "<workspace>");
+                return _produced ??= PolyCompiler.Produce(execution.Session, Domain, execution.Analysis, "<workspace>", purpose: "document-export");
         }
     }
 
@@ -154,9 +154,18 @@ internal sealed record McpSessionState(
         get {
             if (Catalog.GateCatalog is not { } catalog || SourceText is not { } text)
                 return null;
-            lock (_produceGate)
-                return _sourceBuild ??= GateBuild
-                    ?? HostCompilation.CreateCompiler(catalog, Catalog.ImplicitIds, defaultDomainName: "Imported").Compile(text, "<workspace>");
+            lock (_produceGate) {
+                if (_sourceBuild is null) {
+                    if (GateBuild is not null)
+                        _sourceBuild = GateBuild;
+                    else {
+                        var compiler = HostCompilation.CreateCompiler(catalog, Catalog.ImplicitIds, defaultDomainName: "Imported");
+                        compiler.Purpose = "source-build";
+                        _sourceBuild = compiler.Compile(text, "<workspace>");
+                    }
+                }
+                return _sourceBuild;
+            }
         }
     }
 

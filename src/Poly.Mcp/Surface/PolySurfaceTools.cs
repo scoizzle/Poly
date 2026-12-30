@@ -739,12 +739,15 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
         int? failedAt = null;
         var index = 0;
         foreach (var step in document.RootElement.EnumerateArray()) {
+            using var stepSpan = PolyTracing.Start("simulate.step");
+            stepSpan?.SetTag("index", index);
             DomainToolResponse response;
             var op = "";
             try {
                 if (step.ValueKind != JsonValueKind.Object)
                     throw new InvalidOperationException("Each step must be a JSON object.");
                 op = step.TryGetProperty("op", out var opValue) ? opValue.GetString() ?? "" : "";
+                stepSpan?.SetTag("op", op);
                 if (StepKeys.TryGetValue(op, out var validKeys)) {
                     var unknownKeys = step.EnumerateObject()
                         .Select(property => property.Name)
@@ -803,6 +806,7 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
             }
 
             trace.Add(new { index, op, ok = response.Success, summary = response.Message, data = response.Data });
+            stepSpan?.SetTag("ok", response.Success);
             if (!response.Success) {
                 failedAt ??= index;
                 if (stopOnError)
@@ -854,7 +858,11 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
             var inputIndex = 0;
             foreach (var step in steps.EnumerateArray()) {
                 var currentStep = inputIndex++;
+                using var stepSpan = PolyTracing.Start("simulate.step");
+                stepSpan?.SetTag("index", currentStep);
                 if (step.ValueKind != JsonValueKind.Object) {
+                    stepSpan?.SetTag("op", "");
+                    stepSpan?.SetTag("ok", false);
                     trace.Add(new { index = trace.Count, op = "", ok = false, summary = "Each step must be a JSON object.", data = (object?)null });
                     failedAt ??= currentStep;
                     if (stopOnError)
@@ -862,6 +870,7 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
                     continue;
                 }
                 var op = step.TryGetProperty("op", out var opValue) ? opValue.GetString() ?? "" : "";
+                stepSpan?.SetTag("op", op);
                 if (WorkspaceStepKeys.TryGetValue(op, out var validKeys)) {
                     var unknownKeys = step.EnumerateObject()
                         .Select(property => property.Name)
@@ -883,6 +892,7 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
                     && !string.IsNullOrWhiteSpace(domainValue.GetString())
                     ? domainValue.GetString()!
                     : primary;
+                stepSpan?.SetTag("domain", domain);
                 var alias = step.TryGetProperty("as", out var asValue) && asValue.GetString() is { Length: > 0 } named ? named : null;
                 WorkspaceSimStep? stepOutcome = null;
                 string message;
@@ -971,6 +981,7 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
                     message = ex.Message;
                 }
                 trace.Add(new { index = trace.Count, op, ok, summary = message, data });
+                stepSpan?.SetTag("ok", ok);
                 if (!ok) {
                     failedAt ??= currentStep;
                     if (stopOnError)

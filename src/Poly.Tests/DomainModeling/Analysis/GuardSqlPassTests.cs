@@ -81,9 +81,9 @@ public class GuardSqlPassTests {
 
         await Assert.That(Guard("DateCompare", "none entries where due >= at").Refusal?.Kind)
             .IsEqualTo(SqlGuardRefusalKind.DateTimeParameterComparison);
-        await Assert.That(Guard("CompositeCompare", "m is n").Refusal?.Kind)
+        await Assert.That(Guard("CompositeCompare", "m == n").Refusal?.Kind)
             .IsEqualTo(SqlGuardRefusalKind.CompositeEquality);
-        await Assert.That(Guard("StringCompare", "none entries where label is tag").Refusal?.Kind)
+        await Assert.That(Guard("StringCompare", "none entries where label == tag").Refusal?.Kind)
             .IsEqualTo(SqlGuardRefusalKind.StringCollation);
         await Assert.That(Guard("StringLength", "none entries where Length(label) > 3").Refusal?.Kind)
             .IsEqualTo(SqlGuardRefusalKind.StringLength);

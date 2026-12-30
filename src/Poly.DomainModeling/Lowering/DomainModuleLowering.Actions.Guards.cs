@@ -305,7 +305,7 @@ public sealed partial class DomainModuleLowering {
             EmitRequiredNavigationGuardsForPolicy(
                 policy, action, entity, analysis, nodes, guardedRequiredNavigations, FailureReturn, aggregateFacts);
             if (policy.IsInlineGuard) {
-                var guardText = StructuralExpressionPrinter.PrintExpression(policy.Expression);
+                var guardText = StructuralExpressionPrinter.PrintGuardExpression(policy.Expression, analysis);
                 var lowered = LowerInlineGuard(
                     policy.Expression, action, entity, domain, analysis, methodNames, actionResultType, guardText,
                     quantifierHelpers, aggregateFacts);
@@ -353,7 +353,7 @@ public sealed partial class DomainModuleLowering {
                 continue;
             EmitRequiredNavigationGuardsForPolicy(
                 postcondition.Require, action, entity, analysis, nodes, guardedRequiredNavigations, FailureReturn, aggregateFacts);
-            var guardName = PostconditionGuardName(postcondition.Require);
+            var guardName = PostconditionGuardName(postcondition.Require, analysis);
             var lowered = LowerInlineGuard(
                 hoisted, action, entity, domain, analysis, methodNames, actionResultType, guardName, quantifierHelpers,
                 aggregateFacts);
@@ -430,7 +430,7 @@ public sealed partial class DomainModuleLowering {
                 if (postcondition.Hoisted is not null)
                     continue;
                 var require = postcondition.Require;
-                var guardName = PostconditionGuardName(require);
+                var guardName = PostconditionGuardName(require, analysis);
                 var failure = FailureReturn(PostconditionFailure(action, entity, guardName));
                 if (require.IsInlineGuard) {
                     var lowered = LowerInlineGuard(
@@ -470,9 +470,9 @@ public sealed partial class DomainModuleLowering {
 
     /// <summary>The guard name a post-condition refusal reports: the real policy name (never the <c>not_P</c>
     /// marker), or an inline guard's source text.</summary>
-    private static string PostconditionGuardName(Policy require) {
+    private static string PostconditionGuardName(Policy require, INodeMetadataProvider analysis) {
         if (require.IsInlineGuard)
-            return StructuralExpressionPrinter.PrintExpression(require.Expression);
+            return StructuralExpressionPrinter.PrintGuardExpression(require.Expression, analysis);
         return PolicyNegation.TryGetNegated(require.Name, out var realName) ? realName : require.Name;
     }
 

@@ -62,7 +62,7 @@ public sealed partial class MinimalApiGenerator {
                         Initializer: new PropertyInitializerDefinitionNode(new NullForgiving(new Default()))));
                     continue;
                 }
-                var clrType = GetClrTypeName(param.DomainType);
+                var clrType = GetDtoClrTypeName(param.DomainType);
                 var prop = new PropertyDefinitionNode(
                     ActionDtoPropertyName(param),
                     ClrTypeNode(clrType),
@@ -147,7 +147,7 @@ public sealed partial class MinimalApiGenerator {
     /// <summary>The <c>[EnumDataType(typeof(EnumName))]</c> attribute declaring an enum-typed
     /// member's allowed-value union on the transport contract.</summary>
     private AttributeNode EnumDataTypeAttribute(string enumName) =>
-        new("EnumDataType", [new TypeOf(new TypeReference(VisibleType(enumName)))]);
+        new("EnumDataType", [new TypeOf(new TypeReference(DtoTypeName(enumName)))]);
 
     private bool IsEnumTypeName(string domainTypeName) =>
         _enumLookup.ContainsKey(domainTypeName);
@@ -174,7 +174,7 @@ public sealed partial class MinimalApiGenerator {
         // [Range] (using the analysis-VERIFIED envelope when proven, else declared),
         // length → [MinLength]/[MaxLength], pattern → [RegularExpression], required → [Required].
         var props = scalarParams.Select(param => {
-            var clrType = GetClrTypeName(param.Type.TypeName);
+            var clrType = GetDtoClrTypeName(param.Type.TypeName);
             var prop = new PropertyDefinitionNode(
                 param.Name,
                 NullableClrTypeNode(clrType),

@@ -8,7 +8,7 @@ namespace Poly.Tests.DomainModeling.Lowering;
 /// Required typed failures), loads what the create reads on it and hands the domain Create the tracked entity.
 /// </summary>
 public partial class MinimalApiGeneratorTests {
-    private static string RenderHost(string poly) => HostGenerator(CompileForHost(poly)).Generate("Ctx");
+    private static string RenderHost(string poly) => string.Join("\n", HostGenerator(CompileForHost(poly)).GenerateHostFiles("Ctx"));
 
     private const string SectionPoly = """
         domain Uni

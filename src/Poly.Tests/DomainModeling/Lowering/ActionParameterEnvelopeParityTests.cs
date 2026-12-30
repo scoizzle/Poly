@@ -40,7 +40,7 @@ public class ActionParameterEnvelopeParityTests {
     [Test]
     [MethodDataSource(nameof(FixtureNames))]
     public async Task EmittedProgram_IsByteIdenticalToPreRelocationOutput(string name) {
-        var rendered = GenerationAssertions.MinimalApiIr(Fixture(name)).Render();
+        var rendered = GenerationAssertions.RenderMinimalApiHost(Fixture(name));
         // Set POLY_UPDATE_GOLDEN=1 to write the snapshot instead of comparing (as EmitGoldenTests does).
         if (Environment.GetEnvironmentVariable("POLY_UPDATE_GOLDEN") == "1") {
             await File.WriteAllTextAsync(

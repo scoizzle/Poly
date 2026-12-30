@@ -220,7 +220,7 @@ public sealed class CrossDomainDirectCallCodegenTests {
     }
 
     [Test]
-    public async Task HttpHost_DirectCrossDomainAccess_KeepsAccessDependencyOptionalAndFailsClosedUnwired() {
+    public async Task HttpHost_DirectCrossDomainAccess_RequiresAccessDependencyAtConstruction() {
         const string httpMcp = """
             domain Mcp
             uses sqlite
@@ -240,12 +240,75 @@ public sealed class CrossDomainDirectCallCodegenTests {
             ]);
         await Assert.That(compiled.Succeeded).IsTrue().Because(
             string.Join("; ", compiled.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
-        var handlers = Document(compiled, "mcp.poly").Files
-            .Single(file => file.FileName == "McpHandlers.cs").Source;
+        var mcpFiles = Document(compiled, "mcp.poly").Files;
+        var handlers = mcpFiles.Single(file => file.FileName == "McpHandlers.cs").Source;
         await Assert.That(handlers).Contains(
-            "public QuotaActions(McpDbContext db, IBillingEntitlementAccess? billingEntitlementAccess = null)");
-        await Assert.That(handlers).DoesNotContain("ArgumentNullException.ThrowIfNull(billingEntitlementAccess);");
-        await Assert.That(handlers).Contains("No IBillingEntitlementAccess is wired for Quota.Mutate.");
+            "public QuotaActions(McpDbContext db, IBillingEntitlementAccess billingEntitlementAccess)");
+        await Assert.That(handlers).Contains("ArgumentNullException.ThrowIfNull(billingEntitlementAccess);");
+        await Assert.That(handlers).DoesNotContain("IBillingEntitlementAccess? billingEntitlementAccess = null");
+        await Assert.That(handlers).DoesNotContain("No IBillingEntitlementAccess is wired");
+
+        // The standalone per-domain host explicitly composes an unavailable port instead of a null.
+        var program = mcpFiles.Single(file => file.FileName == "Program.cs").Source;
+        await Assert.That(program).Contains(
+            "builder.Services.AddScoped<IBillingEntitlementAccess, UnavailableBillingEntitlementAccess>();");
+        var standalone = mcpFiles.Single(file => file.FileName == "McpHostAccess.cs").Source;
+        await Assert.That(standalone).Contains(
+            "internal sealed class UnavailableBillingEntitlementAccess : IBillingEntitlementAccess");
+        await Assert.That(standalone).Contains("DomainFailure.MissingHandler(");
+        await Assert.That(standalone).DoesNotContain("? billingEntitlementAccess = null");
+    }
+
+    [Test]
+    public async Task WorkspaceHost_AccessAdapterWithCrossDomainPort_ChecksPortAtComposition() {
+        const string ledger = """
+            domain Ledger
+            uses sqlite
+
+            public entity Account key(Id) {
+              Id: Text
+              Total: Number default(0)
+              public action Add { assign Total to Total + 1 }
+            }
+            """;
+        const string billing = """
+            domain Billing
+            uses sqlite
+            uses ledger
+
+            public entity Entitlement key(Id) {
+              Id: Text
+              account: Account optional
+              public action Bump { invoke account.Add }
+            }
+            """;
+        const string mcp = """
+            domain Mcp
+            uses sqlite
+            uses http
+            uses billing
+
+            Quota: entity {
+              Id: Text
+              entitlement: Entitlement optional
+              Mutate: action { invoke entitlement.Bump }
+            }
+            """;
+        var compiled = HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)
+            .Compile([
+                new WorkspaceDocument("ledger.poly", ledger),
+                new WorkspaceDocument("billing.poly", billing),
+                new WorkspaceDocument("mcp.poly", mcp),
+            ]);
+        await Assert.That(compiled.Succeeded).IsTrue().Because(
+            string.Join("; ", compiled.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
+        var plan = WorkspaceCSharpGenerator.Plan(compiled.Documents);
+        var integration = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceIntegration.cs").Text;
+        await Assert.That(integration).Contains(
+            "global::Poly.Generated.Ledger.ILedgerAccountAccess ledgerAccountAccess)");
+        await Assert.That(integration).DoesNotContain("ILedgerAccountAccess?");
+        await Assert.That(integration).DoesNotContain("ledgerAccountAccess = null");
+        await Assert.That(integration).Contains("ArgumentNullException.ThrowIfNull(ledgerAccountAccess);");
     }
     [Test]
     public async Task DirectCrossDomain_TrimsAccessSurface_ThreadsCt_AndSkipsKeyFieldQuery() {

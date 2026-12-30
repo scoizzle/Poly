@@ -153,6 +153,8 @@ public sealed class EmitFileReferenceTests {
         "Program.cs" or "Poly.Runtime.cs" or "Poly.Runtime.Http.cs" => GeneratedTree.Type,
         _ when fileName.EndsWith("DbContext.cs", StringComparison.Ordinal) => GeneratedTree.Type,
         _ when fileName.EndsWith("Handlers.cs", StringComparison.Ordinal) => GeneratedTree.Type,
+        _ when fileName.EndsWith("Dtos.cs", StringComparison.Ordinal) => GeneratedTree.Type,
+        _ when fileName.EndsWith("HostAccess.cs", StringComparison.Ordinal) => GeneratedTree.Type,
         _ => "entity",
     };
 }

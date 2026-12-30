@@ -240,12 +240,22 @@ public sealed partial class MinimalApiGenerator {
         return (parent, agg.ParentRelationshipName, agg.BackReferencePropertyName);
     }
 
-    /// <summary>Generates the Minimal API Program.cs via Syntax IR.</summary>
-    public string Generate(string dbContextName) =>
-        new CSharpWriter(
-                DomainSessionEmitExtensions.MemberNameMap(_domain), CSharpEmit.CSharpNamespace(_domain),
-                CSharpEmit.DomainTypeNames(_domain))
-            .Write(GenerateCompilationUnit(dbContextName));
+    /// <summary>
+    /// Renders each generated host file separately (Program.cs, then its DTO file and standalone
+    /// access file when present) via Syntax IR. They are separate compilation units, never one file.
+    /// </summary>
+    public IReadOnlyList<string> GenerateHostFiles(string dbContextName) {
+        var units = GenerateHostUnits(dbContextName);
+        var writer = new CSharpWriter(
+            DomainSessionEmitExtensions.MemberNameMap(_domain), CSharpEmit.CSharpNamespace(_domain),
+            CSharpEmit.DomainTypeNames(_domain));
+        var files = new List<string> { writer.Write(units.Program) };
+        if (units.Dtos.Types.Count > 0)
+            files.Add(writer.Write(units.Dtos));
+        if (units.HostAccess.Types.Count > 0)
+            files.Add(writer.Write(units.HostAccess));
+        return files;
+    }
 
     private readonly string BuilderVar = "builder";
     private readonly string AppVar = "app";
@@ -293,26 +303,47 @@ public sealed partial class MinimalApiGenerator {
     private string GetClrTypeName(string domainType) =>
         VisibleType(StorageTypeName(domainType));
 
+    /// <summary>
+    /// The spelling of a type inside the domain-namespaced DTO file: own domain types need no
+    /// host-style namespace qualifier, which would bind to a same-named entity inside the
+    /// namespace (for example a domain <c>Library</c> with an entity <c>Library</c>).
+    /// </summary>
+    private string DtoTypeName(string typeName) {
+        var qualified = VisibleType(typeName);
+        var prefix = CSharpEmit.CSharpNamespace(_domain) + ".";
+        return qualified.StartsWith(prefix, StringComparison.Ordinal)
+            ? qualified[prefix.Length..]
+            : qualified;
+    }
+
+    private string GetDtoClrTypeName(string domainType) =>
+        DtoTypeName(StorageTypeName(domainType));
+
     // Storage's registry owns the CLR spelling (target spelling or the no-target host fallback),
     // so generated host DTOs agree with the storage model's columns in every session.
     private string StorageTypeName(string domainType) =>
         RuntimeAnalysisCache.Session(_domain).StorageTypeMaps.ToClrTypeName(domainType);
 
     /// <summary>Generates the Minimal API Program.cs as a Syntax IR compilation unit; throws on a domain-shape refusal.</summary>
-    public CompilationUnitNode GenerateCompilationUnit(string dbContextName) {
-        var unit = TryGenerateCompilationUnit(dbContextName);
+    public CompilationUnitNode GenerateCompilationUnit(string dbContextName) =>
+        GenerateHostUnits(dbContextName).Program;
+
+    /// <summary>Generates both host units: Program.cs top-level statements and the domain-namespaced DTO file.</summary>
+    internal MinimalApiHostUnits GenerateHostUnits(string dbContextName) {
+        var units = TryGenerateHostUnits(dbContextName);
         if (Refusal is { } refusal)
             throw new InvalidOperationException(refusal.Message);
-        return unit;
+        return units;
     }
 
     /// <summary>
-    /// Builds the host unit and records any domain-shape refusal on <see cref="Refusal"/>; the
+    /// Builds the host units and records any domain-shape refusal on <see cref="Refusal"/>; the
     /// contributor observes the typed refusal and emits none of the partial unit.
     /// </summary>
-    internal CompilationUnitNode TryGenerateCompilationUnit(string dbContextName) {
+    internal MinimalApiHostUnits TryGenerateHostUnits(string dbContextName) {
         var dtoTypes = new List<TypeDefinitionNode>();
         var topLevelStatements = new List<Node>();
+        var standalonePorts = BuildStandaloneAccessPorts();
         if (_catalog is not null) {
             foreach (var entity in _entities) {
                 var actions = GetBehaviorActions(entity)
@@ -321,7 +352,10 @@ public sealed partial class MinimalApiGenerator {
                     .ToList();
                 _ = ContractDependenciesOf(entity, actions);
                 if (Refusal is not null)
-                    return new CompilationUnitNode([], CSharpEmit.CSharpNamespace(_domain), [], null);
+                    return new MinimalApiHostUnits(
+                        new CompilationUnitNode([], null, [], null),
+                        new CompilationUnitNode([], CSharpEmit.CSharpNamespace(_domain), [], null),
+                        new CompilationUnitNode([], CSharpEmit.CSharpNamespace(_domain), [], null));
             }
         }
 
@@ -369,6 +403,17 @@ public sealed partial class MinimalApiGenerator {
                     new NamedTypeReference("IStoragePort", "Poly.Runtime"),
                     new TypeReference(dbContextName)
                 ]
+            });
+        }
+
+        // Standalone host composition: a sibling domain's database is absent, so required
+        // cross-domain access ports get an explicit MissingHandler answer instead of null.
+        foreach (var port in standalonePorts) {
+            topLevelStatements.Add(new Invoke(
+                new Member(
+                    new Member(new TypeReference(BuilderVar), "Services"),
+                    "AddScoped")) {
+                TypeArguments = [new NamedTypeReference(port.InterfaceName), new NamedTypeReference(port.UnavailableTypeName)]
             });
         }
 
@@ -465,22 +510,51 @@ public sealed partial class MinimalApiGenerator {
         // Action DTOs
         foreach (var entity in _entities)
             BuildActionDtoTypes(dtoTypes, entity);
+        foreach (var dto in dtoTypes) {
+            var domainType = _domain.Types.FirstOrDefault(type =>
+                type is not Poly.DomainModeling.Ontology.PrimitiveType
+                && string.Equals(type.Name, dto.Name, StringComparison.Ordinal));
+            if (domainType is null)
+                continue;
+            Refusal = new ArtifactRefusal(
+                $"Generated HTTP DTO '{dto.Name}' would collide with domain type '{domainType.Name}' in namespace '{CSharpEmit.CSharpNamespace(_domain)}'. "
+                + "Rename the domain type or the entity/action that produces this DTO.",
+                DomainElementPath.Resolve(_domain, domainType),
+                domainType.Location ?? _domain.Location);
+            return new MinimalApiHostUnits(
+                new CompilationUnitNode([], null, [], null),
+                new CompilationUnitNode([], CSharpEmit.CSharpNamespace(_domain), [], null),
+                new CompilationUnitNode([], CSharpEmit.CSharpNamespace(_domain), [], null));
+        }
 
         // ── app.Run() ──
         topLevelStatements.Add(new Invoke(new Member(new TypeReference(AppVar), "Run")));
 
-        var unit = new CompilationUnitNode(
+        var program = new CompilationUnitNode(
             Usings: [
-                "System", "System.ComponentModel.DataAnnotations", "System.Linq", "System.Text.Json", "System.Text.Json.Serialization",
+                "System", "System.Linq", "System.Text.Json", "System.Text.Json.Serialization",
                 "Microsoft.AspNetCore.Builder", "Microsoft.AspNetCore.Http", "Microsoft.EntityFrameworkCore",
                 "Microsoft.Extensions.Configuration", "Microsoft.Extensions.DependencyInjection", "Microsoft.Extensions.Logging",
                 CSharpEmit.CSharpNamespace(_domain)],
             Namespace: null,
-            Types: dtoTypes,
+            Types: [],
             TopLevelStatements: topLevelStatements
         );
+        var dtoUsesAnnotations = dtoTypes.Any(type =>
+            type.Properties?.Any(property => property.Attributes is { Count: > 0 }) == true);
+        var dtos = new CompilationUnitNode(
+            Usings: dtoUsesAnnotations ? ["System.ComponentModel.DataAnnotations"] : [],
+            Namespace: CSharpEmit.CSharpNamespace(_domain),
+            Types: dtoTypes,
+            TopLevelStatements: null);
 
-        return unit;
+        var hostAccess = new CompilationUnitNode(
+            Usings: [],
+            Namespace: CSharpEmit.CSharpNamespace(_domain),
+            Types: standalonePorts.Select(port => port.Type).ToList(),
+            TopLevelStatements: null);
+
+        return new MinimalApiHostUnits(program, dtos, hostAccess);
     }
 
     /// <summary>
@@ -610,3 +684,9 @@ public sealed partial class MinimalApiGenerator {
         _ => new TypeReference(clrType),
     };
 }
+
+/// <summary>The generated per-domain host units: Program.cs, its DTO file, and standalone access fallbacks.</summary>
+internal sealed record MinimalApiHostUnits(
+    CompilationUnitNode Program,
+    CompilationUnitNode Dtos,
+    CompilationUnitNode HostAccess);

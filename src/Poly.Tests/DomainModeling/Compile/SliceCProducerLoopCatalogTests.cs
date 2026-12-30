@@ -198,7 +198,7 @@ public class SliceCProducerLoopCatalogTests {
         var contribution = new MinimalApiHostArtifactContributor().Contribute(domain, analysis, session.ArtifactCatalog);
         await Assert.That(contribution.Refusal).IsNull();
         await Assert.That(TextFiles(contribution.Artifacts).Select(ContributedFile.FileName).ToList())
-            .IsEquivalentTo(["Program.cs", "demo.http"]);
+            .IsEquivalentTo(["Program.cs", "demo.http", "CatalogDtos.cs"]);
     }
 
     [Test]

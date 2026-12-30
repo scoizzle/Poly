@@ -278,9 +278,9 @@ internal static class ActionEntryPlanFacts {
 
     public static ActionEntryGuard PolicyGuard(
         Entity entity, Action action, Policy policy, ActionEntryGuardKind kind, bool isClientOnly,
-        string? stageName = null) {
+        INodeMetadataProvider analysis, string? stageName = null) {
         var guardName = policy.IsInlineGuard
-            ? StructuralExpressionPrinter.PrintExpression(policy.Expression)
+            ? StructuralExpressionPrinter.PrintGuardExpression(policy.Expression, analysis)
             : PolicyNegation.TryGetNegated(policy.Name, out var realName) ? realName : policy.Name;
         var message = policy.IsInlineGuard
             ? $"'{action.Name}' blocked by guard '{guardName}'."

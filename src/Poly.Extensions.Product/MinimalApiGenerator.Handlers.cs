@@ -736,13 +736,6 @@ public sealed partial class MinimalApiGenerator {
         if (DomainModuleLowering.ActionDispatchesSubscriptionHook(_domain, entity, action.Name)) {
             nodes.Add(new Invoke(new Member(Db, "DisableMintedIdRetry")));
         }
-        foreach (var dependency in dependencies.Values.Where(NeedsAccessNullGuard)) {
-            nodes.Add(new IfStatement(
-                new Equal(new Variable(dependency.FieldName), new Constant(null!)),
-                new Block([FailureReturn(returnType, "MissingHandler",
-                    new Constant($"No {dependency.InterfaceName} is wired for {entity.Name}.{action.Name}."),
-                    new Constant($"{entity.Name}.{action.Name}"))])));
-        }
         var entityVar = new Variable("entity");
         var crossMutates = MayMutateAcrossDomain(entity.Name, action.Name);
         var sharesTransaction = DomainModuleLowering.ActionDispatchesSubscriptionHook(_domain, entity, action.Name)
@@ -1477,14 +1470,6 @@ public sealed partial class MinimalApiGenerator {
 
         var nodes = new List<Node>();
         var locals = new List<Node>();
-        foreach (var dependency in dependencies.Values.Where(NeedsAccessNullGuard)) {
-            nodes.Add(new IfStatement(
-                new Equal(new Variable(dependency.FieldName), new Constant(null!)),
-                new Block([new Return(new Invoke(new Member(resultType, "Failure"),
-                    FailureReturnExpression("MissingHandler",
-                        new Constant($"No {dependency.InterfaceName} is wired for {entity.Name}.{policyName}."),
-                        new Constant($"{entity.Name}.{policyName}"))))])));
-        }
         var x = new Variable("x");
         Node BuildKeyPredicate(Node row) => declaredKey is { Count: > 0 }
             ? DeclaredKeyPredicate(declaredKey, keySpecs.Select(spec => (spec.ParamName, spec.Type, spec.Property!)).ToList(), row)
@@ -1649,9 +1634,6 @@ public sealed partial class MinimalApiGenerator {
 
     private sealed record ContractDependency(string InterfaceName, string ParameterName, string FieldName, bool Required);
 
-    private bool NeedsAccessNullGuard(ContractDependency dependency) =>
-        !dependency.Required && CrossDomainPlan.IsAccessInterface(dependency.InterfaceName);
-
     private static Node DeclaredKeyPredicate(
         IReadOnlyList<Property> keyProperties, IReadOnlyList<(string ParamName, Node Type, Property Property)> specs, Node row) {
         Node? predicate = null;
@@ -1710,8 +1692,7 @@ public sealed partial class MinimalApiGenerator {
                     parameterName = parameter.Name + suffix++;
                 result[interfaceName] = new ContractDependency(
                     interfaceName, parameterName, "_" + parameterName,
-                    CrossDomainPlan.IsAccessInterface(interfaceName)
-                    && _analysis.GetMetadata<Poly.Extensions.Http.HttpSurfaceMetadata>(_domain) is null);
+                    CrossDomainPlan.IsAccessInterface(interfaceName));
             }
         }
         return result;

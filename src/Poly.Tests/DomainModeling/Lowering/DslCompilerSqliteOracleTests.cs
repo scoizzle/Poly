@@ -28,6 +28,11 @@ public class DslCompilerSqliteOracleTests {
     private static Compiler CompilerWithHttpHost() =>
         new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds).AddHostId("http");
 
+    private static string HostSource(Compiler.CompileResult result) =>
+        string.Join("\n", result.Files!
+            .Where(file => file.FileName == "Program.cs" || file.FileName.EndsWith("Dtos.cs", StringComparison.Ordinal))
+            .Select(file => file.Source));
+
     // The product catalog already carries sqlite; a catalog lacking that id is the only place a
     // caller-supplied SqliteLibrary instance can still load. Compose the other product libraries
     // so the DbContext contributor and C# host target still emit.
@@ -72,7 +77,7 @@ public class DslCompilerSqliteOracleTests {
 
         // #588: every settable property is a create-DTO member, so an omitted optional value keeps
         // its authored meaning. Only a Required slot is [Required].
-        var prog = result.Files!.Single(f => f.FileName == "Program.cs").Source;
+        var prog = HostSource(result);
         await Assert.That(prog).Contains("[Required]\n    public string? Name { get; init; }");
         await Assert.That(prog).Contains("public string? Note { get; init; }");
         await Assert.That(prog).Contains("public long? Qty { get; init; }");
@@ -254,7 +259,7 @@ public class DslCompilerSqliteOracleTests {
             """, CompileMode.All, DbmsPack.Generic);
         await Assert.That(result.Success).IsTrue();
 
-        var prog = result.Files!.Single(f => f.FileName == "Program.cs").Source;
+        var prog = HostSource(result);
         var handlers = result.Files!.Single(f => f.FileName == "DemoHandlers.cs").Source;
         await Assert.That(prog).Contains("await actions.CreateAsync(dto.Name!)");
         await Assert.That(handlers).Contains("Box.Create(name");
@@ -277,7 +282,7 @@ public class DslCompilerSqliteOracleTests {
             """, CompileMode.All, DbmsPack.Generic);
         await Assert.That(result.Success).IsTrue();
 
-        var prog = result.Files!.Single(f => f.FileName == "Program.cs").Source;
+        var prog = HostSource(result);
         // Enum type maps to its own CLR name (Genre) with the allowed-value union declared
         // via [EnumDataType] — not excluded by entity-ness.
         await Assert.That(prog).Contains("public Demo.Genre? Genre { get; init; }");
@@ -314,7 +319,7 @@ public class DslCompilerSqliteOracleTests {
             """, CompileMode.All, DbmsPack.Generic);
         await Assert.That(result.Success).IsTrue();
 
-        var prog = result.Files!.Single(f => f.FileName == "Program.cs").Source;
+        var prog = HostSource(result);
         await Assert.That(prog).Contains("internal record RestockDto");
         await Assert.That(prog).Contains("[Range(0, 1000)]\n    public long Amount { get; init; }");
         // An action with no constrained target emits no [Range] on its params.
@@ -330,7 +335,7 @@ public class DslCompilerSqliteOracleTests {
             }
             """, CompileMode.All, DbmsPack.Generic);
         await Assert.That(result2.Success).IsTrue();
-        var prog2 = result2.Files!.Single(f => f.FileName == "Program.cs").Source;
+        var prog2 = HostSource(result2);
         await Assert.That(prog2).Contains("internal record RenameDto");
         await Assert.That(prog2).DoesNotContain("[Range");
     }
@@ -360,7 +365,7 @@ public class DslCompilerSqliteOracleTests {
             """, CompileMode.All, DbmsPack.Generic);
         await Assert.That(result.Success).IsTrue();
 
-        var prog = result.Files!.Single(f => f.FileName == "Program.cs").Source;
+        var prog = HostSource(result);
         // Entity DTO: declared + length.
         await Assert.That(prog).Contains("[Required]\n    [MinLength(2)]\n    [MaxLength(50)]\n    public string? Title { get; init; }");
         // Entity DTO: declared pattern.
@@ -389,7 +394,7 @@ public class DslCompilerSqliteOracleTests {
             """, CompileMode.All, DbmsPack.Generic);
         await Assert.That(result.Success).IsTrue();
 
-        var prog = result.Files!.Single(f => f.FileName == "Program.cs").Source;
+        var prog = HostSource(result);
         await Assert.That(prog).Contains("internal record CategorizeDto\n{\n    [EnumDataType(typeof(Demo.Genre))]\n    public Demo.Genre Genre { get; init; }");
     }
 
@@ -424,7 +429,7 @@ public class DslCompilerSqliteOracleTests {
         await Assert.That(db).Contains("\\\"qty\\\" >= 0");
         await Assert.That(db).DoesNotContain("\\\"qty\\\" <= 0");
 
-        var prog = result.Files!.Single(f => f.FileName == "Program.cs").Source;
+        var prog = HostSource(result);
         // Open max caps at the CLR type bound (long.MaxValue, exactly), never 0.
         await Assert.That(prog).Contains("[Range(typeof(long), \"0\", \"9223372036854775807\")]");
         await Assert.That(prog).DoesNotContain("[Range(0, 0)]");
@@ -455,7 +460,7 @@ public class DslCompilerSqliteOracleTests {
             """, CompileMode.All, DbmsPack.Generic);
         await Assert.That(result.Success).IsTrue();
 
-        var prog = result.Files!.Single(f => f.FileName == "Program.cs").Source;
+        var prog = HostSource(result);
         await Assert.That(prog).Contains("internal record AdjustDto");
         await Assert.That(prog).DoesNotContain("[Range(0, 10)]\n    public long Amount");
     }
@@ -478,7 +483,7 @@ public class DslCompilerSqliteOracleTests {
             """, CompileMode.All, DbmsPack.Generic);
         await Assert.That(result.Success).IsTrue();
 
-        var prog = result.Files!.Single(f => f.FileName == "Program.cs").Source;
+        var prog = HostSource(result);
         await Assert.That(prog).Contains("[Range(1, 50)]\n    public long Qty { get; init; }");
     }
 }

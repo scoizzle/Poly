@@ -25,6 +25,7 @@ internal sealed class ActionEntryPlanPass : INodeAnalyzer {
         typeof(ResolvedTypeReferenceMetadata),
         typeof(PolicyReferenceMetadata),
         typeof(EntityStructureMetadata),
+        typeof(GuardComparisonMetadata),
         typeof(ActionInvariantMetadata),
         typeof(ActionPostconditionMetadata),
         typeof(ActionCapabilityMetadata),
@@ -110,7 +111,7 @@ internal sealed class ActionEntryPlanPass : INodeAnalyzer {
                     entity, action, domain, analysis, policy.Expression, actionParameters, enums);
                 actionPolicyClientOnly.Add(isClientOnly);
                 actionPolicyGuards.Add(ActionEntryPlanFacts.PolicyGuard(
-                    entity, action, policy, ActionEntryGuardKind.Policy, isClientOnly));
+                    entity, action, policy, ActionEntryGuardKind.Policy, isClientOnly, analysis));
             }
             var leadingClientCount = 0;
             while (leadingClientCount < actionPolicyClientOnly.Count && actionPolicyClientOnly[leadingClientCount])
@@ -148,7 +149,7 @@ internal sealed class ActionEntryPlanPass : INodeAnalyzer {
                             entity, action, policy, ActionEntryGuardKind.StagePolicy,
                             ActionEntryPlanFacts.IsClientOnlyArgumentGuard(
                                 entity, action, domain, analysis, policy.Expression, actionParameters, enums),
-                            stage.Name));
+                            analysis, stage.Name));
                     }
                 }
                 var validation = hasStageGate ? validationWithGate : validationWithoutGate;

@@ -64,8 +64,8 @@ public sealed partial class DbContextGenerator {
             };
         }
         else if (string.Equals(col.ClrTypeName, "DateTime", StringComparison.Ordinal)) {
-            chain = new Invoke(new Member(chain, "HasConversion"),
-                UtcToStore(col.IsRequired), UtcFromStore(col.IsRequired));
+            var converter = new Variable(UtcConverterFieldName(col.IsRequired));
+            chain = new Invoke(new Member(chain, "HasConversion"), converter, converter);
         }
         else if (_dialect.UsesTicksForDuration(col)
             || (_dialect.IsProviderNeutral && string.Equals(col.ClrTypeName, "TimeSpan", StringComparison.Ordinal))) {
@@ -104,6 +104,20 @@ public sealed partial class DbContextGenerator {
         return chain;
     }
 
+    private const string RequiredUtcConverterField = "_utcDateTimeConverter";
+    private const string OptionalUtcConverterField = "_nullableUtcDateTimeConverter";
+
+    private static string UtcConverterFieldName(bool nonNullable) =>
+        nonNullable ? RequiredUtcConverterField : OptionalUtcConverterField;
+
+    private static Node UtcConverterFieldType(bool nonNullable) {
+        var dateTime = nonNullable
+            ? (Node)new TypeReference("DateTime")
+            : new OptionalTypeReference(new TypeReference("DateTime"));
+        return new NamedTypeReference("System.Linq.Expressions.Expression",
+            TypeArguments: [new NamedTypeReference("System.Func", TypeArguments: [dateTime, dateTime])]);
+    }
+
     /// <summary>
     /// Writes a <c>DateTime</c> column as the instant it names and reads it back as <c>Utc</c>. The store keeps a
     /// clock time and no kind, so a value read back was <c>Unspecified</c> and the GET text lost its <c>Z</c> (#937).
@@ -111,13 +125,6 @@ public sealed partial class DbContextGenerator {
     /// <c>Now</c> is one UTC clock, so an absent marker means that same clock.
     /// </summary>
     private static Node UtcToStore(bool nonNullable) {
-        var v = new Parameter("v");
-        var value = nonNullable ? (Node)v : new Member(v, "Value");
-        return new Lambda([v], nonNullable ? ToUtc(value) : WhenPresent(v, ToUtc(value)));
-    }
-
-    /// <summary>The other half of <see cref="UtcToStore"/>: the value a stored <c>DateTime</c> column reads as.</summary>
-    private static Node UtcFromStore(bool nonNullable) {
         var v = new Parameter("v");
         var value = nonNullable ? (Node)v : new Member(v, "Value");
         return new Lambda([v], nonNullable ? ToUtc(value) : WhenPresent(v, ToUtc(value)));

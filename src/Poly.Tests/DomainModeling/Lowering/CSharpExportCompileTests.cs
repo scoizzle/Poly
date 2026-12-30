@@ -275,9 +275,11 @@ public sealed class CSharpExportCompileTests {
         await Assert.That(e.Methods("Order", "CreateLines").Single().DeclaredAccessibility).IsEqualTo(Accessibility.Internal);
         await Assert.That(e.Methods("Order", "AddLine").Single().DeclaredAccessibility).IsEqualTo(Accessibility.Public);
         var db = DbContextText(e);
-        await Assert.That(db).Contains("b.HasMany(e => e.Lines).WithOne()");
+        await Assert.That(db).Contains("modelBuilder.Entity<Order>().HasMany(e => e.Lines).WithOne()");
+        await Assert.That(db).DoesNotContain("b.HasMany(");
+        await Assert.That(db).Contains("b.Navigation(e => e.Lines).UsePropertyAccessMode(PropertyAccessMode.Field)");
         await Assert.That(db.IndexOf("HasMany(", StringComparison.Ordinal))
-            .IsLessThan(db.IndexOf("FindNavigation(\"Lines\")", StringComparison.Ordinal));
+            .IsLessThan(db.IndexOf("Navigation(e => e.Lines)", StringComparison.Ordinal));
         await Assert.That(e.Diagnostics).IsEmpty();
     }
 
@@ -302,7 +304,7 @@ public sealed class CSharpExportCompileTests {
             }
             """);
 
-        await Assert.That(DbContextText(e)).Contains("FindNavigation(\"Children\")");
+        await Assert.That(DbContextText(e)).Contains("b.Navigation(e => e.Children).UsePropertyAccessMode(PropertyAccessMode.Field)");
         await Assert.That(e.Diagnostics).IsEmpty();
     }
 
@@ -327,7 +329,8 @@ public sealed class CSharpExportCompileTests {
         await Assert.That(e.Type("Order").GetMembers("Receipt").Single().DeclaredAccessibility).IsEqualTo(Accessibility.Internal);
         await Assert.That(e.Methods("Order", "Create").Single().DeclaredAccessibility).IsEqualTo(Accessibility.Internal);
         await Assert.That(e.Methods("Order", "CreateReceipt").Single().DeclaredAccessibility).IsEqualTo(Accessibility.Internal);
-        await Assert.That(DbContextText(e)).Contains("b.HasOne(e => e.Receipt).WithMany()");
+        await Assert.That(DbContextText(e)).Contains("modelBuilder.Entity<Order>().HasOne(e => e.Receipt).WithMany()");
+        await Assert.That(DbContextText(e)).DoesNotContain("b.HasOne(");
         await Assert.That(e.Diagnostics).IsEmpty();
     }
 
@@ -357,7 +360,8 @@ public sealed class CSharpExportCompileTests {
         // #526: Create no longer takes the internal Line collection, so it exposes no internal type and stays public.
         await Assert.That(e.Methods("Order", "Create").Single().DeclaredAccessibility).IsEqualTo(Accessibility.Public);
         await Assert.That(e.Methods("Order", "CreateLines").Single().DeclaredAccessibility).IsEqualTo(Accessibility.Internal);
-        await Assert.That(DbContextText(e)).Contains("b.HasMany(e => e.Lines).WithOne()");
+        await Assert.That(DbContextText(e)).Contains("modelBuilder.Entity<Line>().HasOne<Order>().WithMany(i => i.Lines)");
+        await Assert.That(DbContextText(e)).DoesNotContain("b.HasMany(");
         await Assert.That(e.Diagnostics).IsEmpty();
     }
 
@@ -385,13 +389,13 @@ public sealed class CSharpExportCompileTests {
         await Assert.That(e.Type("Order").GetMembers("Lines")).IsEmpty();
         await Assert.That(e.Methods("Line", "Create").Single().DeclaredAccessibility).IsEqualTo(Accessibility.Internal);
         var db = DbContextText(e);
-        await Assert.That(db).Contains("b.HasOne(e => e.Order).WithMany()");
+        await Assert.That(db).Contains("modelBuilder.Entity<Line>().HasOne(e => e.Order).WithMany()");
         await Assert.That(e.Diagnostics).IsEmpty();
     }
 
-    // The predicate is exactly "owner public AND target internal": every other pairing prints and maps as before. The
-    // explicit mapping is the one inside the entity block (`b.HasMany(`); the relationship statements after the entity
-    // blocks (L-15b: `modelBuilder.Entity<T>().HasMany(`) are declared for every decided relationship.
+    // The predicate is exactly "owner public AND target internal": every other pairing prints and maps as before.
+    // A decided relationship is mapped once after the entity blocks (`modelBuilder.Entity<T>().HasMany(`); a
+    // printed-internal navigation does not add a second bare mapping inside the entity block.
     [Test]
     [Arguments("public entity", "public entity")]
     [Arguments("", "")]
@@ -446,7 +450,8 @@ public sealed class CSharpExportCompileTests {
 
         await Assert.That(e.Type("Order").GetMembers("Receipt").Single().DeclaredAccessibility).IsEqualTo(Accessibility.Internal);
         var db = DbContextText(e);
-        await Assert.That(db).Contains("b.HasOne(e => e.Receipt).WithMany()");
+        await Assert.That(db).Contains("modelBuilder.Entity<Order>().HasOne(e => e.Receipt).WithMany()");
+        await Assert.That(db).DoesNotContain("b.HasOne(");
         await Assert.That(db).DoesNotContain("b.HasMany(");
         await Assert.That(e.Diagnostics).IsEmpty();
     }

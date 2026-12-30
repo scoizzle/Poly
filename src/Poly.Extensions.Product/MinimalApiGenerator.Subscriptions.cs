@@ -400,6 +400,9 @@ public sealed partial class MinimalApiGenerator {
                 },
                 "CurrentValue");
         }
+        var optional = routeKey.Property?.Constraints.OfType<OptionalConstraint>().Any() == true;
+        if (string.Equals(routeKey.ClrType, "string", StringComparison.Ordinal))
+            return optional ? new SN.Coalesce(keyExpr, new Constant("")) : keyExpr;
         var text = new Invoke(
             new Member(new TypeReference("System.Convert"), "ToString"),
             keyExpr,
@@ -443,7 +446,7 @@ public sealed partial class MinimalApiGenerator {
             new NotEqual(cycleFailure, new Constant(null!)),
             new Block([new Return(new Invoke(
                 new Member(domainResultType, "Failure"),
-                new NullForgiving(cycleFailure)))])),
+                cycleFailure))])),
     ];
 
     private MethodDefinitionNode? BuildSubscriptionHandlerMethod(
@@ -650,17 +653,14 @@ public sealed partial class MinimalApiGenerator {
                 [loopResultVar, loopReceiverKeyVar, loopDeliveredVar, loopCycleFailureVar])));
 
         if (!EffectsAreReadOnly(entry.Effects)) {
-            var rowFailureVar = new Variable("failure") {
+            var rowFailureVar = new Variable("rowFailure") {
                 DeclaredType = new OptionalTypeReference(new NamedTypeReference("DomainFailure", "Poly.Runtime")),
             };
-            nodes.Add(new Block(
-                [
-                    new Assignment(rowFailureVar, SharedSaveCall(entity, new Constant(null!), new Variable("ct"))),
-                    new IfStatement(
-                        new NotEqual(rowFailureVar, new Constant(null!)),
-                        new Block([new Return(new Invoke(new Member(domainResultType, "Failure"), rowFailureVar))])),
-                ],
-                [rowFailureVar]));
+            locals.Add(rowFailureVar);
+            nodes.Add(new Assignment(rowFailureVar, SharedSaveCall(entity, new Constant(null!), new Variable("ct"))));
+            nodes.Add(new IfStatement(
+                new NotEqual(rowFailureVar, new Constant(null!)),
+                new Block([new Return(new Invoke(new Member(domainResultType, "Failure"), rowFailureVar))])));
         }
         nodes.Add(new Return(SuccessExpression(domainResultType, true)));
 

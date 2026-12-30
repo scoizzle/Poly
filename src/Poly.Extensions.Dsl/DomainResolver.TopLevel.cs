@@ -85,6 +85,10 @@ public sealed partial class DomainResolver {
         if (Current.Kind != TokenKind.Identifier || !PeekIs(TokenKind.Colon))
             return false;
         var kindTok = Peek(2);
+        if (Peek(3).Kind == TokenKind.Entity
+            || (Peek(3).Kind == TokenKind.LBrace
+                && !(kindTok.Kind == TokenKind.Identifier && kindTok.TextEquals("value"))))
+            return false; // typo like `X: entiy {` or removed `X: Base entity`
         if (kindTok.Kind is TokenKind.Text or TokenKind.NumberType or TokenKind.BooleanType) {
             ParseNamedConstrainedType(changes);
             return true;

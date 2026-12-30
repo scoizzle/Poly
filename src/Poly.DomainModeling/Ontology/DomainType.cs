@@ -17,17 +17,37 @@ public sealed record TypeResolutionIssue(string Code, string Message);
 /// resolution diagnostic that analysis reports at the owning node.
 /// </summary>
 public sealed record DomainTypeReference(string TypeName) : DomainObject {
+    private readonly TypeReferenceExtras? _extras;
+
+    private sealed record TypeReferenceExtras(
+        string? NamedType = null,
+        string? ReferenceOwner = null,
+        string? ReferenceMember = null,
+        TypeResolutionIssue? Issue = null);
+
     /// <summary>The authored named constrained type name, when used as one.</summary>
-    public string? NamedType { get; init; }
+    public string? NamedType {
+        get => _extras?.NamedType;
+        init => _extras = (_extras ?? new TypeReferenceExtras()) with { NamedType = value };
+    }
 
     /// <summary>The authored owner entity of a property reference (<c>Owner.Property</c>).</summary>
-    public string? ReferenceOwner { get; init; }
+    public string? ReferenceOwner {
+        get => _extras?.ReferenceOwner;
+        init => _extras = (_extras ?? new TypeReferenceExtras()) with { ReferenceOwner = value };
+    }
 
     /// <summary>The authored member of a property reference (<c>Owner.Property</c>).</summary>
-    public string? ReferenceMember { get; init; }
+    public string? ReferenceMember {
+        get => _extras?.ReferenceMember;
+        init => _extras = (_extras ?? new TypeReferenceExtras()) with { ReferenceMember = value };
+    }
 
     /// <summary>A resolution diagnostic recorded during normalization, reported by analysis.</summary>
-    public TypeResolutionIssue? Issue { get; init; }
+    public TypeResolutionIssue? Issue {
+        get => _extras?.Issue;
+        init => _extras = (_extras ?? new TypeReferenceExtras()) with { Issue = value };
+    }
 
     /// <summary>True when this reference was authored as a property reference.</summary>
     public bool IsPropertyReference => ReferenceOwner is not null;

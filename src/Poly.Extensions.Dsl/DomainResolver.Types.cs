@@ -50,13 +50,15 @@ public sealed partial class DomainResolver {
         if (reference.ReferenceOwner is not null) {
             if (reference.ReferenceMember is null
                 || !_entityPropertyTypeHints.TryGetValue(
-                    $"{reference.ReferenceOwner}.{reference.ReferenceMember}", out var propertyHint))
+                    (reference.ReferenceOwner, reference.ReferenceMember), out var propertyHint))
                 return null;
             name = propertyHint;
         }
         else {
             name = reference.TypeName;
         }
+        if (_namedTypeBaseNames.Count == 0)
+            return name;
         var seen = new HashSet<string>(StringComparer.Ordinal);
         while (_namedTypeBaseNames.TryGetValue(name, out var baseName) && baseName is not null && seen.Add(name))
             name = baseName;

@@ -46,7 +46,8 @@ public sealed partial class DomainResolver : DslCursor {
     private readonly HashSet<string> _valueTypeNames = new(StringComparer.Ordinal);
     private readonly HashSet<string> _namedTypeNames = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string?> _namedTypeBaseNames = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, string> _entityPropertyTypeHints = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string Entity, string Property), string> _entityPropertyTypeHints = new();
+    private bool _hasPropertyReferences;
     // Imported public entity names are navigation targets for cross-domain direct relationships,
     // not value/property types: a stored reference is the exported <Entity>Ref or the key scalar.
     private readonly HashSet<string> _importedEntityNames = new(StringComparer.Ordinal);
@@ -259,15 +260,30 @@ public sealed partial class DomainResolver : DslCursor {
         }
 
         var tokens = _tree.Tokens;
+        for (var i = _tree.HeaderEnd; i + 3 < tokens.Count; i++) {
+            if (tokens[i].Kind == TokenKind.Identifier && tokens[i + 1].Kind == TokenKind.Colon
+                && tokens[i + 2].Kind == TokenKind.Identifier && tokens[i + 3].Kind == TokenKind.Dot) {
+                _hasPropertyReferences = true;
+                break;
+            }
+        }
         var depth = 0;
         for (var i = _tree.HeaderEnd; i + 2 < tokens.Count; i++) {
             var head = tokens[i];
             if (head.Kind == TokenKind.LBrace) { depth++; continue; }
             if (head.Kind == TokenKind.RBrace) { if (depth > 0) depth--; continue; }
-            if (depth != 0)
-                continue;
             var second = tokens[i + 1];
             var third = tokens[i + 2];
+            if (depth != 0) {
+                // A contract block may declare value types; forward references to them must
+                // keep resolving before they are parsed. Other body members are not top-level
+                // type declarations.
+                if (head.Kind == TokenKind.Identifier && second.Kind == TokenKind.Colon
+                    && third.Kind == TokenKind.Identifier && third.TextEquals("value")
+                    && i + 3 < tokens.Count && tokens[i + 3].Kind == TokenKind.LBrace)
+                    _valueTypeNames.Add(head.Name());
+                continue;
+            }
             if (head.Kind == TokenKind.Public
                 && second.Kind == TokenKind.Identifier
                 && third.Kind == TokenKind.Colon) {

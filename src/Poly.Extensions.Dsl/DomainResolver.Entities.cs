@@ -403,8 +403,10 @@ public sealed partial class DomainResolver {
         changes.Add(new AddPropertyToEntityChange(_currentEntityName,
             new Property(name, typeRef, [])));
         var hint = TypeHint(typeRef);
-        if (hint is not null)
-            _entityPropertyTypeHints[$"{_currentEntityName}.{name}"] = hint;
+        if (_hasPropertyReferences && hint is not null && hint is not ("Text" or "String" or "Boolean" or "Bool"
+            or "Decimal" or "Float" or "Double" or "Float32" or "Date" or "Time"
+            or "DateTime" or "Timestamp" or "Duration" or "TimeSpan" or "Uuid" or "Guid" or "Binary"))
+            _entityPropertyTypeHints[(_currentEntityName, name)] = hint;
         ParsePropertyTail(name, hint, changes);
     }
 
@@ -416,7 +418,7 @@ public sealed partial class DomainResolver {
     /// (identifier args / trailing <c>:</c>) is left for the entity body loop.
     /// </summary>
     private void ParsePropertyTail(string propertyName, string? typeName, List<DomainChange> changes) {
-        var termKeywords = new HashSet<string>(StringComparer.Ordinal);
+        HashSet<string>? termKeywords = null;
         while (IsConstraint(Current.Kind)
                || IsPrefixedConstraint()
                || (Current.Kind == TokenKind.Identifier && PeekIs(TokenKind.LParen))) {
@@ -432,7 +434,8 @@ public sealed partial class DomainResolver {
             // Annotation-shaped identifier(…) — grammar match or fail-closed RD (GI-5).
             if (TryParseRegisteredAnnotation(FacetTargets.Property, out var facet)) {
                 ValidateTermFacet(
-                    facet, termKeywords, $"property '{_currentEntityName}.{propertyName}'", allowTerm: false);
+                    facet, termKeywords ??= new HashSet<string>(StringComparer.Ordinal),
+                    $"property '{_currentEntityName}.{propertyName}'", allowTerm: false);
                 changes.Add(new AddFacetToPropertyChange(
                     _currentEntityName, propertyName, facet));
                 continue;

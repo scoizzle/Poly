@@ -27,18 +27,20 @@ public sealed partial class DomainResolver {
             var paramName = ExpectIdentifier(TokenKind.Identifier, "parameter name");
             Expect(TokenKind.Colon);
             var paramType = ParseTypeReference();
-            var constraints = new List<Constraint>();
+            var constraints = Array.Empty<Constraint>();
             if (IsConstraint(Current.Kind) || IsPrefixedConstraint()) {
                 if (!IsNamedOrReferenceType(paramType))
                     throw Error(
                         $"Action parameter '{paramName}' cannot carry a constraint " +
                         $"('{Shown(Current)}'). Constrain the target property, or guard the assign, instead.");
                 var hint = TypeHint(paramType);
+                var authored = new List<Constraint>();
                 while (IsConstraint(Current.Kind) || IsPrefixedConstraint()) {
                     var constraint = ParseConstraint(hint);
                     if (constraint is not null)
-                        constraints.Add(constraint);
+                        authored.Add(constraint);
                 }
+                constraints = authored.ToArray();
             }
             list.Add(new Property(paramName, paramType, constraints));
         });

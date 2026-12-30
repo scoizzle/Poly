@@ -94,6 +94,7 @@ public sealed class GuardSqlPass : INodeAnalyzer {
         void PublishAction(Entity entity, Action action) {
             var entryPlan = context.RequireMetadata<ActionEntryPlanMetadata>(action).Plan;
             var parameters = BuildParameters(action, env);
+            var bindings = env.Bind(parameters);
             var translations = new List<SqlGuardTranslation>();
             var seenTranslations = new HashSet<TranslationIdentity>();
             var actionGuards = new List<SqlGuardGuardPlan>();
@@ -111,7 +112,7 @@ public sealed class GuardSqlPass : INodeAnalyzer {
             SqlGuardTranslation RootPredicate(DomainExpression expression) {
                 if (rootPredicates.TryGetValue(expression, out var cached))
                     return cached;
-                var result = env.TranslatePredicate(entity.Name, expression, targetEntityName: null, parameters);
+                var result = env.TranslatePredicate(entity.Name, expression, targetEntityName: null, parameters, bindings: bindings);
                 rootPredicates.Add(expression, result);
                 return result;
             }
@@ -136,14 +137,41 @@ public sealed class GuardSqlPass : INodeAnalyzer {
                 }
             }
 
-            // Collect every subexpression occurrence in its owning entity scope so GuardCollection's
-            // predicate/value lookups are cached decisions, not emit-time retranslation.
-            var occurrences = new List<(DomainExpression Expression, Entity Scope)>();
-            var seenOccurrences = new HashSet<TranslationIdentity>();
-            void AddOccurrence(DomainExpression expression, Entity scope) {
-                if (seenOccurrences.Add(new TranslationIdentity(scope.Name, SqlGuardTranslationKind.Predicate, expression)))
-                    occurrences.Add((expression, scope));
+            // Publish only the expression translations QueryLoadPlanPass actually queries: collection
+            // quantifier bodies (and their flattened conjunction conjuncts) at the item scope, and the
+            // non-Count operand of a root-level Count comparison. Guard/fact/policy decisions are
+            // already published on Guards/Facts/Policies, so translating every subexpression here was
+            // pure allocation and dominated this pass.
+            var collectionTranslations = new List<(DomainExpression Expression, Entity Scope)>();
+            var countValueTranslations = new List<DomainExpression>();
+            var seenCollectionTranslations = new HashSet<TranslationIdentity>();
+            var seenCountValues = new HashSet<TranslationIdentity>();
+
+            void AddCollectionTranslation(DomainExpression expression, Entity scope) {
+                if (seenCollectionTranslations.Add(new TranslationIdentity(
+                        scope.Name, SqlGuardTranslationKind.Predicate, expression)))
+                    collectionTranslations.Add((expression, scope));
             }
+
+            void AddConjunctionLeaves(DomainExpression expression, Entity target) {
+                if (expression is not Poly.DomainModeling.Ontology.And)
+                    return;
+                foreach (var conjunct in FlattenConjuncts(expression))
+                    AddCollectionTranslation(conjunct, target);
+            }
+
+            void AddCountValueTranslation(DomainExpression expression) {
+                if (seenCountValues.Add(new TranslationIdentity(
+                        null, SqlGuardTranslationKind.Value, expression)))
+                    countValueTranslations.Add(expression);
+            }
+
+            void CollectQuantifier(DomainExpression body, Entity target, HashSet<string> activePolicies) {
+                AddCollectionTranslation(body, target);
+                AddConjunctionLeaves(body, target);
+                Collect(body, target, activePolicies);
+            }
+
             foreach (var guard in entryPlan.ActionPolicyGuards)
                 if (guard.Expression is not null)
                     Collect(guard.Expression, entity, new HashSet<string>(StringComparer.Ordinal));
@@ -156,14 +184,15 @@ public sealed class GuardSqlPass : INodeAnalyzer {
             foreach (var fact in entryPlan.AggregateCandidates)
                 Collect(fact.Expression, entity, new HashSet<string>(StringComparer.Ordinal));
 
-            foreach (var (expression, scope) in occurrences) {
+            var itemSubject = new Parameter(SqlGuardPlan.CanonicalItemParameterName);
+            foreach (var (expression, scope) in collectionTranslations) {
                 var predicate = env.TranslatePredicate(
-                    entity.Name, expression, scope.Name, parameters, new Parameter(SqlGuardPlan.CanonicalItemParameterName));
+                    entity.Name, expression, scope.Name, parameters, itemSubject, bindings);
                 AddTranslation(predicate);
-                if (ReferenceEquals(scope, entity)) {
-                    var value = env.TranslateValue(entity.Name, expression, parameters);
-                    AddTranslation(value);
-                }
+            }
+            foreach (var expression in countValueTranslations) {
+                var value = env.TranslateValue(entity.Name, expression, parameters, bindings: bindings);
+                AddTranslation(value);
             }
 
             var actionPath = DomainElementPath.Resolve(domain, action);
@@ -223,7 +252,7 @@ public sealed class GuardSqlPass : INodeAnalyzer {
 
             (SqlGuardValue? Value, SqlGuardRefusal? Refusal) TranslateFact(Entity rootEntity, ActionAggregateFact fact) {
                 if (fact.Kind != ActionAggregateFactKind.ReferenceScalar) {
-                    var factTranslation = env.TranslateValue(rootEntity.Name, fact.Expression, parameters);
+                    var factTranslation = env.TranslateValue(rootEntity.Name, fact.Expression, parameters, bindings: bindings);
                     return (factTranslation.Value, factTranslation.Refusal);
                 }
                 var relationship = rootEntity.Navigations.FirstOrDefault(navigation =>
@@ -255,35 +284,41 @@ public sealed class GuardSqlPass : INodeAnalyzer {
                 var subject = new Member(new Variable(SqlGuardPlan.RootSubjectName),
                     DomainTypeMapping.ToPascalCase(fact.RelationshipName));
                 var referenceTranslation = env.TranslateValue(
-                    target.Name, expression, parameters, rootSubject: subject);
+                    target.Name, expression, parameters, rootSubject: subject, bindings: bindings);
                 return (referenceTranslation.Value, referenceTranslation.Refusal);
             }
 
             void Collect(DomainExpression expression, Entity scope, HashSet<string> activePolicies) {
-                AddOccurrence(expression, scope);
                 switch (expression) {
                     case AnyExpr any when RelationshipTarget(scope, any.RelationshipName) is { } target:
-                        Collect(any.Body, target, activePolicies);
+                        CollectQuantifier(any.Body, target, activePolicies);
                         return;
                     case NoneExpr none when RelationshipTarget(scope, none.RelationshipName) is { } target:
-                        Collect(none.Body, target, activePolicies);
+                        CollectQuantifier(none.Body, target, activePolicies);
                         return;
                     case AllExpr all when RelationshipTarget(scope, all.RelationshipName) is { } target:
-                        Collect(all.Body, target, activePolicies);
+                        CollectQuantifier(all.Body, target, activePolicies);
                         return;
                     case CountExpr count when RelationshipTarget(scope, count.RelationshipName) is { } target:
                         if (count.Body is not null)
-                            Collect(count.Body, target, activePolicies);
+                            CollectQuantifier(count.Body, target, activePolicies);
                         return;
                     case SumExpr:
                         return;
+                    case Comparison comparison when ReferenceEquals(scope, entity):
+                        if (comparison.Left is CountExpr leftCount
+                            && IsCollectionNavigation(scope, leftCount.RelationshipName))
+                            AddCountValueTranslation(comparison.Right);
+                        else if (comparison.Right is CountExpr rightCount
+                            && IsCollectionNavigation(scope, rightCount.RelationshipName))
+                            AddCountValueTranslation(comparison.Left);
+                        break;
                     case RelationshipNavigation navigation: {
                             var relationship = scope.Navigations.FirstOrDefault(n =>
                                 string.Equals(n.Name, navigation.RelationshipName, StringComparison.Ordinal));
                             if (relationship is null || relationship.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany)
                                 return;
-                            if (domain.Types.OfType<Entity>().FirstOrDefault(e =>
-                                    string.Equals(e.Name, relationship.Target.TypeName, StringComparison.Ordinal)) is { } target)
+                            if (env.FindEntity(relationship.Target.TypeName) is { } target)
                                 Collect(navigation.TargetProperty, target, activePolicies);
                             return;
                         }
@@ -314,10 +349,10 @@ public sealed class GuardSqlPass : INodeAnalyzer {
                             return;
                         }
                     default:
-                        foreach (var child in expression.Children.OfType<DomainExpression>())
-                            Collect(child, scope, activePolicies);
-                        return;
+                        break;
                 }
+                foreach (var child in expression.Children.OfType<DomainExpression>())
+                    Collect(child, scope, activePolicies);
             }
         }
 
@@ -384,8 +419,7 @@ public sealed class GuardSqlPass : INodeAnalyzer {
                             if (relationship is not null) {
                                 AddPath(path);
                                 if (relationship.Cardinality is not (RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany)
-                                    && domain.Types.OfType<Entity>().FirstOrDefault(e =>
-                                        string.Equals(e.Name, relationship.Target.TypeName, StringComparison.Ordinal)) is { } target)
+                                    && env.FindEntity(relationship.Target.TypeName) is { } target)
                                     Walk(target, navigation.TargetProperty, path, activePolicies);
                             }
                             return;
@@ -440,11 +474,25 @@ public sealed class GuardSqlPass : INodeAnalyzer {
         Entity? RelationshipTarget(Entity scope, string name) {
             var target = scope.Navigations.FirstOrDefault(n =>
                 string.Equals(n.Name, name, StringComparison.Ordinal))?.Target.TypeName;
-            return target is null
-                ? null
-                : domain.Types.OfType<Entity>().FirstOrDefault(e =>
-                    string.Equals(e.Name, target, StringComparison.Ordinal));
+            return target is null ? null : env.FindEntity(target);
         }
+
+        bool IsCollectionNavigation(Entity scope, string name) =>
+            scope.Navigations.FirstOrDefault(n =>
+                string.Equals(n.Name, name, StringComparison.Ordinal)) is {
+                Cardinality: RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany,
+            };
+    }
+
+    private static IEnumerable<DomainExpression> FlattenConjuncts(DomainExpression expression) {
+        if (expression is Poly.DomainModeling.Ontology.And and) {
+            foreach (var left in FlattenConjuncts(and.Left))
+                yield return left;
+            foreach (var right in FlattenConjuncts(and.Right))
+                yield return right;
+            yield break;
+        }
+        yield return expression;
     }
 
     private static List<SqlGuardParameter> BuildParameters(Action action, Environment env) {
@@ -510,7 +558,15 @@ public sealed class GuardSqlPass : INodeAnalyzer {
             HashCode.Combine(TargetEntityName, Kind, System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(Expression));
     }
 
+    private sealed record ParameterBindings(
+        IReadOnlyDictionary<string, SqlGuardValue> Values,
+        IReadOnlyDictionary<string, Entity> Entities);
+
     private sealed class Environment {
+        private static readonly IReadOnlyDictionary<string, SqlGuardValue> EmptyValues =
+            new Dictionary<string, SqlGuardValue>(StringComparer.Ordinal);
+        private static readonly IReadOnlyDictionary<string, Entity> EmptyEntities =
+            new Dictionary<string, Entity>(StringComparer.Ordinal);
         private readonly IReadOnlyDictionary<string, StorageEntity> _storageLookup;
         private readonly IReadOnlyDictionary<string, EnumType> _enums;
         private readonly IReadOnlyDictionary<string, Entity> _entities;
@@ -530,6 +586,14 @@ public sealed class GuardSqlPass : INodeAnalyzer {
         public INodeMetadataProvider Analysis { get; }
         public TypeMappingRegistry TypeMaps { get; }
         public IReadOnlyDictionary<string, EnumType> Enums => _enums;
+
+        public Entity? FindEntity(string name) =>
+            _entities.TryGetValue(name, out var entity) ? entity : null;
+
+        public ParameterBindings Bind(IReadOnlyList<SqlGuardParameter> parameters) {
+            var (values, entities) = ParameterValues(parameters);
+            return new ParameterBindings(values, entities);
+        }
 
         public (Dictionary<string, SqlGuardValue> Values, Dictionary<string, Entity> Entities) ParameterValues(
             IReadOnlyList<SqlGuardParameter> parameters) {
@@ -552,10 +616,9 @@ public sealed class GuardSqlPass : INodeAnalyzer {
         }
 
         public SqlGuardTranslation TranslatePredicate(string rootEntityName, DomainExpression expression,
-            string? targetEntityName, IReadOnlyList<SqlGuardParameter>? parameters = null, Node? targetSubject = null) {
-            var (values, entities) = parameters is null
-                ? (new Dictionary<string, SqlGuardValue>(), new Dictionary<string, Entity>())
-                : ParameterValues(parameters);
+            string? targetEntityName, IReadOnlyList<SqlGuardParameter>? parameters = null, Node? targetSubject = null,
+            ParameterBindings? bindings = null) {
+            var (values, entities) = ResolveBindings(parameters, bindings);
             var rootSubject = new Variable(SqlGuardPlan.RootSubjectName);
             try {
                 var translator = NewTranslator(rootEntityName, rootSubject, values, entities);
@@ -572,10 +635,9 @@ public sealed class GuardSqlPass : INodeAnalyzer {
         }
 
         public SqlGuardTranslation TranslateValue(string rootEntityName, DomainExpression expression,
-            IReadOnlyList<SqlGuardParameter>? parameters = null, Node? rootSubject = null) {
-            var (values, entities) = parameters is null
-                ? (new Dictionary<string, SqlGuardValue>(), new Dictionary<string, Entity>())
-                : ParameterValues(parameters);
+            IReadOnlyList<SqlGuardParameter>? parameters = null, Node? rootSubject = null,
+            ParameterBindings? bindings = null) {
+            var (values, entities) = ResolveBindings(parameters, bindings);
             rootSubject ??= new Variable(SqlGuardPlan.RootSubjectName);
             try {
                 var translator = NewTranslator(rootEntityName, rootSubject, values, entities);
@@ -587,6 +649,16 @@ public sealed class GuardSqlPass : INodeAnalyzer {
                 return new SqlGuardTranslation(
                     rootEntityName, null, SqlGuardTranslationKind.Value, expression, null, null, ex.Refusal);
             }
+        }
+
+        private (IReadOnlyDictionary<string, SqlGuardValue> Values, IReadOnlyDictionary<string, Entity> Entities)
+            ResolveBindings(IReadOnlyList<SqlGuardParameter>? parameters, ParameterBindings? bindings) {
+            if (bindings is not null)
+                return (bindings.Values, bindings.Entities);
+            if (parameters is null)
+                return (EmptyValues, EmptyEntities);
+            var (values, entities) = ParameterValues(parameters);
+            return (values, entities);
         }
 
         private GuardSqlTranslator NewTranslator(

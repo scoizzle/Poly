@@ -2407,6 +2407,22 @@ a producer does not, and no project references another domain's project, entitie
 `poly simulate <dir> --steps <json>` runs the deterministic multi-domain simulator from the CLI
 (see section 15).
 
+When the workspace has at least one `uses http` domain, the build also writes at `<out>/` (no flag
+needed): `ApiContract/operations.json` (versioned operation manifest: `version` 1, namespace
+`Poly.Generated.Client`, ordered-property types and operations with `operationId`, `domain`,
+`method`, `path`, `pathParameters`, `request`, `response`, `successStatus`, `errors` for
+400/401/403/404/409/422/500 and `notFoundNull`), `ApiContract/openapi.json` (OpenAPI 3.1.0; when
+two domains mount the same method and path the document is split into per-domain
+`ApiContract/openapi.<Domain>.json` so keys stay unique), and `ApiClient/` (a `net11.0`
+`PolyApiClient` project with `ApiContracts.g.cs` and `ApiClient.g.cs` in namespace
+`Poly.Generated.Client`, an injected `HttpClient`, a `CancellationToken` on every method,
+`JsonSerializerDefaults.Web` with `JsonStringEnumConverter` matching the host's enum wire format,
+framework types written `global::`-qualified so domain type names cannot shadow them, and
+`PolyApiException(StatusCode, Problem)`; a detail route returns null on 404 only for the declared
+`notFoundNull` stable problem code, which the generated detail routes emit as the `Problem`
+extension `code`). These files are deterministic, tracked in `poly-workspace.manifest`, and
+`PolyWorkspace.slnx` lists `ApiClient/ApiClient.csproj`.
+
 The written project targets `net11.0`, is a web project when the domain has an HTTP host
 (`Program.cs`), and references the packages the loaded libraries declare — `Microsoft.EntityFrameworkCore.Sqlite` and
 `SQLitePCLRaw.lib.e_sqlite3` for `sqlite`, `Microsoft.EntityFrameworkCore.SqlServer` for

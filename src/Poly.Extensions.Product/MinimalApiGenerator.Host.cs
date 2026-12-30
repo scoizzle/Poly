@@ -1,12 +1,11 @@
-using Poly.Extensions.Http;
-using Poly.Extensions.Storage;
-using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Compile;
 using Poly.Extensions.CSharp;
-
+using Poly.Extensions.Http;
+using Poly.Extensions.Storage;
 using Poly.Interpretation;
 namespace Poly.Extensions.Product;
 
@@ -71,14 +70,32 @@ public sealed partial class MinimalApiGenerator {
                 new Parameter("status", TypeReference.To(typeof(int))),
                 new Parameter("title", TypeReference.To(typeof(string))),
                 new Parameter("detail", new OptionalTypeReference(TypeReference.To(typeof(string))), new Constant(null!)),
+                new Parameter("code", new OptionalTypeReference(TypeReference.To(typeof(string))), new Constant(null!)),
             ],
-            Body: new Block(
+            Body: Stmts([
+                new IfStatement(
+                    new NotEqual(new Variable("code"), new Constant(null!)),
+                    Stmts([
+                        Init("extensions", new New(new TypeReference("Dictionary<string, object?>"))),
+                        new Assignment(
+                            new IndexAccess(new Variable("extensions"), new Constant("code")),
+                            new Variable("code")),
+                        new Return(new Invoke(
+                            new Member(new TypeReference("Results"), "Problem"),
+                            new Variable("detail"),
+                            new Constant(null!),
+                            new Variable("status"),
+                            new Variable("title"),
+                            new Constant(null!),
+                            new Variable("extensions"))),
+                    ])),
                 new Return(new Invoke(
                     new Member(new TypeReference("Results"), "Problem"),
                     new Variable("detail"),
                     new Constant(null!),
                     new Variable("status"),
-                    new Variable("title")))),
+                    new Variable("title"))),
+            ]),
             IsStatic: true));
     }
 
@@ -280,6 +297,13 @@ public sealed class MinimalApiHostArtifactContributor : IArtifactContributor {
                 DomainFailureStatusSupport.Source(),
                 nameof(MinimalApiHostArtifactContributor),
                 [httpTree.Descriptor.Id]));
+            catalog.DeclareType(HttpContractModel.ArtifactType, mayPointAt: []);
+            artifacts.Add(new Artifact(
+                new ArtifactDescriptor(
+                    ArtifactId.Create([domain.Name, "http-contract"], HttpContractModel.ArtifactType),
+                    HttpContractModel.Producer,
+                    []),
+                apiGen.BuildHttpContract(units, catalog)));
         }
         return ArtifactContribution.From(artifacts);
     }

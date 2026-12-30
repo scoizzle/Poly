@@ -1,0 +1,55 @@
+using Poly.DomainModeling.Compile;
+
+namespace Poly.Extensions.Product;
+
+/// <summary>The kind of a machine-readable HTTP contract type.</summary>
+public enum HttpContractTypeKind {
+    Record,
+    Enum,
+}
+
+/// <summary>One serialized property of an HTTP contract type.</summary>
+public sealed record HttpContractProperty(string Name, string Type, string? Default);
+
+/// <summary>One named type emitted by an HTTP contract.</summary>
+public sealed record HttpContractType(
+    string Domain,
+    string Name,
+    HttpContractTypeKind Kind,
+    IReadOnlyList<HttpContractProperty> Properties,
+    IReadOnlyList<string> Members);
+
+/// <summary>One path parameter of an HTTP contract operation.</summary>
+public sealed record HttpContractParameter(string Name, string Type);
+
+/// <summary>One HTTP operation with its request/response contract and stable not-found code.</summary>
+public sealed record HttpContractOperation(
+    string OperationId,
+    string Method,
+    string Path,
+    IReadOnlyList<HttpContractParameter> PathParameters,
+    string? Request,
+    string? Response,
+    int SuccessStatus,
+    string? NotFoundNullCode);
+
+/// <summary>The machine-readable HTTP contract of one domain.</summary>
+public sealed record HttpContractModel(
+    string Domain,
+    string Namespace,
+    IReadOnlyList<HttpContractType> Types,
+    IReadOnlyList<HttpContractOperation> Operations) {
+    /// <summary>The artifact type declared for HTTP contracts.</summary>
+    public const string ArtifactType = "http-contract";
+
+    /// <summary>The producer name recorded on the HTTP contract artifact.</summary>
+    public const string Producer = nameof(MinimalApiHostArtifactContributor);
+
+    /// <summary>Reads the HTTP contract for <paramref name="domainName"/> from <paramref name="catalog"/>, or null when absent.</summary>
+    public static HttpContractModel? FromCatalog(ArtifactCatalog catalog, string domainName) {
+        ArgumentNullException.ThrowIfNull(catalog);
+        ArgumentException.ThrowIfNullOrWhiteSpace(domainName);
+        var artifact = catalog.Find(ArtifactId.Create([domainName, "http-contract"], ArtifactType));
+        return artifact?.Payload as HttpContractModel;
+    }
+}

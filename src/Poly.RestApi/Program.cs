@@ -74,7 +74,7 @@ using (var scope = app.Services.CreateScope())
 
 app.MapGet("/api/books", async (LibraryDbContext db) => await db.Books.AsNoTracking().Select(row => new BookReadDto(row.Title, row.Author, row.ISBN, row.Pages, row.Genre)).ToListAsync().ConfigureAwait(false));
 
-app.MapGet("/api/books/{isbn}", async (string isbn, LibraryDbContext db) => (await db.Books.AsNoTracking().Where(row => row.ISBN == isbn).Select(row => new BookReadDto(row.Title, row.Author, row.ISBN, row.Pages, row.Genre)).FirstOrDefaultAsync().ConfigureAwait(false) is BookReadDto book ? Results.Ok(book) : StatusProblem(404, "Not Found")));
+app.MapGet("/api/books/{isbn}", async (string isbn, LibraryDbContext db) => (await db.Books.AsNoTracking().Where(row => row.ISBN == isbn).Select(row => new BookReadDto(row.Title, row.Author, row.ISBN, row.Pages, row.Genre)).FirstOrDefaultAsync().ConfigureAwait(false) is BookReadDto book ? Results.Ok(book) : StatusProblem(404, "Not Found", null, "library.book_not_found")));
 
 app.MapPost("/api/books", async (BookDto dto, LibraryDbContext db, BookActions actions) => {
     if (dto.ISBN != null && dto.ISBN.Contains("/"))
@@ -99,7 +99,7 @@ app.MapPost("/api/books", async (BookDto dto, LibraryDbContext db, BookActions a
 
 app.MapGet("/api/patrons", async (LibraryDbContext db) => await db.Patrons.AsNoTracking().Select(row => new PatronReadDto(row.Name, row.Email, row.MemberSince, row.Status, row.MaxItems, row.CurrentBorrowCount, row.OutstandingFines, row.Loans.Select(loan => new LoanReadDto(loan.Status, loan.CheckedOutAt, loan.DueDate, loan.ReturnedAt, loan.TimesRenewed, null!, null!, loan.CurrentStage)).ToList(), row.Fines.Select(fine => new FineReadDto(fine.Amount, fine.Reason, fine.DateIssued, fine.Paid, null!, fine.CurrentStage)).ToList(), row.CurrentStage)).ToListAsync().ConfigureAwait(false));
 
-app.MapGet("/api/patrons/{email}", async (string email, LibraryDbContext db) => (await db.Patrons.AsNoTracking().Where(row => row.Email == email).Select(row => new PatronReadDto(row.Name, row.Email, row.MemberSince, row.Status, row.MaxItems, row.CurrentBorrowCount, row.OutstandingFines, row.Loans.Select(loan => new LoanReadDto(loan.Status, loan.CheckedOutAt, loan.DueDate, loan.ReturnedAt, loan.TimesRenewed, null!, null!, loan.CurrentStage)).ToList(), row.Fines.Select(fine => new FineReadDto(fine.Amount, fine.Reason, fine.DateIssued, fine.Paid, null!, fine.CurrentStage)).ToList(), row.CurrentStage)).FirstOrDefaultAsync().ConfigureAwait(false) is PatronReadDto patron ? Results.Ok(patron) : StatusProblem(404, "Not Found")));
+app.MapGet("/api/patrons/{email}", async (string email, LibraryDbContext db) => (await db.Patrons.AsNoTracking().Where(row => row.Email == email).Select(row => new PatronReadDto(row.Name, row.Email, row.MemberSince, row.Status, row.MaxItems, row.CurrentBorrowCount, row.OutstandingFines, row.Loans.Select(loan => new LoanReadDto(loan.Status, loan.CheckedOutAt, loan.DueDate, loan.ReturnedAt, loan.TimesRenewed, null!, null!, loan.CurrentStage)).ToList(), row.Fines.Select(fine => new FineReadDto(fine.Amount, fine.Reason, fine.DateIssued, fine.Paid, null!, fine.CurrentStage)).ToList(), row.CurrentStage)).FirstOrDefaultAsync().ConfigureAwait(false) is PatronReadDto patron ? Results.Ok(patron) : StatusProblem(404, "Not Found", null, "library.patron_not_found")));
 
 app.MapPost("/api/patrons", async (PatronDto dto, LibraryDbContext db, PatronActions actions) => {
     if (dto.Email != null && dto.Email.Contains("/"))
@@ -120,7 +120,7 @@ app.MapPost("/api/patrons", async (PatronDto dto, LibraryDbContext db, PatronAct
 
 app.MapGet("/api/premiumpatrons", async (LibraryDbContext db) => await db.PremiumPatrons.AsNoTracking().Select(row => new PremiumPatronReadDto(row.Name, row.Email, row.RewardPoints, row.Tier, row.PriorityAccess)).ToListAsync().ConfigureAwait(false));
 
-app.MapGet("/api/premiumpatrons/{email}", async (string email, LibraryDbContext db) => (await db.PremiumPatrons.AsNoTracking().Where(row => row.Email == email).Select(row => new PremiumPatronReadDto(row.Name, row.Email, row.RewardPoints, row.Tier, row.PriorityAccess)).FirstOrDefaultAsync().ConfigureAwait(false) is PremiumPatronReadDto premiumPatron ? Results.Ok(premiumPatron) : StatusProblem(404, "Not Found")));
+app.MapGet("/api/premiumpatrons/{email}", async (string email, LibraryDbContext db) => (await db.PremiumPatrons.AsNoTracking().Where(row => row.Email == email).Select(row => new PremiumPatronReadDto(row.Name, row.Email, row.RewardPoints, row.Tier, row.PriorityAccess)).FirstOrDefaultAsync().ConfigureAwait(false) is PremiumPatronReadDto premiumPatron ? Results.Ok(premiumPatron) : StatusProblem(404, "Not Found", null, "library.premium_patron_not_found")));
 
 app.MapPost("/api/premiumpatrons", async (PremiumPatronDto dto, LibraryDbContext db, PremiumPatronActions actions) => {
     if (dto.Email != null && dto.Email.Contains("/"))
@@ -156,7 +156,7 @@ app.MapGet("/api/patrons/{email}/loans/{id}", async (string email, int id, Libra
     var __read = await db.Patrons.Where(__parent => __parent.Email == email).SelectMany(__parent => __parent.Loans).AsNoTracking().Where(row => Microsoft.EntityFrameworkCore.EF.Property<int>(row, "Id") == id).Join(db.Books, row => Microsoft.EntityFrameworkCore.EF.Property<int>(row, "BookId"), book => Microsoft.EntityFrameworkCore.EF.Property<int>(book, "Id"), (row, book) => new { Current = row, Book = book }).Select(row => new LoanReadDto(row.Current.Status, row.Current.CheckedOutAt, row.Current.DueDate, row.Current.ReturnedAt, row.Current.TimesRenewed, new BookReadDto(row.Book.Title, row.Book.Author, row.Book.ISBN, row.Book.Pages, row.Book.Genre), new PatronReadDto(row.Current.Borrower.Name, row.Current.Borrower.Email, row.Current.Borrower.MemberSince, row.Current.Borrower.Status, row.Current.Borrower.MaxItems, row.Current.Borrower.CurrentBorrowCount, row.Current.Borrower.OutstandingFines, row.Current.Borrower.Loans.Any(), false, row.Current.Borrower.CurrentStage), row.Current.CurrentStage)).FirstOrDefaultAsync().ConfigureAwait(false);
     if (__read == null)
     {
-        return StatusProblem(404, "Not Found");
+        return StatusProblem(404, "Not Found", null, "library.loan_not_found");
     }
     return Results.Ok(__read);
 });
@@ -174,7 +174,7 @@ app.MapGet("/api/patrons/{email}/fines/{id}", async (string email, int id, Libra
     var __read = await db.Patrons.Where(__parent => __parent.Email == email).SelectMany(__parent => __parent.Fines).AsNoTracking().Where(row => Microsoft.EntityFrameworkCore.EF.Property<int>(row, "Id") == id).Select(row => new FineReadDto(row.Amount, row.Reason, row.DateIssued, row.Paid, new PatronReadDto(row.Patron.Name, row.Patron.Email, row.Patron.MemberSince, row.Patron.Status, row.Patron.MaxItems, row.Patron.CurrentBorrowCount, row.Patron.OutstandingFines, false, row.Patron.Fines.Any(), row.Patron.CurrentStage), row.CurrentStage)).FirstOrDefaultAsync().ConfigureAwait(false);
     if (__read == null)
     {
-        return StatusProblem(404, "Not Found");
+        return StatusProblem(404, "Not Found", null, "library.fine_not_found");
     }
     return Results.Ok(__read);
 });
@@ -463,8 +463,14 @@ static IResult Problem(DomainFailure failure)
 }
 
 
-static IResult StatusProblem(int status, string title, string? detail = null)
+static IResult StatusProblem(int status, string title, string? detail = null, string? code = null)
 {
+    if (code != null)
+    {
+        var extensions = new Dictionary<string, object?>();
+        extensions["code"] = code;
+        return Results.Problem(detail, null, status, title, null, extensions);
+    }
     return Results.Problem(detail, null, status, title);
 }
 

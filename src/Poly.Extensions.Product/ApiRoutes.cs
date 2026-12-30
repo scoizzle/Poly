@@ -1,3 +1,5 @@
+using System.Text;
+
 using Poly.AbstractSyntax.Analysis;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
@@ -197,6 +199,29 @@ internal static class ApiRouteTable {
         return collisions.Contains(plain)
             ? $"{entity.Name}{DomainTypeMapping.ToPascalCase(actionName)}Dto"
             : plain;
+    }
+
+    /// <summary>The stable code a detail read returns when no row matches the route key.</summary>
+    internal static string NotFoundCode(string domainName, string entityName) =>
+        $"{domainName.ToLowerInvariant()}.{ToSnakeCase(entityName)}_not_found";
+
+    private static string ToSnakeCase(string name) {
+        if (string.IsNullOrEmpty(name))
+            return name;
+        var builder = new StringBuilder(name.Length + 4);
+        for (var i = 0; i < name.Length; i++) {
+            var current = name[i];
+            if (char.IsUpper(current)) {
+                if (i > 0 && (char.IsLower(name[i - 1]) || char.IsDigit(name[i - 1])
+                    || (i + 1 < name.Length && char.IsLower(name[i + 1]))))
+                    builder.Append('_');
+                builder.Append(char.ToLowerInvariant(current));
+            }
+            else {
+                builder.Append(current);
+            }
+        }
+        return builder.ToString();
     }
 
     private static (Entity Parent, string RelName)? AggregateParent(

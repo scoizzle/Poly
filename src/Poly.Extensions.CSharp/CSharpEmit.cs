@@ -1,9 +1,9 @@
 // C# emit path: module printing and contributed artifacts (moved out of DomainModeling).
 
 using Poly.AbstractSyntax;
-using Poly.Diagnostics;
 using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax.Nodes;
+using Poly.Diagnostics;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Meaning;
@@ -98,8 +98,125 @@ public static class CSharpEmit {
             "Poly.Runtime", RuntimeSupport.Types, null);
         var runtime = new CSharpWriter(simplifyGenerated: true).Write(unit);
         return runtime + WorkspaceTransactionSource() + RuntimeStorageSource(includeCrossDomainReadCache)
-            + (includeCrossDomainReadCache ? CrossDomainReadSource() : "") + DbContextSource();
+            + (includeCrossDomainReadCache ? CrossDomainReadSource() : "") + DbContextSource()
+            + PolyRuntimeTracingSource();
     }
+
+    /// <summary>
+    /// Built-in <c>System.Diagnostics.ActivitySource</c> tracing helpers for generated apps. No package
+    /// dependency: a host subscribes with OpenTelemetry <c>AddSource("Poly.Generated")</c> or a standard
+    /// <c>ActivityListener</c>.
+    /// </summary>
+    internal static string PolyRuntimeTracingSource() => """
+
+
+        /// <summary>Generated-app tracing on the built-in source "Poly.Generated"; subscribe with OpenTelemetry AddSource("Poly.Generated").</summary>
+        public static class PolyRuntimeTracing
+        {
+            public const string SourceName = "Poly.Generated";
+
+            public static System.Diagnostics.ActivitySource Source { get; } = new(SourceName);
+
+            public static System.Diagnostics.Activity? StartAction(string domain, string entity, string action) {
+                if (!Source.HasListeners())
+                    return null;
+                return Start(domain, entity, action, $"{entity}.{action}");
+            }
+
+            public static System.Diagnostics.Activity? StartCommit(string domain, string entity) {
+                if (!Source.HasListeners())
+                    return null;
+                return Start(domain, entity, "commit", $"commit.{entity}");
+            }
+
+            public static System.Diagnostics.Activity? StartCrossDomainCall(string domain, string entity, string action) {
+                if (!Source.HasListeners())
+                    return null;
+                return Start(domain, entity, action, $"call.{domain}.{entity}.{action}");
+            }
+
+            public static System.Diagnostics.Activity? StartSubscription(string domain, string entity, string subscriptionId) {
+                if (!Source.HasListeners())
+                    return null;
+                return Start(domain, entity, subscriptionId, $"subscription.{entity}.{subscriptionId}");
+            }
+
+            public static System.Diagnostics.Activity? StartOutboxDrain(string domain, string entity, string subscriptionId) {
+                if (!Source.HasListeners())
+                    return null;
+                return Start(domain, entity, subscriptionId, "outbox.drain");
+            }
+
+            private static System.Diagnostics.Activity? Start(string domain, string entity, string action, string name) {
+                var activity = Source.StartActivity(name);
+                if (activity is null)
+                    return null;
+                activity.SetTag("domain", domain);
+                activity.SetTag("entity", entity);
+                activity.SetTag("action", action);
+                return activity;
+            }
+
+            public static DomainResult Complete(System.Diagnostics.Activity? activity, DomainResult result) {
+                if (activity is null)
+                    return result;
+                if (result.IsSuccess) {
+                    activity.SetTag("outcome", "success");
+                } else {
+                    var outcome = result.Error!.Kind.ToString();
+                    activity.SetTag("outcome", outcome);
+                    activity.SetStatus(System.Diagnostics.ActivityStatusCode.Error, outcome);
+                }
+                return result;
+            }
+
+            public static DomainResult<T> Complete<T>(System.Diagnostics.Activity? activity, DomainResult<T> result) {
+                if (activity is null)
+                    return result;
+                if (result.IsSuccess) {
+                    activity.SetTag("outcome", "success");
+                } else {
+                    var outcome = result.Error!.Kind.ToString();
+                    activity.SetTag("outcome", outcome);
+                    activity.SetStatus(System.Diagnostics.ActivityStatusCode.Error, outcome);
+                }
+                return result;
+            }
+
+            public static void Complete(System.Diagnostics.Activity? activity, DomainFailure? failure) {
+                if (activity is null)
+                    return;
+                if (failure is null) {
+                    activity.SetTag("outcome", "success");
+                } else {
+                    var outcome = failure.Kind.ToString();
+                    activity.SetTag("outcome", outcome);
+                    activity.SetStatus(System.Diagnostics.ActivityStatusCode.Error, outcome);
+                }
+            }
+
+            public static void Complete(System.Diagnostics.Activity? activity, string? failureOutcome) {
+                if (activity is null)
+                    return;
+                if (failureOutcome is null) {
+                    activity.SetTag("outcome", "success");
+                } else {
+                    activity.SetTag("outcome", failureOutcome);
+                    activity.SetStatus(System.Diagnostics.ActivityStatusCode.Error, failureOutcome);
+                }
+            }
+
+            public static void Complete(System.Diagnostics.Activity? activity, System.Exception exception) {
+                if (activity is null)
+                    return;
+                var typeName = exception.GetType().FullName ?? exception.GetType().Name;
+                activity.SetTag("outcome", "exception");
+                activity.SetStatus(System.Diagnostics.ActivityStatusCode.Error, typeName);
+                activity.AddEvent(new System.Diagnostics.ActivityEvent("exception",
+                    tags: new System.Diagnostics.ActivityTagsCollection { { "exception.type", typeName } }));
+            }
+        }
+        """;
 
     /// <summary>The shared ambient transaction scope and provider connection matching for workspace hosts.</summary>
     internal static string WorkspaceTransactionSource() => """
@@ -1695,6 +1812,7 @@ public static class DomainSessionEmitExtensions {
                         + (includeCrossDomainReadCache ? CSharpEmit.CrossDomainReadSource() : "")
                         + CSharpEmit.DbContextSource();
                 }
+                runtimeSource += CSharpEmit.PolyRuntimeTracingSource();
                 files.Add(("Poly.Runtime.cs", runtimeSource));
                 catalog.Register(ContributedFile.Create(
                     domain, "Poly.Runtime.cs", runtimeSource, EmitProducer, [runtimeTree.Descriptor.Id]));
@@ -1906,9 +2024,9 @@ public static class DomainSessionEmitExtensions {
             for (var index = 0; index < properties.Count; index++) {
                 var property = properties[index];
                 if (property.Getter?.Body is not New {
-                        Type: NamedTypeReference { TypeName: "List", TypeArguments: [var elementType] },
-                        Arguments: [Member { Value: ThisReference, MemberName: var backingField }]
-                    })
+                    Type: NamedTypeReference { TypeName: "List", TypeArguments: [var elementType] },
+                    Arguments: [Member { Value: ThisReference, MemberName: var backingField }]
+                })
                     continue;
                 var viewField = backingField + "View";
                 if (fields?.Any(field => string.Equals(field.Name, viewField, StringComparison.Ordinal)) == true)
@@ -1976,12 +2094,12 @@ public static class DomainSessionEmitExtensions {
             var kept = new List<Node>(block.Nodes.Count);
             foreach (var node in block.Nodes) {
                 if (node is Assignment {
-                        Destination: Member { Value: ThisReference, MemberName: var fieldName },
-                        Value: New {
-                            Type: NamedTypeReference { TypeName: "List" or "System.Collections.Generic.List" },
-                            Arguments.Length: 0
-                        }
+                    Destination: Member { Value: ThisReference, MemberName: var fieldName },
+                    Value: New {
+                        Type: NamedTypeReference { TypeName: "List" or "System.Collections.Generic.List" },
+                        Arguments.Length: 0
                     }
+                }
                     && listFields.Contains(fieldName)) {
                     initialized.Add(fieldName);
                     continue;
@@ -2105,10 +2223,12 @@ public static class DomainSessionEmitExtensions {
             };
             return true;
         }
-        if (ifs.ThenBranch is Block { Variables.Count: 0, Nodes: [Assignment {
+        if (ifs.ThenBranch is Block {
+            Variables.Count: 0, Nodes: [Assignment {
                 Destination: Variable countDest,
                 Value: Poly.AbstractSyntax.Nodes.Add { LeftHandValue: var countLeft, RightHandValue: Constant { Value: 1L } }
-            }] }
+            }]
+        }
             && string.Equals(countDest.Name, name, StringComparison.Ordinal)
             && IsVariable(countLeft, name)
             && nodes[0] is Assignment { Value: Constant { Value: 0L } }) {

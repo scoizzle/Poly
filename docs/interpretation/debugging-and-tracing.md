@@ -160,6 +160,35 @@ Spans stay coarse: one per command/tool, document, stage, analysis pass and quer
 span is created per AST node; statement/call detail remains on `Poly.Interpretation.Vm`
 when separately enabled.
 
+## Generated app tracing
+
+Generated C# apps include a built-in `Poly.Runtime.PolyRuntimeTracing` helper in their
+emitted `Poly.Runtime.cs`. It uses only the .NET `System.Diagnostics.ActivitySource`
+and adds no package dependency to generated projects. The source name is
+**`Poly.Generated`** (`PolyRuntimeTracing.SourceName`).
+
+A host enables it with a standard `ActivityListener` or with OpenTelemetry:
+
+```csharp
+// OpenTelemetry (in the host, which owns the OTel package references)
+tracing.AddSource("Poly.Generated");
+```
+
+| Span name | Helper | Tags |
+|-----------|--------|------|
+| `{entity}.{action}` | `StartAction` | `domain`, `entity`, `action` |
+| `commit.{entity}` | `StartCommit` | `domain`, `entity`, `action="commit"` |
+| `call.{domain}.{entity}.{action}` | `StartCrossDomainCall` | `domain`, `entity`, `action` |
+| `subscription.{entity}.{subscriptionId}` | `StartSubscription` | `domain`, `entity`, `action={subscriptionId}` |
+| `outbox.drain` | `StartOutboxDrain` | `domain`, `entity`, `action={subscriptionId}` |
+
+`Complete` records `outcome` (`success` or the failure kind name) and sets
+`ActivityStatusCode.Error` on failures; an exception records `outcome="exception"`
+and an `exception` event with only `exception.type`. Field values, entity IDs and
+user text are never tagged. Each `Start*` helper checks `Source.HasListeners()` first
+and returns `null`, so tracing costs nothing when no listener is attached.
+Activity parenting uses `Activity.Current` automatically.
+
 ## Level 1: VmDebugger (Recommended for Interactive Use)
 
 `VmDebugger` provides step-over and continue on a background thread, designed for

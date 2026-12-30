@@ -88,7 +88,7 @@ public class PolyConversionsToolTests {
             await Assert.That(JsonNode.DeepEquals(page, expectedPage)).IsTrue().Because("every non-listed part of the answer is identical on every page");
         } while (cursor is not null);
 
-        await Assert.That(findings.Count).IsEqualTo(10);
+        await Assert.That(findings.Count).IsEqualTo(11);
         await Assert.That(findings.ToJsonString()).IsEqualTo(expected["findings"]!.ToJsonString());
         await Assert.That(diagnostics.ToJsonString()).IsEqualTo(expected["diagnostics"]!.ToJsonString());
         await Assert.That(entries.ToJsonString()).IsEqualTo(expected["coverage"]!["entries"]!.ToJsonString());
@@ -142,7 +142,7 @@ public class PolyConversionsToolTests {
     public async Task Path_InsideTheRoot_IsReadHoweverItIsWritten() {
         var root = Demo();
         foreach (var path in (string[])["db", "./db/../db/", Path.Combine(root, "db"), "db/demo_pkg.pkb"])
-            await Assert.That((int)(await Answer(root, Request(path, Path.Combine(root, "s.sql"))))["summary"]!["found"]!).IsEqualTo(10).Because(path);
+            await Assert.That((int)(await Answer(root, Request(path, Path.Combine(root, "s.sql"))))["summary"]!["found"]!).IsEqualTo(11).Because(path);
         await Assert.That(await RefusalOf(Path.Combine(root, "db"), Request("."))).IsNull();
     }
 
@@ -227,7 +227,7 @@ public class PolyConversionsToolTests {
         var answer = await Answer(root, Request("db", "db/s.sql"));
 
         await Assert.That((int)answer["coverage"]!["totals"]!["documents"]!).IsEqualTo(1);
-        await Assert.That((int)answer["summary"]!["found"]!).IsEqualTo(10);
+        await Assert.That((int)answer["summary"]!["found"]!).IsEqualTo(11);
     }
 
     [Test]

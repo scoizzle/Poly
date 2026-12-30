@@ -59,7 +59,12 @@ internal sealed record AnalyzeFilter {
         DimensionNames.FirstOrDefault(name => name.Equals(text, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>True when the caller chose conversions specifically, so only conversion findings can match.</summary>
-    private bool ConversionOnly => ImplicitOnly || Lossy || From is not null || To is not null;
+    internal bool ConversionOnly => ImplicitOnly || Lossy || From is not null || To is not null;
+
+    /// <summary>True when the query asks only for conversions (explicit fact=conversion or conversion-only filters).</summary>
+    internal bool RequestsOnlyConversions => FactKinds.Count == 0
+        ? ConversionOnly
+        : FactKinds.All(static kind => kind == AnalysisFactKinds.Conversion);
 
     internal bool Matches(AnalysisFinding finding) {
         if (FactKinds.Count > 0 && !FactKinds.Contains(finding.FactKind, StringComparer.Ordinal))

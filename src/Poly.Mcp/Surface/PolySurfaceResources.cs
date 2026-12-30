@@ -70,9 +70,9 @@ internal static class PolyGuide {
         # Analysis codes and traits
 
         `poly_analyze` reports findings as attributes; filter by `fact` (conversion,
-        failure-path, data-contract), `kind`, `site`, `category`, `trait`, `severity` and
-        `member`. Conversion-only filters `implicitOnly`, `lossy`, `from` and `to` match
-        conversion findings only.
+        failure-path, data-contract), `kind`, `site`, `trait`, `implicitOnly`, `from` and
+        `to`. Conversion filters imply conversions only. `fact:["conversion"]` lists every
+        conversion fact, including ones without a CNV0001 diagnostic.
 
         ## Conversion findings (CNV)
         - `CNV0001` — a conversion the source writes or the language applies implicitly

@@ -132,6 +132,21 @@ internal sealed class AnalyzeQueries(params IEnumerable<ISourcePackageFrontEnd> 
                     result = MergeContract(result, joined);
                 }
             }
+            if (filter.RequestsOnlyConversions) {
+                var present = result.Findings
+                    .Where(static finding => finding.FactKind == AnalysisFactKinds.Conversion)
+                    .Select(static finding => finding.Id)
+                    .ToHashSet(StringComparer.Ordinal);
+                var extra = result.Conversions
+                    .Where(fact => !present.Contains(fact.Id))
+                    .Select(fact => AnalysisFinding.ForConversion(fact, "CNV0001", "information",
+                        $"{(fact.IsImplicit ? "implicit" : "explicit")} conversion from '{fact.SourceType}' to '{fact.TargetType}'"))
+                    .ToList();
+                if (extra.Count > 0)
+                    result = new IngestResult(result.Package, result.Producer, result.Conversions, result.Coverage,
+                        result.Totals.Members, result.Failures, [.. result.Findings, .. extra], result.Callables,
+                        result.BoundaryCandidates, result.ContractFields, result.DataContracts, result.SearchedMembers);
+            }
             try {
                 return new(result, [.. result.Findings.Where(filter.Matches)]);
             }

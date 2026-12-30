@@ -50,10 +50,9 @@ public class InspectFactsTests {
         using var host = await PolyProcess.McpAsync(TimeSpan.FromSeconds(60));
         await host.InitializeAsync();
 
-        var created = await host.ToolAsync("poly_workspace", new JsonObject { ["name"] = "InspectFacts" });
-        var workspace = created["state"]!["workspace"]!.GetValue<string>();
-        var defined = await host.ToolAsync("poly_define", new JsonObject { ["workspace"] = workspace, ["poly"] = Domain });
+        var defined = await host.ToolAsync("poly_define", new JsonObject { ["name"] = "InspectFacts", ["poly"] = Domain });
         await Assert.That(defined["ok"]?.GetValue<bool>()).IsTrue().Because(defined.ToJsonString());
+        var workspace = defined["state"]!["workspace"]!.GetValue<string>();
 
         var overview = await host.ToolAsync("poly_inspect", new JsonObject { ["workspace"] = workspace });
         await Assert.That(overview["ok"]?.GetValue<bool>()).IsTrue().Because(overview.ToJsonString());

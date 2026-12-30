@@ -44,13 +44,10 @@ public sealed partial class DomainModuleLowering {
         var name = action?.Name ?? actionNameOverride ?? "Create";
         var checks = new List<Node>();
         bool Emitted(Policy policy) {
-            if (action is not null && PolicyGuardFacts.SuppressesStageGate(action, policy))
-                return false;
-            // #545: the action's own `require P` already emitted this gate above, so the stage copy is dead
-            // (the first guard returned). Same-name `not_P` and `P` are different checks and both stay. Only the
-            // gate (no message suffix): the re-check after the body (#518/#577) is the invariant, not a duplicate.
-            if (messageSuffix is null && action is not null
-                && action.Policies.Any(p => string.Equals(p.Name, policy.Name, StringComparison.Ordinal)))
+            // #545: the action's own `require P` already emitted this gate above, so the entry copy is dead;
+            // only the gate (no message suffix) is suppressed, while the post-check is the invariant.
+            if (action is not null
+                && ActionEntryPlanFacts.IsStagePolicySuppressed(action, policy, entry: messageSuffix is null))
                 return false;
             return true;
         }
@@ -259,8 +256,9 @@ public sealed partial class DomainModuleLowering {
             // A required reference parameter is guarded where it enters the action too, so passing null
             // returns a Required DomainFailure instead of dereferencing null in a guard or effect.
             var actionPath = $"{entity.Name}.{action.Name}";
+            var entryPlan = analysis.RequireActionEntryPlan(action);
             foreach (var parameter in action.Parameters) {
-                if (!NeedsRequiredReferenceEntryGuard(parameter, domain, analysis))
+                if (!entryPlan.RequiredReferenceParameterNames.Contains(parameter.Name, StringComparer.Ordinal))
                     continue;
                 nodes.Add(new IfStatement(
                     new Equal(new Parameter(parameter.Name), new Constant(null)),
@@ -754,10 +752,7 @@ public sealed partial class DomainModuleLowering {
 
     internal static bool NeedsRequiredReferenceEntryGuard(
         Property parameter, Domain domain, INodeMetadataProvider analysis) =>
-        EntityStructureAnalyzer.IsRequired(parameter)
-        && !IsValuePayloadType(domain, parameter.Type.TypeName)
-        && !TryResolveEnumType(domain, analysis, parameter.Type.TypeName, out _)
-        && !RuntimeAnalysisCache.IsNonNullableValueType(domain, parameter.Type.TypeName);
+        ActionEntryPlanFacts.NeedsRequiredReferenceEntryGuard(parameter, domain, analysis);
 
     internal static Relationship? RequiredToOneNavigation(Entity entity, string relationshipName) =>
         entity.Navigations.FirstOrDefault(navigation =>

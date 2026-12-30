@@ -555,7 +555,7 @@ public sealed partial class MinimalApiGenerator {
     private void AddArgumentValidationCall(
         List<Node> nodes, List<Node> locals, ISet<string> takenNames, Node returnType, Entity entity,
         Poly.DomainModeling.Ontology.Action action, IReadOnlyDictionary<string, string> entityRefKeyParameters,
-        ActionArgumentValidationPlan plan, bool entry, bool client, bool referencesResolved,
+        ActionEntryValidationShape plan, bool entry, bool client, bool referencesResolved,
         IReadOnlySet<string> validationParameters) {
         var arguments = new List<Node>();
         foreach (var parameter in action.Parameters) {
@@ -572,7 +572,7 @@ public sealed partial class MinimalApiGenerator {
         var localName = FreshLocal(takenNames, "validationFailure");
         var failure = new Variable(localName);
         locals.Add(failure);
-        var validationMethodName = ActionArgumentValidation.MethodName(action.Name);
+        var validationMethodName = ActionEntryPlan.ValidationMethodName(action.Name);
         nodes.Add(new Assignment(failure, EntityInvocation(
             entity.Name, validationMethodName, new NamedTypeReference(entity.Name), arguments, new Variable("ct"))));
         nodes.Add(new IfStatement(
@@ -708,13 +708,12 @@ public sealed partial class MinimalApiGenerator {
         var actionDefinition = guardPlan?.Definition;
         var validationPlan = actionDefinition is null
             ? null
-            : ActionArgumentValidation.Plan(entity, actionDefinition, _domain, _analysis, guardPlan!.HasStageGate);
+            : guardPlan!.EntryPlan.Validation(guardPlan.HasStageGate);
         if (validationPlan is { HasPrimaryMethod: false })
             validationPlan = null;
-        var validationParameters = validationPlan is null || actionDefinition is null
+        var validationParameters = validationPlan is null
             ? new HashSet<string>(StringComparer.Ordinal)
-            : ActionArgumentValidation.ParameterNames(entity, actionDefinition, _domain, _analysis, validationPlan)
-                .ToHashSet(StringComparer.Ordinal);
+            : validationPlan.ParameterNames.ToHashSet(StringComparer.Ordinal);
         var factPlan = PlanHandlerFacts(entity, action, keyParamNames);
         var (guardCollections, reads) = PlanActionReads(factPlan);
         var thisReads = reads.Roots.FirstOrDefault(root => root.Name == "this")?.Children ?? [];

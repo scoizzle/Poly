@@ -42,7 +42,7 @@ public sealed partial class MinimalApiGenerator {
         if (ResolveHandlerFactsShape(entity, action, factsMethod, out var resolvedFactsTypeName) is not { } factShape)
             return null;
         var factsTypeName = resolvedFactsTypeName;
-        var candidates = ActionAggregateFacts.Candidates(_domain, entity, definition, _analysis);
+        var candidates = _analysis.RequireActionEntryPlan(definition).AggregateCandidates;
         var parameterEntities = ParameterEntitiesOf(definition);
         var usedNames = GuardLocalNames(definition, reservedNames);
         var normalized = new List<NormalizedDateTimeParameter>();
@@ -121,7 +121,7 @@ public sealed partial class MinimalApiGenerator {
             .FirstOrDefault(candidate => string.Equals(candidate.Name, action.Name, StringComparison.Ordinal));
         if (entityAction is null)
             return fallback;
-        foreach (var fact in ActionAggregateFacts.Candidates(_domain, entity, entityAction, _analysis)) {
+        foreach (var fact in _analysis.RequireActionEntryPlan(entityAction).AggregateCandidates) {
             var propertyName = DomainTypeMapping.ToPascalCase(fact.ParameterName);
             if (!referenced.Contains(propertyName))
                 continue;

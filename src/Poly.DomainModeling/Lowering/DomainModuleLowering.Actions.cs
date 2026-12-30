@@ -76,9 +76,10 @@ public sealed partial class DomainModuleLowering {
         var subHooks = subscriptionHooks is null
             ? []
             : SubscriptionHooksForAction(subscriptionHooks, [action]);
+        var entryPlan = analysis.RequireActionEntryPlan(action);
         var validationPlan = validateArguments
-            ? ArgumentValidationPlan(entity, action, domain, analysis,
-                hasStageGate: sourceStageName is not null && stageEnumTypeName is not null)
+            ? ActionArgumentValidationPlan.From(entryPlan.Validation(
+                sourceStageName is not null && stageEnumTypeName is not null))
             : null;
         if (validationPlan is { HasPrimaryMethod: false })
             validationPlan = null;
@@ -92,7 +93,7 @@ public sealed partial class DomainModuleLowering {
         // The primary action method of a uniquely defined action may lower its body into a facts method that takes
         // the aggregates its guards and conditions read as parameters (ActionAggregateFacts).
         var factCandidates = validateArguments
-            ? ActionAggregateFacts.Candidates(domain, entity, action, analysis)
+            ? entryPlan.AggregateCandidates
             : [];
         var factParameters = factCandidates.Count == 0
             ? null
@@ -599,10 +600,7 @@ public sealed partial class DomainModuleLowering {
             ? LifecycleStagesAssignedBy(action.Effects, lifecycleProperty)
             : null;
         var parameterGuards = ParameterGuardFactsExtractor.FromAction(action, domain);
-        var entryGuarded = action.Parameters
-            .Where(parameter => NeedsRequiredReferenceEntryGuard(parameter, domain, analysis))
-            .Select(parameter => parameter.Name)
-            .ToList();
+        var entryGuarded = analysis.RequireActionEntryPlan(action).RequiredReferenceParameterNames;
         if (entryGuarded.Count > 0) {
             var merged = parameterGuards is null
                 ? new Dictionary<string, ParameterGuardFacts>(StringComparer.Ordinal)

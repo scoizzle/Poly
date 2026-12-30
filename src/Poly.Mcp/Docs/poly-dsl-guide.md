@@ -315,7 +315,9 @@ invalid facet on a named-type declaration; `DMTYPE005` cross-domain reference to
 producer field or to imported field facts that were not exported. A property reference may target a local
 entity (including a same-entity forward reference) or a public producer entity field; imported public
 named constrained types and exported entity field facets (length, range, pattern, equals) travel on the
-contract surface and participate in its fingerprint.
+contract surface and participate in its fingerprint. A producer edit to a public entity field's value
+facets changes that fingerprint; a consumer holding an exact 64-hex `uses` pin gets `DMCON010` and must
+re-pin as part of the producer change.
 
 <!-- poly-verify: fragment:top wrapper:top-default -->
 ```poly

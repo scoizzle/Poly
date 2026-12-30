@@ -39,7 +39,7 @@ internal sealed class SharedStdioHost : IDisposable {
         return client;
     }
 
-    void Reset() {
+    public void Reset() {
         _client?.Dispose();
         _client = null;
     }

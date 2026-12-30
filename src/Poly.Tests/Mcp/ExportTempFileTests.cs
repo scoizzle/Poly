@@ -43,8 +43,7 @@ public class ExportTempFileTests {
         var path = exported.Data!["path"]!.GetValue<string>();
         await Assert.That(File.Exists(path)).IsTrue();
 
-        var closed = harness.Workspace(op: "close", workspace: workspace);
-        await Assert.That(closed.Success).IsTrue().Because(closed.Summary);
+        await Assert.That(harness.Store.Remove(workspace)).IsTrue();
         await Assert.That(File.Exists(path)).IsFalse();
     }
 

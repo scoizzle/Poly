@@ -21,23 +21,16 @@ public class PolySurfaceV2Tests {
 
     private static async Task TextCarriesEssentialsAndStructuredKeepsDetailAsync(
         Func<string, Dictionary<string, object?>, Task<JsonNode>> call) {
-            var guide = await call("poly_guide", new Dictionary<string, object?>());
-            var guideText = TextOf(guide);
-            await Assert.That(guideText).Contains(guide["result"]!["structuredContent"]!["data"]!["guide"]!.GetValue<string>());
-
-            var created = await call("poly_workspace", new Dictionary<string, object?> { ["name"] = "Surf" });
-            var handle = created["result"]!["structuredContent"]!["state"]!["workspace"]!.GetValue<string>();
-            var createdText = TextOf(created);
-            await Assert.That(createdText).Contains("workspace: " + handle);
-            await Assert.That(createdText).Contains("next:");
-            await Assert.That(createdText).DoesNotContain("\"findings\":[");
-            await Assert.That(created["result"]!["structuredContent"]!["ok"]!.GetValue<bool>()).IsTrue();
-            await Assert.That(created["result"]!["structuredContent"]!["summary"]).IsNotNull();
-
-            var defined = await call("poly_define", new Dictionary<string, object?> { ["workspace"] = handle, ["poly"] = Valid });
-            await Assert.That(defined["result"]!["structuredContent"]!["ok"]!.GetValue<bool>()).IsTrue();
-            await Assert.That(TextOf(defined).Length)
-                .IsLessThan(defined["result"]!["structuredContent"]!.ToJsonString().Length);
+            var definedIn = await call("poly_define", new Dictionary<string, object?> { ["name"] = "Surf", ["poly"] = Valid });
+            var handle = definedIn["result"]!["structuredContent"]!["state"]!["workspace"]!.GetValue<string>();
+            var definedText = TextOf(definedIn);
+            await Assert.That(definedText).Contains("workspace: " + handle);
+            await Assert.That(definedText).Contains("next:");
+            await Assert.That(definedText).DoesNotContain("\"findings\":[");
+            await Assert.That(definedIn["result"]!["structuredContent"]!["ok"]!.GetValue<bool>()).IsTrue();
+            await Assert.That(definedIn["result"]!["structuredContent"]!["summary"]).IsNotNull();
+            await Assert.That(TextOf(definedIn).Length)
+                .IsLessThan(definedIn["result"]!["structuredContent"]!.ToJsonString().Length);
 
             var inspected = await call("poly_inspect", new Dictionary<string, object?> { ["workspace"] = handle });
             await Assert.That(TextOf(inspected)).Contains("Product");
@@ -55,11 +48,10 @@ public class PolySurfaceV2Tests {
 
     private static async Task ExportTextCarriesBodyInlineAndPathWhenLargeAsync(
         Func<string, Dictionary<string, object?>, Task<JsonNode>> call) {
-            var created = await call("poly_workspace", new Dictionary<string, object?> { ["name"] = "Big" });
-            var handle = created["result"]!["structuredContent"]!["state"]!["workspace"]!.GetValue<string>();
             var big = "domain Big\n" + string.Concat(Enumerable.Range(0, 60).Select(i =>
                 $"Entity{i}: entity {{\n  Name{i}: Text\n  Total{i}: Number range(0, 100)\n}}\n"));
-            var defined = await call("poly_define", new Dictionary<string, object?> { ["workspace"] = handle, ["poly"] = big });
+            var defined = await call("poly_define", new Dictionary<string, object?> { ["poly"] = big });
+            var handle = defined["result"]!["structuredContent"]!["state"]!["workspace"]!.GetValue<string>();
             await Assert.That(defined["result"]!["structuredContent"]!["ok"]!.GetValue<bool>()).IsTrue();
 
             var inline = await call("poly_export", new Dictionary<string, object?> {
@@ -79,16 +71,15 @@ public class PolySurfaceV2Tests {
     }
 
     /// <summary>
-    /// #1235: the host constructs a fresh tool instance per call, so exported files are tracked by
-    /// the session store; closing the workspace over the real stdio host deletes them.
+    /// #1235: a large export is content-addressed, so a second export of the same model reuses
+    /// one temp file that stays readable and is tracked by the session store for removal.
     /// </summary>
-    private static async Task ClosingWorkspaceDeletesExportedTempFilesAsync(
+    private static async Task ExportedTempFileIsContentAddressedAndStaysReadableAsync(
         Func<string, Dictionary<string, object?>, Task<JsonNode>> call) {
-            var created = await call("poly_workspace", new Dictionary<string, object?> { ["name"] = "Leak" });
-            var handle = created["result"]!["structuredContent"]!["state"]!["workspace"]!.GetValue<string>();
             var big = "domain Leak\n" + string.Concat(Enumerable.Range(0, 60).Select(i =>
                 $"Entity{i}: entity {{\n  Name{i}: Text\n  Total{i}: Number range(0, 100)\n}}\n"));
-            var defined = await call("poly_define", new Dictionary<string, object?> { ["workspace"] = handle, ["poly"] = big });
+            var defined = await call("poly_define", new Dictionary<string, object?> { ["poly"] = big });
+            var handle = defined["result"]!["structuredContent"]!["state"]!["workspace"]!.GetValue<string>();
             await Assert.That(defined["result"]!["structuredContent"]!["ok"]!.GetValue<bool>()).IsTrue();
 
             var file = await call("poly_export", new Dictionary<string, object?> {
@@ -99,13 +90,12 @@ public class PolySurfaceV2Tests {
             var path = file["result"]!["structuredContent"]!["data"]!["path"]!.GetValue<string>();
             try {
                 await Assert.That(File.Exists(path)).IsTrue();
-
-                var closed = await call("poly_workspace", new Dictionary<string, object?> {
-                    ["op"] = "close",
+                var again = await call("poly_export", new Dictionary<string, object?> {
                     ["workspace"] = handle,
+                    ["format"] = "csharp",
+                    ["inline"] = false,
                 });
-                await Assert.That(closed["result"]!["structuredContent"]!["ok"]!.GetValue<bool>()).IsTrue();
-                await Assert.That(File.Exists(path)).IsFalse();
+                await Assert.That(again["result"]!["structuredContent"]!["data"]!["path"]!.GetValue<string>()).IsEqualTo(path);
             }
             finally {
                 File.Delete(path);
@@ -117,9 +107,10 @@ public class PolySurfaceV2Tests {
         using var host = new SharedStdioHost();
         var cases = new List<TestCase> {
             new("stdio/text-carries-essentials-and-structured-keeps-detail",
-                "poly_guide, poly_workspace, poly_define, poly_inspect, poly_simulate",
+                "poly_define, poly_inspect, poly_simulate",
                 "text carries the essentials while structured content keeps detail",
                 async _ => {
+                    host.Reset();
                     await host.RunAsync(TextCarriesEssentialsAndStructuredKeepsDetailAsync);
                     return CaseObservation.Pass("ok");
                 }),
@@ -127,14 +118,16 @@ public class PolySurfaceV2Tests {
                 "poly_export dsl inline and file",
                 "inline text carries the body; file export carries path/size/hash only",
                 async _ => {
+                    host.Reset();
                     await host.RunAsync(ExportTextCarriesBodyInlineAndPathWhenLargeAsync);
                     return CaseObservation.Pass("ok");
                 }),
-            new("stdio/closing-workspace-deletes-exported-temp-files",
-                "poly_export csharp inline:false then poly_workspace close",
-                "closing the workspace deletes exported temp files",
+            new("stdio/exported-temp-file-is-content-addressed",
+                "poly_export csharp inline:false twice reuses one temp file",
+                "identical exports reuse one content-addressed temp file",
                 async _ => {
-                    await host.RunAsync(ClosingWorkspaceDeletesExportedTempFilesAsync);
+                    host.Reset();
+                    await host.RunAsync(ExportedTempFileIsContentAddressedAndStaysReadableAsync);
                     return CaseObservation.Pass("ok");
                 }),
         };

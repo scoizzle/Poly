@@ -68,13 +68,16 @@ public class SimulateStepContractTests {
         await Assert.That(getTypo.Step(0).Summary).Contains("instanceId");
     }
 
-    /// <summary>#609: the field names are in the description an agent reads before its first call.</summary>
+    /// <summary>#609: the description points to the step reference resource, which names every op and field.</summary>
     [Test]
-    public async Task ToolDescription_NamesEveryOpAndItsFields() {
+    public async Task ToolDescription_PointsToTheStepReferenceWhichNamesEveryOpAndItsFields() {
         var description = typeof(PolySurfaceTools)
             .GetMethod(nameof(PolySurfaceTools.Simulate))!
             .GetCustomAttribute<DescriptionAttribute>()!
             .Description;
+        await Assert.That(description).Contains("poly://guide/simulate");
+        var reference = PolyGuide.Text("simulate");
+        await Assert.That(reference).IsNotNull();
 
         foreach (var fragment in new[] {
             "create", "entity", "properties", "as",
@@ -85,7 +88,7 @@ public class SimulateStepContractTests {
             "get",
             "list",
         })
-            await Assert.That(description).Contains(fragment);
+            await Assert.That(reference!).Contains(fragment);
     }
 
     /// <summary>#609: the same contract has a guide section, reachable by number or title.</summary>

@@ -201,7 +201,7 @@ internal sealed record McpSessionState(
     /// </summary>
     /// <summary>
     /// #1518 v1.3: deterministic multi-domain workspace simulation when this session was opened
-    /// from a directory workspace (<c>poly_workspace path=...</c>). A single-document define
+    /// from a directory workspace (<c>poly_define(path: ...)</c>). A single-document define
     /// replaces the state without this, clearing the workspace simulation.
     /// </summary>
     public WorkspaceSimulator? WorkspaceSimulator { get; init; }
@@ -246,9 +246,51 @@ internal sealed class McpSessionStore(
     }
 
     private readonly ConcurrentDictionary<string, Entry> _sessions = new(StringComparer.Ordinal);
+    private readonly Lock _defaultGate = new();
+    private string? _defaultSessionId;
     private readonly TimeSpan _idleTimeout = options.Value.IdleTimeout;
 
     private long NowTicks => time.GetUtcNow().UtcTicks;
+
+    /// <summary>The implicit default workspace id, when one exists.</summary>
+    public string? DefaultSessionId {
+        get {
+            lock (_defaultGate) {
+                if (_defaultSessionId is { } id && _sessions.ContainsKey(id))
+                    return id;
+                _defaultSessionId = null;
+                return null;
+            }
+        }
+    }
+
+    /// <summary>Makes an existing session the implicit default workspace.</summary>
+    public void SetDefaultSession(string sessionId) {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
+        if (!_sessions.ContainsKey(sessionId))
+            throw new InvalidOperationException($"Session '{sessionId}' does not exist.");
+        lock (_defaultGate)
+            _defaultSessionId = sessionId;
+    }
+
+    /// <summary>Returns the implicit default workspace, creating it lazily with the given domain name.</summary>
+    public string GetOrCreateDefault(string domainName) {
+        ArgumentException.ThrowIfNullOrWhiteSpace(domainName);
+        lock (_defaultGate) {
+            if (_defaultSessionId is { } existing && _sessions.ContainsKey(existing))
+                return existing;
+            var (sessionId, _) = Create(domainName);
+            _defaultSessionId = sessionId;
+            return sessionId;
+        }
+    }
+
+    private void ClearDefaultIf(string sessionId) {
+        lock (_defaultGate) {
+            if (string.Equals(_defaultSessionId, sessionId, StringComparison.Ordinal))
+                _defaultSessionId = null;
+        }
+    }
 
     /// <summary>
     /// Creates a new session with a bootstrapped domain and the product implicit set
@@ -404,6 +446,7 @@ internal sealed class McpSessionStore(
                 return false;
             files = [.. entry.ExportedFiles.Keys];
         }
+        ClearDefaultIf(sessionId);
         logger.LogInformation("MCP session {SessionId} removed", sessionId);
         DeleteExportedFiles(files);
         return true;
@@ -514,6 +557,7 @@ internal sealed class McpSessionStore(
                 if (Interlocked.Read(ref entry.LastUsedTicks) > cutoff)
                     continue;
                 if (_sessions.TryRemove(new KeyValuePair<string, Entry>(sessionId, entry))) {
+                    ClearDefaultIf(sessionId);
                     logger.LogInformation(
                         "MCP session {SessionId} evicted after {IdleTimeout} idle", sessionId, _idleTimeout);
                     files = [.. entry.ExportedFiles.Keys];

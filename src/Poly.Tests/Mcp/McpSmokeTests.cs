@@ -970,7 +970,7 @@ public class McpSmokeTests {
         var paraEnd = after.IndexOf("\n\n", StringComparison.Ordinal);
         var snippet = paraEnd >= 0 ? after[..paraEnd] : after;
 
-        await Assert.That(snippet).Contains("poly_guide");
+        await Assert.That(snippet).Contains("poly://guide");
         await Assert.That(snippet).Contains("poly_define");
         await Assert.That(snippet).Contains("poly_check");
         await Assert.That(snippet).Contains("poly_export");
@@ -3415,9 +3415,9 @@ E: entity {{
         await Assert.That(simulateDescription).IsNotNull();
         await Assert.That(simulateDescription!.Contains("delete", StringComparison.OrdinalIgnoreCase)).IsFalse();
 
-        var guideResponse = surface.Guide("all");
-        await Assert.That(guideResponse.Ok).IsTrue();
-        var guide = System.Text.Json.JsonSerializer.Serialize(guideResponse.Data,
+        var guide = Poly.Mcp.Surface.PolyGuide.Text("all");
+        await Assert.That(guide).IsNotNull();
+        guide = System.Text.Json.JsonSerializer.Serialize(new { guide },
             new System.Text.Json.JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
         var start = guide.IndexOf("Effects in an action body", StringComparison.Ordinal);
         await Assert.That(start).IsGreaterThanOrEqualTo(0);
@@ -3453,7 +3453,7 @@ E: entity {{
         var tools = typeof(PolySurfaceTools).GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
             .Where(m => m.GetCustomAttribute<ModelContextProtocol.Server.McpServerToolAttribute>() is not null)
             .ToList();
-        await Assert.That(tools.Count).IsEqualTo(7);
+        await Assert.That(tools.Count).IsEqualTo(5);
 
         var leaks = new List<string>();
         foreach (var method in tools) {

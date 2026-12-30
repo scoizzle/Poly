@@ -20,7 +20,7 @@ public sealed class CrossDomainAccessPlan {
     /// <summary>One direct-call access interface member referenced by a lowered module.</summary>
     public sealed record AccessMemberReference(string InterfaceName, string InterfaceMethodName);
 
-    private sealed record PortBinding(string AsyncName, bool Mutates, IReadOnlyList<bool> NullableKeyArguments);
+    private sealed record PortBinding(string AsyncName, bool Mutates, bool Cached, IReadOnlyList<bool> NullableKeyArguments);
     private sealed record MethodKey(string TypeName, string MethodName);
     private sealed record ModuleTarget(string TypeName, string MethodName);
 
@@ -31,6 +31,7 @@ public sealed class CrossDomainAccessPlan {
     private readonly HashSet<MethodKey> _mutatingMethods;
     private readonly IReadOnlySet<string> _asyncSubscriptionInterfaces;
     private readonly HashSet<AccessMemberReference> _referencedMembers;
+    private readonly HashSet<MethodKey> _cacheReadingMethods;
 
     private CrossDomainAccessPlan(
         Dictionary<string, Dictionary<string, PortBinding>> portMethods,
@@ -40,7 +41,8 @@ public sealed class CrossDomainAccessPlan {
         HashSet<MethodKey> asyncMethods,
         HashSet<MethodKey> mutatingMethods,
         IReadOnlySet<string> asyncSubscriptionInterfaces,
-        HashSet<AccessMemberReference> referencedMembers) {
+        HashSet<AccessMemberReference> referencedMembers,
+        HashSet<MethodKey> cacheReadingMethods) {
         _portMethods = portMethods;
         _methodNamesByType = methodNamesByType;
         _moduleTypes = moduleTypes;
@@ -49,6 +51,7 @@ public sealed class CrossDomainAccessPlan {
         _mutatingMethods = mutatingMethods;
         _asyncSubscriptionInterfaces = asyncSubscriptionInterfaces;
         _referencedMembers = referencedMembers;
+        _cacheReadingMethods = cacheReadingMethods;
     }
 
     /// <summary>Builds the plan for one domain and every module type definition lowered for it.</summary>
@@ -102,15 +105,15 @@ public sealed class CrossDomainAccessPlan {
                     .ToList();
                 foreach (var action in surface.Actions) {
                     methods[CrossDomainPorts.ActionMethodName(action.Name)] =
-                        new PortBinding(CrossDomainPorts.ActionAsyncMethodName(action.Name), !action.IsReadOnly, nullableKeyArguments);
+                        new PortBinding(CrossDomainPorts.ActionAsyncMethodName(action.Name), !action.IsReadOnly, Cached: false, nullableKeyArguments);
                 }
                 foreach (var field in surface.Fields) {
                     methods[CrossDomainPorts.FieldMethodName(field.Name)] =
-                        new PortBinding(CrossDomainPorts.FieldAsyncMethodName(field.Name), Mutates: false, nullableKeyArguments);
+                        new PortBinding(CrossDomainPorts.FieldAsyncMethodName(field.Name), Mutates: false, Cached: true, nullableKeyArguments);
                 }
                 foreach (var policy in surface.Policies) {
                     methods[CrossDomainPorts.PolicyMethodName(policy)] =
-                        new PortBinding(CrossDomainPorts.PolicyAsyncMethodName(policy), Mutates: false, nullableKeyArguments);
+                        new PortBinding(CrossDomainPorts.PolicyAsyncMethodName(policy), Mutates: false, Cached: true, nullableKeyArguments);
                 }
                 portMethods[interfaceName] = methods;
             }
@@ -152,6 +155,7 @@ public sealed class CrossDomainAccessPlan {
         var edges = new Dictionary<MethodKey, HashSet<MethodKey>>();
         var directAsync = new HashSet<MethodKey>();
         var directMutation = new HashSet<MethodKey>();
+        var directCacheRead = new HashSet<MethodKey>();
         var referencedMembers = new HashSet<AccessMemberReference>();
         foreach (var type in moduleTypes) {
             foreach (var method in type.Methods ?? []) {
@@ -161,6 +165,7 @@ public sealed class CrossDomainAccessPlan {
                 var methodEdges = new HashSet<MethodKey>();
                 var portHit = false;
                 var mutationHit = false;
+                var cacheReadHit = false;
                 var pending = new Stack<Node>();
                 pending.Push(method.Body);
                 while (pending.Count > 0) {
@@ -175,6 +180,8 @@ public sealed class CrossDomainAccessPlan {
                             portHit = true;
                             if (port.Mutates)
                                 mutationHit = true;
+                            if (port.Cached)
+                                cacheReadHit = true;
                             referencedMembers.Add(new AccessMemberReference(portInterface!, member.MemberName));
                         }
                         else if (ModuleReceiverType(member) is { } targetType) {
@@ -191,14 +198,17 @@ public sealed class CrossDomainAccessPlan {
                     directAsync.Add(key);
                 if (mutationHit)
                     directMutation.Add(key);
+                if (cacheReadHit)
+                    directCacheRead.Add(key);
             }
         }
 
         var asyncMethods = Fixpoint(directAsync, edges);
         var mutatingMethods = Fixpoint(directMutation, edges);
+        var cacheReadingMethods = Fixpoint(directCacheRead, edges);
         return new CrossDomainAccessPlan(
             portMethods, methodNamesByType, moduleTypes, moduleAnalysis, asyncMethods, mutatingMethods,
-            asyncSubscriptionInterfaces, referencedMembers);
+            asyncSubscriptionInterfaces, referencedMembers, cacheReadingMethods);
     }
 
     private static HashSet<MethodKey> Fixpoint(HashSet<MethodKey> seed, Dictionary<MethodKey, HashSet<MethodKey>> edges) {
@@ -231,6 +241,16 @@ public sealed class CrossDomainAccessPlan {
 
     /// <summary>True when any lowered module method invokes a cross-domain access port.</summary>
     public bool HasCrossDomainCalls => _referencedMembers.Count > 0;
+
+    /// <summary>True when any lowered module method reaches a cached cross-domain field or policy read.</summary>
+    public bool HasCacheableReads => _cacheReadingMethods.Count > 0;
+
+    /// <summary>
+    /// True when the named module method can reach a direct-call cross-domain field or policy read
+    /// (one backed by the per-action read cache), directly or through local module calls.
+    /// </summary>
+    public bool MethodReadsCached(string typeName, string methodName) =>
+        _cacheReadingMethods.Contains(new MethodKey(typeName, methodName));
 
     /// <summary>
     /// True when the named action method can reach a non-read-only cross-domain invoke, directly or

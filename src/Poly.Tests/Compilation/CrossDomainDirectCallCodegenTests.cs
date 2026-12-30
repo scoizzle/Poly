@@ -309,7 +309,7 @@ public sealed class CrossDomainDirectCallCodegenTests {
         var openContext = integration.IndexOf("using var db = _dbContextFactory();", StringComparison.Ordinal);
         await Assert.That(nullGuard).IsGreaterThan(0);
         await Assert.That(openContext).IsGreaterThan(nullGuard);
-        await Assert.That(integration).Contains("CrossDomainReadCache.Invalidate()");
+        await Assert.That(integration).DoesNotContain("CrossDomainReadCache");
     }
 
     [Test]
@@ -364,6 +364,85 @@ public sealed class CrossDomainDirectCallCodegenTests {
         var integration = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceIntegration.cs").Text;
         await Assert.That(integration).Contains("ProducerSeatAccessAdapter");
         await Assert.That(integration).DoesNotContain("RefDocAccessAdapter");
+    }
+
+    [Test]
+    public async Task WorkspaceWithOnlyCrossDomainActions_EmitsNoCrossDomainReadCache() {
+        const string mcp = """
+            domain Mcp
+            uses sqlite
+            uses billing
+
+            Quota: entity {
+              Id: Text
+              entitlement: Entitlement optional
+              Mutate: action { invoke entitlement.Bump }
+            }
+            """;
+        var compiled = HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)
+            .Compile([
+                new WorkspaceDocument("billing.poly", Billing),
+                new WorkspaceDocument("mcp.poly", mcp),
+            ]);
+        await Assert.That(compiled.Succeeded).IsTrue().Because(
+            string.Join("; ", compiled.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
+        var plan = WorkspaceCSharpGenerator.Plan(compiled.Documents);
+        var sources = plan.Files.Select(file => file.Text)
+            .Concat(compiled.Documents.SelectMany(document => document.Files.Select(file => file.Source)))
+            .ToList();
+        foreach (var source in sources) {
+            await Assert.That(source).DoesNotContain("CrossDomainReadCache");
+            await Assert.That(source).DoesNotContain("CrossDomainReadScope");
+            await Assert.That(source).DoesNotContain("BeginScope");
+        }
+    }
+
+    [Test]
+    public async Task WorkspaceScopesCacheOnlyForActionsThatReachAFieldOrPolicyRead() {
+        const string mcp = """
+            domain Mcp
+            uses sqlite
+            uses billing
+
+            Quota: entity {
+              Id: Text
+              entitlement: Entitlement optional
+              Last: Text default("")
+              Flag: Boolean default(false)
+              Read: action {
+                assign Last to entitlement.Title
+                if (entitlement.Positive) { assign Flag to true }
+              }
+              Bump: action { invoke entitlement.Bump }
+            }
+            """;
+        var compiled = HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)
+            .Compile([
+                new WorkspaceDocument("billing.poly", Billing),
+                new WorkspaceDocument("mcp.poly", mcp),
+            ]);
+        await Assert.That(compiled.Succeeded).IsTrue().Because(
+            string.Join("; ", compiled.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
+        var handlers = Document(compiled, "mcp.poly").Files
+            .Single(file => file.FileName == "McpHandlers.cs").Source;
+        string Handler(string name) {
+            var body = handlers[handlers.IndexOf(name, StringComparison.Ordinal)..];
+            return body[..body.IndexOf("\n    }\n", StringComparison.Ordinal)];
+        }
+        await Assert.That(Handler("ReadAsync(")).Contains("using (CrossDomainReadCache.BeginScope())");
+        await Assert.That(Handler("BumpAsync(")).DoesNotContain("CrossDomainReadCache.BeginScope()");
+
+        var plan = WorkspaceCSharpGenerator.Plan(compiled.Documents);
+        var runtime = plan.Files.Single(file => file.RelativePath == "Poly.Runtime/Poly.Runtime.cs").Text;
+        await Assert.That(runtime).Contains("public static class CrossDomainReadCache");
+        await Assert.That(runtime).Contains("CrossDomainReadCache.Invalidate();");
+        await Assert.That(runtime).Contains("public static string CacheKey(");
+        await Assert.That(runtime).Contains("public static bool TryGet<T>(");
+        var integration = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceIntegration.cs").Text;
+        await Assert.That(integration).Contains("CrossDomainReadCache.CacheKey(");
+        await Assert.That(integration).Contains("CrossDomainReadCache.TryGet<global::Billing.Entitlement>(");
+        await Assert.That(integration).Contains("CrossDomainReadCache.Set(__cacheKey, __loaded)");
+        await Assert.That(integration).Contains("CrossDomainReadCache.Invalidate()");
     }
 
 }

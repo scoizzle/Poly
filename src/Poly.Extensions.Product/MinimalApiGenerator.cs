@@ -100,8 +100,8 @@ public sealed partial class MinimalApiGenerator {
             ? CrossDomainAccessPlan.AsyncName(methodName)
             : methodName;
 
-    private Node CrossDomainReadScope(Node body, bool needed) =>
-        needed && CrossDomainPlan.HasCrossDomainCalls
+    private Node CrossDomainReadScope(Node body, bool readsCache) =>
+        readsCache && CrossDomainPlan.HasCrossDomainCalls
             ? new UsingStatement(
                 new Invoke(new Member(
                     new NamedTypeReference("CrossDomainReadCache", "Poly.Runtime"), "BeginScope")),

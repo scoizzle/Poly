@@ -447,7 +447,7 @@ public sealed partial class MinimalApiGenerator {
             CreateHandlerMethodName(entity),
             new NamedTypeReference(TaskTypeName, TypeArguments: [resultType]),
             parameters,
-            CrossDomainReadScope(new Block(nodes, bodyLocals), false),
+            CrossDomainReadScope(new Block(nodes, bodyLocals), CrossDomainPlan.MethodReadsCached(entity.Name, "Create")),
             IsAsync: true);
     }
 
@@ -688,6 +688,7 @@ public sealed partial class MinimalApiGenerator {
             || crossMutates;
         var actionNodes = new List<Node>();
         var actionLocals = new List<Node>();
+        var readsCrossDomainCache = false;
         MethodDefinitionNode FinishAction() {
             if (sharesTransaction) {
                 var lambda = new Lambda([], new Block(actionNodes, actionLocals)) { IsAsync = true };
@@ -701,7 +702,7 @@ public sealed partial class MinimalApiGenerator {
             else {
                 nodes.AddRange(actionNodes);
             }
-            return DefineHandler(CrossDomainReadScope(new Block(nodes, locals), dependencies.Count > 0));
+            return DefineHandler(CrossDomainReadScope(new Block(nodes, locals), readsCrossDomainCache));
         }
 
         var guardPlan = FindActionGuardPlan(entity, action);
@@ -861,6 +862,7 @@ public sealed partial class MinimalApiGenerator {
         else
             locals.Add(resultVar);
         var entityMethodName = factPlan is not null ? factPlan.FactsMethod.Name : action.Name;
+        readsCrossDomainCache = CrossDomainPlan.MethodReadsCached(entity.Name, entityMethodName);
         actionNodes.Add(new Assignment(resultVar, EntityInvocation(
             entity.Name, entityMethodName, entityVar, invokeArgs, new Variable("ct"))));
         var capturedCreatedTargets = CapturedCreatedTargets(entity, action);
@@ -1484,7 +1486,7 @@ public sealed partial class MinimalApiGenerator {
             methodNameOverride ?? $"{DomainTypeMapping.ToPascalCase(policyName)}Async",
             new NamedTypeReference(TaskTypeName, TypeArguments: [resultType]),
             parameters,
-            CrossDomainReadScope(new Block(nodes, locals), dependencies.Count > 0),
+            CrossDomainReadScope(new Block(nodes, locals), CrossDomainPlan.MethodReadsCached(entity.Name, policyName)),
             IsAsync: true);
     }
 

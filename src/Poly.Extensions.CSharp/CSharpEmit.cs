@@ -1817,9 +1817,9 @@ public static class DomainSessionEmitExtensions {
                     runtimeSource += CSharpEmit.WorkspaceTransactionSource()
                         + CSharpEmit.RuntimeStorageSource(includeCrossDomainReadCache)
                         + (includeCrossDomainReadCache ? CSharpEmit.CrossDomainReadSource() : "")
-                        + CSharpEmit.DbContextSource();
+                        + CSharpEmit.DbContextSource()
+                        + CSharpEmit.PolyRuntimeTracingSource();
                 }
-                runtimeSource += CSharpEmit.PolyRuntimeTracingSource();
                 files.Add(("Poly.Runtime.cs", runtimeSource));
                 catalog.Register(ContributedFile.Create(
                     domain, "Poly.Runtime.cs", runtimeSource, EmitProducer, [runtimeTree.Descriptor.Id]));

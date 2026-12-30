@@ -145,7 +145,7 @@ public sealed class GuardSqlCodegenTests {
             await Assert.That(CountOccurrences(method, ".SingleOrDefaultAsync")).IsEqualTo(1);
             await Assert.That(CountOccurrences(method, "DomainFailure.MissingTarget")).IsEqualTo(1);
             await Assert.That(method).Contains("if (!result.IsSuccess)");
-            await Assert.That(method).Contains("return result;");
+            await Assert.That(method).Contains("return PolyRuntimeTracing.Complete(__activity, result);");
             // The state and collection guards are evaluated by the entity action, not the handler.
             await Assert.That(method).DoesNotContain("blocked by guard 'status");
             await Assert.That(method).DoesNotContain("blocked by guard 'none entries");

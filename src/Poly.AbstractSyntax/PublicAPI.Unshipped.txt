@@ -2279,6 +2279,3 @@ Poly.AbstractSyntax.Analysis.INodeAnalyzer.Produces.get -> System.Collections.Ge
 Poly.AbstractSyntax.Analysis.INodeAnalyzer.Requires.get -> System.Collections.Generic.IReadOnlyList<System.Type!>!
 Poly.AbstractSyntax.Analysis.INodeMetadataProvider.RequireMetadata<TMetadata>(Poly.AbstractSyntax.Node! node) -> TMetadata!
 Poly.AbstractSyntax.Analysis.INodeMetadataProvider.RequireModuleMetadata<TMetadata>() -> TMetadata!
-Poly.AbstractSyntax.Analysis.NodeMetadataRequirementExtensions
-static Poly.AbstractSyntax.Analysis.NodeMetadataRequirementExtensions.RequireMetadata<TMetadata>(this Poly.AbstractSyntax.Analysis.INodeMetadataProvider! provider, Poly.AbstractSyntax.Node! node) -> TMetadata!
-static Poly.AbstractSyntax.Analysis.NodeMetadataRequirementExtensions.RequireModuleMetadata<TMetadata>(this Poly.AbstractSyntax.Analysis.INodeMetadataProvider! provider) -> TMetadata!

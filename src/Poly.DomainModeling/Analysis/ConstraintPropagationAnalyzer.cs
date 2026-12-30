@@ -10,7 +10,7 @@ using Poly.DomainModeling.Ontology.Effects;
 
 namespace Poly.DomainModeling.Analysis;
 
-public sealed record DownstreamConstraintsMetadata(IReadOnlyList<Constraint> Constraints) : IAnalysisMetadata;
+internal sealed record DownstreamConstraintsMetadata(IReadOnlyList<Constraint> Constraints) : IAnalysisMetadata;
 
 /// <summary>
 /// Publishes <see cref="DownstreamConstraintsMetadata"/> from the effect tree.

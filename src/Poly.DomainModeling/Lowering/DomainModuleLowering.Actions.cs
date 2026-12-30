@@ -79,7 +79,8 @@ public sealed partial class DomainModuleLowering {
         var entryPlan = analysis.RequireActionEntryPlan(action);
         var validationPlan = validateArguments
             ? ActionArgumentValidationPlan.From(entryPlan.Validation(
-                sourceStageName is not null && stageEnumTypeName is not null))
+                sourceStageName is not null && stageEnumTypeName is not null),
+                sourceStageName is not null && stageEnumTypeName is not null)
             : null;
         if (validationPlan is { HasPrimaryMethod: false })
             validationPlan = null;

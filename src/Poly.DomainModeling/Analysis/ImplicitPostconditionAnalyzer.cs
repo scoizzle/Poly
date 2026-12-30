@@ -24,11 +24,7 @@ namespace Poly.DomainModeling.Analysis;
 internal sealed record ImplicitPostcondition(Policy Require, DomainExpression? Hoisted);
 
 /// <summary>The implicit post-conditions of one action definition (<see cref="ImplicitPostconditionAnalyzer"/>).</summary>
-public sealed record ActionPostconditionMetadata : IAnalysisMetadata {
-    internal ActionPostconditionMetadata(IReadOnlyList<ImplicitPostcondition> postconditions) => Postconditions = postconditions;
-
-    internal IReadOnlyList<ImplicitPostcondition> Postconditions { get; init; }
-}
+internal sealed record ActionPostconditionMetadata(IReadOnlyList<ImplicitPostcondition> Postconditions) : IAnalysisMetadata;
 
 /// <summary>
 /// Combines an action's explicit <c>require</c>s with the post-conditions its effects imply (Wave 4).

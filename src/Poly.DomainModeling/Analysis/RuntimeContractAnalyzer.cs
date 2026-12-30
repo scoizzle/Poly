@@ -293,18 +293,9 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
         SubscriptionRelationshipResolution relation) {
         if (!string.Equals(relation.ProducerDomainName, consumerDomain.Name, StringComparison.Ordinal))
             return relation.ProducerEntityName;
-        var byName = ownership.Aggregate.Entities
-            .GroupBy(static entity => entity.Name, StringComparer.Ordinal)
-            .ToDictionary(static group => group.Key, static group => group.Last(), StringComparer.Ordinal);
-        if (!byName.TryGetValue(relation.ProducerEntityName, out var current))
-            return relation.ProducerEntityName;
-        var visited = new HashSet<string>(StringComparer.Ordinal) { current.Name };
-        while (!current.IsRoot && current.AggregateParentName is { } parentName) {
-            if (!byName.TryGetValue(parentName, out var parent) || !visited.Add(parent.Name))
-                return relation.ProducerEntityName;
-            current = parent;
-        }
-        return current.Name;
+        return ownership.AggregateRoots.TryGetValue(relation.ProducerEntityName, out var root)
+            ? root
+            : relation.ProducerEntityName;
     }
 
     private static void ClassifyBoundary(

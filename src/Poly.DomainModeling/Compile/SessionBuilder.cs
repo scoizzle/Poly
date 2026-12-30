@@ -354,10 +354,11 @@ public sealed class SessionBuilder {
                     throw new InvalidOperationException(
                         $"Analyzer pass '{tail[i].PassName}' requires metadata '{required.Name}' but no pass produces it.");
                 }
-                if (producer != i)
-                    requiredByPass.Add(producer);
-                else
-                    requiredByPass.Add(i);
+                if (producer == i) {
+                    throw new InvalidOperationException(
+                        $"Analyzer pass '{tail[i].PassName}' requires metadata '{required.Name}' that it produces itself; a pass cannot depend on its own output.");
+                }
+                requiredByPass.Add(producer);
             }
             dependencies.Add(requiredByPass);
         }

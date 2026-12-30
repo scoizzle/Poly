@@ -17,18 +17,20 @@ public sealed record ActionArgumentValidationPlan(
     int LeadingClientPolicyCount,
     bool HasEntityReferenceParameters,
     bool SeparateClientGuards,
-    bool PrimaryBeforeReferences) {
+    bool PrimaryBeforeReferences,
+    bool HasStageGate) {
     /// <summary>True when the action needs the shared generated validation method.</summary>
     public bool HasPrimaryMethod => HasEntryGuards || HasLeadingClientGuards;
 
-    internal static ActionArgumentValidationPlan From(ActionEntryValidationShape shape) =>
+    internal static ActionArgumentValidationPlan From(ActionEntryValidationShape shape, bool hasStageGate) =>
         new(
             shape.HasEntryGuards,
             shape.HasLeadingClientGuards,
             shape.LeadingClientPolicyCount,
             shape.HasEntityReferenceParameters,
             shape.SeparateClientGuards,
-            shape.PrimaryBeforeReferences);
+            shape.PrimaryBeforeReferences,
+            hasStageGate);
 }
 
 /// <summary>The shared generated argument-validation rule: the guard classification the Product
@@ -60,27 +62,12 @@ public sealed partial class DomainModuleLowering {
     internal static ActionArgumentValidationPlan ArgumentValidationPlan(
         Entity entity, Action action, Domain domain, INodeMetadataProvider analysis, bool hasStageGate) =>
         ActionArgumentValidationPlan.From(
-            analysis.RequireActionEntryPlan(action).Validation(hasStageGate));
+            analysis.RequireActionEntryPlan(action).Validation(hasStageGate), hasStageGate);
 
     internal static IReadOnlyList<string> ArgumentValidationParameterNames(
         Entity entity, Action action, ActionArgumentValidationPlan plan,
-        Domain domain, INodeMetadataProvider analysis) {
-        var entry = analysis.RequireActionEntryPlan(action);
-        var shape = plan.LeadingClientPolicyCount > 0
-            ? entry.ValidationWithoutStageGate
-            : entry.ValidationWithStageGate;
-        if (shape.LeadingClientPolicyCount != plan.LeadingClientPolicyCount
-            || shape.HasEntryGuards != plan.HasEntryGuards
-            || shape.HasLeadingClientGuards != plan.HasLeadingClientGuards)
-            shape = entry.StageContexts
-                .Select(context => context.Validation)
-                .FirstOrDefault(candidate =>
-                    candidate.LeadingClientPolicyCount == plan.LeadingClientPolicyCount
-                    && candidate.HasEntryGuards == plan.HasEntryGuards
-                    && candidate.HasLeadingClientGuards == plan.HasLeadingClientGuards)
-                ?? shape;
-        return shape.ParameterNames;
-    }
+        Domain domain, INodeMetadataProvider analysis) =>
+        analysis.RequireActionEntryPlan(action).Validation(plan.HasStageGate).ParameterNames;
 
     internal static IReadOnlyList<MethodDefinitionNode> BuildArgumentValidationMethods(
         Entity entity, Action action, ActionArgumentValidationPlan plan, Node actionResultType,

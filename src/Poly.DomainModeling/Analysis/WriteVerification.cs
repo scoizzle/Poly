@@ -250,7 +250,7 @@ internal sealed record UnverifiedWrite(
 /// when every stage context is Satisfied, so <see cref="Unverified"/> holds one entry per write that
 /// was not; V-04 must never report "proven" while it is non-empty.
 /// </summary>
-public sealed record WriteVerificationFacts : IAnalysisMetadata {
+internal sealed record WriteVerificationFacts : IAnalysisMetadata {
     /// <summary>Writes that could not be proven inside their constraint, with the reason.</summary>
     internal ImmutableList<UnverifiedWrite> Unverified { get; init; } = [];
 

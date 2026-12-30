@@ -17,10 +17,7 @@ namespace Poly.DomainModeling.Analysis;
 internal sealed record UntypedSite(DomainExpression? Expression, Node Consumer, string? TypeName, string Reason, bool UnknownName = false);
 
 /// <summary>The untyped sites <see cref="ExpressionTypeAnalyzer"/> stamped in this run, on the <see cref="Domain"/> node.</summary>
-public sealed record UntypedSitesMetadata : IAnalysisMetadata {
-    internal UntypedSitesMetadata(ImmutableList<UntypedSite> sites) => Sites = sites;
-
-    internal ImmutableList<UntypedSite> Sites { get; init; }
+internal sealed record UntypedSitesMetadata(ImmutableList<UntypedSite> Sites) : IAnalysisMetadata {
 
     /// <summary>Stamps <paramref name="site"/>, once per (expression, consumer).</summary>
     internal static void Add(AnalysisContext context, Domain domain, UntypedSite site) {

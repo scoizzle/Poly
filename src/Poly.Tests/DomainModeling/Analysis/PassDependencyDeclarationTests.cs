@@ -32,6 +32,13 @@ public class PassDependencyDeclarationTests {
         public void Analyze(AnalysisContext context, Node node) { }
     }
 
+    private sealed class SelfRequiringPass : INodeAnalyzer {
+        public string PassName => "SelfRequiring";
+        public IReadOnlyList<Type> Requires => [typeof(ProducerMetadata)];
+        public IReadOnlyList<Type> Produces => [typeof(ProducerMetadata)];
+        public void Analyze(AnalysisContext context, Node node) { }
+    }
+
     private sealed class CycleA : INodeAnalyzer {
         public string PassName => "CycleA";
         public IReadOnlyList<Type> Requires => [typeof(ConsumerMetadata)];
@@ -111,15 +118,11 @@ public class PassDependencyDeclarationTests {
         foreach (var pass in analyzers) {
             foreach (var required in pass.Requires) {
                 await Assert.That(typeof(IAnalysisMetadata).IsAssignableFrom(required)).IsTrue();
-                await Assert.That(required.IsPublic).IsTrue()
-                    .Because($"{pass.PassName} requires non-public contract {required.Name}");
                 await Assert.That(produced.Contains(required)).IsTrue()
                     .Because($"{pass.PassName} requires {required.Name} before its producer");
             }
             foreach (var product in pass.Produces) {
                 await Assert.That(typeof(IAnalysisMetadata).IsAssignableFrom(product)).IsTrue();
-                await Assert.That(product.IsPublic).IsTrue()
-                    .Because($"{pass.PassName} produces non-public contract {product.Name}");
                 await Assert.That(produced.Add(product)).IsTrue()
                     .Because($"{product.Name} is produced more than once");
             }
@@ -143,6 +146,37 @@ public class PassDependencyDeclarationTests {
         var analysis = TestCatalogs.Analyze(domain);
         var order = analysis.Telemetry.Passes.Select(p => p.PassName).ToList();
         await Assert.That(order.IndexOf(StoragePass.Id)).IsGreaterThanOrEqualTo(0);
+
+        int Index(string id) {
+            var i = order.IndexOf(id);
+            if (i < 0)
+                throw new Exception($"Pass '{id}' missing from pipeline telemetry. Passes: [{string.Join(", ", order)}]");
+            return i;
+        }
+
+        await Assert.That(Index(DomainCatalogPass.Id)).IsLessThan(Index(ExpressionTypeAnalyzer.Id));
+        await Assert.That(Index(DomainCatalogPass.Id)).IsLessThan(Index(CapabilityAnalyzer.Id));
+        await Assert.That(Index(DomainCatalogPass.Id)).IsLessThan(Index(EntityStructureAnalyzer.Id));
+        await Assert.That(Index(EffectTopologyPass.Id)).IsLessThan(Index(OwnershipAggregatePass.Id));
+        await Assert.That(Index(EntityStructureAnalyzer.Id)).IsLessThan(Index(OwnershipAggregatePass.Id));
+        await Assert.That(Index(OwnershipAggregatePass.Id)).IsLessThan(Index(StoragePass.Id));
+        await Assert.That(Index(EffectTopologyPass.Id)).IsLessThan(Index(CrossReferencePass.Id));
+        await Assert.That(Index(ConstraintPropagationAnalyzer.Id)).IsLessThan(Index(EffectAnalyzer.Id));
+        await Assert.That(Index(EntityStructureAnalyzer.Id)).IsLessThan(Index(EffectAnalyzer.Id));
+        await Assert.That(Index(RequiredPropertiesPass.Id)).IsLessThan(Index(EffectAnalyzer.Id));
+        await Assert.That(Index(RequiredPropertiesPass.Id)).IsLessThan(Index(RuleCoverageAnalyzer.Id));
+        await Assert.That(Index(EffectFactsPass.Id)).IsLessThan(Index(EffectAnalyzer.Id));
+        await Assert.That(Index(EffectInvariantAnalyzer.Id)).IsLessThan(Index(EffectAnalyzer.Id));
+        await Assert.That(Index(EffectInvariantAnalyzer.Id)).IsLessThan(Index(StoragePass.Id));
+        await Assert.That(Index(CapabilityAnalyzer.Id)).IsLessThan(Index(BehaviorPass.Id));
+        await Assert.That(Index(EntityStructureAnalyzer.Id)).IsLessThan(Index(BehaviorPass.Id));
+        await Assert.That(Index(BehaviorPass.Id)).IsLessThan(Index(StoragePass.Id));
+        await Assert.That(Index(CapabilityAnalyzer.Id)).IsLessThan(Index(SubscriptionAnalyzer.Id));
+        // T-05b (A1): DMSEM006 is reported after every pass that explains an expression with a more specific error.
+        await Assert.That(Index(SubscriptionAnalyzer.Id)).IsLessThan(Index("UntypedExpression"));
+        await Assert.That(Index(PolicyConstraintAnalyzer.Id)).IsLessThan(Index("UntypedExpression"));
+        await Assert.That(Index(EffectAnalyzer.Id)).IsLessThan(Index("UntypedExpression"));
+        await Assert.That(Index(ContractIntegrationAnalyzer.Id)).IsLessThan(Index("UntypedExpression"));
 
         var session = DomainSession.Open(domain, TestCatalogs.Core);
         var producedBefore = new HashSet<Type>();
@@ -191,6 +225,14 @@ public class PassDependencyDeclarationTests {
         await Assert.That(thrown!.Message).Contains("CycleA");
         await Assert.That(thrown.Message).Contains("CycleB");
         await Assert.That(thrown.Message).Contains("cycle");
+    }
+
+    [Test]
+    public async Task Build_SelfRequiringPass_FailsClosedNamingPassAndBag() {
+        var builder = CoreBuilder().AddAnalyzer(new SelfRequiringPass());
+        var thrown = await Assert.That(() => builder.Build()).Throws<InvalidOperationException>();
+        await Assert.That(thrown!.Message).Contains("SelfRequiring");
+        await Assert.That(thrown.Message).Contains(nameof(ProducerMetadata));
     }
 
     [Test]

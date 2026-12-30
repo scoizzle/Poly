@@ -27,7 +27,7 @@ public sealed record StageCapabilityView(
     IReadOnlyList<Policy> EffectivePolicies);
 
 public sealed record ActionCapabilityMetadata(ActionCapabilityView View) : IAnalysisMetadata;
-public sealed record StageCapabilityMetadata(StageCapabilityView View) : IAnalysisMetadata;
+internal sealed record StageCapabilityMetadata(StageCapabilityView View) : IAnalysisMetadata;
 
 /// <summary>
 /// Publishes the canonical capability surface: per-action transition targets

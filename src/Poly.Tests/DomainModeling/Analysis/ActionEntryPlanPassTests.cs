@@ -139,8 +139,14 @@ public sealed class ActionEntryPlanPassTests {
         var surface = ActionArgumentValidation.Plan(item, adjust, domain, analysis, hasStageGate: false);
         await Assert.That(surface.HasEntryGuards).IsTrue();
         await Assert.That(surface.SeparateClientGuards).IsTrue();
+        await Assert.That(surface.HasStageGate).IsFalse();
         await Assert.That(string.Join(",", ActionArgumentValidation.ParameterNames(
             item, adjust, domain, analysis, surface))).IsEqualTo("amount,tag");
+
+        var gatedSurface = ActionArgumentValidation.Plan(item, adjust, domain, analysis, hasStageGate: true);
+        await Assert.That(gatedSurface.HasStageGate).IsTrue();
+        await Assert.That(string.Join(",", ActionArgumentValidation.ParameterNames(
+            item, adjust, domain, analysis, gatedSurface))).IsEqualTo("tag");
     }
 
     [Test]

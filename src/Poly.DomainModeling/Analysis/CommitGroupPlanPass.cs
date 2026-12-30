@@ -34,7 +34,7 @@ internal sealed class CommitGroupPlanPass : INodeAnalyzer {
         var topology = context.RequireMetadata<EffectTopologyMetadata>(domain);
         var subscriptionPlan = context.RequireMetadata<DomainSubscriptionPlanMetadata>(domain);
 
-        var roots = AggregateRoots(ownership);
+        var roots = ownership.AggregateRoots;
         var entities = domain.Types.OfType<Entity>()
             .GroupBy(static entity => entity.Name, StringComparer.Ordinal)
             .ToDictionary(static group => group.Key, static group => group.Last(), StringComparer.Ordinal);
@@ -43,34 +43,14 @@ internal sealed class CommitGroupPlanPass : INodeAnalyzer {
         context.SetMetadata(domain, new CommitGroupPlanMetadata(groups, actionWrites));
     }
 
-    private static Dictionary<string, string> AggregateRoots(OwnershipAggregateMetadata ownership) {
-        var entities = ownership.Aggregate.Entities
-            .GroupBy(static entity => entity.Name, StringComparer.Ordinal)
-            .ToDictionary(static group => group.Key, static group => group.Last(), StringComparer.Ordinal);
-        var roots = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var entity in entities.Values) {
-            var current = entity;
-            var visited = new HashSet<string>(StringComparer.Ordinal) { current.Name };
-            while (!current.IsRoot && current.AggregateParentName is { } parentName) {
-                if (!entities.TryGetValue(parentName, out var parent) || !visited.Add(parent.Name)) {
-                    current = entity;
-                    break;
-                }
-                current = parent;
-            }
-            roots[entity.Name] = current.Name;
-        }
-        return roots;
-    }
-
-    private static string RootOf(string entityName, Dictionary<string, string> roots) =>
+    private static string RootOf(string entityName, IReadOnlyDictionary<string, string> roots) =>
         roots.TryGetValue(entityName, out var root) ? root : entityName;
 
     private static List<CommitGroupPlanEntry> BuildCommitGroups(
         Domain domain,
         EffectTopology topology,
         DomainSubscriptionPlanMetadata subscriptionPlan,
-        Dictionary<string, string> roots,
+        IReadOnlyDictionary<string, string> roots,
         Dictionary<string, Entity> entities) {
         var groups = new List<CommitGroupPlanEntry>();
         foreach (var group in subscriptionPlan.Entries
@@ -157,7 +137,7 @@ internal sealed class CommitGroupPlanPass : INodeAnalyzer {
 
     private static List<ActionWriteFact> BuildActionWrites(
         Domain domain,
-        Dictionary<string, string> roots,
+        IReadOnlyDictionary<string, string> roots,
         Dictionary<string, Entity> entities,
         EffectTopology topology) {
         var writes = new List<ActionWriteFact>();
@@ -174,7 +154,7 @@ internal sealed class CommitGroupPlanPass : INodeAnalyzer {
 
     private static void AddActionWrite(
         Domain domain,
-        Dictionary<string, string> roots,
+        IReadOnlyDictionary<string, string> roots,
         Dictionary<string, Entity> entities,
         EffectTopology topology,
         Entity entity,
@@ -197,7 +177,7 @@ internal sealed class CommitGroupPlanPass : INodeAnalyzer {
     private static void CollectWrites(
         Domain domain,
         Dictionary<string, Entity> entities,
-        Dictionary<string, string> roots,
+        IReadOnlyDictionary<string, string> roots,
         EffectTopology topology,
         Entity subject,
         IReadOnlyList<Effect> effects,

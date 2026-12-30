@@ -21,11 +21,12 @@ internal sealed class AnalyzeQueries(params IEnumerable<ISourcePackageFrontEnd> 
     private readonly Dictionary<string, ISourcePackageFrontEnd> _frontEnds = frontEnds.ToDictionary(static frontEnd => frontEnd.Language, StringComparer.Ordinal);
 
     internal async Task<AnalyzeQueryAnswer> RunAsync(
-        PackageInput input, AnalyzeFilter filter, CancellationToken cancellationToken, AnalyzeOptions? options = null) {
+        PackageInput input, AnalyzeFilter filter, CancellationToken cancellationToken, AnalyzeOptions? options = null,
+        bool includeAllConversions = false) {
         using var span = PolyTracing.Start("query.analyze");
         span?.SetTag("path", input.Path);
         try {
-            var answer = await RunCoreAsync(input, filter, cancellationToken, options).ConfigureAwait(false);
+            var answer = await RunCoreAsync(input, filter, cancellationToken, options, includeAllConversions).ConfigureAwait(false);
             span?.SetTag("language", answer.Result.Producer);
             span?.SetTag("findings", answer.Matched.Count);
             span?.SetTag("coverage.complete", answer.Result.Coverage.Entries.Count == 0);
@@ -41,7 +42,8 @@ internal sealed class AnalyzeQueries(params IEnumerable<ISourcePackageFrontEnd> 
     }
 
     private async Task<AnalyzeQueryAnswer> RunCoreAsync(
-        PackageInput input, AnalyzeFilter filter, CancellationToken cancellationToken, AnalyzeOptions? options = null) {
+        PackageInput input, AnalyzeFilter filter, CancellationToken cancellationToken, AnalyzeOptions? options = null,
+        bool includeAllConversions = false) {
         var (language, request) = await input.ToRequestAsync(cancellationToken);
         try {
             var contractActive = options?.ContractPath is not null;
@@ -132,7 +134,7 @@ internal sealed class AnalyzeQueries(params IEnumerable<ISourcePackageFrontEnd> 
                     result = MergeContract(result, joined);
                 }
             }
-            if (filter.RequestsOnlyConversions) {
+            if (includeAllConversions && filter.RequestsOnlyConversions) {
                 var present = result.Findings
                     .Where(static finding => finding.FactKind == AnalysisFactKinds.Conversion)
                     .Select(static finding => finding.Id)

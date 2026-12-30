@@ -98,7 +98,7 @@ internal sealed class AnalyzeTool(AnalyzeQueries queries, CodeRoot root) {
                 })
                 .ToList();
             var options = new AnalyzeOptions(providerInputs, boundary, root, contract, root);
-            var answer = await queries.RunAsync(input, filter, cancellationToken, options);
+            var answer = await queries.RunAsync(input, filter, cancellationToken, options, includeAllConversions: filter.RequestsOnlyConversions);
 
             var summaryOnly = request.Summary;
             if (summaryOnly && request.Cursor is not null)

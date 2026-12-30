@@ -16,6 +16,7 @@ namespace Poly.Tests.Hosting;
 /// <c>Poly.IntegrationTests.Mcp.ConversionsToolTests</c>' job.</summary>
 public class PolyConversionsToolTests {
     private static readonly AnalyzeQueries _queries = new(new RoslynCSharpFrontEnd(), new PlSqlPackageFrontEnd());
+    private static readonly ConversionQueries _conversionQueries = new(new RoslynCSharpFrontEnd(), new PlSqlPackageFrontEnd());
 
     private static string Tree(params (string Path, string Text)[] files) {
         var directory = HostingTestSupport.TempDir();
@@ -50,21 +51,31 @@ public class PolyConversionsToolTests {
 
     private static string Demo() => Tree(("db/demo_pkg.pkb", PlSqlFixtures.Demo), ("s.sql", PlSqlSchemaFixture.Ddl));
 
+    private static JsonObject ProjectConversion(JsonNode finding) {
+        var source = finding.AsObject();
+        var projected = new JsonObject();
+        foreach (var key in (string[])["id", "file", "offset", "length", "line", "column", "endLine", "endColumn",
+            "source", "target", "kind", "innerKind", "category", "implicit", "site", "method", "traits", "member", "constant", "occurrence"])
+            if (source.TryGetPropertyValue(key, out var value))
+                projected[key] = value?.DeepClone();
+        return projected;
+    }
+
     [Test]
     [Arguments(1)]
     [Arguments(4)]
     [Arguments(11)]
     [Arguments(1000)]
-    public async Task Pages_TogetherAreTheCommandsJson(int limit) {
+    public async Task Pages_TogetherAreTheConversionFacts(int limit) {
         var root = Demo();
         var stdout = new StringWriter();
-        var exit = AnalyzeCommand.Create(_queries).Parse([Path.Combine(root, "db"), "--schema", Path.Combine(root, "s.sql"), "--fact", "conversion", "--json"])
+        var exit = ConversionsCommand.Create(_conversionQueries)
+            .Parse([Path.Combine(root, "db"), "--schema", Path.Combine(root, "s.sql"), "--json"])
             .Invoke(new() { Output = stdout });
         var expected = JsonNode.Parse(stdout.ToString())!.AsObject();
         await Assert.That(exit).IsEqualTo(3);
 
         var findings = new JsonArray();
-        var diagnostics = new JsonArray();
         var entries = new JsonArray();
         string? cursor = null;
         do {
@@ -72,25 +83,24 @@ public class PolyConversionsToolTests {
             await Assert.That((int)page["page"]!["offset"]!).IsEqualTo(findings.Count);
             await Assert.That((int)page["page"]!["entriesOffset"]!).IsEqualTo(entries.Count);
             await Assert.That(page["coverage"]!["entries"]!.AsArray().Count).IsLessThanOrEqualTo(limit);
-            foreach (var finding in page["findings"]!.AsArray())
-                findings.Add(finding!.DeepClone());
-            foreach (var diagnostic in page["diagnostics"]!.AsArray())
-                diagnostics.Add(diagnostic!.DeepClone());
+            await Assert.That(page["summary"]!["matched"]!.GetValue<int>()).IsEqualTo(11);
+            await Assert.That(page["summary"]!["found"]!.GetValue<int>()).IsEqualTo(11);
+            var pageFindings = page["findings"]!.AsArray();
+            await Assert.That(page["diagnostics"]!.AsArray().Count).IsEqualTo(pageFindings.Count);
+            await Assert.That(page["diagnostics"]!.AsArray().Select(d => (string)d!["code"]!).All(code => code == "CNV0001")).IsTrue();
+            foreach (var finding in pageFindings) {
+                await Assert.That((string)finding!["factKind"]!).IsEqualTo("conversion");
+                findings.Add(ProjectConversion(finding!));
+            }
             foreach (var entry in page["coverage"]!["entries"]!.AsArray())
                 entries.Add(entry!.DeepClone());
-            await Assert.That(page["diagnostics"]!.AsArray().Count).IsEqualTo(page["findings"]!.AsArray().Count);
+            await Assert.That(page["coverage"]!["complete"]!.GetValue<bool>()).IsEqualTo(expected["coverage"]!["complete"]!.GetValue<bool>());
+            await Assert.That(page["coverage"]!["totals"]!.ToJsonString()).IsEqualTo(expected["coverage"]!["totals"]!.ToJsonString());
             cursor = (string?)page["page"]!["nextCursor"];
-            page.Remove("page");
-            page["findings"] = expected["findings"]!.DeepClone();
-            page["diagnostics"] = expected["diagnostics"]!.DeepClone();
-            var expectedPage = expected.DeepClone().AsObject();
-            expectedPage["coverage"]!["entries"] = page["coverage"]!["entries"]!.DeepClone();
-            await Assert.That(JsonNode.DeepEquals(page, expectedPage)).IsTrue().Because("every non-listed part of the answer is identical on every page");
         } while (cursor is not null);
 
         await Assert.That(findings.Count).IsEqualTo(11);
-        await Assert.That(findings.ToJsonString()).IsEqualTo(expected["findings"]!.ToJsonString());
-        await Assert.That(diagnostics.ToJsonString()).IsEqualTo(expected["diagnostics"]!.ToJsonString());
+        await Assert.That(findings.ToJsonString()).IsEqualTo(expected["conversions"]!.ToJsonString());
         await Assert.That(entries.ToJsonString()).IsEqualTo(expected["coverage"]!["entries"]!.ToJsonString());
     }
 
@@ -129,13 +139,16 @@ public class PolyConversionsToolTests {
     public async Task LengthSemantics_ReachesTheSameQueryAsTheCommand(string? semantics) {
         var root = Demo();
         var stdout = new StringWriter();
-        AnalyzeCommand.Create(_queries).Parse([Path.Combine(root, "db"), "--schema", Path.Combine(root, "s.sql"),
-            "--fact", "conversion", "--length-semantics", semantics ?? "byte", "--json"]).Invoke(new() { Output = stdout });
-        var expected = JsonNode.Parse(stdout.ToString())!["findings"]!.AsArray();
+        ConversionsCommand.Create(_conversionQueries).Parse([Path.Combine(root, "db"), "--schema", Path.Combine(root, "s.sql"),
+            "--length-semantics", semantics ?? "byte", "--json"]).Invoke(new() { Output = stdout });
+        var expected = JsonNode.Parse(stdout.ToString())!["conversions"]!.AsArray();
 
         var answer = await Answer(root, Request("db", "s.sql") with { LengthSemantics = semantics });
+        var listed = new JsonArray();
+        foreach (var finding in answer["findings"]!.AsArray())
+            listed.Add(ProjectConversion(finding!));
 
-        await Assert.That(answer["findings"]!.ToJsonString()).IsEqualTo(expected.ToJsonString());
+        await Assert.That(listed.ToJsonString()).IsEqualTo(expected.ToJsonString());
     }
 
     [Test]

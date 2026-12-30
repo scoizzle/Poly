@@ -45,19 +45,19 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
     private const int InlineLimit = 4000;
 
     private const string DefineDescription = """
-        Validate and apply one .poly document, or edit the stored document in place with edit; pass exactly one of poly or edit, and apply=false dry-runs. Omit workspace to use/create the implicit default (returned in state.workspace): first-call name names it and path opens a multi-domain directory workspace (no poly/edit, not with workspace). Rejected changes nothing; applying clears instances. Read poly://guide.
+        Apply one .poly document (poly) or edit the stored document (edit); pass one of them, or on first call use path alone to open a directory workspace. apply:false dry-runs. Omit workspace for implicit default (handle in state.workspace); first-call name names it. Rejection changes nothing; apply clears instances. Read poly://guide.
         """;
     private const string CheckDescription = """
-        Prove the model: whole-model verdict, one select element, or an expression with bindings. Returns proven (every write verified), violated, or unknown (unverified writes or empty model); findings carry path and source position. Read-only; fix with poly_define. Read poly://guide.
+        Prove the model: whole-model verdict when neither select nor expression is given, else exactly one (select element path; expression DSL claim with optional bindings). Returns proven (all writes verified), violated, or unknown (unverified writes or empty model); findings carry path/position. Read-only; poly_inspect reads elements, poly_define fixes.
         """;
     private const string InspectDescription = """
-        Read the model: omit select for an overview, or pass one path (Entity, Entity.Member, Entity.Stage.Action, or an enum, value type or function name). Brief by default; detail="full" returns the element. Unknown, ambiguous or non-addressable paths return ELEMENT_NOT_FOUND with reason and candidates. Read-only.
+        Read the model without proving it (use poly_check for verdicts). Omit select for overview, or pass one path: Entity, Entity.Member, Entity.Stage.Action (or Entity.Action if unambiguous), enum/value type/function. Brief by default; detail="full" adds actionWrites, commitGroups (cross-aggregate writes) and sqlGuardRefusals facts. Unknown/ambiguous paths return ELEMENT_NOT_FOUND with candidates. Read-only.
         """;
     private const string ExportDescription = """
-        Export one artifact: dsl, json-schema, csharp, markdown, html, json-ld or shacl (inline up to 4 KB, else a content-addressed temp file {path,bytes,sha256}); the server removes temp files when the workspace expires. format="project" with absolute out writes <out>/<Domain>/ as poly build does, replaces stale files it owns, and returns the run command. Leaves the model and instances unchanged. Read poly://guide.
+        Export from the current model: dsl, json-schema, csharp, markdown, html, json-ld, shacl or project. Others return data.content inline up to 4 KB, else content-addressed temp file {path,bytes,sha256} (inline:true forces content). project needs absolute out; writes <out>/<Domain>/ as poly build does, replaces stale owned files, returns data.command/files/hasHost; runnable host needs uses http+sqlite. Leaves model/instances unchanged. Read poly://guide.
         """;
     private const string SimulateDescription = """
-        Run an ordered scenario and return one trace entry per step; steps is a JSON array or its JSON text. Example: [{"op":"create","entity":"Product","properties":{"Total":42},"as":"p"}]. Read poly://guide/simulate for every op, field, alias, domain and autoDeliver/drain semantics. Failed steps are traced, not failed calls.
+        Run an ordered scenario; one trace entry per step. Failed steps are trace entries with ok=false, not failed calls. Read poly://guide/simulate for ops, aliases, domains and autoDeliver/drain.
         """;
 
     /// <summary>
@@ -80,11 +80,24 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
         OutputSchema = PolyOutputSchema.For(tool),
         SchemaCreateOptions = new AIJsonSchemaCreateOptions {
             TransformOptions = new AIJsonSchemaTransformOptions {
-                TransformSchemaNode = (context, node) =>
-                    context.Path.Length == 2 && context.Path[0] == "properties" && context.Path[1] == "steps"
-                        && node is JsonObject property
-                        ? StepsAsArrayOrText(property)
-                        : node,
+                TransformSchemaNode = (context, node) => {
+                    if (context.Path.Length == 2 && context.Path[0] == "properties" && node is JsonObject property) {
+                        if (property.TryGetPropertyValue("default", out var defaultValue) && defaultValue is null)
+                            property.Remove("default");
+                        switch (context.Path[1]) {
+                            case "steps":
+                                return StepsAsArrayOrText(property);
+                            case "format":
+                                property["enum"] = new JsonArray("dsl", "json-schema", "csharp", "markdown", "html", "json-ld", "shacl", "project");
+                                break;
+                            case "detail":
+                                property["enum"] = new JsonArray("brief", "full", null);
+                                property["default"] = "brief";
+                                break;
+                        }
+                    }
+                    return node;
+                },
             },
         },
     };
@@ -106,11 +119,11 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
 
     [McpServerTool(Name = "poly_define", Title = "Define the domain", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false, UseStructuredContent = true), Description(DefineDescription)]
     public PolyResponse Define(
-        [Description("Workspace handle; omit for implicit default.")] string? workspace = null,
-        [Description("New implicit workspace name; first call only.")] string? name = null,
-        [Description("Directory of *.poly documents for a multi-domain workspace; first call only, no poly/edit.")] string? path = null,
-        [Description("Complete .poly document; exactly one of poly or edit.")] string? poly = null,
-        [Description("JSON array of edit ops for the stored document; exactly one of poly or edit.")] string? edit = null,
+        [Description("Handle; omit for default.")] string? workspace = null,
+        [Description("First-call implicit workspace name.")] string? name = null,
+        [Description("First-call *.poly directory for a multi-domain workspace; no poly/edit.")] string? path = null,
+        [Description("Complete .poly document; one of poly or edit (or path alone).")] string? poly = null,
+        [Description("JSON array text of ops: add {parent,dsl}, remove {path}, replace {path,dsl}; e.g. [{\"op\":\"add\",\"parent\":\"Product\",\"dsl\":\"Amount: Decimal\"}]. parent \"\" is top level; needs poly applied first.")] string? edit = null,
         [Description("Apply when valid (default true); false dry-runs.")] bool apply = true) {
         var explicitWorkspace = !string.IsNullOrWhiteSpace(workspace);
         var hasName = !string.IsNullOrWhiteSpace(name);
@@ -313,10 +326,10 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
 
     [McpServerTool(Name = "poly_check", Title = "Prove the model", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false, UseStructuredContent = true), Description(CheckDescription)]
     public PolyResponse Check(
-        [Description("Workspace handle; omit for implicit default.")] string? workspace = null,
-        [Description("Element path to focus, e.g. \"Product\" or \"Product.Submit\".")] string? select = null,
-        [Description("DSL expression, e.g. \"Total > 100\"; model functions/enums are in scope and read properties need bindings.")] string? expression = null,
-        [Description("JSON object of property values for expression, e.g. \"{\\\"Total\\\":150}\".")] string? bindings = null) {
+        [Description("Handle; omit for default.")] string? workspace = null,
+        [Description("Element path, e.g. Product or Product.Submit.")] string? select = null,
+        [Description("DSL expression claim, e.g. Total > 100; reads need bindings.")] string? expression = null,
+        [Description("JSON object text of property values, e.g. {\"Total\":150}.")] string? bindings = null) {
         if (ResolveWorkspace(workspace, "poly_check", out var id, out var workspaceState) is { } failure)
             return failure;
 
@@ -445,9 +458,9 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
 
     [McpServerTool(Name = "poly_inspect", Title = "Inspect the model", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false, UseStructuredContent = true), Description(InspectDescription)]
     public PolyResponse Inspect(
-        [Description("Workspace handle; omit for implicit default.")] string? workspace = null,
-        [Description("Element path: Entity, Entity.Member, Entity.Stage.Action, or an enum/value type/function name; case-sensitive, . and / split segments.")] string? select = null,
-        [Description("brief (default) or full.")] string? detail = null) {
+        [Description("Handle; omit for default.")] string? workspace = null,
+        [Description("Element path: Entity, Entity.Member, Entity.Stage.Action, or enum/value type/function; case-sensitive.")] string? select = null,
+        [Description("brief (default) or full (adds actionWrites, commitGroups, sqlGuardRefusals).")] string? detail = null) {
         if (ResolveWorkspace(workspace, "poly_inspect", out var id, out var state) is { } failure)
             return failure;
 
@@ -471,9 +484,9 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
     [McpServerTool(Name = "poly_export", Title = "Export an artifact", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false, UseStructuredContent = true), Description(ExportDescription)]
     public PolyResponse Export(
         [Description("dsl|json-schema|csharp|markdown|html|json-ld|shacl|project")] string format,
-        [Description("Workspace handle; omit for implicit default.")] string? workspace = null,
-        [Description("Inline even over 4 KB (default false); not with project.")] bool inline = false,
-        [Description("Absolute directory for project (<out>/<Domain>/); required for project, refused otherwise.")] string? @out = null) {
+        [Description("Handle; omit for default.")] string? workspace = null,
+        [Description("Force inline even over 4 KB (non-project; default false).")] bool inline = false,
+        [Description("Absolute parent dir for project (writes <out>/<Domain>/); required for project, refused otherwise.")] string? @out = null) {
         if (ResolveWorkspace(workspace, "poly_export", out var id, out var workspaceState) is { } failure)
             return failure;
 
@@ -635,11 +648,11 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
 
     [McpServerTool(Name = "poly_simulate", Title = "Run a scenario", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false, UseStructuredContent = true), Description(SimulateDescription)]
     public PolyResponse Simulate(
-        [Description("Steps: JSON array or its JSON text — both run the same scenario; e.g. [{\"op\":\"create\",\"entity\":\"Product\",\"properties\":{\"Total\":42},\"as\":\"p\"}]. See poly://guide/simulate.")] JsonElement steps,
-        [Description("Workspace handle; omit for implicit default.")] string? workspace = null,
+        [Description("Steps: JSON array or JSON text (both run the same scenario), e.g. [{\"op\":\"create\",\"entity\":\"Product\",\"properties\":{\"Total\":42},\"as\":\"p\"}]. invoke action is the bare name (e.g. Publish). See poly://guide/simulate.")] JsonElement steps,
+        [Description("Handle; omit for default.")] string? workspace = null,
         [Description("Clear instances first (default false).")] bool reset = false,
         [Description("Stop at first failed step (default true).")] bool stopOnError = true,
-        [Description("Dispatch contract events after the producing step (default true); false defers to drain.")] bool autoDeliver = true) {
+        [Description("Dispatch events after producing step (default true); false defers to drain.")] bool autoDeliver = true) {
         if (ResolveWorkspace(workspace, "poly_simulate", out var id, out var state) is { } failure)
             return failure;
 

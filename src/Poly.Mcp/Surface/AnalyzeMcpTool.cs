@@ -18,11 +18,11 @@ internal static class AnalyzeMcpTool {
     internal const string Name = "poly_analyze";
 
     private const string DescriptionStart = """
-        List analysis findings in C# or PL/SQL source files under the code root, paged: type conversions (CNV), failure paths (FLP), data-contract disagreements (DCT) and cross-boundary reachability, plus what was not covered. Result: package, producer, summary, findings, diagnostics, coverage, page; pass page.nextCursor as cursor with the same other arguments until it is null. limit bounds findings and coverage entries; summary=true returns only counts and coverage.summary. coverage is whole-package on every page; complete=false means findings may be missing. filter keys (all optional): fact (conversion|failure-path|data-contract), kind, trait (all), site, implicitOnly, from, to; conversion filters imply fact conversion. contracts keys (all optional): contract (strict explicit map JSON inside the code root, requires a C# package path; pass PL/SQL as providerPaths), providerPaths, acrossBoundary, boundary (explicit edge map JSON inside the code root). schema and lengthSemantics apply to PL/SQL and contract schema files. references names assemblies or assembly directories inside the code root. Consumer-condition-specific path conditions are not claimed (crossing.condition is always null).
+        Static findings in C# or PL/SQL source under the code root (not .poly models; use poly_check): conversions (CNV), failure paths (FLP), data contracts (DCT), cross-boundary reachability, and coverage gaps. Paged: cursor=page.nextCursor until null; limit bounds findings and coverage entries; summary=true counts only; coverage.complete=false means gaps. Use poly_impact for symbols. Codes/traits: poly://guide/analyze-codes.
         """;
 
     private const string ReadOnlySource = """
-        Only source files inside the directory the user started the server with are read; nothing is written or run, and a .csproj is refused because evaluating it runs its build logic.
+        Only source files inside the directory the user started the server with are read; nothing is written or run; a .csproj is refused unless started with --allow-project-eval because evaluating it runs its build logic.
         """;
 
     private const string EvaluatedSource = """
@@ -43,16 +43,16 @@ internal static class AnalyzeMcpTool {
           "properties": {
             "package": { "type": "object" },
             "producer": { "type": "string" },
-            "summary": { "type": ["object", "string"], "description": "Counts of the matched findings; on an error, what was wrong." },
+            "summary": { "type": ["object", "string"] },
             "findings": { "type": "array", "items": { "type": "object" } },
             "diagnostics": { "type": "array", "items": { "type": "object" } },
             "coverage": { "type": "object" },
             "page": { "type": "object" },
-            "ok": { "type": "boolean", "description": "Only on an error envelope, where it is false." },
-            "errorCode": { "type": "string", "description": "PATH_REFUSED or INVALID_ARGUMENT on an error envelope." },
-            "data": { "type": ["object", "null"], "description": "Null on an error envelope." },
-            "next": { "type": "array", "items": { "type": "string" }, "description": "Call sketches on an error envelope." },
-            "state": { "type": ["object", "null"], "description": "Null on an error envelope." }
+            "ok": { "type": "boolean" },
+            "errorCode": { "type": "string" },
+            "data": { "type": ["object", "null"] },
+            "next": { "type": "array", "items": { "type": "string" } },
+            "state": { "type": ["object", "null"] }
           },
           "required": ["summary"]
         }
@@ -64,13 +64,13 @@ internal static class AnalyzeMcpTool {
           "description": "Optional finding filters.",
           "additionalProperties": false,
           "properties": {
-            "fact": { "type": ["array", "null"], "items": { "type": "string" }, "description": "Only these fact kinds: conversion, failure-path or data-contract; any may match." },
-            "kind": { "type": ["array", "null"], "items": { "type": "string" }, "description": "Only findings of these kinds, from ConversionKind, FailurePathKind or ContractFieldDifferenceKind; any may match." },
-            "trait": { "type": ["array", "null"], "items": { "type": "string" }, "description": "Only findings with all of these traits." },
-            "site": { "type": ["array", "null"], "items": { "type": "string" }, "description": "Only findings at these sites; any may match." },
-            "implicitOnly": { "type": ["boolean", "null"], "description": "Only conversions the source does not write." },
-            "from": { "type": ["string", "null"], "description": "Only conversions from this type: its whole spelling, or its family (VARCHAR2 for VARCHAR2(10))." },
-            "to": { "type": ["string", "null"], "description": "Only conversions to this type, matched like from." }
+            "fact": { "type": ["array", "null"], "items": { "type": "string", "enum": ["conversion", "failure-path", "data-contract"] }, "description": "Fact kinds; any." },
+            "kind": { "type": ["array", "null"], "items": { "type": "string" }, "description": "Finding kinds; any." },
+            "trait": { "type": ["array", "null"], "items": { "type": "string", "enum": ["Lossy", "MayFail", "EnvironmentDependent", "UnsoundRegion", "Interprocedural", "Boundary", "Conditional"] }, "description": "All listed traits required." },
+            "site": { "type": ["array", "null"], "items": { "type": "string" }, "description": "Sites, e.g. assignment; any." },
+            "implicitOnly": { "type": ["boolean", "null"], "description": "Only unwritten conversions." },
+            "from": { "type": ["string", "null"], "description": "Source type or family." },
+            "to": { "type": ["string", "null"], "description": "Target type or family." }
           }
         }
         """)!;
@@ -78,13 +78,13 @@ internal static class AnalyzeMcpTool {
     private static readonly JsonNode _contractsSchema = JsonNode.Parse("""
         {
           "type": ["object", "null"],
-          "description": "Optional data-contract and cross-boundary inputs.",
+          "description": "Optional contract/boundary inputs.",
           "additionalProperties": false,
           "properties": {
-            "contract": { "type": ["string", "null"], "description": "Explicit data-contract map JSON file inside the code root; requires a C# package path and schema {\"version\":1,\"contracts\":[{\"csharp\":\"Ns.Type.Prop\",\"column\":\"ODPT.TABLE.COLUMN\",\"plsql\":[\"PKG.PROC.X\"]}]}." },
-            "providerPaths": { "type": ["array", "null"], "items": { "type": "string" }, "description": "Provider source packages (files or directories) inside the code root to join across a boundary." },
-            "acrossBoundary": { "type": ["boolean", "null"], "description": "Only boundary reachability findings derived across consumer and provider packages." },
-            "boundary": { "type": ["string", "null"], "description": "Explicit boundary map JSON file inside the code root; schema {\"version\":1,\"edges\":[{\"consumer\":\"C.M\",\"site\":\"...\",\"provider\":\"PKG.PROC\"}]}." }
+            "contract": { "type": ["string", "null"], "description": "Data-contract map JSON inside code root (see poly://guide/analyze-codes); needs C# path." },
+            "providerPaths": { "type": ["array", "null"], "items": { "type": "string" }, "description": "Provider packages inside code root." },
+            "acrossBoundary": { "type": ["boolean", "null"], "description": "Only boundary reachability findings." },
+            "boundary": { "type": ["string", "null"], "description": "Boundary map JSON inside code root." }
           }
         }
         """)!;
@@ -102,32 +102,48 @@ internal static class AnalyzeMcpTool {
             OutputSchema = _outputSchema,
             SchemaCreateOptions = new AIJsonSchemaCreateOptions {
                 TransformOptions = new AIJsonSchemaTransformOptions {
-                    TransformSchemaNode = (context, node) =>
-                        context.Path.Length == 2 && context.Path[0] == "properties" && node is JsonObject property
-                            ? context.Path[1] switch {
-                                "filter" => NestedSchema(property, _filterSchema),
-                                "contracts" => NestedSchema(property, _contractsSchema),
-                                _ => node,
-                            }
-                            : node,
+                    TransformSchemaNode = (context, node) => {
+                        if (context.Path.Length != 2 || context.Path[0] != "properties" || node is not JsonObject property)
+                            return node;
+                        if (property.TryGetPropertyValue("default", out var defaultValue) && defaultValue is null)
+                            property.Remove("default");
+                        switch (context.Path[1]) {
+                            case "filter":
+                                return NestedSchema(property, _filterSchema);
+                            case "contracts":
+                                return NestedSchema(property, _contractsSchema);
+                            case "language":
+                                property["enum"] = new JsonArray("csharp", "plsql", null);
+                                break;
+                            case "lengthSemantics":
+                                property["enum"] = new JsonArray("byte", "char", null);
+                                break;
+                            case "limit":
+                                property["minimum"] = 1;
+                                property["maximum"] = 1000;
+                                property["default"] = 100;
+                                break;
+                        }
+                        return node;
+                    },
                 },
             },
         };
         return McpServerTool.Create(Call, options);
 
         async Task<CallToolResult> Call(
-            [Description("A .cs or PL/SQL file, or a directory (recursive), relative to the code root.")] string path,
+            [Description("A .cs or PL/SQL file or directory, relative to the code root.")] string path,
             CancellationToken cancellationToken,
-            [Description("csharp or plsql. Needed for a .sql file and for a directory that holds .sql files or both languages.")] string? language = null,
-            [Description("C# only, for a .csproj: target framework to evaluate when the project has several, for example net11.0.")] string? framework = null,
-            [Description("PL/SQL only: schema files that type the tables, DDL (.sql) or an ALL_TAB_COLUMNS export (.csv, .json), relative to the code root.")] string[]? schema = null,
-            [Description("PL/SQL only: what a character length without a unit counts, byte or char: the database's NLS_LENGTH_SEMANTICS (default byte).")] string? lengthSemantics = null,
-            [Description("Optional finding filters: fact, kind, trait, site, implicitOnly, from, to.")] JsonElement? filter = null,
-            [Description("Optional data-contract and cross-boundary inputs: contract, providerPaths, acrossBoundary, boundary.")] JsonElement? contracts = null,
-            [Description("Assemblies or directories of assemblies inside the code root that a C# file or directory compiles against; repeatable.")] string[]? references = null,
-            [Description("Findings per page, 1 to 1000 (default 100); bounds coverage entries too.")] int? limit = null,
-            [Description("page.nextCursor of the previous page.")] string? cursor = null,
-            [Description("Return only summary counts and coverage.summary, with no findings or ledger entries (default false).")] bool summary = false) {
+            [Description("csharp or plsql; needed for .sql or mixed directories.")] string? language = null,
+            [Description("With --allow-project-eval, target framework for a multi-target .csproj.")] string? framework = null,
+            [Description("PL/SQL schema files (DDL .sql or ALL_TAB_COLUMNS .csv/.json) inside the code root.")] string[]? schema = null,
+            [Description("PL/SQL char unit: byte (default) or char.")] string? lengthSemantics = null,
+            [Description("Optional filters: fact, kind, trait, site, implicitOnly, from, to.")] JsonElement? filter = null,
+            [Description("Optional contract/boundary inputs: contract, providerPaths, acrossBoundary, boundary.")] JsonElement? contracts = null,
+            [Description("Input assemblies or directories inside the code root (not output references).")] string[]? references = null,
+            [Description("Findings per page (1-1000, default 100); bounds coverage entries.")] int? limit = null,
+            [Description("page.nextCursor from the previous page.")] string? cursor = null,
+            [Description("Counts and coverage.summary only (default false).")] bool summary = false) {
             try {
                 foreach (var values in (string?[]?[])[schema, references]) {
                     if (values?.Any(string.IsNullOrWhiteSpace) == true)

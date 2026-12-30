@@ -29,11 +29,21 @@ public class ConversionsToolTests {
         await Assert.That(await ToolNamesAsync(host)).IsEqualTo(string.Join(' ', _default));
     }
 
+    private static JsonObject ProjectConversion(JsonNode finding) {
+        var source = finding.AsObject();
+        var projected = new JsonObject();
+        foreach (var key in (string[])["id", "file", "offset", "length", "line", "column", "endLine", "endColumn",
+            "source", "target", "kind", "innerKind", "category", "implicit", "site", "method", "traits", "member", "constant", "occurrence"])
+            if (source.TryGetPropertyValue(key, out var value))
+                projected[key] = value?.DeepClone();
+        return projected;
+    }
+
     [Test]
-    public async Task WithACodeRoot_PagesHoldTheCommandsJson() {
+    public async Task WithACodeRoot_PagesHoldTheConversionFacts() {
         var directory = DemoPackage.Write();
         var command = await PolyProcess.RunAsync(new ChildSpec(PolyProcess.HostFiles("Poly").Dll,
-            ["analyze", directory, "--schema", Path.Combine(directory, "schema.sql"), "--fact", "conversion", "--json"]));
+            ["conversions", directory, "--schema", Path.Combine(directory, "schema.sql"), "--json"]));
         var expected = JsonNode.Parse(command.Stdout)!.AsObject();
 
         using var host = await StartAsync("--code-root", Path.GetDirectoryName(directory)!);
@@ -41,7 +51,6 @@ public class ConversionsToolTests {
         await Assert.That(await ToolNamesAsync(host)).IsEqualTo(string.Join(' ', _default.Concat(["poly_analyze", "poly_impact"]).Order(StringComparer.Ordinal)));
 
         var listed = new JsonArray();
-        var diagnostics = new JsonArray();
         var entries = new JsonArray();
         string? cursor = null;
         do {
@@ -56,24 +65,19 @@ public class ConversionsToolTests {
             await Assert.That(text).DoesNotContain("Entries:");
             var findings = page["findings"]!.AsArray();
             await Assert.That(findings.All(static finding => (string)finding!["factKind"]! == "conversion")).IsTrue();
+            await Assert.That(page["diagnostics"]!.AsArray().Count).IsEqualTo(findings.Count);
+            await Assert.That(page["summary"]!["matched"]!.GetValue<int>()).IsEqualTo(11);
+            await Assert.That(page["summary"]!["found"]!.GetValue<int>()).IsEqualTo(11);
+            await Assert.That(page["coverage"]!["complete"]!.GetValue<bool>()).IsEqualTo(expected["coverage"]!["complete"]!.GetValue<bool>());
+            await Assert.That(page["coverage"]!["totals"]!.ToJsonString()).IsEqualTo(expected["coverage"]!["totals"]!.ToJsonString());
             foreach (var finding in findings)
-                listed.Add(finding!.DeepClone());
-            foreach (var diagnostic in page["diagnostics"]!.AsArray())
-                diagnostics.Add(diagnostic!.DeepClone());
+                listed.Add(ProjectConversion(finding!));
             foreach (var entry in page["coverage"]!["entries"]!.AsArray())
                 entries.Add(entry!.DeepClone());
-            await Assert.That(page["diagnostics"]!.AsArray().Count).IsEqualTo(findings.Count);
             cursor = (string?)page["page"]!["nextCursor"];
-            page.Remove("page");
-            page["findings"] = expected["findings"]!.DeepClone();
-            page["diagnostics"] = expected["diagnostics"]!.DeepClone();
-            var expectedPage = expected.DeepClone().AsObject();
-            expectedPage["coverage"]!["entries"] = page["coverage"]!["entries"]!.DeepClone();
-            await Assert.That(JsonNode.DeepEquals(page, expectedPage)).IsTrue();
         } while (cursor is not null);
         await Assert.That(listed.Count).IsEqualTo(11);
-        await Assert.That(listed.ToJsonString()).IsEqualTo(expected["findings"]!.ToJsonString());
-        await Assert.That(diagnostics.ToJsonString()).IsEqualTo(expected["diagnostics"]!.ToJsonString());
+        await Assert.That(listed.ToJsonString()).IsEqualTo(expected["conversions"]!.ToJsonString());
         await Assert.That(entries.ToJsonString()).IsEqualTo(expected["coverage"]!["entries"]!.ToJsonString());
 
         (JsonObject Arguments, string Code)[] refusals = [

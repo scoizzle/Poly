@@ -12,16 +12,15 @@ internal static class PolyOutputSchema {
         {"type":"object","properties":{
           "ok":{"type":"boolean"},
           "summary":{"type":"string"},
-          "findings":{"type":"array","items":{"type":"object"}},
-          "next":{"type":"array","items":{"type":"string"}},
-          "state":{"type":["object","null"],"properties":{"workspace":{"type":"string"},"model":{"type":"string"},"revision":{"type":"integer"},"entities":{"type":"integer"},"instances":{"type":"integer"}}},
+          "findings":{"type":"array"},
+          "next":{"type":"array"},
+          "state":{"type":["object","null"]},
           "errorCode":{"type":"string"},
           "data":
         """;
-
     private const string EnvelopeEnd = """
         },
-        "required":["ok","summary","findings","next"]}
+        "required":["ok","summary"]}
         """;
 
     private const string DefineData = """
@@ -30,39 +29,41 @@ internal static class PolyOutputSchema {
           "relationshipCount":{"type":"integer"},"errorCount":{"type":"integer"},"warningCount":{"type":"integer"},
           "hintCount":{"type":"integer"},"applied":{"type":"boolean"},"spliced":{"type":["string","null"]},
           "instancesCleared":{"type":"integer"},"failedLine":{"type":"integer"},"diagnostics":{"type":"integer"},
-          "workspace":{"type":"string"},"domains":{"type":"array","items":{"type":"string"}},"primary":{"type":"string"}}}
+          "workspace":{"type":"string"},"domains":{"type":"array"},"primary":{"type":"string"}}}
         """;
 
     private const string CheckData = """
         {"type":["object","null"],"properties":{
           "verdict":{"type":"string","enum":["proven","violated","unknown"]},"reason":{"type":["string","null"]},
           "result":{"type":"boolean"},"select":{"type":["string","null"]},"errorCount":{"type":"integer"},
-          "warningCount":{"type":"integer"},"hintCount":{"type":"integer"},"hints":{"type":"array","items":{"type":"object"}},
+          "warningCount":{"type":"integer"},"hintCount":{"type":"integer"},"hints":{"type":"array"},
           "unverifiedFindings":{"type":"integer"},"findingsTotal":{"type":"integer"},"truncated":{"type":"boolean"},
-          "witness":{"type":["array","null"],"items":{"type":"object"}}}}
+          "witness":{"type":["array","null"]}}}
         """;
 
     private const string InspectData = """
-        {"type":["object","null"],"description":"Overview, element or refusal detail (reason, candidates, matches).",
+        {"type":["object","null"],"description":"Overview, element or refusal detail; detail=full adds actionWrites, commitGroups and sqlGuardRefusals.",
          "properties":{"description":{"type":"string"},"path":{"type":"string"},"kind":{"type":"string"},
-         "reason":{"type":"string"},"candidates":{"type":"array","items":{"type":"string"}},
-         "matches":{"type":"array","items":{"type":"string"}},"partial":{"type":"boolean"}},
+         "reason":{"type":"string"},"candidates":{"type":"array"},
+         "matches":{"type":"array"},"partial":{"type":"boolean"},
+         "actionWrites":{"type":"array"},"commitGroups":{"type":"array"},
+         "sqlGuardRefusals":{"type":"array"}},
          "additionalProperties":true}
         """;
 
     private const string ExportData = """
         {"type":["object","null"],"properties":{
           "format":{"type":"string"},"bytes":{"type":"integer"},"content":{"type":"string"},"path":{"type":"string"},
-          "sha256":{"type":"string"},"omitted":{"type":"array","items":{"type":"string"}},
-          "omittedFiles":{"type":"array","items":{"type":"string"}},"directory":{"type":"string"},
-          "hasHost":{"type":"boolean"},"command":{"type":"string"},"files":{"type":"array","items":{"type":"string"}},
-          "removed":{"type":"array","items":{"type":"string"}}}}
+          "sha256":{"type":"string"},"omitted":{"type":"array"},
+          "omittedFiles":{"type":"array"},"directory":{"type":"string"},
+          "hasHost":{"type":"boolean"},"command":{"type":"string"},"files":{"type":"array"},
+          "removed":{"type":"array"}}}
         """;
 
     private const string SimulateData = """
         {"type":["object","null"],"properties":{
-          "trace":{"type":"array","items":{"type":"object"}},
-          "count":{"type":"integer"},"failedAt":{"type":["integer","null"]},"domains":{"type":"array","items":{"type":"string"}}}}
+          "trace":{"type":"array"},
+          "count":{"type":"integer"},"failedAt":{"type":["integer","null"]},"domains":{"type":"array"}}}
         """;
 
     public static JsonElement For(string tool) {

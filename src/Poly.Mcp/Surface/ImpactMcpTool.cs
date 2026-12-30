@@ -17,7 +17,7 @@ internal static class ImpactMcpTool {
     internal const string Name = "poly_impact";
 
     private const string DescriptionStart = """
-        Symbol impact for C# source: use instead of grep/rg for a symbol's declaration, references, callers, write sites, tests and dependent projects. Give a symbol (optionally Type.Member or a signature) and a .slnx/.csproj/directory/.cs path. sites selects references/projects: all (default), callers (calls) or writes (write sites); callers and writes lists are always returned. includeTests=false skips test projects, returns tests {"skipped":true} and partial coverage. Ambiguous, missing or unbound names return candidates and the searched scope instead of guessing; coverage {complete, entries} lists gaps including implicit members.
+        C# symbol impact — use instead of grep/rg for a symbol's declaration, references, callers, write sites, tests and dependent projects. symbol: name, Type.Member or signature; path: .slnx/.csproj/directory/.cs relative to the server's code root (default root). sites filters references/projects: all (default), callers (calls) or writes (write sites); callers and writes arrays are always populated. includeTests=false skips test projects and reports partial coverage. Missing/ambiguous/unresolved names return status/reason, candidates and searched scope. Coverage lists gaps including implicit members. Use poly_analyze for file findings.
         """;
 
     private const string ReadOnlySource = """
@@ -40,50 +40,28 @@ internal static class ImpactMcpTool {
           "type": "object",
           "properties": {
             "query": { "type": "string" },
-            "symbol": { "type": "string", "description": "Resolved display, or query when unresolved." },
+            "symbol": { "type": "string" },
             "symbolKind": { "type": "string" },
             "status": { "type": "string", "enum": ["resolved", "ambiguous", "notFound", "unresolved"] },
-            "reason": { "type": ["string", "null"], "description": "noDeclaration, ambiguousName or textMatchUnbound." },
-            "mode": { "type": "string", "enum": ["workspace", "package"] },
+            "reason": { "type": ["string", "null"] },
+            "mode": { "type": "string" },
             "root": { "type": ["string", "null"] },
-            "scope": {
-              "type": "object",
-              "description": "What was searched: mode, root, path, framework, projects, skippedProjects, declaringProject, searchProjects.",
-              "properties": {
-                "mode": { "type": "string" },
-                "root": { "type": ["string", "null"] },
-                "path": { "type": "string" },
-                "framework": { "type": ["string", "null"] },
-                "projects": { "type": "array", "items": { "type": "string" } },
-                "skippedProjects": { "type": "array", "items": { "type": "string" } },
-                "declaringProject": { "type": ["string", "null"] },
-                "searchProjects": { "type": "array", "items": { "type": "string" } }
-              }
-            },
-            "declaration": { "type": ["object", "null"], "description": "project, file, solutionFile, line, column, endLine, endColumn, kind, member." },
-            "count": { "type": "integer", "description": "References after sites filter." },
-            "references": { "type": "array", "description": "Hit: project, file, solutionFile, line, column, endLine, endColumn, kind (declaration|call|reference|type|write), text, member, isTest, sourceLine.", "items": { "type": "object" } },
-            "projects": { "type": "array", "description": "project -> files -> members -> references.", "items": { "type": "object" } },
-            "callers": { "type": "array", "description": "All call hits.", "items": { "type": "object" } },
-            "writes": { "type": "array", "description": "All write hits: assignment, compound, ++/--, object/field/property initializer, out/ref argument.", "items": { "type": "object" } },
-            "tests": {
-              "oneOf": [
-                { "type": "array", "description": "Test hits.", "items": { "type": "object" } },
-                { "type": "object", "description": "Skipped with includeTests=false.", "properties": { "skipped": { "type": "boolean" } }, "required": ["skipped"] }
-              ]
-            },
+            "scope": { "type": "object" },
+            "declaration": { "type": ["object", "null"] },
+            "count": { "type": "integer" },
+            "references": { "type": "array" },
+            "projects": { "type": "array" },
+            "callers": { "type": "array" },
+            "writes": { "type": "array" },
+            "tests": { "oneOf": [
+                { "type": "array" },
+                { "type": "object", "properties": { "skipped": { "type": "boolean" } }, "required": ["skipped"] }
+            ] },
             "declaringProject": { "type": ["string", "null"] },
-            "dependentProjects": { "type": "array", "items": { "type": "string" } },
-            "candidates": { "type": "array", "description": "Near-match displays.", "items": { "type": "string" } },
-            "coverage": {
-              "type": "object",
-              "description": "complete is true only when entries is empty.",
-              "properties": {
-                "complete": { "type": "boolean" },
-                "entries": { "type": "array", "description": "Entry: kind, construct, code, file, line, column, endLine, endColumn, member, count, example.", "items": { "type": "object" } }
-              }
-            },
-            "summary": { "type": ["object", "string"], "description": "references, callers, writes, tests, testsSkipped, projects, coverageComplete; error text on error." },
+            "dependentProjects": { "type": "array" },
+            "candidates": { "type": "array" },
+            "coverage": { "type": "object" },
+            "summary": { "type": ["object", "string"] },
             "ok": { "type": "boolean" },
             "errorCode": { "type": "string" }
           },
@@ -105,6 +83,8 @@ internal static class ImpactMcpTool {
             TransformOptions = new AIJsonSchemaTransformOptions {
                 TransformSchemaNode = (context, node) => {
                     if (context.Path.Length == 2 && context.Path[0] == "properties" && node is JsonObject property) {
+                        if (property.TryGetPropertyValue("default", out var defaultValue) && defaultValue is null)
+                            property.Remove("default");
                         if (context.Path[1] == "sites") {
                             property["enum"] = new JsonArray("all", "callers", "writes");
                             property["default"] = "all";
@@ -123,13 +103,13 @@ internal static class ImpactMcpTool {
         return McpServerTool.Create(Call, CreateOptions(allowProjectEvaluation));
 
         async Task<CallToolResult> Call(
-            [Description("Symbol name, optionally qualified (Type.Member) or a signature (Type.Member(int)).")] string symbol,
+            [Description("Name, Type.Member or signature Type.Member(int).")] string symbol,
             CancellationToken cancellationToken,
-            [Description("A .slnx solution, .csproj project, directory, or C# file, relative to the code root; defaults to the code root.")] string? path = null,
-            [Description("Which references to return: all (default), callers (only calls) or writes (only write sites). callers and writes lists are always returned.")] string? sites = null,
-            [Description("Include test projects (default true). false skips test-project parsing and binding, reports tests {skipped:true} and marks coverage partial.")] bool includeTests = true,
-            [Description("Target framework to evaluate a .csproj for; needed when it has several.")] string? framework = null,
-            [Description("Assemblies or directories of assemblies inside the code root that a C# file or directory compiles against; repeatable.")] string[]? references = null) {
+            [Description(".slnx/.csproj/directory/.cs relative to code root; default root.")] string? path = null,
+            [Description("Filter references/projects: all (default), callers (calls), writes (write sites); callers and writes arrays always populated.")] string? sites = null,
+            [Description("Include test projects (default true); false skips them, reports tests {skipped:true} and partial coverage.")] bool includeTests = true,
+            [Description("Target framework for a multi-target .csproj.")] string? framework = null,
+            [Description("Input assemblies or directories inside code root (not output references).")] string[]? references = null) {
             try {
                 foreach (var values in (string?[]?[])[references]) {
                     if (values?.Any(string.IsNullOrWhiteSpace) == true)
@@ -148,9 +128,12 @@ internal static class ImpactMcpTool {
             }
             catch (ImpactRefusedException ex) {
                 return PolyEnvelopeText.Result(
-                    new PolyResponse(Ok: false, Summary: ex.Message, Findings: [], Data: null, Next: [Name], State: null, ErrorCode: ex.ErrorCode),
+                    new PolyResponse(Ok: false, Summary: ex.Message, Findings: [], Data: null,
+                        Next: [$"poly_impact(symbol:\"{Escape(symbol)}\", path:\"{Escape(path ?? ".")}\")"], State: null, ErrorCode: ex.ErrorCode),
                     isError: true);
             }
         }
     }
+
+    private static string Escape(string value) => value.Replace("\\", "\\\\").Replace("\"", "\\\"");
 }

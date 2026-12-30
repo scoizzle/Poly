@@ -30,8 +30,9 @@ internal static class PolyGuide {
         var key = topic.Trim();
         if (key.Equals("analyze-codes", StringComparison.OrdinalIgnoreCase))
             return AnalyzeCodes;
-        var requested = key.Equals("simulate", StringComparison.OrdinalIgnoreCase) ? "15" : key;
-        var response = GuideTool.GetDslGuide(requested);
+        if (key.Equals("simulate", StringComparison.OrdinalIgnoreCase))
+            return SimulateReference;
+        var response = GuideTool.GetDslGuide(key);
         if (!response.Success || response.Data is null)
             return null;
         var data = System.Text.Json.JsonSerializer.SerializeToNode(response.Data);
@@ -46,24 +47,65 @@ internal static class PolyGuide {
         Workflow: poly_define(poly) -> poly_check -> poly_export or poly_simulate.
         The first stateful call creates the implicit default workspace; its handle is
         returned in state.workspace. Pass workspace only to target another handle.
+        poly_define(edit: "[...]") edits the stored document in place with ops:
+        {"op":"add","parent":"Product","dsl":"Amount: Decimal"} (parent "" is top level),
+        {"op":"remove","path":"Product.Total"}, or
+        {"op":"replace","path":"Product.Note","dsl":"Note: Text optional"}.
 
         domain Shop
         Product: entity {
           Sku: Text unique
           Price: Number range(0, 10000)
-          Draft: stage { Publish: action { transition to Live } }
+          Note: Text optional
+          CanPublish: policy { Price > 0 }
+          Draft: stage { Publish: action require CanPublish { transition to Live } }
           Live: stage {}
         }
 
         Rules: properties are required unless `optional`; navigations are inline
         (`lines: many Line`); guards use `require Policy`; a first-stage
-        `entry { assign Field to value }` initializes a field. Read poly://guide/{section}
-        (e.g. poly://guide/3, poly://guide/http, poly://guide/simulate,
-        poly://guide/analyze-codes) for depth.
+        `entry { assign Field to value }` initializes a field.
+
+        Guide sections (poly://guide/{number or title}): 0 principles, 2 enums,
+        3 entities/properties, 4 navigations, 5 stages, 6 actions, 7 subscriptions,
+        8 policies, 9 effects, 10 unsupported, 11 additional, 12 authoring,
+        13 example, 14 stability, 15 simulating; also poly://guide/http,
+        poly://guide/simulate, poly://guide/analyze-codes.
 
         To get a running app, list `uses http` and `uses sqlite` under the domain line, then
         poly_export(format: "project", out: "/absolute/dir"). It writes a project and returns
         the `dotnet run` command. poly://guide/http is that app's contract.
+        """;
+
+    internal const string SimulateReference = """
+        # Simulating a scenario
+
+        `steps` is a JSON array (or its JSON text) of objects; each carries `op` plus that op's keys.
+        Unknown keys fail the step and name the valid keys.
+
+        | op | required | optional |
+        |---|---|---|
+        | create | entity | properties (object), as (alias) |
+        | link | sourceInstanceId, relationship, targetInstanceId | |
+        | unlink | sourceInstanceId, relationship, targetInstanceId | |
+        | invoke | instanceId, action (bare name, e.g. Publish) | args (object), as (alias for returned instance) |
+        | evaluate | entity, policy, instanceId | |
+        | get | instanceId | |
+        | list | | entity |
+        | drain | | domain (workspace) |
+
+        Example:
+        [{"op":"create","entity":"Account","properties":{"Name":"Acme"},"as":"acme"},
+         {"op":"invoke","instanceId":"acme","action":"Publish"},
+         {"op":"get","instanceId":"acme"}]
+
+        A failed step is traced (`trace[i].ok=false`); earlier steps stay committed and the call
+        itself is ok when the scenario ran. `reset:true` clears instances first; a successful
+        poly_define clears them too. `stopOnError` default true. In a directory workspace each
+        step may carry `domain` (default primary). `autoDeliver` (default true) dispatches
+        subscription events synchronously; false defers them to `drain`.
+
+        Full subscription, relay and failure semantics: poly://guide/15.
         """;
 
     internal const string AnalyzeCodes = """
@@ -109,6 +151,11 @@ internal static class PolyGuide {
         - `DCT0004` — PercentType: Oracle `%TYPE` column with no independent type assertion.
 
         Data-contract dimensions: Type, LengthPrecisionScale, Nullability, PercentType.
+
+        ## Contract and boundary map files
+        contracts.contract: {"version":1,"contracts":[{"csharp":"Ns.Type.Prop","column":"ODPT.TABLE.COLUMN","plsql":["PKG.PROC.X"]}]}
+        contracts.boundary: {"version":1,"edges":[{"consumer":"C.M","site":"csharp.boundary.dbcommand-text","provider":"PKG.PROC"}]}
+        Both are strict JSON files inside the code root; malformed or ambiguous maps are refused.
         """;
 }
 

@@ -1,3 +1,4 @@
+using Poly.Diagnostics;
 using Poly.Extensions.Ingestion;
 using Poly.Interpretation.Analysis.Semantics;
 
@@ -14,6 +15,22 @@ internal sealed class ConversionQueries(params IEnumerable<ISourcePackageFrontEn
     private readonly Dictionary<string, ISourcePackageFrontEnd> _frontEnds = frontEnds.ToDictionary(static frontEnd => frontEnd.Language, StringComparer.Ordinal);
 
     internal async Task<ConversionAnswer> RunAsync(PackageInput input, ConversionFilter filter, CancellationToken cancellationToken) {
+        using var span = PolyTracing.Start("query.conversions");
+        span?.SetTag("path", input.Path);
+        try {
+            var answer = await RunCoreAsync(input, filter, cancellationToken).ConfigureAwait(false);
+            span?.SetTag("language", answer.Result.Producer);
+            span?.SetTag("conversions", answer.Matched.Count);
+            span?.SetTag("coverage.entries", answer.Result.Coverage.Entries.Count);
+            return answer;
+        }
+        catch (Exception ex) {
+            PolyTracing.RecordException(span, ex);
+            throw;
+        }
+    }
+
+    private async Task<ConversionAnswer> RunCoreAsync(PackageInput input, ConversionFilter filter, CancellationToken cancellationToken) {
         var (language, request) = await input.ToRequestAsync(cancellationToken);
         try {
             var result = _frontEnds[language].Ingest(request, cancellationToken);

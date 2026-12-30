@@ -1,4 +1,5 @@
 using System.Text;
+using Poly.Diagnostics;
 
 using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax.Nodes;
@@ -53,6 +54,20 @@ public static class WorkspaceCSharpGenerator {
 
     public static WorkspaceCSharpPlan Plan(IReadOnlyList<CompileResult> workspaceUnits) {
         ArgumentNullException.ThrowIfNull(workspaceUnits);
+        using var span = PolyTracing.Start("compile.generate");
+        span?.SetTag("workspace.units", workspaceUnits.Count);
+        try {
+            var plan = PlanCore(workspaceUnits);
+            span?.SetTag("workspace.files", plan.Files.Count);
+            return plan;
+        }
+        catch (Exception ex) {
+            PolyTracing.RecordException(span, ex);
+            throw;
+        }
+    }
+
+    private static WorkspaceCSharpPlan PlanCore(IReadOnlyList<CompileResult> workspaceUnits) {
         var domains = workspaceUnits
             .Where(unit => unit.Domain is not null)
             .Select(unit => new DomainEntry(

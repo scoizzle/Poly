@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Poly.Diagnostics;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Runtime;
@@ -329,10 +330,19 @@ public sealed partial class DomainSession {
     public AnalysisResult Analyze(Domain domain) {
         ArgumentNullException.ThrowIfNull(domain);
         RequireCoreLoaded();
-        RuntimeAnalysisCache.Bind(domain, this);
-        var analysis = Analyzer.Analyze(domain, settings: AnalysisSettingsFor());
-        RuntimeAnalysisCache.Bind(domain, this, analysis);
-        return analysis;
+        using var span = PolyTracing.Start("compile.analysis");
+        span?.SetTag("domain", domain.Name);
+        try {
+            RuntimeAnalysisCache.Bind(domain, this);
+            var analysis = Analyzer.Analyze(domain, settings: AnalysisSettingsFor());
+            RuntimeAnalysisCache.Bind(domain, this, analysis);
+            RecordAnalysis(span, domain.Name, analysis, "compile.analysis.pass");
+            return analysis;
+        }
+        catch (Exception ex) {
+            PolyTracing.RecordException(span, ex);
+            throw;
+        }
     }
 
     /// <summary>
@@ -341,7 +351,33 @@ public sealed partial class DomainSession {
     /// </summary>
     internal AnalysisResult AnalyzeWithoutBind(Domain domain) {
         ArgumentNullException.ThrowIfNull(domain);
-        return Analyzer.Analyze(domain, settings: AnalysisSettingsFor());
+        using var span = PolyTracing.Start("compile.analysis");
+        span?.SetTag("domain", domain.Name);
+        try {
+            var analysis = Analyzer.Analyze(domain, settings: AnalysisSettingsFor());
+            RecordAnalysis(span, domain.Name, analysis, "compile.analysis.pass");
+            return analysis;
+        }
+        catch (Exception ex) {
+            PolyTracing.RecordException(span, ex);
+            throw;
+        }
+    }
+
+    private static void RecordAnalysis(Activity? span, string? domain, AnalysisResult analysis, string passSpanName) {
+        if (span is null)
+            return;
+        span.SetTag("passes", analysis.Telemetry.Passes.Count);
+        span.SetTag("diagnostics", analysis.Diagnostics.Count);
+        if (analysis.HasErrors) {
+            var errors = analysis.Diagnostics.Count(d => d.Severity == DiagnosticSeverity.Error);
+            PolyTracing.RecordError(span, errors == 1 ? "1 error diagnostic" : $"{errors} error diagnostics");
+        }
+        PolyTracing.EmitPassSpans(
+            span,
+            passSpanName,
+            analysis.Telemetry.Passes.Select(static pass => (pass.PassName, pass.Elapsed)),
+            domain);
     }
 
     private AnalysisSettings AnalysisSettingsFor() => AnalysisSettings.Default.With(TargetTypeSystem);
@@ -493,9 +529,19 @@ public sealed partial class DomainSession {
     public static AnalysisResult AnalyzeModule(IReadOnlyList<TypeDefinitionNode> module, Poly.Introspection.ITypeSystem typeSystem) {
         ArgumentNullException.ThrowIfNull(module);
         ArgumentNullException.ThrowIfNull(typeSystem);
-        return Interpreter.Analyzer.Analyze(
-            new CompilationUnitNode(["Poly.Runtime"], null, [.. module, .. RuntimeSupport.Types], null),
-            settings: AnalysisSettings.Default.With(typeSystem));
+        using var span = PolyTracing.Start("compile.module_analysis");
+        span?.SetTag("module.types", module.Count);
+        try {
+            var analysis = Interpreter.Analyzer.Analyze(
+                new CompilationUnitNode(["Poly.Runtime"], null, [.. module, .. RuntimeSupport.Types], null),
+                settings: AnalysisSettings.Default.With(typeSystem));
+            RecordAnalysis(span, null, analysis, "compile.module_analysis.pass");
+            return analysis;
+        }
+        catch (Exception ex) {
+            PolyTracing.RecordException(span, ex);
+            throw;
+        }
     }
 
     /// <summary>

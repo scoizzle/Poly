@@ -15,6 +15,151 @@ symbolic stepping to low-level µop tracing:
 | 3 | `DebugInterrupt` | µop | Single null check |
 | 4 | `VmTrace` | µop with text | ~1 ns when null |
 
+## Opt-in tool and compile tracing (ActivitySource)
+
+Poly's CLI and MCP tools emit coarse `System.Diagnostics.Activity` spans on the
+built-in `ActivitySource` named **`Poly.Tracing`** (`Poly.Diagnostics.PolyTracing.SourceName`).
+Tracing is off by default in every build, including Release. With no listener attached,
+each instrumentation site checks `HasListeners()` and allocates nothing.
+
+### Enabling
+
+Enable it for one command or a whole agent session:
+
+```bash
+# CLI option (usable before or after the subcommand)
+poly check domain.poly --trace
+poly --trace build ./domains --out ./poly-out
+
+# Environment variable (also works when an agent launches `poly mcp`)
+POLY_TRACE=1 poly mcp
+
+# Choose the trace file explicitly (implies tracing)
+poly build ./domains --out ./poly-out --trace-file ./traces/build.jsonl
+POLY_TRACE=1 POLY_TRACE_FILE=./traces/mcp.jsonl poly mcp
+```
+
+With `--trace` or `POLY_TRACE=1` and no file or OTLP endpoint, spans are written to
+`poly-trace-<pid>.jsonl` under the per-user local application data directory
+(`~/Library/Application Support/poly/traces` on macOS, `$XDG_DATA_HOME/poly/traces` on Unix,
+`%LOCALAPPDATA%\poly\traces` on Windows, with the temp directory as fallback), never the
+current working directory; the path is printed once on
+stderr. The filename is unique per process, so a concurrent `poly mcp` and CLI run do not share
+a file. A trace file opened by one process is shared for reading only: writers take an exclusive
+lock before truncating, and a second writer reports a warning on stderr and leaves the file intact.
+The lock is a persistent per-trace-path file in the per-user `poly/locks` directory, named from a
+hash of the full normalized trace path and held with `FileShare.None`; different trace paths use
+different lock files and never block each other, and lock files are never deleted so an unlink
+cannot reopen a collision race between two writers. Tracing output is never written to stdout;
+MCP stdio stays clean.
+
+The existing VM stmt/call/statement tracing on `Poly.Interpretation.Vm` is **not**
+subscribed by the tracing switches above. Enable it separately with `--trace-vm` or
+`POLY_TRACE_VM=1` alongside tracing, for example:
+
+```bash
+poly simulate ./domains --steps @scenario.json --trace --trace-vm
+POLY_TRACE=1 POLY_TRACE_VM=1 OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317 poly mcp
+```
+
+### Exporting to the Aspire dashboard over OTLP
+
+The `poly` host (`src/Poly/Poly.csproj`) references the OpenTelemetry SDK and OTLP
+exporter; core module projects never reference them. When tracing is enabled and the
+standard OpenTelemetry variables configure an OTLP exporter (`OTEL_EXPORTER_OTLP_ENDPOINT`,
+`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` or `OTEL_TRACES_EXPORTER=otlp`), spans are also sent
+over OTLP (gRPC by default; `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf` is supported by the
+exporter). Short-lived CLI processes force-flush the exporter before exiting. A trace file
+is not written by default when OTLP is configured; add `--trace-file <path>` to write both.
+
+Start the standalone Aspire dashboard and point Poly at its OTLP endpoint:
+
+```bash
+docker run --rm -it -p 18888:18888 -p 4317:4317 \
+  -e DOTNET_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS=true \
+  mcr.microsoft.com/dotnet/aspire-dashboard:latest
+
+export POLY_TRACE=1
+export OTEL_SERVICE_NAME=poly
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317
+export OTEL_EXPORTER_OTLP_PROTOCOL=grpc
+
+poly build ./domains --out ./poly-out
+```
+
+Open the dashboard at `http://localhost:18888` and select **Traces**. OTLP export works
+for a short-lived CLI command and for `poly mcp`, whose tool calls appear as independent
+root traces. `OTEL_TRACES_EXPORTER` is a comma-separated list: OTLP is used only when that
+variable is absent or includes `otlp` (so `none` or `console` disables OTLP even with an
+endpoint set), and `OTEL_SDK_DISABLED=true` also disables OTLP.
+
+### Reading the trace file
+
+The trace file works without a dashboard. Each completed span is one JSON line:
+
+```json
+{"name":"compile.analysis.pass","traceId":"...","spanId":"...","parent":"...","kind":"Internal","startTime":"2026-12-29T22:50:01.6919510Z","durationMs":11.966,"status":"ok","tags":{"pass.name":"DomainStructuralDomainAnalyzer","domain":"shop"},"type":"span"}
+```
+
+Fields are `name`, `traceId`, `spanId`, `parent` (parent span id, absent for a root),
+`kind`, `startTime`, `durationMs`, `status` (`ok` or `error`), an optional
+`statusDescription`, `tags`, an optional `events` array (for example an `exception`
+event with `exception.type` / `exception.message`), and `type: "span"`. Failures set
+`status` to `error`.
+
+A summary line with `type: "summary"` is written whenever a root span ends: one per CLI
+command, and for a long-lived `poly mcp` one after each tool call while the process is still
+running. A summary carries the root's `traceId`, `rootName` and `rootSpanId`, the trace's
+`spanCount` and `totalMs`, the ten `slowest` spans with their `tags` (so `pass.name` and `domain`
+are visible without joining against span lines), and `byName` totals:
+
+```json
+{"traceId":"...","rootName":"cli.check","rootSpanId":"...","spanCount":63,"totalMs":489.654,"slowest":[{"name":"compile.analysis.pass","traceId":"...","spanId":"...","durationMs":11.966,"tags":{"pass.name":"DomainStructuralDomainAnalyzer","domain":"shop"}}],"byName":[{"name":"compile.analysis.pass","count":24,"totalMs":180.2},{"name":"cli.check","count":1,"totalMs":489.654}],"type":"summary"}
+```
+
+`byName` is grouped by span name with `count` and `totalMs` (sum across all spans with that
+name in the trace), sorted by total time. The summary `totalMs` is the root span's duration, not
+the sum of nested spans; a trace still open at disposal gets a summary without
+`rootName`/`rootSpanId` whose `totalMs` runs from the earliest span start to the latest span end.
+With `--trace-vm`, statement events can make the file large
+because each span line is flushed as it stops. Inspect the trace file directly:
+
+```bash
+# Show each summary line (one per root trace)
+jq 'select(.type == "summary") | {rootName, spanCount, totalMs, slowest, byName}' <trace-file>
+
+# Show the slowest compile stages
+jq -r 'select(.type != "summary") | [.durationMs, .name, (.tags.domain // .tags["pass.name"] // .tags.command // .tags["tool.name"] // "")] | @tsv' <trace-file> \
+  | sort -nr | head -15
+
+# Find failed spans and exceptions
+jq 'select(.status == "error") | {name, statusDescription, tags, events}' <trace-file>
+```
+
+### Span shape
+
+| Span | Where | Useful tags |
+|------|-------|-------------|
+| `cli.<command>` (root) | Every CLI command (`check`, `build`, `simulate`, `mcp`, `refs`, `analyze`, `graph`, `conversions`, ...) | `command`, `exit_code`; status `error` on non-zero exit or exception |
+| `mcp.<tool>` (root) | Every MCP `tools/call`, independent of the long-lived `cli.mcp` span | `tool.name`, `workspace`, `ok`, `error_code`, `findings`, `count`, `steps`, `format`, `bytes`; status `error` on failed call |
+| `compile.workspace` | Directory/workspace compile | `documents`, `domains`, `target`, `failed` |
+| `compile.document` | One document compile | `file`, `domain`, `produce`, `diagnostics`; status `error` on compile errors |
+| `compile.parse`, `compile.resolve`, `compile.load`, `compile.evolve` | Header parse, DSL parse/resolve, library/session load, evolution gate | `uses`, `changes`, `library.count`, `cached`, `succeeded`, `diagnostics` |
+| `compile.analysis` | Domain analysis (`DomainSession.Analyze`) | `domain`, `passes`, `diagnostics`; status `error` when analysis has errors |
+| `compile.analysis.pass` | One child span per pass, emitted from `AnalysisResult.Telemetry.Passes` (no second timing) | `pass.name`, `domain` |
+| `compile.lower` | Lowering a domain into the operation module | `domain`, `module.types`, `constraints.replaced` |
+| `compile.module_analysis` / `compile.module_analysis.pass` | Lowered-module VM analysis and its passes | `module.types`, `passes`, `diagnostics`, `pass.name` |
+| `compile.print` | Printing generated C# types/source | `domain`, `entity.count`, `type.count`, `files`, `characters` |
+| `compile.generate` | Artifact contributors and workspace C#/project generation | `domain`, `contributors`, `files`, `workspace.units`, `workspace.files` |
+| `simulate` | One CLI or MCP simulation scenario | `workspace`, `steps`, `steps.input`, `domains`, `step.results`, `failed_at`, `delivery.mode`; status `error` when a step fails |
+| `query.impact` | `poly refs` / `poly_impact` query | `symbol`, `path`, `query`, `mode`, `status`, `project`, `references`, `projects`, `coverage.entries`; status `error` when unresolved |
+| `query.analyze`, `query.conversions` | Code-inspection query | `path`, `language`, `findings`/`conversions`, `coverage.complete`, `coverage.entries`, `provider.count` |
+| `query.graph`, `query.project`, `query.eval` | Project graph, MSBuild project evaluation, `poly eval` | `path`, `project`, `projects`, `edges`, `missing`, `documents`, `references`, `success`, `diagnostics` |
+
+Spans stay coarse: one per command/tool, document, stage, analysis pass and query. No
+span is created per AST node; statement/call detail remains on `Poly.Interpretation.Vm`
+when separately enabled.
+
 ## Level 1: VmDebugger (Recommended for Interactive Use)
 
 `VmDebugger` provides step-over and continue on a background thread, designed for

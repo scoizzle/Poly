@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Contract;
@@ -22,8 +23,9 @@ public sealed partial class MinimalApiGenerator {
     private static readonly Regex TypeIdentifierPattern = new(@"[A-Za-z_][A-Za-z0-9_]*", RegexOptions.Compiled);
 
     /// <summary>Builds the HTTP contract model from the host units and the domain facts behind them.</summary>
-    internal HttpContractModel BuildHttpContract(MinimalApiHostUnits units) {
+    internal HttpContractModel BuildHttpContract(MinimalApiHostUnits units, ArtifactCatalog catalog) {
         ArgumentNullException.ThrowIfNull(units);
+        ArgumentNullException.ThrowIfNull(catalog);
 
         var types = new List<HttpContractType>();
         var typeKeys = new HashSet<(string Domain, string Name)>();
@@ -44,7 +46,7 @@ public sealed partial class MinimalApiGenerator {
                 routedEntities.Add(route.ParentEntity.Name);
         }
         foreach (var entity in _entities.Where(entity => routedEntities.Contains(entity.Name)))
-            AddType(ContractTypeFromEntity(entity));
+            AddType(ContractTypeFromEntity(entity, catalog));
 
         AddType(ProblemContractType());
 
@@ -68,7 +70,23 @@ public sealed partial class MinimalApiGenerator {
         return new HttpContractType(_domainName, dto.Name, HttpContractTypeKind.Record, properties, []);
     }
 
-    private HttpContractType ContractTypeFromEntity(Entity entity) {
+    private HttpContractType ContractTypeFromEntity(Entity entity, ArtifactCatalog catalog) {
+        // The printed entity type is the host's serialization shape: only its public properties are
+        // on the wire (internal navigations, back-references and shadow helpers are not).
+        var tree = catalog.Find(ArtifactId.Create([_domainName, entity.Name], "entity"));
+        var definition = (tree?.Payload as IReadOnlyList<TypeDefinitionNode>)?
+            .FirstOrDefault(type => string.Equals(type.Name, entity.Name, StringComparison.Ordinal));
+        if (definition is not null) {
+            var printed = (definition.Properties ?? [])
+                .Where(property => property.AccessModifier == AccessModifier.Public)
+                .Select(property => new HttpContractProperty(
+                    JsonNamingPolicy.CamelCase.ConvertName(property.Name),
+                    RenderTypeNode(property.MemberType),
+                    RenderDefault(property)))
+                .ToList();
+            return new HttpContractType(_domainName, entity.Name, HttpContractTypeKind.Record, printed, []);
+        }
+
         var properties = new List<HttpContractProperty>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         void Add(string csharpName, Node type) {
@@ -149,7 +167,7 @@ public sealed partial class MinimalApiGenerator {
             var (response, notFoundNullCode) = route.Kind switch {
                 ApiRouteKind.List => ($"IReadOnlyList<{route.Entity.Name}ReadDto>", (string?)null),
                 ApiRouteKind.Detail => ($"{route.Entity.Name}ReadDto?", ApiRouteTable.NotFoundCode(_domainName, route.Entity.Name)),
-                ApiRouteKind.Create => (route.Entity.Name, (string?)null),
+                ApiRouteKind.Create => (CreateResponseType(route.Entity), (string?)null),
                 ApiRouteKind.ChildList => ($"IReadOnlyList<{route.Entity.Name}ReadDto>", (string?)null),
                 ApiRouteKind.ChildDetail => ($"{route.Entity.Name}ReadDto?", ApiRouteTable.NotFoundCode(_domainName, route.Entity.Name)),
                 ApiRouteKind.Action => (ActionResponseType(RouteAction(route)), (string?)null),
@@ -219,6 +237,11 @@ public sealed partial class MinimalApiGenerator {
             .ToList();
         return matching.Count == 0 ? null : RepresentativeAction(matching);
     }
+
+    private string CreateResponseType(Entity entity) =>
+        entity.Properties.Any(property => ConstraintRules.IsNamedStructMember(_domain, property))
+            ? $"{entity.Name}ReadDto"
+            : entity.Name;
 
     private string? ActionResponseType(BehaviorAction? action) {
         if (action is null || action.IsVoid || action.ResultTypeName is not { } result)

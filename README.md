@@ -127,12 +127,15 @@ each its own compilation unit; with no path and piped stdin, stdin is one docume
 - **HTTP contracts:** when a directory workspace contains at least one `uses http` domain,
   `poly build <dir> --out <out>` also writes at the output root `ApiContract/operations.json`
   (versioned operation manifest: `version` 1, `namespace` `Poly.Generated.Client`, `types` with
-  ordered properties, and `operations` with `operationId`, `method`, `path`, `pathParameters`,
-  `request`, `response`, `successStatus`, `errors` and `notFoundNull`), `ApiContract/openapi.json`
-  (OpenAPI 3.1.0), and `ApiClient/` (a `net11.0` `PolyApiClient` project with
-  `ApiContracts.g.cs` in namespace `Poly.Generated.Client` and an injected `HttpClient`, a
-  `CancellationToken` on every method, `JsonSerializerDefaults.Web` and
-  `PolyApiException(StatusCode, Problem)`; a detail route returns null on 404 only for its
+  ordered properties, and `operations` with `operationId`, `domain`, `method`, `path`,
+  `pathParameters`, `request`, `response`, `successStatus`, `errors` for 400/401/403/404/409/422/500
+  and `notFoundNull`), `ApiContract/openapi.json` (OpenAPI 3.1.0; when two domains mount the same
+  method and path it is split into per-domain `ApiContract/openapi.<Domain>.json` so keys stay
+  unique), and `ApiClient/` (a `net11.0` `PolyApiClient` project with `ApiContracts.g.cs` in
+  namespace `Poly.Generated.Client` and an injected `HttpClient`, a `CancellationToken` on every
+  method, `JsonSerializerDefaults.Web` with `JsonStringEnumConverter` (matching the host's enum
+  wire format), framework types written `global::`-qualified so domain type names cannot shadow
+  them, and `PolyApiException(StatusCode, Problem)`; a detail route returns null on 404 only for its
   declared `notFoundNull` stable problem code, which the generated detail routes emit as the
   `Problem` extension `code`). The files are deterministic, emitted only for workspaces with
   HTTP domains, tracked in `poly-workspace.manifest`, and `PolyWorkspace.slnx` lists

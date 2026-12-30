@@ -42,6 +42,7 @@ public sealed class HttpContractClientRuntimeTests {
         Order: entity key(Id) {
           Id: Text
           Label: Text
+          Level: Meter default(Documents)
           entitlement: Entitlement optional
           lines: many Line
           Counter: Number default(0)
@@ -180,7 +181,7 @@ public sealed class HttpContractClientRuntimeTests {
     [Test]
     public async Task DetailGet_Success_DeserializesCamelCaseJsonAndPassesCancellationToken() {
         var harness = new Harness((_, _) => Task.FromResult(Json(HttpStatusCode.OK,
-            """{"id":"ord_1","label":"First","counter":7,"lines":[]}""")));
+            """{"id":"ord_1","label":"First","level":"Writes","counter":7}""")));
         using var cts = new CancellationTokenSource();
 
         var result = await harness.CallAsync("GetOrderAsync", "ord_1", cts.Token);
@@ -193,6 +194,7 @@ public sealed class HttpContractClientRuntimeTests {
         await Assert.That(harness.Property(result, "Id")).IsEqualTo("ord_1");
         await Assert.That(harness.Property(result, "Label")).IsEqualTo("First");
         await Assert.That(harness.Property(result, "Counter")).IsEqualTo(7L);
+        await Assert.That(harness.Property(result, "Level")!.ToString()).IsEqualTo("Writes");
     }
 
     [Test]
@@ -219,7 +221,7 @@ public sealed class HttpContractClientRuntimeTests {
     [Test]
     public async Task CreatePost_Success_SendsCamelCaseJsonAndDeserializesCreatedEntity() {
         var harness = new Harness((_, _) => Task.FromResult(Json(HttpStatusCode.Created,
-            """{"id":"ord_2","label":"New","counter":0,"lines":[]}""")));
+            """{"id":"ord_2","label":"New","level":"Documents","counter":0}""")));
         var request = harness.Contract("OrderDto", ("Label", "New"), ("EntitlementId", "ent_1"));
 
         var result = await harness.CallAsync("CreateOrderAsync", request, CancellationToken.None);
@@ -249,6 +251,8 @@ public sealed class HttpContractClientRuntimeTests {
 
         await Assert.That(harness.Request.Method).IsEqualTo("POST");
         await Assert.That(harness.Request.Path).IsEqualTo("/api/orders/ord_1/record");
+        using var body = JsonDocument.Parse(harness.Request.Body!);
+        await Assert.That(body.RootElement.GetProperty("charge").GetProperty("meter").GetString()).IsEqualTo("Writes");
     }
 
     [Test]

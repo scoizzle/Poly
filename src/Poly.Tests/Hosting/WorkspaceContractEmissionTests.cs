@@ -225,7 +225,7 @@ public sealed class WorkspaceContractEmissionTests {
                 Route: $"{operation.GetProperty("method").GetString()} {operation.GetProperty("path").GetString()}"))
             .ToList();
         var client = File.ReadAllText(Path.Combine(outDir, HttpContractEmitter.ClientPath));
-        var clientMethods = Regex.Matches(client, @"public async Task\S* (\w+)\(")
+        var clientMethods = Regex.Matches(client, @"public async \S+ (\w+)\(")
             .Select(match => match.Groups[1].Value)
             .ToList();
 
@@ -262,6 +262,28 @@ public sealed class WorkspaceContractEmissionTests {
         await Assert.That(operationIds.Count).IsEqualTo(operationIds.Distinct(StringComparer.Ordinal).Count());
         await Assert.That(operationIds).Contains("AlphaGetWidgetAsync");
         await Assert.That(operationIds).Contains("BetaGetWidgetAsync");
+        var operationDomains = root.GetProperty("operations").EnumerateArray()
+            .Select(operation => operation.GetProperty("domain").GetString()!)
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToList();
+        await Assert.That(operationDomains).IsEquivalentTo(["Alpha", "Beta"]);
+
+        // Two hosts mount the same route, so one combined OpenAPI document would repeat keys.
+        await Assert.That(File.Exists(Path.Combine(outDir, HttpContractEmitter.OpenApiPath))).IsFalse();
+        foreach (var domain in new[] { "Alpha", "Beta" }) {
+            var openApiPath = Path.Combine(outDir, HttpContractEmitter.OpenApiPathFor(domain));
+            await Assert.That(File.Exists(openApiPath)).IsTrue();
+            using var openApi = JsonDocument.Parse(File.ReadAllText(openApiPath));
+            var paths = openApi.RootElement.GetProperty("paths");
+            foreach (var path in paths.EnumerateObject()) {
+                foreach (var method in path.Value.EnumerateObject()) {
+                    if (method.Name is not ("get" or "put" or "post" or "delete" or "patch" or "head" or "options"))
+                        continue;
+                    await Assert.That(method.Value.GetProperty("x-poly-domain").GetString()).IsEqualTo(domain);
+                }
+            }
+        }
 
         var diagnostics = ExportedCSharp.CompileWithWarningsAsErrors("TwoDomainApiClient", [
             ("ApiContracts.g.cs", File.ReadAllText(Path.Combine(outDir, HttpContractEmitter.ContractsPath))),

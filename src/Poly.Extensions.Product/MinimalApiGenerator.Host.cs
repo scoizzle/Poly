@@ -303,7 +303,7 @@ public sealed class MinimalApiHostArtifactContributor : IArtifactContributor {
                     ArtifactId.Create([domain.Name, "http-contract"], HttpContractModel.ArtifactType),
                     HttpContractModel.Producer,
                     []),
-                apiGen.BuildHttpContract(units)));
+                apiGen.BuildHttpContract(units, catalog)));
         }
         return ArtifactContribution.From(artifacts);
     }

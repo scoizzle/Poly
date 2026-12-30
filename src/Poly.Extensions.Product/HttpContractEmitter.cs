@@ -21,7 +21,7 @@ public static class HttpContractEmitter {
 
     private static readonly Regex TypeIdentifierPattern = new(@"[A-Za-z_][A-Za-z0-9_]*", RegexOptions.Compiled);
 
-    private static readonly string[] ErrorStatuses = ["400", "401", "403", "404", "409", "422"];
+    private static readonly string[] ErrorStatuses = ["400", "401", "403", "404", "409", "422", "500"];
 
     private static readonly IReadOnlyDictionary<string, string> ErrorDescriptions =
         new Dictionary<string, string>(StringComparer.Ordinal) {
@@ -31,6 +31,7 @@ public static class HttpContractEmitter {
             ["404"] = "Not Found",
             ["409"] = "Conflict",
             ["422"] = "Unprocessable Entity",
+            ["500"] = "Internal Server Error",
         };
 
     private static readonly HashSet<string> Keywords = new(StringComparer.Ordinal) {
@@ -90,7 +91,7 @@ public static class HttpContractEmitter {
             .ToList();
         foreach (var group in orderedEntries.GroupBy(entry => entry.Type.Name, StringComparer.Ordinal)) {
             var list = group.ToList();
-            if (list.Count > 1) {
+            if (list.Count > 1 || list[0].Type.Name is "PolyApiClient" or "PolyApiException") {
                 foreach (var entry in list)
                     entry.ResolvedName = DomainStem(entry.Type.Domain) + entry.Type.Name;
             }
@@ -98,7 +99,7 @@ public static class HttpContractEmitter {
                 list[0].ResolvedName = list[0].Type.Name;
             }
         }
-        var usedNames = new HashSet<string>(StringComparer.Ordinal);
+        var usedNames = new HashSet<string>(StringComparer.Ordinal) { "PolyApiClient", "PolyApiException" };
         foreach (var entry in orderedEntries) {
             var name = entry.ResolvedName;
             if (!usedNames.Add(name)) {
@@ -149,14 +150,42 @@ public static class HttpContractEmitter {
             .Select(type => type.Name)
             .ToHashSet(StringComparer.Ordinal);
 
-        return [
-            new HttpContractFile(OperationsPath, WriteOperationsJson(manifestTypes, resolvedOperations, problemName)),
-            new HttpContractFile(OpenApiPath, WriteOpenApiJson(manifestTypes, resolvedOperations, problemName)),
-            new HttpContractFile(ProjectPath, ProjectSource),
-            new HttpContractFile(ContractsPath, WriteContractsSource(manifestTypes, enumNames, problemName)),
-            new HttpContractFile(ClientPath, WriteClientSource(resolvedOperations, enumNames, problemName)),
-        ];
+        var files = new List<HttpContractFile> {
+            new(OperationsPath, WriteOperationsJson(manifestTypes, resolvedOperations, problemName)),
+        };
+        var hasDuplicateRoute = resolvedOperations
+            .GroupBy(operation => (operation.Path, operation.Method))
+            .Any(group => group.Count() > 1);
+        if (hasDuplicateRoute) {
+            var stems = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var domain in resolvedOperations.Select(operation => operation.Domain)
+                         .Distinct(StringComparer.Ordinal)
+                         .OrderBy(name => name, StringComparer.Ordinal)) {
+                var stem = DomainStem(domain);
+                if (stems.TryGetValue(stem, out var count))
+                    stems[stem] = count + 1;
+                else
+                    stems[stem] = 1;
+                var fileStem = count == 0 ? stem : stem + (count + 1).ToString(CultureInfo.InvariantCulture);
+                files.Add(new HttpContractFile(
+                    OpenApiPathFor(fileStem),
+                    WriteOpenApiJson(
+                        manifestTypes,
+                        resolvedOperations.Where(operation => string.Equals(operation.Domain, domain, StringComparison.Ordinal)).ToList(),
+                        problemName)));
+            }
+        }
+        else {
+            files.Add(new HttpContractFile(OpenApiPath, WriteOpenApiJson(manifestTypes, resolvedOperations, problemName)));
+        }
+        files.Add(new HttpContractFile(ProjectPath, ProjectSource));
+        files.Add(new HttpContractFile(ContractsPath, WriteContractsSource(manifestTypes, schemaNames, enumNames, problemName)));
+        files.Add(new HttpContractFile(ClientPath, WriteClientSource(resolvedOperations, schemaNames, enumNames, problemName)));
+        return files;
     }
+
+    /// <summary>The per-domain OpenAPI path used when two domains mount the same method and path.</summary>
+    public static string OpenApiPathFor(string domainStem) => $"ApiContract/openapi.{domainStem}.json";
 
     private sealed class TypeEntry {
         public TypeEntry(HttpContractType type, int ownerModelIndex, string shape) {
@@ -323,6 +352,7 @@ public static class HttpContractEmitter {
             foreach (var operation in operations) {
                 writer.WriteStartObject();
                 writer.WriteString("operationId", operation.OperationId);
+                writer.WriteString("domain", operation.Domain);
                 writer.WriteString("method", operation.Method);
                 writer.WriteString("path", operation.Path);
                 writer.WriteStartArray("pathParameters");
@@ -380,6 +410,7 @@ public static class HttpContractEmitter {
                 foreach (var operation in pathOperations) {
                     writer.WriteStartObject(operation.Method.ToLowerInvariant());
                     writer.WriteString("operationId", operation.OperationId);
+                    writer.WriteString("x-poly-domain", operation.Domain);
                     writer.WriteStartArray("tags");
                     writer.WriteStringValue("poly");
                     writer.WriteEndArray();
@@ -495,7 +526,7 @@ public static class HttpContractEmitter {
         if (string.Equals(type, "byte[]", StringComparison.Ordinal)) {
             writer.WriteStartObject();
             writer.WriteString("type", "string");
-            writer.WriteString("format", "byte");
+            writer.WriteString("contentEncoding", "base64");
             writer.WriteEndObject();
             return;
         }
@@ -588,6 +619,26 @@ public static class HttpContractEmitter {
         return ValueTypeKeywords.Contains(type) || enumNames.Contains(type);
     }
 
+    private static readonly IReadOnlyDictionary<string, string> FrameworkTypeNames =
+        new Dictionary<string, string>(StringComparer.Ordinal) {
+            ["IReadOnlyList"] = "global::System.Collections.Generic.IReadOnlyList",
+            ["IEnumerable"] = "global::System.Collections.Generic.IEnumerable",
+            ["ICollection"] = "global::System.Collections.Generic.ICollection",
+            ["List"] = "global::System.Collections.Generic.List",
+            ["DateTime"] = "global::System.DateTime",
+            ["DateTimeOffset"] = "global::System.DateTimeOffset",
+            ["DateOnly"] = "global::System.DateOnly",
+            ["TimeOnly"] = "global::System.TimeOnly",
+            ["TimeSpan"] = "global::System.TimeSpan",
+            ["Guid"] = "global::System.Guid",
+        };
+
+    private static string CSharpType(string type, IReadOnlySet<string> declaredTypes) =>
+        TypeIdentifierPattern.Replace(type, match =>
+            !declaredTypes.Contains(match.Value) && FrameworkTypeNames.TryGetValue(match.Value, out var qualified)
+                ? qualified
+                : match.Value);
+
     private static string PascalCase(string name) =>
         string.IsNullOrEmpty(name) ? name : char.ToUpperInvariant(name[0]) + name[1..];
 
@@ -624,14 +675,12 @@ public static class HttpContractEmitter {
 
     private static string WriteContractsSource(
         IReadOnlyList<HttpContractType> types,
+        IReadOnlySet<string> typeNames,
         IReadOnlySet<string> enumNames,
         string problemName) {
         var builder = new StringBuilder();
         builder.Append("// <auto-generated/>\n");
         builder.Append("#nullable enable\n\n");
-        builder.Append("using System;\n");
-        builder.Append("using System.Collections.Generic;\n");
-        builder.Append("using System.Text.Json.Serialization;\n\n");
         builder.Append("namespace ").Append(ClientNamespace).Append(";\n\n");
         foreach (var type in types) {
             if (type.Kind == HttpContractTypeKind.Enum) {
@@ -646,7 +695,7 @@ public static class HttpContractEmitter {
             builder.Append("{\n");
             foreach (var property in type.Properties) {
                 var csharpName = EscapeIdentifier(PascalCase(property.Name));
-                builder.Append("    public ").Append(property.Type).Append(' ').Append(csharpName).Append(" { get; init; }");
+                builder.Append("    public ").Append(CSharpType(property.Type, typeNames)).Append(' ').Append(csharpName).Append(" { get; init; }");
                 var initializer = PropertyInitializer(property, enumNames);
                 if (initializer is not null)
                     builder.Append(" = ").Append(initializer).Append(';');
@@ -654,7 +703,7 @@ public static class HttpContractEmitter {
             }
             builder.Append("}\n\n");
         }
-        builder.Append("public sealed class PolyApiException : Exception\n");
+        builder.Append("public sealed class PolyApiException : global::System.Exception\n");
         builder.Append("{\n");
         builder.Append("    public int StatusCode { get; }\n");
         builder.Append("    public ").Append(problemName).Append("? Problem { get; }\n\n");
@@ -682,45 +731,43 @@ public static class HttpContractEmitter {
 
     private static string WriteClientSource(
         IReadOnlyList<ResolvedOperation> operations,
+        IReadOnlySet<string> typeNames,
         IReadOnlySet<string> enumNames,
         string problemName) {
         var builder = new StringBuilder();
         builder.Append("// <auto-generated/>\n");
         builder.Append("#nullable enable\n\n");
-        builder.Append("using System;\n");
-        builder.Append("using System.Collections.Generic;\n");
-        builder.Append("using System.Globalization;\n");
-        builder.Append("using System.Net;\n");
-        builder.Append("using System.Net.Http;\n");
-        builder.Append("using System.Net.Http.Json;\n");
-        builder.Append("using System.Text.Json;\n");
-        builder.Append("using System.Threading;\n");
-        builder.Append("using System.Threading.Tasks;\n\n");
         builder.Append("namespace ").Append(ClientNamespace).Append(";\n\n");
         builder.Append("public sealed class PolyApiClient\n");
         builder.Append("{\n");
-        builder.Append("    private readonly HttpClient _http;\n");
-        builder.Append("    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);\n\n");
-        builder.Append("    public PolyApiClient(HttpClient http)\n");
+        builder.Append("    private readonly global::System.Net.Http.HttpClient _http;\n");
+        builder.Append("    private static readonly global::System.Text.Json.JsonSerializerOptions JsonOptions =\n");
+        builder.Append("        new(global::System.Text.Json.JsonSerializerDefaults.Web)\n");
+        builder.Append("        {\n");
+        builder.Append("            Converters = { new global::System.Text.Json.Serialization.JsonStringEnumConverter() },\n");
+        builder.Append("        };\n\n");
+        builder.Append("    public PolyApiClient(global::System.Net.Http.HttpClient http)\n");
         builder.Append("    {\n");
-        builder.Append("        ArgumentNullException.ThrowIfNull(http);\n");
+        builder.Append("        global::System.ArgumentNullException.ThrowIfNull(http);\n");
         builder.Append("        _http = http;\n");
         builder.Append("    }\n\n");
-        builder.Append("    private static string EscapePath(object value) => Uri.EscapeDataString(Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty);\n");
+        builder.Append("    private static string EscapePath(object value) => global::System.Uri.EscapeDataString(\n");
+        builder.Append("        global::System.Convert.ToString(value, global::System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty);\n");
 
         foreach (var operation in operations)
-            WriteClientMethod(builder, operation, enumNames, problemName);
+            WriteClientMethod(builder, operation, typeNames, enumNames, problemName);
 
-        builder.Append("\n    private static async Task<").Append(problemName).Append("?> ReadProblemAsync(HttpResponseMessage response, CancellationToken cancellationToken)\n");
+        builder.Append("\n    private static async global::System.Threading.Tasks.Task<").Append(problemName).Append("?> ReadProblemAsync(\n");
+        builder.Append("        global::System.Net.Http.HttpResponseMessage response, global::System.Threading.CancellationToken cancellationToken)\n");
         builder.Append("    {\n");
         builder.Append("        var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);\n");
         builder.Append("        if (string.IsNullOrWhiteSpace(body))\n");
         builder.Append("            return null;\n");
         builder.Append("        try\n");
         builder.Append("        {\n");
-        builder.Append("            return JsonSerializer.Deserialize<").Append(problemName).Append(">(body, JsonOptions);\n");
+        builder.Append("            return global::System.Text.Json.JsonSerializer.Deserialize<").Append(problemName).Append(">(body, JsonOptions);\n");
         builder.Append("        }\n");
-        builder.Append("        catch (JsonException)\n");
+        builder.Append("        catch (global::System.Text.Json.JsonException)\n");
         builder.Append("        {\n");
         builder.Append("            return null;\n");
         builder.Append("        }\n");
@@ -732,32 +779,50 @@ public static class HttpContractEmitter {
     private static void WriteClientMethod(
         StringBuilder builder,
         ResolvedOperation operation,
+        IReadOnlySet<string> typeNames,
         IReadOnlySet<string> enumNames,
         string problemName) {
-        var reserved = new HashSet<string>(
-            operation.PathParameters.Select(parameter => parameter.Name).Append("request").Append("cancellationToken"),
+        var usedParameters = new HashSet<string>(
+            operation.PathParameters.Select(parameter => parameter.Name),
             StringComparer.Ordinal);
-        string Fresh(string preferred) {
-            var name = preferred;
-            var suffix = 2;
-            while (!reserved.Add(name))
-                name = preferred + suffix++;
-            return name;
+        string FreshParameter(string preferred) {
+            if (usedParameters.Add(preferred))
+                return preferred;
+            for (var suffix = 2; ; suffix++) {
+                var candidate = preferred + suffix.ToString(CultureInfo.InvariantCulture);
+                if (usedParameters.Add(candidate))
+                    return candidate;
+            }
         }
 
-        var pathName = Fresh("path");
-        var requestName = Fresh("httpRequest");
-        var responseName = Fresh("response");
-        var problemVar = Fresh("problem");
-        var streamName = Fresh("stream");
+        var requestName = operation.Request is null ? null : FreshParameter("request");
+        var cancellationName = FreshParameter("cancellationToken");
+        var reserved = new HashSet<string>(usedParameters, StringComparer.Ordinal);
+        string FreshLocal(string preferred) {
+            if (reserved.Add(preferred))
+                return preferred;
+            for (var suffix = 2; ; suffix++) {
+                var candidate = preferred + suffix.ToString(CultureInfo.InvariantCulture);
+                if (reserved.Add(candidate))
+                    return candidate;
+            }
+        }
+
+        var pathName = FreshLocal("path");
+        var httpRequestName = FreshLocal("httpRequest");
+        var responseName = FreshLocal("response");
+        var problemVar = FreshLocal("problem");
+        var streamName = FreshLocal("stream");
 
         var parameters = new List<string>();
         foreach (var parameter in operation.PathParameters)
-            parameters.Add($"{parameter.Type} {EscapeIdentifier(parameter.Name)}");
-        if (operation.Request is not null)
-            parameters.Add($"{operation.Request} request");
-        parameters.Add("CancellationToken cancellationToken = default");
-        var returnType = operation.Response is null ? "Task" : $"Task<{operation.Response}>";
+            parameters.Add($"{CSharpType(parameter.Type, typeNames)} {EscapeIdentifier(parameter.Name)}");
+        if (requestName is not null)
+            parameters.Add($"{CSharpType(operation.Request!, typeNames)} {requestName}");
+        parameters.Add($"global::System.Threading.CancellationToken {cancellationName} = default");
+        var returnType = operation.Response is null
+            ? "global::System.Threading.Tasks.Task"
+            : $"global::System.Threading.Tasks.Task<{CSharpType(operation.Response, typeNames)}>";
 
         builder.Append('\n');
         builder.Append("    public async ").Append(returnType).Append(' ').Append(operation.OperationId)
@@ -765,12 +830,14 @@ public static class HttpContractEmitter {
         builder.Append("    {\n");
         builder.Append("        var ").Append(pathName).Append(" = ");
         builder.Append(PathExpression(operation)).Append(";\n");
-        builder.Append("        using var ").Append(requestName).Append(" = new HttpRequestMessage(HttpMethod.")
+        builder.Append("        using var ").Append(httpRequestName).Append(" = new global::System.Net.Http.HttpRequestMessage(global::System.Net.Http.HttpMethod.")
             .Append(HttpMethodName(operation.Method)).Append(", ").Append(pathName).Append(");\n");
-        if (operation.Request is not null)
-            builder.Append("        ").Append(requestName).Append(".Content = JsonContent.Create(request, options: JsonOptions);\n");
+        if (requestName is not null)
+            builder.Append("        ").Append(httpRequestName).Append(".Content = global::System.Net.Http.Json.JsonContent.Create(")
+                .Append(requestName).Append(", options: JsonOptions);\n");
         builder.Append("        using var ").Append(responseName).Append(" = await _http.SendAsync(")
-            .Append(requestName).Append(", HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);\n");
+            .Append(httpRequestName).Append(", global::System.Net.Http.HttpCompletionOption.ResponseHeadersRead, ")
+            .Append(cancellationName).Append(").ConfigureAwait(false);\n");
         builder.Append("        if (").Append(responseName).Append(".IsSuccessStatusCode)\n");
         builder.Append("        {\n");
         if (operation.Response is null) {
@@ -779,21 +846,21 @@ public static class HttpContractEmitter {
         else {
             var nullable = IsNullable(operation.Response);
             var underlying = nullable ? operation.Response[..^1] : operation.Response;
-            var generic = IsValueType(underlying, enumNames) ? underlying + "?" : underlying;
+            var generic = CSharpType(underlying, typeNames) + (IsValueType(underlying, enumNames) ? "?" : "");
             builder.Append("            using var ").Append(streamName).Append(" = await ")
-                .Append(responseName).Append(".Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);\n");
-            var read = $"await JsonSerializer.DeserializeAsync<{generic}>({streamName}, JsonOptions, cancellationToken).ConfigureAwait(false)";
+                .Append(responseName).Append(".Content.ReadAsStreamAsync(").Append(cancellationName).Append(").ConfigureAwait(false);\n");
+            var read = $"await global::System.Text.Json.JsonSerializer.DeserializeAsync<{generic}>({streamName}, JsonOptions, {cancellationName}).ConfigureAwait(false)";
             if (nullable)
                 builder.Append("            return ").Append(read).Append(";\n");
             else
                 builder.Append("            return ").Append(read)
-                    .Append(" ?? throw new InvalidOperationException(\"The response body was empty.\");\n");
+                    .Append(" ?? throw new global::System.InvalidOperationException(\"The response body was empty.\");\n");
         }
         builder.Append("        }\n");
         builder.Append("        var ").Append(problemVar).Append(" = await ReadProblemAsync(")
-            .Append(responseName).Append(", cancellationToken).ConfigureAwait(false);\n");
+            .Append(responseName).Append(", ").Append(cancellationName).Append(").ConfigureAwait(false);\n");
         if (operation.NotFoundNullCode is not null && IsNullable(operation.Response ?? "")) {
-            builder.Append("        if (").Append(responseName).Append(".StatusCode == HttpStatusCode.NotFound && ")
+            builder.Append("        if (").Append(responseName).Append(".StatusCode == global::System.Net.HttpStatusCode.NotFound && ")
                 .Append(problemVar).Append("?.Code == \"").Append(EscapeStringLiteral(operation.NotFoundNullCode)).Append("\")\n");
             builder.Append("        {\n");
             builder.Append("            return null;\n");

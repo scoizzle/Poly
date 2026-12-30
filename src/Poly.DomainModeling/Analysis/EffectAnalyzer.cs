@@ -18,6 +18,8 @@ namespace Poly.DomainModeling.Analysis;
 internal sealed partial class EffectAnalyzer : INodeAnalyzer {
     public const string Id = "DomainEffectAnalyzer";
     public string PassName => Id;
+    public IReadOnlyList<Type> Requires => [typeof(DirectRelationshipMetadata), typeof(DomainCatalogMetadata), typeof(DomainTypeLookupMetadata), typeof(RelationshipLookupMetadata), typeof(ResolvedTypeReferenceMetadata), typeof(RequiredPropertiesMetadata), typeof(DownstreamConstraintsMetadata), typeof(ActionInvariantMetadata), typeof(EntityStructureMetadata)];
+    public IReadOnlyList<Type> Produces => [typeof(CrossDomainInvokeMetadata), typeof(WriteVerificationFacts)];
     // Lint-only: reads catalog types/resolved refs, RequiredProperties,
     // DownstreamConstraints, ActionInvariantMetadata. Its only publication is the
     // write-verification fact bag on the domain (V-03/V-04).

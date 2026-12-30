@@ -79,11 +79,20 @@ public static class CSharpEmit {
             .ToHashSet(StringComparer.Ordinal);
     }
 
+    private static readonly Lazy<string> RuntimeSourceValue =
+        new(() => BuildRuntimeSource(includeCrossDomainReadCache: true), LazyThreadSafetyMode.ExecutionAndPublication);
+
     /// <summary>The one shared <c>Poly.Runtime.cs</c> source a workspace emits once.</summary>
-    public static string RuntimeSource() => RuntimeSource(includeCrossDomainReadCache: true);
+    private static readonly Lazy<string> RuntimeSourceWithoutCacheValue =
+        new(() => BuildRuntimeSource(includeCrossDomainReadCache: false), LazyThreadSafetyMode.ExecutionAndPublication);
+
+    public static string RuntimeSource() => RuntimeSourceValue.Value;
 
     /// <summary>The shared runtime source, with the cross-domain read cache only when a generated adapter reads through it.</summary>
-    public static string RuntimeSource(bool includeCrossDomainReadCache) {
+    public static string RuntimeSource(bool includeCrossDomainReadCache) =>
+        includeCrossDomainReadCache ? RuntimeSourceValue.Value : RuntimeSourceWithoutCacheValue.Value;
+
+    private static string BuildRuntimeSource(bool includeCrossDomainReadCache) {
         var unit = new CompilationUnitNode(
             ["System.Diagnostics.CodeAnalysis", "System.Threading", "System.Threading.Tasks", "Microsoft.EntityFrameworkCore", "Microsoft.EntityFrameworkCore.Storage"],
             "Poly.Runtime", RuntimeSupport.Types, null);
@@ -1624,7 +1633,8 @@ public static class DomainSessionEmitExtensions {
         Domain domain,
         CleanAnalysis analysis,
         IReadOnlySet<string> asyncSubscriptionInterfaces,
-        IReadOnlySet<string>? neededCompositePolicyMethods = null) {
+        IReadOnlySet<string>? neededCompositePolicyMethods = null,
+        bool includeRuntimeSource = true) {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(analysis);
@@ -1645,13 +1655,7 @@ public static class DomainSessionEmitExtensions {
             // Snapshot first: registering a file appends to the catalog being enumerated.
             var entityTrees = catalog.Artifacts.Where(a => a.Descriptor.Id.Type == EntityType).ToList();
             printSpan?.SetTag("entity.count", entityTrees.Count);
-            var accessPlan = CrossDomainAccessPlan.Create(
-                domain,
-                [.. catalog.Artifacts
-                    .Where(a => a.Descriptor.Id.Type is EntityType or ScaffoldingType)
-                    .SelectMany(TypesOf)],
-                asyncSubscriptionInterfaces,
-                session.Compile(domain, analysis).VmAnalysis);
+            var accessPlan = catalog.GetOrCreateCrossDomainPlan(domain, attempt.VmAnalysis, asyncSubscriptionInterfaces);
             foreach (var tree in entityTrees) {
                 var entityName = tree.Descriptor.Id.Segments[^1];
                 // Host top-level statements are global Program, so an entity of that name keeps its
@@ -1672,27 +1676,29 @@ public static class DomainSessionEmitExtensions {
                 ? writer.Write(scaffoldingTypes)
                 : writer.Write(Unit(ns, scaffoldingTypes));
             AddPrintedFile(catalog, domain, files, "Poly.Types.cs", scaffoldingSource, scaffolding);
-            var needsEfRuntime = session.SessionExtensions.Of<PackageRequirement>().Any(static requirement =>
-                    requirement.Id.Contains("EntityFrameworkCore", StringComparison.Ordinal))
-                || session.Artifacts.Any(static contributor =>
-                    string.Equals(contributor.GetType().FullName, "Poly.Extensions.Product.DbContextArtifactContributor", StringComparison.Ordinal));
-            var runtimeUnit = Unit("Poly.Runtime", RuntimeSupport.Types,
-                needsEfRuntime
-                    ? [.. SupportUsings, "System.Threading", "System.Threading.Tasks", "Microsoft.EntityFrameworkCore", "Microsoft.EntityFrameworkCore.Storage"]
-                    : SupportUsings);
-            var runtimeTree = GeneratedTree.Create(domain, "Poly.Runtime.cs", runtimeUnit, EmitProducer);
-            catalog.Register(runtimeTree);
-            var runtimeSource = writer.Write(runtimeUnit);
-            if (needsEfRuntime) {
-                var includeCrossDomainReadCache = accessPlan.HasCacheableReads;
-                runtimeSource += CSharpEmit.WorkspaceTransactionSource()
-                    + CSharpEmit.RuntimeStorageSource(includeCrossDomainReadCache)
-                    + (includeCrossDomainReadCache ? CSharpEmit.CrossDomainReadSource() : "")
-                    + CSharpEmit.DbContextSource();
+            if (includeRuntimeSource) {
+                var needsEfRuntime = session.SessionExtensions.Of<PackageRequirement>().Any(static requirement =>
+                        requirement.Id.Contains("EntityFrameworkCore", StringComparison.Ordinal))
+                    || session.Artifacts.Any(static contributor =>
+                        string.Equals(contributor.GetType().FullName, "Poly.Extensions.Product.DbContextArtifactContributor", StringComparison.Ordinal));
+                var runtimeUnit = Unit("Poly.Runtime", RuntimeSupport.Types,
+                    needsEfRuntime
+                        ? [.. SupportUsings, "System.Threading", "System.Threading.Tasks", "Microsoft.EntityFrameworkCore", "Microsoft.EntityFrameworkCore.Storage"]
+                        : SupportUsings);
+                var runtimeTree = GeneratedTree.Create(domain, "Poly.Runtime.cs", runtimeUnit, EmitProducer);
+                catalog.Register(runtimeTree);
+                var runtimeSource = writer.Write(runtimeUnit);
+                if (needsEfRuntime) {
+                    var includeCrossDomainReadCache = accessPlan.HasCacheableReads;
+                    runtimeSource += CSharpEmit.WorkspaceTransactionSource()
+                        + CSharpEmit.RuntimeStorageSource(includeCrossDomainReadCache)
+                        + (includeCrossDomainReadCache ? CSharpEmit.CrossDomainReadSource() : "")
+                        + CSharpEmit.DbContextSource();
+                }
+                files.Add(("Poly.Runtime.cs", runtimeSource));
+                catalog.Register(ContributedFile.Create(
+                    domain, "Poly.Runtime.cs", runtimeSource, EmitProducer, [runtimeTree.Descriptor.Id]));
             }
-            files.Add(("Poly.Runtime.cs", runtimeSource));
-            catalog.Register(ContributedFile.Create(
-                domain, "Poly.Runtime.cs", runtimeSource, EmitProducer, [runtimeTree.Descriptor.Id]));
             printSpan?.SetTag("files", files.Count);
         }
         bool accepted;
@@ -1737,13 +1743,8 @@ public static class DomainSessionEmitExtensions {
         using var printSpan = PolyTracing.Start("compile.print");
         printSpan?.SetTag("domain", domain.Name);
         var catalog = attempt.Catalog;
-        var accessPlan = CrossDomainAccessPlan.Create(
-            domain,
-            [.. catalog.Artifacts
-                .Where(static a => a.Descriptor.Id.Type is EntityType or ScaffoldingType)
-                .SelectMany(TypesOf)],
-            new HashSet<string>(StringComparer.Ordinal),
-            session.Compile(domain, analysis).VmAnalysis);
+        var accessPlan = catalog.GetOrCreateCrossDomainPlan(
+            domain, attempt.VmAnalysis, new HashSet<string>(StringComparer.Ordinal));
         var types = catalog.Artifacts
             .Where(static a => a.Descriptor.Id.Type is EntityType or ScaffoldingType)
             .SelectMany(TypesOf)
@@ -1776,13 +1777,8 @@ public static class DomainSessionEmitExtensions {
         using var printSpan = PolyTracing.Start("compile.print");
         printSpan?.SetTag("domain", domain.Name);
         var catalog = attempt.Catalog;
-        var accessPlan = CrossDomainAccessPlan.Create(
-            domain,
-            [.. catalog.Artifacts
-                .Where(static a => a.Descriptor.Id.Type is EntityType or ScaffoldingType)
-                .SelectMany(TypesOf)],
-            new HashSet<string>(StringComparer.Ordinal),
-            session.Compile(domain, analysis).VmAnalysis);
+        var accessPlan = catalog.GetOrCreateCrossDomainPlan(
+            domain, attempt.VmAnalysis, new HashSet<string>(StringComparer.Ordinal));
         var types = catalog.Artifacts
             .Where(static a => a.Descriptor.Id.Type is EntityType or ScaffoldingType)
             .SelectMany(TypesOf)
@@ -1824,13 +1820,8 @@ public static class DomainSessionEmitExtensions {
             return new EmitRefusal(errors) { Catalog = catalog };
         using var printSpan = PolyTracing.Start("compile.print");
         printSpan?.SetTag("domain", domain.Name);
-        var accessPlan = CrossDomainAccessPlan.Create(
-            domain,
-            [.. catalog.Artifacts
-                .Where(static a => a.Descriptor.Id.Type is EntityType or ScaffoldingType)
-                .SelectMany(TypesOf)],
-            new HashSet<string>(StringComparer.Ordinal),
-            session.Compile(domain, analysis).VmAnalysis);
+        var accessPlan = catalog.GetOrCreateCrossDomainPlan(
+            domain, compiled.VmAnalysis, new HashSet<string>(StringComparer.Ordinal));
         var types = catalog.Artifacts
             .Where(static a => a.Descriptor.Id.Type is EntityType or ScaffoldingType)
             .SelectMany(TypesOf)
@@ -1845,7 +1836,8 @@ public static class DomainSessionEmitExtensions {
     }
 
     /// <summary>A lowered-and-printed module attempt, or the VM refusal that stopped it.</summary>
-    private sealed record LowerAttempt(CSharpWriter? Writer, ArtifactCatalog Catalog, IReadOnlyList<string> Errors) {
+    private sealed record LowerAttempt(
+        CSharpWriter? Writer, ArtifactCatalog Catalog, IReadOnlyList<string> Errors, AnalysisResult VmAnalysis) {
         public bool Refused => Writer is null;
     }
 
@@ -2199,11 +2191,11 @@ public static class DomainSessionEmitExtensions {
             // A refused Emit returns the catalog (with the VM report above) so the failure is
             // inspectable; the reference report is normally registered after printing.
             DomainSession.RegisterCatalogReferenceReport(catalog, domain, EmitProducer);
-            return new LowerAttempt(null, catalog, errors);
+            return new LowerAttempt(null, catalog, errors, compiled.VmAnalysis);
         }
         return new LowerAttempt(
             new CSharpWriter(compiled.VmAnalysis, MemberNameMap(domain), CSharpEmit.CSharpNamespace(domain),
-                CSharpEmit.DomainTypeNames(domain)), catalog, []);
+                CSharpEmit.DomainTypeNames(domain)), catalog, [], compiled.VmAnalysis);
     }
 
     /// <summary>
@@ -2239,26 +2231,21 @@ public static class DomainSessionEmitExtensions {
         ArgumentNullException.ThrowIfNull(asyncSubscriptionInterfaces);
         session.RequireCoreLoaded();
         var ns = CSharpEmit.CSharpNamespace(domain);
-        var compiled = session.Compile(domain, analysis.RequireClean());
         using var printSpan = PolyTracing.Start("compile.print");
         printSpan?.SetTag("domain", domain.Name);
         var scaffolding = catalog.Find(ArtifactId.Create([domain.Name], ScaffoldingType))
             ?? throw new InvalidOperationException(
                 $"Domain '{domain.Name}' has no scaffolding artifact to print.");
-        var accessPlan = CrossDomainAccessPlan.Create(
-            domain,
-            [.. catalog.Artifacts
-                .Where(artifact => artifact.Descriptor.Id.Type is EntityType or ScaffoldingType)
-                .SelectMany(TypesOf)],
-            asyncSubscriptionInterfaces,
-            compiled.VmAnalysis);
-        var types = TypesOf(scaffolding)
+        var includedTypes = TypesOf(scaffolding)
             .Where(type => !excludedTypeNames.Contains(type.Name))
-            .Select(accessPlan.TransformType)
             .ToList();
+        if (includedTypes.Count == 0)
+            return "#nullable enable";
+        var compiled = session.Compile(domain, analysis.RequireClean());
+        var accessPlan = catalog.GetOrCreateCrossDomainPlan(
+            domain, compiled.VmAnalysis, asyncSubscriptionInterfaces);
+        var types = includedTypes.Select(accessPlan.TransformType).ToList();
         var typeNames = CSharpEmit.DomainTypeNames(domain);
-        if (types.Count == 0)
-            return new CSharpWriter(compiled.VmAnalysis, MemberNameMap(domain), ns, typeNames).Write(types);
         return new CSharpWriter(compiled.VmAnalysis, MemberNameMap(domain), ns, typeNames).Write(Unit(ns, types));
     }
 

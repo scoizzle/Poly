@@ -120,7 +120,6 @@ public sealed class ProjectOutput {
 
         var outputs = (files ?? [.. unit.Files.Select(file => new OutputFile(ContributedFile.Type, file.FileName, file.Source))]).ToList();
         if (workspace is not null) {
-            outputs.RemoveAll(output => string.Equals(output.Name, "Poly.Runtime.cs", StringComparison.Ordinal));
             if (workspace.ContractAliases.Count > 0 && unit.Domain is { } aliasDomain) {
                 var domainNamespace = CSharpEmit.CSharpNamespace(aliasDomain);
                 for (var index = 0; index < outputs.Count; index++) {

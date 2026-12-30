@@ -20,13 +20,12 @@ public sealed class DbContextArtifactContributor : IArtifactContributor {
             || !domain.Types.OfType<Poly.DomainModeling.Ontology.Entity>().Any())
             return ArtifactContribution.From([]);
 
-        var storageModel = analysis.GetMetadata<StorageMappingMetadata>(domain)?.Storage
-            ?? throw new InvalidOperationException(
-                "Infrastructure pipeline did not produce storage mapping metadata.");
+        var models = DerivedDomainModels.Require(domain, analysis);
+        var storageModel = models.Storage;
 
         var dbContextName = $"{domain.Name}DbContext";
         var fileName = $"{dbContextName}.cs";
-        var catalogIndex = new CatalogIndex(catalog);
+        var catalogIndex = catalog.Index;
         var implementsStoragePort = catalogIndex.RequiresStoragePort;
         var includeOutbox = DbContextGenerator.IncludesOutbox(domain);
         var includeInbox = DbContextGenerator.IncludesInbox(domain);
@@ -76,30 +75,26 @@ public sealed class DbContextArtifactContributor : IArtifactContributor {
                 nameof(DbContextArtifactContributor),
                 [inboxTree.Descriptor.Id]));
         }
-        var behavior = BehaviorMetadata.From(domain, analysis);
-        var aggregate = analysis.GetMetadata<OwnershipAggregateMetadata>(domain)?.Aggregate;
-        if (aggregate is not null) {
-            var vendor = storageModel.Dialect.Name is "sqlite" or "sqlserver" ? storageModel.Dialect.Name : null;
-            var apiGenerator = new MinimalApiGenerator(domain, analysis, storageModel, behavior, aggregate,
-                vendor, catalogIndex);
-            var handlerUnit = apiGenerator.GenerateHandlersCompilationUnit(dbContextName);
-            if (apiGenerator.Refusal is { } refusal)
-                return ArtifactContribution.Refused(refusal);
-            if (handlerUnit is not null) {
-                var handlerFileName = $"{domain.Name}Handlers.cs";
-                var handlerTree = GeneratedTree.Create(domain, handlerFileName, handlerUnit,
-                    nameof(DbContextArtifactContributor));
-                var handlerSource = new CSharpWriter(
-                        DomainSessionEmitExtensions.MemberNameMap(domain), CSharpEmit.CSharpNamespace(domain), CSharpEmit.DomainTypeNames(domain))
-                    .Write(handlerUnit);
-                artifacts.Add(handlerTree);
-                artifacts.Add(ContributedFile.Create(
-                    domain,
-                    handlerFileName,
-                    handlerSource,
-                    nameof(DbContextArtifactContributor),
-                    [handlerTree.Descriptor.Id]));
-            }
+        var vendor = storageModel.Dialect.Name is "sqlite" or "sqlserver" ? storageModel.Dialect.Name : null;
+        var apiGenerator = new MinimalApiGenerator(domain, analysis, models,
+            vendor, catalogIndex);
+        var handlerUnit = apiGenerator.GenerateHandlersCompilationUnit(dbContextName);
+        if (apiGenerator.Refusal is { } refusal)
+            return ArtifactContribution.Refused(refusal);
+        if (handlerUnit is not null) {
+            var handlerFileName = $"{domain.Name}Handlers.cs";
+            var handlerTree = GeneratedTree.Create(domain, handlerFileName, handlerUnit,
+                nameof(DbContextArtifactContributor));
+            var handlerSource = new CSharpWriter(
+                    DomainSessionEmitExtensions.MemberNameMap(domain), CSharpEmit.CSharpNamespace(domain), CSharpEmit.DomainTypeNames(domain))
+                .Write(handlerUnit);
+            artifacts.Add(handlerTree);
+            artifacts.Add(ContributedFile.Create(
+                domain,
+                handlerFileName,
+                handlerSource,
+                nameof(DbContextArtifactContributor),
+                [handlerTree.Descriptor.Id]));
         }
         return ArtifactContribution.From(artifacts);
     }

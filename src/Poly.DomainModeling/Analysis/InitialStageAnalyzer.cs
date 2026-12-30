@@ -14,6 +14,8 @@ namespace Poly.DomainModeling.Analysis;
 internal sealed class InitialStageAnalyzer : INodeAnalyzer {
     public const string Id = "DomainInitialStageDesignation";
     public string PassName => Id;
+    public IReadOnlyList<Type> Requires => [typeof(DirectRelationshipMetadata)];
+    public IReadOnlyList<Type> Produces => [];
 
     public void Analyze(AnalysisContext context, Node node) {
         if (node is Domain domainNode) {

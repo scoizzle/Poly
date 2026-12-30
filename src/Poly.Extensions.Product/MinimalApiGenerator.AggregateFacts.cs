@@ -5,6 +5,7 @@ using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Meaning;
 using Poly.DomainModeling.Ontology;
 using Poly.Extensions.CSharp;
+using Poly.Extensions.Storage;
 using Poly.Interpretation;
 
 using Action = Poly.DomainModeling.Ontology.Action;
@@ -23,7 +24,7 @@ public sealed partial class MinimalApiGenerator {
         string FactsTypeName,
         IReadOnlyList<HandlerFact> Facts,
         IReadOnlySet<DomainExpression> Decided,
-        IReadOnlyList<NormalizedDateTimeParameter> NormalizedDateTimes);
+        IReadOnlyList<QueryLoadNormalizedDateTimeParameter> NormalizedDateTimes);
 
     private readonly List<TypeDefinitionNode> _actionLoadRecords = [];
     private readonly HashSet<string> _actionLoadRecordNames = new(StringComparer.Ordinal);
@@ -33,49 +34,38 @@ public sealed partial class MinimalApiGenerator {
     /// <c>x</c>. Null when the action has no facts method or any fact cannot be promised to agree with the
     /// in-memory aggregate; the handler then loads what the action reads and calls the action itself.
     /// </summary>
-    private HandlerFactPlan? PlanHandlerFacts(Entity entity, BehaviorAction action, IEnumerable<string> reservedNames) {
+    private HandlerFactPlan? PlanHandlerFacts(
+        Entity entity, BehaviorAction action, QueryLoadActionPlan loadPlan, SqlGuardRenderContext render) {
+        if (!loadPlan.ProjectsAggregateFacts)
+            return null;
         if (ModuleMethod(entity, ActionAggregateFacts.MethodName(action.Name)) is not { } factsMethod)
             return null;
         if (ResolveActionDefinition(entity, action) is not { } resolved)
             return null;
-        var definition = resolved.Definition;
         if (ResolveHandlerFactsShape(entity, action, factsMethod, out var resolvedFactsTypeName) is not { } factShape)
             return null;
         var factsTypeName = resolvedFactsTypeName;
-        var candidates = ActionAggregateFacts.Candidates(_domain, entity, definition, _analysis);
-        var parameterEntities = ParameterEntitiesOf(definition);
-        var usedNames = GuardLocalNames(definition, reservedNames);
-        var normalized = new List<NormalizedDateTimeParameter>();
-        var parameterValues = BuildPolicyParameterValues(definition, parameterEntities, usedNames, normalized);
-        var subject = new Variable("x");
         var facts = new List<HandlerFact>();
-        var decided = new HashSet<DomainExpression>(Poly.Interpretation.ReferenceEqualityComparer.Instance);
-        foreach (var fact in candidates) {
-            var propertyName = DomainTypeMapping.ToPascalCase(fact.ParameterName);
-            if (!factShape.TryGetValue(propertyName, out var typeReference))
+        foreach (var decision in loadPlan.Facts) {
+            var propertyName = DomainTypeMapping.ToPascalCase(decision.Fact.ParameterName);
+            if (!factShape.TryGetValue(propertyName, out var typeReference)) {
+                if (decision.Projectable)
+                    return null;
                 continue;
-            if (typeReference is null)
+            }
+            if (typeReference is null || !decision.Projectable || decision.Sql is null)
                 return null;
-            var translated = fact.Kind == ActionAggregateFactKind.ReferenceScalar
-                ? TryTranslateReferenceFact(entity, subject, fact, parameterValues, parameterEntities)
-                : TryTranslateGuardValue(entity, subject, fact.Expression, parameterValues, parameterEntities);
-            if (translated is not { } value
-                || value.Nullable
-                || value.Kind != (fact.Kind is ActionAggregateFactKind.Count or ActionAggregateFactKind.Sum
-                    ? SqlValueKind.Integer
-                    : SqlValueKind.Boolean))
-                return null;
-            facts.Add(new HandlerFact(propertyName, typeReference, value.Node,
-                DomainTypeMapping.ToPascalCase(fact.RelationshipName)));
-            decided.UnionWith(fact.Occurrences);
+            var value = render.Render(decision.Sql);
+            facts.Add(new HandlerFact(propertyName, typeReference, value,
+                DomainTypeMapping.ToPascalCase(decision.Fact.RelationshipName)));
         }
         if (facts.Count == 0)
             return null;
         var referenced = new HashSet<string>(StringComparer.Ordinal);
         foreach (var fact in facts)
             CollectReferencedVariables(fact.Sql, referenced);
-        return new HandlerFactPlan(factsMethod, factsTypeName, facts, decided,
-            [.. normalized.Where(local => referenced.Contains(local.LocalName))]);
+        return new HandlerFactPlan(factsMethod, factsTypeName, facts, loadPlan.DecidedNodes,
+            [.. render.NormalizedDateTimes.Where(local => referenced.Contains(local.PreferredLocalName))]);
     }
 
     /// <summary>
@@ -121,7 +111,7 @@ public sealed partial class MinimalApiGenerator {
             .FirstOrDefault(candidate => string.Equals(candidate.Name, action.Name, StringComparison.Ordinal));
         if (entityAction is null)
             return fallback;
-        foreach (var fact in ActionAggregateFacts.Candidates(_domain, entity, entityAction, _analysis)) {
+        foreach (var fact in _analysis.RequireActionEntryPlan(entityAction).AggregateCandidates) {
             var propertyName = DomainTypeMapping.ToPascalCase(fact.ParameterName);
             if (!referenced.Contains(propertyName))
                 continue;
@@ -132,42 +122,6 @@ public sealed partial class MinimalApiGenerator {
             };
         }
         return fallback;
-    }
-
-    private SqlValue? TryTranslateReferenceFact(Entity rootEntity, Node rootSubject, ActionAggregateFact fact,
-        IReadOnlyDictionary<string, SqlValue> parameterValues,
-        IReadOnlyDictionary<string, Entity> parameterEntities) {
-        var relationship = rootEntity.Navigations.FirstOrDefault(navigation =>
-            string.Equals(navigation.Name, fact.RelationshipName, StringComparison.Ordinal));
-        var target = relationship is null
-            ? null
-            : _domain.Types.OfType<Entity>().FirstOrDefault(candidate =>
-                string.Equals(candidate.Name, relationship.Target.TypeName, StringComparison.Ordinal));
-        if (target is null || fact.ReferenceMember is null)
-            return null;
-        var subject = new Member(rootSubject, DomainTypeMapping.ToPascalCase(fact.RelationshipName));
-        DomainExpression expression;
-        if (fact.ReferenceIsPolicy) {
-            var policy = target.Policies.Concat(target.Stages.SelectMany(stage => stage.Policies))
-                .FirstOrDefault(candidate => string.Equals(candidate.Name, fact.ReferenceMember, StringComparison.Ordinal));
-            if (policy is null)
-                return null;
-            expression = policy.Expression;
-        }
-        else {
-            expression = new PropertyAccess(fact.ReferenceMember);
-        }
-        return TryTranslateGuardValue(target, subject, expression, parameterValues, parameterEntities);
-    }
-
-    private Dictionary<string, Entity> ParameterEntitiesOf(Action definition) {
-        var parameterEntities = new Dictionary<string, Entity>(StringComparer.Ordinal);
-        foreach (var parameter in definition.Parameters) {
-            if (_domain.Types.OfType<Entity>().FirstOrDefault(e =>
-                    string.Equals(e.Name, parameter.Type.TypeName, StringComparison.Ordinal)) is { } parameterEntity)
-                parameterEntities[parameter.Name] = parameterEntity;
-        }
-        return parameterEntities;
     }
 
     /// <summary>The names a guard query's normalized locals avoid: every one derives the same local for a parameter.</summary>

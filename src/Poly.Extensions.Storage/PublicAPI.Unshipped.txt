@@ -111,3 +111,740 @@ Poly.Extensions.Storage.StorageNavigation.IsPublic.get -> bool
 Poly.Extensions.Storage.StorageNavigation.IsPublic.init -> void
 Poly.Extensions.Storage.StorageNavigation.IsEmitted.get -> bool
 Poly.Extensions.Storage.StorageNavigation.IsEmitted.init -> void
+Poly.Extensions.Storage.PersistenceSurfacePass.Produces.get -> System.Collections.Generic.IReadOnlyList<System.Type!>!
+Poly.Extensions.Storage.PersistenceSurfacePass.Requires.get -> System.Collections.Generic.IReadOnlyList<System.Type!>!
+Poly.Extensions.Storage.StoragePass.Produces.get -> System.Collections.Generic.IReadOnlyList<System.Type!>!
+Poly.Extensions.Storage.StoragePass.Requires.get -> System.Collections.Generic.IReadOnlyList<System.Type!>!
+Poly.Extensions.Storage.GuardSqlPass
+Poly.Extensions.Storage.GuardSqlPass.Analyze(Poly.AbstractSyntax.Analysis.AnalysisContext! context, Poly.AbstractSyntax.Node! node) -> void
+Poly.Extensions.Storage.GuardSqlPass.GuardSqlPass() -> void
+Poly.Extensions.Storage.GuardSqlPass.PassName.get -> string!
+Poly.Extensions.Storage.GuardSqlPass.Produces.get -> System.Collections.Generic.IReadOnlyList<System.Type!>!
+Poly.Extensions.Storage.GuardSqlPass.Requires.get -> System.Collections.Generic.IReadOnlyList<System.Type!>!
+Poly.Extensions.Storage.SqlGuardActionPlan
+Poly.Extensions.Storage.SqlGuardActionPlan.<Clone>$() -> Poly.Extensions.Storage.SqlGuardActionPlan!
+Poly.Extensions.Storage.SqlGuardActionPlan.Action.get -> Poly.DomainModeling.Ontology.Action!
+Poly.Extensions.Storage.SqlGuardActionPlan.Action.init -> void
+Poly.Extensions.Storage.SqlGuardActionPlan.Entity.get -> Poly.DomainModeling.Ontology.Entity!
+Poly.Extensions.Storage.SqlGuardActionPlan.Entity.init -> void
+Poly.Extensions.Storage.SqlGuardActionPlan.Equals(Poly.Extensions.Storage.SqlGuardActionPlan? other) -> bool
+Poly.Extensions.Storage.SqlGuardActionPlan.Facts.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.SqlGuardFactPlan!>!
+Poly.Extensions.Storage.SqlGuardActionPlan.Facts.init -> void
+Poly.Extensions.Storage.SqlGuardActionPlan.FindFact(Poly.DomainModeling.Lowering.ActionAggregateFact! fact) -> Poly.Extensions.Storage.SqlGuardFactPlan?
+Poly.Extensions.Storage.SqlGuardActionPlan.FindGuard(Poly.DomainModeling.Ontology.DomainExpression! expression, string? stageName = null, Poly.Extensions.Storage.SqlGuardSiteKind? siteKind = null) -> Poly.Extensions.Storage.SqlGuardGuardPlan?
+Poly.Extensions.Storage.SqlGuardActionPlan.FindTranslation(string? targetEntityName, Poly.Extensions.Storage.SqlGuardTranslationKind kind, Poly.DomainModeling.Ontology.DomainExpression! expression) -> Poly.Extensions.Storage.SqlGuardTranslation?
+Poly.Extensions.Storage.SqlGuardActionPlan.Guards.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.SqlGuardGuardPlan!>!
+Poly.Extensions.Storage.SqlGuardActionPlan.Guards.init -> void
+Poly.Extensions.Storage.SqlGuardActionPlan.HydrationRequirements.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.SqlGuardHydrationRequirement!>!
+Poly.Extensions.Storage.SqlGuardActionPlan.HydrationRequirements.init -> void
+Poly.Extensions.Storage.SqlGuardActionPlan.Parameters.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.SqlGuardParameter!>!
+Poly.Extensions.Storage.SqlGuardActionPlan.Parameters.init -> void
+Poly.Extensions.Storage.SqlGuardActionPlan.SqlGuardActionPlan(Poly.DomainModeling.Ontology.Entity! entity, Poly.DomainModeling.Ontology.Action! action, string? stageName, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.SqlGuardParameter!>! parameters, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.SqlGuardTranslation!>! translations, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.SqlGuardGuardPlan!>! guards, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.SqlGuardFactPlan!>! facts) -> void
+Poly.Extensions.Storage.SqlGuardActionPlan.StageName.get -> string?
+Poly.Extensions.Storage.SqlGuardActionPlan.StageName.init -> void
+Poly.Extensions.Storage.SqlGuardActionPlan.Translations.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.SqlGuardTranslation!>!
+Poly.Extensions.Storage.SqlGuardActionPlan.Translations.init -> void
+Poly.Extensions.Storage.SqlGuardFactPlan
+Poly.Extensions.Storage.SqlGuardFactPlan.<Clone>$() -> Poly.Extensions.Storage.SqlGuardFactPlan!
+Poly.Extensions.Storage.SqlGuardFactPlan.Action.get -> Poly.DomainModeling.Ontology.Action!
+Poly.Extensions.Storage.SqlGuardFactPlan.Action.init -> void
+Poly.Extensions.Storage.SqlGuardFactPlan.Deconstruct(out Poly.DomainModeling.Ontology.Entity! Entity, out Poly.DomainModeling.Ontology.Action! Action, out string? StageName, out Poly.DomainModeling.Lowering.ActionAggregateFact! Fact, out string! ElementPath, out Poly.Extensions.Storage.SqlGuardValue? Value, out Poly.Extensions.Storage.SqlGuardRefusal? Refusal, out System.Collections.Generic.IReadOnlyList<string!>? HydrationNavigationPaths) -> void
+Poly.Extensions.Storage.SqlGuardFactPlan.ElementPath.get -> string!
+Poly.Extensions.Storage.SqlGuardFactPlan.ElementPath.init -> void
+Poly.Extensions.Storage.SqlGuardFactPlan.Entity.get -> Poly.DomainModeling.Ontology.Entity!
+Poly.Extensions.Storage.SqlGuardFactPlan.Entity.init -> void
+Poly.Extensions.Storage.SqlGuardFactPlan.Equals(Poly.Extensions.Storage.SqlGuardFactPlan? other) -> bool
+Poly.Extensions.Storage.SqlGuardFactPlan.Fact.get -> Poly.DomainModeling.Lowering.ActionAggregateFact!
+Poly.Extensions.Storage.SqlGuardFactPlan.Fact.init -> void
+Poly.Extensions.Storage.SqlGuardFactPlan.HydrationNavigationPaths.get -> System.Collections.Generic.IReadOnlyList<string!>?
+Poly.Extensions.Storage.SqlGuardFactPlan.HydrationNavigationPaths.init -> void
+Poly.Extensions.Storage.SqlGuardFactPlan.IsLowerable.get -> bool
+Poly.Extensions.Storage.SqlGuardFactPlan.Refusal.get -> Poly.Extensions.Storage.SqlGuardRefusal?
+Poly.Extensions.Storage.SqlGuardFactPlan.Refusal.init -> void
+Poly.Extensions.Storage.SqlGuardFactPlan.SqlGuardFactPlan(Poly.DomainModeling.Ontology.Entity! Entity, Poly.DomainModeling.Ontology.Action! Action, string? StageName, Poly.DomainModeling.Lowering.ActionAggregateFact! Fact, string! ElementPath, Poly.Extensions.Storage.SqlGuardValue? Value = null, Poly.Extensions.Storage.SqlGuardRefusal? Refusal = null, System.Collections.Generic.IReadOnlyList<string!>? HydrationNavigationPaths = null) -> void
+Poly.Extensions.Storage.SqlGuardFactPlan.StageName.get -> string?
+Poly.Extensions.Storage.SqlGuardFactPlan.StageName.init -> void
+Poly.Extensions.Storage.SqlGuardFactPlan.Value.get -> Poly.Extensions.Storage.SqlGuardValue?
+Poly.Extensions.Storage.SqlGuardFactPlan.Value.init -> void
+Poly.Extensions.Storage.SqlGuardGuardPlan
+Poly.Extensions.Storage.SqlGuardGuardPlan.<Clone>$() -> Poly.Extensions.Storage.SqlGuardGuardPlan!
+Poly.Extensions.Storage.SqlGuardGuardPlan.ActionName.get -> string?
+Poly.Extensions.Storage.SqlGuardGuardPlan.ActionName.init -> void
+Poly.Extensions.Storage.SqlGuardGuardPlan.Deconstruct(out Poly.DomainModeling.Ontology.Entity! Entity, out string? ActionName, out string? StageName, out Poly.Extensions.Storage.SqlGuardSiteKind SiteKind, out string? PolicyName, out string! GuardName, out string! ElementPath, out Poly.DomainModeling.Ontology.DomainExpression! Expression, out Poly.AbstractSyntax.Node? Predicate, out Poly.Extensions.Storage.SqlGuardRefusal? Refusal, out System.Collections.Generic.IReadOnlyList<string!>? HydrationNavigationPaths) -> void
+Poly.Extensions.Storage.SqlGuardGuardPlan.ElementPath.get -> string!
+Poly.Extensions.Storage.SqlGuardGuardPlan.ElementPath.init -> void
+Poly.Extensions.Storage.SqlGuardGuardPlan.Entity.get -> Poly.DomainModeling.Ontology.Entity!
+Poly.Extensions.Storage.SqlGuardGuardPlan.Entity.init -> void
+Poly.Extensions.Storage.SqlGuardGuardPlan.Equals(Poly.Extensions.Storage.SqlGuardGuardPlan? other) -> bool
+Poly.Extensions.Storage.SqlGuardGuardPlan.Expression.get -> Poly.DomainModeling.Ontology.DomainExpression!
+Poly.Extensions.Storage.SqlGuardGuardPlan.Expression.init -> void
+Poly.Extensions.Storage.SqlGuardGuardPlan.GuardName.get -> string!
+Poly.Extensions.Storage.SqlGuardGuardPlan.GuardName.init -> void
+Poly.Extensions.Storage.SqlGuardGuardPlan.HydrationNavigationPaths.get -> System.Collections.Generic.IReadOnlyList<string!>?
+Poly.Extensions.Storage.SqlGuardGuardPlan.HydrationNavigationPaths.init -> void
+Poly.Extensions.Storage.SqlGuardGuardPlan.IsLowerable.get -> bool
+Poly.Extensions.Storage.SqlGuardGuardPlan.PolicyName.get -> string?
+Poly.Extensions.Storage.SqlGuardGuardPlan.PolicyName.init -> void
+Poly.Extensions.Storage.SqlGuardGuardPlan.Predicate.get -> Poly.AbstractSyntax.Node?
+Poly.Extensions.Storage.SqlGuardGuardPlan.Predicate.init -> void
+Poly.Extensions.Storage.SqlGuardGuardPlan.Refusal.get -> Poly.Extensions.Storage.SqlGuardRefusal?
+Poly.Extensions.Storage.SqlGuardGuardPlan.Refusal.init -> void
+Poly.Extensions.Storage.SqlGuardGuardPlan.SiteKind.get -> Poly.Extensions.Storage.SqlGuardSiteKind
+Poly.Extensions.Storage.SqlGuardGuardPlan.SiteKind.init -> void
+Poly.Extensions.Storage.SqlGuardGuardPlan.SqlGuardGuardPlan(Poly.DomainModeling.Ontology.Entity! Entity, string? ActionName, string? StageName, Poly.Extensions.Storage.SqlGuardSiteKind SiteKind, string? PolicyName, string! GuardName, string! ElementPath, Poly.DomainModeling.Ontology.DomainExpression! Expression, Poly.AbstractSyntax.Node? Predicate = null, Poly.Extensions.Storage.SqlGuardRefusal? Refusal = null, System.Collections.Generic.IReadOnlyList<string!>? HydrationNavigationPaths = null) -> void
+Poly.Extensions.Storage.SqlGuardGuardPlan.StageName.get -> string?
+Poly.Extensions.Storage.SqlGuardGuardPlan.StageName.init -> void
+Poly.Extensions.Storage.SqlGuardHydrationRequirement
+Poly.Extensions.Storage.SqlGuardHydrationRequirement.<Clone>$() -> Poly.Extensions.Storage.SqlGuardHydrationRequirement!
+Poly.Extensions.Storage.SqlGuardHydrationRequirement.ActionName.get -> string?
+Poly.Extensions.Storage.SqlGuardHydrationRequirement.ActionName.init -> void
+Poly.Extensions.Storage.SqlGuardHydrationRequirement.ElementPath.get -> string!
+Poly.Extensions.Storage.SqlGuardHydrationRequirement.ElementPath.init -> void
+Poly.Extensions.Storage.SqlGuardHydrationRequirement.EntityName.get -> string!
+Poly.Extensions.Storage.SqlGuardHydrationRequirement.EntityName.init -> void
+Poly.Extensions.Storage.SqlGuardHydrationRequirement.Equals(Poly.Extensions.Storage.SqlGuardHydrationRequirement? other) -> bool
+Poly.Extensions.Storage.SqlGuardHydrationRequirement.FactName.get -> string?
+Poly.Extensions.Storage.SqlGuardHydrationRequirement.FactName.init -> void
+Poly.Extensions.Storage.SqlGuardHydrationRequirement.GuardName.get -> string?
+Poly.Extensions.Storage.SqlGuardHydrationRequirement.GuardName.init -> void
+Poly.Extensions.Storage.SqlGuardHydrationRequirement.NavigationPaths.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.Extensions.Storage.SqlGuardHydrationRequirement.NavigationPaths.init -> void
+Poly.Extensions.Storage.SqlGuardHydrationRequirement.SiteKind.get -> Poly.Extensions.Storage.SqlGuardSiteKind
+Poly.Extensions.Storage.SqlGuardHydrationRequirement.SiteKind.init -> void
+Poly.Extensions.Storage.SqlGuardHydrationRequirement.StageName.get -> string?
+Poly.Extensions.Storage.SqlGuardHydrationRequirement.StageName.init -> void
+Poly.Extensions.Storage.SqlGuardParameter
+Poly.Extensions.Storage.SqlGuardParameter.<Clone>$() -> Poly.Extensions.Storage.SqlGuardParameter!
+Poly.Extensions.Storage.SqlGuardParameter.ClrType.get -> string?
+Poly.Extensions.Storage.SqlGuardParameter.ClrType.init -> void
+Poly.Extensions.Storage.SqlGuardParameter.Deconstruct(out string! Name, out Poly.Extensions.Storage.SqlGuardValueKind Kind, out bool Nullable, out string? EntityName, out string? EnumName, out string? ClrType, out bool IsNormalizedDateTime, out string? NormalizedLocalName) -> void
+Poly.Extensions.Storage.SqlGuardParameter.EntityName.get -> string?
+Poly.Extensions.Storage.SqlGuardParameter.EntityName.init -> void
+Poly.Extensions.Storage.SqlGuardParameter.EnumName.get -> string?
+Poly.Extensions.Storage.SqlGuardParameter.EnumName.init -> void
+Poly.Extensions.Storage.SqlGuardParameter.Equals(Poly.Extensions.Storage.SqlGuardParameter? other) -> bool
+Poly.Extensions.Storage.SqlGuardParameter.IsNormalizedDateTime.get -> bool
+Poly.Extensions.Storage.SqlGuardParameter.IsNormalizedDateTime.init -> void
+Poly.Extensions.Storage.SqlGuardParameter.Kind.get -> Poly.Extensions.Storage.SqlGuardValueKind
+Poly.Extensions.Storage.SqlGuardParameter.Kind.init -> void
+Poly.Extensions.Storage.SqlGuardParameter.Name.get -> string!
+Poly.Extensions.Storage.SqlGuardParameter.Name.init -> void
+Poly.Extensions.Storage.SqlGuardParameter.NormalizedLocalName.get -> string?
+Poly.Extensions.Storage.SqlGuardParameter.NormalizedLocalName.init -> void
+Poly.Extensions.Storage.SqlGuardParameter.Nullable.get -> bool
+Poly.Extensions.Storage.SqlGuardParameter.Nullable.init -> void
+Poly.Extensions.Storage.SqlGuardParameter.SqlGuardParameter(string! Name, Poly.Extensions.Storage.SqlGuardValueKind Kind, bool Nullable, string? EntityName, string? EnumName, string? ClrType, bool IsNormalizedDateTime, string? NormalizedLocalName) -> void
+Poly.Extensions.Storage.SqlGuardPlan
+Poly.Extensions.Storage.SqlGuardPlan.<Clone>$() -> Poly.Extensions.Storage.SqlGuardPlan!
+Poly.Extensions.Storage.SqlGuardPlan.Actions.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.SqlGuardActionPlan!>!
+Poly.Extensions.Storage.SqlGuardPlan.Actions.init -> void
+Poly.Extensions.Storage.SqlGuardPlan.Equals(Poly.Extensions.Storage.SqlGuardPlan? other) -> bool
+Poly.Extensions.Storage.SqlGuardPlan.Facts.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.SqlGuardFactPlan!>!
+Poly.Extensions.Storage.SqlGuardPlan.Facts.init -> void
+Poly.Extensions.Storage.SqlGuardPlan.FindActionPlan(Poly.DomainModeling.Ontology.Entity! entity, Poly.DomainModeling.Ontology.Action! action) -> Poly.Extensions.Storage.SqlGuardActionPlan?
+Poly.Extensions.Storage.SqlGuardPlan.FindActionPlan(string! entityName, string! actionName, string? stageName = null) -> Poly.Extensions.Storage.SqlGuardActionPlan?
+Poly.Extensions.Storage.SqlGuardPlan.FindPolicyPlan(Poly.DomainModeling.Ontology.Entity! entity, Poly.DomainModeling.Ontology.Policy! policy) -> Poly.Extensions.Storage.SqlGuardPolicyPlan?
+Poly.Extensions.Storage.SqlGuardPlan.FindPolicyPlan(string! entityName, string! policyName, string? stageName = null) -> Poly.Extensions.Storage.SqlGuardPolicyPlan?
+Poly.Extensions.Storage.SqlGuardPlan.Guards.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.SqlGuardGuardPlan!>!
+Poly.Extensions.Storage.SqlGuardPlan.Guards.init -> void
+Poly.Extensions.Storage.SqlGuardPlan.HydrationRequirements.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.SqlGuardHydrationRequirement!>!
+Poly.Extensions.Storage.SqlGuardPlan.HydrationRequirements.init -> void
+Poly.Extensions.Storage.SqlGuardPlan.Policies.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.SqlGuardPolicyPlan!>!
+Poly.Extensions.Storage.SqlGuardPlan.Policies.init -> void
+Poly.Extensions.Storage.SqlGuardPlan.SqlGuardPlan(System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.SqlGuardActionPlan!>! actions, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.SqlGuardPolicyPlan!>! policies, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.SqlGuardGuardPlan!>! guards, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.SqlGuardFactPlan!>! facts) -> void
+Poly.Extensions.Storage.SqlGuardPlanExtensions
+Poly.Extensions.Storage.SqlGuardPlanMetadata
+Poly.Extensions.Storage.SqlGuardPlanMetadata.<Clone>$() -> Poly.Extensions.Storage.SqlGuardPlanMetadata!
+Poly.Extensions.Storage.SqlGuardPlanMetadata.Deconstruct(out Poly.Extensions.Storage.SqlGuardPlan! Plan) -> void
+Poly.Extensions.Storage.SqlGuardPlanMetadata.Equals(Poly.Extensions.Storage.SqlGuardPlanMetadata? other) -> bool
+Poly.Extensions.Storage.SqlGuardPlanMetadata.Plan.get -> Poly.Extensions.Storage.SqlGuardPlan!
+Poly.Extensions.Storage.SqlGuardPlanMetadata.Plan.init -> void
+Poly.Extensions.Storage.SqlGuardPlanMetadata.SqlGuardPlanMetadata(Poly.Extensions.Storage.SqlGuardPlan! Plan) -> void
+Poly.Extensions.Storage.SqlGuardPolicyPlan
+Poly.Extensions.Storage.SqlGuardPolicyPlan.<Clone>$() -> Poly.Extensions.Storage.SqlGuardPolicyPlan!
+Poly.Extensions.Storage.SqlGuardPolicyPlan.Deconstruct(out Poly.DomainModeling.Ontology.Entity! Entity, out Poly.DomainModeling.Ontology.Policy! Policy, out string? StageName, out Poly.Extensions.Storage.SqlGuardTranslation! Translation) -> void
+Poly.Extensions.Storage.SqlGuardPolicyPlan.Entity.get -> Poly.DomainModeling.Ontology.Entity!
+Poly.Extensions.Storage.SqlGuardPolicyPlan.Entity.init -> void
+Poly.Extensions.Storage.SqlGuardPolicyPlan.Equals(Poly.Extensions.Storage.SqlGuardPolicyPlan? other) -> bool
+Poly.Extensions.Storage.SqlGuardPolicyPlan.IsLowerable.get -> bool
+Poly.Extensions.Storage.SqlGuardPolicyPlan.Policy.get -> Poly.DomainModeling.Ontology.Policy!
+Poly.Extensions.Storage.SqlGuardPolicyPlan.Policy.init -> void
+Poly.Extensions.Storage.SqlGuardPolicyPlan.PolicyName.get -> string!
+Poly.Extensions.Storage.SqlGuardPolicyPlan.SqlGuardPolicyPlan(Poly.DomainModeling.Ontology.Entity! Entity, Poly.DomainModeling.Ontology.Policy! Policy, string? StageName, Poly.Extensions.Storage.SqlGuardTranslation! Translation) -> void
+Poly.Extensions.Storage.SqlGuardPolicyPlan.StageName.get -> string?
+Poly.Extensions.Storage.SqlGuardPolicyPlan.StageName.init -> void
+Poly.Extensions.Storage.SqlGuardPolicyPlan.Translation.get -> Poly.Extensions.Storage.SqlGuardTranslation!
+Poly.Extensions.Storage.SqlGuardPolicyPlan.Translation.init -> void
+Poly.Extensions.Storage.SqlGuardRefusal
+Poly.Extensions.Storage.SqlGuardRefusal.<Clone>$() -> Poly.Extensions.Storage.SqlGuardRefusal!
+Poly.Extensions.Storage.SqlGuardRefusal.Deconstruct(out Poly.Extensions.Storage.SqlGuardRefusalKind Kind, out string! Message) -> void
+Poly.Extensions.Storage.SqlGuardRefusal.Equals(Poly.Extensions.Storage.SqlGuardRefusal? other) -> bool
+Poly.Extensions.Storage.SqlGuardRefusal.Kind.get -> Poly.Extensions.Storage.SqlGuardRefusalKind
+Poly.Extensions.Storage.SqlGuardRefusal.Kind.init -> void
+Poly.Extensions.Storage.SqlGuardRefusal.Message.get -> string!
+Poly.Extensions.Storage.SqlGuardRefusal.Message.init -> void
+Poly.Extensions.Storage.SqlGuardRefusal.SqlGuardRefusal(Poly.Extensions.Storage.SqlGuardRefusalKind Kind, string! Message) -> void
+Poly.Extensions.Storage.SqlGuardRefusalKind
+Poly.Extensions.Storage.SqlGuardRefusalKind.AggregateFactNotPromised = 32 -> Poly.Extensions.Storage.SqlGuardRefusalKind
+Poly.Extensions.Storage.SqlGuardRefusalKind.ArithmeticMutationChecked = 27 -> Poly.Extensions.Storage.SqlGuardRefusalKind
+Poly.Extensions.Storage.SqlGuardRefusalKind.ArithmeticNonIntegral = 28 -> Poly.Extensions.Storage.SqlGuardRefusalKind
+Poly.Extensions.Storage.SqlGuardRefusalKind.ArithmeticOverflow = 29 -> Poly.Extensions.Storage.SqlGuardRefusalKind
+Poly.Extensions.Storage.SqlGuardRefusalKind.CollectionNavigationValue = 5 -> Poly.Extensions.Storage.SqlGuardRefusalKind
+Poly.Extensions.Storage.SqlGuardRefusalKind.CollectionPathPrefix = 11 -> Poly.Extensions.Storage.SqlGuardRefusalKind
+Poly.Extensions.Storage.SqlGuardRefusalKind.CompositeEquality = 14 -> Poly.Extensions.Storage.SqlGuardRefusalKind
+Poly.Extensions.Storage.SqlGuardRefusalKind.CountNotCollection = 21 -> Poly.Extensions.Storage.SqlGuardRefusalKind
+Poly.Extensions.Storage.SqlGuardRefusalKind.DateTimeParameterComparison = 16 -> Poly.Extensions.Storage.SqlGuardRefusalKind
+Poly.Extensions.Storage.SqlGuardRefusalKind.ExistsTargetNotTranslatable = 26 -> Poly.Extensions.Storage.SqlGuardRefusalKind
+Poly.Extensions.Storage.SqlGuardRefusalKind.ExpectedBoolean = 8 -> Poly.Extensions.Storage.SqlGuardRefusalKind
+Poly.Extensions.Storage.SqlGuardRefusalKind.LengthExpectsString = 30 -> Poly.Extensions.Storage.SqlGuardRefusalKind
+Poly.Extensions.Storage.SqlGuardRefusalKind.MissingPathParameter = 10 -> Poly.Extensions.Storage.SqlGuardRefusalKind
+Poly.Extensions.Storage.SqlGuardRefusalKind.NonUnicodeStringLength = 18 -> Poly.Extensions.Storage.SqlGuardRefusalKind
+Poly.Extensions.Storage.SqlGuardRefusalKind.OrderedComparison = 15 -> Poly.Extensions.Storage.SqlGuardRefusalKind
+Poly.Extensions.Storage.SqlGuardRefusalKind.OwnedCollectionPath = 2 -> Poly.Extensions.Storage.SqlGuardRefusalKind
+Poly.Extensions.Storage.SqlGuardRefusalKind.QuantifierNotCollection = 19 -> Poly.Extensions.Storage.SqlGuardRefusalKind
+Poly.Extensions.Storage.SqlGuardRefusalKind.RecursivePolicy = 7 -> Poly.Extensions.Storage.SqlGuardRefusalKind
+Poly.Extensions.Storage.SqlGuardRefusalKind.StringCollation = 17 -> Poly.Extensions.Storage.SqlGuardRefusalKind
+Poly.Extensions.Storage.SqlGuardRefusalKind.StringLength = 31 -> Poly.Extensions.Storage.SqlGuardRefusalKind
+Poly.Extensions.Storage.SqlGuardRefusalKind.SumNotCollection = 22 -> Poly.Extensions.Storage.SqlGuardRefusalKind
+Poly.Extensions.Storage.SqlGuardRefusalKind.SumNotNumeric = 25 -> Poly.Extensions.Storage.SqlGuardRefusalKind
+Poly.Extensions.Storage.SqlGuardRefusalKind.SumPropertyNotFound = 24 -> Poly.Extensions.Storage.SqlGuardRefusalKind
+Poly.Extensions.Storage.SqlGuardRefusalKind.UnknownEntity = 4 -> Poly.Extensions.Storage.SqlGuardRefusalKind
+Poly.Extensions.Storage.SqlGuardRefusalKind.UnknownNavigation = 9 -> Poly.Extensions.Storage.SqlGuardRefusalKind
+Poly.Extensions.Storage.SqlGuardRefusalKind.UnknownParameter = 0 -> Poly.Extensions.Storage.SqlGuardRefusalKind
+Poly.Extensions.Storage.SqlGuardRefusalKind.UnknownPathProperty = 12 -> Poly.Extensions.Storage.SqlGuardRefusalKind
+Poly.Extensions.Storage.SqlGuardRefusalKind.UnknownPropertyOrPolicy = 6 -> Poly.Extensions.Storage.SqlGuardRefusalKind
+Poly.Extensions.Storage.SqlGuardRefusalKind.UnknownSumTarget = 23 -> Poly.Extensions.Storage.SqlGuardRefusalKind
+Poly.Extensions.Storage.SqlGuardRefusalKind.UnsupportedComparison = 13 -> Poly.Extensions.Storage.SqlGuardRefusalKind
+Poly.Extensions.Storage.SqlGuardRefusalKind.UnsupportedExpression = 3 -> Poly.Extensions.Storage.SqlGuardRefusalKind
+Poly.Extensions.Storage.SqlGuardRefusalKind.UnsupportedMemberAccess = 1 -> Poly.Extensions.Storage.SqlGuardRefusalKind
+Poly.Extensions.Storage.SqlGuardRefusalKind.UnsupportedQuantifier = 20 -> Poly.Extensions.Storage.SqlGuardRefusalKind
+Poly.Extensions.Storage.SqlGuardSiteKind
+Poly.Extensions.Storage.SqlGuardSiteKind.ActionPolicy = 2 -> Poly.Extensions.Storage.SqlGuardSiteKind
+Poly.Extensions.Storage.SqlGuardSiteKind.AggregateFact = 4 -> Poly.Extensions.Storage.SqlGuardSiteKind
+Poly.Extensions.Storage.SqlGuardSiteKind.EntityPolicyQuery = 0 -> Poly.Extensions.Storage.SqlGuardSiteKind
+Poly.Extensions.Storage.SqlGuardSiteKind.StagePolicy = 3 -> Poly.Extensions.Storage.SqlGuardSiteKind
+Poly.Extensions.Storage.SqlGuardSiteKind.StagePolicyQuery = 1 -> Poly.Extensions.Storage.SqlGuardSiteKind
+Poly.Extensions.Storage.SqlGuardTranslation
+Poly.Extensions.Storage.SqlGuardTranslation.<Clone>$() -> Poly.Extensions.Storage.SqlGuardTranslation!
+Poly.Extensions.Storage.SqlGuardTranslation.Deconstruct(out string! RootEntityName, out string? TargetEntityName, out Poly.Extensions.Storage.SqlGuardTranslationKind Kind, out Poly.DomainModeling.Ontology.DomainExpression! Expression, out Poly.AbstractSyntax.Node? Predicate, out Poly.Extensions.Storage.SqlGuardValue? Value, out Poly.Extensions.Storage.SqlGuardRefusal? Refusal) -> void
+Poly.Extensions.Storage.SqlGuardTranslation.Equals(Poly.Extensions.Storage.SqlGuardTranslation? other) -> bool
+Poly.Extensions.Storage.SqlGuardTranslation.Expression.get -> Poly.DomainModeling.Ontology.DomainExpression!
+Poly.Extensions.Storage.SqlGuardTranslation.Expression.init -> void
+Poly.Extensions.Storage.SqlGuardTranslation.Kind.get -> Poly.Extensions.Storage.SqlGuardTranslationKind
+Poly.Extensions.Storage.SqlGuardTranslation.Kind.init -> void
+Poly.Extensions.Storage.SqlGuardTranslation.Predicate.get -> Poly.AbstractSyntax.Node?
+Poly.Extensions.Storage.SqlGuardTranslation.Predicate.init -> void
+Poly.Extensions.Storage.SqlGuardTranslation.Refusal.get -> Poly.Extensions.Storage.SqlGuardRefusal?
+Poly.Extensions.Storage.SqlGuardTranslation.Refusal.init -> void
+Poly.Extensions.Storage.SqlGuardTranslation.RootEntityName.get -> string!
+Poly.Extensions.Storage.SqlGuardTranslation.RootEntityName.init -> void
+Poly.Extensions.Storage.SqlGuardTranslation.SqlGuardTranslation(string! RootEntityName, string? TargetEntityName, Poly.Extensions.Storage.SqlGuardTranslationKind Kind, Poly.DomainModeling.Ontology.DomainExpression! Expression, Poly.AbstractSyntax.Node? Predicate, Poly.Extensions.Storage.SqlGuardValue? Value, Poly.Extensions.Storage.SqlGuardRefusal? Refusal) -> void
+Poly.Extensions.Storage.SqlGuardTranslation.TargetEntityName.get -> string?
+Poly.Extensions.Storage.SqlGuardTranslation.TargetEntityName.init -> void
+Poly.Extensions.Storage.SqlGuardTranslation.Value.get -> Poly.Extensions.Storage.SqlGuardValue?
+Poly.Extensions.Storage.SqlGuardTranslation.Value.init -> void
+Poly.Extensions.Storage.SqlGuardTranslationKind
+Poly.Extensions.Storage.SqlGuardTranslationKind.Predicate = 0 -> Poly.Extensions.Storage.SqlGuardTranslationKind
+Poly.Extensions.Storage.SqlGuardTranslationKind.Value = 1 -> Poly.Extensions.Storage.SqlGuardTranslationKind
+Poly.Extensions.Storage.SqlGuardValue
+Poly.Extensions.Storage.SqlGuardValue.<Clone>$() -> Poly.Extensions.Storage.SqlGuardValue!
+Poly.Extensions.Storage.SqlGuardValue.ClrType.get -> string?
+Poly.Extensions.Storage.SqlGuardValue.ClrType.init -> void
+Poly.Extensions.Storage.SqlGuardValue.Deconstruct(out Poly.AbstractSyntax.Node! Node, out Poly.Extensions.Storage.SqlGuardValueKind Kind, out bool Nullable, out string? EntityName, out string? EnumName, out string? ClrType) -> void
+Poly.Extensions.Storage.SqlGuardValue.EntityName.get -> string?
+Poly.Extensions.Storage.SqlGuardValue.EntityName.init -> void
+Poly.Extensions.Storage.SqlGuardValue.EnumName.get -> string?
+Poly.Extensions.Storage.SqlGuardValue.EnumName.init -> void
+Poly.Extensions.Storage.SqlGuardValue.Equals(Poly.Extensions.Storage.SqlGuardValue? other) -> bool
+Poly.Extensions.Storage.SqlGuardValue.Kind.get -> Poly.Extensions.Storage.SqlGuardValueKind
+Poly.Extensions.Storage.SqlGuardValue.Kind.init -> void
+Poly.Extensions.Storage.SqlGuardValue.Max.get -> long
+Poly.Extensions.Storage.SqlGuardValue.Max.init -> void
+Poly.Extensions.Storage.SqlGuardValue.Min.get -> long
+Poly.Extensions.Storage.SqlGuardValue.Min.init -> void
+Poly.Extensions.Storage.SqlGuardValue.Node.get -> Poly.AbstractSyntax.Node!
+Poly.Extensions.Storage.SqlGuardValue.Node.init -> void
+Poly.Extensions.Storage.SqlGuardValue.Nullable.get -> bool
+Poly.Extensions.Storage.SqlGuardValue.Nullable.init -> void
+Poly.Extensions.Storage.SqlGuardValue.SqlGuardValue(Poly.AbstractSyntax.Node! Node, Poly.Extensions.Storage.SqlGuardValueKind Kind, bool Nullable, string? EntityName = null, string? EnumName = null, string? ClrType = null) -> void
+Poly.Extensions.Storage.SqlGuardValue.Utf16StringLengthSql.get -> bool
+Poly.Extensions.Storage.SqlGuardValue.Utf16StringLengthSql.init -> void
+Poly.Extensions.Storage.SqlGuardValueKind
+Poly.Extensions.Storage.SqlGuardValueKind.Boolean = 0 -> Poly.Extensions.Storage.SqlGuardValueKind
+Poly.Extensions.Storage.SqlGuardValueKind.DateTime = 6 -> Poly.Extensions.Storage.SqlGuardValueKind
+Poly.Extensions.Storage.SqlGuardValueKind.Decimal = 2 -> Poly.Extensions.Storage.SqlGuardValueKind
+Poly.Extensions.Storage.SqlGuardValueKind.Entity = 7 -> Poly.Extensions.Storage.SqlGuardValueKind
+Poly.Extensions.Storage.SqlGuardValueKind.Enum = 5 -> Poly.Extensions.Storage.SqlGuardValueKind
+Poly.Extensions.Storage.SqlGuardValueKind.Float = 3 -> Poly.Extensions.Storage.SqlGuardValueKind
+Poly.Extensions.Storage.SqlGuardValueKind.Integer = 1 -> Poly.Extensions.Storage.SqlGuardValueKind
+Poly.Extensions.Storage.SqlGuardValueKind.Null = 8 -> Poly.Extensions.Storage.SqlGuardValueKind
+Poly.Extensions.Storage.SqlGuardValueKind.Other = 9 -> Poly.Extensions.Storage.SqlGuardValueKind
+Poly.Extensions.Storage.SqlGuardValueKind.String = 4 -> Poly.Extensions.Storage.SqlGuardValueKind
+const Poly.Extensions.Storage.GuardSqlPass.Id = "GuardSqlPass" -> string!
+const Poly.Extensions.Storage.SqlGuardPlan.CanonicalItemParameterName = "__guardItem" -> string!
+const Poly.Extensions.Storage.SqlGuardPlan.RootSubjectName = "x" -> string!
+override Poly.Extensions.Storage.SqlGuardActionPlan.Equals(object? obj) -> bool
+override Poly.Extensions.Storage.SqlGuardActionPlan.GetHashCode() -> int
+override Poly.Extensions.Storage.SqlGuardActionPlan.ToString() -> string!
+override Poly.Extensions.Storage.SqlGuardFactPlan.Equals(object? obj) -> bool
+override Poly.Extensions.Storage.SqlGuardFactPlan.GetHashCode() -> int
+override Poly.Extensions.Storage.SqlGuardFactPlan.ToString() -> string!
+override Poly.Extensions.Storage.SqlGuardGuardPlan.Equals(object? obj) -> bool
+override Poly.Extensions.Storage.SqlGuardGuardPlan.GetHashCode() -> int
+override Poly.Extensions.Storage.SqlGuardGuardPlan.ToString() -> string!
+override Poly.Extensions.Storage.SqlGuardHydrationRequirement.Equals(object? obj) -> bool
+override Poly.Extensions.Storage.SqlGuardHydrationRequirement.GetHashCode() -> int
+override Poly.Extensions.Storage.SqlGuardHydrationRequirement.ToString() -> string!
+override Poly.Extensions.Storage.SqlGuardParameter.Equals(object? obj) -> bool
+override Poly.Extensions.Storage.SqlGuardParameter.GetHashCode() -> int
+override Poly.Extensions.Storage.SqlGuardParameter.ToString() -> string!
+override Poly.Extensions.Storage.SqlGuardPlan.Equals(object? obj) -> bool
+override Poly.Extensions.Storage.SqlGuardPlan.GetHashCode() -> int
+override Poly.Extensions.Storage.SqlGuardPlan.ToString() -> string!
+override Poly.Extensions.Storage.SqlGuardPlanMetadata.Equals(object? obj) -> bool
+override Poly.Extensions.Storage.SqlGuardPlanMetadata.GetHashCode() -> int
+override Poly.Extensions.Storage.SqlGuardPlanMetadata.ToString() -> string!
+override Poly.Extensions.Storage.SqlGuardPolicyPlan.Equals(object? obj) -> bool
+override Poly.Extensions.Storage.SqlGuardPolicyPlan.GetHashCode() -> int
+override Poly.Extensions.Storage.SqlGuardPolicyPlan.ToString() -> string!
+override Poly.Extensions.Storage.SqlGuardRefusal.Equals(object? obj) -> bool
+override Poly.Extensions.Storage.SqlGuardRefusal.GetHashCode() -> int
+override Poly.Extensions.Storage.SqlGuardRefusal.ToString() -> string!
+override Poly.Extensions.Storage.SqlGuardTranslation.Equals(object? obj) -> bool
+override Poly.Extensions.Storage.SqlGuardTranslation.GetHashCode() -> int
+override Poly.Extensions.Storage.SqlGuardTranslation.ToString() -> string!
+override Poly.Extensions.Storage.SqlGuardValue.Equals(object? obj) -> bool
+override Poly.Extensions.Storage.SqlGuardValue.GetHashCode() -> int
+override Poly.Extensions.Storage.SqlGuardValue.ToString() -> string!
+static Poly.Extensions.Storage.SqlGuardActionPlan.operator !=(Poly.Extensions.Storage.SqlGuardActionPlan? left, Poly.Extensions.Storage.SqlGuardActionPlan? right) -> bool
+static Poly.Extensions.Storage.SqlGuardActionPlan.operator ==(Poly.Extensions.Storage.SqlGuardActionPlan? left, Poly.Extensions.Storage.SqlGuardActionPlan? right) -> bool
+static Poly.Extensions.Storage.SqlGuardFactPlan.operator !=(Poly.Extensions.Storage.SqlGuardFactPlan? left, Poly.Extensions.Storage.SqlGuardFactPlan? right) -> bool
+static Poly.Extensions.Storage.SqlGuardFactPlan.operator ==(Poly.Extensions.Storage.SqlGuardFactPlan? left, Poly.Extensions.Storage.SqlGuardFactPlan? right) -> bool
+static Poly.Extensions.Storage.SqlGuardGuardPlan.operator !=(Poly.Extensions.Storage.SqlGuardGuardPlan? left, Poly.Extensions.Storage.SqlGuardGuardPlan? right) -> bool
+static Poly.Extensions.Storage.SqlGuardGuardPlan.operator ==(Poly.Extensions.Storage.SqlGuardGuardPlan? left, Poly.Extensions.Storage.SqlGuardGuardPlan? right) -> bool
+static Poly.Extensions.Storage.SqlGuardHydrationRequirement.operator !=(Poly.Extensions.Storage.SqlGuardHydrationRequirement? left, Poly.Extensions.Storage.SqlGuardHydrationRequirement? right) -> bool
+static Poly.Extensions.Storage.SqlGuardHydrationRequirement.operator ==(Poly.Extensions.Storage.SqlGuardHydrationRequirement? left, Poly.Extensions.Storage.SqlGuardHydrationRequirement? right) -> bool
+static Poly.Extensions.Storage.SqlGuardParameter.operator !=(Poly.Extensions.Storage.SqlGuardParameter? left, Poly.Extensions.Storage.SqlGuardParameter? right) -> bool
+static Poly.Extensions.Storage.SqlGuardParameter.operator ==(Poly.Extensions.Storage.SqlGuardParameter? left, Poly.Extensions.Storage.SqlGuardParameter? right) -> bool
+static Poly.Extensions.Storage.SqlGuardPlan.operator !=(Poly.Extensions.Storage.SqlGuardPlan? left, Poly.Extensions.Storage.SqlGuardPlan? right) -> bool
+static Poly.Extensions.Storage.SqlGuardPlan.operator ==(Poly.Extensions.Storage.SqlGuardPlan? left, Poly.Extensions.Storage.SqlGuardPlan? right) -> bool
+static Poly.Extensions.Storage.SqlGuardPlanExtensions.GetSqlGuardPlan(this Poly.AbstractSyntax.Analysis.INodeMetadataProvider! provider, Poly.DomainModeling.Ontology.Domain! domain) -> Poly.Extensions.Storage.SqlGuardPlan?
+static Poly.Extensions.Storage.SqlGuardPlanExtensions.RequireSqlGuardPlan(this Poly.AbstractSyntax.Analysis.INodeMetadataProvider! provider, Poly.DomainModeling.Ontology.Domain! domain) -> Poly.Extensions.Storage.SqlGuardPlan!
+static Poly.Extensions.Storage.SqlGuardPlanMetadata.operator !=(Poly.Extensions.Storage.SqlGuardPlanMetadata? left, Poly.Extensions.Storage.SqlGuardPlanMetadata? right) -> bool
+static Poly.Extensions.Storage.SqlGuardPlanMetadata.operator ==(Poly.Extensions.Storage.SqlGuardPlanMetadata? left, Poly.Extensions.Storage.SqlGuardPlanMetadata? right) -> bool
+static Poly.Extensions.Storage.SqlGuardPolicyPlan.operator !=(Poly.Extensions.Storage.SqlGuardPolicyPlan? left, Poly.Extensions.Storage.SqlGuardPolicyPlan? right) -> bool
+static Poly.Extensions.Storage.SqlGuardPolicyPlan.operator ==(Poly.Extensions.Storage.SqlGuardPolicyPlan? left, Poly.Extensions.Storage.SqlGuardPolicyPlan? right) -> bool
+static Poly.Extensions.Storage.SqlGuardRefusal.operator !=(Poly.Extensions.Storage.SqlGuardRefusal? left, Poly.Extensions.Storage.SqlGuardRefusal? right) -> bool
+static Poly.Extensions.Storage.SqlGuardRefusal.operator ==(Poly.Extensions.Storage.SqlGuardRefusal? left, Poly.Extensions.Storage.SqlGuardRefusal? right) -> bool
+static Poly.Extensions.Storage.SqlGuardTranslation.operator !=(Poly.Extensions.Storage.SqlGuardTranslation? left, Poly.Extensions.Storage.SqlGuardTranslation? right) -> bool
+static Poly.Extensions.Storage.SqlGuardTranslation.operator ==(Poly.Extensions.Storage.SqlGuardTranslation? left, Poly.Extensions.Storage.SqlGuardTranslation? right) -> bool
+static Poly.Extensions.Storage.SqlGuardValue.operator !=(Poly.Extensions.Storage.SqlGuardValue? left, Poly.Extensions.Storage.SqlGuardValue? right) -> bool
+static Poly.Extensions.Storage.SqlGuardValue.operator ==(Poly.Extensions.Storage.SqlGuardValue? left, Poly.Extensions.Storage.SqlGuardValue? right) -> bool
+Poly.Extensions.Storage.SqlGuardHydrationRequirement.Deconstruct(out string! EntityName, out string? ActionName, out string? StageName, out Poly.Extensions.Storage.SqlGuardSiteKind SiteKind, out string? GuardName, out string? FactName, out string! ElementPath, out System.Collections.Generic.IReadOnlyList<string!>! NavigationPaths, out Poly.Extensions.Storage.SqlGuardRefusal! Refusal) -> void
+Poly.Extensions.Storage.SqlGuardHydrationRequirement.Refusal.get -> Poly.Extensions.Storage.SqlGuardRefusal!
+Poly.Extensions.Storage.SqlGuardHydrationRequirement.Refusal.init -> void
+Poly.Extensions.Storage.SqlGuardHydrationRequirement.SqlGuardHydrationRequirement(string! EntityName, string? ActionName, string? StageName, Poly.Extensions.Storage.SqlGuardSiteKind SiteKind, string? GuardName, string? FactName, string! ElementPath, System.Collections.Generic.IReadOnlyList<string!>! NavigationPaths, Poly.Extensions.Storage.SqlGuardRefusal! Refusal) -> void
+Poly.Extensions.Storage.QueryLoadActionPlan
+Poly.Extensions.Storage.QueryLoadActionPlan.<Clone>$() -> Poly.Extensions.Storage.QueryLoadActionPlan!
+Poly.Extensions.Storage.QueryLoadActionPlan.Action.get -> Poly.DomainModeling.Ontology.Action!
+Poly.Extensions.Storage.QueryLoadActionPlan.Action.init -> void
+Poly.Extensions.Storage.QueryLoadActionPlan.CollectionIncludes.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadCollectionInclude!>!
+Poly.Extensions.Storage.QueryLoadActionPlan.CollectionIncludes.init -> void
+Poly.Extensions.Storage.QueryLoadActionPlan.DecidedNodes.get -> System.Collections.Generic.IReadOnlySet<Poly.DomainModeling.Ontology.DomainExpression!>!
+Poly.Extensions.Storage.QueryLoadActionPlan.DecidedNodes.init -> void
+Poly.Extensions.Storage.QueryLoadActionPlan.Deconstruct(out Poly.DomainModeling.Ontology.Entity! Entity, out Poly.DomainModeling.Ontology.Action! Action, out string? StageName, out Poly.DomainModeling.Analysis.ActionReadPlan! Reads, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadCollectionInclude!>! CollectionIncludes, out System.Collections.Generic.IReadOnlySet<Poly.DomainModeling.Ontology.DomainExpression!>! IgnoredGuardNodes, out System.Collections.Generic.IReadOnlySet<Poly.DomainModeling.Ontology.DomainExpression!>! IgnoredEffectConditionNodes, out System.Collections.Generic.IReadOnlySet<Poly.DomainModeling.Ontology.DomainExpression!>! DecidedNodes, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadFactDecision!>! Facts, out bool ProjectsAggregateFacts, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadNormalizedDateTimeParameter!>! NormalizedDateTimes, out System.Collections.Generic.IReadOnlyList<string!>! HydrationNavigationPaths, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadIncludePath!>! IncludePaths, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadRootPlan!>! RootPlans, out Poly.Extensions.Storage.QueryLoadEstimates! Estimates, out Poly.Extensions.Storage.QueryLoadShape Shape, out Poly.Extensions.Storage.QueryLoadSplitReason SplitReason, out string? SplitExplanation, out bool HasInversePair, out bool HasGuardCollectionPlan) -> void
+Poly.Extensions.Storage.QueryLoadActionPlan.Entity.get -> Poly.DomainModeling.Ontology.Entity!
+Poly.Extensions.Storage.QueryLoadActionPlan.Entity.init -> void
+Poly.Extensions.Storage.QueryLoadActionPlan.Equals(Poly.Extensions.Storage.QueryLoadActionPlan? other) -> bool
+Poly.Extensions.Storage.QueryLoadActionPlan.Estimates.get -> Poly.Extensions.Storage.QueryLoadEstimates!
+Poly.Extensions.Storage.QueryLoadActionPlan.Estimates.init -> void
+Poly.Extensions.Storage.QueryLoadActionPlan.Facts.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadFactDecision!>!
+Poly.Extensions.Storage.QueryLoadActionPlan.Facts.init -> void
+Poly.Extensions.Storage.QueryLoadActionPlan.FindRoot(string! name) -> Poly.Extensions.Storage.QueryLoadRootPlan?
+Poly.Extensions.Storage.QueryLoadActionPlan.HasGuardCollectionPlan.get -> bool
+Poly.Extensions.Storage.QueryLoadActionPlan.HasGuardCollectionPlan.init -> void
+Poly.Extensions.Storage.QueryLoadActionPlan.HasInversePair.get -> bool
+Poly.Extensions.Storage.QueryLoadActionPlan.HasInversePair.init -> void
+Poly.Extensions.Storage.QueryLoadActionPlan.HydrationNavigationPaths.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.Extensions.Storage.QueryLoadActionPlan.HydrationNavigationPaths.init -> void
+Poly.Extensions.Storage.QueryLoadActionPlan.IgnoredEffectConditionNodes.get -> System.Collections.Generic.IReadOnlySet<Poly.DomainModeling.Ontology.DomainExpression!>!
+Poly.Extensions.Storage.QueryLoadActionPlan.IgnoredEffectConditionNodes.init -> void
+Poly.Extensions.Storage.QueryLoadActionPlan.IgnoredGuardNodes.get -> System.Collections.Generic.IReadOnlySet<Poly.DomainModeling.Ontology.DomainExpression!>!
+Poly.Extensions.Storage.QueryLoadActionPlan.IgnoredGuardNodes.init -> void
+Poly.Extensions.Storage.QueryLoadActionPlan.IncludePaths.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadIncludePath!>!
+Poly.Extensions.Storage.QueryLoadActionPlan.IncludePaths.init -> void
+Poly.Extensions.Storage.QueryLoadActionPlan.LoadedRowsFallback.get -> Poly.Extensions.Storage.QueryLoadActionPlan?
+Poly.Extensions.Storage.QueryLoadActionPlan.LoadedRowsFallback.init -> void
+Poly.Extensions.Storage.QueryLoadActionPlan.NormalizedDateTimes.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadNormalizedDateTimeParameter!>!
+Poly.Extensions.Storage.QueryLoadActionPlan.NormalizedDateTimes.init -> void
+Poly.Extensions.Storage.QueryLoadActionPlan.ProjectedFactParameters.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.Extensions.Storage.QueryLoadActionPlan.ProjectsAggregateFacts.get -> bool
+Poly.Extensions.Storage.QueryLoadActionPlan.ProjectsAggregateFacts.init -> void
+Poly.Extensions.Storage.QueryLoadActionPlan.QueryLoadActionPlan(Poly.DomainModeling.Ontology.Entity! Entity, Poly.DomainModeling.Ontology.Action! Action, string? StageName, Poly.DomainModeling.Analysis.ActionReadPlan! Reads, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadCollectionInclude!>! CollectionIncludes, System.Collections.Generic.IReadOnlySet<Poly.DomainModeling.Ontology.DomainExpression!>! IgnoredGuardNodes, System.Collections.Generic.IReadOnlySet<Poly.DomainModeling.Ontology.DomainExpression!>! IgnoredEffectConditionNodes, System.Collections.Generic.IReadOnlySet<Poly.DomainModeling.Ontology.DomainExpression!>! DecidedNodes, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadFactDecision!>! Facts, bool ProjectsAggregateFacts, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadNormalizedDateTimeParameter!>! NormalizedDateTimes, System.Collections.Generic.IReadOnlyList<string!>! HydrationNavigationPaths, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadIncludePath!>! IncludePaths, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadRootPlan!>! RootPlans, Poly.Extensions.Storage.QueryLoadEstimates! Estimates, Poly.Extensions.Storage.QueryLoadShape Shape, Poly.Extensions.Storage.QueryLoadSplitReason SplitReason, string? SplitExplanation, bool HasInversePair, bool HasGuardCollectionPlan) -> void
+Poly.Extensions.Storage.QueryLoadActionPlan.Reads.get -> Poly.DomainModeling.Analysis.ActionReadPlan!
+Poly.Extensions.Storage.QueryLoadActionPlan.Reads.init -> void
+Poly.Extensions.Storage.QueryLoadActionPlan.RootPlans.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadRootPlan!>!
+Poly.Extensions.Storage.QueryLoadActionPlan.RootPlans.init -> void
+Poly.Extensions.Storage.QueryLoadActionPlan.Shape.get -> Poly.Extensions.Storage.QueryLoadShape
+Poly.Extensions.Storage.QueryLoadActionPlan.Shape.init -> void
+Poly.Extensions.Storage.QueryLoadActionPlan.Split.get -> bool
+Poly.Extensions.Storage.QueryLoadActionPlan.SplitExplanation.get -> string?
+Poly.Extensions.Storage.QueryLoadActionPlan.SplitExplanation.init -> void
+Poly.Extensions.Storage.QueryLoadActionPlan.SplitReason.get -> Poly.Extensions.Storage.QueryLoadSplitReason
+Poly.Extensions.Storage.QueryLoadActionPlan.SplitReason.init -> void
+Poly.Extensions.Storage.QueryLoadActionPlan.StageName.get -> string?
+Poly.Extensions.Storage.QueryLoadActionPlan.StageName.init -> void
+Poly.Extensions.Storage.QueryLoadCollectionInclude
+Poly.Extensions.Storage.QueryLoadCollectionInclude.<Clone>$() -> Poly.Extensions.Storage.QueryLoadCollectionInclude!
+Poly.Extensions.Storage.QueryLoadCollectionInclude.CanonicalItemName.get -> string!
+Poly.Extensions.Storage.QueryLoadCollectionInclude.Deconstruct(out string! Navigation, out string! ItemParameterName, out Poly.AbstractSyntax.Node? Predicate, out Poly.AbstractSyntax.Node? TakeBound, out bool IsFiltered, out bool FromEffectCondition, out System.Collections.Generic.IReadOnlyList<string!>! SourceNavigationPaths) -> void
+Poly.Extensions.Storage.QueryLoadCollectionInclude.Equals(Poly.Extensions.Storage.QueryLoadCollectionInclude? other) -> bool
+Poly.Extensions.Storage.QueryLoadCollectionInclude.FromEffectCondition.get -> bool
+Poly.Extensions.Storage.QueryLoadCollectionInclude.FromEffectCondition.init -> void
+Poly.Extensions.Storage.QueryLoadCollectionInclude.IsFiltered.get -> bool
+Poly.Extensions.Storage.QueryLoadCollectionInclude.IsFiltered.init -> void
+Poly.Extensions.Storage.QueryLoadCollectionInclude.ItemParameterName.get -> string!
+Poly.Extensions.Storage.QueryLoadCollectionInclude.ItemParameterName.init -> void
+Poly.Extensions.Storage.QueryLoadCollectionInclude.Navigation.get -> string!
+Poly.Extensions.Storage.QueryLoadCollectionInclude.Navigation.init -> void
+Poly.Extensions.Storage.QueryLoadCollectionInclude.Predicate.get -> Poly.AbstractSyntax.Node?
+Poly.Extensions.Storage.QueryLoadCollectionInclude.Predicate.init -> void
+Poly.Extensions.Storage.QueryLoadCollectionInclude.QueryLoadCollectionInclude(string! Navigation, string! ItemParameterName, Poly.AbstractSyntax.Node? Predicate, Poly.AbstractSyntax.Node? TakeBound, bool IsFiltered, bool FromEffectCondition, System.Collections.Generic.IReadOnlyList<string!>! SourceNavigationPaths) -> void
+Poly.Extensions.Storage.QueryLoadCollectionInclude.SourceNavigationPaths.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.Extensions.Storage.QueryLoadCollectionInclude.SourceNavigationPaths.init -> void
+Poly.Extensions.Storage.QueryLoadCollectionInclude.TakeBound.get -> Poly.AbstractSyntax.Node?
+Poly.Extensions.Storage.QueryLoadCollectionInclude.TakeBound.init -> void
+Poly.Extensions.Storage.QueryLoadEstimates
+Poly.Extensions.Storage.QueryLoadEstimates.<Clone>$() -> Poly.Extensions.Storage.QueryLoadEstimates!
+Poly.Extensions.Storage.QueryLoadEstimates.BranchBounds.get -> System.Collections.Generic.IReadOnlyList<int?>!
+Poly.Extensions.Storage.QueryLoadEstimates.BranchBounds.init -> void
+Poly.Extensions.Storage.QueryLoadEstimates.CollectionBranchCount.get -> int
+Poly.Extensions.Storage.QueryLoadEstimates.CollectionBranchCount.init -> void
+Poly.Extensions.Storage.QueryLoadEstimates.CollectionBranchPaths.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.Extensions.Storage.QueryLoadEstimates.CollectionBranchPaths.init -> void
+Poly.Extensions.Storage.QueryLoadEstimates.ColumnWidth.get -> int
+Poly.Extensions.Storage.QueryLoadEstimates.ColumnWidth.init -> void
+Poly.Extensions.Storage.QueryLoadEstimates.Deconstruct(out int CollectionBranchCount, out int JoinDepth, out int ColumnWidth, out long FanOut, out long EstimatedRows, out long EstimatedColumnValues, out System.Collections.Generic.IReadOnlyList<int?>! BranchBounds, out System.Collections.Generic.IReadOnlyList<string!>! CollectionBranchPaths) -> void
+Poly.Extensions.Storage.QueryLoadEstimates.Equals(Poly.Extensions.Storage.QueryLoadEstimates? other) -> bool
+Poly.Extensions.Storage.QueryLoadEstimates.EstimatedColumnValues.get -> long
+Poly.Extensions.Storage.QueryLoadEstimates.EstimatedColumnValues.init -> void
+Poly.Extensions.Storage.QueryLoadEstimates.EstimatedRows.get -> long
+Poly.Extensions.Storage.QueryLoadEstimates.EstimatedRows.init -> void
+Poly.Extensions.Storage.QueryLoadEstimates.FanOut.get -> long
+Poly.Extensions.Storage.QueryLoadEstimates.FanOut.init -> void
+Poly.Extensions.Storage.QueryLoadEstimates.JoinDepth.get -> int
+Poly.Extensions.Storage.QueryLoadEstimates.JoinDepth.init -> void
+Poly.Extensions.Storage.QueryLoadEstimates.QueryLoadEstimates(int CollectionBranchCount, int JoinDepth, int ColumnWidth, long FanOut, long EstimatedRows, long EstimatedColumnValues, System.Collections.Generic.IReadOnlyList<int?>! BranchBounds, System.Collections.Generic.IReadOnlyList<string!>! CollectionBranchPaths) -> void
+Poly.Extensions.Storage.QueryLoadFactDecision
+Poly.Extensions.Storage.QueryLoadFactDecision.<Clone>$() -> Poly.Extensions.Storage.QueryLoadFactDecision!
+Poly.Extensions.Storage.QueryLoadFactDecision.Deconstruct(out Poly.DomainModeling.Lowering.ActionAggregateFact! Fact, out bool IsSqlLowerable, out Poly.Extensions.Storage.SqlGuardRefusal? Refusal, out Poly.AbstractSyntax.Node? Sql, out bool Projectable, out bool RowHydrationForced, out System.Collections.Generic.IReadOnlyList<string!>! NavigationPaths) -> void
+Poly.Extensions.Storage.QueryLoadFactDecision.Equals(Poly.Extensions.Storage.QueryLoadFactDecision? other) -> bool
+Poly.Extensions.Storage.QueryLoadFactDecision.Fact.get -> Poly.DomainModeling.Lowering.ActionAggregateFact!
+Poly.Extensions.Storage.QueryLoadFactDecision.Fact.init -> void
+Poly.Extensions.Storage.QueryLoadFactDecision.IsSqlLowerable.get -> bool
+Poly.Extensions.Storage.QueryLoadFactDecision.IsSqlLowerable.init -> void
+Poly.Extensions.Storage.QueryLoadFactDecision.NavigationPaths.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.Extensions.Storage.QueryLoadFactDecision.NavigationPaths.init -> void
+Poly.Extensions.Storage.QueryLoadFactDecision.ParameterName.get -> string!
+Poly.Extensions.Storage.QueryLoadFactDecision.Projectable.get -> bool
+Poly.Extensions.Storage.QueryLoadFactDecision.Projectable.init -> void
+Poly.Extensions.Storage.QueryLoadFactDecision.QueryLoadFactDecision(Poly.DomainModeling.Lowering.ActionAggregateFact! Fact, bool IsSqlLowerable, Poly.Extensions.Storage.SqlGuardRefusal? Refusal, Poly.AbstractSyntax.Node? Sql, bool Projectable, bool RowHydrationForced, System.Collections.Generic.IReadOnlyList<string!>! NavigationPaths) -> void
+Poly.Extensions.Storage.QueryLoadFactDecision.Refusal.get -> Poly.Extensions.Storage.SqlGuardRefusal?
+Poly.Extensions.Storage.QueryLoadFactDecision.Refusal.init -> void
+Poly.Extensions.Storage.QueryLoadFactDecision.RowHydrationForced.get -> bool
+Poly.Extensions.Storage.QueryLoadFactDecision.RowHydrationForced.init -> void
+Poly.Extensions.Storage.QueryLoadFactDecision.Sql.get -> Poly.AbstractSyntax.Node?
+Poly.Extensions.Storage.QueryLoadFactDecision.Sql.init -> void
+Poly.Extensions.Storage.QueryLoadIncludePath
+Poly.Extensions.Storage.QueryLoadIncludePath.<Clone>$() -> Poly.Extensions.Storage.QueryLoadIncludePath!
+Poly.Extensions.Storage.QueryLoadIncludePath.Deconstruct(out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadIncludeStep!>! Steps) -> void
+Poly.Extensions.Storage.QueryLoadIncludePath.Equals(Poly.Extensions.Storage.QueryLoadIncludePath? other) -> bool
+Poly.Extensions.Storage.QueryLoadIncludePath.QueryLoadIncludePath(System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadIncludeStep!>! Steps) -> void
+Poly.Extensions.Storage.QueryLoadIncludePath.Steps.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadIncludeStep!>!
+Poly.Extensions.Storage.QueryLoadIncludePath.Steps.init -> void
+Poly.Extensions.Storage.QueryLoadIncludeStep
+Poly.Extensions.Storage.QueryLoadIncludeStep.<Clone>$() -> Poly.Extensions.Storage.QueryLoadIncludeStep!
+Poly.Extensions.Storage.QueryLoadIncludeStep.Deconstruct(out string! Navigation, out bool IsCollection, out string! TargetEntity, out bool NullForgiving) -> void
+Poly.Extensions.Storage.QueryLoadIncludeStep.Equals(Poly.Extensions.Storage.QueryLoadIncludeStep? other) -> bool
+Poly.Extensions.Storage.QueryLoadIncludeStep.IsCollection.get -> bool
+Poly.Extensions.Storage.QueryLoadIncludeStep.IsCollection.init -> void
+Poly.Extensions.Storage.QueryLoadIncludeStep.Navigation.get -> string!
+Poly.Extensions.Storage.QueryLoadIncludeStep.Navigation.init -> void
+Poly.Extensions.Storage.QueryLoadIncludeStep.NullForgiving.get -> bool
+Poly.Extensions.Storage.QueryLoadIncludeStep.NullForgiving.init -> void
+Poly.Extensions.Storage.QueryLoadIncludeStep.QueryLoadIncludeStep(string! Navigation, bool IsCollection, string! TargetEntity, bool NullForgiving) -> void
+Poly.Extensions.Storage.QueryLoadIncludeStep.TargetEntity.get -> string!
+Poly.Extensions.Storage.QueryLoadIncludeStep.TargetEntity.init -> void
+Poly.Extensions.Storage.QueryLoadNormalizedDateTimeParameter
+Poly.Extensions.Storage.QueryLoadNormalizedDateTimeParameter.<Clone>$() -> Poly.Extensions.Storage.QueryLoadNormalizedDateTimeParameter!
+Poly.Extensions.Storage.QueryLoadNormalizedDateTimeParameter.CanonicalSqlName.get -> string!
+Poly.Extensions.Storage.QueryLoadNormalizedDateTimeParameter.CanonicalSqlName.init -> void
+Poly.Extensions.Storage.QueryLoadNormalizedDateTimeParameter.Deconstruct(out string! ParameterName, out string! CanonicalSqlName, out string! PreferredLocalName) -> void
+Poly.Extensions.Storage.QueryLoadNormalizedDateTimeParameter.Equals(Poly.Extensions.Storage.QueryLoadNormalizedDateTimeParameter? other) -> bool
+Poly.Extensions.Storage.QueryLoadNormalizedDateTimeParameter.ParameterName.get -> string!
+Poly.Extensions.Storage.QueryLoadNormalizedDateTimeParameter.ParameterName.init -> void
+Poly.Extensions.Storage.QueryLoadNormalizedDateTimeParameter.PreferredLocalName.get -> string!
+Poly.Extensions.Storage.QueryLoadNormalizedDateTimeParameter.PreferredLocalName.init -> void
+Poly.Extensions.Storage.QueryLoadNormalizedDateTimeParameter.QueryLoadNormalizedDateTimeParameter(string! ParameterName, string! CanonicalSqlName, string! PreferredLocalName) -> void
+Poly.Extensions.Storage.QueryLoadPlan
+Poly.Extensions.Storage.QueryLoadPlan.<Clone>$() -> Poly.Extensions.Storage.QueryLoadPlan!
+Poly.Extensions.Storage.QueryLoadPlan.Actions.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadActionPlan!>!
+Poly.Extensions.Storage.QueryLoadPlan.Actions.init -> void
+Poly.Extensions.Storage.QueryLoadPlan.Creates.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadReadPlan!>!
+Poly.Extensions.Storage.QueryLoadPlan.Creates.init -> void
+Poly.Extensions.Storage.QueryLoadPlan.Deconstruct(out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadActionPlan!>! Actions, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadPolicyPlan!>! Policies, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadSubscriptionPlan!>! Subscriptions, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadSubscriptionPlan!>! SubscriptionEntries, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadReadPlan!>! Creates) -> void
+Poly.Extensions.Storage.QueryLoadPlan.Equals(Poly.Extensions.Storage.QueryLoadPlan? other) -> bool
+Poly.Extensions.Storage.QueryLoadPlan.FindActionPlan(Poly.DomainModeling.Ontology.Entity! entity, Poly.DomainModeling.Ontology.Action! action) -> Poly.Extensions.Storage.QueryLoadActionPlan?
+Poly.Extensions.Storage.QueryLoadPlan.FindActionPlan(string! entityName, string! actionName) -> Poly.Extensions.Storage.QueryLoadActionPlan?
+Poly.Extensions.Storage.QueryLoadPlan.FindCreatePlan(string! entityName) -> Poly.Extensions.Storage.QueryLoadReadPlan?
+Poly.Extensions.Storage.QueryLoadPlan.FindPolicyPlan(Poly.DomainModeling.Ontology.Entity! entity, Poly.DomainModeling.Ontology.Policy! policy) -> Poly.Extensions.Storage.QueryLoadPolicyPlan?
+Poly.Extensions.Storage.QueryLoadPlan.FindPolicyPlan(string! entityName, string! policyName) -> Poly.Extensions.Storage.QueryLoadPolicyPlan?
+Poly.Extensions.Storage.QueryLoadPlan.FindSubscriptionEntryPlan(Poly.DomainModeling.Analysis.SubscriptionPlanEntry! entry) -> Poly.Extensions.Storage.QueryLoadSubscriptionPlan?
+Poly.Extensions.Storage.QueryLoadPlan.FindSubscriptionPlan(string! entityName, string! name, bool includeRelationship = true) -> Poly.Extensions.Storage.QueryLoadSubscriptionPlan?
+Poly.Extensions.Storage.QueryLoadPlan.Policies.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadPolicyPlan!>!
+Poly.Extensions.Storage.QueryLoadPlan.Policies.init -> void
+Poly.Extensions.Storage.QueryLoadPlan.QueryLoadPlan(System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadActionPlan!>! Actions, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadPolicyPlan!>! Policies, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadSubscriptionPlan!>! Subscriptions, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadSubscriptionPlan!>! SubscriptionEntries, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadReadPlan!>! Creates) -> void
+Poly.Extensions.Storage.QueryLoadPlan.SubscriptionEntries.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadSubscriptionPlan!>!
+Poly.Extensions.Storage.QueryLoadPlan.SubscriptionEntries.init -> void
+Poly.Extensions.Storage.QueryLoadPlan.Subscriptions.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadSubscriptionPlan!>!
+Poly.Extensions.Storage.QueryLoadPlan.Subscriptions.init -> void
+Poly.Extensions.Storage.QueryLoadPlanExtensions
+Poly.Extensions.Storage.QueryLoadPlanMetadata
+Poly.Extensions.Storage.QueryLoadPlanMetadata.<Clone>$() -> Poly.Extensions.Storage.QueryLoadPlanMetadata!
+Poly.Extensions.Storage.QueryLoadPlanMetadata.Deconstruct(out Poly.Extensions.Storage.QueryLoadPlan! Plan) -> void
+Poly.Extensions.Storage.QueryLoadPlanMetadata.Equals(Poly.Extensions.Storage.QueryLoadPlanMetadata? other) -> bool
+Poly.Extensions.Storage.QueryLoadPlanMetadata.Plan.get -> Poly.Extensions.Storage.QueryLoadPlan!
+Poly.Extensions.Storage.QueryLoadPlanMetadata.Plan.init -> void
+Poly.Extensions.Storage.QueryLoadPlanMetadata.QueryLoadPlanMetadata(Poly.Extensions.Storage.QueryLoadPlan! Plan) -> void
+Poly.Extensions.Storage.QueryLoadPlanPass
+Poly.Extensions.Storage.QueryLoadPlanPass.Analyze(Poly.AbstractSyntax.Analysis.AnalysisContext! context, Poly.AbstractSyntax.Node! node) -> void
+Poly.Extensions.Storage.QueryLoadPlanPass.PassName.get -> string!
+Poly.Extensions.Storage.QueryLoadPlanPass.Produces.get -> System.Collections.Generic.IReadOnlyList<System.Type!>!
+Poly.Extensions.Storage.QueryLoadPlanPass.QueryLoadPlanPass() -> void
+Poly.Extensions.Storage.QueryLoadPlanPass.Requires.get -> System.Collections.Generic.IReadOnlyList<System.Type!>!
+Poly.Extensions.Storage.QueryLoadPolicyPlan
+Poly.Extensions.Storage.QueryLoadPolicyPlan.<Clone>$() -> Poly.Extensions.Storage.QueryLoadPolicyPlan!
+Poly.Extensions.Storage.QueryLoadPolicyPlan.Deconstruct(out Poly.DomainModeling.Ontology.Entity! Entity, out Poly.DomainModeling.Ontology.Policy! Policy, out string! PolicyName, out string? StageName, out Poly.AbstractSyntax.Node? Predicate, out Poly.Extensions.Storage.SqlGuardRefusal? Refusal, out bool IsSqlLowerable, out System.Collections.Generic.IReadOnlyList<string!>! HydrationNavigationPaths, out Poly.DomainModeling.Analysis.ActionReadPlan! Reads, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadIncludePath!>! IncludePaths, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadRootPlan!>! RootPlans, out Poly.Extensions.Storage.QueryLoadEstimates! Estimates, out Poly.Extensions.Storage.QueryLoadShape Shape, out Poly.Extensions.Storage.QueryLoadSplitReason SplitReason, out string? SplitExplanation, out bool HasInversePair) -> void
+Poly.Extensions.Storage.QueryLoadPolicyPlan.Entity.get -> Poly.DomainModeling.Ontology.Entity!
+Poly.Extensions.Storage.QueryLoadPolicyPlan.Entity.init -> void
+Poly.Extensions.Storage.QueryLoadPolicyPlan.Equals(Poly.Extensions.Storage.QueryLoadPolicyPlan? other) -> bool
+Poly.Extensions.Storage.QueryLoadPolicyPlan.Estimates.get -> Poly.Extensions.Storage.QueryLoadEstimates!
+Poly.Extensions.Storage.QueryLoadPolicyPlan.Estimates.init -> void
+Poly.Extensions.Storage.QueryLoadPolicyPlan.HasInversePair.get -> bool
+Poly.Extensions.Storage.QueryLoadPolicyPlan.HasInversePair.init -> void
+Poly.Extensions.Storage.QueryLoadPolicyPlan.HydrationNavigationPaths.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.Extensions.Storage.QueryLoadPolicyPlan.HydrationNavigationPaths.init -> void
+Poly.Extensions.Storage.QueryLoadPolicyPlan.IncludePaths.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadIncludePath!>!
+Poly.Extensions.Storage.QueryLoadPolicyPlan.IncludePaths.init -> void
+Poly.Extensions.Storage.QueryLoadPolicyPlan.IsSqlLowerable.get -> bool
+Poly.Extensions.Storage.QueryLoadPolicyPlan.IsSqlLowerable.init -> void
+Poly.Extensions.Storage.QueryLoadPolicyPlan.Policy.get -> Poly.DomainModeling.Ontology.Policy!
+Poly.Extensions.Storage.QueryLoadPolicyPlan.Policy.init -> void
+Poly.Extensions.Storage.QueryLoadPolicyPlan.PolicyName.get -> string!
+Poly.Extensions.Storage.QueryLoadPolicyPlan.PolicyName.init -> void
+Poly.Extensions.Storage.QueryLoadPolicyPlan.Predicate.get -> Poly.AbstractSyntax.Node?
+Poly.Extensions.Storage.QueryLoadPolicyPlan.Predicate.init -> void
+Poly.Extensions.Storage.QueryLoadPolicyPlan.QueryLoadPolicyPlan(Poly.DomainModeling.Ontology.Entity! Entity, Poly.DomainModeling.Ontology.Policy! Policy, string! PolicyName, string? StageName, Poly.AbstractSyntax.Node? Predicate, Poly.Extensions.Storage.SqlGuardRefusal? Refusal, bool IsSqlLowerable, System.Collections.Generic.IReadOnlyList<string!>! HydrationNavigationPaths, Poly.DomainModeling.Analysis.ActionReadPlan! Reads, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadIncludePath!>! IncludePaths, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadRootPlan!>! RootPlans, Poly.Extensions.Storage.QueryLoadEstimates! Estimates, Poly.Extensions.Storage.QueryLoadShape Shape, Poly.Extensions.Storage.QueryLoadSplitReason SplitReason, string? SplitExplanation, bool HasInversePair) -> void
+Poly.Extensions.Storage.QueryLoadPolicyPlan.Reads.get -> Poly.DomainModeling.Analysis.ActionReadPlan!
+Poly.Extensions.Storage.QueryLoadPolicyPlan.Reads.init -> void
+Poly.Extensions.Storage.QueryLoadPolicyPlan.Refusal.get -> Poly.Extensions.Storage.SqlGuardRefusal?
+Poly.Extensions.Storage.QueryLoadPolicyPlan.Refusal.init -> void
+Poly.Extensions.Storage.QueryLoadPolicyPlan.RootPlans.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadRootPlan!>!
+Poly.Extensions.Storage.QueryLoadPolicyPlan.RootPlans.init -> void
+Poly.Extensions.Storage.QueryLoadPolicyPlan.Shape.get -> Poly.Extensions.Storage.QueryLoadShape
+Poly.Extensions.Storage.QueryLoadPolicyPlan.Shape.init -> void
+Poly.Extensions.Storage.QueryLoadPolicyPlan.Split.get -> bool
+Poly.Extensions.Storage.QueryLoadPolicyPlan.SplitExplanation.get -> string?
+Poly.Extensions.Storage.QueryLoadPolicyPlan.SplitExplanation.init -> void
+Poly.Extensions.Storage.QueryLoadPolicyPlan.SplitReason.get -> Poly.Extensions.Storage.QueryLoadSplitReason
+Poly.Extensions.Storage.QueryLoadPolicyPlan.SplitReason.init -> void
+Poly.Extensions.Storage.QueryLoadPolicyPlan.StageName.get -> string?
+Poly.Extensions.Storage.QueryLoadPolicyPlan.StageName.init -> void
+Poly.Extensions.Storage.QueryLoadReadPlan
+Poly.Extensions.Storage.QueryLoadReadPlan.<Clone>$() -> Poly.Extensions.Storage.QueryLoadReadPlan!
+Poly.Extensions.Storage.QueryLoadReadPlan.Deconstruct(out Poly.DomainModeling.Analysis.ActionReadPlan! Reads, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadIncludePath!>! IncludePaths, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadRootPlan!>! RootPlans, out Poly.Extensions.Storage.QueryLoadEstimates! Estimates, out Poly.Extensions.Storage.QueryLoadShape Shape, out Poly.Extensions.Storage.QueryLoadSplitReason SplitReason, out string? SplitExplanation, out bool HasInversePair) -> void
+Poly.Extensions.Storage.QueryLoadReadPlan.Equals(Poly.Extensions.Storage.QueryLoadReadPlan? other) -> bool
+Poly.Extensions.Storage.QueryLoadReadPlan.Estimates.get -> Poly.Extensions.Storage.QueryLoadEstimates!
+Poly.Extensions.Storage.QueryLoadReadPlan.Estimates.init -> void
+Poly.Extensions.Storage.QueryLoadReadPlan.FindRoot(string! name) -> Poly.Extensions.Storage.QueryLoadRootPlan?
+Poly.Extensions.Storage.QueryLoadReadPlan.HasInversePair.get -> bool
+Poly.Extensions.Storage.QueryLoadReadPlan.HasInversePair.init -> void
+Poly.Extensions.Storage.QueryLoadReadPlan.IncludePaths.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadIncludePath!>!
+Poly.Extensions.Storage.QueryLoadReadPlan.IncludePaths.init -> void
+Poly.Extensions.Storage.QueryLoadReadPlan.QueryLoadReadPlan(Poly.DomainModeling.Analysis.ActionReadPlan! Reads, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadIncludePath!>! IncludePaths, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadRootPlan!>! RootPlans, Poly.Extensions.Storage.QueryLoadEstimates! Estimates, Poly.Extensions.Storage.QueryLoadShape Shape, Poly.Extensions.Storage.QueryLoadSplitReason SplitReason, string? SplitExplanation, bool HasInversePair) -> void
+Poly.Extensions.Storage.QueryLoadReadPlan.Reads.get -> Poly.DomainModeling.Analysis.ActionReadPlan!
+Poly.Extensions.Storage.QueryLoadReadPlan.Reads.init -> void
+Poly.Extensions.Storage.QueryLoadReadPlan.RootPlans.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadRootPlan!>!
+Poly.Extensions.Storage.QueryLoadReadPlan.RootPlans.init -> void
+Poly.Extensions.Storage.QueryLoadReadPlan.Shape.get -> Poly.Extensions.Storage.QueryLoadShape
+Poly.Extensions.Storage.QueryLoadReadPlan.Shape.init -> void
+Poly.Extensions.Storage.QueryLoadReadPlan.Split.get -> bool
+Poly.Extensions.Storage.QueryLoadReadPlan.SplitExplanation.get -> string?
+Poly.Extensions.Storage.QueryLoadReadPlan.SplitExplanation.init -> void
+Poly.Extensions.Storage.QueryLoadReadPlan.SplitReason.get -> Poly.Extensions.Storage.QueryLoadSplitReason
+Poly.Extensions.Storage.QueryLoadReadPlan.SplitReason.init -> void
+Poly.Extensions.Storage.QueryLoadRootPlan
+Poly.Extensions.Storage.QueryLoadRootPlan.<Clone>$() -> Poly.Extensions.Storage.QueryLoadRootPlan!
+Poly.Extensions.Storage.QueryLoadRootPlan.Deconstruct(out string! Name, out string! Entity, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadIncludePath!>! IncludePaths, out Poly.Extensions.Storage.QueryLoadEstimates! Estimates, out Poly.Extensions.Storage.QueryLoadShape Shape, out Poly.Extensions.Storage.QueryLoadSplitReason SplitReason, out string? SplitExplanation, out bool HasInversePair) -> void
+Poly.Extensions.Storage.QueryLoadRootPlan.Entity.get -> string!
+Poly.Extensions.Storage.QueryLoadRootPlan.Entity.init -> void
+Poly.Extensions.Storage.QueryLoadRootPlan.Equals(Poly.Extensions.Storage.QueryLoadRootPlan? other) -> bool
+Poly.Extensions.Storage.QueryLoadRootPlan.Estimates.get -> Poly.Extensions.Storage.QueryLoadEstimates!
+Poly.Extensions.Storage.QueryLoadRootPlan.Estimates.init -> void
+Poly.Extensions.Storage.QueryLoadRootPlan.HasInversePair.get -> bool
+Poly.Extensions.Storage.QueryLoadRootPlan.HasInversePair.init -> void
+Poly.Extensions.Storage.QueryLoadRootPlan.IncludePaths.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadIncludePath!>!
+Poly.Extensions.Storage.QueryLoadRootPlan.IncludePaths.init -> void
+Poly.Extensions.Storage.QueryLoadRootPlan.Name.get -> string!
+Poly.Extensions.Storage.QueryLoadRootPlan.Name.init -> void
+Poly.Extensions.Storage.QueryLoadRootPlan.QueryLoadRootPlan(string! Name, string! Entity, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadIncludePath!>! IncludePaths, Poly.Extensions.Storage.QueryLoadEstimates! Estimates, Poly.Extensions.Storage.QueryLoadShape Shape, Poly.Extensions.Storage.QueryLoadSplitReason SplitReason, string? SplitExplanation, bool HasInversePair) -> void
+Poly.Extensions.Storage.QueryLoadRootPlan.Shape.get -> Poly.Extensions.Storage.QueryLoadShape
+Poly.Extensions.Storage.QueryLoadRootPlan.Shape.init -> void
+Poly.Extensions.Storage.QueryLoadRootPlan.Split.get -> bool
+Poly.Extensions.Storage.QueryLoadRootPlan.SplitExplanation.get -> string?
+Poly.Extensions.Storage.QueryLoadRootPlan.SplitExplanation.init -> void
+Poly.Extensions.Storage.QueryLoadRootPlan.SplitReason.get -> Poly.Extensions.Storage.QueryLoadSplitReason
+Poly.Extensions.Storage.QueryLoadRootPlan.SplitReason.init -> void
+Poly.Extensions.Storage.QueryLoadShape
+Poly.Extensions.Storage.QueryLoadShape.Single = 0 -> Poly.Extensions.Storage.QueryLoadShape
+Poly.Extensions.Storage.QueryLoadShape.Split = 1 -> Poly.Extensions.Storage.QueryLoadShape
+Poly.Extensions.Storage.QueryLoadSplitReason
+Poly.Extensions.Storage.QueryLoadSplitReason.ColumnValuesExceeded = 4 -> Poly.Extensions.Storage.QueryLoadSplitReason
+Poly.Extensions.Storage.QueryLoadSplitReason.FanOutExceeded = 2 -> Poly.Extensions.Storage.QueryLoadSplitReason
+Poly.Extensions.Storage.QueryLoadSplitReason.None = 0 -> Poly.Extensions.Storage.QueryLoadSplitReason
+Poly.Extensions.Storage.QueryLoadSplitReason.RowEstimateExceeded = 3 -> Poly.Extensions.Storage.QueryLoadSplitReason
+Poly.Extensions.Storage.QueryLoadSplitReason.TwoUnboundedCollectionBranches = 1 -> Poly.Extensions.Storage.QueryLoadSplitReason
+Poly.Extensions.Storage.QueryLoadSubscriptionPlan
+Poly.Extensions.Storage.QueryLoadSubscriptionPlan.<Clone>$() -> Poly.Extensions.Storage.QueryLoadSubscriptionPlan!
+Poly.Extensions.Storage.QueryLoadSubscriptionPlan.Deconstruct(out string! Entity, out string! Name, out bool IncludeRelationship, out Poly.DomainModeling.Analysis.ActionReadPlan! Reads, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadIncludePath!>! IncludePaths, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadRootPlan!>! RootPlans, out Poly.Extensions.Storage.QueryLoadEstimates! Estimates, out Poly.Extensions.Storage.QueryLoadShape Shape, out Poly.Extensions.Storage.QueryLoadSplitReason SplitReason, out string? SplitExplanation, out bool HasInversePair) -> void
+Poly.Extensions.Storage.QueryLoadSubscriptionPlan.Entity.get -> string!
+Poly.Extensions.Storage.QueryLoadSubscriptionPlan.Entity.init -> void
+Poly.Extensions.Storage.QueryLoadSubscriptionPlan.Equals(Poly.Extensions.Storage.QueryLoadSubscriptionPlan? other) -> bool
+Poly.Extensions.Storage.QueryLoadSubscriptionPlan.Estimates.get -> Poly.Extensions.Storage.QueryLoadEstimates!
+Poly.Extensions.Storage.QueryLoadSubscriptionPlan.Estimates.init -> void
+Poly.Extensions.Storage.QueryLoadSubscriptionPlan.HasInversePair.get -> bool
+Poly.Extensions.Storage.QueryLoadSubscriptionPlan.HasInversePair.init -> void
+Poly.Extensions.Storage.QueryLoadSubscriptionPlan.IncludePaths.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadIncludePath!>!
+Poly.Extensions.Storage.QueryLoadSubscriptionPlan.IncludePaths.init -> void
+Poly.Extensions.Storage.QueryLoadSubscriptionPlan.IncludeRelationship.get -> bool
+Poly.Extensions.Storage.QueryLoadSubscriptionPlan.IncludeRelationship.init -> void
+Poly.Extensions.Storage.QueryLoadSubscriptionPlan.Name.get -> string!
+Poly.Extensions.Storage.QueryLoadSubscriptionPlan.Name.init -> void
+Poly.Extensions.Storage.QueryLoadSubscriptionPlan.QueryLoadSubscriptionPlan(string! Entity, string! Name, bool IncludeRelationship, Poly.DomainModeling.Analysis.ActionReadPlan! Reads, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadIncludePath!>! IncludePaths, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadRootPlan!>! RootPlans, Poly.Extensions.Storage.QueryLoadEstimates! Estimates, Poly.Extensions.Storage.QueryLoadShape Shape, Poly.Extensions.Storage.QueryLoadSplitReason SplitReason, string? SplitExplanation, bool HasInversePair) -> void
+Poly.Extensions.Storage.QueryLoadSubscriptionPlan.Reads.get -> Poly.DomainModeling.Analysis.ActionReadPlan!
+Poly.Extensions.Storage.QueryLoadSubscriptionPlan.Reads.init -> void
+Poly.Extensions.Storage.QueryLoadSubscriptionPlan.RootPlans.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.QueryLoadRootPlan!>!
+Poly.Extensions.Storage.QueryLoadSubscriptionPlan.RootPlans.init -> void
+Poly.Extensions.Storage.QueryLoadSubscriptionPlan.Shape.get -> Poly.Extensions.Storage.QueryLoadShape
+Poly.Extensions.Storage.QueryLoadSubscriptionPlan.Shape.init -> void
+Poly.Extensions.Storage.QueryLoadSubscriptionPlan.Split.get -> bool
+Poly.Extensions.Storage.QueryLoadSubscriptionPlan.SplitExplanation.get -> string?
+Poly.Extensions.Storage.QueryLoadSubscriptionPlan.SplitExplanation.init -> void
+Poly.Extensions.Storage.QueryLoadSubscriptionPlan.SplitReason.get -> Poly.Extensions.Storage.QueryLoadSplitReason
+Poly.Extensions.Storage.QueryLoadSubscriptionPlan.SplitReason.init -> void
+Poly.Extensions.Storage.QueryLoadSubscriptionPlan.SubscriptionEntry.get -> Poly.DomainModeling.Analysis.SubscriptionPlanEntry?
+Poly.Extensions.Storage.QueryLoadSubscriptionPlan.SubscriptionEntry.init -> void
+Poly.Extensions.Storage.QueryShapeCalibration
+Poly.Extensions.Storage.QueryShapeCalibration.<Clone>$() -> Poly.Extensions.Storage.QueryShapeCalibration!
+Poly.Extensions.Storage.QueryShapeCalibration.Deconstruct(out int UnboundedBranchEstimate, out int MaxSingleQueryFanOut, out int MaxSingleQueryRows, out int MaxSingleQueryColumnValues) -> void
+Poly.Extensions.Storage.QueryShapeCalibration.Equals(Poly.Extensions.Storage.QueryShapeCalibration? other) -> bool
+Poly.Extensions.Storage.QueryShapeCalibration.MaxSingleQueryColumnValues.get -> int
+Poly.Extensions.Storage.QueryShapeCalibration.MaxSingleQueryColumnValues.init -> void
+Poly.Extensions.Storage.QueryShapeCalibration.MaxSingleQueryFanOut.get -> int
+Poly.Extensions.Storage.QueryShapeCalibration.MaxSingleQueryFanOut.init -> void
+Poly.Extensions.Storage.QueryShapeCalibration.MaxSingleQueryRows.get -> int
+Poly.Extensions.Storage.QueryShapeCalibration.MaxSingleQueryRows.init -> void
+Poly.Extensions.Storage.QueryShapeCalibration.QueryShapeCalibration(int UnboundedBranchEstimate, int MaxSingleQueryFanOut, int MaxSingleQueryRows, int MaxSingleQueryColumnValues) -> void
+Poly.Extensions.Storage.QueryShapeCalibration.UnboundedBranchEstimate.get -> int
+Poly.Extensions.Storage.QueryShapeCalibration.UnboundedBranchEstimate.init -> void
+Poly.Extensions.Storage.QueryLoadShapePlanner
+const Poly.Extensions.Storage.QueryLoadPlanPass.Id = "QueryLoadPlanPass" -> string!
+const Poly.Extensions.Storage.QueryLoadShapePlanner.MaxSingleQueryColumnValues = 512 -> int
+const Poly.Extensions.Storage.QueryLoadShapePlanner.MaxSingleQueryFanOut = 16 -> int
+const Poly.Extensions.Storage.QueryLoadShapePlanner.MaxSingleQueryRows = 64 -> int
+const Poly.Extensions.Storage.QueryLoadShapePlanner.UnboundedBranchEstimate = 8 -> int
+override Poly.Extensions.Storage.QueryLoadActionPlan.Equals(object? obj) -> bool
+override Poly.Extensions.Storage.QueryLoadActionPlan.GetHashCode() -> int
+override Poly.Extensions.Storage.QueryLoadActionPlan.ToString() -> string!
+override Poly.Extensions.Storage.QueryLoadCollectionInclude.Equals(object? obj) -> bool
+override Poly.Extensions.Storage.QueryLoadCollectionInclude.GetHashCode() -> int
+override Poly.Extensions.Storage.QueryLoadCollectionInclude.ToString() -> string!
+override Poly.Extensions.Storage.QueryLoadEstimates.Equals(object? obj) -> bool
+override Poly.Extensions.Storage.QueryLoadEstimates.GetHashCode() -> int
+override Poly.Extensions.Storage.QueryLoadEstimates.ToString() -> string!
+override Poly.Extensions.Storage.QueryLoadFactDecision.Equals(object? obj) -> bool
+override Poly.Extensions.Storage.QueryLoadFactDecision.GetHashCode() -> int
+override Poly.Extensions.Storage.QueryLoadFactDecision.ToString() -> string!
+override Poly.Extensions.Storage.QueryLoadIncludePath.Equals(object? obj) -> bool
+override Poly.Extensions.Storage.QueryLoadIncludePath.GetHashCode() -> int
+override Poly.Extensions.Storage.QueryLoadIncludePath.ToString() -> string!
+override Poly.Extensions.Storage.QueryLoadIncludeStep.Equals(object? obj) -> bool
+override Poly.Extensions.Storage.QueryLoadIncludeStep.GetHashCode() -> int
+override Poly.Extensions.Storage.QueryLoadIncludeStep.ToString() -> string!
+override Poly.Extensions.Storage.QueryLoadNormalizedDateTimeParameter.Equals(object? obj) -> bool
+override Poly.Extensions.Storage.QueryLoadNormalizedDateTimeParameter.GetHashCode() -> int
+override Poly.Extensions.Storage.QueryLoadNormalizedDateTimeParameter.ToString() -> string!
+override Poly.Extensions.Storage.QueryLoadPlan.Equals(object? obj) -> bool
+override Poly.Extensions.Storage.QueryLoadPlan.GetHashCode() -> int
+override Poly.Extensions.Storage.QueryLoadPlan.ToString() -> string!
+override Poly.Extensions.Storage.QueryLoadPlanMetadata.Equals(object? obj) -> bool
+override Poly.Extensions.Storage.QueryLoadPlanMetadata.GetHashCode() -> int
+override Poly.Extensions.Storage.QueryLoadPlanMetadata.ToString() -> string!
+override Poly.Extensions.Storage.QueryLoadPolicyPlan.Equals(object? obj) -> bool
+override Poly.Extensions.Storage.QueryLoadPolicyPlan.GetHashCode() -> int
+override Poly.Extensions.Storage.QueryLoadPolicyPlan.ToString() -> string!
+override Poly.Extensions.Storage.QueryLoadReadPlan.Equals(object? obj) -> bool
+override Poly.Extensions.Storage.QueryLoadReadPlan.GetHashCode() -> int
+override Poly.Extensions.Storage.QueryLoadReadPlan.ToString() -> string!
+override Poly.Extensions.Storage.QueryLoadRootPlan.Equals(object? obj) -> bool
+override Poly.Extensions.Storage.QueryLoadRootPlan.GetHashCode() -> int
+override Poly.Extensions.Storage.QueryLoadRootPlan.ToString() -> string!
+override Poly.Extensions.Storage.QueryLoadSubscriptionPlan.Equals(object? obj) -> bool
+override Poly.Extensions.Storage.QueryLoadSubscriptionPlan.GetHashCode() -> int
+override Poly.Extensions.Storage.QueryLoadSubscriptionPlan.ToString() -> string!
+override Poly.Extensions.Storage.QueryShapeCalibration.Equals(object? obj) -> bool
+override Poly.Extensions.Storage.QueryShapeCalibration.GetHashCode() -> int
+override Poly.Extensions.Storage.QueryShapeCalibration.ToString() -> string!
+static Poly.Extensions.Storage.QueryLoadActionPlan.operator !=(Poly.Extensions.Storage.QueryLoadActionPlan? left, Poly.Extensions.Storage.QueryLoadActionPlan? right) -> bool
+static Poly.Extensions.Storage.QueryLoadActionPlan.operator ==(Poly.Extensions.Storage.QueryLoadActionPlan? left, Poly.Extensions.Storage.QueryLoadActionPlan? right) -> bool
+static Poly.Extensions.Storage.QueryLoadCollectionInclude.operator !=(Poly.Extensions.Storage.QueryLoadCollectionInclude? left, Poly.Extensions.Storage.QueryLoadCollectionInclude? right) -> bool
+static Poly.Extensions.Storage.QueryLoadCollectionInclude.operator ==(Poly.Extensions.Storage.QueryLoadCollectionInclude? left, Poly.Extensions.Storage.QueryLoadCollectionInclude? right) -> bool
+static Poly.Extensions.Storage.QueryLoadEstimates.operator !=(Poly.Extensions.Storage.QueryLoadEstimates? left, Poly.Extensions.Storage.QueryLoadEstimates? right) -> bool
+static Poly.Extensions.Storage.QueryLoadEstimates.operator ==(Poly.Extensions.Storage.QueryLoadEstimates? left, Poly.Extensions.Storage.QueryLoadEstimates? right) -> bool
+static Poly.Extensions.Storage.QueryLoadFactDecision.operator !=(Poly.Extensions.Storage.QueryLoadFactDecision? left, Poly.Extensions.Storage.QueryLoadFactDecision? right) -> bool
+static Poly.Extensions.Storage.QueryLoadFactDecision.operator ==(Poly.Extensions.Storage.QueryLoadFactDecision? left, Poly.Extensions.Storage.QueryLoadFactDecision? right) -> bool
+static Poly.Extensions.Storage.QueryLoadIncludePath.operator !=(Poly.Extensions.Storage.QueryLoadIncludePath? left, Poly.Extensions.Storage.QueryLoadIncludePath? right) -> bool
+static Poly.Extensions.Storage.QueryLoadIncludePath.operator ==(Poly.Extensions.Storage.QueryLoadIncludePath? left, Poly.Extensions.Storage.QueryLoadIncludePath? right) -> bool
+static Poly.Extensions.Storage.QueryLoadIncludeStep.operator !=(Poly.Extensions.Storage.QueryLoadIncludeStep? left, Poly.Extensions.Storage.QueryLoadIncludeStep? right) -> bool
+static Poly.Extensions.Storage.QueryLoadIncludeStep.operator ==(Poly.Extensions.Storage.QueryLoadIncludeStep? left, Poly.Extensions.Storage.QueryLoadIncludeStep? right) -> bool
+static Poly.Extensions.Storage.QueryLoadNormalizedDateTimeParameter.operator !=(Poly.Extensions.Storage.QueryLoadNormalizedDateTimeParameter? left, Poly.Extensions.Storage.QueryLoadNormalizedDateTimeParameter? right) -> bool
+static Poly.Extensions.Storage.QueryLoadNormalizedDateTimeParameter.operator ==(Poly.Extensions.Storage.QueryLoadNormalizedDateTimeParameter? left, Poly.Extensions.Storage.QueryLoadNormalizedDateTimeParameter? right) -> bool
+static Poly.Extensions.Storage.QueryLoadPlan.operator !=(Poly.Extensions.Storage.QueryLoadPlan? left, Poly.Extensions.Storage.QueryLoadPlan? right) -> bool
+static Poly.Extensions.Storage.QueryLoadPlan.operator ==(Poly.Extensions.Storage.QueryLoadPlan? left, Poly.Extensions.Storage.QueryLoadPlan? right) -> bool
+static Poly.Extensions.Storage.QueryLoadPlanExtensions.GetQueryLoadPlan(this Poly.AbstractSyntax.Analysis.INodeMetadataProvider! provider, Poly.DomainModeling.Ontology.Domain! domain) -> Poly.Extensions.Storage.QueryLoadPlan?
+static Poly.Extensions.Storage.QueryLoadPlanExtensions.RequireQueryLoadPlan(this Poly.AbstractSyntax.Analysis.INodeMetadataProvider! provider, Poly.DomainModeling.Ontology.Domain! domain) -> Poly.Extensions.Storage.QueryLoadPlan!
+static Poly.Extensions.Storage.QueryLoadPlanMetadata.operator !=(Poly.Extensions.Storage.QueryLoadPlanMetadata? left, Poly.Extensions.Storage.QueryLoadPlanMetadata? right) -> bool
+static Poly.Extensions.Storage.QueryLoadPlanMetadata.operator ==(Poly.Extensions.Storage.QueryLoadPlanMetadata? left, Poly.Extensions.Storage.QueryLoadPlanMetadata? right) -> bool
+static Poly.Extensions.Storage.QueryLoadPolicyPlan.operator !=(Poly.Extensions.Storage.QueryLoadPolicyPlan? left, Poly.Extensions.Storage.QueryLoadPolicyPlan? right) -> bool
+static Poly.Extensions.Storage.QueryLoadPolicyPlan.operator ==(Poly.Extensions.Storage.QueryLoadPolicyPlan? left, Poly.Extensions.Storage.QueryLoadPolicyPlan? right) -> bool
+static Poly.Extensions.Storage.QueryLoadReadPlan.operator !=(Poly.Extensions.Storage.QueryLoadReadPlan? left, Poly.Extensions.Storage.QueryLoadReadPlan? right) -> bool
+static Poly.Extensions.Storage.QueryLoadReadPlan.operator ==(Poly.Extensions.Storage.QueryLoadReadPlan? left, Poly.Extensions.Storage.QueryLoadReadPlan? right) -> bool
+static Poly.Extensions.Storage.QueryLoadRootPlan.operator !=(Poly.Extensions.Storage.QueryLoadRootPlan? left, Poly.Extensions.Storage.QueryLoadRootPlan? right) -> bool
+static Poly.Extensions.Storage.QueryLoadRootPlan.operator ==(Poly.Extensions.Storage.QueryLoadRootPlan? left, Poly.Extensions.Storage.QueryLoadRootPlan? right) -> bool
+static Poly.Extensions.Storage.QueryLoadSubscriptionPlan.operator !=(Poly.Extensions.Storage.QueryLoadSubscriptionPlan? left, Poly.Extensions.Storage.QueryLoadSubscriptionPlan? right) -> bool
+static Poly.Extensions.Storage.QueryLoadSubscriptionPlan.operator ==(Poly.Extensions.Storage.QueryLoadSubscriptionPlan? left, Poly.Extensions.Storage.QueryLoadSubscriptionPlan? right) -> bool
+static Poly.Extensions.Storage.QueryShapeCalibration.Default.get -> Poly.Extensions.Storage.QueryShapeCalibration!
+static Poly.Extensions.Storage.QueryShapeCalibration.ForDialect(string? dialectName) -> Poly.Extensions.Storage.QueryShapeCalibration!
+static Poly.Extensions.Storage.QueryShapeCalibration.operator !=(Poly.Extensions.Storage.QueryShapeCalibration? left, Poly.Extensions.Storage.QueryShapeCalibration? right) -> bool
+static Poly.Extensions.Storage.QueryShapeCalibration.operator ==(Poly.Extensions.Storage.QueryShapeCalibration? left, Poly.Extensions.Storage.QueryShapeCalibration? right) -> bool
+static Poly.Extensions.Storage.QueryLoadShapePlanner.Decide(int collectionBranchCount, System.Collections.Generic.IReadOnlyList<int?>! branchBounds, int joinDepth, int columnWidth, Poly.Extensions.Storage.QueryShapeCalibration! calibration) -> (Poly.Extensions.Storage.QueryLoadShape Shape, Poly.Extensions.Storage.QueryLoadSplitReason Reason)
+static Poly.Extensions.Storage.QueryLoadShapePlanner.ShouldSplit(int collectionBranchCount, System.Collections.Generic.IReadOnlyList<int?>! branchBounds, int joinDepth, int columnWidth) -> bool
+static Poly.Extensions.Storage.QueryLoadShapePlanner.ShouldSplit(int collectionBranchCount, System.Collections.Generic.IReadOnlyList<int?>! branchBounds, int joinDepth, int columnWidth, Poly.Extensions.Storage.QueryShapeCalibration! calibration) -> bool
+Poly.Extensions.Storage.QueryLoadPlan.FindActionPlan(Poly.DomainModeling.Ontology.Entity! entity, string! actionName) -> Poly.Extensions.Storage.QueryLoadActionPlan?
+Poly.Extensions.Storage.QueryLoadPlan.FindPolicyPlan(Poly.DomainModeling.Ontology.Entity! entity, string! policyName) -> Poly.Extensions.Storage.QueryLoadPolicyPlan?
+Poly.Extensions.Storage.QueryLoadActionPlan.FactHydrationNavigationPaths.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.Extensions.Storage.QueryLoadActionPlan.FactHydrationNavigationPaths.init -> void
+Poly.Extensions.Storage.QueryLoadActionPlan.FullHydrationNavigationPaths.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.Extensions.Storage.QueryLoadActionPlan.FullHydrationNavigationPaths.init -> void
+Poly.Extensions.Storage.QueryLoadActionPlan.GuardHydrationNavigationPaths.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.Extensions.Storage.QueryLoadActionPlan.GuardHydrationNavigationPaths.init -> void

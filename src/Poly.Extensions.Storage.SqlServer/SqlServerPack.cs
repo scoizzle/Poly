@@ -26,6 +26,8 @@ public sealed class SqlServerLibrary : IDomainLibrary, IStoreVendorLibrary, ILib
         builder.AddStorageConvention(new SqlServerIdentifierConvention());
         builder.AddAnalyzer(new StoragePass());
         builder.AddAnalyzer(new PersistenceSurfacePass());
+        builder.AddAnalyzer(new GuardSqlPass());
+        builder.AddAnalyzer(new QueryLoadPlanPass());
         builder.AddConstraintCompiler(new UniqueConstraintCompiler(Id));
         if (_contributor is not null) {
             builder.AddArtifactContributor(_contributor);

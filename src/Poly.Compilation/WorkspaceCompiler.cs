@@ -249,7 +249,7 @@ public sealed class WorkspaceCompiler {
                 try {
                     produced = PolyCompiler.ProduceParsed(
                         produceSession, domain, unit.Analysis!, node.Source.File,
-                        _frontEnd, node.Header!, node.Source.Text);
+                        _frontEnd, node.Header!, node.Source.Text, includeRuntimeSource: false);
                     documentSpan?.SetTag("diagnostics", produced.Diagnostics.Count);
                     if (documentSpan is not null && !produced.Succeeded) {
                         var errors = produced.Diagnostics.Count(diagnostic => diagnostic.IsError);

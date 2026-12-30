@@ -44,6 +44,28 @@ public sealed class StorageAnalyzer {
 
     private INodeMetadataProvider? EffectiveAnalysis => (INodeMetadataProvider?)_context ?? _analysis;
 
+    private bool IsPipeline => _context is not null && _analysis is null;
+
+    private EntityStructureMetadata? StructureOf(Entity entity) =>
+        IsPipeline
+            ? _context!.RequireMetadata<EntityStructureMetadata>(entity)
+            : (_context?.GetStructure(entity) ?? _analysis?.GetStructure(entity));
+
+    private NavigationPlanMetadata? NavigationPlan =>
+        IsPipeline
+            ? _context!.RequireModuleMetadata<NavigationPlanMetadata>()
+            : (_context?.GetModuleMetadata<NavigationPlanMetadata>() ?? _analysis?.GetModuleMetadata<NavigationPlanMetadata>());
+
+    private RelationshipContractMetadata? RelationshipContracts =>
+        IsPipeline
+            ? _context!.RequireModuleMetadata<RelationshipContractMetadata>()
+            : (_context?.GetModuleMetadata<RelationshipContractMetadata>() ?? _analysis?.GetModuleMetadata<RelationshipContractMetadata>());
+
+    private ActionInvariantMetadata? ActionInvariants(Poly.DomainModeling.Ontology.Action action) =>
+        IsPipeline
+            ? _context!.RequireMetadata<ActionInvariantMetadata>(action)
+            : (_context?.GetMetadata<ActionInvariantMetadata>(action) ?? _analysis?.GetMetadata<ActionInvariantMetadata>(action));
+
     private IReadOnlyList<Property> EffectiveProperties(Entity entity) =>
         DirectRelationshipFacts.GetProperties(_domain, entity, EffectiveAnalysis);
 
@@ -385,8 +407,7 @@ public sealed class StorageAnalyzer {
         EffectTopology? topology,
         Dictionary<(string Entity, string Relationship), ForeignKeyProof> foreignKeyProofs) {
         // amu-w2-1: context bag first (full pipeline), priorAnalysis fallback (standalone).
-        var meta = _context?.GetStructure(entity)
-            ?? _analysis?.GetStructure(entity);
+        var meta = StructureOf(entity);
         var agg = aggLookup?.GetValueOrDefault(entity.Name);
 
         Property? keyProperty;
@@ -1009,8 +1030,7 @@ public sealed class StorageAnalyzer {
         var references = new List<StorageNavigation>();
         // Requiredness is published once by EntityStructureAnalyzer; the tree scan is
         // the analysis-absent fallback for standalone use.
-        var requiredPropertyNames = _context?.GetStructure(entity)?.RequiredPropertyNames
-            ?? _analysis?.GetStructure(entity)?.RequiredPropertyNames
+        var requiredPropertyNames = StructureOf(entity)?.RequiredPropertyNames
             ?? EntityStructureFacts.ComputeRequiredPropertyNames(entity);
 
         foreach (var prop in EffectiveProperties(entity)) {
@@ -1101,8 +1121,7 @@ public sealed class StorageAnalyzer {
                 && columns.FirstOrDefault(column => string.Equals(column.Name, candidateProof.ForeignKeyPropertyName, StringComparison.Ordinal)) is { } scalarColumn
                 && scalarColumn.IsRequired == isRequired)
                 proof = candidateProof;
-            var navigationPlan = (_context?.GetModuleMetadata<NavigationPlanMetadata>()
-                ?? _analysis?.GetModuleMetadata<NavigationPlanMetadata>());
+            var navigationPlan = NavigationPlan;
             var used = navigationPlan?.IsUsed(entity.Name, rel.Name) ?? true;
             var emitted = navigationPlan?.IsEmitted(entity.Name, rel.Name) ?? true;
             var isPublic = used
@@ -1168,8 +1187,7 @@ public sealed class StorageAnalyzer {
     /// <summary>The published requiredness of the navigation (<see cref="RelationshipContract.IsRequired"/>); the same
     /// fact computed from the relationship when no contracts were published (standalone use).</summary>
     private bool IsRequiredLink(Relationship rel) {
-        var contracts = (_context?.GetModuleMetadata<RelationshipContractMetadata>()
-            ?? _analysis?.GetModuleMetadata<RelationshipContractMetadata>())?.Contracts;
+        var contracts = RelationshipContracts?.Contracts;
         return contracts is null
             ? rel.IsRequiredToOne()
             : contracts.Any(c => c.IsRequired
@@ -1234,9 +1252,7 @@ public sealed class StorageAnalyzer {
     }
 
     private Dictionary<string, (ValueRange? Range, bool Verified)> ComputeVerifiedRanges(Entity entity) =>
-        VerifiedRanges.Compute(entity, action =>
-            _context?.GetMetadata<ActionInvariantMetadata>(action)
-            ?? _analysis?.GetMetadata<ActionInvariantMetadata>(action));
+        VerifiedRanges.Compute(entity, action => ActionInvariants(action));
 
     private List<StorageForeignKey> BuildForeignKeys(Entity entity,
         AggregateEntity? agg,
@@ -1249,8 +1265,7 @@ public sealed class StorageAnalyzer {
         if (aggLookup is not null &&
             aggLookup.TryGetValue(agg.AggregateParentName, out _) &&
             _entityLookup.TryGetValue(agg.AggregateParentName, out var parentEntity)) {
-            var parentMeta = _context?.GetStructure(parentEntity)
-                ?? _analysis?.GetStructure(parentEntity);
+            var parentMeta = StructureOf(parentEntity);
             if (parentMeta?.KeyPropertyName is not null)
                 parentKeyProperty = parentMeta.KeyPropertyName;
             else {
@@ -1300,8 +1315,7 @@ public sealed class StorageAnalyzer {
     }
 
     private bool HasRequiredEntityRef(Entity entity) {
-        var required = _context?.GetStructure(entity)?.RequiredPropertyNames
-            ?? _analysis?.GetStructure(entity)?.RequiredPropertyNames
+        var required = StructureOf(entity)?.RequiredPropertyNames
             ?? EntityStructureFacts.ComputeRequiredPropertyNames(entity);
         if (EffectiveProperties(entity).Any(p => required.Contains(p.Name)
             && !p.Constraints.Any(c => c is DefaultValueConstraint)

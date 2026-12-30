@@ -19,6 +19,8 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
     public const string Id = "DomainRuntimeContractAnalyzer";
 
     public string PassName => Id;
+    public IReadOnlyList<Type> Requires => [typeof(DomainCatalogMetadata), typeof(DomainTypeLookupMetadata), typeof(RelationshipLookupMetadata), typeof(OwnerEntityMetadata), typeof(OwnershipAggregateMetadata)];
+    public IReadOnlyList<Type> Produces => [typeof(RelationshipContractMetadata), typeof(SubscriptionDispatchPlanMetadata), typeof(DomainSubscriptionPlanMetadata)];
 
     public void Analyze(AnalysisContext context, Node node) {
         switch (node) {
@@ -173,6 +175,7 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
     }
 
     private static void PublishDomainSubscriptionPlan(AnalysisContext context, Domain domain) {
+        var ownership = context.RequireMetadata<OwnershipAggregateMetadata>(domain);
         var lookup = context.GetTypeLookup();
         if (lookup is null) {
             context.SetMetadata(domain, new DomainSubscriptionPlanMetadata([]));
@@ -183,9 +186,9 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
         var occurrences = new Dictionary<string, int>(StringComparer.Ordinal);
         var subscriptionNodes = new Dictionary<string, StageSubscription>(StringComparer.Ordinal);
         foreach (var entity in domain.Types.OfType<Entity>()) {
-            AddPlanEntries(context, domain, entity, entity.Subscriptions, consumerStageName: null, entries, occurrences, subscriptionNodes);
+            AddPlanEntries(context, domain, ownership, entity, entity.Subscriptions, consumerStageName: null, entries, occurrences, subscriptionNodes);
             foreach (var stage in entity.Stages)
-                AddPlanEntries(context, domain, entity, stage.Subscriptions, stage.Name, entries, occurrences, subscriptionNodes);
+                AddPlanEntries(context, domain, ownership, entity, stage.Subscriptions, stage.Name, entries, occurrences, subscriptionNodes);
         }
 
         ApplyCycleFlags(context, domain, entries, subscriptionNodes, out var cycleFlags);
@@ -204,6 +207,7 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
     private static void AddPlanEntries(
         AnalysisContext context,
         Domain domain,
+        OwnershipAggregateMetadata ownership,
         Entity entity,
         IReadOnlyList<StageSubscription> subscriptions,
         string? consumerStageName,
@@ -233,7 +237,8 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
                 occurrences[baseId] = occurrence;
                 var subscriptionId = occurrence == 1 ? $"sub:{baseId}" : $"sub:{baseId}#{occurrence}";
                 var carriedFields = SubscriptionPlanFacts.CollectCarriedFields(subscription, relation);
-                ClassifyBoundary(domain, relation, subscriptionId, resolved.Name,
+                var producerAggregateRoot = ProducerAggregateRoot(domain, ownership, relation);
+                ClassifyBoundary(domain, relation, subscriptionId, producerAggregateRoot, resolved.Name,
                     out var isBoundary, out var boundaryReason, out var commitGroup);
                 if (isBoundary && boundaryReason is not null)
                     context.ReportWarning(subscription, boundaryReason, DomainModelDiagnosticCodes.SubscriptionStorageBoundary);
@@ -282,10 +287,22 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
         }
     }
 
+    private static string ProducerAggregateRoot(
+        Domain consumerDomain,
+        OwnershipAggregateMetadata ownership,
+        SubscriptionRelationshipResolution relation) {
+        if (!string.Equals(relation.ProducerDomainName, consumerDomain.Name, StringComparison.Ordinal))
+            return relation.ProducerEntityName;
+        return ownership.AggregateRoots.TryGetValue(relation.ProducerEntityName, out var root)
+            ? root
+            : relation.ProducerEntityName;
+    }
+
     private static void ClassifyBoundary(
         Domain consumerDomain,
         SubscriptionRelationshipResolution relation,
         string subscriptionId,
+        string producerAggregateRoot,
         string observableName,
         out bool isBoundary,
         out string? boundaryReason,
@@ -315,8 +332,8 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
         }
         boundaryReason = reason;
         commitGroup = isBoundary
-            ? $"boundary:{relation.ProducerDomainName}.{relation.ProducerEntityName}.{observableName}"
-            : $"inline:{relation.ProducerDomainName}.{relation.ProducerEntityName}.{observableName}";
+            ? $"boundary:{relation.ProducerDomainName}.{producerAggregateRoot}.{observableName}"
+            : $"inline:{relation.ProducerDomainName}.{producerAggregateRoot}.{observableName}";
     }
 
     private readonly record struct ObservableNode(

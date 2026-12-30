@@ -368,6 +368,7 @@ public sealed partial class MinimalApiGenerator {
         if (DomainModuleLowering.EntityCreateDispatchesSubscriptionHook(_domain, entity))
             nodes.Add(new Invoke(new Member(Db, "DisableMintedIdRetry")));
         var createReads = plan.EntityRefs.Count == 0 ? null : ReadsOfCreate(entity);
+        var createLoadPlan = plan.EntityRefs.Count == 0 ? null : QueryLoadPlans.FindCreatePlan(entity.Name);
         if (createReads is not null) {
             var loadedRoots = new HashSet<string>(StringComparer.Ordinal) { "this" };
             foreach (var entityRef in plan.EntityRefs)
@@ -386,7 +387,7 @@ public sealed partial class MinimalApiGenerator {
                 nodes.Add(new Assignment(localVar, new Conditional(
                     new Equal(keyValue, new Constant(null!)),
                     new Constant(null!),
-                    BuildCreateEntityRefLoad(entityRef, createReads!))));
+                    BuildCreateEntityRefLoad(entityRef, createLoadPlan!))));
                 nodes.Add(new IfStatement(
                     new Poly.AbstractSyntax.Nodes.And(
                         new NotEqual(keyValue, new Constant(null!)),
@@ -401,7 +402,7 @@ public sealed partial class MinimalApiGenerator {
                     new Block([FailureReturn(resultType, "Required",
                         new Constant($"'{entityRef.Slot.Name}' is required."),
                         new Constant($"{entity.Name}.{entityRef.Slot.Name}"))])));
-                nodes.Add(new Assignment(localVar, BuildCreateEntityRefLoad(entityRef, createReads!)));
+                nodes.Add(new Assignment(localVar, BuildCreateEntityRefLoad(entityRef, createLoadPlan!)));
                 nodes.Add(new IfStatement(
                     new Equal(localVar, new Constant(null!)),
                     new Block([FailureReturn(resultType, "MissingTarget",
@@ -555,11 +556,12 @@ public sealed partial class MinimalApiGenerator {
         return new CreateHandlerPlan(parameters, entityRefs);
     }
 
-    private Node BuildCreateEntityRefLoad(CreateEntityRefParameter entityRef, ActionReads reads) {
-        var parameterReads = reads.Roots.FirstOrDefault(root =>
-            string.Equals(root.Name, entityRef.SlotParameterName, StringComparison.Ordinal))?.Children ?? [];
-        var query = BuildLoadedQuery(DbMember(Pluralizer.Pluralize(entityRef.Target.Name)),
-            entityRef.Target.Name, parameterReads);
+    private Node BuildCreateEntityRefLoad(CreateEntityRefParameter entityRef, QueryLoadReadPlan loadPlan) {
+        var rootPlan = loadPlan.FindRoot(entityRef.SlotParameterName)
+            ?? new QueryLoadRootPlan(entityRef.SlotParameterName, entityRef.Target.Name, [],
+                new QueryLoadEstimates(0, 1, 1, 1, 1, 1, [], []), QueryLoadShape.Single,
+                QueryLoadSplitReason.None, null, false);
+        var query = BuildLoadedQuery(DbMember(Pluralizer.Pluralize(entityRef.Target.Name)), rootPlan);
         var predicate = RouteKeyPredicate(
             entityRef.Target, entityRef.Store, entityRef.Key, new Variable("x"), new Variable(entityRef.KeyParameterName));
         return ConfiguredAwait(new Invoke(
@@ -571,7 +573,7 @@ public sealed partial class MinimalApiGenerator {
     private void AddArgumentValidationCall(
         List<Node> nodes, List<Node> locals, ISet<string> takenNames, Node returnType, Entity entity,
         Poly.DomainModeling.Ontology.Action action, IReadOnlyDictionary<string, string> entityRefKeyParameters,
-        ActionArgumentValidationPlan plan, bool entry, bool client, bool referencesResolved,
+        ActionEntryValidationShape plan, bool entry, bool client, bool referencesResolved,
         IReadOnlySet<string> validationParameters) {
         var arguments = new List<Node>();
         foreach (var parameter in action.Parameters) {
@@ -588,7 +590,7 @@ public sealed partial class MinimalApiGenerator {
         var localName = FreshLocal(takenNames, "validationFailure");
         var failure = new Variable(localName);
         locals.Add(failure);
-        var validationMethodName = ActionArgumentValidation.MethodName(action.Name);
+        var validationMethodName = ActionEntryPlan.ValidationMethodName(action.Name);
         nodes.Add(new Assignment(failure, EntityInvocation(
             entity.Name, validationMethodName, new NamedTypeReference(entity.Name), arguments, new Variable("ct"))));
         nodes.Add(new IfStatement(
@@ -725,50 +727,64 @@ public sealed partial class MinimalApiGenerator {
         var actionDefinition = guardPlan?.Definition;
         var validationPlan = actionDefinition is null
             ? null
-            : ActionArgumentValidation.Plan(entity, actionDefinition, _domain, _analysis, guardPlan!.HasStageGate);
+            : guardPlan!.EntryPlan.Validation(guardPlan.HasStageGate);
         if (validationPlan is { HasPrimaryMethod: false })
             validationPlan = null;
-        var validationParameters = validationPlan is null || actionDefinition is null
+        var validationParameters = validationPlan is null
             ? new HashSet<string>(StringComparer.Ordinal)
-            : ActionArgumentValidation.ParameterNames(entity, actionDefinition, _domain, _analysis, validationPlan)
-                .ToHashSet(StringComparer.Ordinal);
-        var factPlan = PlanHandlerFacts(entity, action, keyParamNames);
-        var (guardCollections, reads) = PlanActionReads(factPlan);
+            : validationPlan.ParameterNames.ToHashSet(StringComparer.Ordinal);
+        var loadPlan = actionDefinition is not null
+            ? QueryLoadPlans.FindActionPlan(entity, actionDefinition)
+            : QueryLoadPlans.FindActionPlan(entity.Name, action.Name);
+        if (loadPlan is null)
+            throw new InvalidOperationException(
+                $"QueryLoadPlanMetadata has no plan for action '{entity.Name}.{action.Name}'.");
+        var guardUsedNames = actionDefinition is null
+            ? new HashSet<string>(StringComparer.Ordinal)
+            : GuardLocalNames(actionDefinition, keyParamNames);
+        var guardRender = BuildGuardRenderContext(loadPlan.NormalizedDateTimes, guardUsedNames);
+        var factPlan = actionDefinition is null ? null : PlanHandlerFacts(entity, action, loadPlan, guardRender);
+        var selectedPlan = factPlan is not null ? loadPlan : loadPlan.LoadedRowsFallback ?? loadPlan;
+        var reads = ActionReads.FromPlan(selectedPlan.Reads);
         var thisReads = reads.Roots.FirstOrDefault(root => root.Name == "this")?.Children ?? [];
         // A body that loads every collection a fact reads gets nothing from a subquery: the entity method computes
         // those aggregates over the rows it loads.
         if (factPlan is not null
             && factPlan.Facts.All(fact => thisReads.Any(node => string.Equals(node.Navigation, fact.Navigation, StringComparison.Ordinal)))) {
             factPlan = null;
-            (guardCollections, reads) = PlanActionReads(null);
+            selectedPlan = loadPlan.LoadedRowsFallback ?? loadPlan;
+            reads = ActionReads.FromPlan(selectedPlan.Reads);
             thisReads = reads.Roots.FirstOrDefault(root => root.Name == "this")?.Children ?? [];
         }
-        if (guardCollections is not null || factPlan is not null)
+        if (selectedPlan.HasGuardCollectionPlan || factPlan is not null)
             _handlersNeedLinq = true;
-        (GuardCollectionPlan? Guards, ActionReads Reads) PlanActionReads(HandlerFactPlan? facts) {
-            var guards = FindGuardCollectionPlan(entity, action, keyParamNames, facts?.Decided);
-            return (guards, guards is not null || facts is not null
-                ? ReadsOf(entity, action, guards?.IgnoredNodes, guards?.IgnoredEffectConditionNodes, facts?.Decided)
-                : ReadsOf(entity, action));
+        var renderedIncludes = new List<RenderedGuardInclude>();
+        foreach (var include in selectedPlan.CollectionIncludes) {
+            var itemName = AllocateGuardItemName(guardUsedNames);
+            renderedIncludes.Add(new RenderedGuardInclude(
+                include.Navigation,
+                itemName,
+                include.Predicate is null ? null : guardRender.Render(include.Predicate, itemName),
+                include.TakeBound is null ? null : guardRender.Render(include.TakeBound)));
         }
-        var guardIncludes = guardCollections?.CollectionIncludes
-            .Where(include => !thisReads.Any(node => string.Equals(node.Navigation, include.Navigation, StringComparison.Ordinal)))
-            .ToList();
-        var normalizedGuardDateTimes = new List<NormalizedDateTimeParameter>();
-        if (guardCollections is { NormalizedDateTimes.Count: > 0 }) {
+        var normalizedGuardDateTimes = new List<QueryLoadNormalizedDateTimeParameter>();
+        if (renderedIncludes.Count > 0) {
             var referenced = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var include in guardIncludes ?? []) {
+            foreach (var include in renderedIncludes) {
                 CollectReferencedVariables(include.Predicate, referenced);
                 CollectReferencedVariables(include.TakeBound, referenced);
             }
-            foreach (var normalized in guardCollections.NormalizedDateTimes)
-                if (referenced.Contains(normalized.LocalName))
+            foreach (var normalized in guardRender.NormalizedDateTimes)
+                if (referenced.Contains(normalized.PreferredLocalName))
                     normalizedGuardDateTimes.Add(normalized);
         }
         foreach (var normalized in factPlan?.NormalizedDateTimes ?? [])
-            if (!normalizedGuardDateTimes.Any(existing => string.Equals(existing.LocalName, normalized.LocalName, StringComparison.Ordinal)))
+            if (!normalizedGuardDateTimes.Any(existing => string.Equals(existing.PreferredLocalName, normalized.PreferredLocalName, StringComparison.Ordinal)))
                 normalizedGuardDateTimes.Add(normalized);
-        var query = BuildLoadedQuery(DbMember(Pluralizer.Pluralize(entity.Name)), entity.Name, thisReads, guardIncludes,
+        var thisRootPlan = selectedPlan.FindRoot("this")
+            ?? new QueryLoadRootPlan("this", entity.Name, [], selectedPlan.Estimates, QueryLoadShape.Single,
+                QueryLoadSplitReason.None, null, false);
+        var query = BuildLoadedQuery(DbMember(Pluralizer.Pluralize(entity.Name)), thisRootPlan, renderedIncludes,
             noTracking: IsReadOnlyBehaviorAction(entity, action));
         Node routePredicate = declaredKey is { Count: > 0 }
             ? DeclaredKeyPredicate(declaredKey, keySpecs.Select(spec => (spec.ParamName, spec.Type, spec.Property!)).ToList(), new Variable("x"))
@@ -792,7 +808,6 @@ public sealed partial class MinimalApiGenerator {
         // query, so a separate same-target connection reads the caller's uncommitted writes.
         if (sharesTransaction)
             nodes.Add(JoinAmbientTransactionCall());
-        var entityRefReads = entityRefParameters.Count == 0 ? null : reads;
         foreach (var entityRef in entityRefParameters) {
             var keyValue = new Variable(entityRef.KeyParameterName);
             var localVar = new Variable(entityRef.Parameter.Name);
@@ -801,7 +816,7 @@ public sealed partial class MinimalApiGenerator {
                 nodes.Add(new Assignment(localVar, new Conditional(
                     new Equal(keyValue, new Constant(null!)),
                     new Constant(null!),
-                    BuildEntityRefLoad(entityRef, entity, action, entityRefReads!))));
+                    BuildEntityRefLoad(entityRef, selectedPlan))));
                 nodes.Add(new IfStatement(
                     new Poly.AbstractSyntax.Nodes.And(
                         new NotEqual(keyValue, new Constant(null!)),
@@ -811,7 +826,7 @@ public sealed partial class MinimalApiGenerator {
                         new Constant($"{entityRef.Target.Name}.{entityRef.Key.Name}"))])));
             }
             else {
-                nodes.Add(new Assignment(localVar, BuildEntityRefLoad(entityRef, entity, action, entityRefReads!)));
+                nodes.Add(new Assignment(localVar, BuildEntityRefLoad(entityRef, selectedPlan)));
                 nodes.Add(new IfStatement(
                     new Equal(new Variable(entityRef.Parameter.Name), new Constant(null!)),
                     new Block([FailureReturn(returnType, "MissingTarget",
@@ -830,7 +845,7 @@ public sealed partial class MinimalApiGenerator {
                     validationParameters);
         }
         foreach (var normalized in normalizedGuardDateTimes) {
-            var local = new Variable(normalized.LocalName);
+            var local = new Variable(normalized.PreferredLocalName);
             locals.Add(local);
             nodes.Add(new Assignment(local, new Invoke(
                 new Member(new TypeReference("Poly.Runtime.DateTimeInstant"), "ToUtc"),
@@ -1429,7 +1444,11 @@ public sealed partial class MinimalApiGenerator {
         Node BuildKeyPredicate(Node row) => declaredKey is { Count: > 0 }
             ? DeclaredKeyPredicate(declaredKey, keySpecs.Select(spec => (spec.ParamName, spec.Type, spec.Property!)).ToList(), row)
             : RouteKeyPredicate(entity, store, key, row, new Variable(keyParamNames[0]));
-        var predicate = policy is null ? null : TryTranslatePolicyPredicate(entity, x, policy.Expression);
+        var policyLoadPlan = policy is not null
+            ? QueryLoadPlans.FindPolicyPlan(entity, policy)
+            : QueryLoadPlans.FindPolicyPlan(entity.Name, policyName);
+        var predicate = policyLoadPlan?.Predicate
+            ?? (policy is null ? null : GuardSqlPlan.FindPolicyPlan(entity, policy)?.Translation.Predicate);
         if (predicate is not null && !IsAsyncEntityMethod(entity.Name, policyName)) {
             _handlersNeedLinq = true;
             // One no-tracking scalar query answers both existence and the policy value: null means no
@@ -1473,7 +1492,14 @@ public sealed partial class MinimalApiGenerator {
             }
             var thisReads = reads.Roots.FirstOrDefault(root => root.Name == "this")?.Children ?? [];
             var entityVar = new Variable("entity");
-            var query = BuildLoadedQuery(DbMember(Pluralizer.Pluralize(entity.Name)), entity.Name, thisReads,
+            if (policyLoadPlan is null)
+                throw new InvalidOperationException(
+                    $"QueryLoadPlanMetadata has no policy plan for '{entity.Name}.{policyName}'.");
+            var policyRootPlan = policyLoadPlan.RootPlans.FirstOrDefault(root =>
+                    string.Equals(root.Name, "this", StringComparison.Ordinal))
+                ?? new QueryLoadRootPlan("this", entity.Name, [], policyLoadPlan.Estimates, QueryLoadShape.Single,
+                    QueryLoadSplitReason.None, null, false);
+            var query = BuildLoadedQuery(DbMember(Pluralizer.Pluralize(entity.Name)), policyRootPlan,
                 noTracking: true);
             var load = new Await(new Invoke(
                 new Member(new Invoke(
@@ -1563,11 +1589,11 @@ public sealed partial class MinimalApiGenerator {
     private sealed record EntityRefHandlerParameter(
         BehaviorParameter Parameter, Entity Target, StorageEntity Store, RouteKey Key, string KeyParameterName, bool IsRequired);
 
-    private Node BuildEntityRefLoad(EntityRefHandlerParameter entityRef, Entity entity, BehaviorAction action, ActionReads reads) {
-        var parameterReads = reads.Roots.FirstOrDefault(root =>
-            string.Equals(root.Name, entityRef.Parameter.Name, StringComparison.Ordinal))?.Children ?? [];
-        var query = BuildLoadedQuery(DbMember(Pluralizer.Pluralize(entityRef.Target.Name)), entityRef.Target.Name,
-            parameterReads, noTracking: IsReadOnlyBehaviorAction(entity, action));
+    private Node BuildEntityRefLoad(EntityRefHandlerParameter entityRef, QueryLoadActionPlan loadPlan) {
+        var rootPlan = loadPlan.FindRoot(entityRef.Parameter.Name)
+            ?? throw new InvalidOperationException(
+                $"QueryLoadPlanMetadata has no parameter load root '{entityRef.Parameter.Name}'.");
+        var query = BuildLoadedQuery(DbMember(Pluralizer.Pluralize(entityRef.Target.Name)), rootPlan);
         var predicate = RouteKeyPredicate(
             entityRef.Target, entityRef.Store, entityRef.Key, new Variable("x"), new Variable(entityRef.KeyParameterName));
         return ConfiguredAwait(new Invoke(
@@ -1700,12 +1726,7 @@ public sealed partial class MinimalApiGenerator {
         _ => false,
     };
 
-    private sealed class LoadedIncludeNode(string navigation, bool isCollection, string targetEntity) {
-        public string Navigation { get; } = navigation;
-        public bool IsCollection { get; } = isCollection;
-        public string TargetEntity { get; } = targetEntity;
-        public List<LoadedIncludeNode> Children { get; } = [];
-    }
+    private sealed record RenderedGuardInclude(string Navigation, string ItemName, Node? Predicate, Node? TakeBound);
 
     private static StorageNavigation? FindStorageNavigation(StorageEntity? store, string navigation) {
         if (store is null)
@@ -1715,110 +1736,30 @@ public sealed partial class MinimalApiGenerator {
     }
 
     /// <summary>
-    /// Builds the navigation tree a query loads, merging duplicate branches and dropping EF's
-    /// illegal back-walks: a reference navigation whose inverse is the edge that reached the current
-    /// entity, and any navigation inverse to a collection edge. Walking those paths makes EF log
-    /// <c>NavigationBaseIncludeIgnored</c> (which EF Core 11 turns into an exception) and passes the
-    /// inverse graph to the reducer; the remaining navigation is populated by relationship fix-up.
+    /// Renders the EF query from the analysis-published load plan: include paths and split choice
+    /// come from the plan; Product only substitutes rendered guard predicates and item locals.
     /// </summary>
-    private LoadedIncludeNode BuildLoadedIncludePlan(string rootEntity, IReadOnlyList<ReadNode> reads,
-        out bool hasCollectionInversePair) {
-        var root = new LoadedIncludeNode("", false, rootEntity);
-        var hasInversePair = false;
-        void Add(LoadedIncludeNode parent, string entityName, IReadOnlyList<ReadNode> nodes,
-            StorageNavigation? incoming) {
-            _storageLookup.TryGetValue(entityName, out var store);
-            foreach (var read in nodes) {
-                var navigation = FindStorageNavigation(store, read.Navigation);
-                if (navigation is not null && !navigation.IsEmitted)
-                    continue;
-                var isInverse = incoming?.InversePropertyName is { } back
-                    && string.Equals(read.Navigation, back, StringComparison.Ordinal);
-                if (isInverse && (!read.IsCollection || incoming!.IsCollection))
-                    continue;
-                // A reference edge to a collection inverse is valid on a tracked query, but EF's
-                // no-tracking include validation rejects any inverse pair. Callers keep such queries
-                // tracked so the loads stay complete instead of dropping the collection.
-                if (isInverse)
-                    hasInversePair = true;
-                var child = parent.Children.FirstOrDefault(candidate =>
-                    string.Equals(candidate.Navigation, read.Navigation, StringComparison.Ordinal));
-                if (child is null) {
-                    child = new LoadedIncludeNode(read.Navigation, read.IsCollection, read.TargetEntity);
-                    parent.Children.Add(child);
-                }
-                Add(child, read.TargetEntity, read.Children, navigation);
-            }
-        }
-        Add(root, rootEntity, reads, incoming: null);
-        hasCollectionInversePair = hasInversePair;
-        return root;
-    }
-
     private Node BuildLoadedQuery(
         Node source,
-        string rootEntity,
-        IReadOnlyList<ReadNode> reads,
-        IReadOnlyList<GuardCollectionInclude>? guardIncludes = null,
+        QueryLoadRootPlan plan,
+        IReadOnlyList<RenderedGuardInclude>? guardIncludes = null,
         bool noTracking = false) {
-        var plan = BuildLoadedIncludePlan(rootEntity, reads, out var hasInversePair);
-        var paths = new List<List<LoadedIncludeNode>>();
-        void Collect(LoadedIncludeNode node, List<LoadedIncludeNode> path) {
-            foreach (var child in node.Children) {
-                path.Add(child);
-                if (child.Children.Count == 0)
-                    paths.Add([.. path]);
-                else
-                    Collect(child, path);
-                path.RemoveAt(path.Count - 1);
-            }
-        }
-        Collect(plan, []);
-        if (paths.Count == 0 && (guardIncludes is null || guardIncludes.Count == 0)) {
-            return noTracking && !hasInversePair
+        var includes = guardIncludes ?? [];
+        if (plan.IncludePaths.Count == 0 && includes.Count == 0) {
+            return noTracking && !plan.HasInversePair
                 ? new Invoke(new Member(source, "AsNoTracking"))
                 : source;
         }
-        var collectionBranches = new Dictionary<string, int?>(StringComparer.Ordinal);
-        var maxJoinDepth = 1;
-        var columnWidth = _storageLookup.TryGetValue(rootEntity, out var rootStore) ? rootStore.Columns.Count : 1;
-        var countedEntities = new HashSet<string>(StringComparer.Ordinal) { rootEntity };
-        void AddWidth(string? entityName) {
-            if (entityName is null || !countedEntities.Add(entityName))
-                return;
-            if (_storageLookup.TryGetValue(entityName, out var store))
-                columnWidth += store.Columns.Count;
-        }
-        void AddBranch(string key, int? bound, int depth) {
-            if (collectionBranches.TryGetValue(key, out var existing)) {
-                if (existing is null || bound is null)
-                    collectionBranches[key] = null;
-                else
-                    collectionBranches[key] = Math.Max(existing.Value, bound.Value);
-            }
-            else {
-                collectionBranches[key] = bound;
-            }
-            maxJoinDepth = Math.Max(maxJoinDepth, depth);
-        }
-        foreach (var path in paths) {
-            for (var i = 0; i < path.Count; i++) {
-                AddWidth(path[i].TargetEntity);
-                if (!path[i].IsCollection)
-                    continue;
-                var depth = path.Take(i + 1).Count(step => step.IsCollection);
-                AddBranch(i + ":" + string.Join('/', path.Take(i + 1).Select(step => step.Navigation)), null, depth);
-            }
-        }
         var query = source;
-        foreach (var path in paths) {
+        foreach (var path in plan.IncludePaths) {
             Node current = query;
-            for (var i = 0; i < path.Count; i++) {
+            for (var i = 0; i < path.Steps.Count; i++) {
+                var step = path.Steps[i];
                 var lambdaParam = new Parameter("x");
                 Node receiver = new Variable("x");
-                if (i > 0 && !path[i - 1].IsCollection)
+                if (step.NullForgiving)
                     receiver = new NullForgiving(receiver);
-                var body = new Member(receiver, path[i].Navigation);
+                var body = new Member(receiver, step.Navigation);
                 var lambda = new Lambda([lambdaParam], body);
                 current = new Invoke(
                     new Member(current, i == 0 ? "Include" : "ThenInclude"),
@@ -1826,20 +1767,14 @@ public sealed partial class MinimalApiGenerator {
             }
             query = current;
         }
-        foreach (var include in guardIncludes ?? []) {
-            var includeNav = FindStorageNavigation(_storageLookup.GetValueOrDefault(rootEntity), include.Navigation);
+        foreach (var include in includes) {
+            var includeNav = FindStorageNavigation(_storageLookup.GetValueOrDefault(plan.Entity), include.Navigation);
             if (includeNav is { IsEmitted: false })
                 continue;
-            int? takeBound = include.TakeBound is Constant { Value: int bound } ? bound
-                : include.TakeBound is Constant { Value: long longBound } ? (int)Math.Min(int.MaxValue, longBound)
-                : null;
-            AddBranch("0:" + include.Navigation, takeBound, 1);
-            if (includeNav is not null)
-                AddWidth(includeNav.TargetEntityName);
             var lambdaParam = new Parameter("x");
             Node body = new Member(new Variable("x"), include.Navigation);
             if (include.Predicate is not null) {
-                var predicate = new Lambda([include.Item], include.Predicate);
+                var predicate = new Lambda([new Parameter(include.ItemName)], include.Predicate);
                 body = new Invoke(new Member(body, "Where"), predicate);
             }
             if (include.TakeBound is not null)
@@ -1848,17 +1783,11 @@ public sealed partial class MinimalApiGenerator {
                 new Member(query, "Include"),
                 new Lambda([lambdaParam], body));
         }
-        // Adaptive single-vs-split choice from collection branch count, fan-out bounds, join depth
-        // and selected column width; the thresholds live in QueryShapePlanner.
-        if (QueryShapePlanner.ShouldSplit(
-                collectionBranches.Count,
-                [.. collectionBranches.Values],
-                maxJoinDepth,
-                columnWidth))
+        if (plan.Shape == QueryLoadShape.Split)
             query = new Invoke(new Member(query, "AsSplitQuery"));
-        else if (collectionBranches.Count >= 2)
+        else if (plan.Estimates.CollectionBranchCount >= 2)
             query = new Invoke(new Member(query, "AsSingleQuery"));
-        if (noTracking && !hasInversePair)
+        if (noTracking && !plan.HasInversePair)
             query = new Invoke(new Member(query, "AsNoTracking"));
         return query;
     }

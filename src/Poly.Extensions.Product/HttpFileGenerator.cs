@@ -14,8 +14,8 @@ public sealed class HttpFileGenerator {
     private readonly Domain _domain;
     private readonly List<Entity> _entities;
     private readonly string _baseUrl;
-    private readonly Dictionary<string, StorageEntity> _storageLookup;
-    private readonly Dictionary<string, BehaviorEntity> _behaviorLookup;
+    private readonly IReadOnlyDictionary<string, StorageEntity> _storageLookup;
+    private readonly IReadOnlyDictionary<string, BehaviorEntity> _behaviorLookup;
     private readonly Dictionary<string, EnumType> _enumLookup;
     private readonly AnalysisResult _analysis;
     private readonly IReadOnlyList<ApiRoute> _routes;
@@ -26,24 +26,35 @@ public sealed class HttpFileGenerator {
         BehaviorModel behaviorModel,
         AggregateModel aggregateModel,
         string baseUrl = "http://localhost:5201")
-        : this(domain, analysis, storageModel, behaviorModel, aggregateModel, baseUrl, routes: null) { }
+        : this(domain, analysis, new DerivedDomainModels(storageModel, behaviorModel, aggregateModel), baseUrl, routes: null) { }
+
+    public HttpFileGenerator(Domain domain,
+        AnalysisResult analysis,
+        DerivedDomainModels models,
+        string baseUrl = "http://localhost:5201")
+        : this(domain, analysis, models, baseUrl, routes: null) { }
 
     internal HttpFileGenerator(Domain domain,
         AnalysisResult analysis,
-        StorageModel storageModel,
-        BehaviorModel behaviorModel,
-        AggregateModel aggregateModel,
+        DerivedDomainModels models,
         string baseUrl,
         IReadOnlyList<ApiRoute>? routes) {
+        ArgumentNullException.ThrowIfNull(models);
         ArgumentNullException.ThrowIfNull(analysis);
         _domain = domain;
         _entities = domain.Types.OfType<Entity>().ToList();
         _baseUrl = baseUrl;
         _analysis = analysis;
-        _storageLookup = storageModel.Entities.ToDictionary(e => e.Name, StringComparer.Ordinal);
-        _behaviorLookup = behaviorModel.Entities.ToDictionary(e => e.Name, StringComparer.Ordinal);
+        _storageLookup = models.StorageLookup;
+        _behaviorLookup = models.BehaviorLookup;
         _enumLookup = new Dictionary<string, EnumType>(DomainEnums.ByName(domain), StringComparer.Ordinal);
-        _routes = routes ?? new MinimalApiGenerator(domain, analysis, storageModel, behaviorModel, aggregateModel).Routes;
+        if (routes is null) {
+            var collisions = new Lazy<HashSet<string>>(() =>
+                ApiRouteTable.ActionDtoCollisions(domain, analysis, _entities, _storageLookup, _behaviorLookup));
+            routes = ApiRouteTable.Build(domain, analysis, models,
+                (entity, action) => ApiRouteTable.ActionDtoName(collisions.Value, entity, action));
+        }
+        _routes = routes;
     }
 
     /// <summary>

@@ -20,6 +20,8 @@ namespace Poly.DomainModeling.Analysis;
 internal sealed class EntityStructureAnalyzer : INodeAnalyzer {
     public const string Id = "DomainEntityStructureAnalyzer";
     public string PassName => Id;
+    public IReadOnlyList<Type> Requires => [typeof(DomainCatalogMetadata), typeof(DomainTypeLookupMetadata), typeof(DirectRelationshipMetadata)];
+    public IReadOnlyList<Type> Produces => [typeof(EntityStructureMetadata)];
 
     public void Analyze(AnalysisContext context, Node node) {
 

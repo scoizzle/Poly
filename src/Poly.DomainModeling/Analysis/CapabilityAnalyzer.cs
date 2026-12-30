@@ -37,6 +37,8 @@ internal sealed record StageCapabilityMetadata(StageCapabilityView View) : IAnal
 internal sealed class CapabilityAnalyzer : INodeAnalyzer {
     public const string Id = "DomainCapabilityAnalyzer";
     public string PassName => Id;
+    public IReadOnlyList<Type> Requires => [typeof(DomainCatalogMetadata), typeof(DomainTypeLookupMetadata), typeof(OwnerEntityMetadata)];
+    public IReadOnlyList<Type> Produces => [typeof(ActionCapabilityMetadata), typeof(StageCapabilityMetadata)];
 
     public void Analyze(AnalysisContext context, Node node) {
 

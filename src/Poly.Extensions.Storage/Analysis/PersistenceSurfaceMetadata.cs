@@ -12,6 +12,8 @@ public sealed record PersistenceSurfaceMetadata : IAnalysisMetadata;
 public sealed class PersistenceSurfacePass : INodeAnalyzer {
     public const string Id = "PersistenceSurface";
     public string PassName => Id;
+    public IReadOnlyList<Type> Requires => [];
+    public IReadOnlyList<Type> Produces => [typeof(PersistenceSurfaceMetadata), typeof(ParameterlessConstructorMetadata)];
 
     public void Analyze(AnalysisContext context, Node node) {
         if (node is not Domain domain)

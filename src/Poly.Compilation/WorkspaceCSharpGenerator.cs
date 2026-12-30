@@ -561,14 +561,11 @@ public static class WorkspaceCSharpGenerator {
         if (unit.Files.Any(file => file.FileName.EndsWith(".cs", StringComparison.Ordinal)
                 && file.FileName is not ("Poly.Types.cs" or "Poly.Runtime.cs" or "GlobalUsings.cs")))
             return true;
-        if (unit.Domain is not { } domain
-            || unit.Session is not { } session
-            || unit.Analysis is not { } analysis
-            || unit.Catalog is not { } catalog)
+        if (unit.Domain is not { } domain || unit.Catalog is not { } catalog)
             return false;
-        var scaffolding = session.PrintScaffoldingWithout(
-            domain, analysis, catalog, contractOwned, unit.AsyncSubscriptionHookInterfaces);
-        return !string.Equals(scaffolding.Trim(), "#nullable enable", StringComparison.Ordinal);
+        var scaffolding = catalog.Find(ArtifactId.Create([domain.Name], "scaffolding"));
+        return scaffolding?.Payload is IReadOnlyList<TypeDefinitionNode> types
+            && types.Any(type => !contractOwned.Contains(type.Name));
     }
 
     private sealed record SurfaceIndex(
@@ -685,7 +682,8 @@ public static class WorkspaceCSharpGenerator {
             if (unit.Catalog.NeededCompositePolicyMethods is { } current && current.SetEquals(needed))
                 continue;
             var emitted = unit.Session.EmitToCatalog(
-                domain, unit.Analysis.RequireClean(), unit.AsyncSubscriptionHookInterfaces, needed);
+                domain, unit.Analysis.RequireClean(), unit.AsyncSubscriptionHookInterfaces, needed,
+                includeRuntimeSource: false);
             if (emitted.Refusal is { Count: > 0 } refusal)
                 throw new InvalidOperationException(refusal[0]);
             units[index] = unit with {
@@ -701,11 +699,14 @@ public static class WorkspaceCSharpGenerator {
         foreach (var unit in workspaceUnits) {
             if (unit.Domain is null || unit.Catalog is null)
                 continue;
-            var plan = unit.Session is not null && unit.Analysis is not null
-                ? CrossDomainAccessPlan.Create(
-                    unit.Domain, CatalogTypes(unit.Catalog), unit.AsyncSubscriptionHookInterfaces,
-                    unit.Session.Compile(unit.Domain, unit.Analysis.RequireClean()).VmAnalysis)
-                : CrossDomainAccessPlan.Create(unit.Domain, CatalogTypes(unit.Catalog), unit.AsyncSubscriptionHookInterfaces);
+            var plan = unit.Catalog.CrossDomainPlan;
+            if (plan is null) {
+                var moduleAnalysis = unit.Session is not null && unit.Analysis is not null
+                    ? unit.Session.Compile(unit.Domain, unit.Analysis.RequireClean()).VmAnalysis
+                    : DomainSession.AnalyzeModule(CatalogTypes(unit.Catalog), CSharpTypeSystem.Shared);
+                plan = unit.Catalog.GetOrCreateCrossDomainPlan(
+                    unit.Domain, moduleAnalysis, unit.AsyncSubscriptionHookInterfaces);
+            }
             result.UnionWith(plan.ReferencedMembers);
         }
         return result;

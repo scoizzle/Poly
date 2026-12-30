@@ -34,14 +34,12 @@ internal static class ApiRouteTable {
     public static IReadOnlyList<ApiRoute> Build(
         Domain domain,
         AnalysisResult analysis,
-        StorageModel storageModel,
-        BehaviorModel behaviorModel,
-        AggregateModel aggregateModel,
+        DerivedDomainModels models,
         Func<Entity, string, string> actionDtoName) {
         var entities = domain.Types.OfType<Entity>().ToList();
-        var storageLookup = storageModel.Entities.ToDictionary(e => e.Name, StringComparer.Ordinal);
-        var behaviorLookup = behaviorModel.Entities.ToDictionary(e => e.Name, StringComparer.Ordinal);
-        var aggregateLookup = aggregateModel.Entities.ToDictionary(e => e.Name, StringComparer.Ordinal);
+        var storageLookup = models.StorageLookup;
+        var behaviorLookup = models.BehaviorLookup;
+        var aggregateLookup = models.AggregateLookup;
         var routes = new List<ApiRoute>();
         IReadOnlyList<CreateSlot> Slots(Entity entity) =>
             analysis.GetStructure(entity)?.CreateSlots ?? [];
@@ -145,6 +143,60 @@ internal static class ApiRouteTable {
             }
         }
         return routes;
+    }
+
+    /// <summary>
+    /// Plain action DTO names that must be entity-qualified: an action name with parameters
+    /// emitted more than once, or colliding with an emitted <c>{Entity}Dto</c>.
+    /// </summary>
+    internal static HashSet<string> ActionDtoCollisions(
+        Domain domain,
+        AnalysisResult analysis,
+        IReadOnlyList<Entity> entities,
+        IReadOnlyDictionary<string, StorageEntity> storageLookup,
+        IReadOnlyDictionary<string, BehaviorEntity> behaviorLookup) {
+        IReadOnlyList<CreateSlot> Slots(Entity entity) =>
+            analysis.GetStructure(entity)?.CreateSlots
+            ?? throw new InvalidOperationException(
+                $"EntityStructureMetadata is required for the create slots of entity '{entity.Name}'.");
+        static bool HasCreateDto(IReadOnlyList<CreateSlot> slots) =>
+            slots.Any(static s => s is { Shape: CreateSlotShape.Scalar, Kind: not (CreateSlotKind.Generated or CreateSlotKind.ActionInitialized) })
+            || slots.Any(MinimalApiGenerator.IsRequiredLink);
+
+        var reserved = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entity in entities) {
+            if (!storageLookup[entity.Name].IsRoot
+                || !MinimalApiGenerator.CreatesDirectly(entities, entity, Slots(entity), storageLookup, domain, analysis))
+                continue;
+            if (!HasCreateDto(Slots(entity)))
+                continue;
+            reserved.Add($"{entity.Name}Dto");
+        }
+
+        var actionDtoCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var entity in entities) {
+            foreach (var ia in behaviorLookup.TryGetValue(entity.Name, out var beh) ? beh.Actions : []) {
+                if (ia.Parameters.Count == 0)
+                    continue;
+                var name = $"{DomainTypeMapping.ToPascalCase(ia.Name)}Dto";
+                actionDtoCounts[name] = actionDtoCounts.GetValueOrDefault(name) + 1;
+            }
+        }
+
+        var collisions = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (name, count) in actionDtoCounts) {
+            if (count > 1 || reserved.Contains(name))
+                collisions.Add(name);
+        }
+        return collisions;
+    }
+
+    internal static string ActionDtoName(
+        IReadOnlySet<string> collisions, Entity entity, string actionName) {
+        var plain = $"{DomainTypeMapping.ToPascalCase(actionName)}Dto";
+        return collisions.Contains(plain)
+            ? $"{entity.Name}{DomainTypeMapping.ToPascalCase(actionName)}Dto"
+            : plain;
     }
 
     private static (Entity Parent, string RelName)? AggregateParent(

@@ -183,7 +183,7 @@ public static class RuntimeAnalysisCache {
             var session = holder.Session;
             var (_, catalog) = session.LowerToCatalog(domain, analysis.RequireClean());
             DomainSession.RegisterCatalogReferenceReport(catalog, domain, "Lower");
-            holder.Index = new CatalogIndex(catalog);
+            holder.Index = catalog.Index;
             return holder.Index;
         }
     }

@@ -18,6 +18,7 @@ public sealed class SessionBuilder {
     private readonly List<(string LibraryId, string Name, PrimitiveSemantics Semantics)> _primitiveSeeds = [];
     private readonly List<IArtifactContributor> _artifacts = [];
     private readonly List<INodeAnalyzer> _analyzers = [];
+    private readonly HashSet<INodeAnalyzer> _coreAnalyzers = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<string> _analyzerPassNames = new(StringComparer.Ordinal);
     private readonly List<IConstraintCompiler> _constraintCompilers = [];
     private readonly List<string> _loadedIds = [];
@@ -161,6 +162,8 @@ public sealed class SessionBuilder {
             throw new InvalidOperationException(
                 $"An analyzer with pass name '{analyzer.PassName}' is already registered.");
         _analyzers.Add(analyzer);
+        if (string.Equals(_registeringLibraryId, CoreLibrary.CoreId, StringComparison.Ordinal))
+            _coreAnalyzers.Add(analyzer);
         if (_registeringLibraryId is not null)
             AddContribution(PipelineStage.Analyze, _registeringLibraryId);
         return this;
@@ -289,6 +292,7 @@ public sealed class SessionBuilder {
         expressionForms.Freeze();
         var sessionExtensions = SessionExtensions.Clone();
         sessionExtensions.Freeze();
+        var analyzers = ValidateAndOrderAnalyzers(_analyzers, _coreAnalyzers);
         return new DomainSession(
             domain,
             _loadedIds.ToArray(),
@@ -299,7 +303,7 @@ public sealed class SessionBuilder {
             sessionExtensions,
             Meaning,
             _artifacts,
-            _analyzers,
+            analyzers,
             _contributions.ToArray(),
             _primitiveSeeds,
             _constraintCompilers.ToArray(),
@@ -307,5 +311,94 @@ public sealed class SessionBuilder {
             _diagnosticAllowances,
             _contracts.ToArray(),
             _targetTypeSystem);
+    }
+
+    private static IReadOnlyList<INodeAnalyzer> ValidateAndOrderAnalyzers(
+        IReadOnlyList<INodeAnalyzer> registered,
+        IReadOnlySet<INodeAnalyzer> coreAnalyzers) {
+        ValidateUniqueProduces(registered);
+
+        var core = registered.Where(coreAnalyzers.Contains).ToList();
+        var tail = registered.Where(analyzer => !coreAnalyzers.Contains(analyzer)).ToList();
+
+        var hasCore = core.Count > 0;
+        var coreProduced = new HashSet<Type>();
+        foreach (var pass in core) {
+            foreach (var required in pass.Requires) {
+                if (!coreProduced.Contains(required)) {
+                    throw new InvalidOperationException(
+                        $"Analyzer pass '{pass.PassName}' requires metadata '{required.Name}' but no earlier core pass produces it.");
+                }
+            }
+            foreach (var produced in pass.Produces)
+                coreProduced.Add(produced);
+        }
+
+        var tailProducers = new Dictionary<Type, int>();
+        for (var i = 0; i < tail.Count; i++) {
+            foreach (var produced in tail[i].Produces)
+                tailProducers[produced] = i;
+        }
+
+        var dependencies = new List<HashSet<int>>(tail.Count);
+        for (var i = 0; i < tail.Count; i++) {
+            var requiredByPass = new HashSet<int>();
+            foreach (var required in tail[i].Requires) {
+                if (coreProduced.Contains(required))
+                    continue;
+                if (!tailProducers.TryGetValue(required, out var producer)) {
+                    // A library-only session (no core loaded) exists for language tables, type maps and
+                    // the catalog probe; it cannot analyze, so core contract bags are not expected yet.
+                    if (!hasCore)
+                        continue;
+                    throw new InvalidOperationException(
+                        $"Analyzer pass '{tail[i].PassName}' requires metadata '{required.Name}' but no pass produces it.");
+                }
+                if (producer == i) {
+                    throw new InvalidOperationException(
+                        $"Analyzer pass '{tail[i].PassName}' requires metadata '{required.Name}' that it produces itself; a pass cannot depend on its own output.");
+                }
+                requiredByPass.Add(producer);
+            }
+            dependencies.Add(requiredByPass);
+        }
+
+        var remaining = new HashSet<int>(Enumerable.Range(0, tail.Count));
+        var orderedTail = new List<INodeAnalyzer>(tail.Count);
+        while (remaining.Count > 0) {
+            var pick = -1;
+            for (var i = 0; i < tail.Count; i++) {
+                if (remaining.Contains(i) && dependencies[i].All(dependency => !remaining.Contains(dependency))) {
+                    pick = i;
+                    break;
+                }
+            }
+            if (pick < 0) {
+                var cycle = remaining.OrderBy(i => i).Select(i => tail[i].PassName).ToList();
+                throw new InvalidOperationException(
+                    $"Analyzer dependency cycle among library passes: {string.Join(" -> ", cycle)}.");
+            }
+            remaining.Remove(pick);
+            orderedTail.Add(tail[pick]);
+        }
+
+        var ordered = new List<INodeAnalyzer>(core.Count + orderedTail.Count);
+        ordered.AddRange(core);
+        ordered.AddRange(orderedTail);
+        return ordered;
+    }
+
+    private static void ValidateUniqueProduces(IReadOnlyList<INodeAnalyzer> analyzers) {
+        var owners = new Dictionary<Type, string>();
+        foreach (var analyzer in analyzers) {
+            foreach (var type in analyzer.Produces) {
+                ArgumentNullException.ThrowIfNull(type);
+                if (!owners.TryAdd(type, analyzer.PassName)) {
+                    throw new InvalidOperationException(
+                        $"Metadata '{type.Name}' is produced by both '{owners[type]}' and " +
+                        $"'{analyzer.PassName}'; a later pass cannot shadow metadata.");
+                }
+            }
+        }
     }
 }

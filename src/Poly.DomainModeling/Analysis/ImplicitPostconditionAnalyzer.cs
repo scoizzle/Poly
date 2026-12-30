@@ -48,6 +48,8 @@ internal sealed record ActionPostconditionMetadata(IReadOnlyList<ImplicitPostcon
 internal sealed class ImplicitPostconditionAnalyzer : INodeAnalyzer {
     public const string Id = "DomainImplicitPostcondition";
     public string PassName => Id;
+    public IReadOnlyList<Type> Requires => [];
+    public IReadOnlyList<Type> Produces => [typeof(ActionPostconditionMetadata)];
 
     public void Analyze(AnalysisContext context, Node node) {
         if (node is Domain domain) {

@@ -11,6 +11,8 @@ public sealed record HttpSurfaceMetadata : IAnalysisMetadata;
 public sealed class HttpSurfacePass : INodeAnalyzer {
     public const string Id = "HttpSurface";
     public string PassName => Id;
+    public IReadOnlyList<Type> Requires => [];
+    public IReadOnlyList<Type> Produces => [typeof(HttpSurfaceMetadata)];
 
     public void Analyze(AnalysisContext context, Node node) {
         if (node is Domain domain)

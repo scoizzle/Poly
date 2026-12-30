@@ -12,6 +12,8 @@ namespace Poly.DomainModeling.Analysis;
 internal sealed class AuthoringSuggestionAnalyzer : INodeAnalyzer {
     public const string Id = "DomainAuthoringSuggestionAnalyzer";
     public string PassName => Id;
+    public IReadOnlyList<Type> Requires => [typeof(DomainCatalogMetadata), typeof(DomainTypeLookupMetadata), typeof(DirectRelationshipMetadata)];
+    public IReadOnlyList<Type> Produces => [];
     // Reads DomainTypeLookupMetadata for entity enumeration.
 
     public void Analyze(AnalysisContext context, Node node) {

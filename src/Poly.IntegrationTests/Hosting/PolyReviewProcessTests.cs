@@ -235,4 +235,56 @@ public class PolyReviewProcessTests {
         await Assert.That((string)JsonNode.Parse(ambiguous.Stdout)!["status"]!).IsEqualTo("ambiguous");
     }
 
+    [Test]
+    public async Task Outline_Poly_Process_ReportsAggregateCommitGroupsAndCrossAggregateWriteFacts() {
+        var directory = HostingTestSupport.TempDir();
+        var file = Write(directory, "aggregate.poly", """
+            domain Demo
+
+            Root: entity key(Id) {
+              Id: Text
+              Name: Text default("")
+              children: many Child
+              other: Other optional
+              Rename: action { assign Name to "renamed" }
+              TouchOther: action { invoke other.Change }
+            }
+
+            Child: entity key(Id) {
+              Id: Text
+              root: Root
+              flag: Boolean default(false)
+              Draft: stage {
+                Publish: action { transition to Published }
+              }
+              Published: stage { }
+            }
+
+            Other: entity key(Id) {
+              Id: Text
+              Name: Text default("")
+              Change: action { assign Name to "changed" }
+            }
+
+            Watcher: entity {
+              seen: Boolean default(false)
+              child: Child optional
+              when child Published { assign seen to true }
+            }
+            """);
+
+        var run = await Review("outline", file, "--format", "json");
+        await Assert.That(run.ExitCode).IsEqualTo(0).Because(run.Stderr);
+        var items = JsonNode.Parse(run.Stdout)!.AsArray();
+        var group = items.Single(item => (string)item!["kind"]! == "commit-group")!;
+        await Assert.That((string)group["name"]!).IsEqualTo("inline:Demo.Root.Published");
+        await Assert.That((string)group["producerAggregateRoot"]!).IsEqualTo("Root");
+        await Assert.That((bool)group["crossesAggregateBoundary"]!).IsTrue();
+        await Assert.That(group["crossAggregateWrites"]!.AsArray().Select(node => (string)node!)
+            .Any(text => text.Contains("Watcher", StringComparison.Ordinal))).IsTrue();
+        var touchOther = items.Single(item => (string)item!["kind"]! == "action"
+            && (string)item["name"]! == "TouchOther")!;
+        await Assert.That((bool)touchOther["crossesAggregateBoundary"]!).IsTrue();
+    }
+
 }

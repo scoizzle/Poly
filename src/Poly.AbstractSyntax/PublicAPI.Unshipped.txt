@@ -2270,3 +2270,12 @@ static Poly.AbstractSyntax.Nodes.AnonymousObjectMember.operator ==(Poly.Abstract
 override sealed Poly.AbstractSyntax.Nodes.AnonymousObjectCreation.Equals(Poly.AbstractSyntax.Nodes.Expression? other) -> bool
 override Poly.AbstractSyntax.Nodes.AnonymousObjectMember.Equals(object? obj) -> bool
 override Poly.AbstractSyntax.Nodes.AnonymousObjectMember.GetHashCode() -> int
+
+Poly.AbstractSyntax.Analysis.AnalysisContext.RequireMetadata<TMetadata>(Poly.AbstractSyntax.Node! node) -> TMetadata!
+Poly.AbstractSyntax.Analysis.AnalysisContext.RequireModuleMetadata<TMetadata>() -> TMetadata!
+Poly.AbstractSyntax.Analysis.AnalysisResult.RequireMetadata<TMetadata>(Poly.AbstractSyntax.Node! node) -> TMetadata!
+Poly.AbstractSyntax.Analysis.AnalysisResult.RequireModuleMetadata<TMetadata>() -> TMetadata!
+Poly.AbstractSyntax.Analysis.INodeAnalyzer.Produces.get -> System.Collections.Generic.IReadOnlyList<System.Type!>!
+Poly.AbstractSyntax.Analysis.INodeAnalyzer.Requires.get -> System.Collections.Generic.IReadOnlyList<System.Type!>!
+Poly.AbstractSyntax.Analysis.INodeMetadataProvider.RequireMetadata<TMetadata>(Poly.AbstractSyntax.Node! node) -> TMetadata!
+Poly.AbstractSyntax.Analysis.INodeMetadataProvider.RequireModuleMetadata<TMetadata>() -> TMetadata!

@@ -1,6 +1,7 @@
 using System.Text.Json;
 
 using Poly.Mcp.Tools;
+using Poly.Tests.DomainModeling.Analysis;
 
 namespace Poly.Tests.Mcp;
 
@@ -153,6 +154,46 @@ public class DomainFactsTests {
     }
 
     [Test]
+    public async Task GetDomainAnalysis_AndOverview_ExposeNonSqlGuardRefusals() {
+        var (sessionId, _) = McpTestTools.Store.Create("GuardRefusals");
+        var dsl = McpTestTools.Surface.Define(sessionId, GuardSqlPassTests.RefusalFixture);
+        if (!dsl.Success)
+            throw new InvalidOperationException(string.Join("; ", dsl.Findings.Select(f => f.Message).Concat([dsl.Summary])));
+
+        var response = McpTestTools.Query.GetDomainAnalysis(sessionId);
+        await Assert.That(response.Success).IsTrue();
+        var data = (AnalysisData)response.Data!;
+        await Assert.That(data.SqlGuardRefusals).IsNotNull();
+        var reasons = data.SqlGuardRefusals!.Select(f => f.ReasonKind).ToHashSet();
+        await Assert.That(reasons).Contains("DateTimeParameterComparison");
+        await Assert.That(reasons).Contains("CompositeEquality");
+        await Assert.That(reasons).Contains("StringCollation");
+        await Assert.That(reasons).Contains("StringLength");
+        await Assert.That(reasons).Contains("ArithmeticOverflow");
+
+        var date = data.SqlGuardRefusals!.First(f =>
+            f.ReasonKind == "DateTimeParameterComparison" && f.ActionName == "DateCompare");
+        await Assert.That(date.EntityName).IsEqualTo("Ledger");
+        await Assert.That(date.SiteKind).IsEqualTo("ActionPolicy");
+        await Assert.That(date.ElementPath).Contains("DateCompare");
+        await Assert.That(date.Message).Contains("DateTime comparison");
+        await Assert.That(data.SqlGuardRefusals!.Any(f =>
+            f.SiteKind == "AggregateFact" && f.ActionName == "DateCompare"
+            && f.ReasonKind == "DateTimeParameterComparison")).IsTrue();
+
+        var json = JsonSerializer.Serialize(response);
+        await Assert.That(json).Contains("\"sqlGuardRefusals\":[");
+        await Assert.That(json).Contains("\"reasonKind\":\"DateTimeParameterComparison\"");
+        await Assert.That(json).Contains("\"reasonKind\":\"ArithmeticOverflow\"");
+
+        var overview = (DomainOverviewData)McpTestTools.Query.GetDomainOverview(sessionId).Data!;
+        await Assert.That(overview.SqlGuardRefusals).IsNotNull();
+        await Assert.That(overview.SqlGuardRefusals!.Select(f => f.ReasonKind).ToHashSet()).Contains("CompositeEquality");
+        await Assert.That(JsonSerializer.Serialize(McpTestTools.Query.GetDomainOverview(sessionId)))
+            .Contains("\"sqlGuardRefusals\":[");
+    }
+
+    [Test]
     public async Task EntitiesWithoutActions_ProduceNoInvariantFacts() {
         var (sessionId, _) = McpTestTools.Store.Create("NoActions");
         var dsl = McpTestTools.Surface.Define(sessionId, """
@@ -168,4 +209,74 @@ public class DomainFactsTests {
 
         await Assert.That(data.ActionInvariants).IsNull();
     }
+    [Test]
+    public async Task GetDomainAnalysis_AndOverview_ExposeAggregateCommitGroupAndCrossAggregateWriteFacts() {
+        var (sessionId, _) = McpTestTools.Store.Create("AggregateFacts");
+        var dsl = McpTestTools.Surface.Define(sessionId, """
+            domain Demo
+
+            Root: entity key(Id) {
+              Id: Text
+              Name: Text default("")
+              children: many Child
+              other: Other optional
+              Rename: action { assign Name to "renamed" }
+              TouchOther: action { invoke other.Change }
+            }
+
+            Child: entity key(Id) {
+              Id: Text
+              root: Root
+              flag: Boolean default(false)
+              Draft: stage {
+                Publish: action { transition to Published }
+              }
+              Published: stage { }
+            }
+
+            Other: entity key(Id) {
+              Id: Text
+              Name: Text default("")
+              Change: action { assign Name to "changed" }
+            }
+
+            Watcher: entity {
+              seen: Boolean default(false)
+              child: Child optional
+              when child Published { assign seen to true }
+            }
+            """);
+        if (!dsl.Success)
+            throw new InvalidOperationException(string.Join("; ", dsl.Findings.Select(f => f.Message).Concat([dsl.Summary])));
+
+        var response = McpTestTools.Query.GetDomainAnalysis(sessionId);
+        await Assert.That(response.Success).IsTrue();
+        var data = (AnalysisData)response.Data!;
+        var group = data.CommitGroups!.Single(g => g.CommitGroup == "inline:Demo.Root.Published");
+        await Assert.That(group.ProducerEntityName).IsEqualTo("Child");
+        await Assert.That(group.ProducerAggregateRoot).IsEqualTo("Root");
+        await Assert.That(group.CrossesAggregateBoundary).IsTrue();
+        await Assert.That(group.MemberObservables!.Single().ProducerEntityName).IsEqualTo("Child");
+        await Assert.That(group.CrossAggregateWrites!.Single().TargetEntityName).IsEqualTo("Watcher");
+
+        var writes = data.ActionWrites!;
+        var rename = writes.Single(w => w.EntityName == "Root" && w.ActionName == "Rename");
+        await Assert.That(rename.CrossesAggregateBoundary).IsFalse();
+        await Assert.That(rename.Writes.Single().EntityName).IsEqualTo("Root");
+        var touchOther = writes.Single(w => w.EntityName == "Root" && w.ActionName == "TouchOther");
+        await Assert.That(touchOther.CrossesAggregateBoundary).IsTrue();
+        await Assert.That(touchOther.Writes.Single().EntityName).IsEqualTo("Other");
+
+        var overview = (DomainOverviewData)McpTestTools.Query.GetDomainOverview(sessionId).Data!;
+        await Assert.That(overview.CommitGroups!.Single(g => g.CommitGroup == "inline:Demo.Root.Published")
+            .CrossesAggregateBoundary).IsTrue();
+        await Assert.That(overview.ActionWrites!.Any(w => w.ActionName == "TouchOther" && w.CrossesAggregateBoundary)).IsTrue();
+
+        var json = JsonSerializer.Serialize(response);
+        await Assert.That(json).Contains("\"producerAggregateRoot\":\"Root\"");
+        await Assert.That(json).Contains("\"crossesAggregateBoundary\":true");
+        await Assert.That(json).Contains("\"crossAggregateWrites\":[");
+        await Assert.That(json).Contains("\"actionWrites\":[");
+    }
+
 }

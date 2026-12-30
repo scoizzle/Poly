@@ -544,6 +544,40 @@ public class CSharpWriterUnitTests {
         await Assert.That(printed).DoesNotContain("const ");
     }
     [Test]
+    public async Task Write_Generated_NegatedNullableEquality_KeepsCastOperandParentheses() {
+        var compare = new Equal(
+            new Member(new Variable("x"), "City"),
+            new Constant("Metropolis"));
+        var cast = new TypeCast(new Not(compare), new OptionalTypeReference(TypeReference.To(typeof(bool))));
+
+        var printed = new CSharpWriter(simplifyGenerated: true).Write(new Return(cast));
+
+        await Assert.That(printed).Contains("(bool?)(x.City != \"Metropolis\")");
+    }
+
+    [Test]
+    public async Task Write_Generated_DoubleNegationOfLooseOperand_KeepsPrefixParentheses() {
+        var loose = new And(new Variable("a"), new Variable("b"));
+        var printed = new CSharpWriter(simplifyGenerated: true).Write(
+            new Return(new Not(new Not(new Not(loose)))));
+        await Assert.That(printed).Contains("!(a && b)");
+
+        var cast = new TypeCast(new Not(new Not(loose)), TypeReference.To(typeof(bool)));
+        var castPrinted = new CSharpWriter(simplifyGenerated: true).Write(new Return(cast));
+        await Assert.That(castPrinted).Contains("(bool)(a && b)");
+    }
+
+    [Test]
+    public async Task Write_Generated_NegatedEqualityAsBinaryOperand_KeepsParentheses() {
+        var inner = new Not(new Equal(new Variable("b"), new Variable("c")));
+        var outer = new Equal(new Variable("a"), inner);
+
+        var printed = new CSharpWriter(simplifyGenerated: true).Write(new Return(outer));
+
+        await Assert.That(printed).Contains("a == (b != c)");
+    }
+
+    [Test]
     public async Task Write_Generated_CollectionNamesInferTheirUsing() {
         var unit = new CompilationUnitNode([], "Demo", [
             new TypeDefinitionNode("Bag", Fields: [

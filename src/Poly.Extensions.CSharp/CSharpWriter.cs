@@ -1653,6 +1653,7 @@ public sealed class CSharpWriter {
                     && cast.Operand is NullForgiving forgiving)
                     return Expr(new TypeCast(forgiving.Operand, cast.TargetTypeReference));
                 var operand = Expr(cast.Operand);
+                var printedOperand = PrintedNode(cast.Operand);
                 var type = TypeText(cast.TargetTypeReference);
                 if (_memberNameMap is not null
                     && cast.Operand is Member { Value: ThisReference }
@@ -1666,11 +1667,11 @@ public sealed class CSharpWriter {
                     && CastOfSignedOperandIsSubtraction(type))
                     operand = "(" + operand + ")";
                 // (Func<int>)(x => x + 1): without the brackets the cast takes `(x)`.
-                else if (cast.Operand is Lambda)
+                else if (printedOperand is Lambda)
                     operand = "(" + operand + ")";
                 // A cast is a unary operator: `(long)a + b` casts only `a`. A looser operand needs brackets.
-                else if (cast.Operand is not Conditional
-                    && (BinaryNodePrecedence(cast.Operand) < 10 || cast.Operand is TypeIs or TypeAs or Assignment or ThrowExpression))
+                else if (printedOperand is not Conditional
+                    && (BinaryNodePrecedence(printedOperand) < 10 || printedOperand is TypeIs or TypeAs or Assignment or ThrowExpression))
                     operand = "(" + operand + ")";
                 return "(" + type + ")" + operand;
             case TypeIs typeIs:
@@ -2048,11 +2049,12 @@ public sealed class CSharpWriter {
     private string BinaryOperand(Node node, string op, bool isRight) {
         if (isRight && op.Trim() is "/" or "%" && NonConstantZeroDivisor(node) is { } zero)
             return zero;
-        if (node is Coalesce or Conditional or Assignment or Lambda)
+        var printed = PrintedNode(node);
+        if (printed is Coalesce or Conditional or Assignment or Lambda)
             return "(" + Expr(node) + ")";
 
         var parentPrec = BinaryOpPrecedence(op);
-        var childPrec = BinaryNodePrecedence(node);
+        var childPrec = BinaryNodePrecedence(printed);
         var trimmed = op.Trim();
         var sameRank = childPrec == parentPrec;
         // Left-assoc: parenthesize a same-rank right child (`a << (b << c)`).
@@ -2118,15 +2120,33 @@ public sealed class CSharpWriter {
             : "(" + text + ")";
     }
 
-    private static bool IsWithTargetPrimaryOrUnary(Node node) => node is
+    private bool IsWithTargetPrimaryOrUnary(Node node) => PrintedNode(node) is
         Constant or Variable or Parameter or ThisReference or Member or IndexAccess or Invoke
         or New or NewArray or TypeOf or Default or Await or NullForgiving or TypeCast
         or UnaryMinus or Not or BitwiseNot or Lambda;
 
-    private static bool BindsTighterThanAPrefix(Node node) => node is
+    private bool BindsTighterThanAPrefix(Node node) => PrintedNode(node) is
         Constant or Variable or Parameter or ThisReference or Member or IndexAccess or Invoke
         or New or TypeCast or TypeIs or TypeAs or Await or NullForgiving or Default
         or UnaryMinus or Not or BitwiseNot;
+
+    /// <summary>
+    /// The node whose form <see cref="Expr"/> actually prints under simplification: a
+    /// <c>Not</c> that rewrites to <c>!=</c>/<c>==</c> or unwraps a doubled negation prints as a
+    /// binary comparison or as its inner node, so precedence and prefix parentheses follow the
+    /// printed shape, not the original <c>Not</c>.
+    /// </summary>
+    private Node PrintedNode(Node node) {
+        if (!_simplifyGenerated)
+            return node;
+        return node switch {
+            Not { Value: Not inner } => PrintedNode(inner.Value),
+            Not { Value: Equal equal } => new NotEqual(equal.LeftHandValue, equal.RightHandValue),
+            Not { Value: NotEqual notEqual } => new Equal(notEqual.LeftHandValue, notEqual.RightHandValue),
+            TypeCast { IsTypeAnnotation: true } annotation => PrintedNode(annotation.Operand),
+            _ => node,
+        };
+    }
 
     /// <summary>A callee that is not a primary expression needs brackets, and a lambda needs more:
     /// a lambda has no type until something gives it one, so it prints as a cast to the delegate
@@ -2184,23 +2204,26 @@ public sealed class CSharpWriter {
     /// or throw expression all print at or below the printed form's own parens; only
     /// primary/postfix forms — and forms that already print enclosed in parentheses —
     /// bind at primary precedence.</summary>
-    private static int ExpressionPrecedence(Node node) => node switch {
-        UnaryMinus or Not or BitwiseNot or TypeCast or Await => 90,
-        Multiply or Divide or Modulo or Add or Subtract or ShiftLeft or ShiftRight
-            or LessThan or LessThanOrEqual or GreaterThan or GreaterThanOrEqual
-            or Equal or NotEqual or BitwiseAnd or BitwiseOr or BitwiseXor
-            or And or Or or Coalesce or Conditional => BinaryNodePrecedence(node) + 80,
-        TypeIs or TypeAs or IsPattern => 86,
-        Assignment or Lambda or ThrowExpression => 77,
-        SuspendNode suspend => ExpressionPrecedence(suspend.Inner),
-        Constant or InterpolatedString or Variable or Parameter or ThisReference or TypeOf
-            or TypeDefinitionReference or TypeReference or NamedTypeReference or OptionalTypeReference
-            or CollectionTypeReference or MapTypeReference or Default or NullForgiving or Member
-            or IndexAccess or Invoke or New or TargetTypedNew or NewArray or CollectionExpression
-            or PopCount or BaseConstructorInvocationNode or SwitchExpression
-            => PrimaryPrecedence,
-        _ => throw UnprintableError(node, "no expression form as a primary receiver"),
-    };
+    private int ExpressionPrecedence(Node node) {
+        node = PrintedNode(node);
+        return node switch {
+            UnaryMinus or Not or BitwiseNot or TypeCast or Await => 90,
+            Multiply or Divide or Modulo or Add or Subtract or ShiftLeft or ShiftRight
+                or LessThan or LessThanOrEqual or GreaterThan or GreaterThanOrEqual
+                or Equal or NotEqual or BitwiseAnd or BitwiseOr or BitwiseXor
+                or And or Or or Coalesce or Conditional => BinaryNodePrecedence(node) + 80,
+            TypeIs or TypeAs or IsPattern => 86,
+            Assignment or Lambda or ThrowExpression => 77,
+            SuspendNode suspend => ExpressionPrecedence(suspend.Inner),
+            Constant or InterpolatedString or Variable or Parameter or ThisReference or TypeOf
+                or TypeDefinitionReference or TypeReference or NamedTypeReference or OptionalTypeReference
+                or CollectionTypeReference or MapTypeReference or Default or NullForgiving or Member
+                or IndexAccess or Invoke or New or TargetTypedNew or NewArray or CollectionExpression
+                or PopCount or BaseConstructorInvocationNode or SwitchExpression
+                => PrimaryPrecedence,
+            _ => throw UnprintableError(node, "no expression form as a primary receiver"),
+        };
+    }
 
     /// <summary>
     /// <c>??</c> needs a nullable left operand. The VM's coalesce is a null test on whatever the
@@ -2233,7 +2256,7 @@ public sealed class CSharpWriter {
         _analysisResult?.GetResolvedType(node)?.GetRuntimeType()
         ?? (node is Constant { Value: { } value } ? value.GetType() : null);
 
-    private static int BinaryNodePrecedence(Node node) => node switch {
+    private int BinaryNodePrecedence(Node node) => PrintedNode(node) switch {
         Multiply or Divide or Modulo => 9,
         Add or Subtract => 8,
         ShiftLeft or ShiftRight => 7,

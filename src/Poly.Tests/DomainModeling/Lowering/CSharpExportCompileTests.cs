@@ -658,6 +658,29 @@ public sealed class CSharpExportCompileTests {
         await Assert.That(text).Contains("public record OrderDto");
     }
 
+    /// <summary>F10 follow-up: a negated optional equality policy in a projected query prints its nullable cast
+    /// over a parenthesized comparison, not a bare <c>!=</c> whose cast would bind only to the left operand.</summary>
+    [Test]
+    public async Task ExportHost_NegatedOptionalEqualityPolicy_PrintsCompilableNullableProjection() {
+        var e = ExportHost("""
+            domain NullCase
+            uses sqlite
+
+            Acct: entity key(Id) {
+              Id: Text unique prefixed("acc_")
+              city: Text optional
+              Urban: policy { city == "Metropolis" }
+              NotUrban: policy { not (city == "Metropolis") }
+            }
+            """);
+
+        await Assert.That(e.Diagnostics).IsEmpty();
+        var handlers = e.Files.Single(f => f.FileName == "NullCaseHandlers.cs").Source;
+        await Assert.That(handlers).Contains(
+            "(bool?)(Microsoft.EntityFrameworkCore.EF.Functions.Collate(x.City, \"BINARY\") != \"Metropolis\")");
+        await Assert.That(handlers).DoesNotContain("(bool?)Microsoft.EntityFrameworkCore.EF.Functions.Collate");
+    }
+
     /// <summary>#1563: value records use deterministic defaults instead of <c>= default!</c>, keep enum members nullable,
     /// and spell members with the shared PascalCase contract shape.</summary>
     [Test]

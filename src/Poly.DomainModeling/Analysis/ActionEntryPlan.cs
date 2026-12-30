@@ -199,6 +199,11 @@ internal static class ActionEntryPlanFacts {
             entity, action, domain, analysis, expression, parameters, DomainEnums.ByName(domain));
     }
 
+    internal static bool IsClientOnlyArgumentGuard(
+        Entity entity, Action action, Domain domain, INodeMetadataProvider analysis, DomainExpression expression,
+        IReadOnlySet<string> parameters, IReadOnlyDictionary<string, EnumType> enums) =>
+        IsClientOnlyArgumentExpression(entity, action, domain, analysis, expression, parameters, enums);
+
     private static bool IsClientOnlyArgumentExpression(
         Entity entity, Action action, Domain domain, INodeMetadataProvider analysis, DomainExpression expression,
         IReadOnlySet<string> parameters, IReadOnlyDictionary<string, EnumType> enums) {

@@ -21,7 +21,17 @@ internal static class ActionAggregateFactPlanner {
         ArgumentNullException.ThrowIfNull(entity);
         ArgumentNullException.ThrowIfNull(action);
         ArgumentNullException.ThrowIfNull(analysis);
-        return new Planner(domain, entity, action, analysis).Plan();
+        return new Planner(domain, entity, action, analysis, vacuous: null).Plan();
+    }
+
+    internal static (IReadOnlyList<ActionAggregateFact> Candidates, IReadOnlySet<DomainExpression> VacuousGuardOperands)
+        CandidatesAndVacuous(Domain domain, Entity entity, Action action, INodeMetadataProvider analysis) {
+        ArgumentNullException.ThrowIfNull(domain);
+        ArgumentNullException.ThrowIfNull(entity);
+        ArgumentNullException.ThrowIfNull(action);
+        ArgumentNullException.ThrowIfNull(analysis);
+        var vacuous = new VacuityScan(domain, entity, action, analysis).Scan();
+        return (new Planner(domain, entity, action, analysis, vacuous).Plan(), vacuous);
     }
 
     internal static IReadOnlySet<DomainExpression> VacuousGuardOperands(
@@ -155,7 +165,9 @@ internal static class ActionAggregateFactPlanner {
         Opaque,
     }
 
-    private sealed class Planner(Domain domain, Entity entity, Action action, INodeMetadataProvider analysis) {
+    private sealed class Planner(
+        Domain domain, Entity entity, Action action, INodeMetadataProvider analysis,
+        IReadOnlySet<DomainExpression>? vacuous) {
         private readonly List<DomainExpression> _order = [];
         private readonly HashSet<DomainExpression> _candidates = new(Poly.Interpretation.ReferenceEqualityComparer.Instance);
         private readonly HashSet<DomainExpression> _disqualified = new(Poly.Interpretation.ReferenceEqualityComparer.Instance);
@@ -173,7 +185,7 @@ internal static class ActionAggregateFactPlanner {
                 || (DomainAccess.WorkspaceDomainApi(domain) && StatelessActionFacts.IsStateless(domain, entity, action))
                 || HasSelfTypedCollection(entity))
                 return [];
-            _vacuous = new VacuityScan(domain, entity, action, analysis).Scan();
+            _vacuous = vacuous ?? new VacuityScan(domain, entity, action, analysis).Scan();
             _mutated = MutatedRelationships(action.Effects, transitionsMutateNothing: true);
             // A transition runs the stages' entry and exit effects inline: what they change is changed after entry too.
             if (_mutated is not null && ContainsTransition(action.Effects)) {

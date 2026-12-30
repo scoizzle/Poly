@@ -39,17 +39,21 @@ internal sealed class ActionEntryPlanPass : INodeAnalyzer {
             return;
         }
 
+        var enums = DomainEnums.ByName(domain);
+        var valueTypes = ValueTypeLookup(domain);
         DomainAnalysis.ForEachEntity(domain, entity => {
             foreach (var action in entity.Actions)
-                Publish(context, domain, entity, action);
+                Publish(context, domain, entity, action, enums, valueTypes);
             foreach (var stage in entity.Stages)
                 foreach (var action in stage.Actions)
-                    Publish(context, domain, entity, action);
+                    Publish(context, domain, entity, action, enums, valueTypes);
         });
     }
 
     private static void Publish(
-        AnalysisContext context, Domain domain, Entity entity, Action action) {
+        AnalysisContext context, Domain domain, Entity entity, Action action,
+        IReadOnlyDictionary<string, EnumType> enums,
+        IReadOnlyDictionary<string, Poly.DomainModeling.Ontology.ValueType> valueTypes) {
         var invariants = context.RequireMetadata<ActionInvariantMetadata>(action);
         var capability = context.RequireMetadata<ActionCapabilityMetadata>(action).View;
         var structure = context.RequireMetadata<EntityStructureMetadata>(entity);
@@ -58,9 +62,16 @@ internal sealed class ActionEntryPlanPass : INodeAnalyzer {
         var stageEnumTypeName = structure.HasStages ? structure.StageEnumTypeName : null;
         var outcome = new PlanBuilder(
             context, domain, entity, action, invariants, capability, ownership,
-            stageName, stageEnumTypeName).Build();
+            stageName, stageEnumTypeName, enums, valueTypes).Build();
         context.SetMetadata(action, new ActionEntryPlanMetadata(outcome));
     }
+
+    private static Dictionary<string, Poly.DomainModeling.Ontology.ValueType> ValueTypeLookup(Domain domain) =>
+        domain.Types.OfType<Poly.DomainModeling.Ontology.ValueType>()
+            .Concat(domain.ImportedContracts.SelectMany(contract => contract.Types)
+                .OfType<Poly.DomainModeling.Ontology.ValueType>())
+            .GroupBy(type => type.Name, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
 
     private sealed class PlanBuilder(
         INodeMetadataProvider analysis,
@@ -71,7 +82,9 @@ internal sealed class ActionEntryPlanPass : INodeAnalyzer {
         ActionCapabilityView capability,
         OwnershipAggregateMetadata ownership,
         string? stageName,
-        string? stageEnumTypeName) {
+        string? stageEnumTypeName,
+        IReadOnlyDictionary<string, EnumType> enums,
+        IReadOnlyDictionary<string, Poly.DomainModeling.Ontology.ValueType> valueTypes) {
         public ActionEntryPlan Build() {
             var requiredReferences = action.Parameters
                 .Where(parameter => ActionEntryPlanFacts.NeedsRequiredReferenceEntryGuard(parameter, domain, analysis))
@@ -79,7 +92,7 @@ internal sealed class ActionEntryPlanPass : INodeAnalyzer {
             var requiredGuards = requiredReferences
                 .Select(parameter => ActionEntryPlanFacts.RequiredReferenceGuard(entity, action, parameter))
                 .ToList();
-            var valuePayloadNodes = HasCyclicValuePayload(domain, action)
+            var valuePayloadNodes = HasCyclicValuePayload(valueTypes, action)
                 ? []
                 : ValuePayloadGuardWriter.ValidationGuards(entity, action, domain, analysis);
             var hasValuePayload = valuePayloadNodes.Count > 0;
@@ -88,24 +101,29 @@ internal sealed class ActionEntryPlanPass : INodeAnalyzer {
                 entryGuards.Add(ActionEntryPlanFacts.ValuePayloadGuard(entity, action));
             entryGuards.AddRange(requiredGuards);
 
-            var actionPolicyGuards = action.Policies
-                .Select(policy => ActionEntryPlanFacts.PolicyGuard(
-                    entity, action, policy, ActionEntryGuardKind.Policy,
-                    ActionEntryPlanFacts.IsClientOnlyArgumentGuard(
-                        entity, action, domain, analysis, policy.Expression)))
-                .ToList();
-            var leadingClient = new List<bool>();
+            var actionParameters = action.Parameters.Select(static parameter => parameter.Name)
+                .ToHashSet(StringComparer.Ordinal);
+            var actionPolicyGuards = new List<ActionEntryGuard>();
+            var actionPolicyClientOnly = new List<bool>();
             foreach (var policy in action.Policies) {
-                if (!ActionEntryPlanFacts.IsClientOnlyArgumentGuard(
-                        entity, action, domain, analysis, policy.Expression))
-                    break;
-                leadingClient.Add(true);
+                var isClientOnly = ActionEntryPlanFacts.IsClientOnlyArgumentGuard(
+                    entity, action, domain, analysis, policy.Expression, actionParameters, enums);
+                actionPolicyClientOnly.Add(isClientOnly);
+                actionPolicyGuards.Add(ActionEntryPlanFacts.PolicyGuard(
+                    entity, action, policy, ActionEntryGuardKind.Policy, isClientOnly));
             }
+            var leadingClientCount = 0;
+            while (leadingClientCount < actionPolicyClientOnly.Count && actionPolicyClientOnly[leadingClientCount])
+                leadingClientCount++;
+            var hasEntityReferenceParameter = action.Parameters.Any(parameter =>
+                ActionEntryPlanFacts.IsEntityReferenceParameter(parameter, domain, analysis));
 
             var validationWithoutGate = BuildValidation(
-                hasStageGate: false, actionPolicyGuards, requiredReferences, valuePayloadNodes, leadingClient.Count);
+                hasStageGate: false, actionPolicyGuards, requiredReferences, valuePayloadNodes,
+                leadingClientCount, actionParameters, hasEntityReferenceParameter);
             var validationWithGate = BuildValidation(
-                hasStageGate: true, actionPolicyGuards, requiredReferences, valuePayloadNodes, leadingClient.Count);
+                hasStageGate: true, actionPolicyGuards, requiredReferences, valuePayloadNodes,
+                leadingClientCount, actionParameters, hasEntityReferenceParameter);
 
             var postconditions = analysis.GetMetadata<ActionPostconditionMetadata>(action)?.Postconditions ?? [];
             var hoists = postconditions
@@ -129,7 +147,7 @@ internal sealed class ActionEntryPlanPass : INodeAnalyzer {
                         stagePolicyGuards.Add(ActionEntryPlanFacts.PolicyGuard(
                             entity, action, policy, ActionEntryGuardKind.StagePolicy,
                             ActionEntryPlanFacts.IsClientOnlyArgumentGuard(
-                                entity, action, domain, analysis, policy.Expression),
+                                entity, action, domain, analysis, policy.Expression, actionParameters, enums),
                             stage.Name));
                     }
                 }
@@ -178,8 +196,7 @@ internal sealed class ActionEntryPlanPass : INodeAnalyzer {
                          .Distinct(StringComparer.Ordinal))
                 combinedConstraints[name] = invariants.CombinedConstraints(entity, name);
 
-            var candidates = ActionAggregateFactPlanner.Candidates(domain, entity, action, analysis);
-            var vacuous = ActionAggregateFactPlanner.VacuousGuardOperands(domain, entity, action, analysis);
+            var (candidates, vacuous) = ActionAggregateFactPlanner.CandidatesAndVacuous(domain, entity, action, analysis);
             var mutated = ActionAggregateFactPlanner.EffectMutatedRelationships(action.Effects);
             return new ActionEntryPlan(
                 entity,
@@ -205,12 +222,8 @@ internal sealed class ActionEntryPlanPass : INodeAnalyzer {
                 combinedConstraints);
         }
 
-        private static bool HasCyclicValuePayload(Domain domain, Action action) {
-            var valueTypes = domain.Types.OfType<Poly.DomainModeling.Ontology.ValueType>()
-                .Concat(domain.ImportedContracts.SelectMany(contract => contract.Types)
-                    .OfType<Poly.DomainModeling.Ontology.ValueType>())
-                .GroupBy(type => type.Name, StringComparer.Ordinal)
-                .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+        private static bool HasCyclicValuePayload(
+            IReadOnlyDictionary<string, Poly.DomainModeling.Ontology.ValueType> valueTypes, Action action) {
             var visiting = new HashSet<string>(StringComparer.Ordinal);
             var visited = new HashSet<string>(StringComparer.Ordinal);
 
@@ -241,19 +254,17 @@ internal sealed class ActionEntryPlanPass : INodeAnalyzer {
             IReadOnlyList<ActionEntryGuard> actionPolicyGuards,
             IReadOnlyList<Property> requiredReferences,
             IReadOnlyList<Node> valuePayloadNodes,
-            int clientOnlyPrefix) {
+            int clientOnlyPrefix,
+            IReadOnlySet<string> actionParameters,
+            bool hasEntityRef) {
             var leadingCount = hasStageGate ? 0 : clientOnlyPrefix;
             var hasEntry = valuePayloadNodes.Count > 0 || requiredReferences.Count > 0;
             var hasClient = leadingCount > 0;
-            var hasEntityRef = action.Parameters.Any(parameter =>
-                ActionEntryPlanFacts.IsEntityReferenceParameter(parameter, domain, analysis));
             var separate = hasEntry && hasClient && hasEntityRef;
             var primaryBefore = !(hasEntityRef && hasClient && !hasEntry);
             var parameterNames = new List<string>();
             var hasPrimary = hasEntry || hasClient;
             if (hasPrimary) {
-                var actionParameters = action.Parameters.Select(static parameter => parameter.Name)
-                    .ToHashSet(StringComparer.Ordinal);
                 var referenced = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var guard in valuePayloadNodes)
                     CollectNodeParameters(guard, actionParameters, referenced);

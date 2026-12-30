@@ -322,9 +322,10 @@ internal static class InspectService {
 
     private static InspectOutcome DescribeProperty(ElementRef element, Property property) {
         var constraints = DomainPresentation.Constraints(property);
-        var summary = $"Property '{element.Name}' on entity '{element.Entity}': {property.Type.TypeName}"
+        var typeName = DomainPresentation.TypeReference(property.Type);
+        var summary = $"Property '{element.Name}' on entity '{element.Entity}': {typeName}"
             + (constraints is null ? "" : $" ({constraints})") + ".";
-        return Ok(element, summary, e => e with { Type = property.Type.TypeName, Constraints = constraints });
+        return Ok(element, summary, e => e with { Type = typeName, Constraints = constraints });
     }
 
     private static InspectOutcome DescribeEnum(ElementRef element, EnumType enumType) {
@@ -346,9 +347,10 @@ internal static class InspectService {
 
     private static InspectOutcome DescribeFunction(ElementRef element, DomainFunction function) {
         var parameters = function.Parameters.Select(static p => p.Name).ToList();
-        var signature = string.Join(", ", function.Parameters.Select(static p => $"{p.Name}: {p.Type.TypeName}"));
-        var summary = $"Function '{element.Name}({signature})': {function.ReturnType.TypeName}.";
-        return Ok(element, summary, e => e with { Parameters = parameters, ReturnType = function.ReturnType.TypeName });
+        var signature = string.Join(", ", function.Parameters.Select(static p => $"{p.Name}: {DomainPresentation.TypeReference(p.Type)}"));
+        var returnType = DomainPresentation.TypeReference(function.ReturnType);
+        var summary = $"Function '{element.Name}({signature})': {returnType}.";
+        return Ok(element, summary, e => e with { Parameters = parameters, ReturnType = returnType });
     }
 
     // ── Kinds whose detail needs the analysis ───────────────────
@@ -411,7 +413,7 @@ internal static class InspectService {
         if (element.Stage is not null)
             sb.Append($" in stage '{element.Stage}'");
         if (action.Parameters.Count > 0)
-            sb.Append($" with parameters: {string.Join(", ", action.Parameters.Select(static p => $"{p.Name}: {p.Type.TypeName}"))}");
+            sb.Append($" with parameters: {string.Join(", ", action.Parameters.Select(static p => $"{p.Name}: {DomainPresentation.TypeReference(p.Type)}"))}");
         sb.Append($", {action.Effects.Count} effect(s), {action.Policies.Count} guard(s).");
         if (transitionTargets.Count > 0)
             sb.Append($" Transitions to: {string.Join(", ", transitionTargets)}.");

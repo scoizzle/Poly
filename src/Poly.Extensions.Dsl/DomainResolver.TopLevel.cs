@@ -85,6 +85,14 @@ public sealed partial class DomainResolver {
         if (Current.Kind != TokenKind.Identifier || !PeekIs(TokenKind.Colon))
             return false;
         var kindTok = Peek(2);
+        if (Peek(3).Kind == TokenKind.Entity
+            || (Peek(3).Kind == TokenKind.LBrace
+                && !(kindTok.Kind == TokenKind.Identifier && kindTok.TextEquals("value"))))
+            return false; // typo like `X: entiy {` or removed `X: Base entity`
+        if (kindTok.Kind is TokenKind.Text or TokenKind.NumberType or TokenKind.BooleanType) {
+            ParseNamedConstrainedType(changes);
+            return true;
+        }
         if (kindTok.Kind != TokenKind.Identifier)
             return false;
         switch (kindTok.Name()) {
@@ -109,8 +117,40 @@ public sealed partial class DomainResolver {
                     "'when <relationship> <Stage> [as peer] { ... }'.",
                     Current.Line, Current.Col);
             default:
-                return false;
+                if (_unsupportedKeywords.Contains(kindTok.Name()) || kindTok.TextEquals("enum")
+                    || kindTok.TextEquals("entity") || kindTok.TextEquals("action")
+                    || kindTok.TextEquals("stage") || kindTok.TextEquals("policy")
+                    || kindTok.TextEquals("function"))
+                    return false;
+                ParseNamedConstrainedType(changes);
+                return true;
         }
+    }
+
+    /// <summary>
+    /// <c>Name: Type [facets]</c> — a top-level named constrained scalar type.
+    /// </summary>
+    private void ParseNamedConstrainedType(List<DomainChange> changes, Visibility visibility = Visibility.Internal) {
+        // Callers tested `Identifier Colon` (or `public Identifier Colon`) before entering.
+        var name = Current.Name();
+        Advance(); // name
+        Advance(); // ':'
+        ParseNamedConstrainedTypeAfterColon(changes, name, visibility);
+    }
+
+    private void ParseNamedConstrainedTypeAfterColon(
+        List<DomainChange> changes, string name, Visibility visibility) {
+        var baseType = ParseTypeReference();
+        var baseHint = TypeHint(baseType);
+        _namedTypeBaseNames[name] = baseHint;
+        var constraints = new List<Constraint>();
+        while (IsConstraint(Current.Kind) || IsPrefixedConstraint()) {
+            var constraint = ParseConstraint(baseHint);
+            if (constraint is not null)
+                constraints.Add(constraint);
+        }
+        RejectRetiredRequiredWord();
+        changes.Add(new AddNamedConstrainedTypeChange(name, baseType, constraints, visibility));
     }
 
     /// <summary>
@@ -232,11 +272,11 @@ public sealed partial class DomainResolver {
         ParseCommaList($"function '{name}' parameter list", () => {
             var parameterName = ExpectIdentifier(TokenKind.Identifier, "parameter name");
             Expect(TokenKind.Colon);
-            var parameterType = ParseTypeName();
-            parameters.Add(new Property(parameterName, new DomainTypeReference(parameterType), []));
+            var parameterType = ParseTypeReference();
+            parameters.Add(new Property(parameterName, parameterType, []));
         });
         Expect(TokenKind.Colon);
-        var returnType = new DomainTypeReference(ParseTypeName());
+        var returnType = ParseTypeReference();
         if (Current.Kind != TokenKind.SingleEq)
             throw Error($"Expected '=' after function '{name}' return type, got '{Shown(Current)}'");
         Advance();
@@ -264,12 +304,17 @@ public sealed partial class DomainResolver {
             var propName = ExpectPropertyName();
             Expect(TokenKind.Colon);
             string typeName;
+            DomainTypeReference typeRef;
             if (IsPrimitiveType(Current.Kind)) {
                 typeName = Current.Name();
                 Advance();
+                typeRef = new DomainTypeReference(typeName);
             }
             else {
                 typeName = ExpectIdentifier(TokenKind.Identifier, "type name");
+                typeRef = Current.Kind == TokenKind.Dot
+                    ? ParsePropertyReferenceTail(typeName)
+                    : new DomainTypeReference(typeName);
             }
             var constraints = new List<Constraint>();
             while (IsConstraint(Current.Kind)) {
@@ -283,7 +328,7 @@ public sealed partial class DomainResolver {
                     constraints.Add(c);
             }
             RejectRetiredRequiredWord();
-            properties.Add(new Property(propName, new DomainTypeReference(typeName), constraints));
+            properties.Add(new Property(propName, typeRef, constraints));
         }
         Expect(TokenKind.RBrace);
         return properties;

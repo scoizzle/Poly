@@ -848,3 +848,5 @@ Poly.Extensions.Storage.QueryLoadActionPlan.FullHydrationNavigationPaths.get -> 
 Poly.Extensions.Storage.QueryLoadActionPlan.FullHydrationNavigationPaths.init -> void
 Poly.Extensions.Storage.QueryLoadActionPlan.GuardHydrationNavigationPaths.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Poly.Extensions.Storage.QueryLoadActionPlan.GuardHydrationNavigationPaths.init -> void
+Poly.Extensions.Storage.SqlGuardGuardPlan.SatisfiedAtEntry.get -> bool
+Poly.Extensions.Storage.SqlGuardGuardPlan.SatisfiedAtEntry.init -> void

@@ -124,6 +124,8 @@ public sealed record SqlGuardGuardPlan(
     Node? Predicate = null,
     SqlGuardRefusal? Refusal = null,
     IReadOnlyList<string>? HydrationNavigationPaths = null) {
+    /// <summary>True when entry validation already enforces this guard, so no SQL predicate or fallback is needed.</summary>
+    public bool SatisfiedAtEntry { get; init; }
     public bool IsLowerable => Refusal is null && Predicate is not null;
 }
 

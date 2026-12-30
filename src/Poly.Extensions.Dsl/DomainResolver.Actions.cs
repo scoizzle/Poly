@@ -21,26 +21,42 @@ public sealed partial class DomainResolver {
     /// Parses <c>(name: Type, ...)</c>. Canonical placement is after the kind:
     /// <c>Name: action (params)</c>. Also used by legacy <c>Name(params): action</c>.
     /// </summary>
-    private List<(string Name, string TypeName)> ParseActionParameterList() {
-        var list = new List<(string, string)>();
+    private List<Property> ParseActionParameterList() {
+        var list = new List<Property>();
         ParseCommaList("action parameter list", () => {
             var paramName = ExpectIdentifier(TokenKind.Identifier, "parameter name");
             Expect(TokenKind.Colon);
-            var paramType = ParseTypeName();
-            if (IsConstraint(Current.Kind))
-                throw Error(
-                    $"Action parameter '{paramName}' cannot carry a constraint " +
-                    $"('{Shown(Current)}'). Constrain the target property, or guard the assign, instead.");
-            list.Add((paramName, paramType));
+            var paramType = ParseTypeReference();
+            var constraints = Array.Empty<Constraint>();
+            if (IsConstraint(Current.Kind) || IsPrefixedConstraint()) {
+                if (!IsNamedOrReferenceType(paramType))
+                    throw Error(
+                        $"Action parameter '{paramName}' cannot carry a constraint " +
+                        $"('{Shown(Current)}'). Constrain the target property, or guard the assign, instead.");
+                var hint = TypeHint(paramType);
+                var authored = new List<Constraint>();
+                while (IsConstraint(Current.Kind) || IsPrefixedConstraint()) {
+                    var constraint = ParseConstraint(hint);
+                    if (constraint is not null)
+                        authored.Add(constraint);
+                }
+                constraints = authored.ToArray();
+            }
+            list.Add(new Property(paramName, paramType, constraints));
         });
         return list;
     }
+
+    private bool IsNamedOrReferenceType(DomainTypeReference type) =>
+        type.ReferenceOwner is not null
+        || _namedTypeNames.Contains(type.TypeName)
+        || _namedTypeBaseNames.ContainsKey(type.TypeName);
 
     private void ParseActionBody(
         string actionName,
         List<DomainChange> changes,
         string? stageName,
-        List<(string Name, string TypeName)>? preParsedParams,
+        List<Property>? preParsedParams,
         Visibility visibility = Visibility.Internal) {
         // Optional 'action' keyword. The marked form already consumed it.
         if (Current.Kind == TokenKind.Action)
@@ -56,10 +72,9 @@ public sealed partial class DomainResolver {
         InvocationResult? actionResult = null;
         if (Current.Kind == TokenKind.Arrow) {
             Advance(); // consume ->
-            var returnTypeName = ParseTypeName();
+            var returnType = ParseTypeReference();
             actionResult = new InvocationResult([
-                new InvocationResult.Member("Result",
-                    new DomainTypeReference(returnTypeName), [])
+                new InvocationResult.Member("Result", returnType, [])
             ]);
         }
 
@@ -102,11 +117,9 @@ public sealed partial class DomainResolver {
         }
 
         if (paramList is not null) {
-            foreach (var (paramName, paramType) in paramList) {
+            foreach (var parameter in paramList) {
                 changes.Add(new AddParameterToActionChange(
-                    _currentEntityName, actionName,
-                    new Property(paramName, new DomainTypeReference(paramType), []),
-                    StageName: stageName));
+                    _currentEntityName, actionName, parameter, StageName: stageName));
             }
         }
 

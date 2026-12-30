@@ -1617,3 +1617,13 @@ static Poly.Interpretation.Contracts.ContractFieldJoin.Join(System.Collections.G
 Poly.Interpretation.Contracts.ContractFieldJoinResult.Pairs.get -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Contracts.ContractFieldPair!>!
 static Poly.Interpretation.Contracts.ContractFieldComparer.Compare(Poly.Interpretation.Contracts.ContractField! local, Poly.Interpretation.Contracts.ContractField! remote, Poly.Interpretation.Contracts.IContractTypeCompatibility! compatibility, bool compareNullability = true) -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Contracts.ContractFieldDifference!>!
 static Poly.Interpretation.Contracts.ContractFieldComparer.ComparePercentType(Poly.Interpretation.Contracts.ContractField! anchored, Poly.Interpretation.Contracts.ContractField! column) -> Poly.Interpretation.Contracts.ContractFieldDifference?
+Poly.Interpretation.Contracts.ContractField.MinLength.get -> int?
+Poly.Interpretation.Contracts.ContractField.MinLength.init -> void
+Poly.Interpretation.Contracts.ContractField.RangeMinimum.get -> object?
+Poly.Interpretation.Contracts.ContractField.RangeMinimum.init -> void
+Poly.Interpretation.Contracts.ContractField.RangeMaximum.get -> object?
+Poly.Interpretation.Contracts.ContractField.RangeMaximum.init -> void
+Poly.Interpretation.Contracts.ContractField.Patterns.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.Interpretation.Contracts.ContractField.Patterns.init -> void
+Poly.Interpretation.Contracts.ContractField.EqualsValues.get -> System.Collections.Generic.IReadOnlyList<object!>!
+Poly.Interpretation.Contracts.ContractField.EqualsValues.init -> void

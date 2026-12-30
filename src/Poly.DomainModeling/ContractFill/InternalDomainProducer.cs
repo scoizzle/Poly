@@ -1,4 +1,5 @@
 using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology.Effects;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Constraints;
@@ -67,6 +68,7 @@ public sealed class InternalDomainProducer {
             Entities = MergeUniqueBy(declared.Entities, produced.Entities, static n => n),
             EntityKeys = MergeUniqueBy(declared.EntityKeys, produced.EntityKeys, static k => k.Entity),
             EntitySurfaces = MergeUniqueBy(declared.EntitySurfaces, produced.EntitySurfaces, static s => s.Entity),
+            NamedTypes = MergeUniqueBy(declared.NamedTypes, produced.NamedTypes, static n => n.Name),
             Endpoints = MergeUniqueBy(declared.Endpoints, produced.Endpoints, static e => e.Name)
         };
     }
@@ -85,12 +87,14 @@ public sealed class InternalDomainProducer {
         var endpoints = ProjectEndpoints(source);
         var entityKeys = CollectEntityKeys(source);
         var rawEntitySurfaces = CollectEntitySurfaces(source);
-        var (types, enums) = CollectSurfaceTypes(source, endpoints, entityKeys, rawEntitySurfaces);
+        var (types, enums, namedTypes) = CollectSurfaceTypes(source, endpoints, entityKeys, rawEntitySurfaces);
         var owned = new HashSet<string>(StringComparer.Ordinal);
         foreach (var type in types)
             owned.Add(type.Name);
         foreach (var enumType in enums)
             owned.Add(enumType.Name);
+        foreach (var namedType in namedTypes)
+            owned.Add(namedType.Name);
         foreach (var key in entityKeys)
             owned.Add(key.ReferenceTypeName);
         bool Owned(string? typeName) =>
@@ -116,6 +120,7 @@ public sealed class InternalDomainProducer {
             endpoints) {
             Types = types,
             Enums = enums,
+            NamedTypes = namedTypes,
             Entities = entities,
             EntityKeys = entityKeys,
             EntitySurfaces = entitySurfaces,
@@ -154,7 +159,7 @@ public sealed class InternalDomainProducer {
                 if (representative.Parameters.Count != 1)
                     continue;
 
-                var payloadType = representative.Parameters[0].Type.TypeName;
+                var payloadType = ContractTypeName(representative.Parameters[0].Type);
                 var name = exportedNameCounts[representative.Name] == 1
                     ? representative.Name
                     : $"{representative.Name}__{payloadType}";
@@ -177,7 +182,7 @@ public sealed class InternalDomainProducer {
                     TargetEntity = entity.Name,
                     ParameterName = representative.Parameters[0].Name,
                     ResultType = representative.Result.Members.Count > 0
-                        ? new DomainTypeReference(representative.Result.Members[0].Type.TypeName)
+                        ? new DomainTypeReference(ContractTypeName(representative.Result.Members[0].Type))
                         : null,
                 });
             }
@@ -265,10 +270,10 @@ public sealed class InternalDomainProducer {
                 actions.Add(new ContractEntityAction(
                     representative.Name,
                     representative.Parameters
-                        .Select(p => new ContractActionParameter(p.Name, p.Type.TypeName))
+                        .Select(p => new ContractActionParameter(p.Name, ContractTypeName(p.Type)))
                         .ToList(),
                     representative.Result.Members.Count > 0
-                        ? representative.Result.Members[0].Type.TypeName
+                        ? ContractTypeName(representative.Result.Members[0].Type)
                         : null,
                     publicOccurrences.All(o => ReadOnlyEffectClassifier.IsReadOnly(o.Action.Effects)),
                     preconditions) {
@@ -279,6 +284,7 @@ public sealed class InternalDomainProducer {
             var fields = DirectRelationshipFacts.GetProperties(source, entity, analysis: null)
                 .Select(p => new ContractEntityField(p.Name, p.Type.TypeName) {
                     IsOptional = p.Constraints.Any(constraint => constraint is OptionalConstraint),
+                    Field = ContractFieldProjection.Project(ContractNameFrom(source.Name), entity.Name, p.Name, p),
                 })
                 .ToList();
             var policies = entity.Policies
@@ -336,7 +342,7 @@ public sealed class InternalDomainProducer {
     /// exported always, and an unmarked enum whenever the surface reaches it. Primitives and
     /// contract ACL types stay name-only references (the ACL type belongs to its contract).
     /// </summary>
-    private static (IReadOnlyList<ValueType> Types, IReadOnlyList<EnumType> Enums) CollectSurfaceTypes(
+    private static (IReadOnlyList<ValueType> Types, IReadOnlyList<EnumType> Enums, IReadOnlyList<ContractNamedType> NamedTypes) CollectSurfaceTypes(
         Domain source,
         IReadOnlyList<ContractEndpoint> endpoints,
         IReadOnlyList<ContractEntityKey> entityKeys,
@@ -346,9 +352,23 @@ public sealed class InternalDomainProducer {
             .ToDictionary(t => t.Name, StringComparer.Ordinal);
         var enumTypes = source.Types.OfType<EnumType>()
             .ToDictionary(t => t.Name, StringComparer.Ordinal);
+        var publicNamedTypes = source.Types.OfType<NamedConstrainedType>()
+            .Where(t => t.Visibility == Visibility.Public)
+            .OrderBy(t => t.Name, StringComparer.Ordinal)
+            .ToList();
 
         var types = new Dictionary<string, ValueType>(StringComparer.Ordinal);
         var enums = new Dictionary<string, EnumType>(StringComparer.Ordinal);
+        var namedTypes = publicNamedTypes
+            .Select(named => {
+                var (baseTypeName, constraints) = DomainTypeReferenceResolver.EffectiveNamedType(source, named);
+                var representative = new Property(named.Name, new DomainTypeReference(baseTypeName), constraints);
+                return new ContractNamedType(
+                    named.Name,
+                    baseTypeName,
+                    ContractFieldProjection.ProjectNamedType(ContractNameFrom(source.Name), named.Name, representative));
+            })
+            .ToList();
         // A public enum is exported even when no public signature reaches it. An unmarked
         // enum stays internal unless a public signature reaches it (walked below).
         foreach (var (name, enumType) in enumTypes) {
@@ -358,6 +378,7 @@ public sealed class InternalDomainProducer {
         var pending = new Queue<string>(endpoints.Select(e => e.PayloadType.TypeName)
             .Concat(endpoints.Where(e => e.ResultType is not null).Select(e => e.ResultType!.TypeName))
             .Concat(entityKeys.SelectMany(entityKey => entityKey.KeyFields.Select(field => field.TypeName)))
+            .Concat(namedTypes.Select(named => named.BaseTypeName))
             .Concat(entitySurfaces.SelectMany(surface =>
                 surface.Fields.Select(field => field.TypeName)
                     .Concat(surface.Actions.SelectMany(action =>
@@ -382,8 +403,12 @@ public sealed class InternalDomainProducer {
 
         return (
             types.Values.OrderBy(t => t.Name, StringComparer.Ordinal).ToList(),
-            enums.Values.OrderBy(e => e.Name, StringComparer.Ordinal).ToList());
+            enums.Values.OrderBy(e => e.Name, StringComparer.Ordinal).ToList(),
+            namedTypes);
     }
+
+    private static string ContractTypeName(DomainTypeReference type) =>
+        type.NamedType ?? type.TypeName;
 
     private static void FailOnDuplicateEndpointNames(IReadOnlyList<ContractEndpoint> endpoints) {
         var duplicate = endpoints

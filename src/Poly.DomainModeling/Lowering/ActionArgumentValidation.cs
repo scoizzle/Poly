@@ -146,8 +146,11 @@ public sealed partial class DomainModuleLowering {
         Entity entity, Action action, int policyCount, Domain domain, INodeMetadataProvider analysis,
         Node actionResultType, LocalNames names, List<Node> locals) {
         var guards = new List<Node>();
-        for (var index = 0; index < policyCount; index++) {
-            var policy = action.Policies[index];
+        var entryPlan = analysis.RequireActionEntryPlan(action);
+        var ordered = entryPlan.ActionPolicyGuards.Take(policyCount).ToList();
+        foreach (var entryGuard in ordered) {
+            var policy = entryGuard.Policy
+                ?? throw new InvalidOperationException($"Policy guard '{entryGuard.GuardName}' carries no policy.");
             string message;
             string guard;
             if (policy.IsInlineGuard) {

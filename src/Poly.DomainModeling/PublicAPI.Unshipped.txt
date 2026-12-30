@@ -3613,6 +3613,7 @@ static Poly.DomainModeling.Analysis.DomainSemanticLookupExtensions.GetRelationsh
 static Poly.DomainModeling.Analysis.DomainSemanticLookupExtensions.HasCatalog(this Poly.AbstractSyntax.Analysis.INodeMetadataProvider! analysis, Poly.DomainModeling.Ontology.Domain! domain) -> bool
 static Poly.DomainModeling.Ontology.Constraints.ConstraintKinds.Of(Poly.DomainModeling.Ontology.Constraint! constraint) -> Poly.DomainModeling.Ontology.Constraints.ConstraintKind!
 static Poly.DomainModeling.Queries.DomainPresentation.Constraints(Poly.DomainModeling.Ontology.Property! property) -> string?
+static Poly.DomainModeling.Queries.DomainPresentation.TypeReference(Poly.DomainModeling.Ontology.DomainTypeReference! reference) -> string!
 *REMOVED*Poly.DomainModeling.Compile.DomainSession.Folds.get -> Poly.DomainModeling.Meaning.ExpressionFoldTable!
 *REMOVED*Poly.DomainModeling.Compile.DomainSession.Language.get -> Poly.Grammar.Language<Poly.DomainModeling.Language.DslToken, Poly.DomainModeling.Language.DslTokenKind>!
 *REMOVED*Poly.DomainModeling.Language.AppliedEdit
@@ -6409,3 +6410,126 @@ static Poly.DomainModeling.Analysis.DirectRelationshipMetadata.operator !=(Poly.
 static Poly.DomainModeling.Analysis.DirectRelationshipMetadata.operator ==(Poly.DomainModeling.Analysis.DirectRelationshipMetadata? left, Poly.DomainModeling.Analysis.DirectRelationshipMetadata? right) -> bool
 static Poly.DomainModeling.Analysis.DomainCatalogMetadata.operator !=(Poly.DomainModeling.Analysis.DomainCatalogMetadata? left, Poly.DomainModeling.Analysis.DomainCatalogMetadata? right) -> bool
 static Poly.DomainModeling.Analysis.DomainCatalogMetadata.operator ==(Poly.DomainModeling.Analysis.DomainCatalogMetadata? left, Poly.DomainModeling.Analysis.DomainCatalogMetadata? right) -> bool
+Poly.DomainModeling.Evolution.AddNamedConstrainedTypeChange.Name.get -> string!
+Poly.DomainModeling.Evolution.AddNamedConstrainedTypeChange.Name.init -> void
+Poly.DomainModeling.Evolution.AddNamedConstrainedTypeChange.BaseType.get -> Poly.DomainModeling.Ontology.DomainTypeReference!
+Poly.DomainModeling.Evolution.AddNamedConstrainedTypeChange.BaseType.init -> void
+Poly.DomainModeling.Evolution.AddNamedConstrainedTypeChange.Visibility.get -> Poly.DomainModeling.Ontology.Visibility
+Poly.DomainModeling.Evolution.AddNamedConstrainedTypeChange.Visibility.init -> void
+Poly.DomainModeling.Evolution.AddNamedConstrainedTypeChange
+override Poly.DomainModeling.Evolution.AddNamedConstrainedTypeChange.ToString() -> string!
+static Poly.DomainModeling.Evolution.AddNamedConstrainedTypeChange.operator !=(Poly.DomainModeling.Evolution.AddNamedConstrainedTypeChange? left, Poly.DomainModeling.Evolution.AddNamedConstrainedTypeChange? right) -> bool
+static Poly.DomainModeling.Evolution.AddNamedConstrainedTypeChange.operator ==(Poly.DomainModeling.Evolution.AddNamedConstrainedTypeChange? left, Poly.DomainModeling.Evolution.AddNamedConstrainedTypeChange? right) -> bool
+override Poly.DomainModeling.Evolution.AddNamedConstrainedTypeChange.GetHashCode() -> int
+override Poly.DomainModeling.Evolution.AddNamedConstrainedTypeChange.Equals(object? obj) -> bool
+override sealed Poly.DomainModeling.Evolution.AddNamedConstrainedTypeChange.Equals(Poly.DomainModeling.Evolution.DomainChange? other) -> bool
+Poly.DomainModeling.Evolution.AddNamedConstrainedTypeChange.Constraints.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Constraint!>!
+Poly.DomainModeling.Evolution.AddNamedConstrainedTypeChange.Constraints.init -> void
+Poly.DomainModeling.Evolution.AddNamedConstrainedTypeChange.Equals(Poly.DomainModeling.Evolution.AddNamedConstrainedTypeChange? other) -> bool
+override Poly.DomainModeling.Evolution.AddNamedConstrainedTypeChange.<Clone>$() -> Poly.DomainModeling.Evolution.AddNamedConstrainedTypeChange!
+Poly.DomainModeling.Evolution.AddNamedConstrainedTypeChange.Deconstruct(out string! Name, out Poly.DomainModeling.Ontology.DomainTypeReference! BaseType, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Constraint!>! Constraints, out Poly.DomainModeling.Ontology.Visibility Visibility) -> void
+Poly.DomainModeling.Analysis.EffectiveTypeMetadata.ReferenceMember.get -> string?
+Poly.DomainModeling.Analysis.EffectiveTypeMetadata.NamedType.get -> string?
+Poly.DomainModeling.Analysis.EffectiveTypeMetadata.NamedType.init -> void
+Poly.DomainModeling.Analysis.EffectiveTypeMetadata.ReferenceMember.init -> void
+Poly.DomainModeling.Analysis.EffectiveTypeMetadata.ReferenceOwner.get -> string?
+Poly.DomainModeling.Analysis.EffectiveTypeMetadata.Constraints.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Constraint!>!
+Poly.DomainModeling.Analysis.EffectiveTypeMetadata.TypeName.get -> string!
+Poly.DomainModeling.Analysis.EffectiveTypeMetadata
+override Poly.DomainModeling.Analysis.EffectiveTypeMetadata.ToString() -> string!
+static Poly.DomainModeling.Analysis.EffectiveTypeMetadata.operator !=(Poly.DomainModeling.Analysis.EffectiveTypeMetadata? left, Poly.DomainModeling.Analysis.EffectiveTypeMetadata? right) -> bool
+static Poly.DomainModeling.Analysis.EffectiveTypeMetadata.operator ==(Poly.DomainModeling.Analysis.EffectiveTypeMetadata? left, Poly.DomainModeling.Analysis.EffectiveTypeMetadata? right) -> bool
+override Poly.DomainModeling.Analysis.EffectiveTypeMetadata.GetHashCode() -> int
+override Poly.DomainModeling.Analysis.EffectiveTypeMetadata.Equals(object? obj) -> bool
+Poly.DomainModeling.Analysis.EffectiveTypeMetadata.Equals(Poly.DomainModeling.Analysis.EffectiveTypeMetadata? other) -> bool
+Poly.DomainModeling.Analysis.EffectiveTypeMetadata.<Clone>$() -> Poly.DomainModeling.Analysis.EffectiveTypeMetadata!
+Poly.DomainModeling.Analysis.EffectiveTypeMetadata.Deconstruct(out string! TypeName, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Constraint!>! Constraints, out string? NamedType, out string? ReferenceOwner, out string? ReferenceMember) -> void
+Poly.DomainModeling.Analysis.EffectiveTypeMetadata.Constraints.init -> void
+Poly.DomainModeling.Analysis.EffectiveTypeMetadata.TypeName.init -> void
+Poly.DomainModeling.Analysis.EffectiveTypeMetadata.ReferenceOwner.init -> void
+Poly.DomainModeling.Ontology.TypeResolutionIssue.Code.get -> string!
+Poly.DomainModeling.Ontology.TypeResolutionIssue.Message.get -> string!
+Poly.DomainModeling.Ontology.TypeResolutionIssue.Code.init -> void
+Poly.DomainModeling.Ontology.TypeResolutionIssue.Message.init -> void
+Poly.DomainModeling.Ontology.TypeResolutionIssue
+override Poly.DomainModeling.Ontology.TypeResolutionIssue.ToString() -> string!
+static Poly.DomainModeling.Ontology.TypeResolutionIssue.operator !=(Poly.DomainModeling.Ontology.TypeResolutionIssue? left, Poly.DomainModeling.Ontology.TypeResolutionIssue? right) -> bool
+static Poly.DomainModeling.Ontology.TypeResolutionIssue.operator ==(Poly.DomainModeling.Ontology.TypeResolutionIssue? left, Poly.DomainModeling.Ontology.TypeResolutionIssue? right) -> bool
+override Poly.DomainModeling.Ontology.TypeResolutionIssue.GetHashCode() -> int
+Poly.DomainModeling.Ontology.NamedConstrainedType.BaseType.get -> Poly.DomainModeling.Ontology.DomainTypeReference!
+Poly.DomainModeling.Ontology.NamedConstrainedType.Visibility.get -> Poly.DomainModeling.Ontology.Visibility
+override Poly.DomainModeling.Ontology.TypeResolutionIssue.Equals(object? obj) -> bool
+Poly.DomainModeling.Ontology.NamedConstrainedType.BaseType.init -> void
+Poly.DomainModeling.Ontology.NamedConstrainedType.Visibility.init -> void
+Poly.DomainModeling.Ontology.TypeResolutionIssue.Equals(Poly.DomainModeling.Ontology.TypeResolutionIssue? other) -> bool
+Poly.DomainModeling.Ontology.TypeResolutionIssue.<Clone>$() -> Poly.DomainModeling.Ontology.TypeResolutionIssue!
+Poly.DomainModeling.Ontology.TypeResolutionIssue.Deconstruct(out string! Code, out string! Message) -> void
+Poly.DomainModeling.Ontology.NamedConstrainedType
+override Poly.DomainModeling.Ontology.NamedConstrainedType.ToString() -> string!
+static Poly.DomainModeling.Ontology.NamedConstrainedType.operator !=(Poly.DomainModeling.Ontology.NamedConstrainedType? left, Poly.DomainModeling.Ontology.NamedConstrainedType? right) -> bool
+static Poly.DomainModeling.Ontology.NamedConstrainedType.operator ==(Poly.DomainModeling.Ontology.NamedConstrainedType? left, Poly.DomainModeling.Ontology.NamedConstrainedType? right) -> bool
+override Poly.DomainModeling.Ontology.NamedConstrainedType.GetHashCode() -> int
+override Poly.DomainModeling.Ontology.NamedConstrainedType.Equals(object? obj) -> bool
+override sealed Poly.DomainModeling.Ontology.NamedConstrainedType.Equals(Poly.DomainModeling.Ontology.DomainType? other) -> bool
+Poly.DomainModeling.Ontology.Contract.ContractNamedType.Name.get -> string!
+Poly.DomainModeling.Ontology.Contract.ContractNamedType.BaseTypeName.get -> string!
+Poly.DomainModeling.Ontology.Contract.ContractNamedType.Field.get -> Poly.Interpretation.Contracts.ContractField!
+Poly.DomainModeling.Ontology.Contract.ContractNamedType.BaseTypeName.init -> void
+Poly.DomainModeling.Ontology.Contract.ContractNamedType.Field.init -> void
+Poly.DomainModeling.Ontology.Contract.ContractNamedType.Name.init -> void
+Poly.DomainModeling.Ontology.Contract.ContractNamedType
+override Poly.DomainModeling.Ontology.Contract.ContractNamedType.ToString() -> string!
+Poly.DomainModeling.Ontology.NamedConstrainedType.Equals(Poly.DomainModeling.Ontology.NamedConstrainedType? other) -> bool
+override Poly.DomainModeling.Ontology.NamedConstrainedType.<Clone>$() -> Poly.DomainModeling.Ontology.NamedConstrainedType!
+static Poly.DomainModeling.Ontology.Contract.ContractNamedType.operator !=(Poly.DomainModeling.Ontology.Contract.ContractNamedType? left, Poly.DomainModeling.Ontology.Contract.ContractNamedType? right) -> bool
+Poly.DomainModeling.Ontology.NamedConstrainedType.Deconstruct(out string! Name, out Poly.DomainModeling.Ontology.DomainTypeReference! BaseType, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Constraint!>! Constraints, out Poly.DomainModeling.Ontology.Visibility Visibility) -> void
+static Poly.DomainModeling.Ontology.Contract.ContractNamedType.operator ==(Poly.DomainModeling.Ontology.Contract.ContractNamedType? left, Poly.DomainModeling.Ontology.Contract.ContractNamedType? right) -> bool
+override Poly.DomainModeling.Ontology.Contract.ContractNamedType.GetHashCode() -> int
+override Poly.DomainModeling.Ontology.Contract.ContractNamedType.Equals(object? obj) -> bool
+Poly.DomainModeling.Ontology.Contract.ContractNamedType.Equals(Poly.DomainModeling.Ontology.Contract.ContractNamedType? other) -> bool
+Poly.DomainModeling.Ontology.Contract.ContractNamedType.<Clone>$() -> Poly.DomainModeling.Ontology.Contract.ContractNamedType!
+Poly.DomainModeling.Ontology.Contract.ContractNamedType.Deconstruct(out string! Name, out string! BaseTypeName, out Poly.Interpretation.Contracts.ContractField! Field) -> void
+Poly.DomainModeling.Ontology.Property.DeclaredConstraints.init -> void
+Poly.DomainModeling.Ontology.NamedConstrainedType.NamedConstrainedType(string! Name, Poly.DomainModeling.Ontology.DomainTypeReference! BaseType, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Constraint!>! Constraints, Poly.DomainModeling.Ontology.Visibility Visibility = Poly.DomainModeling.Ontology.Visibility.Internal) -> void
+override Poly.DomainModeling.Ontology.NamedConstrainedType.Children.get -> System.Collections.Generic.IEnumerable<Poly.AbstractSyntax.Node!>!
+Poly.DomainModeling.Ontology.DomainTypeReference.NamedType.get -> string?
+Poly.DomainModeling.Ontology.DomainTypeReference.NamedType.init -> void
+Poly.DomainModeling.Ontology.TypeResolutionIssue.TypeResolutionIssue(string! Code, string! Message) -> void
+Poly.DomainModeling.Ontology.Property.DeclaredConstraints.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Constraint!>?
+Poly.DomainModeling.Ontology.DomainTypeReference.ReferenceMember.get -> string?
+Poly.DomainModeling.Ontology.DomainTypeReference.ReferenceOwner.init -> void
+Poly.DomainModeling.Ontology.DomainTypeReference.ReferenceMember.init -> void
+Poly.DomainModeling.Ontology.DomainTypeReference.ReferenceOwner.get -> string?
+Poly.DomainModeling.Ontology.DomainTypeReference.Issue.get -> Poly.DomainModeling.Ontology.TypeResolutionIssue?
+Poly.DomainModeling.Ontology.DomainTypeReference.Issue.init -> void
+Poly.DomainModeling.Ontology.DomainTypeReference.IsPropertyReference.get -> bool
+Poly.DomainModeling.Ontology.Contract.ImportedContract.NamedTypes.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Contract.ContractNamedType!>!
+Poly.DomainModeling.Ontology.Contract.ImportedContract.NamedTypes.init -> void
+Poly.DomainModeling.Ontology.Effects.InvocationResult.Member.DeclaredConstraints.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Constraint!>?
+Poly.DomainModeling.Ontology.Effects.InvocationResult.Member.DeclaredConstraints.init -> void
+Poly.DomainModeling.Ontology.Contract.ContractEntityField.Field.get -> Poly.Interpretation.Contracts.ContractField?
+Poly.DomainModeling.Ontology.Contract.ContractEntityField.Field.init -> void
+Poly.DomainModeling.Ontology.Contract.ContractNamedType.ContractNamedType(string! Name, string! BaseTypeName, Poly.Interpretation.Contracts.ContractField! Field) -> void
+Poly.DomainModeling.Analysis.EffectiveTypeMetadata.EffectiveTypeMetadata(string! TypeName, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Constraint!>! Constraints, string? NamedType = null, string? ReferenceOwner = null, string? ReferenceMember = null) -> void
+Poly.DomainModeling.Evolution.EvolutionBuilder.AddNamedConstrainedType(string! name, Poly.DomainModeling.Ontology.DomainTypeReference! baseType, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Constraint!>! constraints, Poly.DomainModeling.Ontology.Visibility visibility = Poly.DomainModeling.Ontology.Visibility.Internal) -> Poly.DomainModeling.Evolution.EvolutionBuilder!
+Poly.DomainModeling.Evolution.AddImportedContractChange.NamedTypes.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Contract.ContractNamedType!>!
+Poly.DomainModeling.Evolution.AddImportedContractChange.NamedTypes.init -> void
+Poly.DomainModeling.Evolution.AddNamedConstrainedTypeChange.AddNamedConstrainedTypeChange(string! Name, Poly.DomainModeling.Ontology.DomainTypeReference! BaseType, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Constraint!>! Constraints, Poly.DomainModeling.Ontology.Visibility Visibility = Poly.DomainModeling.Ontology.Visibility.Internal) -> void
+Poly.DomainModeling.Lowering.ConstraintRules
+const Poly.DomainModeling.Lowering.ConstraintRules.EqualsFieldPrefix = "EqualsValue" -> string!
+const Poly.DomainModeling.Lowering.ConstraintRules.MatchPatternFieldPrefix = "MatchPattern" -> string!
+const Poly.DomainModeling.Lowering.ConstraintRules.MaxLengthField = "MaxLength" -> string!
+const Poly.DomainModeling.Lowering.ConstraintRules.MaximumField = "Maximum" -> string!
+const Poly.DomainModeling.Lowering.ConstraintRules.MinLengthField = "MinLength" -> string!
+const Poly.DomainModeling.Lowering.ConstraintRules.MinimumField = "Minimum" -> string!
+const Poly.DomainModeling.Lowering.ConstraintRules.PatternFieldPrefix = "Pattern" -> string!
+static Poly.DomainModeling.Lowering.ConstraintRules.BuildRuleTypes(Poly.DomainModeling.Ontology.Domain! domain) -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.TypeDefinitionNode!>!
+static Poly.DomainModeling.Lowering.ConstraintRules.EqualsField(int index) -> string!
+static Poly.DomainModeling.Lowering.ConstraintRules.IsLocalNamedType(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Ontology.DomainTypeReference! type) -> bool
+static Poly.DomainModeling.Lowering.ConstraintRules.MatchPatternField(int index) -> string!
+static Poly.DomainModeling.Lowering.ConstraintRules.PatternField(int index) -> string!
+static Poly.DomainModeling.Lowering.ConstraintRules.RuleTypeName(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Ontology.DomainTypeReference! type, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Constraint!>! effectiveConstraints) -> string?
+Poly.DomainModeling.Analysis.ActionEntryPlan.SatisfiedEntryGuards.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.ActionEntryGuard!>!
+Poly.DomainModeling.Analysis.ActionEntryPlan.SatisfiedEntryGuards.init -> void
+Poly.DomainModeling.Analysis.ActionEntryPlan.IsSatisfiedEntryGuard(Poly.DomainModeling.Ontology.Policy! policy) -> bool
+static Poly.DomainModeling.Lowering.ConstraintRules.IsNamedStructMember(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Ontology.Property! property) -> bool

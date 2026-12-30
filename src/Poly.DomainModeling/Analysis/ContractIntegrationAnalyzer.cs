@@ -74,6 +74,13 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
             }
         }
 
+        foreach (var namedType in domain.Types.OfType<NamedConstrainedType>()) {
+            if (namedType.Visibility != Visibility.Public)
+                continue;
+            ReportUnclosedNamedType(context, domain, namedType, namedType.BaseType,
+                $"Public named type '{namedType.Name}'", "as its base type");
+        }
+
         foreach (var entity in domain.Types.OfType<Entity>()) {
             if (entity.Visibility == Visibility.Public)
                 ValidatePublicEntityInternalTargets(context, domain, entity);
@@ -178,6 +185,7 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
         DomainTypeReference typeReference,
         string subject,
         string position) {
+        ReportUnclosedNamedType(context, domain, reportNode, typeReference, subject, position);
         if (context.GetMetadata<ResolvedTypeReferenceMetadata>(typeReference)
             is not ResolvedTypeReferenceMetadata resolved)
             return;
@@ -201,6 +209,26 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
             $"Mark '{resolved.Type.Name}' public, or remove the public mark.");
     }
 
+    private static void ReportUnclosedNamedType(
+        AnalysisContext context,
+        Domain domain,
+        Node reportNode,
+        DomainTypeReference typeReference,
+        string subject,
+        string position) {
+        if (typeReference.NamedType is not { } namedName)
+            return;
+        var named = domain.Types.OfType<NamedConstrainedType>()
+            .FirstOrDefault(candidate => string.Equals(candidate.Name, namedName, StringComparison.Ordinal));
+        if (named is null || named.Visibility == Visibility.Public)
+            return;
+        ReportContractFinding(
+            context, domain, reportNode,
+            DomainModelDiagnosticCodes.PublicSurfaceNotClosed,
+            $"{subject} names internal named type '{named.Name}' {position}. " +
+            $"Mark '{named.Name}' public, or remove the public mark.");
+    }
+
     /// <summary>
     /// Reference identity, not record equality: a contract ACL value type with the same shape
     /// as a domain value type must not count as declared here.
@@ -217,6 +245,8 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
             seen[t.Name] = $"enum '{t.Name}'";
         foreach (var t in domain.Types.OfType<Entity>())
             seen[t.Name] = $"entity '{t.Name}'";
+        foreach (var t in domain.Types.OfType<NamedConstrainedType>())
+            seen[t.Name] = $"named type '{t.Name}'";
 
         foreach (var contract in domain.ImportedContracts) {
             foreach (var vt in contract.Types) {
@@ -239,6 +269,17 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
                 }
                 else {
                     seen[importedEntity] = $"contract '{contract.Name}' entity '{importedEntity}'";
+                }
+            }
+            foreach (var importedNamed in contract.NamedTypes) {
+                if (seen.TryGetValue(importedNamed.Name, out var prior)) {
+                    context.ReportError(
+                        contract,
+                        $"Named type '{importedNamed.Name}' on contract '{contract.Name}' clashes with {prior}.",
+                        DomainModelDiagnosticCodes.ContractIntegration);
+                }
+                else {
+                    seen[importedNamed.Name] = $"contract '{contract.Name}' named type '{importedNamed.Name}'";
                 }
             }
             foreach (var importedEnum in contract.Enums) {
@@ -285,6 +326,8 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
         if (contract.Enums.Any(e => string.Equals(e.Name, typeName, StringComparison.Ordinal)))
             return true;
         if (contract.EntityKeys.Any(key => string.Equals(key.ReferenceTypeName, typeName, StringComparison.Ordinal)))
+            return true;
+        if (contract.NamedTypes.Any(named => string.Equals(named.Name, typeName, StringComparison.Ordinal)))
             return true;
         return domain.Types.Any(t => string.Equals(t.Name, typeName, StringComparison.Ordinal));
     }

@@ -3,6 +3,7 @@ using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Compile;
+using Poly.DomainModeling.Lowering;
 using Poly.Extensions.Storage;
 using Poly.Extensions.CSharp;
 
@@ -161,6 +162,27 @@ public sealed partial class MinimalApiGenerator {
         DirectRelationshipFacts.TryGetProperty(_domain, entity, name, _analysis, out property);
 
     private StorageEntity GetStorageEntity(Entity entity) => _storageLookup[entity.Name];
+
+    /// <summary>The base scalar value of an entity property read; a named-typed property unwraps its struct Value.</summary>
+    internal Node PropertyValueRead(Property property, Node target) {
+        var member = (Node)new Member(target, property.Name);
+        if (!ConstraintRules.IsNamedStructMember(_domain, property))
+            return member;
+        return new Member(member, "Value");
+    }
+
+    /// <summary>
+    /// EF-translatable equality for a property against a base-scalar key/parameter. A named-typed
+    /// struct property compares against the value object (its converter makes the predicate
+    /// provider-safe); plain scalars compare directly.
+    /// </summary>
+    internal Node PropertyKeyEquality(Property property, Node row, Node keyValue) {
+        if (ConstraintRules.IsNamedStructMember(_domain, property))
+            return new Equal(
+                new Member(row, property.Name),
+                new New(new NamedTypeReference(property.Type.NamedType!), [keyValue]));
+        return new Equal(PropertyValueRead(property, row), keyValue);
+    }
 
     private AggregateEntity GetAggregateEntity(Entity entity) => _aggregateLookup[entity.Name];
 
@@ -657,7 +679,7 @@ public sealed partial class MinimalApiGenerator {
         var row = new Parameter("e");
         return new Await(new Invoke(
             new Member(set, "FirstOrDefaultAsync"),
-            new Lambda([row], new Equal(new Member(row, keyProperty.Name), keyExpr))));
+            new Lambda([row], PropertyKeyEquality(keyProperty, new Variable(row.Name), keyExpr))));
     }
 
     /// <summary><see cref="ClrTypeNode"/> with the nullable annotation (<c>T?</c>).</summary>

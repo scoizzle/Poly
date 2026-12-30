@@ -26,6 +26,9 @@ public sealed record ContractEntityAction(
 public sealed record ContractEntityField(string Name, string TypeName) {
     /// <summary>True when the producer property is optional; a direct read may yield null.</summary>
     public bool IsOptional { get; init; }
+
+    /// <summary>The exported field-level value facts (length, range, pattern, equals, nullability).</summary>
+    public Poly.Interpretation.Contracts.ContractField? Field { get; init; }
 }
 
 /// <summary>

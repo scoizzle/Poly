@@ -95,7 +95,9 @@ internal static class PolyCommand {
         }
         var seedOption = SeedOption();
         var targetOption = TargetOption();
-        var formatOption = FormatOption("Output format: text or json (default text). json prints an object with summary counts and a diagnostics array.");
+        var formatOption = FormatOption(build
+            ? "Output format: text or json (default text). json prints a JSON array with one report object per input."
+            : "Output format: text or json (default text). json prints an object with summary counts and a diagnostics array.");
         var warnOption = new Option<bool>("--warn-as-error") {
             Description = "Treat warnings as errors.",
         };

@@ -591,6 +591,21 @@ public sealed record AddValueTypeChange(
     internal override string GetDescription() => $"AddValueType({Name})";
 }
 
+/// <summary>Adds a top-level named constrained scalar type.</summary>
+public sealed record AddNamedConstrainedTypeChange(
+    string Name,
+    DomainTypeReference BaseType,
+    IReadOnlyList<Constraint> Constraints,
+    Visibility Visibility = Visibility.Internal
+) : DomainChange {
+    internal override void ApplyTo(DomainMutationContext context) {
+        var newType = new NamedConstrainedType(Name, BaseType, Constraints, Visibility);
+        AddToTypes(context, newType);
+    }
+
+    internal override string GetDescription() => $"Add named type '{Name}'";
+}
+
 public sealed record RemoveValueTypeChange(
     string Name
 ) : DomainChange {
@@ -788,10 +803,15 @@ public sealed record AddConstraintToPropertyChange(
     Constraint Constraint
 ) : DomainChange {
     internal override void ApplyTo(DomainMutationContext context) {
-        context.UpdateProperty(EntityName, PropertyName, p =>
-                p.Constraints.Any(existing => ConstraintMerge.Identical(existing, Constraint))
-                    ? p
-                    : p with { Constraints = p.Constraints.Append(Constraint).ToList() },
+        context.UpdateProperty(EntityName, PropertyName, p => {
+                var local = p.DeclaredConstraints ?? p.Constraints;
+                if (local.Any(existing => ConstraintMerge.Identical(existing, Constraint)))
+                    return p;
+                var next = local.Append(Constraint).ToList();
+                return p.DeclaredConstraints is not null
+                    ? p with { DeclaredConstraints = next }
+                    : p with { Constraints = next };
+            },
             $"Property '{PropertyName}' on Entity '{EntityName}' not found — cannot add constraint");
     }
 
@@ -804,9 +824,19 @@ public sealed record RemoveConstraintFromPropertyChange(
     Constraint Constraint
 ) : DomainChange {
     internal override void ApplyTo(DomainMutationContext context) {
-        context.UpdateProperty(EntityName, PropertyName, p => p with {
-            Constraints = p.Constraints.Where(c => !ReferenceEquals(c, Constraint)).ToList()
-        },
+        context.UpdateProperty(EntityName, PropertyName, p => {
+                if (p.DeclaredConstraints is not null)
+                    return p with {
+                        DeclaredConstraints = p.DeclaredConstraints
+                            .Where(c => !ReferenceEquals(c, Constraint) && !ConstraintMerge.Identical(c, Constraint))
+                            .ToList()
+                    };
+                return p with {
+                    Constraints = p.Constraints
+                        .Where(c => !ReferenceEquals(c, Constraint) && !ConstraintMerge.Identical(c, Constraint))
+                        .ToList()
+                };
+            },
             $"Property '{PropertyName}' on Entity '{EntityName}' not found — cannot remove constraint");
     }
 
@@ -883,7 +913,11 @@ public sealed record ChangePropertyTypeChange(
     DomainTypeReference NewType
 ) : DomainChange {
     internal override void ApplyTo(DomainMutationContext context) {
-        context.UpdateProperty(EntityName, PropertyName, p => p with { Type = NewType },
+        context.UpdateProperty(EntityName, PropertyName, p => p with {
+                Type = NewType,
+                Constraints = p.DeclaredConstraints ?? p.Constraints,
+                DeclaredConstraints = null
+            },
             $"Property '{PropertyName}' on Entity '{EntityName}' not found — cannot change type");
     }
 
@@ -1127,6 +1161,9 @@ public sealed record AddImportedContractChange(
     /// <summary>Direct-call surface per public producer entity on the imported surface.</summary>
     public IReadOnlyList<ContractEntitySurface> EntitySurfaces { get; init; } = [];
 
+    /// <summary>Public named constrained types on the seeded surface.</summary>
+    public IReadOnlyList<ContractNamedType> NamedTypes { get; init; } = [];
+
     /// <summary>Producer storage vendor deployment fact carried from the seeded surface; not part of its fingerprint.</summary>
     public string? StoreVendor { get; init; }
 
@@ -1141,6 +1178,7 @@ public sealed record AddImportedContractChange(
             Entities = Entities,
             EntityKeys = EntityKeys,
             EntitySurfaces = EntitySurfaces,
+            NamedTypes = NamedTypes,
             StoreVendor = StoreVendor,
         };
         context.ImportedContracts.Add(contract);

@@ -238,7 +238,9 @@ public sealed class ContractSurfaceFingerprintTests {
     }
 
     [Test]
-    public async Task ChangingOnlyAnInternalConstraint_DoesNotChangeFingerprint() {
+    public async Task ChangingPublicEntityFieldConstraint_ChangesFingerprint() {
+        // #1807: a public entity's exported field facts (range/length/pattern/equals) are
+        // part of the contract surface and change the digest.
         var plain = Produce("""
             domain billing
 
@@ -251,6 +253,27 @@ public sealed class ContractSurfaceFingerprintTests {
             domain billing
 
             public entity Order {
+              Total: Number range(0, 100)
+            }
+            """);
+
+        await Assert.That(bounded.Fingerprint).IsNotEqualTo(plain.Fingerprint);
+    }
+
+    [Test]
+    public async Task ChangingOnlyAnInternalConstraint_DoesNotChangeFingerprint() {
+        var plain = Produce("""
+            domain billing
+
+            Order: entity {
+              Total: Number
+            }
+            """);
+
+        var bounded = Produce("""
+            domain billing
+
+            Order: entity {
               Total: Number range(0, 100)
             }
             """);

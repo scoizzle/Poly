@@ -33,7 +33,49 @@ public sealed partial class DomainExpressionLoweringPass {
         // inside a quantifier body (the nested pass inherits ActionParameterNames).
         if (_actionParameterNames?.Contains(p.Name) == true)
             return LoweredExpression.Of(new Parameter(p.Name));
-        return LoweredExpression.Of(new Member(_currentSubject, ResolveName(p.Name)));
+        var member = (Node)new Member(_currentSubject, ResolveName(p.Name));
+        if (!_suppressNamedMemberUnwrap && TryNamedPropertyRead(p.Name, out var namedType, out var optional, out var baseType)) {
+            // A named constrained property is stored as a record struct; expression meaning,
+            // guards and SQL read the canonical base scalar. An optional slot is absent when its
+            // nullable struct is null, so it reads as a nullable base scalar.
+            if (!optional)
+                return LoweredExpression.Of(new Member(member, "Value"));
+            var optionalBase = new OptionalTypeReference(baseType);
+            return LoweredExpression.Of(new Conditional(
+                new Equal(member, new Constant(null)),
+                new TypeCast(new Constant(null), optionalBase),
+                new Member(new Member(member, "Value"), "Value")));
+        }
+        return LoweredExpression.Of(member);
+    }
+
+    private bool TryNamedPropertyRead(string name, out NamedConstrainedType namedType, out bool optional, out Node baseType) {
+        namedType = null!;
+        optional = false;
+        baseType = null!;
+        var entity = _domain.Types.OfType<Entity>().FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, _context.SourceEntityName, StringComparison.Ordinal));
+        if (entity is null
+            || !DirectRelationshipFacts.TryGetProperty(_domain, entity, name, _analysis, out var property)
+            || property.Type.NamedType is not { } namedName)
+            return false;
+        var local = _domain.Types.OfType<NamedConstrainedType>().FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, namedName, StringComparison.Ordinal));
+        if (local is null)
+            return false;
+        namedType = local;
+        optional = property.Constraints.OfType<Ontology.Constraints.OptionalConstraint>().Any();
+        baseType = DomainModuleLowering.MapDomainTypeRef(new DomainTypeReference(property.Type.TypeName), _domain, _analysis);
+        // Optional named slots stay the nullable base scalar rather than a nullable record struct.
+        return !optional;
+    }
+
+    /// <summary>Lowers an assign destination without unwrapping a named member (the target stays the struct slot).</summary>
+    internal LoweredExpression LowerAssignmentTarget(DomainExpression target, Node subject) {
+        var saved = _suppressNamedMemberUnwrap;
+        _suppressNamedMemberUnwrap = true;
+        try { return LowerExpression(target, subject); }
+        finally { _suppressNamedMemberUnwrap = saved; }
     }
 
     /// <summary>

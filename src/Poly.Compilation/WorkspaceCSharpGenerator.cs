@@ -137,6 +137,7 @@ public static class WorkspaceCSharpGenerator {
         || surface.EntityKeys.Count > 0
         || surface.EntitySurfaces.Count > 0
         || surface.Types.Count > 0
+        || surface.NamedTypes.Count > 0
         || surface.Endpoints.Count > 0;
 
     private static string ContractsProject() =>
@@ -337,6 +338,10 @@ public static class WorkspaceCSharpGenerator {
             sb.AppendLine("}");
             sb.AppendLine();
         }
+        foreach (var namedType in surface.NamedTypes.OrderBy(t => t.Name, StringComparer.Ordinal)) {
+            sb.AppendLine($"public readonly record struct {Escape(namedType.Name)}({MapType(namedType.BaseTypeName, surface.Name)} Value);");
+            sb.AppendLine();
+        }
         // Contract value and entity-reference records are small immutable payloads, so they are
         // readonly record structs: value equality/hash and no per-instance heap allocation, while
         // System.Text.Json (including nullable `T?` and `required` presence checks) and the generated
@@ -483,6 +488,8 @@ public static class WorkspaceCSharpGenerator {
                     aliases.TryAdd(enumType.Name, $"{ns}.{Escape(enumType.Name)}");
                 foreach (var valueType in surface.Types)
                     aliases.TryAdd(valueType.Name, $"{ns}.{Escape(valueType.Name)}");
+                foreach (var namedType in surface.NamedTypes)
+                    aliases.TryAdd(namedType.Name, $"{ns}.{Escape(namedType.Name)}");
                 foreach (var key in surface.EntityKeys)
                     aliases.TryAdd(key.ReferenceTypeName, $"{ns}.{Escape(key.ReferenceTypeName)}");
                 foreach (var entitySurface in surface.EntitySurfaces) {

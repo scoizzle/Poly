@@ -48,6 +48,7 @@ public sealed record ContractContribution(
                 Entities = Surface.Entities,
                 EntityKeys = Surface.EntityKeys,
                 EntitySurfaces = Surface.EntitySurfaces,
+                NamedTypes = Surface.NamedTypes,
                 StoreVendor = Surface.StoreVendor,
             },
         };

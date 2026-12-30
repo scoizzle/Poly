@@ -1,6 +1,34 @@
 namespace Poly.DomainModeling.Analysis;
 
 internal static class DomainModelDiagnosticCodes {
+    /// <summary>
+    /// A named constrained type or property reference does not target a valid scalar/enum
+    /// property or named type (unknown owner/property, navigation/collection/entity/value-object
+    /// property, or an unknown named type base).
+    /// </summary>
+    public const string InvalidTypeReference = "DMTYPE001";
+
+    /// <summary>A cyclic named-type or property-reference chain, reported with its path.</summary>
+    public const string TypeReferenceCycle = "DMTYPE002";
+
+    /// <summary>
+    /// The inherited and local value constraints of a named type or property reference have a
+    /// provably empty intersection.
+    /// </summary>
+    public const string UnsatisfiableTypeConstraints = "DMTYPE003";
+
+    /// <summary>
+    /// A named constrained type declaration uses a slot or lifecycle facet (<c>optional</c>,
+    /// <c>unique</c>, <c>prefixed</c>, <c>default</c>) where only value facets are legal.
+    /// </summary>
+    public const string InvalidTypeFacet = "DMTYPE004";
+
+    /// <summary>
+    /// A cross-domain property reference names a non-public, unexported or missing producer
+    /// field, or an imported field carries no exported value facts.
+    /// </summary>
+    public const string UnexportedContractTypeReference = "DMTYPE005";
+
     public const string StructuralDuplicate = "DMSTR001";
     public const string StructuralCycle = "DMSTR002";
     public const string StructuralOwnership = "DMSTR003";

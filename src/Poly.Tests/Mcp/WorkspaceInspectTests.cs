@@ -177,6 +177,51 @@ internal sealed class WorkspaceInspectTests {
     }
 
     [Test]
+    public async Task InspectAndCheck_MultiDocumentWorkspace_ShowAuthoredNamedAndPropertyReferenceTypes() {
+        var dir = HostingTestSupport.TempDir();
+        await File.WriteAllTextAsync(Path.Combine(dir, "authoring.poly"), """
+            domain Authoring
+
+            public ProjectName: Text length(1, 256)
+
+            public entity Project {
+              Name: ProjectName
+              Rename: action (nameText: Project.Name) {
+                assign Name to nameText
+              }
+            }
+            """);
+        await File.WriteAllTextAsync(Path.Combine(dir, "billing.poly"), """
+            domain Billing
+            uses authoring
+
+            Snapshot: entity {
+              Copy: Project.Name
+              Name: ProjectName
+            }
+            """);
+        var harness = PolySurfaceHarness.New();
+        var opened = harness.DefineImplicit(path: dir);
+        await Assert.That(opened.Success).IsTrue().Because(opened.Summary);
+        var workspace = opened.Workspace!;
+
+        var namedProperty = harness.Inspect(workspace, "Authoring.Project.Name", "full");
+        await Assert.That(namedProperty.Success).IsTrue().Because(namedProperty.Summary);
+        await Assert.That(Str(namedProperty, "type")).IsEqualTo("ProjectName");
+
+        var coupledProperty = harness.Inspect(workspace, "Billing.Snapshot.Copy", "full");
+        await Assert.That(coupledProperty.Success).IsTrue().Because(coupledProperty.Summary);
+        await Assert.That(Str(coupledProperty, "type")).IsEqualTo("Project.Name");
+
+        var action = harness.Inspect(workspace, "Authoring.Project.Rename", "full");
+        await Assert.That(action.Success).IsTrue().Because(action.Summary);
+        await Assert.That(action.Summary).Contains("Project.Name");
+
+        var check = harness.Check(workspace);
+        await Assert.That(check.Success).IsTrue().Because(check.Summary);
+    }
+
+    [Test]
     public async Task Inspect_MultiDocumentWorkspace_UnknownMember_CandidatesAreSelectable() {
         var (harness, workspace) = await OpenAsync();
 

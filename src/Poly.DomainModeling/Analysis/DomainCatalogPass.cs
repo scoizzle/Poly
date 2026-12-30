@@ -28,6 +28,9 @@ internal sealed class DomainCatalogPass : INodeAnalyzer {
             case Property property:
                 ResolveTypeReference(context, property.Type, property, UsageLabel(context, property));
                 break;
+            case NamedConstrainedType namedType:
+                ResolveTypeReference(context, namedType.BaseType, namedType, $"Named type '{namedType.Name}' base");
+                break;
             case DomainFunction function:
                 foreach (var parameter in function.Parameters)
                     context.SetMetadata(parameter, new FunctionParameterUsage());
@@ -221,6 +224,8 @@ internal sealed class DomainCatalogPass : INodeAnalyzer {
         Node reportNode,
         string usage) {
         ArgumentNullException.ThrowIfNull(typeReference);
+        if (typeReference.Issue is not null)
+            return;
 
         var lookup = context.GetTypeLookup();
         if (lookup is null)

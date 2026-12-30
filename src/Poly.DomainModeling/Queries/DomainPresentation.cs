@@ -19,6 +19,17 @@ public static class DomainPresentation {
         && !property.Constraints.OfType<DefaultValueConstraint>().Any()
         && (entryAssigned is null || !entryAssigned.Contains(property.Name));
 
+    /// <summary>The authored type spelling of a type reference: a named constrained type use or
+    /// <c>Owner.Property</c> reference when authored, otherwise the canonical type name.</summary>
+    public static string TypeReference(DomainTypeReference reference) {
+        ArgumentNullException.ThrowIfNull(reference);
+        if (reference.NamedType is { } named)
+            return named;
+        if (reference.ReferenceOwner is { } owner && reference.ReferenceMember is { } member)
+            return $"{owner}.{member}";
+        return reference.TypeName;
+    }
+
     /// <summary>The property's constraints as DSL text, or null when it has none.</summary>
     public static string? Constraints(Property property) {
         ArgumentNullException.ThrowIfNull(property);

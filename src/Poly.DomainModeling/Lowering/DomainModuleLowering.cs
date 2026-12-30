@@ -241,6 +241,31 @@ public sealed partial class DomainModuleLowering {
         return new NamedTypeReference(typeName);
     }
 
+    /// <summary>
+    /// The CLR type of a stored/member slot: a locally declared named constrained type emits its
+    /// generated value-object record struct; every other slot keeps the canonical base scalar.
+    /// Action parameters, results, Create factory parameters and host DTOs stay on the base scalar.
+    /// </summary>
+    internal static Node MapMemberTypeRef(Property property,
+        Domain domain, INodeMetadataProvider analysis) =>
+        ConstraintRules.IsNamedStructMember(domain, property)
+            ? new NamedTypeReference(property.Type.NamedType!)
+            : MapDomainTypeRef(property.Type, domain, analysis);
+
+    internal static TypeDefinitionNode BuildNamedConstrainedTypeDef(
+        NamedConstrainedType named, Domain domain, INodeMetadataProvider metadata) {
+        var baseType = MapDomainTypeRef(new DomainTypeReference(named.BaseType.TypeName), domain, metadata);
+        return new TypeDefinitionNode(
+            named.Name,
+            PrimaryConstructorParameters: [new Parameter("Value", baseType)],
+            Form: TypeDeclarationForm.Record,
+            Semantics: TypeDefinitionSemantics.ImmutableValue,
+            AccessModifier: DomainAccess.ForNamed(domain, named)
+        ) {
+            IsRecordStruct = true,
+        };
+    }
+
     internal static bool TryResolveEnumType(Domain domain, INodeMetadataProvider analysis, string typeName, out EnumType? enumType) {
         enumType = null;
 

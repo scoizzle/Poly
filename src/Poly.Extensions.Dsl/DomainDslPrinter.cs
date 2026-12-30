@@ -107,6 +107,11 @@ public sealed partial class DomainDslPrinter {
             _sb.AppendLine();
         }
 
+        foreach (var namedType in domain.Types.OfType<NamedConstrainedType>()) {
+            PrintNamedConstrainedType(namedType);
+            _sb.AppendLine();
+        }
+
         foreach (var valueType in domain.Types.OfType<ValueType>()) {
             PrintValueType(valueType);
             _sb.AppendLine();
@@ -152,6 +157,11 @@ public sealed partial class DomainDslPrinter {
     // not read back as one identifier (a keyword, a digit-first or punctuated value) is quoted.
     private static string IdentifierOrStringLiteral(string value) =>
         DslTokenReader.IsIdentifier(value) ? value : $"\"{EscapeStringLiteral(value)}\"";
+
+    /// <summary>The authored spelling of a type reference (named type or property reference), else its canonical type name.</summary>
+    private static string PrintTypeName(DomainTypeReference type) =>
+        type.NamedType
+        ?? (type.ReferenceOwner is not null ? $"{type.ReferenceOwner}.{type.ReferenceMember}" : type.TypeName);
 
     /// <summary>
     /// Canonical identity for one action fragment as it is lowered into a dispatched

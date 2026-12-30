@@ -92,6 +92,19 @@ internal sealed class ActionParameterEnvelopePass : INodeAnalyzer {
         Action action,
         string parameterName) {
         var merged = new List<Constraint>();
+        var parameter = action.Parameters.FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, parameterName, StringComparison.Ordinal));
+        if (parameter is not null
+            && (parameter.Type.NamedType is not null || parameter.Type.ReferenceOwner is not null)) {
+            // Named constrained types and property references carry a declared effective value
+            // contract: it is the base envelope before any unconditional flow.
+            foreach (var constraint in parameter.Constraints) {
+                if (constraint is LengthConstraint or RangeConstraint or PatternConstraint or EqualityConstraint)
+                    MergeConstraint(merged, constraint);
+            }
+            if (!parameter.Constraints.OfType<OptionalConstraint>().Any())
+                MergeConstraint(merged, new RequiredConstraint());
+        }
         var unconditional = FlattenUnconditionalEffects(action.Effects).ToList();
 
         foreach (var assign in unconditional.OfType<AssignEffect>()) {
@@ -140,16 +153,19 @@ internal sealed class ActionParameterEnvelopePass : INodeAnalyzer {
         List<Constraint> merged,
         Entity owner,
         string propertyName) {
-        foreach (var constraint in EffectivePropertyConstraints(context, lookup, verified, owner, propertyName)) {
-            var existingIndex = merged.FindIndex(m => m.GetType() == constraint.GetType());
-            if (existingIndex < 0) {
-                merged.Add(constraint);
-                continue;
-            }
-            var net = merged[existingIndex].Merge(constraint);
-            if (net is null) merged.RemoveAt(existingIndex);
-            else merged[existingIndex] = net;
+        foreach (var constraint in EffectivePropertyConstraints(context, lookup, verified, owner, propertyName))
+            MergeConstraint(merged, constraint);
+    }
+
+    private static void MergeConstraint(List<Constraint> merged, Constraint constraint) {
+        var existingIndex = merged.FindIndex(m => m.GetType() == constraint.GetType());
+        if (existingIndex < 0) {
+            merged.Add(constraint);
+            return;
         }
+        var net = merged[existingIndex].Merge(constraint);
+        if (net is null) merged.RemoveAt(existingIndex);
+        else merged[existingIndex] = net;
     }
 
     /// <summary>The effective constraints for a property: its analysis-verified-or-declared range, the

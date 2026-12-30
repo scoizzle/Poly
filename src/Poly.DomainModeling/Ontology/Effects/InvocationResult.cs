@@ -1,4 +1,3 @@
-
 using Poly.AbstractSyntax;
 
 namespace Poly.DomainModeling.Ontology.Effects;
@@ -10,6 +9,9 @@ public sealed record InvocationResult(IReadOnlyList<InvocationResult.Member> Mem
     public static readonly InvocationResult Void = new([]);
 
     public sealed record Member(string Name, DomainTypeReference Type, IReadOnlyList<Constraint> Constraints) : DomainObject {
+        /// <summary>Authored local constraints when the member's type is a named/reference type.</summary>
+        public IReadOnlyList<Constraint>? DeclaredConstraints { get; init; }
+
         public override IEnumerable<Node> Children => [.. Constraints];
     }
 

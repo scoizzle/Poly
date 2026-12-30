@@ -27,7 +27,9 @@ public sealed partial class DomainDslPrinter {
                 firstParam = false;
                 _sb.Append(param.Name);
                 _sb.Append(": ");
-                _sb.Append(param.Type.TypeName);
+                _sb.Append(PrintTypeName(param.Type));
+                if (param.Type.NamedType is not null || param.Type.IsPropertyReference)
+                    AppendPrintedConstraints(param.DeclaredConstraints ?? param.Constraints);
             }
             _sb.Append(')');
         }
@@ -35,7 +37,7 @@ public sealed partial class DomainDslPrinter {
         // Print return type when non-void: -> RetType
         if (action.Result is { Members.Count: > 0 }) {
             _sb.Append(" -> ");
-            _sb.Append(action.Result.Members[0].Type.TypeName);
+            _sb.Append(PrintTypeName(action.Result.Members[0].Type));
         }
 
         // Print require gates in source order when the action mixes named and inline guards, so the printed

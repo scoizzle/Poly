@@ -19,6 +19,8 @@ internal sealed class ConstraintQualityAnalyzer : INodeAnalyzer {
         switch (node) {
             case Domain domain:
                 ValidateDomainFixedPoint(context, domain);
+                foreach (var namedType in domain.Types.OfType<NamedConstrainedType>())
+                    ValidateNamedTypeConstraints(context, domain, namedType);
                 break;
             case Property property:
                 ValidatePropertyConstraints(context, property);
@@ -43,6 +45,93 @@ internal sealed class ConstraintQualityAnalyzer : INodeAnalyzer {
                     DomainModelDiagnosticCodes.ConstraintSatisfiability);
             }
         }
+    }
+
+    /// <summary>
+    /// Validates a named constrained type declaration even when no property uses it: an invalid
+    /// facet must fail at the declaration (and a public one must never export silently).
+    /// </summary>
+    private static void ValidateNamedTypeConstraints(
+        AnalysisContext context, Domain domain, NamedConstrainedType namedType) {
+        var constraints = namedType.Constraints.Where(static c =>
+            c is LengthConstraint or RangeConstraint or PatternConstraint or EqualityConstraint).ToList();
+        foreach (var length in constraints.OfType<LengthConstraint>()) {
+            if (length.MinLength < 0 || length.MaxLength < 0 || length.MinLength > length.MaxLength)
+                context.ReportError(
+                    namedType,
+                    $"Named type '{namedType.Name}' has unsatisfiable LengthConstraint bounds (min={length.MinLength}, max={length.MaxLength}).",
+                    DomainModelDiagnosticCodes.ConstraintSatisfiability);
+        }
+        foreach (var range in constraints.OfType<RangeConstraint>()) {
+            if (range.Minimum is not null && range.Maximum is not null
+                && ConstraintMerge.TryCompare(range.Minimum, range.Maximum) is > 0)
+                context.ReportError(
+                    namedType,
+                    $"Named type '{namedType.Name}' has unsatisfiable RangeConstraint: minimum exceeds maximum.",
+                    DomainModelDiagnosticCodes.ConstraintSatisfiability);
+        }
+        foreach (var pattern in constraints.OfType<PatternConstraint>()) {
+            var shape = PatternShape.Of(pattern.Pattern);
+            if (!shape.IsValid)
+                context.ReportError(
+                    namedType,
+                    $"Named type '{namedType.Name}' pattern '{pattern.Pattern}' is not a valid regular expression: {shape.Error}",
+                    DomainModelDiagnosticCodes.SemanticConstraintMismatch);
+        }
+        foreach (var group in constraints.Where(static c => c is LengthConstraint or RangeConstraint or EqualityConstraint)
+                     .GroupBy(static c => c.GetType())) {
+            if (group.Count() < 2)
+                continue;
+            Constraint? net = null;
+            foreach (var constraint in group) {
+                if (net is null) {
+                    net = constraint;
+                    continue;
+                }
+                var merge = net.MergeResult(constraint);
+                if (merge.IsEmpty) {
+                    context.ReportError(
+                        namedType,
+                        $"Named type '{namedType.Name}' has contradictory {ConstraintValidation.Describe(group.First())} constraints — unsatisfiable.",
+                        DomainModelDiagnosticCodes.ConstraintSatisfiability);
+                    break;
+                }
+                if (!merge.IsNet)
+                    break;
+                net = merge.Net;
+            }
+        }
+        var equality = constraints.OfType<EqualityConstraint>().FirstOrDefault();
+        if (equality is not null) {
+            foreach (var constraint in constraints) {
+                if (constraint is EqualityConstraint or RangeConstraint)
+                    continue;
+                if (constraint is PatternConstraint pattern && !PatternShape.Of(pattern.Pattern).IsValid)
+                    continue;
+                if (ConstraintValidation.Evaluate(constraint, equality.ExpectedValue) == ConstraintVerdict.Violated)
+                    context.ReportError(
+                        namedType,
+                        $"Named type '{namedType.Name}' EqualityConstraint value '{equality.ExpectedValue}' violates {ConstraintValidation.Describe(constraint)}.",
+                        DomainModelDiagnosticCodes.ConstraintSatisfiability);
+            }
+        }
+
+        var baseName = namedType.BaseType.TypeName;
+        var baseType = domain.Types.FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, baseName, StringComparison.Ordinal));
+        var semantics = baseType is PrimitiveType primitive ? primitive.Semantics : (PrimitiveSemantics?)null;
+        if (constraints.OfType<RangeConstraint>().Any()
+            && semantics is not (PrimitiveSemantics.Number or PrimitiveSemantics.Decimal))
+            context.ReportError(
+                namedType,
+                $"Named type '{namedType.Name}' has a RangeConstraint but its base type '{baseName}' is not numeric.",
+                DomainModelDiagnosticCodes.SemanticTypeCompatibility);
+        if (constraints.Any(static c => c is LengthConstraint or PatternConstraint)
+            && semantics is not PrimitiveSemantics.Text)
+            context.ReportError(
+                namedType,
+                $"Named type '{namedType.Name}' has length/pattern constraints but its base type '{baseName}' is not text.",
+                DomainModelDiagnosticCodes.SemanticTypeCompatibility);
     }
 
     private static void ValidatePropertyConstraints(AnalysisContext context, Property property) {

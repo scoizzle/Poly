@@ -105,10 +105,17 @@ internal sealed class ActionEntryPlanPass : INodeAnalyzer {
             var actionParameters = action.Parameters.Select(static parameter => parameter.Name)
                 .ToHashSet(StringComparer.Ordinal);
             var actionPolicyGuards = new List<ActionEntryGuard>();
+            var satisfiedEntryGuards = new List<ActionEntryGuard>();
             var actionPolicyClientOnly = new List<bool>();
             foreach (var policy in action.Policies) {
                 var isClientOnly = ActionEntryPlanFacts.IsClientOnlyArgumentGuard(
                     entity, action, domain, analysis, policy.Expression, actionParameters, enums);
+                if (policy.IsInlineGuard
+                    && ParameterConstraintImplication.IsImpliedByParameters(action, policy.Expression, domain, entity, analysis)) {
+                    satisfiedEntryGuards.Add(ActionEntryPlanFacts.PolicyGuard(
+                        entity, action, policy, ActionEntryGuardKind.Policy, isClientOnly, analysis));
+                    continue;
+                }
                 actionPolicyClientOnly.Add(isClientOnly);
                 actionPolicyGuards.Add(ActionEntryPlanFacts.PolicyGuard(
                     entity, action, policy, ActionEntryGuardKind.Policy, isClientOnly, analysis));
@@ -220,7 +227,9 @@ internal sealed class ActionEntryPlanPass : INodeAnalyzer {
                 invariants,
                 capability,
                 invariants.CombinedRanges(),
-                combinedConstraints);
+                combinedConstraints) {
+                SatisfiedEntryGuards = satisfiedEntryGuards,
+            };
         }
 
         private static bool HasCyclicValuePayload(

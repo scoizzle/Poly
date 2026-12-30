@@ -186,12 +186,18 @@ public sealed partial class DomainResolver {
                             // type names decide, wherever they are declared.
                             var name = ExpectIdentifier(TokenKind.Identifier, "property name");
                             Expect(TokenKind.Colon);
+                            if (Current.Kind == TokenKind.Identifier && Peek(1).Kind == TokenKind.Dot) {
+                                var typeRef = ParseTypeReference();
+                                NoteMember(EntityMemberKind.Property, name);
+                                ParseNamedTypeProperty(name, typeRef, changes);
+                                continue;
+                            }
                             // The typed-line row's third element is an Identifier value, so the type word is a name.
                             var typeWord = Current.Name();
                             if (IsPropertyTypeName(typeWord)) {
                                 var typeName = ExpectIdentifier(TokenKind.Identifier, "type name");
                                 NoteMember(EntityMemberKind.Property, name);
-                                ParseNamedTypeProperty(name, typeName, changes);
+                                ParseNamedTypeProperty(name, new DomainTypeReference(typeName), changes);
                             }
                             else if (IsNavLine()) {
                                 NoteMember(EntityMemberKind.Navigation, name);
@@ -224,23 +230,30 @@ public sealed partial class DomainResolver {
 
                     case "primitive-name": {
                             // Primitive keyword used as property name (e.g. "Number: Text"): the type
-                            // must be a primitive too (DslTokenReader.IsPropertyName gives MCP the same rule).
+                            // must be a primitive or a named/reference type (DslTokenReader.IsPropertyName gives MCP the same rule).
                             var name = Current.Name();
                             Advance(); // consume type keyword (e.g. 'Number')
                             Expect(TokenKind.Colon);
+                            if (Current.Kind == TokenKind.Identifier && Peek(1).Kind == TokenKind.Dot) {
+                                var typeRef = ParseTypeReference();
+                                NoteMember(EntityMemberKind.Property, name);
+                                ParseNamedTypeProperty(name, typeRef, changes);
+                                continue;
+                            }
                             // DslGrammar.IsPrimitiveType's rule: the type word's text is read only when it is an identifier.
                             if (!(DslGrammar.IsPrimitiveTypeKind(Current.Kind)
-                                || (Current.Kind == TokenKind.Identifier && IsKnownPrimitiveName(Current.Name()))))
+                                || (Current.Kind == TokenKind.Identifier
+                                    && (IsKnownPrimitiveName(Current.Name())
+                                        || _namedTypeNames.Contains(Current.Name())))))
                                 throw Error($"Expected type after '{name}:', got '{Shown(Current)}'");
                             if (IsPrimitiveType(Current.Kind)) {
                                 NoteMember(EntityMemberKind.Property, name);
                                 ParseProperty(name, Current.Kind, changes);
                             }
                             else {
-                                var typeName = Current.Name();
-                                Advance();
+                                var typeRef = ParseTypeReference();
                                 NoteMember(EntityMemberKind.Property, name);
-                                ParseNamedTypeProperty(name, typeName, changes);
+                                ParseNamedTypeProperty(name, typeRef, changes);
                             }
                             continue;
                         }
@@ -357,8 +370,8 @@ public sealed partial class DomainResolver {
                 return true;
         }
         if (pr.Parameters is { } parameters) {
-            foreach (var (name, _) in parameters) {
-                if (string.Equals(name, pr.PolicyName, StringComparison.Ordinal))
+            foreach (var parameter in parameters) {
+                if (string.Equals(parameter.Name, pr.PolicyName, StringComparison.Ordinal))
                     return true;
             }
         }
@@ -383,13 +396,18 @@ public sealed partial class DomainResolver {
             _ => throw Error($"Unknown type '{typeKind}'"),
         };
 
-        ParseNamedTypeProperty(name, typeName, changes);
+        ParseNamedTypeProperty(name, new DomainTypeReference(typeName), changes);
     }
 
-    private void ParseNamedTypeProperty(string name, string typeName, List<DomainChange> changes) {
+    private void ParseNamedTypeProperty(string name, DomainTypeReference typeRef, List<DomainChange> changes) {
         changes.Add(new AddPropertyToEntityChange(_currentEntityName,
-            new Property(name, new DomainTypeReference(typeName), [])));
-        ParsePropertyTail(name, typeName, changes);
+            new Property(name, typeRef, [])));
+        var hint = TypeHint(typeRef);
+        if (_hasPropertyReferences && hint is not null && hint is not ("Text" or "String" or "Boolean" or "Bool"
+            or "Decimal" or "Float" or "Double" or "Float32" or "Date" or "Time"
+            or "DateTime" or "Timestamp" or "Duration" or "TimeSpan" or "Uuid" or "Guid" or "Binary"))
+            _entityPropertyTypeHints[(_currentEntityName, name)] = hint;
+        ParsePropertyTail(name, hint, changes);
     }
 
     /// <summary>
@@ -399,8 +417,8 @@ public sealed partial class DomainResolver {
     /// <c>keyword(literal…)</c> forms fail closed. Legacy <c>Name(params): action</c>
     /// (identifier args / trailing <c>:</c>) is left for the entity body loop.
     /// </summary>
-    private void ParsePropertyTail(string propertyName, string typeName, List<DomainChange> changes) {
-        var termKeywords = new HashSet<string>(StringComparer.Ordinal);
+    private void ParsePropertyTail(string propertyName, string? typeName, List<DomainChange> changes) {
+        HashSet<string>? termKeywords = null;
         while (IsConstraint(Current.Kind)
                || IsPrefixedConstraint()
                || (Current.Kind == TokenKind.Identifier && PeekIs(TokenKind.LParen))) {
@@ -416,7 +434,8 @@ public sealed partial class DomainResolver {
             // Annotation-shaped identifier(…) — grammar match or fail-closed RD (GI-5).
             if (TryParseRegisteredAnnotation(FacetTargets.Property, out var facet)) {
                 ValidateTermFacet(
-                    facet, termKeywords, $"property '{_currentEntityName}.{propertyName}'", allowTerm: false);
+                    facet, termKeywords ??= new HashSet<string>(StringComparer.Ordinal),
+                    $"property '{_currentEntityName}.{propertyName}'", allowTerm: false);
                 changes.Add(new AddFacetToPropertyChange(
                     _currentEntityName, propertyName, facet));
                 continue;

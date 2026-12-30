@@ -118,6 +118,18 @@ public sealed record ActionEntryPlan(
             string.Equals(context.StageName, stageName, StringComparison.Ordinal))
         ?? StageContexts[0];
 
+    /// <summary>Inline action guards already implied by named/reference parameter entry constraints (#1807).</summary>
+    public IReadOnlyList<ActionEntryGuard> SatisfiedEntryGuards { get; init; } = [];
+
+    /// <summary>True when <paramref name="policy"/> is an inline guard satisfied at entry validation.</summary>
+    public bool IsSatisfiedEntryGuard(Policy policy) {
+        ArgumentNullException.ThrowIfNull(policy);
+        foreach (var guard in SatisfiedEntryGuards)
+            if (ReferenceEquals(guard.Policy, policy))
+                return true;
+        return false;
+    }
+
     /// <summary>True when <paramref name="expression"/> is one of this action's client-only policy guards.</summary>
     public bool IsClientOnlyGuard(DomainExpression expression) {
         ArgumentNullException.ThrowIfNull(expression);
@@ -179,7 +191,9 @@ internal static class ActionEntryPlanFacts {
 
     public static bool NeedsRequiredReferenceEntryGuard(
         Property parameter, Domain domain, INodeMetadataProvider analysis) =>
-        EntityStructureAnalyzer.IsRequired(parameter)
+        parameter.Type.NamedType is null
+        && parameter.Type.ReferenceOwner is null
+        && EntityStructureAnalyzer.IsRequired(parameter)
         && !IsValuePayloadType(domain, parameter.Type.TypeName)
         && !TryResolveEnumType(domain, analysis, parameter.Type.TypeName, out _)
         && !RuntimeAnalysisCache.IsNonNullableValueType(domain, parameter.Type.TypeName);

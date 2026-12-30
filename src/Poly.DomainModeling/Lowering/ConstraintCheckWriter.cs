@@ -195,19 +195,33 @@ internal static class ConstraintCheckWriter {
         if (includeRequired && requiredApplies)
             checks.Add(RequiredCheck(prop.Name, value));
 
+        var ruleTypeName = ConstraintRules.RuleTypeName(domain, prop.Type, prop.Constraints);
+        Node? RuleField(string field) => ruleTypeName is null
+            ? null
+            : new Member(new NamedTypeReference(ruleTypeName), field);
+        Node BoundMessage(string prefix, string field, string suffix, string literalValue) {
+            var member = RuleField(field);
+            return member is null
+                ? new Constant(prefix + literalValue + suffix)
+                : new Invoke(new Member(TypeReference.To<string>(), "Concat"),
+                    [new Constant(prefix), member, new Constant(suffix)]);
+        }
+
+        var patternIndex = 0;
+        var equalityIndex = 0;
         foreach (var constraint in prop.Constraints) {
             switch (constraint) {
                 case RangeConstraint r when isNumber:
                     if (r.Minimum is not null && RangeBound(r.Minimum, isBinaryFloat) is { } minVal)
                         checks.Add(new Check(Kind.RangeMinimum,
-                            new LessThan(value, minVal),
+                            new LessThan(value, RuleField(ConstraintRules.MinimumField) ?? minVal),
                             CreatePresence(),
-                            new Constant($"'{prop.Name}' must be >= {FormatConstraintValue(r.Minimum)}.")));
+                            BoundMessage($"'{prop.Name}' must be >= ", ConstraintRules.MinimumField, ".", FormatConstraintValue(r.Minimum))));
                     if (r.Maximum is not null && RangeBound(r.Maximum, isBinaryFloat) is { } maxVal)
                         checks.Add(new Check(Kind.RangeMaximum,
-                            new GreaterThan(value, maxVal),
+                            new GreaterThan(value, RuleField(ConstraintRules.MaximumField) ?? maxVal),
                             CreatePresence(),
-                            new Constant($"'{prop.Name}' must be <= {FormatConstraintValue(r.Maximum)}.")));
+                            BoundMessage($"'{prop.Name}' must be <= ", ConstraintRules.MaximumField, ".", FormatConstraintValue(r.Maximum))));
                     break;
 
                 case LengthConstraint l when isText:
@@ -218,34 +232,44 @@ internal static class ConstraintCheckWriter {
                     var lengthPresence = AssignValuePresence();
                     if (l.MinLength > 0)
                         checks.Add(new Check(Kind.LengthMinimum,
-                            new LessThan(lenAccess, new Constant(l.MinLength)),
+                            new LessThan(lenAccess, RuleField(ConstraintRules.MinLengthField) ?? new Constant(l.MinLength)),
                             lengthPresence,
-                            new Constant($"'{prop.Name}' must be at least {l.MinLength} {(l.MinLength == 1 ? "character" : "characters")}.")));
+                            BoundMessage($"'{prop.Name}' must be at least ", ConstraintRules.MinLengthField,
+                                $" {(l.MinLength == 1 ? "character" : "characters")}.", l.MinLength.ToString(CultureInfo.InvariantCulture))));
                     if (l.MaxLength < int.MaxValue)
                         checks.Add(new Check(Kind.LengthMaximum,
-                            new GreaterThan(lenAccess, new Constant(l.MaxLength)),
+                            new GreaterThan(lenAccess, RuleField(ConstraintRules.MaxLengthField) ?? new Constant(l.MaxLength)),
                             lengthPresence,
-                            new Constant($"'{prop.Name}' must be at most {l.MaxLength} {(l.MaxLength == 1 ? "character" : "characters")}.")));
+                            BoundMessage($"'{prop.Name}' must be at most ", ConstraintRules.MaxLengthField,
+                                $" {(l.MaxLength == 1 ? "character" : "characters")}.", l.MaxLength.ToString(CultureInfo.InvariantCulture))));
                     break;
 
                 case PatternConstraint p when isText:
                     // The Required guard above already returned, so a required value needs no
                     // `!= null` conjunct here (it was dead, and left the value maybe-null: CS8601).
+                    var matchPattern = RuleField(ConstraintRules.MatchPatternField(patternIndex))
+                        ?? new Constant(PatternSemantics.EndAnchored(p.Pattern));
+                    patternIndex++;
                     checks.Add(new Check(Kind.Pattern,
                         new Syntactic.Not(
                             new Invoke(
                                 new Member(style.RegexStatic(), "IsMatch"),
-                                [value, new Constant(PatternSemantics.EndAnchored(p.Pattern))])),
+                                [value, matchPattern])),
                         AssignValuePresence(),
                         new Constant($"'{prop.Name}' does not match the required pattern.")));
                     break;
 
                 case EqualityConstraint eq:
-                    if (eq.ExpectedValue is not null)
+                    if (eq.ExpectedValue is not null) {
+                        var expected = RuleField(ConstraintRules.EqualsField(equalityIndex))
+                            ?? new Constant(eq.ExpectedValue);
+                        equalityIndex++;
                         checks.Add(new Check(Kind.Equality,
-                            new NotEqual(value, new Constant(eq.ExpectedValue)),
+                            new NotEqual(value, expected),
                             CreatePresence(),
-                            new Constant($"'{prop.Name}' must equal {eq.ExpectedValue}.")));
+                            BoundMessage($"'{prop.Name}' must equal ", ConstraintRules.EqualsField(equalityIndex - 1), ".",
+                                FormatConstraintValue(eq.ExpectedValue))));
+                    }
                     break;
 
                 // A create-time mint marker, not a value guard.

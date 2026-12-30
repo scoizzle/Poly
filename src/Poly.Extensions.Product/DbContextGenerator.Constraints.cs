@@ -2,6 +2,7 @@ using Poly.Extensions.Storage;
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 
 using Poly.Extensions.CSharp;
@@ -55,10 +56,34 @@ public sealed partial class DbContextGenerator {
             // Decimal values; pin the wide precision/settings EF's relational providers understand.
             chain = new Invoke(new Member(chain, "HasPrecision"), new Constant(38), new Constant(28));
         }
-        // No value-object conversion/ComplexProperty is emitted: structural analysis refuses every stored
-        // domain value-type property as DMSTR006, so no stored value object reaches column mapping. Enums,
-        // DateTime and Duration are the only conversions the generated schema needs.
-        if (col.IsEnum) {
+        var isLocalNamed = ConstraintRules.IsNamedStructMember(_domain, col.Source);
+        // No value-object conversion/ComplexProperty is emitted for domain value-type records:
+        // structural analysis refuses every stored domain value-type property as DMSTR006. A
+        // named constrained scalar is a readonly record struct with an explicit base-scalar
+        // conversion; enums, DateTime and Duration carry their own conversions.
+        if (isLocalNamed) {
+            var named = new NamedTypeReference(col.Source.Type.NamedType!);
+            var v = new Parameter("v");
+            if (col.IsRequired) {
+                var toProvider = new Lambda([v], new Member(v, "Value"));
+                var fromProvider = new Lambda([v], new New(named, [v]));
+                chain = new Invoke(new Member(chain, "HasConversion"), toProvider, fromProvider);
+            }
+            else {
+                var providerType = new OptionalTypeReference(ProviderTypeNode(col.ClrTypeName));
+                var toProvider = new Lambda([v], new Conditional(
+                    new Equal(v, new Constant(null)),
+                    new TypeCast(new Constant(null), providerType),
+                    new Member(new Member(v, "Value"), "Value")));
+                var optionalNamed = new OptionalTypeReference(named);
+                var fromProvider = new Lambda([v], new Conditional(
+                    new Equal(v, new Constant(null)),
+                    new TypeCast(new Constant(null), optionalNamed),
+                    new New(named, [v])));
+                chain = new Invoke(new Member(chain, "HasConversion"), toProvider, fromProvider);
+            }
+        }
+        else if (col.IsEnum) {
             chain = new Invoke(new Member(chain, "HasConversion")) {
                 TypeArguments = [TypeReference.To(typeof(int))]
             };
@@ -76,15 +101,19 @@ public sealed partial class DbContextGenerator {
         }
 
         // .IsRequired()
-        if (col.IsRequired && !TypeMappingRegistry.IsNonNullableClrValueType(col.ClrTypeName)) {
+        if (col.IsRequired && !isLocalNamed && !TypeMappingRegistry.IsNonNullableClrValueType(col.ClrTypeName)) {
             chain = new Invoke(new Member(chain, "IsRequired"));
         }
 
-        // .HasMaxLength(n)
+        // .HasMaxLength(n) — a named/reference column reads its shared rules const.
         if (col.MaxLength is not null) {
+            var ruleType = ConstraintRules.RuleTypeName(_domain, col.Source.Type, col.Source.Constraints);
+            var lengthArg = ruleType is null
+                ? (Node)new Constant((int)col.MaxLength.Value)
+                : new Member(new NamedTypeReference(ruleType), ConstraintRules.MaxLengthField);
             chain = new Invoke(
                 new Member(chain, "HasMaxLength"),
-                new Constant((int)col.MaxLength.Value)
+                lengthArg
             );
         }
 
@@ -103,6 +132,24 @@ public sealed partial class DbContextGenerator {
 
         return chain;
     }
+
+    private static Node ProviderTypeNode(string clrType) => clrType switch {
+        "bool" => TypeReference.To(typeof(bool)),
+        "byte" => TypeReference.To(typeof(byte)),
+        "decimal" => TypeReference.To(typeof(decimal)),
+        "double" => TypeReference.To(typeof(double)),
+        "float" => TypeReference.To(typeof(float)),
+        "int" => TypeReference.To(typeof(int)),
+        "long" => TypeReference.To(typeof(long)),
+        "short" => TypeReference.To(typeof(short)),
+        "string" => TypeReference.To(typeof(string)),
+        "DateTime" => TypeReference.To(typeof(DateTime)),
+        "DateOnly" => TypeReference.To(typeof(DateOnly)),
+        "TimeOnly" => TypeReference.To(typeof(TimeOnly)),
+        "TimeSpan" => TypeReference.To(typeof(TimeSpan)),
+        "Guid" => TypeReference.To(typeof(Guid)),
+        _ => new TypeReference(clrType),
+    };
 
     private const string RequiredUtcConverterField = "_utcDateTimeConverter";
     private const string OptionalUtcConverterField = "_nullableUtcDateTimeConverter";
@@ -181,8 +228,9 @@ public sealed partial class DbContextGenerator {
         if (col.Constraints.OfType<DefaultValueConstraint>().FirstOrDefault()?.Expression is not { } expression)
             return null;
 
+        Node? baseDefault = null;
         if (expression is Literal { Value: var literal }) {
-            return literal switch {
+            baseDefault = literal switch {
                 bool or string => new Constant(literal),
                 // The column's own CLR type decides the constant, as TargetTypeAdapter.IsDecimal does in lowering.
                 long integral => new Constant(ColumnConstant(col, integral)),
@@ -190,13 +238,19 @@ public sealed partial class DbContextGenerator {
                 _ => null,
             };
         }
-
-        if (expression is PropertyAccess access && col.IsEnum
+        else if (expression is PropertyAccess access && col.IsEnum
             && DomainEnums.ByName(_domain).TryGetValue(col.DomainType, out var enumType)
-            && enumType.MemberNames.Contains(access.Name, StringComparer.Ordinal))
-            return new Member(new NamedTypeReference(col.DomainType), access.Name);
+            && enumType.MemberNames.Contains(access.Name, StringComparer.Ordinal)) {
+            baseDefault = new Member(new NamedTypeReference(col.DomainType), access.Name);
+        }
 
-        return null;
+        if (baseDefault is null)
+            return null;
+        // A named constrained column's model type is its record struct: the EF default and
+        // sentinel carry that value object, not a bare base scalar.
+        if (ConstraintRules.IsNamedStructMember(_domain, col.Source))
+            return new New(new NamedTypeReference(col.Source.Type.NamedType!), [baseDefault]);
+        return baseDefault;
     }
 
     /// <summary>True when the column's declared default differs from the CLR default EF uses as its unset sentinel,

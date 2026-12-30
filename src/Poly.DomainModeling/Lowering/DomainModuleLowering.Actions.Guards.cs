@@ -300,8 +300,20 @@ public sealed partial class DomainModuleLowering {
         // is Policy: the policy body is absence-safe, and no pre-guard answers Required
         // for a read that has a documented absent value.
         var establishedNullGuards = new HashSet<string>(StringComparer.Ordinal);
-        var firstInlinePolicy = argumentValidation?.LeadingClientPolicyCount ?? 0;
-        foreach (var policy in action.Policies.Skip(firstInlinePolicy)) {
+        var entryPlanForGuards = analysis.RequireActionEntryPlan(action);
+        var skippedPolicyGuards = new HashSet<Policy>(ReferenceEqualityComparer.Instance);
+        foreach (var satisfied in entryPlanForGuards.SatisfiedEntryGuards)
+            if (satisfied.Policy is not null)
+                skippedPolicyGuards.Add(satisfied.Policy);
+        if (argumentValidation is not null) {
+            var leadingCount = entryPlanForGuards.ActionPolicyGuards.Count > 0
+                ? entryPlanForGuards.Validation(argumentValidation.HasStageGate).LeadingClientPolicyCount
+                : 0;
+            foreach (var leading in entryPlanForGuards.ActionPolicyGuards.Take(leadingCount))
+                if (leading.Policy is not null)
+                    skippedPolicyGuards.Add(leading.Policy);
+        }
+        foreach (var policy in action.Policies.Where(policy => !skippedPolicyGuards.Contains(policy))) {
             EmitRequiredNavigationGuardsForPolicy(
                 policy, action, entity, analysis, nodes, guardedRequiredNavigations, FailureReturn, aggregateFacts);
             if (policy.IsInlineGuard) {
@@ -349,6 +361,8 @@ public sealed partial class DomainModuleLowering {
         // so the refusal comes before any write; any other body re-checks it after its effects (below).
         var postconditions = analysis.GetMetadata<ActionPostconditionMetadata>(action)?.Postconditions ?? [];
         foreach (var postcondition in postconditions) {
+            if (entryPlanForGuards.IsSatisfiedEntryGuard(postcondition.Require))
+                continue;
             if (postcondition.Hoisted is not { } hoisted)
                 continue;
             EmitRequiredNavigationGuardsForPolicy(
@@ -427,6 +441,8 @@ public sealed partial class DomainModuleLowering {
         if (nodes.Count > 0 && nodes[^1] is Return) {
             var postChecks = new List<Node>();
             foreach (var postcondition in postconditions) {
+                if (entryPlanForGuards.IsSatisfiedEntryGuard(postcondition.Require))
+                    continue;
                 if (postcondition.Hoisted is not null)
                     continue;
                 var require = postcondition.Require;

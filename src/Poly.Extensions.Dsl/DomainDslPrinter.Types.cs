@@ -30,6 +30,16 @@ public sealed partial class DomainDslPrinter {
         _sb.AppendLine();
     }
 
+    private void PrintNamedConstrainedType(NamedConstrainedType namedType) {
+        if (namedType.Visibility == Visibility.Public)
+            _sb.Append("public ");
+        _sb.Append(namedType.Name);
+        _sb.Append(": ");
+        _sb.Append(PrintTypeName(namedType.BaseType));
+        AppendPrintedConstraints(namedType.Constraints);
+        _sb.AppendLine();
+    }
+
     private void PrintValueType(ValueType valueType) {
         if (valueType.Visibility == Visibility.Public)
             _sb.Append("public value ").Append(valueType.Name);
@@ -40,8 +50,8 @@ public sealed partial class DomainDslPrinter {
             _sb.Append("  ");
             _sb.Append(prop.Name);
             _sb.Append(": ");
-            _sb.Append(prop.Type.TypeName);
-            AppendPrintedConstraints(prop.Constraints);
+            _sb.Append(PrintTypeName(prop.Type));
+            AppendPrintedConstraints(prop.DeclaredConstraints ?? prop.Constraints);
             _sb.AppendLine();
         }
         _sb.AppendLine("}");

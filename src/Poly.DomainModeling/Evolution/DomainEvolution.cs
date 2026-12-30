@@ -116,7 +116,10 @@ public sealed class DomainEvolution {
             change.ApplyTo(context);
         }
 
-        return (context.ToDomain(), context.ModifiedNodes, context.Errors);
+        var domain = context.ToDomain();
+        if (context.Errors.Count == 0)
+            domain = DomainTypeReferenceResolver.Resolve(domain);
+        return (domain, context.ModifiedNodes, context.Errors);
     }
 
     private MutationTargetIndexMetadata? ResolveMutationTargetIndex(
@@ -227,6 +230,13 @@ public sealed class EvolutionBuilder {
 
     public EvolutionBuilder RemoveValueType(string name) =>
         Apply(new RemoveValueTypeChange(name));
+
+    public EvolutionBuilder AddNamedConstrainedType(
+        string name,
+        DomainTypeReference baseType,
+        IReadOnlyList<Constraint> constraints,
+        Visibility visibility = Visibility.Internal) =>
+        Apply(new AddNamedConstrainedTypeChange(name, baseType, constraints, visibility));
 
     public EvolutionBuilder AddImportedContract(
         string name, ContractSourceKind sourceKind, string sourceIdentifier, string version) =>

@@ -12,6 +12,7 @@ using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Runtime;
 using Poly.Extensions.Dsl;
+using Poly.Extensions.Storage;
 
 namespace Poly.Mcp.Sessions;
 
@@ -104,12 +105,9 @@ internal sealed record McpSessionState(
         // same document on the request thread and refuses what define accepted (#1115).
         return DslLimits.RunOnParseStack(() => {
             var ids = Domain.Extensions.ToList();
-            var overlay = Catalog.ExecutionOverlayId;
-            var providers = Catalog.Catalog.ProvidersOf(new UniqueConstraint());
-            var hasStorage = ids.Any(id => providers.Contains(id, StringComparer.Ordinal));
-            var withOverlay = overlay is null || hasStorage || ids.Contains(overlay, StringComparer.Ordinal)
-                ? ids
-                : [.. ids, overlay];
+            var withOverlay = Catalog.NeedsOverlay(ids)
+                ? [.. ids, Catalog.ExecutionOverlayId!]
+                : ids;
             var session = withOverlay.Count == ids.Count
                 ? Modeling
                 : DomainSession.ForExtensions(withOverlay, Catalog.Catalog);
@@ -132,22 +130,46 @@ internal sealed record McpSessionState(
         get {
             var execution = Execution;
             lock (_produceGate)
-                return _produced ??= PolyCompiler.Produce(execution.Session, Domain, execution.Analysis, "<workspace>");
+                return _produced ??= PolyCompiler.Produce(execution.Session, Domain, execution.Analysis, "<workspace>", purpose: "document-export");
         }
     }
+
+    /// <summary>
+    /// The gate compile that accepted <see cref="SourceText"/>, when <c>poly_define</c> already ran it
+    /// with the host's wired catalog. A state built by another path (or a test) has none, so
+    /// <see cref="SourceBuild"/> runs the gate once on first use as before. Only the file list,
+    /// diagnostics and session are retained: <see cref="Domain"/>, <see cref="AnalysisResult"/> and
+    /// its lowered module are dropped so an open workspace that never exports a project does not hold
+    /// a second model in memory.
+    /// </summary>
+    public CompileResult? GateBuild { get; init; }
+
+    /// <summary>Whether the gate compile's domain carried a persistence surface (DbContext omission).</summary>
+    public bool GateBuildHasPersistence { get; init; }
 
     /// <summary>
     /// <see cref="SourceText"/> compiled as <c>poly build</c> compiles it, with the host's wired
     /// catalog: the files a project export writes and a C# export reports as left out. Null when the
     /// host supplies no wired catalog or no document was applied. Runs once per state, like
     /// <see cref="Produced"/>; the workspace's own model, revision and instances are not involved.
+    /// The gate compile <c>poly_define</c> already ran is reused instead of compiling the same text twice.
     /// </summary>
     public CompileResult? SourceBuild {
         get {
             if (Catalog.GateCatalog is not { } catalog || SourceText is not { } text)
                 return null;
-            lock (_produceGate)
-                return _sourceBuild ??= HostCompilation.CreateCompiler(catalog, Catalog.ImplicitIds).Compile(text, "<workspace>");
+            lock (_produceGate) {
+                if (_sourceBuild is null) {
+                    if (GateBuild is not null)
+                        _sourceBuild = GateBuild;
+                    else {
+                        var compiler = HostCompilation.CreateCompiler(
+                            catalog, Catalog.ImplicitIds, defaultDomainName: "Imported", purpose: "source-build");
+                        _sourceBuild = compiler.Compile(text, "<workspace>");
+                    }
+                }
+                return _sourceBuild;
+            }
         }
     }
 
@@ -169,7 +191,7 @@ internal sealed record McpSessionState(
     public void ResetInstances() {
         WorkspaceSimulator?.Reset();
         lock (_executorGate) {
-            _executor = null;
+            _executor?.Reset();
         }
     }
 
@@ -418,7 +440,7 @@ internal sealed class McpSessionStore(
     public bool Replace(
         string sessionId, Domain domain, AnalysisResult? analysis, DomainSession modeling,
         string? sourceText = null, long? expectedRevision = null,
-        IReadOnlyList<CompileDiagnostic>? diagnostics = null) {
+        IReadOnlyList<CompileDiagnostic>? diagnostics = null, CompileResult? gateBuild = null) {
         if (string.IsNullOrWhiteSpace(sessionId))
             throw new ArgumentException("Session ID is required.", nameof(sessionId));
         ArgumentNullException.ThrowIfNull(modeling);
@@ -431,14 +453,27 @@ internal sealed class McpSessionStore(
             var current = entry.State;
             if (expectedRevision is { } expected && current.Revision != expected)
                 return false;
+            // A session from the compile that analyzed this domain is already bound to it; cloning it
+            // would bind a second session over a module the gate compile may have lowered (#387).
+            var modelingForDomain = modeling.Extensions.SequenceEqual(domain.Extensions, StringComparer.Ordinal)
+                ? modeling
+                : modeling.WithDomain(domain);
             entry.State = new McpSessionState(
                 domain,
                 analysis,
                 current.Revision + 1,
-                modeling.WithDomain(domain),
+                modelingForDomain,
                 current.Catalog,
                 sourceText,
-                diagnostics);
+                diagnostics) {
+                GateBuild = gateBuild is null ? null : gateBuild with {
+                    Domain = null,
+                    Analysis = null,
+                    Catalog = null,
+                },
+                GateBuildHasPersistence = gateBuild?.Domain is { } gateDomain
+                    && gateBuild.Analysis?.GetMetadata<PersistenceSurfaceMetadata>(gateDomain) is not null,
+            };
             return true;
         }
     }

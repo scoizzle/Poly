@@ -9,6 +9,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Text;
 
+using Poly.Diagnostics;
 using Poly.Extensions.Ingestion;
 
 using ExecutionStack = Poly.AbstractSyntax.Analysis.ExecutionStack;
@@ -96,8 +97,11 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
 
     public CSharpWorkspaceIndex(IReadOnlyList<CSharpWorkspaceProject> projects, CancellationToken cancellationToken = default) {
         ArgumentNullException.ThrowIfNull(projects);
+        using var span = PolyTracing.Start("query.impact.index");
         _projects = [.. projects.DistinctBy(static project => project.Name)];
         _byName = _projects.ToDictionary(static project => project.Name, StringComparer.Ordinal);
+        span?.SetTag("projects", _projects.Count);
+        var loadedDocuments = 0;
         foreach (var project in _projects) {
             cancellationToken.ThrowIfCancellationRequested();
             var settings = CompilationSettings.Read(project.Options);
@@ -117,6 +121,7 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
                     continue;
                 }
                 documents.Add(new(document.File, text));
+                loadedDocuments++;
             }
             var globals = new List<SyntaxTree>();
             if (settings.GlobalUsings.Length > 0)
@@ -146,17 +151,28 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
             }
             _states[project.Name] = new(project, settings, documents, globals, external);
         }
+        span?.SetTag("documents", loadedDocuments);
+        span?.SetTag("references", _referenceByPath.Count);
     }
 
     private bool ParseAllDocuments(ProjectState state, CancellationToken cancellationToken) {
+        if (state.TreeByFile.Count == state.Documents.Count)
+            return false;
+        using var span = PolyTracing.Start("query.impact.parse");
+        span?.SetTag("project", state.Project.Name);
         var added = false;
+        var parsed = 0;
         foreach (var document in state.Documents) {
             cancellationToken.ThrowIfCancellationRequested();
             if (state.TreeByFile.ContainsKey(document.File))
                 continue;
-            if (ParseDocument(state, document, cancellationToken))
+            if (ParseDocument(state, document, cancellationToken)) {
                 added = true;
+                parsed++;
+            }
         }
+        span?.SetTag("documents", parsed);
+        span?.SetTag("documents.total", state.Documents.Count);
         return added;
     }
 
@@ -209,20 +225,36 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
     public CSharpReferenceAnswer Search(string symbol, CancellationToken cancellationToken = default) {
         ArgumentException.ThrowIfNullOrWhiteSpace(symbol);
         var query = symbol.Trim();
+        using var span = PolyTracing.Start("query.impact.search");
+        span?.SetTag("symbol", query);
         lock (_cacheGate) {
-            if (_searchCache.TryGetValue(query, out var cached))
+            if (_searchCache.TryGetValue(query, out var cached)) {
+                span?.SetTag("cached", true);
+                span?.SetTag("status", cached.Status);
+                span?.SetTag("references", cached.References.Count);
                 return cached;
-        }
-        var answer = ExecutionStack.RunOnParseStack(() => SearchCore(query, cancellationToken));
-        lock (_cacheGate) {
-            if (!_searchCache.ContainsKey(query)) {
-                while (_searchCache.Count >= SearchCacheLimit && _searchCacheOrder.TryDequeue(out var oldest))
-                    _searchCache.Remove(oldest);
-                _searchCache[query] = answer;
-                _searchCacheOrder.Enqueue(query);
             }
         }
-        return answer;
+        span?.SetTag("cached", false);
+        try {
+            var answer = ExecutionStack.RunOnParseStack(() => SearchCore(query, cancellationToken));
+            span?.SetTag("status", answer.Status);
+            span?.SetTag("references", answer.References.Count);
+            span?.SetTag("projects", answer.DependentProjects.Count);
+            lock (_cacheGate) {
+                if (!_searchCache.ContainsKey(query)) {
+                    while (_searchCache.Count >= SearchCacheLimit && _searchCacheOrder.TryDequeue(out var oldest))
+                        _searchCache.Remove(oldest);
+                    _searchCache[query] = answer;
+                    _searchCacheOrder.Enqueue(query);
+                }
+            }
+            return answer;
+        }
+        catch (Exception ex) {
+            PolyTracing.RecordException(span, ex);
+            throw;
+        }
     }
 
     private CSharpReferenceAnswer SearchCore(string query, CancellationToken cancellationToken) {
@@ -310,6 +342,9 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
             if (matchingDocuments.Count == 0)
                 continue;
             var compilation = GetCompilation(projectName, cancellationToken);
+            using var bindSpan = PolyTracing.Start("query.impact.bind");
+            bindSpan?.SetTag("project", projectName);
+            bindSpan?.SetTag("documents", matchingDocuments.Count);
             Parallel.ForEach(matchingDocuments, new ParallelOptions {
                 CancellationToken = cancellationToken,
                 MaxDegreeOfParallelism = Environment.ProcessorCount,
@@ -502,17 +537,29 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
             if (matchingDocs.Count == 0)
                 continue;
             var candidateTrees = new List<SyntaxTree>();
-            foreach (var document in matchingDocs) {
-                cancellationToken.ThrowIfCancellationRequested();
-                var tree = state.TreeByFile.TryGetValue(document.File, out var parsed)
-                    ? parsed
-                    : ParseDocument(state, document, cancellationToken) ? state.TreeByFile[document.File] : null;
-                if (tree is not null && HasCandidateDeclaration(tree, query, cancellationToken))
-                    candidateTrees.Add(tree);
+            using (var parseSpan = PolyTracing.Start("query.impact.parse")) {
+                parseSpan?.SetTag("project", project.Name);
+                var parsedCount = 0;
+                foreach (var document in matchingDocs) {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var hasTree = state.TreeByFile.TryGetValue(document.File, out var parsed);
+                    var tree = hasTree
+                        ? parsed
+                        : ParseDocument(state, document, cancellationToken) ? state.TreeByFile[document.File] : null;
+                    if (!hasTree)
+                        parsedCount++;
+                    if (tree is not null && HasCandidateDeclaration(tree, query, cancellationToken))
+                        candidateTrees.Add(tree);
+                }
+                parseSpan?.SetTag("documents", parsedCount);
+                parseSpan?.SetTag("documents.total", state.Documents.Count);
             }
             if (candidateTrees.Count == 0)
                 continue;
             var compilation = GetCompilation(project.Name, cancellationToken);
+            using var bindSpan = PolyTracing.Start("query.impact.bind");
+            bindSpan?.SetTag("project", project.Name);
+            bindSpan?.SetTag("documents", candidateTrees.Count);
             foreach (var candidateTree in candidateTrees) {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (!state.TreeByFile.TryGetValue(candidateTree.FilePath, out var tree) || tree is null)
@@ -829,6 +876,9 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
         }
         try {
             var state = _states[projectName];
+            using var span = PolyTracing.Start("query.impact.compile");
+            span?.SetTag("project", projectName);
+            span?.SetTag("documents", state.ParsedTrees.Count + state.GlobalTrees.Count);
             var references = new List<MetadataReference>(state.ExternalReferences);
             foreach (var referencedName in state.Project.ProjectReferences) {
                 if (!string.Equals(referencedName, projectName, StringComparison.Ordinal)
@@ -836,6 +886,7 @@ public sealed class CSharpWorkspaceIndex : IDisposable {
                     references.Add(GetCompilation(referencedName, cancellationToken).ToMetadataReference());
             }
             var outputKind = OutputKindFor(state);
+            span?.SetTag("references", references.Count);
             var compilation = CSharpCompilation.Create(
                 AssemblyName(state.Project), [.. state.ParsedTrees, .. state.GlobalTrees], references,
                 new CSharpCompilationOptions(outputKind, allowUnsafe: true, nullableContextOptions: state.Settings.Nullable));

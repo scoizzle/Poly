@@ -5844,3 +5844,4 @@ const Poly.DomainModeling.Analysis.SubscriptionOutboxFacts.RelationshipNamePrope
 const Poly.DomainModeling.Analysis.SubscriptionOutboxFacts.SubscriptionIdProperty = "SubscriptionId" -> string!
 const Poly.DomainModeling.Analysis.SubscriptionOutboxFacts.TableName = "SubscriptionOutbox" -> string!
 static Poly.DomainModeling.Analysis.SubscriptionOutboxFacts.IdempotencyKey(string! producerDomainId, string! subscriptionId, string! producerEntity, string! producerKey, long producerVersion) -> string!
+Poly.DomainModeling.Runtime.ModuleInstanceExecutor.Reset() -> void

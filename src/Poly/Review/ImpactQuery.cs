@@ -156,7 +156,9 @@ internal sealed class ImpactQueries {
         ProjectGraph graph,
         IReadOnlyList<CoverageLedgerEntry> hostCoverage,
         IReadOnlyList<WatchedFile> files,
-        IReadOnlyList<WatchedDirectory> directories) {
+        IReadOnlyList<WatchedDirectory> directories,
+        int projectCount,
+        int documentCount) {
         private readonly object _leaseGate = new();
         private int _leases = 1;
         private bool _retired;
@@ -165,6 +167,8 @@ internal sealed class ImpactQueries {
         internal CSharpWorkspaceIndex Index { get; } = index;
         internal ProjectGraph Graph { get; } = graph;
         internal IReadOnlyList<CoverageLedgerEntry> HostCoverage { get; } = hostCoverage;
+        internal int ProjectCount { get; } = projectCount;
+        internal int DocumentCount { get; } = documentCount;
 
         internal bool Unchanged() {
             foreach (var file in files) {
@@ -212,6 +216,9 @@ internal sealed class ImpactQueries {
     }
 
     private async Task<ImpactResult> RunWorkspaceAsync(ImpactQueryRequest request, string full, CancellationToken cancellationToken) {
+        using var span = PolyTracing.Start("query.impact.workspace");
+        span?.SetTag("path", full);
+        span?.SetTag("symbol", request.Symbol);
         var resolvedReferences = request.References.Select(reference => _root is null ? reference : _root.Resolve(reference)).ToList();
         var scopeKey = string.Join('\u001f', full, request.Framework ?? "", request.LangVersion ?? "",
             string.Join(';', request.Defines), string.Join(';', resolvedReferences));
@@ -227,6 +234,9 @@ internal sealed class ImpactQueries {
             }
         }
         if (cached is not null) {
+            span?.SetTag("cached", true);
+            span?.SetTag("projects", cached.ProjectCount);
+            span?.SetTag("documents", cached.DocumentCount);
             try {
                 return SearchWorkspace(request, cached, cancellationToken);
             }
@@ -234,6 +244,7 @@ internal sealed class ImpactQueries {
                 cached.Release();
             }
         }
+        span?.SetTag("cached", false);
 
         var files = new List<WatchedFile>();
         var seenFiles = new HashSet<string>(StringComparer.Ordinal);
@@ -438,8 +449,12 @@ internal sealed class ImpactQueries {
         }
 
         var fingerprint = Fingerprint(graph, projects, referencePaths);
+        span?.SetTag("projects", projects.Count);
+        span?.SetTag("documents", projects.Sum(static project => project.Documents.Count));
         var index = new CSharpWorkspaceIndex(projects, cancellationToken);
-        var candidate = new CachedWorkspace(fingerprint, index, graph, hostCoverage, files, directories);
+        var candidate = new CachedWorkspace(
+            fingerprint, index, graph, hostCoverage, files, directories,
+            projects.Count, projects.Sum(static project => project.Documents.Count));
         CachedWorkspace selected;
         lock (_gate) {
             if (_cache.TryGetValue(scopeKey, out var existing)) {

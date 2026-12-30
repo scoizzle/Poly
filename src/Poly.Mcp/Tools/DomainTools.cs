@@ -860,7 +860,7 @@ internal sealed class DslTool(ISessionStore store, ILogger<DslTool> logger) {
         var applied = compile.Core;
         var replaced = store.Replace(
             sessionId, applied.Domain!, applied.Analysis!, applied.Session!, polyText, expectedRevision,
-            applied.Diagnostics);
+            applied.Diagnostics, compile.Gate);
         if (!replaced) {
             if (expectedRevision is not null && store.TryGet(sessionId, out _))
                 return new DomainToolResponse(
@@ -1096,7 +1096,9 @@ internal sealed class DslTool(ISessionStore store, ILogger<DslTool> logger) {
     /// reached analysis (parse, unknown or duplicate <c>uses</c>, evolution threw); otherwise
     /// <see cref="Core"/> carries the analysis gate's result and every diagnostic.
     /// </summary>
-    private sealed record DslCompileResult(Poly.Compilation.CompileResult Core, string DomainName, string? Error) {
+    private sealed record DslCompileResult(
+        Poly.Compilation.CompileResult Core, string DomainName, string? Error,
+        Poly.Compilation.CompileResult? Gate = null) {
         public bool Succeeded => Core.Succeeded;
 
         /// <summary>Up to three error messages, in report order.</summary>
@@ -1112,17 +1114,17 @@ internal sealed class DslTool(ISessionStore store, ILogger<DslTool> logger) {
         // export never emit host files; the model analysis is a fresh domain/session that
         // has not bound a lowered module to the cache yet.
         var gateCompiler = HostCompilation.CreateCompiler(
-            gateCatalog, store.ImplicitIds, defaultDomainName: "Imported");
+            gateCatalog, store.ImplicitIds, defaultDomainName: "Imported", purpose: "gate");
         var gated = gateCompiler.Compile(polyText, "<workspace>");
         if (!gated.Succeeded)
             return new DslCompileResult(gated, gated.DomainName ?? "",
-                gated.Analysis is null ? RejectedBeforeAnalysis(gated) : null);
+                gated.Analysis is null ? RejectedBeforeAnalysis(gated) : null, Gate: gated);
         var modelCompiler = HostCompilation.CreateCompiler(
-            modelCatalog, store.ImplicitIds, defaultDomainName: "Imported");
+            modelCatalog, store.ImplicitIds, defaultDomainName: "Imported", purpose: "model");
         var core = modelCompiler.Analyze(polyText, "<workspace>");
         if (core.Analysis is null)
-            return new DslCompileResult(core, core.DomainName ?? "", RejectedBeforeAnalysis(core));
-        return new DslCompileResult(core, core.DomainName ?? "Imported", null);
+            return new DslCompileResult(core, core.DomainName ?? "", RejectedBeforeAnalysis(core), Gate: gated);
+        return new DslCompileResult(core, core.DomainName ?? "Imported", null, Gate: gated);
     }
 
     private static string RejectedBeforeAnalysis(Poly.Compilation.CompileResult core) {

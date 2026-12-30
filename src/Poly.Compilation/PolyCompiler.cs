@@ -83,6 +83,9 @@ public sealed class PolyCompiler {
     /// <summary>The domain name when the document sets none. Defaults to <c>PolyDomain</c>.</summary>
     public string? DefaultDomainName { get; init; }
 
+    /// <summary>Optional trace label for why the host runs this compile (gate, model, source-build...).</summary>
+    public string? Purpose { get; init; }
+
     /// <summary>
     /// Compiles <paramref name="text"/>. Writes nothing; <see cref="CompileResult.Files"/> is in memory.
     /// </summary>
@@ -131,11 +134,11 @@ public sealed class PolyCompiler {
     /// fail-closed gate <see cref="Compile"/> runs: a refusal is a diagnostic, never an exception.
     /// </summary>
     public static CompileResult Produce(
-        DomainSession session, Domain domain, AnalysisResult analysis, string file = "<domain>") {
+        DomainSession session, Domain domain, AnalysisResult analysis, string file = "<domain>", string? purpose = null) {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(analysis);
-        return ProduceCore(session, domain, analysis, file, FindingPlacement.NoSource, "");
+        return ProduceCore(session, domain, analysis, file, FindingPlacement.NoSource, "", purpose);
     }
 
     /// <summary>
@@ -166,17 +169,35 @@ public sealed class PolyCompiler {
         AnalysisResult analysis,
         string file,
         FindingPlacement placement,
-        string text) {
-        var build = new DiagnosticBuilder(file, text);
-        var diags = new List<CompileDiagnostic>();
-        // Lower, the lowered module's VM analysis and the C# print all recurse over the tree, so this door runs on the
-        // same parse stack Compile and Analyze use: the caller's stack must not decide whether a legal document emits
-        // (#882, where a 256-level policy aborted a 512 KB caller in ConstantFoldingPass).
-        var outcome = ExecutionStack.RunOnParseStack(() => ProduceFiles(build, diags, session, domain, analysis, placement));
-        return new CompileResult(file, domain.Name, diags, outcome.Files, domain, analysis, session, outcome.Catalog) {
-            Reports = outcome.Reports,
-            AsyncSubscriptionHookInterfaces = session.Options.AsyncSubscriptionHookInterfaces,
-        };
+        string text,
+        string? purpose = null) {
+        using var span = PolyTracing.Start("compile.produce");
+        span?.SetTag("domain", domain.Name);
+        span?.SetTag("file", file);
+        if (!string.IsNullOrEmpty(purpose))
+            span?.SetTag("purpose", purpose);
+        try {
+            var build = new DiagnosticBuilder(file, text);
+            var diags = new List<CompileDiagnostic>();
+            // Lower, the lowered module's VM analysis and the C# print all recurse over the tree, so this door runs on the
+            // same parse stack Compile and Analyze use: the caller's stack must not decide whether a legal document emits
+            // (#882, where a 256-level policy aborted a 512 KB caller in ConstantFoldingPass).
+            var outcome = ExecutionStack.RunOnParseStack(() => ProduceFiles(build, diags, session, domain, analysis, placement));
+            var result = new CompileResult(file, domain.Name, diags, outcome.Files, domain, analysis, session, outcome.Catalog) {
+                Reports = outcome.Reports,
+                AsyncSubscriptionHookInterfaces = session.Options.AsyncSubscriptionHookInterfaces,
+            };
+            span?.SetTag("diagnostics", result.Diagnostics.Count);
+            if (span is not null && !result.Succeeded) {
+                var errors = result.Diagnostics.Count(d => d.IsError);
+                PolyTracing.RecordError(span, errors == 1 ? "1 error diagnostic" : $"{errors} error diagnostics");
+            }
+            return result;
+        }
+        catch (Exception ex) {
+            PolyTracing.RecordException(span, ex);
+            throw;
+        }
     }
 
     private CompileResult CompileCore(
@@ -189,6 +210,8 @@ public sealed class PolyCompiler {
         using var span = PolyTracing.Start("compile.document");
         span?.SetTag("file", file);
         span?.SetTag("produce", produce);
+        if (!string.IsNullOrEmpty(Purpose))
+            span?.SetTag("purpose", Purpose);
         try {
             var result = CompileCoreBody(text, file, target, cancel, produce, parsedHeader);
             span?.SetTag("domain", result.DomainName);

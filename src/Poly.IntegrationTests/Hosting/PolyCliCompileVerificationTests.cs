@@ -74,4 +74,50 @@ public class PolyCliCompileVerificationTests {
         await Assert.That(broken.Stderr).Contains("error CS");
         await Assert.That(broken.Stdout).DoesNotContain("compile verification passed");
     }
+
+    [Test]
+    public async Task Build_VerifyCompile_DirectoryWorkspace_BrokenDependencyNamesTheBrokenProject() {
+        var dir = HostingTestSupport.TempDir();
+        await File.WriteAllTextAsync(Path.Combine(dir, "alpha.poly"),
+            "domain Alpha\n\nAlphaThing: entity {\n  Name: Text\n}\n");
+        await File.WriteAllTextAsync(Path.Combine(dir, "beta.poly"),
+            "domain Beta\n\nBetaThing: entity {\n  Name: Text\n}\n");
+        var outDir = Path.Combine(dir, "out");
+
+        var first = await Poly("build", dir, "--out", outDir);
+        await Assert.That(first.ExitCode).IsEqualTo(0).Because(first.Stdout + first.Stderr);
+        Directory.CreateDirectory(Path.Combine(outDir, "Contracts"));
+        await File.WriteAllTextAsync(Path.Combine(outDir, "Contracts", "Broken.cs"), "this is not valid c#\n");
+
+        var broken = await Poly("build", dir, "--out", outDir, "--verify-compile");
+
+        await Assert.That(broken.ExitCode).IsEqualTo(1).Because(broken.Stdout + broken.Stderr);
+        await Assert.That(broken.Stderr).Contains("failed for Contracts/Contracts.csproj");
+        await Assert.That(broken.Stderr).DoesNotContain("failed for Alpha/Alpha.csproj");
+        await Assert.That(broken.Stderr).Contains("remaining generated project(s) were not compiled");
+        await Assert.That(broken.Stdout).DoesNotContain("compile verification passed");
+    }
+
+    [Test]
+    public async Task Build_VerifyCompile_WorkspaceAndStandaloneFile_CompilesEveryProject() {
+        var dir = HostingTestSupport.TempDir();
+        var workspace = Path.Combine(dir, "ws");
+        Directory.CreateDirectory(workspace);
+        await File.WriteAllTextAsync(Path.Combine(workspace, "alpha.poly"),
+            "domain Alpha\n\nAlphaThing: entity {\n  Name: Text\n}\n");
+        await File.WriteAllTextAsync(Path.Combine(workspace, "beta.poly"),
+            "domain Beta\n\nBetaThing: entity {\n  Name: Text\n}\n");
+        var standalone = Path.Combine(dir, "gamma.poly");
+        await File.WriteAllTextAsync(standalone, "domain Gamma\n\nGammaThing: entity {\n  Name: Text\n}\n");
+
+        var result = await Poly("build", workspace, standalone, "--out", Path.Combine(dir, "out"), "--verify-compile");
+
+        await Assert.That(result.ExitCode).IsEqualTo(0).Because(result.Stdout + result.Stderr);
+        await Assert.That(result.Stdout).Contains("compile verification passed for 6 generated project(s)");
+        foreach (var project in new[] {
+            "Alpha/Alpha.csproj", "Beta/Beta.csproj", "Contracts/Contracts.csproj",
+            "Gamma/Gamma.csproj", "Host/Host.csproj", "Poly.Runtime/Poly.Runtime.csproj",
+        })
+            await Assert.That(result.Stdout).Contains(project);
+    }
 }

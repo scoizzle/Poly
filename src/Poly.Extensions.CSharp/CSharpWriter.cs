@@ -1,15 +1,14 @@
 using System.Collections.Frozen;
 using System.Globalization;
 
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Analysis;
+using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Runtime.Support;
 using Poly.Grammar;
+using Poly.Interpretation;
 using Poly.Interpretation.Analysis.Semantics;
 using Poly.Introspection.CommonLanguageRuntime;
-using Poly.AbstractSyntax.Analysis;
-using Poly.AbstractSyntax;
-using Poly.AbstractSyntax.Nodes;
-
-using Poly.Interpretation;
 namespace Poly.Extensions.CSharp;
 
 /// <summary>
@@ -314,24 +313,24 @@ public sealed class CSharpWriter {
             _currentNamespace = _defaultTypeNamespace;
             var body = new StringBuilder();
             try {
-            if (testStatements is not null) {
-                _fuseUndeclaredName = true;
-                foreach (var stmt in testStatements) {
-                    WriteStatement(body, stmt, 0);
+                if (testStatements is not null) {
+                    _fuseUndeclaredName = true;
+                    foreach (var stmt in testStatements) {
+                        WriteStatement(body, stmt, 0);
+                        body.AppendLine();
+                    }
+                    _fuseUndeclaredName = false;
                     body.AppendLine();
                 }
-                _fuseUndeclaredName = false;
-                body.AppendLine();
-            }
-            foreach (var typeDef in typeDefs)
-                _emittedTypeNames.Add(typeDef.Name);
-            foreach (var typeDef in typeDefs) {
-                WriteTypeDefinition(body, typeDef, 0);
-                body.AppendLine();
-            }
+                foreach (var typeDef in typeDefs)
+                    _emittedTypeNames.Add(typeDef.Name);
+                foreach (var typeDef in typeDefs) {
+                    WriteTypeDefinition(body, typeDef, 0);
+                    body.AppendLine();
+                }
 
-            var text = body.ToString().TrimEnd();
-            return text.Length == 0 ? "#nullable enable" : Header(text) + text;
+                var text = body.ToString().TrimEnd();
+                return text.Length == 0 ? "#nullable enable" : Header(text) + text;
             }
             finally {
                 _currentNamespace = previousNamespace;
@@ -1071,6 +1070,22 @@ public sealed class CSharpWriter {
                 "\n" + StatementText(body, indent + 1) + "\n" + Pad(indent));
 
     private string UsingText(UsingStatement usingStmt, int indent) {
+        if (usingStmt.IsDeclaration && usingStmt.Resource is Assignment { Destination: Variable declaration } declared) {
+            _declScopes.Push(new LocalScope());
+            try {
+                MarkShadowedValue(declaration.Name);
+                var head = Render("statement", "using-decl",
+                    Fills.Of(("name", EscapeIdent(declaration.Name))), Expr(declared.Value));
+                if (usingStmt.Body is Block block) {
+                    var inner = BlockInner(block, indent - 1);
+                    return inner.Length == 0 ? head : head + "\n" + inner.TrimEnd('\n', '\r');
+                }
+                return head + "\n" + StatementText(usingStmt.Body, indent);
+            }
+            finally {
+                _declScopes.Pop();
+            }
+        }
         if (usingStmt.Resource is Assignment { Destination: Variable v } a) {
             _declScopes.Push(new LocalScope());
             try {
@@ -1625,9 +1640,9 @@ public sealed class CSharpWriter {
                 return Render("expr-unary", "await", Expr(awaitNode.Operand));
             case Invoke invoke:
                 if (invoke.Delegate is Member {
-                        MemberName: "IsDefined",
-                        Value: var enumOwner
-                    }
+                    MemberName: "IsDefined",
+                    Value: var enumOwner
+                }
                     && invoke.Arguments is [TypeOf { Type: var enumType }, var enumValue]
                     && Expr(enumOwner) is "Enum" or "System.Enum" or "global::System.Enum") {
                     var valueText = Expr(enumValue);

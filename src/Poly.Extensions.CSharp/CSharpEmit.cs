@@ -1,9 +1,9 @@
 // C# emit path: module printing and contributed artifacts (moved out of DomainModeling).
 
 using Poly.AbstractSyntax;
-using Poly.Diagnostics;
 using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax.Nodes;
+using Poly.Diagnostics;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Meaning;
@@ -98,8 +98,149 @@ public static class CSharpEmit {
             "Poly.Runtime", RuntimeSupport.Types, null);
         var runtime = new CSharpWriter(simplifyGenerated: true).Write(unit);
         return runtime + WorkspaceTransactionSource() + RuntimeStorageSource(includeCrossDomainReadCache)
-            + (includeCrossDomainReadCache ? CrossDomainReadSource() : "") + DbContextSource();
+            + (includeCrossDomainReadCache ? CrossDomainReadSource() : "") + DbContextSource()
+            + PolyRuntimeTracingSource();
     }
+
+    /// <summary>
+    /// Built-in <c>System.Diagnostics.ActivitySource</c> tracing helpers for generated apps. No package
+    /// dependency: a host subscribes with OpenTelemetry <c>AddSource("Poly.Generated")</c> or a standard
+    /// <c>ActivityListener</c>.
+    /// </summary>
+    internal static string PolyRuntimeTracingSource() => """
+
+
+        /// <summary>Generated-app tracing on the built-in source "Poly.Generated"; subscribe with OpenTelemetry AddSource("Poly.Generated").</summary>
+        public static class PolyRuntimeTracing
+        {
+            public const string SourceName = "Poly.Generated";
+
+            public static System.Diagnostics.ActivitySource Source { get; } = new(SourceName);
+
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public static bool IsEnabled() => Source.HasListeners();
+
+            public static System.Threading.Tasks.Task<T> TraceActionAsync<T>(
+                string domain, string entity, string action, System.Threading.CancellationToken ct, System.Func<System.Threading.Tasks.Task<T>> body) =>
+                TraceCore($"{entity}.{action}", domain, entity, action, ct, body);
+
+            public static System.Threading.Tasks.Task<T> TraceCommitAsync<T>(
+                string domain, string entity, System.Threading.CancellationToken ct, System.Func<System.Threading.Tasks.Task<T>> body) =>
+                TraceCore($"commit.{entity}", domain, entity, "commit", ct, body);
+
+            public static System.Threading.Tasks.Task<T> TraceCrossDomainCallAsync<T>(
+                string domain, string entity, string action, System.Threading.CancellationToken ct, System.Func<System.Threading.Tasks.Task<T>> body) =>
+                TraceCore($"call.{domain}.{entity}.{action}", domain, entity, action, ct, body);
+
+            public static System.Threading.Tasks.Task<T> TraceSubscriptionAsync<T>(
+                string domain, string entity, string subscriptionId, System.Threading.CancellationToken ct, System.Func<System.Threading.Tasks.Task<T>> body) =>
+                TraceCore($"subscription.{entity}.{subscriptionId}", domain, entity, subscriptionId, ct, body);
+
+            private static async System.Threading.Tasks.Task<T> TraceCore<T>(
+                string name, string domain, string entity, string action, System.Threading.CancellationToken ct, System.Func<System.Threading.Tasks.Task<T>> body) {
+                using var activity = Begin(name, domain, entity, action, ct);
+                try {
+                    return activity.Complete(await body().ConfigureAwait(false));
+                } finally {
+                    activity.Dispose();
+                }
+            }
+
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public static Scope StartCommit(string domain, string entity, System.Threading.CancellationToken ct = default) =>
+                Source.HasListeners() ? Begin($"commit.{entity}", domain, entity, "commit", ct) : default;
+
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public static Scope StartOutboxDrain(string domain, string entity, string subscriptionId, System.Threading.CancellationToken ct = default) =>
+                Source.HasListeners() ? Begin("outbox.drain", domain, entity, subscriptionId, ct) : default;
+
+            private static Scope Begin(string name, string domain, string entity, string action, System.Threading.CancellationToken ct) {
+                var activity = Source.StartActivity(name);
+                if (activity is null)
+                    return default;
+                activity.SetTag("domain", domain);
+                activity.SetTag("entity", entity);
+                activity.SetTag("action", action);
+                return new Scope(activity, ct);
+            }
+
+            /// <summary>One active span and its cancellation token; disposing completes an unfinished span.</summary>
+            public readonly struct Scope : System.IDisposable
+            {
+                private readonly System.Diagnostics.Activity? _activity;
+                private readonly System.Threading.CancellationToken _ct;
+
+                public Scope(System.Diagnostics.Activity? activity, System.Threading.CancellationToken ct) {
+                    _activity = activity;
+                    _ct = ct;
+                }
+
+                public System.Diagnostics.Activity? Activity => _activity;
+
+                [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+                public T Complete<T>(T result) =>
+                    _activity is null ? result : CompleteCore(result);
+
+                [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+                public void CompleteOutcome(string? failureOutcome) {
+                    if (_activity is not null)
+                        CompleteOutcomeCore(failureOutcome);
+                }
+
+                [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+                private T CompleteCore<T>(T result) {
+                    if (result is IDomainResult domainResult) {
+                        if (domainResult.IsSuccess) {
+                            _activity!.SetTag("outcome", "success");
+                        } else {
+                            var outcome = domainResult.Error!.Kind.ToString();
+                            _activity!.SetTag("outcome", outcome);
+                            _activity.SetStatus(System.Diagnostics.ActivityStatusCode.Error, outcome);
+                        }
+                    } else if (result is DomainFailure failure) {
+                        var outcome = failure.Kind.ToString();
+                        _activity!.SetTag("outcome", outcome);
+                        _activity.SetStatus(System.Diagnostics.ActivityStatusCode.Error, outcome);
+                    } else {
+                        _activity!.SetTag("outcome", "success");
+                    }
+                    return result;
+                }
+
+                [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+                private void CompleteOutcomeCore(string? failureOutcome) {
+                    if (failureOutcome is null) {
+                        _activity!.SetTag("outcome", "success");
+                    } else {
+                        _activity!.SetTag("outcome", failureOutcome);
+                        _activity.SetStatus(System.Diagnostics.ActivityStatusCode.Error, failureOutcome);
+                    }
+                }
+
+                /// <summary>Records an unfinished span: cancellation records <c>outcome="canceled"</c>
+                /// without an Error status; any other unhandled exception records <c>outcome="exception"</c>
+                /// with Error status and the fixed description <c>exception</c> (no user text).</summary>
+                [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+                public void Dispose() {
+                    if (_activity is not null)
+                        DisposeCore();
+                }
+
+                [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+                private void DisposeCore() {
+                    if (_activity!.GetTagItem("outcome") is null) {
+                        if (_ct.IsCancellationRequested) {
+                            _activity.SetTag("outcome", "canceled");
+                        } else {
+                            _activity.SetTag("outcome", "exception");
+                            _activity.SetStatus(System.Diagnostics.ActivityStatusCode.Error, "exception");
+                        }
+                    }
+                    _activity.Dispose();
+                }
+            }
+        }
+        """;
 
     /// <summary>The shared ambient transaction scope and provider connection matching for workspace hosts.</summary>
     internal static string WorkspaceTransactionSource() => """
@@ -1693,7 +1834,8 @@ public static class DomainSessionEmitExtensions {
                     runtimeSource += CSharpEmit.WorkspaceTransactionSource()
                         + CSharpEmit.RuntimeStorageSource(includeCrossDomainReadCache)
                         + (includeCrossDomainReadCache ? CSharpEmit.CrossDomainReadSource() : "")
-                        + CSharpEmit.DbContextSource();
+                        + CSharpEmit.DbContextSource()
+                        + CSharpEmit.PolyRuntimeTracingSource();
                 }
                 files.Add(("Poly.Runtime.cs", runtimeSource));
                 catalog.Register(ContributedFile.Create(
@@ -1906,9 +2048,9 @@ public static class DomainSessionEmitExtensions {
             for (var index = 0; index < properties.Count; index++) {
                 var property = properties[index];
                 if (property.Getter?.Body is not New {
-                        Type: NamedTypeReference { TypeName: "List", TypeArguments: [var elementType] },
-                        Arguments: [Member { Value: ThisReference, MemberName: var backingField }]
-                    })
+                    Type: NamedTypeReference { TypeName: "List", TypeArguments: [var elementType] },
+                    Arguments: [Member { Value: ThisReference, MemberName: var backingField }]
+                })
                     continue;
                 var viewField = backingField + "View";
                 if (fields?.Any(field => string.Equals(field.Name, viewField, StringComparison.Ordinal)) == true)
@@ -1976,12 +2118,12 @@ public static class DomainSessionEmitExtensions {
             var kept = new List<Node>(block.Nodes.Count);
             foreach (var node in block.Nodes) {
                 if (node is Assignment {
-                        Destination: Member { Value: ThisReference, MemberName: var fieldName },
-                        Value: New {
-                            Type: NamedTypeReference { TypeName: "List" or "System.Collections.Generic.List" },
-                            Arguments.Length: 0
-                        }
+                    Destination: Member { Value: ThisReference, MemberName: var fieldName },
+                    Value: New {
+                        Type: NamedTypeReference { TypeName: "List" or "System.Collections.Generic.List" },
+                        Arguments.Length: 0
                     }
+                }
                     && listFields.Contains(fieldName)) {
                     initialized.Add(fieldName);
                     continue;
@@ -2105,10 +2247,12 @@ public static class DomainSessionEmitExtensions {
             };
             return true;
         }
-        if (ifs.ThenBranch is Block { Variables.Count: 0, Nodes: [Assignment {
+        if (ifs.ThenBranch is Block {
+            Variables.Count: 0, Nodes: [Assignment {
                 Destination: Variable countDest,
                 Value: Poly.AbstractSyntax.Nodes.Add { LeftHandValue: var countLeft, RightHandValue: Constant { Value: 1L } }
-            }] }
+            }]
+        }
             && string.Equals(countDest.Name, name, StringComparison.Ordinal)
             && IsVariable(countLeft, name)
             && nodes[0] is Assignment { Value: Constant { Value: 0L } }) {

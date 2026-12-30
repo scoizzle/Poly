@@ -160,6 +160,57 @@ Spans stay coarse: one per command/tool, document, stage, analysis pass and quer
 span is created per AST node; statement/call detail remains on `Poly.Interpretation.Vm`
 when separately enabled.
 
+## Generated app tracing
+
+Generated C# apps include a built-in `Poly.Runtime.PolyRuntimeTracing` helper in their
+emitted `Poly.Runtime.cs`. It uses only the .NET `System.Diagnostics.ActivitySource`
+and adds no package dependency to generated projects. The source name is
+**`Poly.Generated`** (`PolyRuntimeTracing.SourceName`).
+
+A host enables it with a standard `ActivityListener` or with OpenTelemetry:
+
+```csharp
+// OpenTelemetry (in the host, which owns the OTel package references)
+tracing.AddSource("Poly.Generated");
+```
+
+| Span name | Helper | Tags |
+|-----------|--------|------|
+| `{entity}.{action}` | `TraceActionAsync` | `domain`, `entity`, `action` |
+| `commit.{entity}` | `TraceCommitAsync` | `domain`, `entity`, `action="commit"`; wraps each save/unit-of-work save (`SaveChanges`), not necessarily the outer transaction commit |
+| `call.{domain}.{entity}.{action}` | `TraceCrossDomainCallAsync` | `domain`, `entity`, `action` |
+| `subscription.{entity}.{subscriptionId}` | `TraceSubscriptionAsync` | `domain`, `entity`, `action={subscriptionId}` |
+| `outbox.drain` | `StartOutboxDrain` | `domain`, `entity`, `action={subscriptionId}` |
+
+Generated handlers and workspace access adapters split into a non-async public
+fast-path wrapper and an unchanged private async `*Core` method. The wrapper is
+marked `AggressiveInlining` and evaluates
+`PolyRuntimeTracing.IsEnabled() ? PolyRuntimeTracing.TraceActionAsync(domain, entity, action, ct, () => Core(...)) : Core(...)`
+(and the matching `TraceCommitAsync` / `TraceCrossDomainCallAsync` /
+`TraceSubscriptionAsync` for those paths). With no listener attached only the
+false branch runs: the core task is returned directly with no scope, state
+machine, try/finally, lambda or closure, and no allocation. The same fast-path
+wrapper pattern wraps `HandlerSupport.SaveAsync` (its private core returns
+`PolyRuntimeStorage.SaveAsync(...)` directly) and each cross-domain access-adapter
+action, field and policy method; the workspace outbox drain and the synchronous
+`Save` helper still use a single idiomatic `using var activity = ...` scope (the
+generated helper/adapter has no user-named locals that could collide). No
+generated local uses a `__activity` name.
+
+The trace helper starts the activity inside its own async method and awaits the
+body task inside `try`/`finally`, calls `activity.Complete(result)` to record
+`outcome` (`success` or the failure kind name) and `ActivityStatusCode.Error` on
+returned failures, and disposes the scope. If the body task throws, `finally`
+disposes the scope: when the execution's `CancellationToken` is canceled it sets
+`outcome="canceled"` and leaves the status unset; any other unhandled exception
+sets `outcome="exception"` with `ActivityStatusCode.Error` and the fixed
+description `exception`. No exception detail or event is recorded. Field values,
+entity IDs and user text are never tagged. `IsEnabled()` checks
+`Source.HasListeners()` inline; the synchronous `StartCommit`/`StartOutboxDrain`
+helpers also check `Source.HasListeners()` and return the default scope with no
+activity, so tracing allocates nothing when no listener is attached. Activity
+parenting uses `Activity.Current` automatically.
+
 ## Level 1: VmDebugger (Recommended for Interactive Use)
 
 `VmDebugger` provides step-over and continue on a background thread, designed for

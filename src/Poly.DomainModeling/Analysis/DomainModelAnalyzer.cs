@@ -41,6 +41,7 @@ public static class DomainModelAnalyzer {
         new ImplicitPostconditionAnalyzer(),
         new RuntimeContractAnalyzer(),
         new CapabilityAnalyzer(),
+        new BehaviorPass(),
         new SubscriptionAnalyzer(),
         new UntypedExpressionPass(),
         new EffectTopologyPass(),

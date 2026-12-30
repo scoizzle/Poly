@@ -18,9 +18,6 @@ public static class MinimalApiGeneratorFixture {
             .Compile(poly, "Counter.poly", CancellationToken.None);
         var domain = result.Domain!;
         var analysis = result.Analysis!;
-        var storage = analysis.GetMetadata<StorageMappingMetadata>(domain)!.Storage;
-        var behavior = BehaviorMetadata.From(domain, analysis);
-        var aggregate = analysis.GetMetadata<OwnershipAggregateMetadata>(domain)!.Aggregate;
-        return new MinimalApiGenerator(domain, analysis, storage, behavior, aggregate);
+        return new MinimalApiGenerator(domain, analysis, DerivedDomainModels.Require(domain, analysis));
     }
 }

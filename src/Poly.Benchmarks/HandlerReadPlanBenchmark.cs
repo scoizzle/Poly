@@ -77,10 +77,8 @@ public class HandlerReadPlanBenchmark {
         _session = analyzed.Session!;
         _domain = analyzed.Domain!;
         _analysis = analyzed.Analysis!;
-        var storage = _analysis.GetMetadata<StorageMappingMetadata>(_domain)!.Storage;
-        var behavior = BehaviorMetadata.From(_domain, _analysis);
-        var aggregate = _analysis.GetMetadata<OwnershipAggregateMetadata>(_domain)!.Aggregate;
-        _generator = new MinimalApiGenerator(_domain, _analysis, storage, behavior, aggregate);
+        var models = DerivedDomainModels.Require(_domain, _analysis);
+        _generator = new MinimalApiGenerator(_domain, _analysis, models);
     }
 
     /// <summary>Lowers and produces the domain: every per-action read plan plus the <c>*Actions</c>/<c>*Queries</c> files.</summary>

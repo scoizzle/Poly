@@ -7,36 +7,47 @@ namespace Poly.DomainModeling.Analysis;
 
 /// <summary>
 /// Per-entity action metadata (parameters, return types, effective policies, stage transitions).
-/// Projected from capability facts at emit/read time — not a pipeline pass.
+/// Published on the <see cref="Domain"/> node by <see cref="BehaviorPass"/>.
 /// </summary>
-public sealed record BehaviorMetadata(BehaviorModel Behavior) {
+public sealed record BehaviorMetadata(BehaviorModel Behavior) : IAnalysisMetadata {
     /// <summary>
-    /// Builds the codegen DTO from capability + type-lookup already on
-    /// <paramref name="analysis"/>. Empty when the analysis has no entities.
+    /// Adapter for callers that still read the model through this record: returns the
+    /// <see cref="BehaviorModel"/> published by <see cref="BehaviorPass"/> and fails closed
+    /// when the pass did not run.
     /// </summary>
     public static BehaviorModel From(Domain domain, AnalysisResult analysis) {
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(analysis);
 
-        var lookup = analysis.GetTypeLookup(domain)
-            ?? analysis.GetTypeLookup();
-        var entities = lookup is not null
-            ? lookup.Entities.ToList()
-            : domain.Types.OfType<Entity>().ToList();
-        var entityLookup = lookup is not null
-            ? lookup.Types.Where(kvp => kvp.Value is Entity)
-                .ToDictionary(kvp => kvp.Key, kvp => (Entity)kvp.Value, StringComparer.Ordinal)
-            : entities.ToDictionary(e => e.Name, StringComparer.Ordinal);
+        return analysis.GetMetadata<BehaviorMetadata>(domain)?.Behavior
+            ?? throw new InvalidOperationException(
+                $"Domain analysis for '{domain.Name}' did not produce {nameof(BehaviorMetadata)}. " +
+                $"Run {nameof(BehaviorPass)} as part of the analysis pipeline.");
+    }
+
+    internal static BehaviorModel Build(Domain domain, INodeMetadataProvider metadata) {
+        ArgumentNullException.ThrowIfNull(domain);
+        ArgumentNullException.ThrowIfNull(metadata);
+
+        var lookup = metadata.GetTypeLookup(domain)
+            ?? throw new InvalidOperationException(
+                $"BehaviorPass requires {nameof(DomainTypeLookupMetadata)} for domain '{domain.Name}' from {nameof(DomainCatalogPass)}.");
+        var entities = lookup.Entities.ToList();
+        var entityLookup = lookup.Types.Where(kvp => kvp.Value is Entity)
+            .ToDictionary(kvp => kvp.Key, kvp => (Entity)kvp.Value, StringComparer.Ordinal);
 
         var behaviorEntities = new List<BehaviorEntity>();
         foreach (var entity in entities) {
+            _ = metadata.GetStructure(entity)
+                ?? throw new InvalidOperationException(
+                    $"BehaviorPass requires {nameof(EntityStructureMetadata)} for entity '{entity.Name}' from {nameof(EntityStructureAnalyzer)}.");
             var actions = new List<BehaviorAction>();
 
             foreach (var action in entity.Actions)
-                actions.Add(BuildAction(analysis, entity, action, entityLookup, stageName: null));
+                actions.Add(BuildAction(metadata, entity, action, entityLookup, stageName: null));
             foreach (var stage in entity.Stages)
                 foreach (var action in stage.Actions)
-                    actions.Add(BuildAction(analysis, entity, action, entityLookup, stage.Name));
+                    actions.Add(BuildAction(metadata, entity, action, entityLookup, stage.Name));
 
             behaviorEntities.Add(new BehaviorEntity(entity.Name, actions));
         }
@@ -50,17 +61,17 @@ public sealed record BehaviorMetadata(BehaviorModel Behavior) {
     }
 
     private static BehaviorAction BuildAction(
-        AnalysisResult analysis, Entity entity, Action action,
+        INodeMetadataProvider metadata, Entity entity, Action action,
         Dictionary<string, Entity> entityLookup, string? stageName) {
         var isVoid = action.Result.Members.Count == 0;
         var resultTypeName = isVoid ? null : action.Result.Members[0].Type.TypeName;
 
-        var capability = analysis.GetMetadata<ActionCapabilityMetadata>(action);
+        var capability = metadata.GetMetadata<ActionCapabilityMetadata>(action);
         var policies = capability?.View.EffectivePolicies
             .Where(p => !p.IsInlineGuard).Select(p => p.Name).ToList() ?? [];
 
         var parameters = action.Parameters.Select(p => {
-            var isEntityRef = IsEntityRefParam(analysis, p, entityLookup);
+            var isEntityRef = IsEntityRefParam(metadata, p, entityLookup);
             var isRequired = EntityStructureAnalyzer.IsRequired(p);
             return new BehaviorParameter(p.Name, p.Type.TypeName, isRequired, isEntityRef);
         }).ToList();
@@ -74,8 +85,8 @@ public sealed record BehaviorMetadata(BehaviorModel Behavior) {
         return new BehaviorAction(entity.Name, stageName, action.Name, parameters, isVoid, resultTypeName, policies, transitions);
     }
 
-    private static bool IsEntityRefParam(AnalysisResult analysis, Property param, Dictionary<string, Entity> entityLookup) {
-        var resolved = analysis.GetMetadata<ResolvedTypeReferenceMetadata>(param.Type);
+    private static bool IsEntityRefParam(INodeMetadataProvider metadata, Property param, Dictionary<string, Entity> entityLookup) {
+        var resolved = metadata.GetMetadata<ResolvedTypeReferenceMetadata>(param.Type);
         if (resolved is not null)
             return resolved.Type is Entity;
         return entityLookup.ContainsKey(param.Type.TypeName);

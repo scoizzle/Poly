@@ -34,14 +34,12 @@ internal static class ApiRouteTable {
     public static IReadOnlyList<ApiRoute> Build(
         Domain domain,
         AnalysisResult analysis,
-        StorageModel storageModel,
-        BehaviorModel behaviorModel,
-        AggregateModel aggregateModel,
+        DerivedDomainModels models,
         Func<Entity, string, string> actionDtoName) {
         var entities = domain.Types.OfType<Entity>().ToList();
-        var storageLookup = storageModel.Entities.ToDictionary(e => e.Name, StringComparer.Ordinal);
-        var behaviorLookup = behaviorModel.Entities.ToDictionary(e => e.Name, StringComparer.Ordinal);
-        var aggregateLookup = aggregateModel.Entities.ToDictionary(e => e.Name, StringComparer.Ordinal);
+        var storageLookup = models.StorageLookup;
+        var behaviorLookup = models.BehaviorLookup;
+        var aggregateLookup = models.AggregateLookup;
         var routes = new List<ApiRoute>();
         IReadOnlyList<CreateSlot> Slots(Entity entity) =>
             analysis.GetStructure(entity)?.CreateSlots ?? [];

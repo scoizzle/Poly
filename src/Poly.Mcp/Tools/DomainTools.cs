@@ -432,8 +432,8 @@ internal sealed class QueryTool(ISessionStore store, ILogger<QueryTool> logger) 
         var createInCount = topology?.CreateInRelations.Count ?? 0;
         var subscriptionCount = topology?.Subscriptions.Count ?? 0;
 
-        // Action names projected from capability facts
-        var behavior = BehaviorMetadata.From(state.Domain, state.LatestAnalysis);
+        // Action names from the published behavior bag
+        var behavior = state.LatestAnalysis.GetMetadata<BehaviorMetadata>(state.Domain)?.Behavior;
         var actionSummary = behavior?.Entities
             .SelectMany(e => e.Actions.Select(a => new ActionFact(
                 EntityName: e.Name,

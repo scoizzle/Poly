@@ -227,15 +227,15 @@ public sealed class MinimalApiHostArtifactContributor : IArtifactContributor {
                 "HTTP artifacts require storage and aggregate analysis metadata.");
         }
 
-        var behavior = BehaviorMetadata.From(domain, analysis);
+        var models = DerivedDomainModels.Require(domain, analysis);
         var vendor = _vendorOverride ?? ResolveVendor(domain);
         ValidateVendor(vendor);
-        RequireHttpActionsInModule(domain, analysis, catalog);
+        RequireHttpActionsInModule(domain, models.Behavior, catalog);
 
         var dbContextName = $"{domain.Name}DbContext";
-        var apiGen = new MinimalApiGenerator(domain, analysis, storage, behavior, aggregate, vendor,
+        var apiGen = new MinimalApiGenerator(domain, analysis, models, vendor,
             new CatalogIndex(catalog));
-        var httpGen = new HttpFileGenerator(domain, analysis, storage, behavior, aggregate, "http://localhost:5201", apiGen.Routes);
+        var httpGen = new HttpFileGenerator(domain, analysis, models, "http://localhost:5201", apiGen.Routes);
         var programUnit = apiGen.TryGenerateCompilationUnit(dbContextName);
         if (apiGen.Refusal is { } refusal)
             return ArtifactContribution.Refused(refusal);
@@ -293,12 +293,11 @@ public sealed class MinimalApiHostArtifactContributor : IArtifactContributor {
     /// it does not copy effect walks.
     /// </summary>
     private static void RequireHttpActionsInModule(
-        Domain domain, AnalysisResult analysis, ArtifactCatalog catalog) {
+        Domain domain, BehaviorModel behavior, ArtifactCatalog catalog) {
         var module = catalog.Artifacts
             .Where(a => a.Descriptor.Id.Type is "entity" or "scaffolding")
             .SelectMany(a => (IReadOnlyList<TypeDefinitionNode>)a.Payload!)
             .ToList();
-        var behavior = BehaviorMetadata.From(domain, analysis);
         foreach (var entity in behavior.Entities) {
             var type = module.FirstOrDefault(t =>
                 string.Equals(t.Name, entity.Name, StringComparison.Ordinal));

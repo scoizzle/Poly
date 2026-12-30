@@ -1,3 +1,4 @@
+using Poly.AbstractSyntax.Analysis;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
@@ -81,12 +82,39 @@ public class PipelineMergeMetadataTests {
             }
             """);
         var analysis = TestCatalogs.Analyze(domain);
+        var published = analysis.GetMetadata<BehaviorMetadata>(domain);
+        await Assert.That(published).IsNotNull();
         var behavior = BehaviorMetadata.From(domain, analysis);
+        await Assert.That(behavior).IsSameReferenceAs(published!.Behavior);
         await Assert.That(behavior.Entities).IsNotEmpty();
 
         var itemBeh = behavior.Entities.First(e => e.Name == "Item");
         await Assert.That(itemBeh.Actions.Count).IsGreaterThanOrEqualTo(1);
         await Assert.That(itemBeh.Actions.Any(a => a.Name == "Activate")).IsTrue();
+    }
+
+    [Test]
+    public async Task BehaviorMetadata_From_FailsClosed_WhenPassDidNotRun() {
+        var domain = ParseDomain("""
+            domain Test
+            Item: entity {
+              Name: Text
+              Activate: action { }
+            }
+            """);
+        var analysis = TestCatalogs.Analyze(domain);
+        var withoutPass = new AnalysisResult(
+            new NodeMetadataStore(),
+            new AnalysisTelemetry([]),
+            analysis.Diagnostics,
+            analysis.Settings,
+            analysis.Options,
+            analysis.HasErrors) {
+            TypeSystem = analysis.TypeSystem,
+        };
+
+        await Assert.That(() => BehaviorMetadata.From(domain, withoutPass))
+            .Throws<InvalidOperationException>();
     }
 
     [Test]
@@ -438,7 +466,8 @@ public class PipelineMergeMetadataTests {
         // OwnershipAggregatePass — OwnershipAggregateMetadata
         await Assert.That(analysis.GetMetadata<OwnershipAggregateMetadata>(domain)).IsNotNull();
 
-        // Behavior — projected from capability (not a pipeline pass)
+        // BehaviorPass — BehaviorMetadata
+        await Assert.That(analysis.GetMetadata<BehaviorMetadata>(domain)).IsNotNull();
         await Assert.That(BehaviorMetadata.From(domain, analysis).Entities).IsNotEmpty();
 
         // CrossReferencePass — cycle diagnostic only (no published metadata)

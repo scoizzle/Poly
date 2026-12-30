@@ -30,12 +30,8 @@ internal static class GenerationAssertions {
     /// </summary>
     public static CompilationUnitNode MinimalApiIr(Domain domain) {
         var analysis = TestCatalogs.Analyze(domain);
-        var storage = analysis.GetMetadata<StorageMappingMetadata>(domain)?.Storage
-            ?? throw new InvalidOperationException("Domain analysis did not produce StorageMappingMetadata.");
-        var behavior = BehaviorMetadata.From(domain, analysis);
-        var aggregate = analysis.GetMetadata<OwnershipAggregateMetadata>(domain)?.Aggregate
-            ?? throw new InvalidOperationException("Domain analysis did not produce OwnershipAggregateMetadata.");
-        var gen = new MinimalApiGenerator(domain, analysis, storageModel: storage, behaviorModel: behavior, aggregateModel: aggregate);
+        var models = DerivedDomainModels.Require(domain, analysis);
+        var gen = new MinimalApiGenerator(domain, analysis, models);
         return gen.GenerateCompilationUnit("TDbCtx");
     }
 

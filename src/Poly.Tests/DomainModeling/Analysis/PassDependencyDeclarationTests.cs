@@ -61,6 +61,9 @@ public class PassDependencyDeclarationTests {
         await Assert.That(Index(EffectFactsPass.Id)).IsLessThan(Index(EffectAnalyzer.Id));
         await Assert.That(Index(EffectInvariantAnalyzer.Id)).IsLessThan(Index(EffectAnalyzer.Id));
         await Assert.That(Index(EffectInvariantAnalyzer.Id)).IsLessThan(Index(StoragePass.Id));
+        await Assert.That(Index(CapabilityAnalyzer.Id)).IsLessThan(Index(BehaviorPass.Id));
+        await Assert.That(Index(EntityStructureAnalyzer.Id)).IsLessThan(Index(BehaviorPass.Id));
+        await Assert.That(Index(BehaviorPass.Id)).IsLessThan(Index(StoragePass.Id));
         await Assert.That(Index(CapabilityAnalyzer.Id)).IsLessThan(Index(SubscriptionAnalyzer.Id));
         // T-05b (A1): DMSEM006 is reported after every pass that explains an expression with a more specific error.
         await Assert.That(Index(SubscriptionAnalyzer.Id)).IsLessThan(Index("UntypedExpression"));

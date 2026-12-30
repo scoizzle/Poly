@@ -21,9 +21,9 @@ public sealed partial class MinimalApiGenerator {
     private readonly List<Entity> _entities;
     private readonly string _domainName;
     private readonly StorageModel _storageModel;
-    private readonly Dictionary<string, StorageEntity> _storageLookup;
-    private readonly Dictionary<string, BehaviorEntity> _behaviorLookup;
-    private readonly Dictionary<string, AggregateEntity> _aggregateLookup;
+    private readonly IReadOnlyDictionary<string, StorageEntity> _storageLookup;
+    private readonly IReadOnlyDictionary<string, BehaviorEntity> _behaviorLookup;
+    private readonly IReadOnlyDictionary<string, AggregateEntity> _aggregateLookup;
     private readonly Dictionary<string, EnumType> _enumLookup;
     private readonly Dictionary<string, EntityStructureMetadata> _entityStructureLookup;
     private readonly CatalogIndex? _catalog;
@@ -56,18 +56,26 @@ public sealed partial class MinimalApiGenerator {
         BehaviorModel behaviorModel,
         AggregateModel aggregateModel,
         string? vendor = null,
+        CatalogIndex? catalog = null)
+        : this(domain, analysis, new DerivedDomainModels(storageModel, behaviorModel, aggregateModel), vendor, catalog) { }
+
+    public MinimalApiGenerator(Domain domain,
+        AnalysisResult analysis,
+        DerivedDomainModels models,
+        string? vendor = null,
         CatalogIndex? catalog = null) {
+        ArgumentNullException.ThrowIfNull(models);
         ArgumentNullException.ThrowIfNull(analysis);
         _analysis = analysis;
         _vendor = vendor;
         _catalog = catalog;
         _domain = domain;
-        _storageModel = storageModel;
+        _storageModel = models.Storage;
         _entities = domain.Types.OfType<Entity>().ToList();
         _domainName = domain.Name;
-        _storageLookup = storageModel.Entities.ToDictionary(e => e.Name, StringComparer.Ordinal);
-        _behaviorLookup = behaviorModel.Entities.ToDictionary(e => e.Name, StringComparer.Ordinal);
-        _aggregateLookup = aggregateModel.Entities.ToDictionary(e => e.Name, StringComparer.Ordinal);
+        _storageLookup = models.StorageLookup;
+        _behaviorLookup = models.BehaviorLookup;
+        _aggregateLookup = models.AggregateLookup;
         _enumLookup = new Dictionary<string, EnumType>(DomainEnums.ByName(domain), StringComparer.Ordinal);
         _entityStructureLookup = _entities
             .Select(entity => new { entity.Name, Metadata = analysis.GetStructure(entity) })
@@ -75,7 +83,7 @@ public sealed partial class MinimalApiGenerator {
             .ToDictionary(x => x.Name, x => x.Metadata!, StringComparer.Ordinal);
         _actionDtoCollisions = new Lazy<HashSet<string>>(ComputeActionDtoCollisions);
         _routes = new Lazy<IReadOnlyList<ApiRoute>>(() =>
-            ApiRouteTable.Build(_domain, _analysis, _storageModel, behaviorModel, aggregateModel, GetActionDtoName));
+            ApiRouteTable.Build(_domain, _analysis, models, GetActionDtoName));
     }
 
     internal IReadOnlyList<ApiRoute> Routes => _routes.Value;

@@ -117,6 +117,51 @@ public sealed record ContractField(
     public ContractBounds Bounds { get; } = ContractValidation.RequiredRef(Bounds, nameof(Bounds));
     public ContractNullability Nullability { get; } = ContractValidation.Defined(Nullability, nameof(Nullability));
     public ContractFieldOrigin Origin { get; } = ContractValidation.RequiredRef(Origin, nameof(Origin));
+
+    /// <summary>Declared minimum length when the field carries a bounded <c>length(min, max)</c>.</summary>
+    public int? MinLength { get; init; }
+
+    /// <summary>Declared inclusive lower range bound when the field carries <c>range(...)</c>.</summary>
+    public object? RangeMinimum { get; init; }
+
+    /// <summary>Declared inclusive upper range bound when the field carries <c>range(...)</c>.</summary>
+    public object? RangeMaximum { get; init; }
+
+    /// <summary>Declared pattern facts (<c>pattern(...)</c>), in declaration order.</summary>
+    public IReadOnlyList<string> Patterns { get; init; } = Array.Empty<string>();
+
+    /// <summary>Declared equality values (<c>equals(...)</c>).</summary>
+    public IReadOnlyList<object> EqualsValues { get; init; } = Array.Empty<object>();
+
+    public bool Equals(ContractField? other) =>
+        other is not null
+        && string.Equals(Name, other.Name, StringComparison.Ordinal)
+        && Type == other.Type
+        && Bounds == other.Bounds
+        && Nullability == other.Nullability
+        && Origin == other.Origin
+        && MinLength == other.MinLength
+        && Equals(RangeMinimum, other.RangeMinimum)
+        && Equals(RangeMaximum, other.RangeMaximum)
+        && Patterns.SequenceEqual(other.Patterns, StringComparer.Ordinal)
+        && EqualsValues.SequenceEqual(other.EqualsValues);
+
+    public override int GetHashCode() {
+        var hash = new HashCode();
+        hash.Add(Name, StringComparer.Ordinal);
+        hash.Add(Type);
+        hash.Add(Bounds);
+        hash.Add(Nullability);
+        hash.Add(Origin);
+        hash.Add(MinLength);
+        hash.Add(RangeMinimum);
+        hash.Add(RangeMaximum);
+        foreach (var pattern in Patterns)
+            hash.Add(pattern, StringComparer.Ordinal);
+        foreach (var value in EqualsValues)
+            hash.Add(value);
+        return hash.ToHashCode();
+    }
 }
 
 /// <summary>One explicit map edge from a remote field identity to a local field identity.</summary>

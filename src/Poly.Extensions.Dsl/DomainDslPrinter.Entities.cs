@@ -70,9 +70,9 @@ public sealed partial class DomainDslPrinter {
         _sb.Append("  ");
         _sb.Append(prop.Name);
         _sb.Append(": ");
-        _sb.Append(prop.Type.TypeName);
+        _sb.Append(PrintTypeName(prop.Type));
 
-        AppendPrintedConstraints(prop.Constraints);
+        AppendPrintedConstraints(prop.DeclaredConstraints ?? prop.Constraints);
 
         foreach (var facet in prop.Facets) {
             _sb.Append(' ');

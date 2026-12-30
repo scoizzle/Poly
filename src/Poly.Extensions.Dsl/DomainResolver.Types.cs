@@ -1,8 +1,10 @@
+using Poly.DomainModeling.Ontology;
+
 using TokenKind = Poly.Extensions.Dsl.DslTokenKind;
 
 namespace Poly.Extensions.Dsl;
 
-// DomainResolver (Types) — type-reference resolution (primitive vs named types).
+// DomainResolver (Types) — type-reference resolution (primitive vs named types and property references).
 
 public sealed partial class DomainResolver {
     private string ParseTypeName() {
@@ -20,6 +22,45 @@ public sealed partial class DomainResolver {
             return ExpectIdentifier(TokenKind.Identifier, "type name");
         }
         throw Error($"Expected a type name, got '{Shown(Current)}'");
+    }
+
+    /// <summary>
+    /// Parses a type reference: a primitive keyword, a named type/declared type, or the
+    /// property reference form <c>Owner.Property</c>.
+    /// </summary>
+    private DomainTypeReference ParseTypeReference() {
+        var typeName = ParseTypeName();
+        return Current.Kind == TokenKind.Dot
+            ? ParsePropertyReferenceTail(typeName)
+            : new DomainTypeReference(typeName);
+    }
+
+    private DomainTypeReference ParsePropertyReferenceTail(string owner) {
+        Advance(); // '.'
+        var member = ParseTypeName();
+        return new DomainTypeReference($"{owner}.{member}") {
+            ReferenceOwner = owner,
+            ReferenceMember = member,
+        };
+    }
+
+    /// <summary>The base type hint used while parsing range bounds on a declared type name.</summary>
+    private string? TypeHint(DomainTypeReference reference) {
+        string name;
+        if (reference.ReferenceOwner is not null) {
+            if (reference.ReferenceMember is null
+                || !_entityPropertyTypeHints.TryGetValue(
+                    $"{reference.ReferenceOwner}.{reference.ReferenceMember}", out var propertyHint))
+                return null;
+            name = propertyHint;
+        }
+        else {
+            name = reference.TypeName;
+        }
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        while (_namedTypeBaseNames.TryGetValue(name, out var baseName) && baseName is not null && seen.Add(name))
+            name = baseName;
+        return name;
     }
 
     private static bool IsPrimitiveType(TokenKind kind) => kind switch {

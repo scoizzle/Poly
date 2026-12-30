@@ -51,10 +51,10 @@ internal sealed partial class RoslynTypeSystem : IContractFieldRules {
 
         var (type, supported, gapCode) = ScalarOf(symbol.Type);
         var nullability = NullabilityOf(symbol.Type);
-        var (bounds, boundsSupported, boundsGap) = BoundsOf(symbol);
-        if (supported && !boundsSupported) {
+        var facts = AttributesOf(symbol);
+        if (supported && !facts.Supported) {
             supported = false;
-            gapCode = boundsGap;
+            gapCode = facts.GapCode;
         }
         if (InGenericContainingType(symbol)) {
             supported = false;
@@ -63,9 +63,15 @@ internal sealed partial class RoslynTypeSystem : IContractFieldRules {
         var container = symbol.ContainingType.ToDisplayString(CSharpSpelling.Type);
         var identity = $"{container}.{symbol.Name}";
         var field = new ContractField(
-            symbol.Name, type, bounds, nullability,
+            symbol.Name, type, facts.Bounds, nullability,
             new ContractFieldOrigin(
-                ContractFieldRole.Property, identity, Container: container, Member: identity));
+                ContractFieldRole.Property, identity, Container: container, Member: identity)) {
+            MinLength = facts.MinLength,
+            RangeMinimum = facts.RangeMinimum,
+            RangeMaximum = facts.RangeMaximum,
+            Patterns = facts.Patterns,
+            EqualsValues = facts.EqualsValues,
+        };
         return new ContractFieldMetadata(node, null, field, supported, gapCode);
     }
 
@@ -141,10 +147,24 @@ internal sealed partial class RoslynTypeSystem : IContractFieldRules {
         return ContractNullability.Unknown;
     }
 
-    private (ContractBounds Bounds, bool Supported, string? GapCode) BoundsOf(IPropertySymbol symbol) {
+    private sealed record AttributeFacts(
+        ContractBounds Bounds,
+        bool Supported,
+        string? GapCode,
+        int? MinLength,
+        object? RangeMinimum,
+        object? RangeMaximum,
+        IReadOnlyList<string> Patterns,
+        IReadOnlyList<object> EqualsValues);
+
+    private AttributeFacts AttributesOf(IPropertySymbol symbol) {
         var lengths = new List<int>();
+        var mins = new List<int>();
         var precisions = new List<int>();
         var scales = new List<int>();
+        var ranges = new List<(object? Min, object? Max)>();
+        var patterns = new List<string>();
+        var equals = new List<object>();
         var invalid = false;
         foreach (var attribute in symbol.GetAttributes()) {
             switch (attribute.AttributeClass?.Name) {
@@ -153,6 +173,7 @@ internal sealed partial class RoslynTypeSystem : IContractFieldRules {
                     break;
                 case "StringLength" or "StringLengthAttribute":
                     Collect(attribute, "MaximumLength", lengths, static value => value > 0, ref invalid);
+                    CollectNamed(attribute, "MinimumLength", mins, static value => value >= 0, ref invalid);
                     break;
                 case "Precision" or "PrecisionAttribute":
                     CollectPrecision(attribute, precisions, scales, ref invalid);
@@ -160,18 +181,173 @@ internal sealed partial class RoslynTypeSystem : IContractFieldRules {
                 case "Scale" or "ScaleAttribute":
                     Collect(attribute, "Scale", scales, static value => value is >= -84 and <= 127, ref invalid);
                     break;
+                case "Range" or "RangeAttribute":
+                    if (!TryRange(attribute, out var min, out var max))
+                        invalid = true;
+                    else
+                        ranges.Add((min, max));
+                    break;
+                case "RegularExpression" or "RegularExpressionAttribute":
+                    if (!TryPattern(attribute, out var pattern))
+                        invalid = true;
+                    else if (!patterns.Contains(pattern, StringComparer.Ordinal))
+                        patterns.Add(pattern);
+                    break;
+                case "AllowedValues" or "AllowedValuesAttribute":
+                    if (!TryAllowedValues(attribute, equals))
+                        invalid = true;
+                    break;
             }
         }
         if (invalid)
-            return (new ContractBounds(), false, InvalidAnnotationGap);
+            return new AttributeFacts(new ContractBounds(), false, InvalidAnnotationGap, null, null, null, [], []);
         if (Conflicts(lengths) || Conflicts(precisions) || Conflicts(scales))
-            return (new ContractBounds(), false, ConflictingAnnotationsGap);
+            return new AttributeFacts(new ContractBounds(), false, ConflictingAnnotationsGap, null, null, null, [], []);
+        if (ranges.Count > 1 && ranges.Any(r => !RangeEquals(r, ranges[0])))
+            return new AttributeFacts(new ContractBounds(), false, ConflictingAnnotationsGap, null, null, null, [], []);
         int? length = lengths.Count > 0 ? lengths[0] : null;
+        int? minLength = mins.Count > 0 && !Conflicts(mins)
+            ? (length is null || mins[0] <= length ? mins[0] : null)
+            : null;
+        if (mins.Count > 0 && (Conflicts(mins) || (length is not null && mins[0] > length)))
+            return new AttributeFacts(new ContractBounds(), false, InvalidAnnotationGap, null, null, null, [], []);
         int? precision = precisions.Count > 0 ? precisions[0] : null;
         int? scale = scales.Count > 0 ? scales[0] : null;
         var unit = length is null ? ContractLengthUnit.None
             : IsByteArray(symbol.Type) ? ContractLengthUnit.Byte : ContractLengthUnit.Char;
-        return (new ContractBounds(length, unit, precision, scale), true, null);
+        var range = ranges.Count > 0 ? ranges[0] : (Min: (object?)null, Max: (object?)null);
+        return new AttributeFacts(
+            new ContractBounds(length, unit, precision, scale),
+            true,
+            null,
+            minLength,
+            range.Min,
+            range.Max,
+            patterns,
+            equals);
+    }
+
+    private static bool RangeEquals((object? Min, object? Max) left, (object? Min, object? Max) right) =>
+        Equals(left.Min, right.Min) && Equals(left.Max, right.Max);
+
+    private static void CollectNamed(
+        AttributeData attribute, string namedName, List<int> values, Func<int, bool> valid, ref bool invalid) {
+        foreach (var named in attribute.NamedArguments) {
+            if (!string.Equals(named.Key, namedName, StringComparison.Ordinal))
+                continue;
+            if (TryInt(named.Value, out var value) && valid(value))
+                values.Add(value);
+            else
+                invalid = true;
+        }
+    }
+
+    private static bool TryRange(AttributeData attribute, out object? minimum, out object? maximum) {
+        minimum = null;
+        maximum = null;
+        var arguments = attribute.ConstructorArguments;
+        if (arguments.Length > 2)
+            return false;
+        if (arguments.Length > 0 && !TryNumber(arguments[0], out minimum))
+            return false;
+        if (arguments.Length > 1 && !TryNumber(arguments[1], out maximum))
+            return false;
+        foreach (var named in attribute.NamedArguments) {
+            if (string.Equals(named.Key, "Minimum", StringComparison.Ordinal)) {
+                if (!TryNumber(named.Value, out minimum))
+                    return false;
+            }
+            else if (string.Equals(named.Key, "Maximum", StringComparison.Ordinal)) {
+                if (!TryNumber(named.Value, out maximum))
+                    return false;
+            }
+        }
+        return minimum is not null || maximum is not null;
+    }
+
+    private static bool TryNumber(TypedConstant constant, out object? value) {
+        value = null;
+        if (constant.Kind != TypedConstantKind.Primitive || constant.Value is null)
+            return false;
+        switch (constant.Value) {
+            case sbyte or byte or short or ushort or int or uint or long:
+                value = Convert.ToInt64(constant.Value, System.Globalization.CultureInfo.InvariantCulture);
+                return true;
+            case ulong ul:
+                value = ul <= long.MaxValue ? (object)(long)ul : (decimal)ul;
+                return true;
+            case decimal dec:
+                value = dec;
+                return true;
+            case float or double:
+                value = Convert.ToDouble(constant.Value, System.Globalization.CultureInfo.InvariantCulture);
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private static bool TryPattern(AttributeData attribute, out string pattern) {
+        pattern = "";
+        if (attribute.ConstructorArguments.Length < 1)
+            return false;
+        if (attribute.ConstructorArguments[0] is not {
+            Kind: TypedConstantKind.Primitive,
+            Value: string text
+        } || text.Length == 0)
+            return false;
+        pattern = text;
+        return true;
+    }
+
+    private static bool TryAllowedValues(AttributeData attribute, List<object> values) {
+        var added = false;
+        foreach (var argument in attribute.ConstructorArguments) {
+            if (argument.Kind == TypedConstantKind.Array) {
+                foreach (var item in argument.Values) {
+                    if (!TryValue(item, out var value))
+                        return false;
+                    values.Add(value!);
+                    added = true;
+                }
+            }
+            else {
+                if (!TryValue(argument, out var value))
+                    return false;
+                values.Add(value!);
+                added = true;
+            }
+        }
+        foreach (var named in attribute.NamedArguments) {
+            if (named.Value.Kind == TypedConstantKind.Array) {
+                foreach (var item in named.Value.Values) {
+                    if (!TryValue(item, out var value))
+                        return false;
+                    values.Add(value!);
+                    added = true;
+                }
+            }
+            else {
+                if (!TryValue(named.Value, out var value))
+                    return false;
+                values.Add(value!);
+                added = true;
+            }
+        }
+        return added;
+    }
+
+    private static bool TryValue(TypedConstant constant, out object? value) {
+        value = null;
+        if (constant.Kind != TypedConstantKind.Primitive || constant.Value is null)
+            return false;
+        switch (constant.Value) {
+            case string or bool:
+                value = constant.Value;
+                return true;
+            default:
+                return TryNumber(constant, out value);
+        }
     }
 
     private static void Collect(

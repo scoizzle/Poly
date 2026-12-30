@@ -46,6 +46,12 @@ public sealed record ImportedContract(
     public IReadOnlyList<ContractEntitySurface> EntitySurfaces { get; init; } = [];
 
     /// <summary>
+    /// Public named constrained scalar types exported by the producer. Not nodes, so not
+    /// in <see cref="Children"/>.
+    /// </summary>
+    public IReadOnlyList<ContractNamedType> NamedTypes { get; init; } = [];
+
+    /// <summary>
     /// Enums named by the public surface. A <c>public enum</c> is exported even without a
     /// signature; an unmarked enum is exported when a public signature (or an exported value
     /// type, or a public entity key schema) reaches it. Not a node, so not in <see cref="Children"/>.

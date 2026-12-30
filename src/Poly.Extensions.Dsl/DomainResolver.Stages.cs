@@ -97,7 +97,7 @@ public sealed partial class DomainResolver {
             }
             var actionName = ExpectIdentifier(TokenKind.Identifier, "action name");
             // Stage members also use Name: kind. Legacy Name(params): action accepted.
-            List<(string Name, string TypeName)>? stageActionParams = null;
+            List<Property>? stageActionParams = null;
             if (Current.Kind == TokenKind.LParen)
                 stageActionParams = ParseActionParameterList();
             Expect(TokenKind.Colon);

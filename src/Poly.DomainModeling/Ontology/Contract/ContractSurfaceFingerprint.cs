@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Security.Cryptography;
+using Poly.Interpretation.Contracts;
 
 namespace Poly.DomainModeling.Ontology.Contract;
 
@@ -55,7 +57,7 @@ internal static class ContractSurfaceFingerprint {
                     lines.Add($"entitytransition|{surface.Entity}|{action.Name}|{target}");
             }
             foreach (var field in surface.Fields.OrderBy(f => f.Name, StringComparer.Ordinal))
-                lines.Add($"entityfield|{surface.Entity}|{field.Name}|{field.TypeName}{(field.IsOptional ? "|optional" : "")}");
+                lines.Add($"entityfield|{surface.Entity}|{field.Name}|{field.TypeName}{(field.IsOptional ? "|optional" : "")}{FieldFacts(field.Field)}");
             foreach (var policy in surface.Policies.OrderBy(p => p, StringComparer.Ordinal))
                 lines.Add($"entitypolicy|{surface.Entity}|{policy}");
             if (surface.Stages.Count > 0) {
@@ -82,6 +84,10 @@ internal static class ContractSurfaceFingerprint {
                     $"prop|{valueType.Name}|{property.Name}|{property.Type.TypeName}" +
                     $"|{string.Join(",", Constraints(property.Constraints))}");
             }
+        }
+
+        foreach (var namedType in contract.NamedTypes.OrderBy(t => t.Name, StringComparer.Ordinal)) {
+            lines.Add($"namedtype|{namedType.Name}|{namedType.BaseTypeName}{FieldFacts(namedType.Field)}");
         }
 
         foreach (var enumType in contract.Enums.OrderBy(e => e.Name, StringComparer.Ordinal)) {
@@ -120,4 +126,28 @@ internal static class ContractSurfaceFingerprint {
         constraints
             .Select(StructuralExpressionPrinter.PrintConstraint)
             .OrderBy(c => c, StringComparer.Ordinal);
+
+    private static string FieldFacts(ContractField? field) {
+        if (field is null)
+            return "";
+        var parts = new List<string>();
+        if (field.MinLength is not null || field.Bounds.Length is not null)
+            parts.Add($"len:{field.MinLength?.ToString(CultureInfo.InvariantCulture) ?? ""}:{field.Bounds.Length?.ToString(CultureInfo.InvariantCulture) ?? ""}");
+        if (field.RangeMinimum is not null || field.RangeMaximum is not null)
+            parts.Add($"range:{FormatValue(field.RangeMinimum)}:{FormatValue(field.RangeMaximum)}");
+        foreach (var pattern in field.Patterns.OrderBy(p => p, StringComparer.Ordinal))
+            parts.Add($"pattern:{pattern}");
+        foreach (var value in field.EqualsValues
+                     .Select(v => FormatValue(v))
+                     .OrderBy(v => v, StringComparer.Ordinal))
+            parts.Add($"equals:{value}");
+        return parts.Count == 0 ? "" : "|" + string.Join("|", parts);
+    }
+
+    private static string FormatValue(object? value) => value switch {
+        null => "",
+        string s => s,
+        IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),
+        _ => value.ToString() ?? "",
+    };
 }

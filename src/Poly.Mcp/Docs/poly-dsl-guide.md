@@ -286,6 +286,50 @@ Members may carry core term metadata (see §3, Ontology Term Metadata):
 A policy compares an enum property to a member name: `Outcome == Pending` and
 `Outcome is Pending`. `Outcome == "Pending"` is the same comparison.
 
+### Named constrained scalar types and property references
+
+A named constrained scalar type is a top-level declaration over a primitive (or enum) scalar:
+`ProjectName: Text length(1, 256)` (optionally `public ProjectName: Text ...`). Only value facets are
+legal on the declaration: `length`, `range`, `pattern`, `equals`. `optional`, `unique`, `prefixed` and
+`default` are rejected with `DMTYPE004`; they are per-use slot facets, not part of the scalar type.
+Named declarations may chain to another named type or to a property reference
+(`ShortCode: ProjectCode length(2, 12)`), and every type position that accepts a type reference
+(entity properties, action parameters/results, value-type fields, function parameters/return and
+named-type bases) accepts a named type or a property reference `Owner.Property`.
+
+A property reference (for example `Alias: Project.Name`) inherits the source property's canonical base
+scalar/enum type and its value facets (`length`, `range`, `pattern`, `equals`) transitively through
+chains. Slot facets (`optional`, `unique`, `key`, `prefixed`, `default`) are never inherited: every use
+states its own requiredness. Local constraints at the use site are intersected with the inherited ones:
+same-kind facets narrow (`range(0, 10)` and `range(2, 5)` becomes `range(2, 5)`), two different patterns
+coexist as a conjunction, and a provably empty intersection is `DMTYPE003`. Action parameters whose type
+is a named type or a property reference may carry local constraints intersected the same way
+(`Rename: action (nameText: Project.Name length(1, 64))`); a plain primitive action parameter still
+refuses constraints. Named uses keep nominal identity (`DomainTypeReference.NamedType`) while the
+canonical semantic type name is the base scalar/enum.
+
+Diagnostics: `DMTYPE001` unknown owner/property or invalid target (navigation, collection, entity or
+value-object property, unknown named-type base); `DMTYPE002` cyclic named-type/property-reference chain
+(the message carries the path); `DMTYPE003` unsatisfiable inherited/local value constraints; `DMTYPE004`
+invalid facet on a named-type declaration; `DMTYPE005` cross-domain reference to a non-public/unexported
+producer field or to imported field facts that were not exported. A property reference may target a local
+entity (including a same-entity forward reference) or a public producer entity field; imported public
+named constrained types and exported entity field facets (length, range, pattern, equals) travel on the
+contract surface and participate in its fingerprint.
+
+<!-- poly-verify: fragment:top wrapper:top-default -->
+```poly
+ShortCode: Text length(2, 12) pattern("[A-Z]+")
+
+Project: entity {
+  Code: ShortCode
+  Alias: Project.Code length(2, 20)
+  Rename: action (nameText: Project.Code length(2, 8)) {
+    assign Code to nameText
+  }
+}
+```
+
 ### Value types
 
 Named records without identity or lifecycle. A value type is a **contract payload or
@@ -577,6 +621,8 @@ public entity Order {
 | Equality | `equals(value)` | `Status: Text equals("Active")` |
 | Default | `default(value)` | `Status: MemberStatus default(Active)` |
 | Generated identity | `prefixed("prefix")` | `Id: Text unique prefixed("prop_")` |
+
+On a named constrained type declaration only the value facets (`length`, `range`, `pattern`, `equals`) are allowed; `optional`, `unique`, `prefixed` and `default` are `DMTYPE004`. On action parameters, constraints are accepted only when the parameter type is a named constrained type or a property reference.
 
 `prefixed("prefix")` declares a generated `Text` identity. The prefix must be non-empty; the
 property cannot also be `optional`, carry `default(...)`, `pattern(...)` or `equals(...)`, be

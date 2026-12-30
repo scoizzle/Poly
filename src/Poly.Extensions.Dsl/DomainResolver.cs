@@ -44,6 +44,9 @@ public sealed partial class DomainResolver : DslCursor {
     private readonly HashSet<string> _entityNames = new(StringComparer.Ordinal);
     private readonly HashSet<string> _enumTypeNames = new(StringComparer.Ordinal);
     private readonly HashSet<string> _valueTypeNames = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _namedTypeNames = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string?> _namedTypeBaseNames = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _entityPropertyTypeHints = new(StringComparer.Ordinal);
     // Imported public entity names are navigation targets for cross-domain direct relationships,
     // not value/property types: a stored reference is the exported <Entity>Ref or the key scalar.
     private readonly HashSet<string> _importedEntityNames = new(StringComparer.Ordinal);
@@ -70,7 +73,7 @@ public sealed partial class DomainResolver : DslCursor {
         bool Negated,
         DslToken At,
         DomainExpression? InlineExpression = null,
-        List<(string Name, string TypeName)>? Parameters = null);
+        List<Property>? Parameters = null);
 
     private readonly record struct PendingStageRequire(
         string StageName,
@@ -169,6 +172,11 @@ public sealed partial class DomainResolver : DslCursor {
         // the same targeted diagnostics ParseEntity would produce.
         while (Current.Kind == TokenKind.Identifier || Current.Kind == TokenKind.Public) {
             if (Current.Kind == TokenKind.Public) {
+                if (Peek(1).Kind == TokenKind.Identifier && Peek(2).Kind == TokenKind.Colon) {
+                    Advance(); // 'public'
+                    ParseNamedConstrainedType(changes, Visibility.Public);
+                    continue;
+                }
                 FoldMarkedTop(changes);
                 continue;
             }
@@ -240,6 +248,10 @@ public sealed partial class DomainResolver : DslCursor {
         foreach (var contract in changes.OfType<AddImportedContractChange>()) {
             foreach (var importedEnum in contract.Enums)
                 _enumTypeNames.Add(importedEnum.Name);
+            foreach (var namedType in contract.NamedTypes) {
+                _namedTypeNames.Add(namedType.Name);
+                _valueTypeNames.Add(namedType.Name);
+            }
             foreach (var entity in contract.Entities) {
                 _valueTypeNames.Add(entity + "Ref");
                 _importedEntityNames.Add(entity);
@@ -247,8 +259,22 @@ public sealed partial class DomainResolver : DslCursor {
         }
 
         var tokens = _tree.Tokens;
+        var depth = 0;
         for (var i = _tree.HeaderEnd; i + 2 < tokens.Count; i++) {
-            var (head, second, third) = (tokens[i], tokens[i + 1], tokens[i + 2]);
+            var head = tokens[i];
+            if (head.Kind == TokenKind.LBrace) { depth++; continue; }
+            if (head.Kind == TokenKind.RBrace) { if (depth > 0) depth--; continue; }
+            if (depth != 0)
+                continue;
+            var second = tokens[i + 1];
+            var third = tokens[i + 2];
+            if (head.Kind == TokenKind.Public
+                && second.Kind == TokenKind.Identifier
+                && third.Kind == TokenKind.Colon) {
+                _namedTypeNames.Add(second.Name());
+                _valueTypeNames.Add(second.Name());
+                continue;
+            }
             if (head.Kind == TokenKind.Public && third.Kind == TokenKind.Identifier) {
                 if (second.Kind == TokenKind.Entity)
                     _entityNames.Add(third.Name());
@@ -265,6 +291,14 @@ public sealed partial class DomainResolver : DslCursor {
                 else if (third.Kind == TokenKind.Identifier && third.TextEquals("value")
                     && i + 3 < tokens.Count && tokens[i + 3].Kind == TokenKind.LBrace)
                     _valueTypeNames.Add(head.Name());
+                else if (third.Kind is TokenKind.Text or TokenKind.NumberType or TokenKind.BooleanType
+                    || (third.Kind == TokenKind.Identifier
+                        && !third.TextEquals("value") && !third.TextEquals("contract")
+                        && !third.TextEquals("bind") && !third.TextEquals("event")
+                        && !third.TextEquals("function"))) {
+                    _namedTypeNames.Add(head.Name());
+                    _valueTypeNames.Add(head.Name());
+                }
             }
         }
     }
@@ -275,6 +309,7 @@ public sealed partial class DomainResolver : DslCursor {
     /// </summary>
     private bool IsPropertyTypeName(string name) =>
         IsKnownPrimitiveName(name)
+        || (_namedTypeNames.Contains(name) && !_entityNames.Contains(name) && !_importedEntityNames.Contains(name))
         || (!_entityNames.Contains(name)
             && !_importedEntityNames.Contains(name)
             && (_enumTypeNames.Contains(name) || _valueTypeNames.Contains(name)));

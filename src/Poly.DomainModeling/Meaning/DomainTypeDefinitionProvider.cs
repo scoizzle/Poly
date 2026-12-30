@@ -30,8 +30,11 @@ internal sealed class DomainTypeDefinitionProvider : IQualifiedNameSource, IType
         ArgumentNullException.ThrowIfNull(system);
         _typeMaps = typeMaps;
         _system = system;
-        foreach (var type in domain.Types)
+        foreach (var type in domain.Types) {
+            if (type is NamedConstrainedType)
+                continue;
             _types.TryAdd(type.Name, type);
+        }
         foreach (var contract in domain.ImportedContracts) {
             foreach (var type in contract.Types)
                 _types.TryAdd(type.Name, type);

@@ -15,10 +15,12 @@ public sealed partial class DomainDslPrinter {
             first = false;
             _sb.Append(param.Name);
             _sb.Append(": ");
-            _sb.Append(param.Type.TypeName);
+            _sb.Append(PrintTypeName(param.Type));
+            if (param.Type.NamedType is not null || param.Type.IsPropertyReference)
+                AppendPrintedConstraints(param.DeclaredConstraints ?? param.Constraints);
         }
         _sb.Append("): ");
-        _sb.Append(function.ReturnType.TypeName);
+        _sb.Append(PrintTypeName(function.ReturnType));
         _sb.Append(" = ");
         _sb.Append(PrintExpression(function.Body));
         _sb.AppendLine();
@@ -42,8 +44,8 @@ public sealed partial class DomainDslPrinter {
                 _sb.Append("    ");
                 _sb.Append(prop.Name);
                 _sb.Append(": ");
-                _sb.Append(prop.Type.TypeName);
-                AppendPrintedConstraints(prop.Constraints);
+                _sb.Append(PrintTypeName(prop.Type));
+                AppendPrintedConstraints(prop.DeclaredConstraints ?? prop.Constraints);
                 _sb.AppendLine();
             }
             _sb.AppendLine("  }");
@@ -54,7 +56,7 @@ public sealed partial class DomainDslPrinter {
             _sb.Append(": ");
             _sb.Append(ep.Direction == ContractEndpointDirection.Inbound ? "inbound" : "outbound");
             _sb.Append(" operation ");
-            _sb.Append(ep.PayloadType.TypeName);
+            _sb.Append(PrintTypeName(ep.PayloadType));
             _sb.AppendLine();
         }
         _sb.AppendLine("}");

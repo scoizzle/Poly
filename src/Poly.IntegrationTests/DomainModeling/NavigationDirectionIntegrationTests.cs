@@ -19,6 +19,11 @@ namespace Poly.IntegrationTests.DomainModeling;
 /// one no-tracking SELECT, and aggregate-parent version bumping still works from the model annotation.
 /// </summary>
 public sealed class NavigationDirectionIntegrationTests {
+    private static string HostSource(HostCompilation.CompileResult result) =>
+        string.Join("\n", result.Files!
+            .Where(file => file.FileName == "Program.cs" || file.FileName.EndsWith("Dtos.cs", StringComparison.Ordinal))
+            .Select(file => file.Source));
+
     private const string Fixture = """
         domain NavInteg
         uses sqlite
@@ -286,7 +291,7 @@ public sealed class NavigationDirectionIntegrationTests {
             .AddHostId("http")
             .Compile(dsl, CompileMode.All, DbmsPack.Sqlite);
         await Assert.That(result.Success).IsTrue().Because(result.Errors is null ? "" : string.Join("; ", result.Errors));
-        var program = result.Files!.Single(file => file.FileName == "Program.cs").Source;
+        var program = HostSource(result);
         await Assert.That(program).Contains("IReadOnlyList<ChildReadDto> Children");
         await Assert.That(program).Contains("Microsoft.EntityFrameworkCore.EF.Property<int>");
         await Assert.That(program).DoesNotContain("row.Children");
@@ -442,7 +447,7 @@ public sealed class NavigationDirectionIntegrationTests {
             .AddHostId("http")
             .Compile(dsl, CompileMode.All, DbmsPack.Sqlite);
         await Assert.That(result.Success).IsTrue().Because(result.Errors is null ? "" : string.Join("; ", result.Errors));
-        var program = result.Files!.Single(file => file.FileName == "Program.cs").Source;
+        var program = HostSource(result);
         await Assert.That(program).Contains("public ParentReadDto(string id, string name, bool hasChildren)");
         await Assert.That(program).Contains("this.Children = (hasChildren ? [(ChildReadDto)null!] : []);");
         await Assert.That(program).Contains("new ParentReadDto(row.Parent.Id, row.Parent.Name, row.Parent.Children.Any())");
@@ -507,7 +512,7 @@ public sealed class NavigationDirectionIntegrationTests {
             .AddHostId("http")
             .Compile(dsl, CompileMode.All, DbmsPack.Sqlite);
         await Assert.That(result.Success).IsTrue().Because(result.Errors is null ? "" : string.Join("; ", result.Errors));
-        var program = result.Files!.Single(file => file.FileName == "Program.cs").Source;
+        var program = HostSource(result);
         await Assert.That(program).Contains("IReadOnlyList<ChildReadDto> Children");
         await Assert.That(program).Contains("ParentReadDto Parent");
         await Assert.That(program).Contains("db.Parents.AsNoTracking().Select(row => new ParentReadDto(");

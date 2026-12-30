@@ -68,8 +68,8 @@ public sealed class CSharpExportCompileTests {
             .Compile(poly, CompileMode.All, DbmsPack.Sqlite);
         if (!result.Success)
             throw new InvalidOperationException(string.Join("; ", result.Errors ?? []));
-        // Program.cs is a top-level ASP.NET host (and carries the DTOs): it needs the web SDK references this
-        // gate does not load, so the booted PackOracle fixtures cover it. The DbContext and entities compile here.
+        // Program.cs is a top-level ASP.NET host: it needs the web SDK references this gate does not load,
+        // so the booted PackOracle fixtures cover it. The DbContext, entities and DTO file compile here.
         var all = result.Files!.Select(f => (f.FileName, f.Source)).ToArray();
         return Compile(all, all
             .Where(f => f.FileName.EndsWith(".cs", StringComparison.Ordinal) && f.FileName != "Program.cs")
@@ -80,7 +80,9 @@ public sealed class CSharpExportCompileTests {
         IReadOnlyList<(string FileName, string Source)> files,
         IReadOnlyList<(string FileName, string Source)>? compiled = null) {
         var trees = (compiled ?? files).Select(f => CSharpSyntaxTree.ParseText(f.Source, path: f.FileName)).ToArray();
-        var references = RoslynReferences.Platform;
+        var references = RoslynReferences.Platform
+            .Append(RoslynReferences.Of(typeof(System.ComponentModel.DataAnnotations.RequiredAttribute).Assembly))
+            .ToArray();
         var options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
             .WithGeneralDiagnosticOption(ReportDiagnostic.Error);
         return new Exported(files, CSharpCompilation.Create("L22_" + Guid.NewGuid().ToString("N"), trees, references, options));

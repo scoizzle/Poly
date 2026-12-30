@@ -531,9 +531,9 @@ public sealed class ReadPathSqlIntegrationTests {
             await Assert.That(Succeeded(duplicate)).IsFalse();
             await Assert.That(FailureKindOf(duplicate)).IsEqualTo("Policy");
             await Assert.That(FailureProperty(duplicate, "Message")).IsEqualTo(
-                "'AddEntry' blocked by guard 'none entries where code is codeText'.");
+                "'AddEntry' blocked by guard 'none entries where code == codeText'.");
             await Assert.That(FailureProperty(duplicate, "ElementPath")).IsEqualTo("Ledger.AddEntry");
-            await Assert.That(FailureProperty(duplicate, "Guard")).IsEqualTo("none entries where code is codeText");
+            await Assert.That(FailureProperty(duplicate, "Guard")).IsEqualTo("none entries where code == codeText");
             var missing = await InvokeHandler(actions, "AddEntryAsync", "led_missing", "C2");
             await Assert.That(Succeeded(missing)).IsFalse();
             await Assert.That(FailureKindOf(missing)).IsEqualTo("MissingTarget");
@@ -603,7 +603,7 @@ public sealed class ReadPathSqlIntegrationTests {
             await Assert.That(Succeeded(blocked)).IsFalse();
             await Assert.That(FailureKindOf(blocked)).IsEqualTo("Policy");
             await Assert.That(FailureProperty(blocked, "ElementPath")).IsEqualTo("Box.Retag");
-            await Assert.That(FailureProperty(blocked, "Guard")).IsEqualTo("tag label is \"hot\"");
+            await Assert.That(FailureProperty(blocked, "Guard")).IsEqualTo("tag label == \"hot\"");
         }
         using (var context = model.NewContext()) {
             var actions = NewHandler(model, context, "BoxActions");
@@ -652,7 +652,7 @@ public sealed class ReadPathSqlIntegrationTests {
             var blocked = await InvokeHandler(actions, "OpenAsync", tenantId, "B", entitlementId);
             await Assert.That(Succeeded(blocked)).IsFalse();
             await Assert.That(FailureKindOf(blocked)).IsEqualTo("Policy");
-            await Assert.That(FailureProperty(blocked, "Message")).IsEqualTo("'Open' blocked by guard 'ref code is kind'.");
+            await Assert.That(FailureProperty(blocked, "Message")).IsEqualTo("'Open' blocked by guard 'ref code == kind'.");
             await Assert.That(FailureProperty(blocked, "ElementPath")).IsEqualTo("Tenant.Open");
         }
         using (var context = model.NewContext()) {
@@ -766,7 +766,7 @@ public sealed class ReadPathSqlIntegrationTests {
             var blocked = await InvokeHandler(actions, "MarkAsync", stampId, sameInstantLocal, sameInstantLocal.AddMinutes(1));
             await Assert.That(Succeeded(blocked)).IsFalse();
             await Assert.That(FailureKindOf(blocked)).IsEqualTo("Policy");
-            await Assert.That(FailureProperty(blocked, "Guard")).Contains("none rows where at is startAt");
+            await Assert.That(FailureProperty(blocked, "Guard")).Contains("none rows where at == startAt");
         }
     }
 

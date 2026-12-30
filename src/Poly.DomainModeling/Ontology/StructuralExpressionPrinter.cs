@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 
+using Poly.AbstractSyntax.Analysis;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Dispatch;
 using Poly.DomainModeling.Libraries.Temporal;
@@ -36,9 +37,26 @@ public static class StructuralExpressionPrinter {
     /// Prints one expression; with <paramref name="allowTemporal"/> false a temporal or unknown library
     /// expression fails closed (the session that lacks the library's forms cannot print it).
     /// </summary>
-    internal static string PrintExpression(DomainExpression expression, bool allowTemporal) {
+    internal static string PrintExpression(DomainExpression expression, bool allowTemporal) =>
+        PrintExpression(expression, allowTemporal, comparisonUsesIs: null);
+
+    /// <summary>
+    /// Prints one expression as human-facing guard text. An equality comparison whose
+    /// analysis stamp marks it an enum check prints <c>is</c>; every other equality prints
+    /// <c>==</c>. The DSL printer stays the canonical round-trip spelling.
+    /// </summary>
+    internal static string PrintGuardExpression(
+        DomainExpression expression, INodeMetadataProvider analysis) {
         ArgumentNullException.ThrowIfNull(expression);
-        return new ExpressionPrinter(allowTemporal).Run(expression);
+        ArgumentNullException.ThrowIfNull(analysis);
+        return PrintExpression(expression, allowTemporal: true,
+            comparisonUsesIs: comparison => analysis.GetMetadata<GuardComparisonMetadata>(comparison)?.IsEnumComparison ?? true);
+    }
+
+    private static string PrintExpression(
+        DomainExpression expression, bool allowTemporal, Func<Comparison, bool>? comparisonUsesIs) {
+        ArgumentNullException.ThrowIfNull(expression);
+        return new ExpressionPrinter(allowTemporal, comparisonUsesIs).Run(expression);
     }
 
     /// <summary>Prints one constraint in the canonical product DSL spelling.</summary>
@@ -122,9 +140,13 @@ public static class StructuralExpressionPrinter {
 
     private sealed class ExpressionPrinter : DomainExpressionDispatch<string> {
         private readonly bool _allowTemporal;
+        private readonly Func<Comparison, bool>? _comparisonUsesIs;
         private DomainExpression? _current;
 
-        public ExpressionPrinter(bool allowTemporal) => _allowTemporal = allowTemporal;
+        public ExpressionPrinter(bool allowTemporal, Func<Comparison, bool>? comparisonUsesIs) {
+            _allowTemporal = allowTemporal;
+            _comparisonUsesIs = comparisonUsesIs;
+        }
 
         public string Run(DomainExpression expr) {
             _current = expr;
@@ -186,12 +208,25 @@ public static class StructuralExpressionPrinter {
             if (body is PropertyAccess pa)
                 return $"{rel} {pa.Name}";
             if (body is Comparison comp && comp.Left is PropertyAccess path)
-                return $"{rel} {path.Name} {PrintComparisonKind(comp.Kind)} {Operand(comp.Right, OperandPosition.PathComparisonRight)}";
+                return $"{rel} {path.Name} {PrintComparisonKind(comp)} {Operand(comp.Right, OperandPosition.PathComparisonRight)}";
             return $"{rel} where {Operand(body, OperandPosition.WhereBody)}";
         }
 
         protected override string Comparison(Comparison c) =>
-            $"{Operand(c.Left, OperandPosition.ComparisonLeft)} {PrintComparisonKind(c.Kind)} {Operand(c.Right, OperandPosition.ComparisonRight)}";
+            $"{Operand(c.Left, OperandPosition.ComparisonLeft)} {PrintComparisonKind(c)} {Operand(c.Right, OperandPosition.ComparisonRight)}";
+
+        private string PrintComparisonKind(Comparison comparison) {
+            var kind = comparison.Kind;
+            return kind switch {
+                ComparisonKind.Equal => _comparisonUsesIs?.Invoke(comparison) == false ? "==" : "is",
+                ComparisonKind.NotEqual => _comparisonUsesIs?.Invoke(comparison) == false ? "!=" : "is not",
+                ComparisonKind.LessThan => "<",
+                ComparisonKind.LessThanOrEqual => "<=",
+                ComparisonKind.GreaterThan => ">",
+                ComparisonKind.GreaterThanOrEqual => ">=",
+                _ => "?",
+            };
+        }
 
         protected override string And(And a) =>
             $"({Operand(a.Left, OperandPosition.AndLeft)} and {Route(a.Right)})";
@@ -264,16 +299,6 @@ public static class StructuralExpressionPrinter {
 
     private static string WithFractionMarker(string plain) =>
         plain.Contains('.', StringComparison.Ordinal) ? plain : plain + ".0";
-
-    private static string PrintComparisonKind(ComparisonKind kind) => kind switch {
-        ComparisonKind.Equal => "is",
-        ComparisonKind.NotEqual => "is not",
-        ComparisonKind.LessThan => "<",
-        ComparisonKind.LessThanOrEqual => "<=",
-        ComparisonKind.GreaterThan => ">",
-        ComparisonKind.GreaterThanOrEqual => ">=",
-        _ => "?",
-    };
 
     private static string PrintLiteralValue(object? value) => value switch {
         null => "null",

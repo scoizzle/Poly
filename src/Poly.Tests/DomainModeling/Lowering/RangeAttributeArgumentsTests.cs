@@ -15,7 +15,9 @@ public class RangeAttributeArgumentsTests {
     private static async Task<string> ProgramFor(string poly) {
         var result = CompilerWithHttpHost().Compile(poly, CompileMode.All, DbmsPack.Generic);
         await Assert.That(result.Success).IsTrue();
-        return result.Files!.Single(f => f.FileName == "Program.cs").Source;
+        return string.Join("\n", result.Files!
+            .Where(f => f.FileName == "Program.cs" || f.FileName.EndsWith("Dtos.cs", StringComparison.Ordinal))
+            .Select(f => f.Source));
     }
 
     private static (Constant Minimum, Constant Maximum) Bounds(

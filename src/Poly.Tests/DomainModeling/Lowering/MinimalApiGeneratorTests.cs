@@ -40,7 +40,7 @@ public partial class MinimalApiGeneratorTests {
 
     /// <summary>Returns the rendered C# from the IR-backed MinimalApi generator.</summary>
     private static string Render(Domain d) =>
-        GenerationAssertions.MinimalApiIr(d).Render();
+        GenerationAssertions.RenderMinimalApiHost(d);
 
     /// <summary>Returns the IR CompilationUnitNode for structural assertions.</summary>
     private static CompilationUnitNode IrUnit(Domain d) =>
@@ -872,7 +872,8 @@ public partial class MinimalApiGeneratorTests {
 
         await Assert.That(http.Success).IsTrue();
         var host = http.Files!.Single(f => f.FileName == "Program.cs").Source;
-        await Assert.That(host).Contains("typeof(Roster.DayOfWeek)");
+        var dtos = http.Files!.Single(f => f.FileName.EndsWith("Dtos.cs", StringComparison.Ordinal)).Source;
+        await Assert.That(dtos).Contains("typeof(DayOfWeek)");
         await Assert.That(host).Contains("Roster.DayOfWeek.Mon");
         await Assert.That(CompileHost(http.Files!)).IsEmpty();
     }
@@ -892,8 +893,8 @@ public partial class MinimalApiGeneratorTests {
         var http = CompilerWithHttpHost().Compile(poly, CompileMode.All, DbmsPack.Sqlite);
 
         await Assert.That(http.Success).IsTrue();
-        var host = http.Files!.Single(f => f.FileName == "Program.cs").Source;
-        await Assert.That(host).Contains("Kw.@event? Kind");
+        var dtos = http.Files!.Single(f => f.FileName.EndsWith("Dtos.cs", StringComparison.Ordinal)).Source;
+        await Assert.That(dtos).Contains("@event? Kind");
         await Assert.That(CompileHost(http.Files!)).IsEmpty();
     }
 
@@ -1000,7 +1001,7 @@ public partial class MinimalApiGeneratorTests {
         var http = CompilerWithHttpHost().Compile(poly, CompileMode.All, DbmsPack.Sqlite);
 
         await Assert.That(http.Success).IsTrue();
-        await Assert.That(http.Files!.Single(f => f.FileName == "Program.cs").Source)
+        await Assert.That(http.Files!.Single(f => f.FileName.EndsWith("Dtos.cs", StringComparison.Ordinal)).Source)
             .Contains("public byte[]? Data { get; init; }");
         await Assert.That(CompileHost(http.Files!)).IsEmpty();
     }

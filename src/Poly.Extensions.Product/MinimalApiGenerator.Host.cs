@@ -235,24 +235,39 @@ public sealed class MinimalApiHostArtifactContributor : IArtifactContributor {
         var dbContextName = $"{domain.Name}DbContext";
         var apiGen = new MinimalApiGenerator(domain, analysis, models, vendor, catalog.Index);
         var httpGen = new HttpFileGenerator(domain, analysis, models, "http://localhost:5201", apiGen.Routes);
-        var programUnit = apiGen.TryGenerateCompilationUnit(dbContextName);
+        var units = apiGen.TryGenerateHostUnits(dbContextName);
         if (apiGen.Refusal is { } refusal)
             return ArtifactContribution.Refused(refusal);
+        var writer = new CSharpWriter(
+            DomainSessionEmitExtensions.MemberNameMap(domain), CSharpEmit.CSharpNamespace(domain),
+            CSharpEmit.DomainTypeNames(domain));
         var programTree = GeneratedTree.Create(
-            domain, "Program.cs", programUnit, nameof(MinimalApiHostArtifactContributor));
+            domain, "Program.cs", units.Program, nameof(MinimalApiHostArtifactContributor));
         var artifacts = new List<Artifact> {
             programTree,
             ContributedFile.Create(
                 domain,
                 "Program.cs",
-                new CSharpWriter(
-                        DomainSessionEmitExtensions.MemberNameMap(domain), CSharpEmit.CSharpNamespace(domain),
-                        CSharpEmit.DomainTypeNames(domain))
-                    .Write(programUnit),
+                writer.Write(units.Program),
                 nameof(MinimalApiHostArtifactContributor),
                 [programTree.Descriptor.Id]),
             ContributedFile.Create(domain, "demo.http", httpGen.Generate(), nameof(MinimalApiHostArtifactContributor)),
         };
+        void AddUnit(CompilationUnitNode unit, string fileName) {
+            if (unit.Types.Count == 0)
+                return;
+            var tree = GeneratedTree.Create(
+                domain, fileName, unit, nameof(MinimalApiHostArtifactContributor));
+            artifacts.Add(tree);
+            artifacts.Add(ContributedFile.Create(
+                domain,
+                fileName,
+                writer.Write(unit),
+                nameof(MinimalApiHostArtifactContributor),
+                [tree.Descriptor.Id]));
+        }
+        AddUnit(units.Dtos, $"{domain.Name}Dtos.cs");
+        AddUnit(units.HostAccess, $"{domain.Name}HostAccess.cs");
         // The HTTP status table belongs to HTTP domains only; a storage-only domain never prints it.
         if (http is not null) {
             var httpUnit = DomainFailureStatusSupport.Unit();

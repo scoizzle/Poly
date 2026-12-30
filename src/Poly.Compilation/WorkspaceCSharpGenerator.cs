@@ -963,6 +963,11 @@ public static class WorkspaceCSharpGenerator {
         if (needsQueries)
             sb.AppendLine($"    private readonly Func<{dbContextType}, {queriesType}> _queriesFactory;");
         sb.AppendLine();
+        var requiredDeps = allDeps.Where(dep => !dep.IsOptional).ToList();
+        void AppendDependencyChecks() {
+            foreach (var dep in requiredDeps)
+                sb.AppendLine($"        ArgumentNullException.ThrowIfNull({DepParamName(dep)});");
+        }
         if (needsActions || needsQueries) {
             sb.AppendLine($"    public {entry.ClassName}(Func<{dbContextType}> dbContextFactory{CtorExtraParameters()})");
             sb.Append($"        : this(dbContextFactory");
@@ -972,6 +977,7 @@ public static class WorkspaceCSharpGenerator {
                 sb.Append($", db => new {queriesType}({FactoryArgs(queryDeps)})");
             sb.AppendLine(")");
             sb.AppendLine("    {");
+            AppendDependencyChecks();
             sb.AppendLine("    }");
         }
         else {
@@ -986,6 +992,7 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine($"        : this(() => new {dbContextType}(options){CtorExtraArguments()})");
         sb.AppendLine("    {");
         sb.AppendLine("        ArgumentNullException.ThrowIfNull(options);");
+        AppendDependencyChecks();
         sb.AppendLine("    }");
         if (needsActions || needsQueries) {
             sb.AppendLine();
@@ -1292,6 +1299,8 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine($"    public {entry.ClassName}(Func<{dbContextType}> dbContextFactory{extraParameters})");
         sb.AppendLine("    {");
         sb.AppendLine("        ArgumentNullException.ThrowIfNull(dbContextFactory);");
+        foreach (var dep in externalDeps.Where(dep => !dep.IsOptional))
+            sb.AppendLine($"        ArgumentNullException.ThrowIfNull({Escape(dep.ParameterName)});");
         sb.AppendLine("        _dbContextFactory = dbContextFactory;");
         foreach (var dep in externalDeps)
             sb.AppendLine($"        {FieldName(dep.ParameterName)} = {Escape(dep.ParameterName)};");
@@ -1301,6 +1310,8 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine($"        : this(() => new {dbContextType}(options){extraArguments})");
         sb.AppendLine("    {");
         sb.AppendLine("        ArgumentNullException.ThrowIfNull(options);");
+        foreach (var dep in externalDeps.Where(dep => !dep.IsOptional))
+            sb.AppendLine($"        ArgumentNullException.ThrowIfNull({Escape(dep.ParameterName)});");
         sb.AppendLine("    }");
         sb.AppendLine();
         sb.AppendLine($"    public async global::System.Threading.Tasks.Task<DomainResult> HandleAsync({Parameters(includeCt: true)})");
@@ -1421,6 +1432,8 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine("    {");
         sb.AppendLine("        ArgumentNullException.ThrowIfNull(producerDbContextFactory);");
         sb.AppendLine("        ArgumentNullException.ThrowIfNull(consumerDbContextFactory);");
+        foreach (var dep in externalDeps.Where(dep => !dep.IsOptional))
+            sb.AppendLine($"        ArgumentNullException.ThrowIfNull({Escape(dep.ParameterName)});");
         sb.AppendLine("        _producerDbContextFactory = producerDbContextFactory;");
         sb.AppendLine("        _consumerDbContextFactory = consumerDbContextFactory;");
         foreach (var dep in externalDeps)
@@ -1432,6 +1445,8 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine("    {");
         sb.AppendLine("        ArgumentNullException.ThrowIfNull(producerOptions);");
         sb.AppendLine("        ArgumentNullException.ThrowIfNull(consumerOptions);");
+        foreach (var dep in externalDeps.Where(dep => !dep.IsOptional))
+            sb.AppendLine($"        ArgumentNullException.ThrowIfNull({Escape(dep.ParameterName)});");
         sb.AppendLine("    }");
         sb.AppendLine();
         sb.AppendLine($"    public Task<DomainResult> HandleAsync({Parameters(includeCt: true)})");

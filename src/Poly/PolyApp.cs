@@ -219,26 +219,58 @@ internal static class PolyApp {
         workspaceOutput?.Write();
         var verificationFailed = false;
         if (!failed && options.Command == "build" && options.VerifyCompile) {
+            var outRoot = Path.GetFullPath(options.Out);
+            string Label(string project) {
+                var relative = Path.GetRelativePath(outRoot, Path.GetFullPath(project));
+                return relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative)
+                    ? project
+                    : relative.Replace(Path.DirectorySeparatorChar, '/');
+            }
             var targets = new List<string>();
             if (workspaceOutput is not null) {
+                var expected = workspaceOutput.WrittenFiles
+                    .Where(static path => path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
+                    .Select(Path.GetFullPath)
+                    .Concat(outputs.Where(static output => output.ProjectFile is not null).Select(output => Path.GetFullPath(output.ProjectFile!)))
+                    .Distinct(StringComparer.Ordinal)
+                    .OrderBy(path => Label(path), StringComparer.Ordinal)
+                    .ToList();
                 var solution = Path.Combine(workspaceOutput.Directory, "PolyWorkspace.slnx");
-                targets.Add(File.Exists(solution) ? solution : workspaceOutput.Directory);
+                if (!CompileVerifier.TryReadSolutionProjects(solution, out var listed, out var error)) {
+                    verificationFailed = true;
+                    extra.Add(new CompileDiagnostic(solution, 1, 1, 1, 2, Severities.Error, DiagnosticCodes.Refused,
+                        $"Generated solution could not be read for compile verification: {error}", "", Placed: false));
+                    stderr.WriteLine($"poly: compile verification failed: {error}");
+                }
+                else if (!expected.ToHashSet(StringComparer.Ordinal).SetEquals(listed)) {
+                    verificationFailed = true;
+                    extra.Add(new CompileDiagnostic(solution, 1, 1, 1, 2, Severities.Error, DiagnosticCodes.Refused,
+                        "Generated solution does not list every generated project; refusing compile verification.", "", Placed: false));
+                    stderr.WriteLine("poly: compile verification failed: PolyWorkspace.slnx does not list every generated project.");
+                }
+                else {
+                    targets.AddRange(expected);
+                }
             }
             else {
-                targets.AddRange(outputs.Where(output => output.ProjectFile is not null).Select(output => output.ProjectFile!));
+                targets.AddRange(outputs.Where(static output => output.ProjectFile is not null)
+                    .Select(output => Path.GetFullPath(output.ProjectFile!))
+                    .OrderBy(Label, StringComparer.Ordinal));
             }
             if (targets.Count > 0) {
                 var verified = CompileVerifier.Verify(targets);
                 if (!verified.Succeeded) {
                     verificationFailed = true;
-                    extra.Add(new CompileDiagnostic(targets[0], 1, 1, 1, 2, Severities.Error, DiagnosticCodes.Refused,
+                    var failedTarget = verified.FailedTarget ?? targets[0];
+                    extra.Add(new CompileDiagnostic(failedTarget, 1, 1, 1, 2, Severities.Error, DiagnosticCodes.Refused,
                         "Generated C# failed compile verification; fix the generator or model and build again.", "", Placed: false));
-                    stderr.WriteLine("poly: compile verification failed: generated C# does not build.");
+                    stderr.WriteLine($"poly: compile verification failed for {Label(failedTarget)}: generated C# does not build.");
                     if (!string.IsNullOrWhiteSpace(verified.Output))
                         stderr.WriteLine(verified.Output.TrimEnd());
                 }
                 else if (options.Format != "json") {
-                    stdout.WriteLine($"poly: compile verification passed for {targets.Count} generated project(s).");
+                    var compiled = string.Join(", ", targets.Select(Label));
+                    stdout.WriteLine($"poly: compile verification passed for {targets.Count} generated project(s): {compiled}.");
                 }
             }
         }

@@ -617,6 +617,230 @@ public sealed class InlineActionGuardNarrowingTests {
         await Assert.That(Facts(domain, analysis).Verified).IsEqualTo(0);
     }
 
+    // ── #1775: guarded parameter and member access after cross-entity invokes ───────────────
+
+    [Test]
+    public async Task Issue1775_LimitGuardAfterBranchWithCrossEntityInvokes_IsVerified() {
+        var (domain, analysis) = Analyze("""
+            domain ReproLimit
+            uses persistence
+
+            Target: entity {
+              Id: Text unique prefixed("t_")
+              CheckValue: action (amount: Number)
+                require amount >= 0
+              {
+              }
+            }
+
+            Entry: entity {
+              Id: Text unique prefixed("e_")
+              limit: Number range(0, )
+            }
+
+            Holder: entity {
+              Id: Text unique prefixed("h_")
+              target: Target
+              entries: many Entry
+
+              Make: action (limitValue: Number)
+                require limitValue >= 0
+              {
+                if (limitValue > 0) {
+                  invoke target.CheckValue(amount: limitValue)
+                } else {
+                  invoke target.CheckValue(amount: 0)
+                }
+                create in entries {
+                  limit: limitValue
+                }
+              }
+            }
+            """);
+
+        var findings = ConstraintFindings(analysis);
+        await Assert.That(findings).IsEmpty().Because(string.Join(" | ", findings.Select(f => f.Code + ": " + f.Message)));
+        await Assert.That(Facts(domain, analysis).Verified).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Issue1775_LimitGuardControl_WithoutBranch_IsVerified() {
+        var (domain, analysis) = Analyze("""
+            domain ReproLimit
+            uses persistence
+
+            Target: entity {
+              Id: Text unique prefixed("t_")
+              CheckValue: action (amount: Number)
+                require amount >= 0
+              {
+              }
+            }
+
+            Entry: entity {
+              Id: Text unique prefixed("e_")
+              limit: Number range(0, )
+            }
+
+            Holder: entity {
+              Id: Text unique prefixed("h_")
+              target: Target
+              entries: many Entry
+
+              Make: action (limitValue: Number)
+                require limitValue >= 0
+              {
+                create in entries {
+                  limit: limitValue
+                }
+              }
+            }
+            """);
+
+        var findings = ConstraintFindings(analysis);
+        await Assert.That(findings).IsEmpty().Because(string.Join(" | ", findings.Select(f => f.Code + ": " + f.Message)));
+        await Assert.That(Facts(domain, analysis).Verified).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Issue1775_MemberAccessLengthGuards_AreVerified() {
+        var (domain, analysis) = Analyze("""
+            domain ReproMember
+            uses persistence
+
+            Payload: value {
+              Code: Text
+            }
+
+            Entry: entity {
+              Id: Text unique prefixed("e_")
+              label: Text length(1, 128)
+            }
+
+            Holder: entity {
+              Id: Text unique prefixed("h_")
+              entries: many Entry
+
+              Make: action (payload: Payload)
+                require Length(payload.Code) > 0
+                require Length(payload.Code) <= 128
+              {
+                create in entries {
+                  label: payload.Code
+                }
+              }
+            }
+            """);
+
+        var findings = ConstraintFindings(analysis);
+        await Assert.That(findings).IsEmpty().Because(string.Join(" | ", findings.Select(f => f.Code + ": " + f.Message)));
+        await Assert.That(Facts(domain, analysis).Verified).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Issue1775_MemberAccessControl_DirectTextParameter_IsVerified() {
+        var (domain, analysis) = Analyze("""
+            domain ReproMember
+            uses persistence
+
+            Entry: entity {
+              Id: Text unique prefixed("e_")
+              label: Text length(1, 128)
+            }
+
+            Holder: entity {
+              Id: Text unique prefixed("h_")
+              entries: many Entry
+
+              Make: action (labelValue: Text)
+                require Length(labelValue) > 0
+                require Length(labelValue) <= 128
+              {
+                create in entries {
+                  label: labelValue
+                }
+              }
+            }
+            """);
+
+        var findings = ConstraintFindings(analysis);
+        await Assert.That(findings).IsEmpty().Because(string.Join(" | ", findings.Select(f => f.Code + ": " + f.Message)));
+        await Assert.That(Facts(domain, analysis).Verified).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Issue1775_InsufficientParameterGuardAfterCrossEntityInvoke_StillWarns() {
+        var (_, analysis) = Analyze("""
+            domain ReproLimit
+            uses persistence
+
+            Target: entity {
+              Id: Text unique prefixed("t_")
+              CheckValue: action (amount: Number)
+                require amount >= 0
+              {
+              }
+            }
+
+            Entry: entity {
+              Id: Text unique prefixed("e_")
+              limit: Number range(5, )
+            }
+
+            Holder: entity {
+              Id: Text unique prefixed("h_")
+              target: Target
+              entries: many Entry
+
+              Make: action (limitValue: Number)
+                require limitValue >= 1
+              {
+                if (limitValue > 0) {
+                  invoke target.CheckValue(amount: limitValue)
+                } else {
+                  invoke target.CheckValue(amount: 0)
+                }
+                create in entries {
+                  limit: limitValue
+                }
+              }
+            }
+            """);
+
+        var findings = ConstraintFindings(analysis);
+        await Assert.That(findings.Any(f => f.Severity == DiagnosticSeverity.Warning)).IsTrue()
+            .Because(string.Join(" | ", findings.Select(f => f.Code + ": " + f.Message)));
+    }
+
+    [Test]
+    public async Task Issue1775_CrossEntityInvokeWriteBack_GuardedPropertyStillWarns() {
+        var (_, analysis) = Analyze("""
+            domain WriteBack
+
+            Item: entity { Qty: Number range(0, 10) }
+
+            Order: entity {
+              Qty: Number range(0, 100)
+              line: one Line optional
+              Small: policy { Qty <= 10 }
+              Bump: action { assign Qty to 50 }
+              Go: action require Small {
+                if (Qty >= 0) { invoke line.Poke } else { invoke line.Poke }
+                create Item { Qty: Qty }
+              }
+            }
+
+            Line: entity {
+              order: one Order optional
+              Poke: action { invoke order.Bump }
+            }
+            """);
+
+        var findings = ConstraintFindings(analysis);
+        await Assert.That(findings.Any(f => f.Severity == DiagnosticSeverity.Warning)).IsTrue()
+            .Because(string.Join(" | ", findings.Select(f => f.Code + ": " + f.Message)));
+    }
+
     [Test]
     public async Task DeclaredFunctionNamedLength_DoesNotNarrowAsTheBuiltin() {
         var (domain, analysis) = Analyze("""

@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
+using Poly.Diagnostics;
 
 namespace Poly.Hosting.Conversions;
 
@@ -12,7 +13,26 @@ internal sealed record ProjectEvaluation(
 
     internal static async Task<ProjectEvaluation> RunAsync(
         string project, string? framework, string? configuration, CancellationToken cancellationToken) {
+        using var span = PolyTracing.Start("query.project");
+        span?.SetTag("project", project);
+        span?.SetTag("framework", framework);
+        span?.SetTag("configuration", configuration);
+        try {
+            var evaluation = await RunCoreAsync(project, framework, configuration, span, cancellationToken).ConfigureAwait(false);
+            span?.SetTag("documents", evaluation.Documents.Count);
+            span?.SetTag("references", evaluation.References.Count);
+            return evaluation;
+        }
+        catch (Exception ex) {
+            PolyTracing.RecordException(span, ex);
+            throw;
+        }
+    }
+
+    private static async Task<ProjectEvaluation> RunCoreAsync(
+        string project, string? framework, string? configuration, System.Diagnostics.Activity? span, CancellationToken cancellationToken) {
         var selectedConfiguration = configuration ?? SelectConfiguration(project);
+        span?.SetTag("selected_configuration", selectedConfiguration);
         List<string> arguments = [
             // ResolveReferences alone leaves ReferencePathWithRefAssemblies empty.
             "-t:ResolveReferences;FindReferenceAssembliesForReferences",

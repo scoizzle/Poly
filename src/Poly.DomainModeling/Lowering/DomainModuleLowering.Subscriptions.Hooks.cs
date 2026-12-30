@@ -392,8 +392,11 @@ public sealed partial class DomainModuleLowering {
             }
             var planEntries = RuntimeAnalysisCache.Analysis(domain)
                 .GetMetadata<DomainSubscriptionPlanMetadata>(domain)?.Entries ?? [];
+            var applyStems = planEntries.Count == 0
+                ? new Dictionary<string, string>(StringComparer.Ordinal)
+                : SubscriptionHookFacts.AllocateStems(entity, domain, planEntries);
             var applyMethodNames = planEntries
-                .Select(entry => SubscriptionHookFacts.ApplyMethodName(entity, domain, planEntries, entry))
+                .Select(entry => "Apply" + applyStems[entry.SubscriptionId])
                 .ToHashSet(StringComparer.Ordinal);
             foreach (var applyMethod in type.Methods ?? []) {
                 if (!applyMethodNames.Contains(applyMethod.Name))

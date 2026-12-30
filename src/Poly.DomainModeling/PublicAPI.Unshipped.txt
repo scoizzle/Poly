@@ -4725,6 +4725,7 @@ static Poly.DomainModeling.Lowering.FailureCalls.Return(Poly.AbstractSyntax.Node
 Poly.DomainModeling.Compile.LibraryCatalog.WithSeed(string! name, System.Collections.Generic.IReadOnlyList<string!>! ids) -> Poly.DomainModeling.Compile.LibraryCatalog!
 Poly.DomainModeling.Compile.LibraryCatalog.WithSelectionRule(Poly.DomainModeling.Compile.ILibrarySelectionRule! rule) -> Poly.DomainModeling.Compile.LibraryCatalog!
 Poly.DomainModeling.Compile.DomainSession.HostTargetTypeSystem.get -> Poly.Introspection.ITypeSystem!
+Poly.DomainModeling.Compile.DomainSession.WithSubscriptionHooks(Poly.DomainModeling.Ontology.Domain! domain, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Analysis.SubscriptionHook!>! hooks, System.Collections.Generic.IReadOnlySet<string!>! asyncSubscriptionInterfaces) -> Poly.DomainModeling.Compile.DomainSession!
 Poly.DomainModeling.Compile.SessionBuilder.TargetTypeSystem.get -> Poly.Introspection.ITypeSystem?
 Poly.DomainModeling.Analysis.ReservedSurface
 Poly.DomainModeling.Analysis.ReservedSurface.Language = 0 -> Poly.DomainModeling.Analysis.ReservedSurface

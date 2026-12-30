@@ -6,6 +6,7 @@ using System.CommandLine;
 using System.CommandLine.Help;
 
 using Poly.Compilation;
+using Poly.Diagnostics;
 using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Runtime;
 
@@ -112,8 +113,20 @@ internal static class SimulateCommand {
 
             var seedValue = PolyCommand.LastValue(parseResult, seed);
             var targetValue = PolyCommand.LastValue(parseResult, target);
-            var compiler = Options.CreateWorkspaceCompiler(seedValue);
-            var compiled = compiler.Compile(documents, targetValue);
+            using var workspaceSpan = PolyTracing.Start("compile.workspace");
+            workspaceSpan?.SetTag("documents", documents.Count);
+            workspaceSpan?.SetTag("target", targetValue);
+            WorkspaceCompileResult compiled;
+            try {
+                var compiler = Options.CreateWorkspaceCompiler(seedValue);
+                compiled = compiler.Compile(documents, targetValue);
+                workspaceSpan?.SetTag("domains", compiled.Documents.Count);
+                workspaceSpan?.SetTag("failed", !compiled.Succeeded);
+            }
+            catch (Exception ex) {
+                PolyTracing.RecordException(workspaceSpan, ex);
+                throw;
+            }
             if (!compiled.Succeeded) {
                 foreach (var diagnostic in compiled.Diagnostics) {
                     if (diagnostic.IsError || diagnostic.IsWarning)
@@ -136,7 +149,14 @@ internal static class SimulateCommand {
                 return 1;
             }
 
+            using var simSpan = PolyTracing.Start("simulate");
+            simSpan?.SetTag("steps", parsedSteps.RootElement.GetArrayLength());
+            simSpan?.SetTag("domains", simulator.DomainIds.Count);
+            simSpan?.SetTag("delivery.mode", simulator.DeliveryMode.ToString());
             var trace = Run(simulator, parsedSteps.RootElement);
+            simSpan?.SetTag("step.results", trace.Count);
+            if (simSpan is not null && trace.FirstOrDefault(static step => !step.Ok) is { } failedStep)
+                PolyTracing.RecordError(simSpan, $"step {failedStep.Index} failed: {failedStep.Message}");
             var json = (PolyCommand.LastValue(parseResult, format) ?? "text") == "json";
             var text = json
                 ? JsonSerializer.Serialize(new {

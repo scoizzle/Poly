@@ -1,6 +1,7 @@
 // C# emit path: module printing and contributed artifacts (moved out of DomainModeling).
 
 using Poly.AbstractSyntax;
+using Poly.Diagnostics;
 using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
@@ -1564,62 +1565,75 @@ public static class DomainSessionEmitExtensions {
         var catalog = attempt.Catalog;
         catalog.AsyncSubscriptionHookInterfaces = asyncSubscriptionInterfaces;
         catalog.NeededCompositePolicyMethods = neededCompositePolicyMethods;
-        // Files come in registration order: entities in domain order, then the scaffolding.
-        // Snapshot first: registering a file appends to the catalog being enumerated.
-        var entityTrees = catalog.Artifacts.Where(a => a.Descriptor.Id.Type == EntityType).ToList();
-        var accessPlan = CrossDomainAccessPlan.Create(
-            domain,
-            [.. catalog.Artifacts
-                .Where(a => a.Descriptor.Id.Type is EntityType or ScaffoldingType)
-                .SelectMany(TypesOf)],
-            asyncSubscriptionInterfaces,
-            session.Compile(domain, analysis).VmAnalysis);
-        foreach (var tree in entityTrees) {
-            var entityName = tree.Descriptor.Id.Segments[^1];
-            // Host top-level statements are global Program, so an entity of that name keeps its
-            // class name but lands in Program.Entity.cs: the file name is deduped against the host Program.cs.
-            var printed = TypesOf(tree).Select(accessPlan.TransformType).Select(PrintType).ToList();
-            AddPrintedFile(
-                catalog,
+        using (var printSpan = PolyTracing.Start("compile.print")) {
+            printSpan?.SetTag("domain", domain.Name);
+            // Files come in registration order: entities in domain order, then the scaffolding.
+            // Snapshot first: registering a file appends to the catalog being enumerated.
+            var entityTrees = catalog.Artifacts.Where(a => a.Descriptor.Id.Type == EntityType).ToList();
+            printSpan?.SetTag("entity.count", entityTrees.Count);
+            var accessPlan = CrossDomainAccessPlan.Create(
                 domain,
-                files,
-                entityName == "Program" ? "Program.Entity.cs" : $"{entityName}.cs",
-                writer.Write(Unit(ns, printed)),
-                tree);
+                [.. catalog.Artifacts
+                    .Where(a => a.Descriptor.Id.Type is EntityType or ScaffoldingType)
+                    .SelectMany(TypesOf)],
+                asyncSubscriptionInterfaces,
+                session.Compile(domain, analysis).VmAnalysis);
+            foreach (var tree in entityTrees) {
+                var entityName = tree.Descriptor.Id.Segments[^1];
+                // Host top-level statements are global Program, so an entity of that name keeps its
+                // class name but lands in Program.Entity.cs: the file name is deduped against the host Program.cs.
+                var printed = TypesOf(tree).Select(accessPlan.TransformType).Select(PrintType).ToList();
+                AddPrintedFile(
+                    catalog,
+                    domain,
+                    files,
+                    entityName == "Program" ? "Program.Entity.cs" : $"{entityName}.cs",
+                    writer.Write(Unit(ns, printed)),
+                    tree);
+            }
+            var scaffolding = catalog.Find(ArtifactId.Create([domain.Name], ScaffoldingType))!;
+            var scaffoldingTypes = TypesOf(scaffolding).Select(accessPlan.TransformType).ToList();
+            // An empty types file is the nullable header alone (R-03 / O-R2(a)): no banner, no namespace.
+            var scaffoldingSource = scaffoldingTypes.Count == 0
+                ? writer.Write(scaffoldingTypes)
+                : writer.Write(Unit(ns, scaffoldingTypes));
+            AddPrintedFile(catalog, domain, files, "Poly.Types.cs", scaffoldingSource, scaffolding);
+            var needsEfRuntime = session.SessionExtensions.Of<PackageRequirement>().Any(static requirement =>
+                    requirement.Id.Contains("EntityFrameworkCore", StringComparison.Ordinal))
+                || session.Artifacts.Any(static contributor =>
+                    string.Equals(contributor.GetType().FullName, "Poly.Extensions.Product.DbContextArtifactContributor", StringComparison.Ordinal));
+            var runtimeUnit = Unit("Poly.Runtime", RuntimeSupport.Types,
+                needsEfRuntime
+                    ? [.. SupportUsings, "System.Threading", "System.Threading.Tasks", "Microsoft.EntityFrameworkCore", "Microsoft.EntityFrameworkCore.Storage"]
+                    : SupportUsings);
+            var runtimeTree = GeneratedTree.Create(domain, "Poly.Runtime.cs", runtimeUnit, EmitProducer);
+            catalog.Register(runtimeTree);
+            var runtimeSource = writer.Write(runtimeUnit);
+            if (needsEfRuntime)
+                runtimeSource += CSharpEmit.WorkspaceTransactionSource() + CSharpEmit.RuntimeStorageSource() + CSharpEmit.CrossDomainReadSource() + CSharpEmit.DbContextSource();
+            files.Add(("Poly.Runtime.cs", runtimeSource));
+            catalog.Register(ContributedFile.Create(
+                domain, "Poly.Runtime.cs", runtimeSource, EmitProducer, [runtimeTree.Descriptor.Id]));
+            printSpan?.SetTag("files", files.Count);
         }
-        var scaffolding = catalog.Find(ArtifactId.Create([domain.Name], ScaffoldingType))!;
-        var scaffoldingTypes = TypesOf(scaffolding).Select(accessPlan.TransformType).ToList();
-        // An empty types file is the nullable header alone (R-03 / O-R2(a)): no banner, no namespace.
-        var scaffoldingSource = scaffoldingTypes.Count == 0
-            ? writer.Write(scaffoldingTypes)
-            : writer.Write(Unit(ns, scaffoldingTypes));
-        AddPrintedFile(catalog, domain, files, "Poly.Types.cs", scaffoldingSource, scaffolding);
-        var needsEfRuntime = session.SessionExtensions.Of<PackageRequirement>().Any(static requirement =>
-                requirement.Id.Contains("EntityFrameworkCore", StringComparison.Ordinal))
-            || session.Artifacts.Any(static contributor =>
-                string.Equals(contributor.GetType().FullName, "Poly.Extensions.Product.DbContextArtifactContributor", StringComparison.Ordinal));
-        var runtimeUnit = Unit("Poly.Runtime", RuntimeSupport.Types,
-            needsEfRuntime
-                ? [.. SupportUsings, "System.Threading", "System.Threading.Tasks", "Microsoft.EntityFrameworkCore", "Microsoft.EntityFrameworkCore.Storage"]
-                : SupportUsings);
-        var runtimeTree = GeneratedTree.Create(domain, "Poly.Runtime.cs", runtimeUnit, EmitProducer);
-        catalog.Register(runtimeTree);
-        var runtimeSource = writer.Write(runtimeUnit);
-        if (needsEfRuntime)
-            runtimeSource += CSharpEmit.WorkspaceTransactionSource() + CSharpEmit.RuntimeStorageSource() + CSharpEmit.CrossDomainReadSource() + CSharpEmit.DbContextSource();
-        files.Add(("Poly.Runtime.cs", runtimeSource));
-        catalog.Register(ContributedFile.Create(
-            domain, "Poly.Runtime.cs", runtimeSource, EmitProducer, [runtimeTree.Descriptor.Id]));
         bool accepted;
+        using var generateSpan = PolyTracing.Start("compile.generate");
+        generateSpan?.SetTag("domain", domain.Name);
+        generateSpan?.SetTag("contributors", session.Artifacts.Count);
         try {
             accepted = RegisterContributedArtifacts(session, domain, analysis.Result, catalog, files);
         }
-        catch (OperationCanceledException) {
+        catch (OperationCanceledException ex) {
+            PolyTracing.RecordException(generateSpan, ex);
             throw;
         }
         catch (Exception ex) {
+            PolyTracing.RecordException(generateSpan, ex);
             return new EmitResult([], catalog, [ex.Message]);
         }
+        if (!accepted)
+            PolyTracing.RecordError(generateSpan, "an artifact contributor refused");
+        generateSpan?.SetTag("files", files.Count);
         DomainSession.RegisterCatalogReferenceReport(catalog, domain, EmitProducer);
         return new EmitResult(accepted ? files : [], catalog);
     }
@@ -1641,6 +1655,8 @@ public static class DomainSessionEmitExtensions {
         if (attempt.Writer is null)
             throw new InvalidOperationException(
                 attempt.Errors.Count > 0 ? attempt.Errors[0] : "VM analysis reported errors.");
+        using var printSpan = PolyTracing.Start("compile.print");
+        printSpan?.SetTag("domain", domain.Name);
         var catalog = attempt.Catalog;
         var accessPlan = CrossDomainAccessPlan.Create(
             domain,
@@ -1655,8 +1671,10 @@ public static class DomainSessionEmitExtensions {
             .Select(accessPlan.TransformType)
             .Select(PrintType)
             .ToList();
+        printSpan?.SetTag("type.count", types.Count);
         var source = attempt.Writer.WriteBlockUnit(
             [(ns, types), ("Poly.Runtime", RuntimeSupport.Types)], SupportUsings);
+        printSpan?.SetTag("characters", source.Length);
         DomainSession.RegisterCatalogReferenceReport(catalog, domain, EmitProducer);
         return source;
     }
@@ -1676,6 +1694,8 @@ public static class DomainSessionEmitExtensions {
         var attempt = TryLowerAndPrint(session, domain, analysis);
         if (attempt.Writer is null)
             return new EmitRefusal(attempt.Errors) { Catalog = attempt.Catalog };
+        using var printSpan = PolyTracing.Start("compile.print");
+        printSpan?.SetTag("domain", domain.Name);
         var catalog = attempt.Catalog;
         var accessPlan = CrossDomainAccessPlan.Create(
             domain,
@@ -1690,8 +1710,10 @@ public static class DomainSessionEmitExtensions {
             .Select(accessPlan.TransformType)
             .Select(PrintType)
             .ToList();
+        printSpan?.SetTag("type.count", types.Count);
         var source = attempt.Writer.WriteBlockUnit(
             [(ns, types), ("Poly.Runtime", RuntimeSupport.Types)], SupportUsings);
+        printSpan?.SetTag("characters", source.Length);
         DomainSession.RegisterCatalogReferenceReport(catalog, domain, EmitProducer);
         return new GeneratedSource(source) { Catalog = catalog };
     }
@@ -1721,6 +1743,8 @@ public static class DomainSessionEmitExtensions {
             .ToList();
         if (errors.Count > 0)
             return new EmitRefusal(errors) { Catalog = catalog };
+        using var printSpan = PolyTracing.Start("compile.print");
+        printSpan?.SetTag("domain", domain.Name);
         var accessPlan = CrossDomainAccessPlan.Create(
             domain,
             [.. catalog.Artifacts
@@ -1734,8 +1758,10 @@ public static class DomainSessionEmitExtensions {
             .Select(accessPlan.TransformType)
             .Select(PrintType)
             .ToList();
+        printSpan?.SetTag("type.count", types.Count);
         var source = new CSharpWriter(compiled.VmAnalysis, MemberNameMap(domain), ns, CSharpEmit.DomainTypeNames(domain))
             .WriteBlockUnit([(ns, types), ("Poly.Runtime", RuntimeSupport.Types)], SupportUsings);
+        printSpan?.SetTag("characters", source.Length);
         return new GeneratedSource(source) { Catalog = catalog };
     }
 
@@ -2135,6 +2161,8 @@ public static class DomainSessionEmitExtensions {
         session.RequireCoreLoaded();
         var ns = CSharpEmit.CSharpNamespace(domain);
         var compiled = session.Compile(domain, analysis.RequireClean());
+        using var printSpan = PolyTracing.Start("compile.print");
+        printSpan?.SetTag("domain", domain.Name);
         var scaffolding = catalog.Find(ArtifactId.Create([domain.Name], ScaffoldingType))
             ?? throw new InvalidOperationException(
                 $"Domain '{domain.Name}' has no scaffolding artifact to print.");

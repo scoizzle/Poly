@@ -1,4 +1,5 @@
 using System.Text;
+using Poly.Diagnostics;
 
 using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax.Nodes;
@@ -54,6 +55,20 @@ public static class WorkspaceCSharpGenerator {
 
     public static WorkspaceCSharpPlan Plan(IReadOnlyList<CompileResult> workspaceUnits) {
         ArgumentNullException.ThrowIfNull(workspaceUnits);
+        using var span = PolyTracing.Start("compile.generate");
+        span?.SetTag("workspace.units", workspaceUnits.Count);
+        try {
+            var plan = PlanCore(workspaceUnits);
+            span?.SetTag("workspace.files", plan.Files.Count);
+            return plan;
+        }
+        catch (Exception ex) {
+            PolyTracing.RecordException(span, ex);
+            throw;
+        }
+    }
+
+    private static WorkspaceCSharpPlan PlanCore(IReadOnlyList<CompileResult> workspaceUnits) {
         var domains = workspaceUnits
             .Where(unit => unit.Domain is not null)
             .Select(unit => new DomainEntry(
@@ -1134,6 +1149,8 @@ public static class WorkspaceCSharpGenerator {
         IReadOnlyDictionary<string, ImportedContract> surfaces) {
         var entries = new List<SubscriptionAdapterEntry>();
         var usedNames = new HashSet<string>(StringComparer.Ordinal);
+        var planEntriesByDomain = new Dictionary<string, IReadOnlyList<SubscriptionPlanEntry>>(StringComparer.Ordinal);
+        var stemsByConsumerEntity = new Dictionary<(string Domain, string Entity), IReadOnlyDictionary<string, string>>();
         foreach (var producer in domains) {
             foreach (var hook in (producer.SubscriptionHooks ?? [])
                 .Where(candidate => string.Equals(candidate.ProducerDomainName, producer.Domain.Name, StringComparison.Ordinal))
@@ -1148,16 +1165,27 @@ public static class WorkspaceCSharpGenerator {
                 var className = baseName;
                 for (var suffix = 2; !usedNames.Add(className); suffix++)
                     className = $"{baseName}{suffix}";
-                var planEntries = consumer.Analysis?
-                    .GetMetadata<DomainSubscriptionPlanMetadata>(consumer.Domain)?.Entries ?? [];
+                if (!planEntriesByDomain.TryGetValue(consumer.Domain.Name, out var planEntries)) {
+                    planEntries = consumer.Analysis?
+                        .GetMetadata<DomainSubscriptionPlanMetadata>(consumer.Domain)?.Entries ?? [];
+                    planEntriesByDomain[consumer.Domain.Name] = planEntries;
+                }
                 var planEntry = planEntries.FirstOrDefault(candidate =>
                     string.Equals(candidate.SubscriptionId, hook.SubscriptionId, StringComparison.Ordinal));
                 var consumerEntity = consumer.Domain.Types.OfType<Entity>().FirstOrDefault(candidate =>
                     string.Equals(candidate.Name, hook.ConsumerEntityName, StringComparison.Ordinal));
-                var consumerMethod = planEntry is not null && consumerEntity is not null
-                    ? SubscriptionHookFacts.ConsumerActionMethodName(
-                        consumerEntity, consumer.Domain, planEntries, planEntry)
-                    : SubscriptionHookFacts.ConsumerActionMethodName(hook.SubscriptionId);
+                string consumerMethod;
+                if (planEntry is not null && consumerEntity is not null) {
+                    var stemKey = (consumer.Domain.Name, consumerEntity.Name);
+                    if (!stemsByConsumerEntity.TryGetValue(stemKey, out var stems)) {
+                        stems = SubscriptionHookFacts.AllocateStems(consumerEntity, consumer.Domain, planEntries);
+                        stemsByConsumerEntity[stemKey] = stems;
+                    }
+                    consumerMethod = "Apply" + stems[planEntry.SubscriptionId] + "Async";
+                }
+                else {
+                    consumerMethod = SubscriptionHookFacts.ConsumerActionMethodName(hook.SubscriptionId);
+                }
                 entries.Add(new SubscriptionAdapterEntry(
                     hook, producer, consumer, interfaceName, className, consumerMethod,
                     HandlerDependencies(consumer, $"{hook.ConsumerEntityName}Actions")));

@@ -14,17 +14,25 @@ public sealed class DslFrontEnd : IFrontEnd {
     public FrontEndDocumentResult ParseHeader(string text) {
         ArgumentNullException.ThrowIfNull(text);
         DslSyntaxTree tree;
-        switch (DslSyntaxTree.TryParse(text)) {
-            case ParseFailure failure:
-                if (TryReadDuplicateHeader(text) is not { } tolerant)
-                    return new FrontEndFailure(failure.Error);
-                tree = tolerant;
-                break;
-            case DslSyntaxTree parsed:
-                tree = parsed;
+        switch (DslTokenReader.TryReadAll(text)) {
+            case TokenReadFailure readFailure:
+                return new FrontEndFailure(readFailure.Error);
+            case TokenList { Tokens: var tokens }:
+                switch (DslSyntaxTree.TryParseTokens(tokens)) {
+                    case ParseFailure failure:
+                        if (DslSyntaxTree.TryReadDuplicateHeader(tokens) is not { } tolerant)
+                            return new FrontEndFailure(failure.Error);
+                        tree = tolerant;
+                        break;
+                    case DslSyntaxTree parsed:
+                        tree = parsed;
+                        break;
+                    default:
+                        throw new InvalidOperationException("Unreachable parse outcome.");
+                }
                 break;
             default:
-                throw new InvalidOperationException("Unreachable parse outcome.");
+                throw new InvalidOperationException("Unreachable token read outcome.");
         }
 
         var useTokens = new List<FrontEndUse>(tree.Uses.Count);
@@ -68,35 +76,6 @@ public sealed class DslFrontEnd : IFrontEnd {
             : null;
     }
 
-    /// <summary>
-    /// Tolerant header read for a duplicate <c>uses</c> id: the compiler reports the duplicate at the
-    /// second id (DSL0003) instead of stopping the header parse. Returns null when the failure was not
-    /// a duplicate header (the original failure stands).
-    /// </summary>
-    private static DslSyntaxTree? TryReadDuplicateHeader(string text) {
-        if (DslTokenReader.TryReadAll(text) is not TokenList { Tokens: var tokens })
-            return null;
-        if (tokens.Count < 2 || tokens[0].Kind != DslTokenKind.Domain || tokens[1].Kind != DslTokenKind.Identifier)
-            return null;
-        var uses = new List<string>();
-        var versions = new List<string?>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        var duplicate = false;
-        var i = 2;
-        while (DslSyntaxTree.TryReadUse(tokens, i, out var id, out var version, out var next)) {
-            if (!seen.Add(id))
-                duplicate = true;
-            uses.Add(id);
-            versions.Add(version);
-            i = next;
-        }
-        if (!duplicate)
-            return null;
-        return new DslSyntaxTree(tokens[1].Name(), uses, tokens) {
-            UsesVersions = versions,
-            HeaderEnd = i,
-        };
-    }
 }
 
 /// <summary>Session loading convenience for a parsed DSL tree; the neutral <see cref="LibrarySelection"/> overloads take ids.</summary>

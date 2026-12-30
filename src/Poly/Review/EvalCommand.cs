@@ -2,6 +2,7 @@ using System.CommandLine;
 using System.CommandLine.Help;
 using System.Text.Json;
 
+using Poly.Diagnostics;
 using Poly.Extensions.CSharp;
 
 namespace Poly.Hosting.Review;
@@ -40,7 +41,12 @@ internal static class EvalCommand {
                 }
                 if (string.IsNullOrWhiteSpace(snippetValue))
                     throw new ArgumentException("the C# snippet is empty.");
+                using var evalSpan = PolyTracing.Start("query.eval");
                 var result = CSharpScript.Evaluate(snippetValue);
+                evalSpan?.SetTag("success", result.Success);
+                evalSpan?.SetTag("diagnostics", result.Diagnostics.Count);
+                if (evalSpan is not null && !result.Success)
+                    PolyTracing.RecordError(evalSpan, result.Diagnostics.FirstOrDefault()?.Message ?? "evaluation failed");
                 var json = ReviewCommandSupport.Format(parseResult, format) == ReviewCommandSupport.JsonFormat;
                 if (json) {
                     stdout.Write(JsonSerializer.Serialize(new {

@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Poly.Diagnostics;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Runtime;
@@ -181,6 +182,46 @@ public sealed partial class DomainSession {
     }
 
     /// <summary>
+    /// Returns a session with the same language tables, contributions, domain and cached
+    /// analysis, carrying the workspace's producer-side subscription hooks and async interface
+    /// names. The hooks are lowering/emit inputs, not analysis inputs; the same session is
+    /// returned when both sets are unchanged. Only the session already bound to
+    /// <paramref name="domain"/> may attach hooks, and it rebinds the same cached analysis.
+    /// </summary>
+    public DomainSession WithSubscriptionHooks(
+        Domain domain,
+        IReadOnlyList<SubscriptionHook> hooks,
+        IReadOnlySet<string> asyncSubscriptionInterfaces) {
+        ArgumentNullException.ThrowIfNull(domain);
+        ArgumentNullException.ThrowIfNull(hooks);
+        ArgumentNullException.ThrowIfNull(asyncSubscriptionInterfaces);
+        var bound = RuntimeAnalysisCache.BoundSession(domain)
+            ?? throw new InvalidOperationException(
+                $"Domain '{domain.Name}' has no bound session; analyze it before attaching subscription hooks.");
+        if (!ReferenceEquals(bound, this))
+            throw new InvalidOperationException(
+                $"Domain '{domain.Name}' is bound to another session; only that session can attach subscription hooks.");
+        if (ReferenceEquals(Options.SubscriptionHooks, hooks)
+            && ReferenceEquals(Options.AsyncSubscriptionHookInterfaces, asyncSubscriptionInterfaces))
+            return this;
+        if (hooks.Count == 0
+            && Options.SubscriptionHooks.Count == 0
+            && asyncSubscriptionInterfaces.Count == 0
+            && Options.AsyncSubscriptionHookInterfaces.Count == 0)
+            return this;
+        if (RuntimeAnalysisCache.TryGetModule(domain, out _))
+            throw new InvalidOperationException(
+                $"Domain '{domain.Name}' already has a lowered module; subscription hooks must be attached before lowering.");
+        var analysis = RuntimeAnalysisCache.Analysis(domain);
+        var updated = Clone(Domain, Options with {
+            SubscriptionHooks = hooks,
+            AsyncSubscriptionHookInterfaces = asyncSubscriptionInterfaces,
+        });
+        RuntimeAnalysisCache.Bind(domain, updated, analysis);
+        return updated;
+    }
+
+    /// <summary>
     /// The one place a session copy is made. Every clone site (a changed domain, a new target)
     /// goes through here so a new session fact cannot be dropped by one of them.
     /// </summary>
@@ -289,10 +330,19 @@ public sealed partial class DomainSession {
     public AnalysisResult Analyze(Domain domain) {
         ArgumentNullException.ThrowIfNull(domain);
         RequireCoreLoaded();
-        RuntimeAnalysisCache.Bind(domain, this);
-        var analysis = Analyzer.Analyze(domain, settings: AnalysisSettingsFor());
-        RuntimeAnalysisCache.Bind(domain, this, analysis);
-        return analysis;
+        using var span = PolyTracing.Start("compile.analysis");
+        span?.SetTag("domain", domain.Name);
+        try {
+            RuntimeAnalysisCache.Bind(domain, this);
+            var analysis = Analyzer.Analyze(domain, settings: AnalysisSettingsFor());
+            RuntimeAnalysisCache.Bind(domain, this, analysis);
+            RecordAnalysis(span, domain.Name, analysis, "compile.analysis.pass");
+            return analysis;
+        }
+        catch (Exception ex) {
+            PolyTracing.RecordException(span, ex);
+            throw;
+        }
     }
 
     /// <summary>
@@ -301,7 +351,33 @@ public sealed partial class DomainSession {
     /// </summary>
     internal AnalysisResult AnalyzeWithoutBind(Domain domain) {
         ArgumentNullException.ThrowIfNull(domain);
-        return Analyzer.Analyze(domain, settings: AnalysisSettingsFor());
+        using var span = PolyTracing.Start("compile.analysis");
+        span?.SetTag("domain", domain.Name);
+        try {
+            var analysis = Analyzer.Analyze(domain, settings: AnalysisSettingsFor());
+            RecordAnalysis(span, domain.Name, analysis, "compile.analysis.pass");
+            return analysis;
+        }
+        catch (Exception ex) {
+            PolyTracing.RecordException(span, ex);
+            throw;
+        }
+    }
+
+    private static void RecordAnalysis(Activity? span, string? domain, AnalysisResult analysis, string passSpanName) {
+        if (span is null)
+            return;
+        span.SetTag("passes", analysis.Telemetry.Passes.Count);
+        span.SetTag("diagnostics", analysis.Diagnostics.Count);
+        if (analysis.HasErrors) {
+            var errors = analysis.Diagnostics.Count(d => d.Severity == DiagnosticSeverity.Error);
+            PolyTracing.RecordError(span, errors == 1 ? "1 error diagnostic" : $"{errors} error diagnostics");
+        }
+        PolyTracing.EmitPassSpans(
+            span,
+            passSpanName,
+            analysis.Telemetry.Passes.Select(static pass => (pass.PassName, pass.Elapsed)),
+            domain);
     }
 
     private AnalysisSettings AnalysisSettingsFor() => AnalysisSettings.Default.With(TargetTypeSystem);
@@ -453,9 +529,19 @@ public sealed partial class DomainSession {
     public static AnalysisResult AnalyzeModule(IReadOnlyList<TypeDefinitionNode> module, Poly.Introspection.ITypeSystem typeSystem) {
         ArgumentNullException.ThrowIfNull(module);
         ArgumentNullException.ThrowIfNull(typeSystem);
-        return Interpreter.Analyzer.Analyze(
-            new CompilationUnitNode(["Poly.Runtime"], null, [.. module, .. RuntimeSupport.Types], null),
-            settings: AnalysisSettings.Default.With(typeSystem));
+        using var span = PolyTracing.Start("compile.module_analysis");
+        span?.SetTag("module.types", module.Count);
+        try {
+            var analysis = Interpreter.Analyzer.Analyze(
+                new CompilationUnitNode(["Poly.Runtime"], null, [.. module, .. RuntimeSupport.Types], null),
+                settings: AnalysisSettings.Default.With(typeSystem));
+            RecordAnalysis(span, null, analysis, "compile.module_analysis.pass");
+            return analysis;
+        }
+        catch (Exception ex) {
+            PolyTracing.RecordException(span, ex);
+            throw;
+        }
     }
 
     /// <summary>

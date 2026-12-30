@@ -1,3 +1,4 @@
+using Poly.Diagnostics;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 using Poly.AbstractSyntax.Analysis;
@@ -207,24 +208,34 @@ public static class RuntimeAnalysisCache {
             if (!ReferenceEquals(holder.Session, session))
                 throw new InvalidOperationException(
                     $"Domain '{domain.Name}' was bound to another session while it was being lowered.");
-            var policyBodies = new Dictionary<(string, string), Node>();
-            var subscriptionBodies = new Dictionary<SubscriptionDispatchPlanEntry, Dictionary<string, Node>>(
-                ReferenceEqualityComparer.Instance);
-            var provenance = new LoweringProvenance();
-            var module = DomainProgramProjection.ToSyntax(
-                domain, analysis, policyBodies, subscriptionBodies, provenance);
-            var contributed = ConstraintCompilation.Apply(module, domain, analysis, session.ConstraintCompilers);
-            var module2 = contributed.Module;
-            if (contributed.ReplacedBodies.Count > 0) {
-                Retarget(policyBodies, contributed.ReplacedBodies);
-                foreach (var byStage in subscriptionBodies.Values)
-                    Retarget(byStage, contributed.ReplacedBodies);
+            using var span = PolyTracing.Start("compile.lower");
+            span?.SetTag("domain", domain.Name);
+            try {
+                var policyBodies = new Dictionary<(string, string), Node>();
+                var subscriptionBodies = new Dictionary<SubscriptionDispatchPlanEntry, Dictionary<string, Node>>(
+                    ReferenceEqualityComparer.Instance);
+                var provenance = new LoweringProvenance();
+                var module = DomainProgramProjection.ToSyntax(
+                    domain, analysis, policyBodies, subscriptionBodies, provenance);
+                var contributed = ConstraintCompilation.Apply(module, domain, analysis, session.ConstraintCompilers);
+                var module2 = contributed.Module;
+                if (contributed.ReplacedBodies.Count > 0) {
+                    Retarget(policyBodies, contributed.ReplacedBodies);
+                    foreach (var byStage in subscriptionBodies.Values)
+                        Retarget(byStage, contributed.ReplacedBodies);
+                }
+                holder.Module = module2;
+                holder.Provenance = provenance;
+                holder.SubscriptionBodies = subscriptionBodies;
+                holder.PolicyBodies = CompletePolicyBodies(domain, analysis, policyBodies);
+                span?.SetTag("module.types", module2.Count);
+                span?.SetTag("constraints.replaced", contributed.ReplacedBodies.Count);
+                return holder.Module;
             }
-            holder.Module = module2;
-            holder.Provenance = provenance;
-            holder.SubscriptionBodies = subscriptionBodies;
-            holder.PolicyBodies = CompletePolicyBodies(domain, analysis, policyBodies);
-            return holder.Module;
+            catch (Exception ex) {
+                PolyTracing.RecordException(span, ex);
+                throw;
+            }
         }
     }
 

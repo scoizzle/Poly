@@ -467,7 +467,6 @@ public class InterpretationStabilizationTests {
             ControlFlowAnalysisPass.Id,
             AvailableExpressionPass.Id,
             LoopInvariantMotionPass.Id,
-            ExceptionRegionAnalyzer.Id,
             SyntaxTypeCompatibilityAnalyzer.Id,
             ConversionMetadataAnalyzer.Id,
             IteratorLegalityAnalyzer.Id,

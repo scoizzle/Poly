@@ -544,6 +544,34 @@ public class RoslynCSharpFrontEndTests {
     }
 
     [Test]
+    public async Task FluentChain_WithinTheNestingBound_IsAnalysed() {
+        var chain = new System.Text.StringBuilder("new Builder()");
+        for (var i = 0; i < 300; i++)
+            chain.Append(".Next()");
+        var source = $"class Builder {{ public Builder Next() => this; public long Value(int x) => x; }} class C {{ Builder Make() => {chain}; }}";
+        using var package = new RoslynPackage(("Fluent.cs", source));
+        var result = package.Ingest();
+        await Assert.That(result.Coverage.Entries.Any(static entry =>
+            entry.Code == "too-complex" && entry.Document == "Fluent.cs")).IsFalse();
+        await Assert.That(result.Totals.DocumentsWithErrors).IsEqualTo(0);
+        await Assert.That(result.Conversions.Any(static fact =>
+            fact.Span.Document == "Fluent.cs" && fact.SourceType == "int" && fact.TargetType == "long")).IsTrue();
+    }
+
+    [Test]
+    public async Task PathologicalFluentChain_PastTheNestingBound_IsStillRefused() {
+        var chain = new System.Text.StringBuilder("new Builder()");
+        for (var i = 0; i < 600; i++)
+            chain.Append(".Next()");
+        var source = $"class Builder {{ public Builder Next() => this; public long Value(int x) => x; }} class C {{ Builder Make() => {chain}; }}";
+        using var package = new RoslynPackage(("Deep.cs", source));
+        var result = package.Ingest();
+        var entry = result.Coverage.Entries.Single(static entry => entry.Document == "Deep.cs" && entry.Construct == "document");
+        await Assert.That(entry.Code).IsEqualTo("too-complex");
+        await Assert.That(result.Conversions.Any(static fact => fact.Span.Document == "Deep.cs")).IsFalse();
+    }
+
+    [Test]
     public async Task FailurePath_InErrorMember_CarriesUnsoundRegion() {
         using var package = new RoslynPackage(("A.cs", "class C { void M(int x) { x = \"s\"; try { } catch { } } }"));
         var result = package.Ingest();

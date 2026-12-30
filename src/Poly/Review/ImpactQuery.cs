@@ -1,6 +1,7 @@
 using System.Reflection.PortableExecutable;
 using System.Security.Cryptography;
 using System.Text;
+using Poly.Diagnostics;
 
 using Poly.Extensions.CSharp.Roslyn;
 using Poly.Extensions.Ingestion;
@@ -77,6 +78,30 @@ internal sealed class ImpactQueries {
     }
 
     internal async Task<ImpactResult> RunAsync(ImpactQueryRequest request, CancellationToken cancellationToken = default) {
+        using var span = PolyTracing.Start("query.impact");
+        span?.SetTag("symbol", request.Symbol);
+        span?.SetTag("path", request.Path);
+        span?.SetTag("callers", request.Callers);
+        try {
+            var result = await RunCoreAsync(request, cancellationToken).ConfigureAwait(false);
+            span?.SetTag("query", result.Query);
+            span?.SetTag("mode", result.Mode);
+            span?.SetTag("status", result.Status);
+            span?.SetTag("references", result.References.Count);
+            span?.SetTag("projects", result.Projects.Count);
+            span?.SetTag("coverage.entries", result.Coverage.Count);
+            span?.SetTag("project", result.DeclaringProject);
+            if (span is not null && result.Status != "resolved")
+                PolyTracing.RecordError(span, $"symbol {result.Status}");
+            return result;
+        }
+        catch (Exception ex) {
+            PolyTracing.RecordException(span, ex);
+            throw;
+        }
+    }
+
+    private async Task<ImpactResult> RunCoreAsync(ImpactQueryRequest request, CancellationToken cancellationToken) {
         ArgumentException.ThrowIfNullOrWhiteSpace(request.Symbol);
         ArgumentException.ThrowIfNullOrWhiteSpace(request.Path);
         var path = _root is null ? request.Path : _root.Resolve(request.Path);

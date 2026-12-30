@@ -22,7 +22,6 @@ public class TypeIsVmTests {
         .UseLambdaReturnTypeResolution()
         .UseCallSiteCatalog()
         .UseDefiniteAssignmentAnalysis()
-        .UseExceptionRegionAnalysis()
         // .UsePrimitiveExpansion() — deprecated/non-critical
         .Build();
 

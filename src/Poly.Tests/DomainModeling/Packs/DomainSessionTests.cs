@@ -189,6 +189,20 @@ public sealed class DomainSessionTests {
         await Assert.That(analysis.GetMetadata<MarkerMetadata>(domain)).IsNotNull();
     }
 
+
+    [Test]
+    public async Task WithSubscriptionHooks_RequiresTheAnalyzedSessionBoundToTheDomain() {
+        var domain = DomainFactory.Create("D");
+        var analyzed = DomainSession.ForExtensions([], TestCatalogs.Core);
+        _ = analyzed.Analyze(domain);
+        var other = DomainSession.ForExtensions([], TestCatalogs.Core);
+        await Assert.That(() => other.WithSubscriptionHooks(domain, [], new HashSet<string>()))
+            .Throws<InvalidOperationException>();
+        var unbound = DomainFactory.Create("E");
+        await Assert.That(() => analyzed.WithSubscriptionHooks(unbound, [], new HashSet<string>()))
+            .Throws<InvalidOperationException>();
+    }
+
     [Test]
     public async Task AddAnalyzer_DuplicatePassName_Throws() {
         var builder = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).AddAnalyzer(new MarkerPass());

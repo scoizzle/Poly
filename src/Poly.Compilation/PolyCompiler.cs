@@ -1,5 +1,6 @@
 
 using System.Diagnostics;
+using Poly.Diagnostics;
 
 using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax;
@@ -96,6 +97,15 @@ public sealed class PolyCompiler {
             return ExecutionStack.RunOnParseStack(() => CompileCore(text, file, target, cancel, produce: true));
     }
 
+    /// <summary>Compiles text whose header the caller already parsed, so the header is not read twice.</summary>
+    internal CompileResult CompileParsed(
+        FrontEndDocumentResult header, string text, string file, CancellationToken cancel, string? target) {
+        ArgumentNullException.ThrowIfNull(text);
+        lock (_gate)
+            return ExecutionStack.RunOnParseStack(() =>
+                CompileCore(text, file, target, cancel, produce: true, parsedHeader: header));
+    }
+
     /// <summary>
     /// Header → Load → Parse → Evolve → Analyze, without Lower or Produce. For a host that keeps
     /// the analyzed domain (a workspace) and produces later through <see cref="Produce"/>.
@@ -107,6 +117,15 @@ public sealed class PolyCompiler {
             return ExecutionStack.RunOnParseStack(() => CompileCore(text, file, target, cancel, produce: false));
     }
 
+    /// <summary>Analyzes text whose header the caller already parsed, so the header is not read twice.</summary>
+    internal CompileResult AnalyzeParsed(
+        FrontEndDocumentResult header, string text, string file, CancellationToken cancel, string? target) {
+        ArgumentNullException.ThrowIfNull(text);
+        lock (_gate)
+            return ExecutionStack.RunOnParseStack(() =>
+                CompileCore(text, file, target, cancel, produce: false, parsedHeader: header));
+    }
+
     /// <summary>
     /// Lower and Produce for a domain a host already analyzed on <paramref name="session"/>. The
     /// fail-closed gate <see cref="Compile"/> runs: a refusal is a diagnostic, never an exception.
@@ -116,12 +135,44 @@ public sealed class PolyCompiler {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(analysis);
-        var build = new DiagnosticBuilder(file, "");
+        return ProduceCore(session, domain, analysis, file, FindingPlacement.NoSource, "");
+    }
+
+    /// <summary>
+    /// Produce for a workspace domain whose header and source text are already in hand, so a
+    /// produce finding can be placed in the authored document.
+    /// </summary>
+    internal static CompileResult ProduceParsed(
+        DomainSession session,
+        Domain domain,
+        AnalysisResult analysis,
+        string file,
+        IFrontEnd frontEnd,
+        FrontEndDocument document,
+        string text) {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(domain);
+        ArgumentNullException.ThrowIfNull(analysis);
+        ArgumentNullException.ThrowIfNull(frontEnd);
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(text);
+        return ProduceCore(session, domain, analysis, file,
+            new FindingPlacement(frontEnd, document, text, domain), text);
+    }
+
+    private static CompileResult ProduceCore(
+        DomainSession session,
+        Domain domain,
+        AnalysisResult analysis,
+        string file,
+        FindingPlacement placement,
+        string text) {
+        var build = new DiagnosticBuilder(file, text);
         var diags = new List<CompileDiagnostic>();
         // Lower, the lowered module's VM analysis and the C# print all recurse over the tree, so this door runs on the
         // same parse stack Compile and Analyze use: the caller's stack must not decide whether a legal document emits
         // (#882, where a 256-level policy aborted a 512 KB caller in ConstantFoldingPass).
-        var outcome = ExecutionStack.RunOnParseStack(() => ProduceFiles(build, diags, session, domain, analysis, FindingPlacement.NoSource));
+        var outcome = ExecutionStack.RunOnParseStack(() => ProduceFiles(build, diags, session, domain, analysis, placement));
         return new CompileResult(file, domain.Name, diags, outcome.Files, domain, analysis, session, outcome.Catalog) {
             Reports = outcome.Reports,
             AsyncSubscriptionHookInterfaces = session.Options.AsyncSubscriptionHookInterfaces,
@@ -129,7 +180,38 @@ public sealed class PolyCompiler {
     }
 
     private CompileResult CompileCore(
-        string text, string file, string? target, CancellationToken cancel, bool produce) {
+        string text,
+        string file,
+        string? target,
+        CancellationToken cancel,
+        bool produce,
+        FrontEndDocumentResult? parsedHeader = null) {
+        using var span = PolyTracing.Start("compile.document");
+        span?.SetTag("file", file);
+        span?.SetTag("produce", produce);
+        try {
+            var result = CompileCoreBody(text, file, target, cancel, produce, parsedHeader);
+            span?.SetTag("domain", result.DomainName);
+            span?.SetTag("diagnostics", result.Diagnostics.Count);
+            if (span is not null && !result.Succeeded) {
+                var errors = result.Diagnostics.Count(d => d.IsError);
+                PolyTracing.RecordError(span, errors == 1 ? "1 error diagnostic" : $"{errors} error diagnostics");
+            }
+            return result;
+        }
+        catch (Exception ex) {
+            PolyTracing.RecordException(span, ex);
+            throw;
+        }
+    }
+
+    private CompileResult CompileCoreBody(
+        string text,
+        string file,
+        string? target,
+        CancellationToken cancel,
+        bool produce,
+        FrontEndDocumentResult? parsedHeader = null) {
         var build = new DiagnosticBuilder(file, text);
         var diags = new List<CompileDiagnostic>();
         string? domainName = null;
@@ -152,7 +234,16 @@ public sealed class PolyCompiler {
 
         // The header reader positions a duplicate id; CheckExtensions keeps the DSL0003 code for it,
         // and HeaderFailure hands any other refusal (a positioned tokenizer error included) to FromGrammar.
-        var parseOutcome = _frontEnd.ParseHeader(text);
+        FrontEndDocumentResult parseOutcome;
+        using (var parseSpan = PolyTracing.Start("compile.parse")) {
+            parseSpan?.SetTag("file", file);
+            parseSpan?.SetTag("reused", parsedHeader is not null);
+            parseOutcome = parsedHeader ?? _frontEnd.ParseHeader(text);
+            if (parseOutcome is FrontEndDocument headerDocument)
+                parseSpan?.SetTag("uses", headerDocument.Uses.Count);
+            else if (parseOutcome is FrontEndFailure tracedHeaderFailure)
+                PolyTracing.RecordException(parseSpan, tracedHeaderFailure.Error);
+        }
         if (parseOutcome is FrontEndFailure headerFailure) {
             diags.Add(HeaderFailure(build, headerFailure.Error));
             return Fail();
@@ -181,32 +272,51 @@ public sealed class PolyCompiler {
         List<DomainChange> resolved;
         var notUnderstood = NotUnderstoodLedger.Empty;
         try {
-            var selectionOutcome = LibrarySelection.TryResolve(document.Uses, _options);
-            if (selectionOutcome is SelectionFailure selectionFailure) {
-                diags.Add(build.Unplaced(Severities.Error, DiagnosticCodes.Refused, selectionFailure.Error.Message));
-                return Fail();
+            IReadOnlyList<string> requested;
+            List<string?> pins;
+            using (var loadSpan = PolyTracing.Start("compile.load")) {
+                loadSpan?.SetTag("uses", document.Uses.Count);
+                var selectionOutcome = LibrarySelection.TryResolve(document.Uses, _options);
+                if (selectionOutcome is SelectionFailure selectionFailure) {
+                    diags.Add(build.Unplaced(Severities.Error, DiagnosticCodes.Refused, selectionFailure.Error.Message));
+                    PolyTracing.RecordException(loadSpan, selectionFailure.Error);
+                    return Fail();
+                }
+                requested = selectionOutcome is SelectedIds selectedIds
+                    ? selectedIds.Ids
+                    : throw new UnreachableException("Unreachable selection outcome.");
+                if (DroppedPinError(document, requested) is { } pinError) {
+                    diags.Add(build.Unplaced(Severities.Error, DiagnosticCodes.Parse, pinError));
+                    PolyTracing.RecordError(loadSpan, pinError);
+                    return Fail();
+                }
+                // The resolver sees the ids the session loads, so the domain's extension facts, the
+                // primitives they seed and their contract surfaces agree with the session whether
+                // the document or the host named them.
+                pins = PinsFor(document, requested);
+                var cachedSession = _session;
+                var sessionOutcome = TrySessionFor(requested, target);
+                if (sessionOutcome is SessionLoadFailure sessionFailure) {
+                    diags.Add(build.Unplaced(Severities.Error, DiagnosticCodes.Refused, sessionFailure.Error.Message));
+                    PolyTracing.RecordException(loadSpan, sessionFailure.Error);
+                    return Fail();
+                }
+                session = sessionOutcome is DomainSession loaded
+                    ? loaded
+                    : throw new UnreachableException("Unreachable session outcome.");
+                loadSpan?.SetTag("library.count", requested.Count);
+                loadSpan?.SetTag("cached", ReferenceEquals(cachedSession, session));
             }
-            var requested = selectionOutcome is SelectedIds selectedIds
-                ? selectedIds.Ids
-                : throw new UnreachableException("Unreachable selection outcome.");
-            if (DroppedPinError(document, requested) is { } pinError) {
-                diags.Add(build.Unplaced(Severities.Error, DiagnosticCodes.Parse, pinError));
-                return Fail();
-            }
-            // The resolver sees the ids the session loads, so the domain's extension facts, the
-            // primitives they seed and their contract surfaces agree with the session whether
-            // the document or the host named them.
-            var pins = PinsFor(document, requested);
-            var sessionOutcome = TrySessionFor(requested, target);
-            if (sessionOutcome is SessionLoadFailure sessionFailure) {
-                diags.Add(build.Unplaced(Severities.Error, DiagnosticCodes.Refused, sessionFailure.Error.Message));
-                return Fail();
-            }
-            session = sessionOutcome is DomainSession loaded
-                ? loaded
-                : throw new UnreachableException("Unreachable session outcome.");
             cancel.ThrowIfCancellationRequested();
-            var resolveOutcome = _frontEnd.Resolve(document, requested, pins, session);
+            FrontEndResolveResult resolveOutcome;
+            using (var resolveSpan = PolyTracing.Start("compile.resolve")) {
+                resolveSpan?.SetTag("uses", requested.Count);
+                resolveOutcome = _frontEnd.Resolve(document, requested, pins, session);
+                if (resolveOutcome is FrontEndChanges resolvedChanges)
+                    resolveSpan?.SetTag("changes", resolvedChanges.Items.Count);
+                else if (resolveOutcome is FrontEndFailure tracedResolveFailure)
+                    PolyTracing.RecordException(resolveSpan, tracedResolveFailure.Error);
+            }
             if (resolveOutcome is FrontEndFailure resolveFailure) {
                 diags.Add(resolveFailure.Error is GrammarException grammar
                     ? FromGrammar(build, grammar)
@@ -238,7 +348,20 @@ public sealed class PolyCompiler {
         var seedDomain = new Domain(domainName, []) { NotUnderstood = notUnderstood };
         EvolutionResult outcome;
         try {
-            outcome = new DomainEvolution(seedDomain).ApplyAndAnalyze(changes, session: session);
+            using var evolveSpan = PolyTracing.Start("compile.evolve");
+            evolveSpan?.SetTag("domain", domainName);
+            evolveSpan?.SetTag("changes", changes.Count);
+            try {
+                outcome = new DomainEvolution(seedDomain).ApplyAndAnalyze(changes, session: session);
+                evolveSpan?.SetTag("succeeded", outcome.Succeeded);
+                evolveSpan?.SetTag("diagnostics", outcome.Analysis.Diagnostics.Count);
+                if (!outcome.Succeeded)
+                    PolyTracing.RecordError(evolveSpan, "evolution or domain analysis failed");
+            }
+            catch (Exception ex) {
+                PolyTracing.RecordException(evolveSpan, ex);
+                throw;
+            }
         }
         catch (Exception ex) {
             diags.Add(build.Unplaced(Severities.Error, DiagnosticCodes.Refused, $"Evolution failed: {ex.Message}"));

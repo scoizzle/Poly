@@ -81,7 +81,9 @@ public sealed class WorkspaceCompiler {
         var nodes = documents.Select((document, index) => new Node(index, document)).ToList();
         foreach (var node in nodes) {
             cancel.ThrowIfCancellationRequested();
-            if (_frontEnd.ParseHeader(node.Source.Text) is FrontEndDocument header && header.Name.Length > 0) {
+            var parsed = _frontEnd.ParseHeader(node.Source.Text);
+            node.ParsedHeader = parsed;
+            if (parsed is FrontEndDocument header && header.Name.Length > 0) {
                 node.Header = header;
                 node.DomainId = header.Name.ToLowerInvariant();
             }
@@ -110,8 +112,8 @@ public sealed class WorkspaceCompiler {
                 // its exact parse/empty-document diagnostic unchanged.
                 var compiler = new PolyCompiler(_catalog, _options, _frontEnd);
                 results[node.Index] = produce
-                    ? compiler.Compile(node.Source.Text, node.Source.File, cancel, target)
-                    : compiler.Analyze(node.Source.Text, node.Source.File, cancel, target);
+                    ? compiler.CompileParsed(node.ParsedHeader!.Value, node.Source.Text, node.Source.File, cancel, target)
+                    : compiler.AnalyzeParsed(node.ParsedHeader!.Value, node.Source.Text, node.Source.File, cancel, target);
             }
             else if (node.Invalid) {
                 results[node.Index] = Failed(node, node.GraphDiagnostics);
@@ -134,10 +136,9 @@ public sealed class WorkspaceCompiler {
                 continue;
             }
 
-            node.CompileCatalog = workspaceCatalog;
             var options = _options with { Catalog = workspaceCatalog };
             var compiler = new PolyCompiler(workspaceCatalog, options, _frontEnd);
-            var unit = compiler.Analyze(node.Source.Text, node.Source.File, cancel, target);
+            var unit = compiler.AnalyzeParsed(node.ParsedHeader!.Value, node.Source.Text, node.Source.File, cancel, target);
             if (!unit.Succeeded || unit.Domain is null) {
                 results[node.Index] = unit;
                 failedDomains.Add(node.DomainId!);
@@ -224,19 +225,29 @@ public sealed class WorkspaceCompiler {
                 finalFailedDomains.Add(node.DomainId!);
                 continue;
             }
-            var catalog = node.CompileCatalog ?? workspaceCatalog;
             var asyncInterfaces = AsyncForDomain(domain.Name);
-            var options = _options with {
-                Catalog = catalog,
+            // Analysis does not depend on producer subscription hooks: those are lowering/emit
+            // inputs. Reuse the pass-1 domain, analysis and session, changing only the session's
+            // hook options so lowering prints the final hook dispatch without re-parsing,
+            // re-loading or re-analyzing the document.
+            // Pass 1 only analyzes, so the domain has no lowered module yet and attaching the
+            // hook-only session copy cannot evict one; WithSubscriptionHooks enforces that invariant.
+            IReadOnlyList<SubscriptionHook> domainHooks = hooks.Count == 0
+                ? []
+                : [.. hooks.Where(hook =>
+                    string.Equals(hook.ProducerDomainName, domain.Name, StringComparison.Ordinal)
+                    || string.Equals(hook.ConsumerDomainName, domain.Name, StringComparison.Ordinal))];
+            var produceSession = unit.Session!
+                .WithSubscriptionHooks(domain, domainHooks, asyncInterfaces);
+            var produced = PolyCompiler.ProduceParsed(
+                produceSession, domain, unit.Analysis!, node.Source.File,
+                _frontEnd, node.Header!, node.Source.Text);
+            var compiled = produced with {
+                Diagnostics = [.. unit.Diagnostics, .. produced.Diagnostics],
                 SubscriptionHooks = hooks,
                 AsyncSubscriptionHookInterfaces = asyncInterfaces,
             };
-            var compiler = new PolyCompiler(catalog, options, _frontEnd);
-            var compiled = compiler.Compile(node.Source.Text, node.Source.File, cancel, target);
-            finalResults[node.Index] = compiled with {
-                SubscriptionHooks = hooks,
-                AsyncSubscriptionHookInterfaces = asyncInterfaces,
-            };
+            finalResults[node.Index] = compiled;
             if (!compiled.Succeeded || compiled.Domain is null)
                 finalFailedDomains.Add(node.DomainId!);
         }
@@ -659,11 +670,11 @@ public sealed class WorkspaceCompiler {
         public int Index { get; } = index;
         public WorkspaceDocument Source { get; } = source;
         public FrontEndDocument? Header { get; set; }
+        public FrontEndDocumentResult? ParsedHeader { get; set; }
         public string? DomainId { get; set; }
         public bool Invalid { get; set; }
         public List<CompileDiagnostic> GraphDiagnostics { get; } = [];
         public List<string> SiblingUses { get; } = [];
-        public LibraryCatalog? CompileCatalog { get; set; }
     }
 
     private sealed class SiblingDomainLibrary(string id, ImportedContract surface) : IDomainLibrary {

@@ -22,8 +22,15 @@ public sealed partial class MinimalApiGenerator {
         bool IsEnum,
         Node TypeNode);
 
-    private IReadOnlyList<SubscriptionPlanEntry> SubscriptionPlanEntriesFor(Entity entity) =>
-        _analysis.GetMetadata<DomainSubscriptionPlanMetadata>(_domain)?.Entries
+    private readonly Dictionary<string, IReadOnlyList<SubscriptionPlanEntry>> _subscriptionPlanEntriesByEntity =
+        new(StringComparer.Ordinal);
+    private readonly Dictionary<string, IReadOnlyDictionary<string, string>> _subscriptionStemsByEntity =
+        new(StringComparer.Ordinal);
+
+    private IReadOnlyList<SubscriptionPlanEntry> SubscriptionPlanEntriesFor(Entity entity) {
+        if (_subscriptionPlanEntriesByEntity.TryGetValue(entity.Name, out var cached))
+            return cached;
+        IReadOnlyList<SubscriptionPlanEntry> entries = _analysis.GetMetadata<DomainSubscriptionPlanMetadata>(_domain)?.Entries
             .Where(entry =>
                 string.Equals(entry.ConsumerDomainName, _domain.Name, StringComparison.Ordinal)
                 && string.Equals(entry.ConsumerEntityName, entity.Name, StringComparison.Ordinal)
@@ -33,20 +40,28 @@ public sealed partial class MinimalApiGenerator {
                 && !(DomainAccess.WorkspaceDomainApi(_domain)
                     && string.Equals(entry.ProducerDomainName, _domain.Name, StringComparison.Ordinal)))
             .ToList() ?? [];
+        _subscriptionPlanEntriesByEntity[entity.Name] = entries;
+        return entries;
+    }
+
+    /// <summary>
+    /// The collision-safe apply stems for every subscription plan entry of <paramref name="entity"/>,
+    /// allocated once per generator (one compilation) instead of once per action group or entry.
+    /// </summary>
+    private IReadOnlyDictionary<string, string> SubscriptionStemsFor(Entity entity) {
+        if (_subscriptionStemsByEntity.TryGetValue(entity.Name, out var cached))
+            return cached;
+        var allEntries = _analysis.GetMetadata<DomainSubscriptionPlanMetadata>(_domain)?.Entries ?? [];
+        var stems = SubscriptionHookFacts.AllocateStems(entity, _domain, allEntries);
+        _subscriptionStemsByEntity[entity.Name] = stems;
+        return stems;
+    }
 
     private string ApplyMethodName(Entity entity, SubscriptionPlanEntry entry) =>
-        SubscriptionHookFacts.ApplyMethodName(
-            entity,
-            _domain,
-            _analysis.GetMetadata<DomainSubscriptionPlanMetadata>(_domain)?.Entries ?? [],
-            entry);
+        "Apply" + SubscriptionStemsFor(entity)[entry.SubscriptionId];
 
     private string ConsumerActionMethodName(Entity entity, SubscriptionPlanEntry entry) =>
-        SubscriptionHookFacts.ConsumerActionMethodName(
-            entity,
-            _domain,
-            _analysis.GetMetadata<DomainSubscriptionPlanMetadata>(_domain)?.Entries ?? [],
-            entry);
+        "Apply" + SubscriptionStemsFor(entity)[entry.SubscriptionId] + "Async";
 
     private SubscriptionCarriedField ResolveSubscriptionCarriedField(SubscriptionPlanEntry entry, string name) {
         if (string.Equals(entry.ProducerDomainName, _domain.Name, StringComparison.Ordinal)) {

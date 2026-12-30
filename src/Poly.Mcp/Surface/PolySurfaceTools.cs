@@ -16,6 +16,7 @@ using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
 using Poly.Compilation;
+using Poly.Diagnostics;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 using Poly.Extensions.Dsl;
@@ -691,6 +692,9 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
         if (!TryWorkspace(workspace, out var state))
             return WorkspaceRequired();
 
+        using var simulateSpan = PolyTracing.Start("simulate");
+        simulateSpan?.SetTag("workspace", workspace);
+        simulateSpan?.SetTag("auto_deliver", autoDeliver);
         // The array an agent naturally writes and the JSON text of that array are one scenario:
         // normalise here, so no step can tell which form its caller sent.
         var json = steps.ValueKind switch {
@@ -698,25 +702,31 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
             JsonValueKind.Array => steps.GetRawText(),
             _ => null,
         };
-        if (json is null)
+        if (json is null) {
+            PolyTracing.RecordError(simulateSpan, "steps must be a JSON array");
             return new PolyResponse(false, "steps must be a JSON array.", [], null, ["poly_simulate"], StateOf(workspace));
+        }
 
         JsonDocument document;
         try {
             document = JsonDocument.Parse(json);
         }
         catch (JsonException ex) {
+            PolyTracing.RecordError(simulateSpan, "invalid steps JSON");
             return new PolyResponse(false, $"Invalid steps JSON: {ex.Message}", [], null, ["poly_simulate"], StateOf(workspace));
         }
 
         using var _ = document;
-        if (document.RootElement.ValueKind != JsonValueKind.Array)
+        if (document.RootElement.ValueKind != JsonValueKind.Array) {
+            PolyTracing.RecordError(simulateSpan, "steps must be a JSON array");
             return new PolyResponse(false, "steps must be a JSON array.", [], null, ["poly_simulate"], StateOf(workspace));
+        }
+        simulateSpan?.SetTag("steps", document.RootElement.GetArrayLength());
 
         // Workspace simulation owns its multi-domain simulator and is serialized under the
         // session's lock; reset applies inside that lock.
         if (state.WorkspaceSimulator is { } workspaceSimulator)
-            return SimulateWorkspace(workspace, state, workspaceSimulator, document.RootElement, reset, stopOnError, autoDeliver);
+            return SimulateWorkspace(workspace, state, workspaceSimulator, document.RootElement, reset, stopOnError, autoDeliver, simulateSpan);
 
         // Only mutate after the scenario is known to be well-formed; a rejected call
         // must not clear instances or bump the revision.
@@ -801,6 +811,10 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
             index++;
         }
 
+        simulateSpan?.SetTag("step.results", trace.Count);
+        simulateSpan?.SetTag("failed_at", failedAt);
+        if (simulateSpan is not null && failedAt is not null)
+            PolyTracing.RecordError(simulateSpan, $"scenario failed at step {failedAt}");
         return new PolyResponse(
             Ok: true,
             Summary: failedAt is null
@@ -819,7 +833,8 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
         JsonElement steps,
         bool reset,
         bool stopOnError,
-        bool autoDeliver) {
+        bool autoDeliver,
+        Activity? simulateSpan) {
         lock (state) {
             if (reset)
                 simulator.Reset();
@@ -829,6 +844,7 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
                     : WorkspaceDeliveryMode.DeferredExternalRelay;
             }
             catch (InvalidOperationException ex) {
+                PolyTracing.RecordException(simulateSpan, ex);
                 return new PolyResponse(false, ex.Message, [], null, ["poly_simulate"], StateOf(workspace));
             }
             var primary = simulator.DomainIds[0];
@@ -967,6 +983,11 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
                 foreach (var delivery in deliveries)
                     trace.Add(WorkspaceSubscriptionDeliveryTraceEntry(trace.Count, delivery));
             }
+            simulateSpan?.SetTag("domains", simulator.DomainIds.Count);
+            simulateSpan?.SetTag("step.results", trace.Count);
+            simulateSpan?.SetTag("failed_at", failedAt);
+            if (simulateSpan is not null && failedAt is not null)
+                PolyTracing.RecordError(simulateSpan, $"scenario failed at step {failedAt}");
             return new PolyResponse(
                 Ok: true,
                 Summary: failedAt is null

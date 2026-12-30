@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 
 using Poly.AbstractSyntax.Analysis;
 using Poly.Compilation;
+using Poly.Diagnostics;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Evolution;
@@ -267,13 +268,20 @@ internal sealed class McpSessionStore(
         if (documents.Count == 0)
             return ("", null, [new CompileDiagnostic(path, 1, 1, 1, 2, Severities.Error, DiagnosticCodes.Refused, $"Workspace directory '{path}' contains no .poly files.", "", Placed: false)]);
         var workspaceCatalog = catalog.GateCatalog ?? catalog.Catalog;
-        var compiler = HostCompilation.CreateWorkspaceCompiler(workspaceCatalog, catalog.ImplicitIds);
         WorkspaceCompileResult compiled;
-        try {
-            compiled = compiler.Compile(documents);
-        }
-        catch (Exception ex) {
-            return ("", null, [new CompileDiagnostic(path, 1, 1, 1, 2, Severities.Error, DiagnosticCodes.Refused, ex.Message, "", Placed: false)]);
+        using (var workspaceSpan = PolyTracing.Start("compile.workspace")) {
+            workspaceSpan?.SetTag("documents", documents.Count);
+            workspaceSpan?.SetTag("path", path);
+            try {
+                var compiler = HostCompilation.CreateWorkspaceCompiler(workspaceCatalog, catalog.ImplicitIds);
+                compiled = compiler.Compile(documents);
+                workspaceSpan?.SetTag("domains", compiled.Documents.Count);
+                workspaceSpan?.SetTag("failed", !compiled.Succeeded);
+            }
+            catch (Exception ex) {
+                PolyTracing.RecordException(workspaceSpan, ex);
+                return ("", null, [new CompileDiagnostic(path, 1, 1, 1, 2, Severities.Error, DiagnosticCodes.Refused, ex.Message, "", Placed: false)]);
+            }
         }
         if (!compiled.Succeeded)
             return ("", null, compiled.Diagnostics);

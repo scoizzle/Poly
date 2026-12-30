@@ -5,6 +5,8 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 
 using Poly.Compilation;
+using Poly.Diagnostics;
+using Poly.Hosting.Tracing;
 using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Queries;
 
@@ -18,7 +20,37 @@ internal static class PolyApp {
         bool stdinRedirected,
         TextWriter stdout,
         TextWriter stderr) {
-        var root = PolyCommand.CreateRoot(new PolyIo(stdin, stdinRedirected));
+        var root = PolyCommand.CreateRoot(new PolyIo(stdin, stdinRedirected), out var traceOption, out var traceFileOption, out var traceVmOption);
+        var parseResult = Parse(root, args);
+        var options = HostTracingOptions.FromParseResult(parseResult, traceOption, traceFileOption, traceVmOption);
+        using var tracing = HostTracing.Start(options, stderr);
+        var command = parseResult.CommandResult.Command;
+        var commandName = ReferenceEquals(command, root)
+            ? (args is ["--version"] ? "version" : args.Any(static arg => arg is "--help" or "-h" or "-?") ? "help" : "poly")
+            : command.Name;
+        using var rootSpan = PolyTracing.StartRoot("cli.", commandName, "command", commandName);
+        var span = rootSpan.Activity;
+        try {
+            var exitCode = RunCore(root, parseResult, args, stdin, stdinRedirected, stdout, stderr);
+            span?.SetTag("exit_code", exitCode);
+            if (span is not null && exitCode != 0)
+                PolyTracing.RecordError(span, $"exit code {exitCode}");
+            return exitCode;
+        }
+        catch (Exception ex) {
+            PolyTracing.RecordException(span, ex);
+            throw;
+        }
+    }
+
+    private static int RunCore(
+        Command root,
+        ParseResult parseResult,
+        string[] args,
+        TextReader stdin,
+        bool stdinRedirected,
+        TextWriter stdout,
+        TextWriter stderr) {
         try {
             if (args is ["--version"]) {
                 stdout.WriteLine(VersionText());
@@ -28,7 +60,6 @@ internal static class PolyApp {
                 WriteHelp(root, command: null, stderr);
                 return 1;
             }
-            var parseResult = Parse(root, args);
             if (parseResult.Errors.Count > 0 && parseResult.Action is not HelpAction) {
                 var command = parseResult.CommandResult.Command;
                 foreach (var error in parseResult.Errors)
@@ -148,10 +179,21 @@ internal static class PolyApp {
         foreach (var input in inputs) {
             if (input.Workspace) {
                 workspaceInputCount++;
-                var workspace = Options.CreateWorkspaceCompiler(options.Seed);
-                var compiled = workspace.Compile(input.Documents, options.Target).Documents;
-                workspaceUnits.AddRange(compiled);
-                units.AddRange(compiled);
+                using var workspaceSpan = PolyTracing.Start("compile.workspace");
+                workspaceSpan?.SetTag("documents", input.Documents.Count);
+                workspaceSpan?.SetTag("target", options.Target);
+                try {
+                    var workspace = Options.CreateWorkspaceCompiler(options.Seed);
+                    var compiled = workspace.Compile(input.Documents, options.Target).Documents;
+                    workspaceSpan?.SetTag("domains", compiled.Count);
+                    workspaceSpan?.SetTag("failed", compiled.Any(static unit => !unit.Succeeded));
+                    workspaceUnits.AddRange(compiled);
+                    units.AddRange(compiled);
+                }
+                catch (Exception ex) {
+                    PolyTracing.RecordException(workspaceSpan, ex);
+                    throw;
+                }
             }
             else {
                 compiler ??= Options.CreateCompiler(options.Seed);

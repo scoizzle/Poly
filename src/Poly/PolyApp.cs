@@ -204,9 +204,10 @@ internal static class PolyApp {
 
         var extra = new List<CompileDiagnostic>();
         var outputs = new List<ProjectOutput>();
+        var workspaceProjectFiles = new HashSet<string>(StringComparer.Ordinal);
         WorkspaceOutput? workspaceOutput = null;
         if (options.Command == "build" && !units.Any(u => !u.Succeeded))
-            Plan(options, units, workspaceUnits, workspaceInputCount, outputs, extra, ref workspaceOutput);
+            Plan(options, units, workspaceUnits, workspaceInputCount, outputs, extra, ref workspaceOutput, workspaceProjectFiles);
 
         var allDiagnostics = units.SelectMany(u => u.Diagnostics).Concat(extra).ToList();
         var failed = allDiagnostics.Any(d => d.IsError) || (options.WarnAsError && allDiagnostics.Any(d => d.IsWarning));
@@ -219,27 +220,77 @@ internal static class PolyApp {
         workspaceOutput?.Write();
         var verificationFailed = false;
         if (!failed && options.Command == "build" && options.VerifyCompile) {
+            var outRoot = Path.GetFullPath(options.Out);
+            string Label(string project) {
+                var relative = Path.GetRelativePath(outRoot, Path.GetFullPath(project));
+                return relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative)
+                    ? project
+                    : relative.Replace(Path.DirectorySeparatorChar, '/');
+            }
+            int BuildOrder(string project) => Label(project) switch {
+                "Poly.Runtime/Poly.Runtime.csproj" => 0,
+                "Contracts/Contracts.csproj" => 1,
+                "Host/Host.csproj" => 3,
+                _ => 2,
+            };
             var targets = new List<string>();
             if (workspaceOutput is not null) {
+                var expected = workspaceOutput.WrittenFiles
+                    .Where(static path => path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
+                    .Select(Path.GetFullPath)
+                    .Concat(workspaceProjectFiles)
+                    .Distinct(StringComparer.Ordinal)
+                    .OrderBy(BuildOrder)
+                    .ThenBy(Label, StringComparer.Ordinal)
+                    .ToList();
+                var expectedSet = expected.ToHashSet(StringComparer.Ordinal);
                 var solution = Path.Combine(workspaceOutput.Directory, "PolyWorkspace.slnx");
-                targets.Add(File.Exists(solution) ? solution : workspaceOutput.Directory);
+                if (!CompileVerifier.TryReadSolutionProjects(solution, out var listed, out var error)) {
+                    verificationFailed = true;
+                    extra.Add(new CompileDiagnostic(solution, 1, 1, 1, 2, Severities.Error, DiagnosticCodes.Refused,
+                        $"Generated solution could not be read for compile verification: {error}", "", Placed: false));
+                    stderr.WriteLine($"poly: compile verification failed: {error}");
+                }
+                else if (!expectedSet.SetEquals(listed)) {
+                    verificationFailed = true;
+                    extra.Add(new CompileDiagnostic(solution, 1, 1, 1, 2, Severities.Error, DiagnosticCodes.Refused,
+                        "Generated solution does not list every generated project; refusing compile verification.", "", Placed: false));
+                    stderr.WriteLine("poly: compile verification failed: PolyWorkspace.slnx does not list every generated project.");
+                }
+                else {
+                    targets.AddRange(expected);
+                    targets.AddRange(outputs.Where(static output => output.ProjectFile is not null)
+                        .Select(output => Path.GetFullPath(output.ProjectFile!))
+                        .Where(path => !expectedSet.Contains(path))
+                        .OrderBy(Label, StringComparer.Ordinal));
+                }
             }
             else {
-                targets.AddRange(outputs.Where(output => output.ProjectFile is not null).Select(output => output.ProjectFile!));
+                targets.AddRange(outputs.Where(static output => output.ProjectFile is not null)
+                    .Select(output => Path.GetFullPath(output.ProjectFile!))
+                    .OrderBy(Label, StringComparer.Ordinal));
             }
             if (targets.Count > 0) {
                 var verified = CompileVerifier.Verify(targets);
                 if (!verified.Succeeded) {
                     verificationFailed = true;
-                    extra.Add(new CompileDiagnostic(targets[0], 1, 1, 1, 2, Severities.Error, DiagnosticCodes.Refused,
+                    var failedTarget = verified.FailedTarget ?? targets[0];
+                    extra.Add(new CompileDiagnostic(failedTarget, 1, 1, 1, 2, Severities.Error, DiagnosticCodes.Refused,
                         "Generated C# failed compile verification; fix the generator or model and build again.", "", Placed: false));
-                    stderr.WriteLine("poly: compile verification failed: generated C# does not build.");
+                    stderr.WriteLine($"poly: compile verification failed for {Label(failedTarget)}: generated C# does not build.");
+                    var failedIndex = targets.IndexOf(failedTarget);
+                    if (failedIndex >= 0 && failedIndex + 1 < targets.Count)
+                        stderr.WriteLine($"poly: compile verification stopped after {Label(failedTarget)}; {targets.Count - failedIndex - 1} remaining generated project(s) were not compiled.");
                     if (!string.IsNullOrWhiteSpace(verified.Output))
                         stderr.WriteLine(verified.Output.TrimEnd());
                 }
                 else if (options.Format != "json") {
-                    stdout.WriteLine($"poly: compile verification passed for {targets.Count} generated project(s).");
+                    var compiled = string.Join(", ", targets.Select(Label));
+                    stdout.WriteLine($"poly: compile verification passed for {targets.Count} generated project(s): {compiled}.");
                 }
+            }
+            else if (!verificationFailed && options.Format != "json") {
+                stdout.WriteLine("poly: compile verification found no generated projects to compile.");
             }
         }
         if (verificationFailed)
@@ -303,7 +354,8 @@ internal static class PolyApp {
         int workspaceInputCount,
         List<ProjectOutput> outputs,
         List<CompileDiagnostic> extra,
-        ref WorkspaceOutput? workspaceOutput) {
+        ref WorkspaceOutput? workspaceOutput,
+        HashSet<string> workspaceProjectFiles) {
         var owners = new Dictionary<string, string>(StringComparer.Ordinal);
         var workspaceSet = workspaceUnits.ToHashSet();
         var contractAliases = workspaceUnits.Count > 0
@@ -345,6 +397,8 @@ internal static class PolyApp {
                         owners[path] = unit.File;
                     }
                     outputs.Add(output);
+                    if (workspaceSet.Contains(unit) && output.ProjectFile is { } projectFile)
+                        workspaceProjectFiles.Add(Path.GetFullPath(projectFile));
                     break;
             }
         }

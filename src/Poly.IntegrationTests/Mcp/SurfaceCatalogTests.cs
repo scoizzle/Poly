@@ -28,27 +28,32 @@ public class SurfaceCatalogTests {
     [Test]
     public async Task ToolsList_MatchesGoldenCatalogAndTokenBudget() {
         var root = HostingTestSupport.TempDir();
-        using var host = await PolyProcess.McpAsync(TimeSpan.FromSeconds(60), options: ["--code-root", root]);
-        await host.InitializeAsync();
-        var tools = await host.ToolsListAsync();
+        string[][] configurations = [["--code-root", root], ["--code-root", root, "--allow-project-eval"]];
+        foreach (var options in configurations) {
+            var configuration = string.Join(' ', options[1..]);
+            using var host = await PolyProcess.McpAsync(TimeSpan.FromSeconds(60), options: options);
+            await host.InitializeAsync();
+            var tools = await host.ToolsListAsync();
 
-        var names = tools.Select(static tool => tool["name"]!.GetValue<string>()).Order(StringComparer.Ordinal).ToList();
-        await Assert.That(names).IsEquivalentTo(_expectedTools);
-        await Assert.That(tools.Count).IsEqualTo(7);
+            var names = tools.Select(static tool => tool["name"]!.GetValue<string>()).Order(StringComparer.Ordinal).ToList();
+            await Assert.That(names).IsEquivalentTo(_expectedTools).Because(configuration);
+            await Assert.That(tools.Count).IsEqualTo(7).Because(configuration);
 
-        foreach (var tool in tools) {
-            var name = tool["name"]!.GetValue<string>();
-            var parameters = tool["inputSchema"]!["properties"]!.AsObject().Select(static pair => pair.Key)
-                .Order(StringComparer.Ordinal).ToArray();
-            await Assert.That(parameters).IsEquivalentTo(_expectedParameters[name]).Because(name);
-            await Assert.That(tool["outputSchema"]).IsNotNull().Because(name);
-            await Assert.That(tool["annotations"]).IsNotNull().Because(name);
-            await Assert.That(tool["description"]!.GetValue<string>()).IsNotEmpty().Because(name);
+            foreach (var tool in tools) {
+                var name = tool["name"]!.GetValue<string>();
+                var parameters = tool["inputSchema"]!["properties"]!.AsObject().Select(static pair => pair.Key)
+                    .Order(StringComparer.Ordinal).ToArray();
+                await Assert.That(parameters).IsEquivalentTo(_expectedParameters[name]).Because($"{configuration} {name}");
+                await Assert.That(tool["outputSchema"]).IsNotNull().Because($"{configuration} {name}");
+                await Assert.That(tool["annotations"]).IsNotNull().Because($"{configuration} {name}");
+                await Assert.That(tool["description"]!.GetValue<string>()).IsNotEmpty().Because($"{configuration} {name}");
+            }
+
+            // chars/4 is a proxy for tokens (no tokenizer dependency in tests), stated so the budget is honest.
+            var chars = JsonSerializer.Serialize(tools).Length;
+            var tokens = (chars + 3) / 4;
+            await Assert.That(tokens).IsLessThanOrEqualTo(4200)
+                .Because($"{configuration}: tools/list is {chars} chars (~{tokens} tokens); keep descriptions and schemas concise");
         }
-
-        var chars = JsonSerializer.Serialize(tools).Length;
-        var tokens = (chars + 3) / 4;
-        await Assert.That(tokens).IsLessThanOrEqualTo(4200)
-            .Because($"tools/list is {chars} chars (~{tokens} tokens); keep descriptions and schemas concise");
     }
 }

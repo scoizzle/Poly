@@ -171,6 +171,23 @@ public class McpSessionStoreTests {
     }
 
     [Test]
+    public async Task GetOrCreateDefault_ConcurrentFirstCalls_CreateOneDefaultSession() {
+        var store = NewStore(TimeProvider.System, TimeSpan.FromHours(1));
+        using var start = new ManualResetEventSlim(false);
+
+        var calls = Enumerable.Range(0, 8).Select(_ => Task.Run(() => {
+            start.Wait(TimeSpan.FromSeconds(10));
+            return store.GetOrCreateDefault("Domain");
+        })).ToArray();
+        start.Set();
+        var ids = await Task.WhenAll(calls);
+
+        await Assert.That(ids.Distinct(StringComparer.Ordinal).Count()).IsEqualTo(1);
+        await Assert.That(store.DefaultSessionId).IsEqualTo(ids[0]);
+        await Assert.That(store.ListSessions()).IsEquivalentTo(new[] { ids[0] });
+    }
+
+    [Test]
     public async Task ToolExceptionBoundary_Failure_CarriesEnvelope() {
         var result = ToolExceptionBoundary.Failure(new InvalidOperationException("boom"));
 

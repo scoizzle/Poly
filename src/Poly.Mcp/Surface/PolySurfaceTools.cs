@@ -142,10 +142,11 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
             return DefineInvalid("name and path cannot be combined: pass one, or omit both for a default named Domain.");
 
         if (store.DefaultSessionId is { } existing && store.TryGet(existing, out var defaultState)) {
-            if (hasName || hasPath)
+            if (!hasName && !hasPath)
+                return DefineInto(existing, defaultState, poly, edit, apply);
+            if (!IsEmptyPlaceholder(defaultState))
                 return DefineRejected(existing, "INVALID_ARGUMENT",
                     "The implicit default workspace already exists; name and path apply only on the first call. Omit them, or pass workspace explicitly.");
-            return DefineInto(existing, defaultState, poly, edit, apply);
         }
 
         if (hasPath) {
@@ -170,7 +171,10 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
                     State: null,
                     ErrorCode: "WORKSPACE_REJECTED");
             }
-            store.SetDefaultSession(workspaceCreated.SessionId);
+            var installed = store.TryInstallDefault(workspaceCreated.SessionId, IsEmptyPlaceholder);
+            if (!installed.Installed)
+                return DefineRejected(installed.SessionId, "INVALID_ARGUMENT",
+                    "The implicit default workspace already exists; name and path apply only on the first call. Omit them, or pass workspace explicitly.");
             return new PolyResponse(
                 Ok: true,
                 Summary: $"Workspace '{path}' compiled: {workspaceState.WorkspaceSimulator!.DomainIds.Count} domain(s) ({string.Join(", ", workspaceState.WorkspaceSimulator.DomainIds)}). Use poly_simulate with a domain on each step.",
@@ -195,11 +199,24 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
         if (!created.Success || created.SessionId is null)
             return DefineInvalid(created.Message);
         var newId = created.SessionId;
-        store.SetDefaultSession(newId);
+        var installedDefault = store.TryInstallDefault(newId, IsEmptyPlaceholder);
+        if (!installedDefault.Installed) {
+            if (hasName)
+                return DefineRejected(installedDefault.SessionId, "INVALID_ARGUMENT",
+                    "The implicit default workspace already exists; name and path apply only on the first call. Omit them, or pass workspace explicitly.");
+            return DefineInto(installedDefault.SessionId, installedDefault.State, poly, edit, apply);
+        }
         if (!store.TryGet(newId, out var newState))
             return DefineInvalid("Workspace creation failed.");
         return DefineInto(newId, newState, poly, edit, apply);
     }
+
+    /// <summary>A default created lazily by a read-only call (inspect/check) holds no authored model.</summary>
+    private static bool IsEmptyPlaceholder(McpSessionState state) =>
+        state.SourceText is null
+        && state.WorkspaceSimulator is null
+        && state.Revision == 0
+        && state.Domain.Children.All(child => child is PrimitiveType);
 
     private PolyResponse DefineInvalid(string summary) =>
         new(

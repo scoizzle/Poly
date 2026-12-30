@@ -261,6 +261,14 @@ internal sealed class PolySurfaceHarness {
     public HarnessResult Inspect(string workspace, string? select = null, string? detail = null) =>
         Decode(_surface.Inspect(workspace, select, detail));
 
+    /// <summary>Omits workspace, so the surface resolves/creates the implicit default.</summary>
+    public HarnessResult InspectImplicit(string? select = null, string? detail = null) =>
+        Decode(_surface.Inspect(workspace: null, select, detail));
+
+    /// <summary>Omits workspace, so the surface resolves/creates the implicit default.</summary>
+    public HarnessResult CheckImplicit(string? select = null, string? expression = null, string? bindings = null) =>
+        Decode(_surface.Check(workspace: null, select, expression, bindings));
+
     /// <summary>Inline by default: the harness never reads a temp-file <c>path</c>.</summary>
     public HarnessResult Export(string workspace, string format, bool inline = true) =>
         Decode(_surface.Export(format, workspace, inline));

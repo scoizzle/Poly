@@ -106,6 +106,109 @@ public class PolySurfaceV2Tests {
     }
 
     [Test]
+    public async Task ReadOnlyFirstCall_ThenDefineWithPath_ReplacesEmptyPlaceholderDefault() {
+        var dir = HostingTestSupport.TempDir();
+        await File.WriteAllTextAsync(Path.Combine(dir, "mcp.poly"), """
+            domain Mcp
+            Thing: entity { Name: Text }
+            """);
+        var harness = PolySurfaceHarness.New();
+
+        var inspected = harness.InspectImplicit();
+        await Assert.That(inspected.Success).IsTrue().Because(inspected.Summary);
+        var placeholder = inspected.Workspace!;
+        await Assert.That(harness.Store.DefaultSessionId).IsEqualTo(placeholder);
+
+        var opened = harness.DefineImplicit(path: dir);
+        await Assert.That(opened.Success).IsTrue().Because(opened.Summary);
+        await Assert.That(opened.Workspace).IsNotNull();
+        await Assert.That(opened.Workspace).IsNotEqualTo(placeholder);
+        await Assert.That(harness.Store.DefaultSessionId).IsEqualTo(opened.Workspace);
+        await Assert.That(harness.Store.TryGet(placeholder, out _)).IsFalse()
+            .Because("the replaced empty placeholder must not linger as an orphan session");
+        var data = JsonSerializer.SerializeToNode(opened.Data)!;
+        await Assert.That(data["domains"]!.AsArray().Select(n => n!.GetValue<string>())).Contains("mcp");
+
+        var second = harness.DefineImplicit(path: dir);
+        await Assert.That(second.Success).IsFalse();
+        await Assert.That(second.Code).IsEqualTo("INVALID_ARGUMENT");
+        await Assert.That(second.Workspace).IsEqualTo(opened.Workspace);
+    }
+
+    [Test]
+    public async Task ReadOnlyFirstCall_ThenDefineWithName_ReplacesEmptyPlaceholderDefault() {
+        var harness = PolySurfaceHarness.New();
+
+        var checkedFirst = harness.CheckImplicit();
+        await Assert.That(checkedFirst.Success).IsTrue().Because(checkedFirst.Summary);
+        var placeholder = checkedFirst.Workspace!;
+
+        var orders = Valid.Replace("domain V2", "domain Orders", StringComparison.Ordinal);
+        var named = harness.DefineImplicit(name: "Orders", poly: orders);
+        await Assert.That(named.Success).IsTrue().Because(named.Summary);
+        await Assert.That(named.Workspace).IsNotNull();
+        await Assert.That(named.Workspace).IsNotEqualTo(placeholder);
+        await Assert.That(named.Model).IsEqualTo("Orders");
+        await Assert.That(named.Revision).IsEqualTo(1);
+        await Assert.That(harness.Store.DefaultSessionId).IsEqualTo(named.Workspace);
+        await Assert.That(harness.Store.TryGet(placeholder, out _)).IsFalse()
+            .Because("the replaced empty placeholder must not linger as an orphan session");
+
+        var secondName = harness.DefineImplicit(name: "Other", poly: orders);
+        await Assert.That(secondName.Success).IsFalse();
+        await Assert.That(secondName.Code).IsEqualTo("INVALID_ARGUMENT");
+        await Assert.That(secondName.Workspace).IsEqualTo(named.Workspace);
+    }
+
+    [Test]
+    public async Task ConcurrentFirstDefineAndReadOnlyCall_ShareOneDefaultWithoutOrphans() {
+        var harness = PolySurfaceHarness.New();
+        using var start = new ManualResetEventSlim(false);
+
+        var define = Task.Run(() => {
+            start.Wait(TimeSpan.FromSeconds(10));
+            return harness.DefineImplicit(name: "Race", poly: Valid);
+        });
+        var check = Task.Run(() => {
+            start.Wait(TimeSpan.FromSeconds(10));
+            return harness.CheckImplicit();
+        });
+        start.Set();
+        var results = await Task.WhenAll(define, check);
+
+        var defined = results[0];
+        await Assert.That(defined.Success).IsTrue().Because(defined.Summary);
+        await Assert.That(harness.Store.DefaultSessionId).IsEqualTo(defined.Workspace);
+        await Assert.That(harness.Store.ListSessions()).Contains(defined.Workspace!);
+        await Assert.That(harness.Store.ListSessions().Count).IsEqualTo(1)
+            .Because("no losing candidate session or orphan default may remain");
+    }
+
+    [Test]
+    public async Task ConcurrentFirstNamedDefines_OneWinsAndNoOrphanDefaultRemains() {
+        var harness = PolySurfaceHarness.New();
+        using var start = new ManualResetEventSlim(false);
+
+        var first = Task.Run(() => {
+            start.Wait(TimeSpan.FromSeconds(10));
+            return harness.DefineImplicit(name: "First", poly: Valid);
+        });
+        var second = Task.Run(() => {
+            start.Wait(TimeSpan.FromSeconds(10));
+            return harness.DefineImplicit(name: "Second", poly: Valid);
+        });
+        start.Set();
+        var results = await Task.WhenAll(first, second);
+
+        var winners = results.Where(result => result.Success).ToList();
+        await Assert.That(winners.Count).IsEqualTo(1)
+            .Because(string.Join("; ", results.Select(result => $"{result.Code}:{result.Summary}")));
+        var winner = winners[0];
+        await Assert.That(harness.Store.DefaultSessionId).IsEqualTo(winner.Workspace);
+        await Assert.That(harness.Store.ListSessions()).IsEquivalentTo(new[] { winner.Workspace! });
+    }
+
+    [Test]
     public async Task GuideText_DefaultIsShortAndTopicDelegates() {
         var quickstart = PolyGuide.Text(null);
         var section = PolyGuide.Text("3");

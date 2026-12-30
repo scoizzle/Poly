@@ -2695,17 +2695,21 @@ the body is still **not stable** (section 14).
 
 ## 12. Dual Authoring Path
 
-**Batch** (`apply_dsl`): Write the full domain in `.poly` and apply in one shot.
-**Replaces** the entire session domain — not merged incrementally.
+**Batch** (`poly_define(poly: "<document>")`): Write the full domain in `.poly` and apply
+it in one shot. **Replaces** the entire stored domain — not merged incrementally.
 
-`validate_dsl` is the dry run for the same document: it parses, evolves, and analyzes
-without changing the session, and returns structured findings (severity, diagnostic code,
-element path, message). Iterate `validate_dsl` until a document has zero errors, then
-`apply_dsl` it; a failed `apply_dsl` returns the same findings and changes nothing.
+`poly_define(poly: "<document>", apply: false)` is the dry run for the same document: it
+parses, evolves, and analyzes without changing the stored model, and returns structured
+findings (severity, diagnostic code, element path, message). Iterate `apply: false` until a
+document has zero errors, then apply it; a failed `poly_define` returns the same findings
+and changes nothing.
 
-**Incremental** (unified tools): `add(kind, payload)` creates one element and
-`remove(kind, payload)` deletes one by identity. `kind` is case-sensitive. `payload` is a
-JSON object. An unknown kind, a missing field, or an unknown enum value fails closed.
+**Editing** (`poly_define(edit: "[...]")`): splice `add`/`remove`/`replace` ops into the
+stored document; see *Editing the applied document* below.
+
+The older v1 names `apply_dsl`, `validate_dsl`, `add`, `remove` and their payload shapes
+below are historical; the shipped authoring surface is `poly_define(poly)` and
+`poly_define(edit)`. The legacy payload reference follows for context.
 
 `add` payloads:
 
@@ -2740,7 +2744,7 @@ JSON object. An unknown kind, a missing field, or an unknown enum value fails cl
   declared on more than one source entity.
 - `policy`: `{"entityName":"Order","name":"Adult"}`. Add `"stageName"` to remove a stage
   policy or `"actionName"` to remove an action policy (at most one of the two).
-- `constraint`: not supported. Use `apply_dsl`.
+- `constraint`: not supported. Use `poly_define(poly)` or `poly_define(edit)`.
 
 A new name is a letter or `_`, then letters, digits, or `_`, and not a DSL keyword. A
 property may also be named `Text`, `Number`, or `Boolean` when its type is a primitive.
@@ -2834,7 +2838,7 @@ Order: entity {
 }
 ```
 
-This domain parses, analyzes clean, and round-trips through `apply_dsl` → `export_dsl`.
+This domain parses, analyzes clean, and round-trips through `poly_define` → `poly_export(format: "dsl")`.
 
 ## 14. Stability in this release
 

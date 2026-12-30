@@ -248,6 +248,7 @@ internal sealed class McpSessionStore(
     private readonly ConcurrentDictionary<string, Entry> _sessions = new(StringComparer.Ordinal);
     private readonly Lock _defaultGate = new();
     private string? _defaultSessionId;
+    private bool _defaultIsPlaceholder;
     private readonly TimeSpan _idleTimeout = options.Value.IdleTimeout;
 
     private long NowTicks => time.GetUtcNow().UtcTicks;
@@ -259,6 +260,7 @@ internal sealed class McpSessionStore(
                 if (_defaultSessionId is { } id && _sessions.ContainsKey(id))
                     return id;
                 _defaultSessionId = null;
+                _defaultIsPlaceholder = false;
                 return null;
             }
         }
@@ -267,10 +269,12 @@ internal sealed class McpSessionStore(
     /// <summary>Makes an existing session the implicit default workspace.</summary>
     public void SetDefaultSession(string sessionId) {
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
-        if (!_sessions.ContainsKey(sessionId))
-            throw new InvalidOperationException($"Session '{sessionId}' does not exist.");
-        lock (_defaultGate)
+        lock (_defaultGate) {
+            if (!_sessions.ContainsKey(sessionId))
+                throw new InvalidOperationException($"Session '{sessionId}' does not exist.");
             _defaultSessionId = sessionId;
+            _defaultIsPlaceholder = false;
+        }
     }
 
     /// <summary>Returns the implicit default workspace, creating it lazily with the given domain name.</summary>
@@ -281,14 +285,52 @@ internal sealed class McpSessionStore(
                 return existing;
             var (sessionId, _) = Create(domainName);
             _defaultSessionId = sessionId;
+            _defaultIsPlaceholder = true;
             return sessionId;
+        }
+    }
+
+    /// <summary>
+    /// Atomically installs an existing candidate session as the implicit default workspace. When a live
+    /// default exists, it is kept unless it is a lazily-created read-only placeholder that
+    /// <paramref name="replaceExisting"/> accepts; otherwise the candidate is removed so no orphan session
+    /// is left behind.
+    /// </summary>
+    public (string SessionId, McpSessionState State, bool Installed) TryInstallDefault(
+        string candidateId, Func<McpSessionState, bool> replaceExisting) {
+        ArgumentException.ThrowIfNullOrWhiteSpace(candidateId);
+        ArgumentNullException.ThrowIfNull(replaceExisting);
+        if (!_sessions.TryGetValue(candidateId, out var candidateEntry))
+            throw new InvalidOperationException($"Session '{candidateId}' does not exist.");
+        lock (_defaultGate) {
+            if (!_sessions.TryGetValue(candidateId, out candidateEntry))
+                throw new InvalidOperationException($"Session '{candidateId}' does not exist.");
+            var candidateState = Volatile.Read(ref candidateEntry.State);
+            if (_defaultSessionId is { } existingId && existingId != candidateId
+                && _sessions.TryGetValue(existingId, out var existingEntry)) {
+                var existingState = Volatile.Read(ref existingEntry.State);
+                if (!_defaultIsPlaceholder || !replaceExisting(existingState)) {
+                    _sessions.TryRemove(new KeyValuePair<string, Entry>(candidateId, candidateEntry));
+                    DeleteExportedFiles([.. candidateEntry.ExportedFiles.Keys]);
+                    logger.LogInformation("MCP candidate session {Candidate} discarded; default {Default} kept", candidateId, existingId);
+                    return (existingId, existingState, false);
+                }
+                _sessions.TryRemove(new KeyValuePair<string, Entry>(existingId, existingEntry));
+                DeleteExportedFiles([.. existingEntry.ExportedFiles.Keys]);
+                logger.LogInformation("MCP placeholder default session {SessionId} replaced", existingId);
+            }
+            _defaultSessionId = candidateId;
+            _defaultIsPlaceholder = false;
+            return (candidateId, candidateState, true);
         }
     }
 
     private void ClearDefaultIf(string sessionId) {
         lock (_defaultGate) {
-            if (string.Equals(_defaultSessionId, sessionId, StringComparison.Ordinal))
+            if (string.Equals(_defaultSessionId, sessionId, StringComparison.Ordinal)) {
                 _defaultSessionId = null;
+                _defaultIsPlaceholder = false;
+            }
         }
     }
 

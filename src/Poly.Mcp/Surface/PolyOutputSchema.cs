@@ -27,7 +27,7 @@ internal static class PolyOutputSchema {
         {"type":["object","null"],"properties":{
           "domainName":{"type":"string"},"valid":{"type":"boolean"},"entityCount":{"type":"integer"},
           "relationshipCount":{"type":"integer"},"errorCount":{"type":"integer"},"warningCount":{"type":"integer"},
-          "hintCount":{"type":"integer"},"applied":{"type":"boolean"},"spliced":{"type":["string","null"]},
+          "hintCount":{"type":"integer"},"applied":{"type":"array","items":{"type":"object"}},"spliced":{"type":["string","null"]},
           "instancesCleared":{"type":"integer"},"failedLine":{"type":"integer"},"diagnostics":{"type":"integer"},
           "workspace":{"type":"string"},"domains":{"type":"array"},"primary":{"type":"string"}}}
         """;

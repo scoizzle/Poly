@@ -10,7 +10,7 @@ internal class PackageInputException(string message) : Exception(message);
 /// <summary>What one front end found, and which of its conversions the filter matched.</summary>
 internal sealed record ConversionAnswer(IngestResult Result, IReadOnlyList<ConversionFact> Matched);
 
-/// <summary>The one query behind the <c>conversions</c> command and the <c>poly_conversions</c> tool.</summary>
+/// <summary>The one query behind the <c>conversions</c> command; the removed <c>poly_conversions</c> MCP tool used it too.</summary>
 internal sealed class ConversionQueries(params IEnumerable<ISourcePackageFrontEnd> frontEnds) {
     private readonly Dictionary<string, ISourcePackageFrontEnd> _frontEnds = frontEnds.ToDictionary(static frontEnd => frontEnd.Language, StringComparer.Ordinal);
 

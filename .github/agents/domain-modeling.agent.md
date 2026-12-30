@@ -10,20 +10,21 @@ Follow [`AGENTS.md`](../../AGENTS.md). Poly.MCP is the harness. Simulation is th
 
 ## Before authoring
 
-Call `get_dsl_guide` once. The default body is short: principles, unsupported constructs, the golden workflow, and a section index. Pass `section` for one heading, or `all` for the full guide. Do not invent primitives, lab grammar, or JSON expression bags. Policy and effect bodies are DSL text.
+Read the `poly://guide` MCP resource once: it is the quickstart, workflow, and section index. Read `poly://guide/{section}` for one heading, `poly://guide/simulate` for step shapes, or `poly://guide/analyze-codes` for CNV/FLP/DCT codes and traits. Do not invent primitives, lab grammar, or JSON expression bags. Policy and effect bodies are DSL text.
 
 ## Tools
 
 Use the live MCP schemas. Names have no `mcp_poly_mcp_` prefix.
 
-- Session: `create_domain_session`, `list_sessions`
-- Read: `get_domain_overview`, `get_entity_detail`, `get_domain_analysis`, `get_domain_suggestions`, `get_relationships`, `get_constraints`, `get_policy_expression`, `describe_domain_element`
-- Edit: `apply_dsl` (replaces the domain), `export_dsl`, `add`, `remove`
-- Run: `create_instance`, `get_instance`, `list_instances`, `link_instances`, `unlink_instances`, `invoke_action`
-- Policy: `evaluate_policy` needs `instanceId` from `create_instance`. `oracle_expression` probes a fragment against a property bag and is not a named policy.
+- `poly_define` — write the whole domain as one `.poly` document (`apply: false` dry-runs); `edit` splices `add`/`remove`/`replace` ops into the stored document. Stateful tools omit `workspace` for the implicit default and read the handle from `state.workspace`.
+- `poly_check` — prove the model (whole model, one `select`, or an `expression` with `bindings`). Fix the model, not the constraint.
+- `poly_inspect` — read the overview or one element by path; `detail: "full"` adds action, commit-group and guard facts.
+- `poly_export` — export `dsl`, `json-schema`, `csharp`, `markdown`, `html`, `json-ld`, `shacl`, or `project` with an absolute `out`.
+- `poly_simulate` — run an ordered `create`/`link`/`unlink`/`invoke`/`evaluate`/`get`/`list` scenario.
+- With `--code-root`: `poly_analyze` (source findings with `filter`/`contracts`) and `poly_impact` (symbol references, callers, writes and tests).
 
-After structural edits, call `get_domain_analysis` and stop on errors.
+After authoring, call `poly_check` and stop on errors.
 
 ## Report
 
-Domain summary, session id, analysis errors, and open modeling questions. Skip a transcript of every tool call.
+Domain summary, workspace handle, analysis errors, and open modeling questions. Skip a transcript of every tool call.

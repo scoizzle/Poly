@@ -9,8 +9,8 @@ namespace Poly.IntegrationTests.DomainModeling;
 
 /// <summary>
 /// Poly-minted ids are generated with UUID v7 and saved without a create-time probe. A database unique
-/// collision on a minted column reassigns a fresh v7 id and updates every tracked reference in the unit
-/// of work, bounded so a persistent collision fails cleanly as a typed Unique failure.
+/// collision on a minted column reassigns a fresh v7 id and updates only the mapped foreign-key values
+/// in the unit of work, bounded so a persistent collision fails cleanly as a typed Unique failure.
 /// </summary>
 public sealed class MintedIdCollisionRetryIntegrationTests {
     private const string Fixture = """
@@ -21,11 +21,26 @@ public sealed class MintedIdCollisionRetryIntegrationTests {
           Id: Text unique prefixed("acct_")
           Code: Text unique length(1, 40)
           Label: Text
+          notes: many Note
+          Attach: action (noteAccount: Account, noteLabel: Text) -> Note {
+            create in notes {
+              accountId: noteAccount Id
+              account: noteAccount
+              Label: noteLabel
+            }
+          }
         }
 
         Note: entity key(Id) {
           Id: Text unique prefixed("note_")
-          AccountId: Text
+          accountId: Text
+          account: Account
+          Label: Text
+        }
+
+        Loose: entity key(Id) {
+          Id: Text unique prefixed("lse_")
+          Reference: Text
           Label: Text
         }
 
@@ -45,7 +60,7 @@ public sealed class MintedIdCollisionRetryIntegrationTests {
     }
 
     private sealed class FailFirstAccountInsert(
-        Action<string> onCollide,
+        Action<DbContext, object, string>? onCollide = null,
         string message = "SQLite Error 19: 'UNIQUE constraint failed: Accounts.id'.") : SaveChangesInterceptor {
         private bool _failed;
 
@@ -61,7 +76,7 @@ public sealed class MintedIdCollisionRetryIntegrationTests {
                     .First(candidate => candidate.State == EntityState.Added
                         && candidate.Entity.GetType().Name == "Account");
                 CollidedId = (string)entry.Property("Id").CurrentValue!;
-                onCollide(CollidedId);
+                onCollide?.Invoke(eventData.Context, entry.Entity, CollidedId);
                 throw new DbUpdateException("save failed", new SqliteException(message));
             }
             return ValueTask.FromResult(result);
@@ -173,10 +188,6 @@ public sealed class MintedIdCollisionRetryIntegrationTests {
     private static string? Text(object entity, string property) =>
         GeneratedEntity.Property(entity, property)?.ToString();
 
-    private static void Set(object entity, string property, object? value) =>
-        entity.GetType().GetProperty(property, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
-            .SetValue(entity, value);
-
     private static string Scalar(EfModel model, string sql) {
         using var command = model.Connection.CreateCommand();
         command.CommandText = sql;
@@ -184,17 +195,21 @@ public sealed class MintedIdCollisionRetryIntegrationTests {
     }
 
     [Test]
-    public async Task MintedIdCollision_ReassignsVersion7_AndUpdatesTrackedReferences() {
-        using var model = EfModel.Create(Fixture, "MintedRetrySuccess").EnsureSchema();
+    public async Task MintedIdCollision_ReassignsVersion7_AndUpdatesMappedChildForeignKeys() {
+        using var model = EfModel.Create(Fixture, "MintedRetryChildren").EnsureSchema();
+        var fk = model.Fk("Note", "Account");
+        await Assert.That(fk.Properties.Single().Name).IsEqualTo("AccountId");
+        await Assert.That(fk.PrincipalKey.Properties.Single().Name).IsEqualTo("Id");
+
         string? collided = null;
-        object? trackedNote = null;
-        using (var context = NewContextWithInterceptor(model, new FailFirstAccountInsert(id => {
+        using (var context = NewContextWithInterceptor(model, new FailFirstAccountInsert((ctx, account, id) => {
                 collided = id;
-                Set(trackedNote!, "AccountId", id);
-                Set(trackedNote!, "Label", "ref " + id + " suffix");
+                for (var i = 0; i < 2; i++) {
+                    var note = GeneratedEntity.Create(model, "Note",
+                        ("accountId", id), ("account", account), ("Label", "note " + i));
+                    ctx.Add(note);
+                }
             }))) {
-            trackedNote = GeneratedEntity.Create(model, "Note", ("AccountId", "pending"), ("Label", "pending"));
-            context.Add(trackedNote);
             var actions = NewHandler(model, context, "AccountActions");
             var created = await InvokeHandler(actions, "CreateAsync", "acct-code", "label");
 
@@ -205,16 +220,61 @@ public sealed class MintedIdCollisionRetryIntegrationTests {
             await Assert.That(newId).IsNotEqualTo(collided);
             await Assert.That(newId.StartsWith("acct_", StringComparison.Ordinal)).IsTrue();
             await Assert.That(newId["acct_".Length + 12]).IsEqualTo('7');
-            await Assert.That(Text(trackedNote!, "AccountId")).IsEqualTo(newId);
-            await Assert.That(Text(trackedNote!, "Label")).IsEqualTo("ref " + newId + " suffix");
-            // The returned entity is the persisted row; the old minted id never reached the database.
             await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Accounts")).IsEqualTo("1");
             await Assert.That(Scalar(model, "SELECT Id FROM Accounts")).IsEqualTo(newId);
-            await Assert.That(newId).IsNotEqualTo(collided);
         }
 
-        await Assert.That(Scalar(model, "SELECT AccountId FROM Notes")).IsEqualTo(Scalar(model, "SELECT Id FROM Accounts"));
-        await Assert.That(Scalar(model, "SELECT Label FROM Notes")).IsEqualTo("ref " + Scalar(model, "SELECT Id FROM Accounts") + " suffix");
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Notes")).IsEqualTo("2");
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Notes WHERE accountId = '" + collided + "'")).IsEqualTo("0");
+        var expectedId = Scalar(model, "SELECT Id FROM Accounts");
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Notes WHERE accountId = '" + expectedId + "'")).IsEqualTo("2");
+    }
+
+    [Test]
+    public async Task MintedIdCollision_StringPropertyContainingOldId_IsLeftUnchanged() {
+        using var model = EfModel.Create(Fixture, "MintedRetryText").EnsureSchema();
+        string? collided = null;
+        string? noteLabel = null;
+        using (var context = NewContextWithInterceptor(model, new FailFirstAccountInsert((ctx, account, id) => {
+                collided = id;
+                noteLabel = "ref " + id + " suffix";
+                var note = GeneratedEntity.Create(model, "Note",
+                    ("accountId", id), ("account", account), ("Label", noteLabel));
+                ctx.Add(note);
+            }))) {
+            var actions = NewHandler(model, context, "AccountActions");
+            var created = await InvokeHandler(actions, "CreateAsync", "acct-code", "label");
+            await Assert.That(Succeeded(created)).IsTrue();
+            var entity = created.GetType().GetProperty("Value")!.GetValue(created)!;
+            var newId = Text(entity, "Id")!;
+            await Assert.That(newId).IsNotEqualTo(collided);
+            await Assert.That(Scalar(model, "SELECT Id FROM Accounts")).IsEqualTo(newId);
+        }
+
+        var expectedId = Scalar(model, "SELECT Id FROM Accounts");
+        await Assert.That(expectedId).IsNotEqualTo(collided);
+        await Assert.That(Scalar(model, "SELECT accountId FROM Notes")).IsEqualTo(expectedId);
+        await Assert.That(Scalar(model, "SELECT Label FROM Notes")).IsEqualTo(noteLabel);
+    }
+
+    [Test]
+    public async Task MintedIdCollision_UnidentifiableReference_FailsClosedAsUnique() {
+        using var model = EfModel.Create(Fixture, "MintedRetryAmbiguous").EnsureSchema();
+        var interceptor = new FailFirstAccountInsert((ctx, _, id) => {
+            var loose = GeneratedEntity.Create(model, "Loose", ("Reference", id), ("Label", "unmodelled"));
+            ctx.Add(loose);
+        });
+        using var context = NewContextWithInterceptor(model, interceptor);
+        var actions = NewHandler(model, context, "AccountActions");
+        var failed = await InvokeHandler(actions, "CreateAsync", "acct-code", "label");
+
+        await Assert.That(Succeeded(failed)).IsFalse();
+        await Assert.That(FailureKind(failed)).IsEqualTo("Unique");
+        await Assert.That(ElementPath(failed)).IsEqualTo("Account.Id");
+        await Assert.That(interceptor.CollidedId).IsNotNull();
+        await Assert.That(context.ChangeTracker.Entries().Any()).IsFalse();
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Accounts")).IsEqualTo("0");
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Looses")).IsEqualTo("0");
     }
 
     [Test]

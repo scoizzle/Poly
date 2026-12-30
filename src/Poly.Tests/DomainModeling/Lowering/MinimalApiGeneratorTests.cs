@@ -1758,6 +1758,7 @@ public partial class MinimalApiGeneratorTests {
         var d = ParseDomain("""
             domain T
             Item: entity {
+              Id: Text unique prefixed("itm_")
               Code: Text unique
               N: Number default(0)
               Ready: Boolean default(true)

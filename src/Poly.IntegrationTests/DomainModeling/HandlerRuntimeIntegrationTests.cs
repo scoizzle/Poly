@@ -955,12 +955,10 @@ public sealed class HandlerRuntimeIntegrationTests {
 
         var minted = (string[])support.GetField("MintedColumns",
             BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
-        await Assert.That(minted.Length % 8).IsEqualTo(0);
+        await Assert.That(minted.Length % 6).IsEqualTo(0);
         await Assert.That(minted).IsEquivalentTo([
-            "Account", "Accounts", "id", "Id", "Account.Id",
-            "Unique constraint violated: 'Id' value is already used on another 'Account'.", "acct_", "prefixed",
-            "Token", "Tokens", "id", "Id", "Token.Id",
-            "Unique constraint violated: 'Id' value is already used on another 'Token'.", "", "guid",
+            "Account", "Accounts", "id", "Id", "acct_", "prefixed",
+            "Token", "Tokens", "id", "Id", "", "guid",
         ]);
     }
 

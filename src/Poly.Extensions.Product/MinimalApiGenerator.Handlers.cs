@@ -1879,7 +1879,7 @@ public sealed partial class MinimalApiGenerator {
         string Table, string[] KeyColumns, string ElementPath, string Violation);
 
     private sealed record MintedColumnCandidate(
-        string Entity, string Table, string DbColumn, string Property, string Violation, string Prefix, string Form);
+        string Entity, string Table, string DbColumn, string Property, string Prefix, string Form);
 
     private IReadOnlyList<UniqueColumnCandidate> AllUniqueColumns() {
         var result = new List<UniqueColumnCandidate>();
@@ -1927,7 +1927,6 @@ public sealed partial class MinimalApiGenerator {
                     .FirstOrDefault();
                 result.Add(new MintedColumnCandidate(
                     entity.Name, store.TableName, column.ColumnName, column.Name,
-                    UniqueConstraintCompiler.Violation(entity.Name, column.Name),
                     prefixed?.Prefix ?? "",
                     prefixed is not null ? "prefixed" : "guid"));
             }
@@ -2031,45 +2030,50 @@ public sealed partial class MinimalApiGenerator {
             mintedElements.Add(new CollectionElement(new Constant(entry.Table)));
             mintedElements.Add(new CollectionElement(new Constant(entry.DbColumn)));
             mintedElements.Add(new CollectionElement(new Constant(entry.Property)));
-            mintedElements.Add(new CollectionElement(new Constant($"{entry.Entity}.{entry.Property}")));
-            mintedElements.Add(new CollectionElement(new Constant(entry.Violation)));
             mintedElements.Add(new CollectionElement(new Constant(entry.Prefix)));
             mintedElements.Add(new CollectionElement(new Constant(entry.Form)));
         }
-        var mintedColumnsField = new FieldDefinitionNode(
-            "MintedColumns",
-            new TypeReference("string[]"),
-            DefaultValue: new CollectionExpression(mintedElements),
-            IsStatic: true,
-            IsReadOnly: true,
-            AccessModifier: Poly.Introspection.AccessModifier.Private);
+        var fields = new List<FieldDefinitionNode> { uniqueColumnsField, uniqueIndexesField };
+        if (minted.Count > 0) {
+            fields.Add(new FieldDefinitionNode(
+                "MintedColumns",
+                new TypeReference("string[]"),
+                DefaultValue: new CollectionExpression(mintedElements),
+                IsStatic: true,
+                IsReadOnly: true,
+                AccessModifier: Poly.Introspection.AccessModifier.Private));
+        }
 
         var methods = new List<MethodDefinitionNode> {
-            BuildSharedSaveMethod(stringType, failureType),
-            BuildSharedSaveSyncMethod(stringType, failureType),
+            BuildSharedSaveMethod(stringType, failureType, minted.Count > 0),
+            BuildSharedSaveSyncMethod(stringType, failureType, minted.Count > 0),
         };
 
         return new TypeDefinitionNode(
             HandlerSupportName(),
             Constructors: null,
             Methods: methods,
-            Fields: [uniqueColumnsField, uniqueIndexesField, mintedColumnsField],
+            Fields: fields,
             AccessModifier: Poly.Introspection.AccessModifier.Internal) {
             IsStatic = true,
             BlankLineBetweenMembers = true,
         };
     }
 
-    private MethodDefinitionNode BuildSharedSaveMethod(Node stringType, Node failureType) {
+    private MethodDefinitionNode BuildSharedSaveMethod(Node stringType, Node failureType, bool hasMintedColumns) {
         var db = new NamedTypeReference("DbContext");
         var dbVar = new Parameter("db", db);
         var entityParam = new Parameter("entity", stringType);
         var keyParam = new Parameter("key", new OptionalTypeReference(TypeReference.To(typeof(object))));
         var ctParam = new Parameter("ct", new NamedTypeReference("CancellationToken"));
+        var args = new List<Node> {
+            new Variable("db"), new Variable("entity"), new Variable("key"), new Variable("ct"),
+            new Variable("UniqueColumns"), new Variable("UniqueIndexes"),
+        };
+        if (hasMintedColumns)
+            args.Add(new Variable("MintedColumns"));
         var call = new Invoke(
-            new Member(new NamedTypeReference("PolyRuntimeStorage", "Poly.Runtime"), "SaveAsync"),
-            [new Variable("db"), new Variable("entity"), new Variable("key"), new Variable("ct"),
-             new Variable("UniqueColumns"), new Variable("UniqueIndexes"), new Variable("MintedColumns")]);
+            new Member(new NamedTypeReference("PolyRuntimeStorage", "Poly.Runtime"), "SaveAsync"), [.. args]);
         return new MethodDefinitionNode(
             "SaveAsync",
             new NamedTypeReference("Task", TypeArguments: [failureType]),
@@ -2079,15 +2083,19 @@ public sealed partial class MinimalApiGenerator {
             AccessModifier: Poly.Introspection.AccessModifier.Internal);
     }
 
-    private MethodDefinitionNode BuildSharedSaveSyncMethod(Node stringType, Node failureType) {
+    private MethodDefinitionNode BuildSharedSaveSyncMethod(Node stringType, Node failureType, bool hasMintedColumns) {
         var db = new NamedTypeReference("DbContext");
         var dbVar = new Parameter("db", db);
         var entityParam = new Parameter("entity", stringType);
         var keyParam = new Parameter("key", new OptionalTypeReference(TypeReference.To(typeof(object))));
+        var args = new List<Node> {
+            new Variable("db"), new Variable("entity"), new Variable("key"),
+            new Variable("UniqueColumns"), new Variable("UniqueIndexes"),
+        };
+        if (hasMintedColumns)
+            args.Add(new Variable("MintedColumns"));
         var call = new Invoke(
-            new Member(new NamedTypeReference("PolyRuntimeStorage", "Poly.Runtime"), "Save"),
-            [new Variable("db"), new Variable("entity"), new Variable("key"),
-             new Variable("UniqueColumns"), new Variable("UniqueIndexes"), new Variable("MintedColumns")]);
+            new Member(new NamedTypeReference("PolyRuntimeStorage", "Poly.Runtime"), "Save"), [.. args]);
         return new MethodDefinitionNode(
             "Save",
             failureType,

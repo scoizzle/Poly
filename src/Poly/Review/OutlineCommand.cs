@@ -5,6 +5,7 @@ using Poly.Compilation;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Queries;
+using Poly.Extensions.Storage;
 using Poly.Extensions.CSharp.Roslyn;
 using Poly.Extensions.Ingestion;
 using Poly.Hosting.Conversions;
@@ -247,6 +248,7 @@ internal static class OutlineCommand {
     private static void AddDomain(List<ReviewOutlineItem> items, string file, CompileResult analyzed) {
         var domain = analyzed.Domain!;
         var commitPlan = analyzed.Analysis?.GetMetadata<CommitGroupPlanMetadata>(domain);
+        var guardPlan = analyzed.Analysis?.GetSqlGuardPlan(domain);
         Add(file, "domain", domain.Name, $"domain {domain.Name}"
             + (domain.Extensions.Count == 0 ? "" : $" uses {string.Join(", ", domain.Extensions)}"), null);
         foreach (var type in domain.Types) {
@@ -306,9 +308,61 @@ internal static class OutlineCommand {
             Add(file, "function", function.Name,
                 $"function {function.Name}({parameters}) -> {function.ReturnType.TypeName}", domain.Name);
         }
+        if (guardPlan is not null)
+            AddSqlGuardRefusals(items, file, guardPlan);
 
         void Add(string file, string kind, string name, string signature, string? container) =>
             items.Add(new ReviewOutlineItem(file, null, null, null, null, kind, name, signature, container));
+    }
+
+    private static void AddSqlGuardRefusals(List<ReviewOutlineItem> items, string file, SqlGuardPlan plan) {
+        foreach (var guard in plan.Guards) {
+            if (guard.Refusal is not { } refusal)
+                continue;
+            var entity = guard.Entity.Name;
+            var scope = guard.ActionName is { Length: > 0 } action
+                ? $"{entity}.{action}" + (guard.StageName is { Length: > 0 } stage ? $".{stage}" : "")
+                : entity + (guard.StageName is { Length: > 0 } policyStage ? $".{policyStage}" : "");
+            var target = guard.PolicyName is { Length: > 0 } policy
+                ? $"policy={policy}"
+                : $"guard={guard.GuardName}";
+            var signature = $"sql-guard-refusal {guard.SiteKind} entity={entity}" +
+                (guard.ActionName is { Length: > 0 } actionName ? $" action={actionName}" : "") +
+                (guard.StageName is { Length: > 0 } stageName ? $" stage={stageName}" : "") +
+                $" {target} path={guard.ElementPath} reason={refusal.Kind} message={refusal.Message}";
+            items.Add(new ReviewOutlineItem(
+                file, null, null, null, null, "sql-guard-refusal", guard.GuardName, signature, scope,
+                SiteKind: guard.SiteKind.ToString(),
+                EntityName: entity,
+                ActionName: guard.ActionName,
+                StageName: guard.StageName,
+                GuardName: guard.GuardName,
+                ElementPath: guard.ElementPath,
+                ReasonKind: refusal.Kind.ToString(),
+                Message: refusal.Message));
+        }
+        foreach (var fact in plan.Facts) {
+            if (fact.Refusal is not { } refusal)
+                continue;
+            var entity = fact.Entity.Name;
+            var action = fact.Action.Name;
+            var scope = $"{entity}.{action}" + (fact.StageName is { Length: > 0 } stage ? $".{stage}" : "");
+            var factName = fact.Fact.ParameterName;
+            var signature = $"sql-guard-refusal AggregateFact entity={entity} action={action}" +
+                (fact.StageName is { Length: > 0 } stageName ? $" stage={stageName}" : "") +
+                $" fact={factName} relationship={fact.Fact.RelationshipName} path={fact.ElementPath} " +
+                $"reason={refusal.Kind} message={refusal.Message}";
+            items.Add(new ReviewOutlineItem(
+                file, null, null, null, null, "sql-guard-refusal", factName, signature, scope,
+                SiteKind: nameof(SqlGuardSiteKind.AggregateFact),
+                EntityName: entity,
+                ActionName: action,
+                StageName: fact.StageName,
+                FactName: factName,
+                ElementPath: fact.ElementPath,
+                ReasonKind: refusal.Kind.ToString(),
+                Message: refusal.Message));
+        }
     }
 
     private static void AddAction(

@@ -44,7 +44,8 @@ internal sealed record DomainOverviewData(
     [property: JsonPropertyName("relationshipCount")] int RelationshipCount,
     [property: JsonPropertyName("valueTypeCount")] int ValueTypeCount,
     [property: JsonPropertyName("commitGroups")] IReadOnlyList<CommitGroupFact>? CommitGroups = null,
-    [property: JsonPropertyName("actionWrites")] IReadOnlyList<ActionWriteFact>? ActionWrites = null
+    [property: JsonPropertyName("actionWrites")] IReadOnlyList<ActionWriteFact>? ActionWrites = null,
+    [property: JsonPropertyName("sqlGuardRefusals")] IReadOnlyList<SqlGuardRefusalFact>? SqlGuardRefusals = null
 );
 
 /// <summary>
@@ -116,7 +117,8 @@ internal sealed record AnalysisData(
     [property: JsonPropertyName("diagnosticFacts")] IReadOnlyList<DiagnosticFact>? DiagnosticFacts = null,
     [property: JsonPropertyName("actionInvariants")] IReadOnlyList<ActionInvariantFact>? ActionInvariants = null,
     [property: JsonPropertyName("guardClosedProperties")] IReadOnlyList<GuardClosedFact>? GuardClosedProperties = null,
-    [property: JsonPropertyName("actionWrites")] IReadOnlyList<ActionWriteFact>? ActionWrites = null
+    [property: JsonPropertyName("actionWrites")] IReadOnlyList<ActionWriteFact>? ActionWrites = null,
+    [property: JsonPropertyName("sqlGuardRefusals")] IReadOnlyList<SqlGuardRefusalFact>? SqlGuardRefusals = null
 );
 
 /// <summary>
@@ -252,6 +254,18 @@ internal sealed record ActionWriteFact(
     [property: JsonPropertyName("writes")] IReadOnlyList<AggregateWriteTargetFact> Writes
 );
 
+internal sealed record SqlGuardRefusalFact(
+    [property: JsonPropertyName("siteKind")] string SiteKind,
+    [property: JsonPropertyName("entityName")] string EntityName,
+    [property: JsonPropertyName("actionName")] string? ActionName,
+    [property: JsonPropertyName("stageName")] string? StageName,
+    [property: JsonPropertyName("guardName")] string? GuardName,
+    [property: JsonPropertyName("factName")] string? FactName,
+    [property: JsonPropertyName("elementPath")] string ElementPath,
+    [property: JsonPropertyName("reasonKind")] string ReasonKind,
+    [property: JsonPropertyName("message")] string Message
+);
+
 internal sealed record AggregateWriteTargetFact(
     [property: JsonPropertyName("domainName")] string DomainName,
     [property: JsonPropertyName("entityName")] string EntityName,
@@ -368,12 +382,14 @@ internal sealed class QueryTool(ISessionStore store, ILogger<QueryTool> logger) 
             : BuildCommitGroups(state.LatestAnalysis, state.Domain);
         var overviewPlan = state.LatestAnalysis?.GetMetadata<CommitGroupPlanMetadata>(state.Domain);
         var overviewWrites = overviewPlan is null ? [] : BuildActionWrites(overviewPlan);
+        var overviewRefusals = BuildSqlGuardRefusals(state.LatestAnalysis, state.Domain);
         var data = new DomainOverviewData(
             overview.Name, overview.EntityCount, entityNames,
             overview.PrimitiveTypeCount, overview.RelationshipCount,
             overview.ValueTypeCount,
             overviewGroups.Count > 0 ? overviewGroups : null,
-            overviewWrites.Count > 0 ? overviewWrites : null
+            overviewWrites.Count > 0 ? overviewWrites : null,
+            overviewRefusals.Count > 0 ? overviewRefusals : null
         );
 
         return new DomainToolResponse(
@@ -583,6 +599,7 @@ internal sealed class QueryTool(ISessionStore store, ILogger<QueryTool> logger) 
         // Commit groups: one producer aggregate root observable with ordered inline subscriber steps.
         var commitGroups = BuildCommitGroups(state.LatestAnalysis, state.Domain);
         var actionWrites = BuildActionWrites(state.LatestAnalysis.GetMetadata<CommitGroupPlanMetadata>(state.Domain));
+        var sqlGuardRefusals = BuildSqlGuardRefusals(state.LatestAnalysis, state.Domain);
 
         var actionInvariants = new List<ActionInvariantFact>();
         var guardClosed = new List<GuardClosedFact>();
@@ -619,7 +636,8 @@ internal sealed class QueryTool(ISessionStore store, ILogger<QueryTool> logger) 
                 f.Severity, f.Code, f.ElementPath, f.Message)).ToList() is { Count: > 0 } facts ? facts : null,
             ActionInvariants: actionInvariants.Count > 0 ? actionInvariants : null,
             GuardClosedProperties: guardClosed.Count > 0 ? guardClosed : null,
-            ActionWrites: actionWrites.Count > 0 ? actionWrites : null
+            ActionWrites: actionWrites.Count > 0 ? actionWrites : null,
+            SqlGuardRefusals: sqlGuardRefusals.Count > 0 ? sqlGuardRefusals : null
         );
 
         var message = summary.ErrorCount > 0
@@ -635,6 +653,44 @@ internal sealed class QueryTool(ISessionStore store, ILogger<QueryTool> logger) 
             Diagnostics: summary.Messages.Count > 0 ? summary.Messages : null,
             Affordances: ["get_domain_overview"]
         );
+    }
+
+    private static List<SqlGuardRefusalFact> BuildSqlGuardRefusals(AnalysisResult? analysis, Domain domain) {
+        if (analysis is null)
+            return [];
+        var plan = analysis.GetSqlGuardPlan(domain);
+        if (plan is null)
+            return [];
+        var result = new List<SqlGuardRefusalFact>();
+        foreach (var guard in plan.Guards) {
+            if (guard.Refusal is not { } refusal)
+                continue;
+            result.Add(new SqlGuardRefusalFact(
+                guard.SiteKind.ToString(),
+                guard.Entity.Name,
+                guard.ActionName,
+                guard.StageName,
+                guard.GuardName,
+                null,
+                guard.ElementPath,
+                refusal.Kind.ToString(),
+                refusal.Message));
+        }
+        foreach (var fact in plan.Facts) {
+            if (fact.Refusal is not { } refusal)
+                continue;
+            result.Add(new SqlGuardRefusalFact(
+                Poly.Extensions.Storage.SqlGuardSiteKind.AggregateFact.ToString(),
+                fact.Entity.Name,
+                fact.Action.Name,
+                fact.StageName,
+                null,
+                fact.Fact.ParameterName,
+                fact.ElementPath,
+                refusal.Kind.ToString(),
+                refusal.Message));
+        }
+        return result;
     }
 
     private static List<CommitGroupFact> BuildCommitGroups(AnalysisResult analysis, Domain domain) {

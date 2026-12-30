@@ -1,5 +1,8 @@
 using Poly.Extensions.Http;
 using Poly.Extensions.Storage;
+using Poly.Extensions.Storage.Sqlite;
+using Poly.Extensions.Storage.SqlServer;
+using Poly.Extensions.Storage.MySql;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Compile;
@@ -95,6 +98,9 @@ public class PassDependencyDeclarationTests {
         var analyzers = session.Analyzers;
         await Assert.That(analyzers.Any(a => a.PassName == StoragePass.Id)).IsTrue();
         await Assert.That(analyzers.Any(a => a.PassName == PersistenceSurfacePass.Id)).IsTrue();
+        await Assert.That(analyzers.Any(a => a.PassName == GuardSqlPass.Id)).IsTrue();
+        await Assert.That(analyzers.ToList().FindIndex(a => a.PassName == GuardSqlPass.Id))
+            .IsGreaterThan(analyzers.ToList().FindIndex(a => a.PassName == StoragePass.Id));
         await Assert.That(analyzers.Any(a => a.PassName == HttpSurfacePass.Id)).IsTrue();
 
         var coreNames = DomainModelAnalyzer.CorePasses().Select(p => p.PassName).ToList();
@@ -244,6 +250,29 @@ public class PassDependencyDeclarationTests {
         var analysis = DomainSession.Open(domain, TestCatalogs.Core).Analyze(domain);
         var order = analysis.Telemetry.Passes.Select(p => p.PassName).ToList();
         await Assert.That(order.Contains(StoragePass.Id)).IsFalse();
+        await Assert.That(order.Contains(GuardSqlPass.Id)).IsFalse();
+    }
+
+    [Test]
+    public async Task EveryStorageLibrary_RegistersGuardSqlPassAfterStorage() {
+        IDomainLibrary[] libraries = [
+            new PersistenceEmitLibrary(),
+            new SqliteLibrary(),
+            new SqlServerLibrary(),
+            new MySqlLibrary(),
+        ];
+        foreach (var library in libraries) {
+            var session = SessionBuilder.CreateEmpty()
+                .WithHostTargetTypeSystem(CSharpTypeSystem.Shared)
+                .LoadCore()
+                .Load(library)
+                .Build();
+            var names = session.Analyzers.Select(a => a.PassName).ToList();
+            await Assert.That(names.Contains(GuardSqlPass.Id)).IsTrue()
+                .Because($"{library.Id} must register GuardSqlPass");
+            await Assert.That(names.IndexOf(GuardSqlPass.Id)).IsGreaterThan(names.IndexOf(StoragePass.Id))
+                .Because($"{library.Id} GuardSqlPass runs after StoragePass");
+        }
     }
 
     private static int Index(AnalysisResult analysis, string id) {

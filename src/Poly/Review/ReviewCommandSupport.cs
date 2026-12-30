@@ -25,7 +25,16 @@ internal sealed record ReviewOutlineItem(
     IReadOnlyList<string>? SubscriberSteps = null,
     string? ProducerAggregateRoot = null,
     bool? CrossesAggregateBoundary = null,
-    IReadOnlyList<string>? CrossAggregateWrites = null);
+    IReadOnlyList<string>? CrossAggregateWrites = null,
+    string? SiteKind = null,
+    string? EntityName = null,
+    string? ActionName = null,
+    string? StageName = null,
+    string? GuardName = null,
+    string? FactName = null,
+    string? ElementPath = null,
+    string? ReasonKind = null,
+    string? Message = null);
 
 internal static class ReviewCommandSupport {
     internal const string TextFormat = "text";
@@ -70,6 +79,15 @@ internal static class ReviewCommandSupport {
             requiresCycleBackstop = item.RequiresCycleBackstop,
             cycleTerminationProven = item.CycleTerminationProven,
             subscriberSteps = item.SubscriberSteps,
+            siteKind = item.SiteKind,
+            entityName = item.EntityName,
+            actionName = item.ActionName,
+            stageName = item.StageName,
+            guardName = item.GuardName,
+            factName = item.FactName,
+            elementPath = item.ElementPath,
+            reasonKind = item.ReasonKind,
+            message = item.Message,
         });
         return JsonSerializer.Serialize(json, OutlineJsonOptions) + "\n";
     }

@@ -1,4 +1,5 @@
 using Poly.AbstractSyntax;
+using Poly.Introspection.CommonLanguageRuntime;
 
 namespace Poly.AbstractSyntax.Analysis;
 
@@ -52,8 +53,8 @@ public static class NodeMetadataRequirementExtensions {
 
 internal static class MetadataRequirements {
     internal static InvalidOperationException MissingNode<TMetadata>(Node node) where TMetadata : class, IAnalysisMetadata =>
-        new($"Required metadata '{typeof(TMetadata).Name}' is missing for node '{node.GetType().Name}'.");
+        new($"Required metadata '{ClrTypeNames.SimpleName<TMetadata>()}' is missing for node '{node.GetType().Name}'.");
 
     internal static InvalidOperationException MissingModule<TMetadata>() where TMetadata : class, IAnalysisMetadata =>
-        new($"Required module metadata '{typeof(TMetadata).Name}' is missing.");
+        new($"Required module metadata '{ClrTypeNames.SimpleName<TMetadata>()}' is missing.");
 }

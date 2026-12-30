@@ -260,3 +260,5 @@ static Poly.Diagnostics.PolyTracing.StartRoot(string! prefix, string! name, stri
 static Poly.Diagnostics.PolyTracing.RecordError(System.Diagnostics.Activity? activity, string? description = null) -> void
 static Poly.Diagnostics.PolyTracing.RecordException(System.Diagnostics.Activity? activity, System.Exception! exception) -> void
 static Poly.Diagnostics.PolyTracing.EmitPassSpans(System.Diagnostics.Activity? parent, string! name, System.Collections.Generic.IEnumerable<(string! PassName, System.TimeSpan Elapsed)>! passes, string? domain = null) -> void
+Poly.Introspection.CommonLanguageRuntime.ClrTypeNames
+static Poly.Introspection.CommonLanguageRuntime.ClrTypeNames.SimpleName<T>() -> string!

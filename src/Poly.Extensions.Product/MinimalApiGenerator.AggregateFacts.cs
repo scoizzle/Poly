@@ -5,6 +5,7 @@ using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Meaning;
 using Poly.DomainModeling.Ontology;
 using Poly.Extensions.CSharp;
+using Poly.Extensions.Storage;
 using Poly.Interpretation;
 
 using Action = Poly.DomainModeling.Ontology.Action;
@@ -43,11 +44,10 @@ public sealed partial class MinimalApiGenerator {
             return null;
         var factsTypeName = resolvedFactsTypeName;
         var candidates = _analysis.RequireActionEntryPlan(definition).AggregateCandidates;
-        var parameterEntities = ParameterEntitiesOf(definition);
+        var actionPlan = RequireGuardSqlActionPlan(entity, definition);
         var usedNames = GuardLocalNames(definition, reservedNames);
-        var normalized = new List<NormalizedDateTimeParameter>();
-        var parameterValues = BuildPolicyParameterValues(definition, parameterEntities, usedNames, normalized);
-        var subject = new Variable("x");
+        var render = BuildGuardRenderContext(actionPlan, usedNames);
+        var normalized = render.NormalizedDateTimes.ToList();
         var facts = new List<HandlerFact>();
         var decided = new HashSet<DomainExpression>(Poly.Interpretation.ReferenceEqualityComparer.Instance);
         foreach (var fact in candidates) {
@@ -56,14 +56,14 @@ public sealed partial class MinimalApiGenerator {
                 continue;
             if (typeReference is null)
                 return null;
-            var translated = fact.Kind == ActionAggregateFactKind.ReferenceScalar
-                ? TryTranslateReferenceFact(entity, subject, fact, parameterValues, parameterEntities)
-                : TryTranslateGuardValue(entity, subject, fact.Expression, parameterValues, parameterEntities);
-            if (translated is not { } value
-                || value.Nullable
+            var factPlan = actionPlan.FindFact(fact);
+            if (factPlan?.Value is not { } published || factPlan.Refusal is not null)
+                return null;
+            var value = published with { Node = render.Render(published.Node) };
+            if (value.Nullable
                 || value.Kind != (fact.Kind is ActionAggregateFactKind.Count or ActionAggregateFactKind.Sum
-                    ? SqlValueKind.Integer
-                    : SqlValueKind.Boolean))
+                    ? SqlGuardValueKind.Integer
+                    : SqlGuardValueKind.Boolean))
                 return null;
             facts.Add(new HandlerFact(propertyName, typeReference, value.Node,
                 DomainTypeMapping.ToPascalCase(fact.RelationshipName)));
@@ -132,42 +132,6 @@ public sealed partial class MinimalApiGenerator {
             };
         }
         return fallback;
-    }
-
-    private SqlValue? TryTranslateReferenceFact(Entity rootEntity, Node rootSubject, ActionAggregateFact fact,
-        IReadOnlyDictionary<string, SqlValue> parameterValues,
-        IReadOnlyDictionary<string, Entity> parameterEntities) {
-        var relationship = rootEntity.Navigations.FirstOrDefault(navigation =>
-            string.Equals(navigation.Name, fact.RelationshipName, StringComparison.Ordinal));
-        var target = relationship is null
-            ? null
-            : _domain.Types.OfType<Entity>().FirstOrDefault(candidate =>
-                string.Equals(candidate.Name, relationship.Target.TypeName, StringComparison.Ordinal));
-        if (target is null || fact.ReferenceMember is null)
-            return null;
-        var subject = new Member(rootSubject, DomainTypeMapping.ToPascalCase(fact.RelationshipName));
-        DomainExpression expression;
-        if (fact.ReferenceIsPolicy) {
-            var policy = target.Policies.Concat(target.Stages.SelectMany(stage => stage.Policies))
-                .FirstOrDefault(candidate => string.Equals(candidate.Name, fact.ReferenceMember, StringComparison.Ordinal));
-            if (policy is null)
-                return null;
-            expression = policy.Expression;
-        }
-        else {
-            expression = new PropertyAccess(fact.ReferenceMember);
-        }
-        return TryTranslateGuardValue(target, subject, expression, parameterValues, parameterEntities);
-    }
-
-    private Dictionary<string, Entity> ParameterEntitiesOf(Action definition) {
-        var parameterEntities = new Dictionary<string, Entity>(StringComparer.Ordinal);
-        foreach (var parameter in definition.Parameters) {
-            if (_domain.Types.OfType<Entity>().FirstOrDefault(e =>
-                    string.Equals(e.Name, parameter.Type.TypeName, StringComparison.Ordinal)) is { } parameterEntity)
-                parameterEntities[parameter.Name] = parameterEntity;
-        }
-        return parameterEntities;
     }
 
     /// <summary>The names a guard query's normalized locals avoid: every one derives the same local for a parameter.</summary>

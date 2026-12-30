@@ -77,10 +77,13 @@ public sealed class GeneratedTracingCodegenTests {
                 .Any(ancestor => ancestor is LambdaExpressionSyntax));
 
     private static async Task AssertWrappedReturns(MethodDeclarationSyntax method) {
-        await Assert.That(method.ToString()).Contains("PolyRuntimeTracing.Complete(__activity, __ex);");
-        await Assert.That(method.ToString()).Contains("throw;");
+        var text = method.ToString();
+        await Assert.That(text).Contains("using var __activity = PolyRuntimeTracing.");
+        await Assert.That(text.Split("using var __activity").Length - 1).IsEqualTo(1);
+        await Assert.That(text).DoesNotContain("catch (");
+        await Assert.That(text).DoesNotContain("PolyRuntimeTracing.Complete(__activity");
         foreach (var ret in OuterReturns(method)) {
-            await Assert.That(ret.Expression?.ToString() ?? "").Contains("PolyRuntimeTracing.Complete(__activity,");
+            await Assert.That(ret.Expression?.ToString() ?? "").StartsWith("__activity.Complete(");
         }
     }
 
@@ -90,27 +93,27 @@ public sealed class GeneratedTracingCodegenTests {
         var create = Methods(handlers, "CreateAsync").Single(method =>
             method.Ancestors().OfType<ClassDeclarationSyntax>().Single().Identifier.ValueText == "ItemActions");
         await Assert.That(create.ToString()).Contains(
-            """PolyRuntimeTracing.StartAction("Shop", "Item", "Create")""");
+            """PolyRuntimeTracing.StartAction("Shop", "Item", "Create", ct)""");
         await AssertWrappedReturns(create);
 
         var publish = Methods(handlers, "PublishAsync").Single(method =>
             method.Ancestors().OfType<ClassDeclarationSyntax>().Single().Identifier.ValueText == "ItemActions");
         await Assert.That(publish.ToString()).Contains(
-            """PolyRuntimeTracing.StartAction("Shop", "Item", "Publish")""");
+            """PolyRuntimeTracing.StartAction("Shop", "Item", "Publish", ct)""");
         await AssertWrappedReturns(publish);
 
         var rename = Methods(handlers, "RenameAsync").Single(method =>
             method.Ancestors().OfType<ClassDeclarationSyntax>().Single().Identifier.ValueText == "ItemActions");
         await Assert.That(rename.ToString()).Contains(
-            """PolyRuntimeTracing.StartAction("Shop", "Item", "Rename")""");
+            """PolyRuntimeTracing.StartAction("Shop", "Item", "Rename", ct)""");
         await AssertWrappedReturns(rename);
 
         // The missing-row return is an early failure path and must still complete the span.
         var failureReturn = OuterReturns(publish)
             .Single(ret => (ret.Expression?.ToString() ?? "").Contains("DomainFailure.MissingTarget"));
         await Assert.That(failureReturn.Expression!.ToString())
-            .StartsWith("PolyRuntimeTracing.Complete(__activity, DomainResult.Failure(DomainFailure.MissingTarget(")
-            .Because("early failure returns must carry the outcome to PolyRuntimeTracing.Complete");
+            .StartsWith("__activity.Complete(DomainResult.Failure(DomainFailure.MissingTarget(")
+            .Because("early failure returns must carry the outcome to __activity.Complete");
     }
 
     [Test]
@@ -119,15 +122,16 @@ public sealed class GeneratedTracingCodegenTests {
         var apply = ApplyMethod(handlers);
         var text = apply.ToString();
         await Assert.That(text).Contains("""PolyRuntimeTracing.StartSubscription("Shop", "Tracker", "sub:""");
-        await Assert.That(text).Contains("PolyRuntimeTracing.Complete(__activity, __ex);");
-        await Assert.That(text).Contains("throw;");
+        await Assert.That(text).Contains("using var __activity = PolyRuntimeTracing.StartSubscription(");
+        await Assert.That(text).DoesNotContain("catch (");
+        await Assert.That(text).DoesNotContain("PolyRuntimeTracing.Complete(__activity");
         await Assert.That(OuterReturns(apply).Any()).IsTrue();
         foreach (var ret in OuterReturns(apply))
-            await Assert.That(ret.Expression?.ToString() ?? "").Contains("PolyRuntimeTracing.Complete(__activity,");
+            await Assert.That(ret.Expression?.ToString() ?? "").StartsWith("__activity.Complete(");
     }
 
     [Test]
-    public async Task HandlerSupportSaveMethods_TraceCommitSpansAndRethrowExceptions() {
+    public async Task HandlerSupportSaveMethods_TraceCommitSpansAndCompleteReturn() {
         var handlers = RenderHandlers(Fixture);
         var root = CSharpSyntaxTree.ParseText(handlers).GetRoot();
         var support = root.DescendantNodes().OfType<ClassDeclarationSyntax>()
@@ -139,12 +143,15 @@ public sealed class GeneratedTracingCodegenTests {
 
         foreach (var method in new[] { saveAsync, save }) {
             var text = method.ToString();
-            await Assert.That(text).Contains("""PolyRuntimeTracing.StartCommit("Shop", entity)""");
-            await Assert.That(text).Contains("PolyRuntimeTracing.Complete(__activity, __failure);");
-            await Assert.That(text).Contains("PolyRuntimeTracing.Complete(__activity, __ex);");
-            await Assert.That(text).Contains("throw;");
-            await Assert.That(text).Contains("return __failure;");
+            await Assert.That(text).Contains("""PolyRuntimeTracing.StartCommit("Shop", entity""");
+            await Assert.That(text).Contains("using var __activity = PolyRuntimeTracing.StartCommit(");
+            await Assert.That(text.Split("using var __activity").Length - 1).IsEqualTo(1);
+            await Assert.That(text).Contains("return __activity.Complete(");
+            await Assert.That(text).DoesNotContain("catch (");
+            await Assert.That(text).DoesNotContain("PolyRuntimeTracing.Complete(__activity");
         }
+        await Assert.That(saveAsync.ToString()).Contains("""PolyRuntimeTracing.StartCommit("Shop", entity, ct)""");
+        await Assert.That(save.ToString()).Contains("""PolyRuntimeTracing.StartCommit("Shop", entity)""");
         var saveAsyncText = saveAsync.ToString();
         await Assert.That(saveAsync.Modifiers.Any(SyntaxKind.AsyncKeyword)).IsTrue();
         await Assert.That(saveAsyncText).Contains("await PolyRuntimeStorage.SaveAsync(");

@@ -21,25 +21,15 @@ internal sealed class ProductActions
 
     public async Task<DomainResult<Product>> CreateAsync(string sku, string name, decimal listPrice, CancellationToken ct = default)
     {
-        using (var __activity = PolyRuntimeTracing.StartAction("Crm", "Product", "Create"))
+        using var __activity = PolyRuntimeTracing.StartAction("Crm", "Product", "Create", ct);
+        var result = Product.Create(sku!, name!, listPrice);
+        if (!result.IsSuccess)
         {
-            try
-            {
-                var result = Product.Create(sku!, name!, listPrice);
-                if (!result.IsSuccess)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, result);
-                }
-                _db.Products.Add(result.Value);
-                var failure = await CrmHandlerSupport.SaveAsync(_db, "Product", result.Value.Sku, ct).ConfigureAwait(false);
-                return PolyRuntimeTracing.Complete(__activity, (failure == null ? result : DomainResult<Product>.Failure(failure)));
-            }
-            catch (System.Exception __ex)
-            {
-                PolyRuntimeTracing.Complete(__activity, __ex);
-                throw;
-            }
+            return __activity.Complete(result);
         }
+        _db.Products.Add(result.Value);
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Product", result.Value.Sku, ct).ConfigureAwait(false);
+        return __activity.Complete((failure == null ? result : DomainResult<Product>.Failure(failure)));
     }
 }
 
@@ -54,86 +44,56 @@ internal sealed class LeadActions
 
     public async Task<DomainResult<Lead>> CreateAsync(string name, string email, string company, int? accountId, CancellationToken ct = default)
     {
-        using (var __activity = PolyRuntimeTracing.StartAction("Crm", "Lead", "Create"))
+        using var __activity = PolyRuntimeTracing.StartAction("Crm", "Lead", "Create", ct);
+        var account = (accountId == null ? null : await _db.Accounts.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == accountId, ct).ConfigureAwait(false));
+        if (accountId != null && account == null)
         {
-            try
-            {
-                var account = (accountId == null ? null : await _db.Accounts.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == accountId, ct).ConfigureAwait(false));
-                if (accountId != null && account == null)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, DomainResult<Lead>.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id")));
-                }
-                var result = Lead.Create(name!, email!, company!, account);
-                if (!result.IsSuccess)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, result);
-                }
-                _db.Leads.Add(result.Value);
-                var failure = await CrmHandlerSupport.SaveAsync(_db, "Lead", result.Value.Email, ct).ConfigureAwait(false);
-                return PolyRuntimeTracing.Complete(__activity, (failure == null ? result : DomainResult<Lead>.Failure(failure)));
-            }
-            catch (System.Exception __ex)
-            {
-                PolyRuntimeTracing.Complete(__activity, __ex);
-                throw;
-            }
+            return __activity.Complete(DomainResult<Lead>.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id")));
         }
+        var result = Lead.Create(name!, email!, company!, account);
+        if (!result.IsSuccess)
+        {
+            return __activity.Complete(result);
+        }
+        _db.Leads.Add(result.Value);
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Lead", result.Value.Email, ct).ConfigureAwait(false);
+        return __activity.Complete((failure == null ? result : DomainResult<Lead>.Failure(failure)));
     }
 
     public async Task<DomainResult> ConvertAsync(string email, CancellationToken ct = default)
     {
-        using (var __activity = PolyRuntimeTracing.StartAction("Crm", "Lead", "Convert"))
+        using var __activity = PolyRuntimeTracing.StartAction("Crm", "Lead", "Convert", ct);
+        var entity = await _db.Leads.Include(x => x.Account).SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
+        if (entity == null)
         {
-            try
-            {
-                var entity = await _db.Leads.Include(x => x.Account).SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
-                if (entity == null)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, DomainResult.Failure(DomainFailure.MissingTarget("Lead not found.", "Lead.email")));
-                }
-                var result = entity.Convert();
-                if (!result.IsSuccess)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, result);
-                }
-                _db.Entry(entity).State = EntityState.Modified;
-                var failure = await CrmHandlerSupport.SaveAsync(_db, "Lead", email, ct).ConfigureAwait(false);
-                return PolyRuntimeTracing.Complete(__activity, (failure == null ? result : DomainResult.Failure(failure)));
-            }
-            catch (System.Exception __ex)
-            {
-                PolyRuntimeTracing.Complete(__activity, __ex);
-                throw;
-            }
+            return __activity.Complete(DomainResult.Failure(DomainFailure.MissingTarget("Lead not found.", "Lead.email")));
         }
+        var result = entity.Convert();
+        if (!result.IsSuccess)
+        {
+            return __activity.Complete(result);
+        }
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Lead", email, ct).ConfigureAwait(false);
+        return __activity.Complete((failure == null ? result : DomainResult.Failure(failure)));
     }
 
     public async Task<DomainResult> DisqualifyAsync(string email, CancellationToken ct = default)
     {
-        using (var __activity = PolyRuntimeTracing.StartAction("Crm", "Lead", "Disqualify"))
+        using var __activity = PolyRuntimeTracing.StartAction("Crm", "Lead", "Disqualify", ct);
+        var entity = await _db.Leads.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
+        if (entity == null)
         {
-            try
-            {
-                var entity = await _db.Leads.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
-                if (entity == null)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, DomainResult.Failure(DomainFailure.MissingTarget("Lead not found.", "Lead.email")));
-                }
-                var result = entity.Disqualify();
-                if (!result.IsSuccess)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, result);
-                }
-                _db.Entry(entity).State = EntityState.Modified;
-                var failure = await CrmHandlerSupport.SaveAsync(_db, "Lead", email, ct).ConfigureAwait(false);
-                return PolyRuntimeTracing.Complete(__activity, (failure == null ? result : DomainResult.Failure(failure)));
-            }
-            catch (System.Exception __ex)
-            {
-                PolyRuntimeTracing.Complete(__activity, __ex);
-                throw;
-            }
+            return __activity.Complete(DomainResult.Failure(DomainFailure.MissingTarget("Lead not found.", "Lead.email")));
         }
+        var result = entity.Disqualify();
+        if (!result.IsSuccess)
+        {
+            return __activity.Complete(result);
+        }
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Lead", email, ct).ConfigureAwait(false);
+        return __activity.Complete((failure == null ? result : DomainResult.Failure(failure)));
     }
 }
 
@@ -168,261 +128,181 @@ internal sealed class AccountActions
 
     public async Task<DomainResult<Account>> CreateAsync(string name, Industry industry, int? parentId, long? wonCount, decimal? openPipeline, int? hqId, long? closedTickets, CancellationToken ct = default)
     {
-        using (var __activity = PolyRuntimeTracing.StartAction("Crm", "Account", "Create"))
+        using var __activity = PolyRuntimeTracing.StartAction("Crm", "Account", "Create", ct);
+        var parent = (parentId == null ? null : await _db.Accounts.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == parentId, ct).ConfigureAwait(false));
+        if (parentId != null && parent == null)
         {
-            try
-            {
-                var parent = (parentId == null ? null : await _db.Accounts.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == parentId, ct).ConfigureAwait(false));
-                if (parentId != null && parent == null)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, DomainResult<Account>.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id")));
-                }
-                var hq = (hqId == null ? null : await _db.Sites.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == hqId, ct).ConfigureAwait(false));
-                if (hqId != null && hq == null)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, DomainResult<Account>.Failure(DomainFailure.MissingTarget("Site not found.", "Site.id")));
-                }
-                var result = Account.Create(name!, industry, parent, wonCount, openPipeline, hq, closedTickets);
-                if (!result.IsSuccess)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, result);
-                }
-                _db.Accounts.Add(result.Value);
-                var failure = await CrmHandlerSupport.SaveAsync(_db, "Account", result.Value, ct).ConfigureAwait(false);
-                return PolyRuntimeTracing.Complete(__activity, (failure == null ? result : DomainResult<Account>.Failure(failure)));
-            }
-            catch (System.Exception __ex)
-            {
-                PolyRuntimeTracing.Complete(__activity, __ex);
-                throw;
-            }
+            return __activity.Complete(DomainResult<Account>.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id")));
         }
+        var hq = (hqId == null ? null : await _db.Sites.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == hqId, ct).ConfigureAwait(false));
+        if (hqId != null && hq == null)
+        {
+            return __activity.Complete(DomainResult<Account>.Failure(DomainFailure.MissingTarget("Site not found.", "Site.id")));
+        }
+        var result = Account.Create(name!, industry, parent, wonCount, openPipeline, hq, closedTickets);
+        if (!result.IsSuccess)
+        {
+            return __activity.Complete(result);
+        }
+        _db.Accounts.Add(result.Value);
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Account", result.Value, ct).ConfigureAwait(false);
+        return __activity.Complete((failure == null ? result : DomainResult<Account>.Failure(failure)));
     }
 
     public async Task<DomainResult<Site>> PlaceHqAsync(int id, string city, string region, CancellationToken ct = default)
     {
-        using (var __activity = PolyRuntimeTracing.StartAction("Crm", "Account", "PlaceHq"))
+        using var __activity = PolyRuntimeTracing.StartAction("Crm", "Account", "PlaceHq", ct);
+        var validationFailure = Account.__ValidatePlaceHq(city, region);
+        if (validationFailure != null)
         {
-            try
-            {
-                var validationFailure = Account.__ValidatePlaceHq(city, region);
-                if (validationFailure != null)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, DomainResult<Site>.Failure(validationFailure));
-                }
-                var entity = await _db.Accounts.Include(x => x.Hq).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
-                if (entity == null)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, DomainResult<Site>.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id")));
-                }
-                var result = entity.PlaceHq(city, region);
-                if (!result.IsSuccess)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, result);
-                }
-                _db.Entry(entity).State = EntityState.Modified;
-                var failure = await CrmHandlerSupport.SaveAsync(_db, "Account", id, ct).ConfigureAwait(false);
-                return PolyRuntimeTracing.Complete(__activity, (failure == null ? result : DomainResult<Site>.Failure(failure)));
-            }
-            catch (System.Exception __ex)
-            {
-                PolyRuntimeTracing.Complete(__activity, __ex);
-                throw;
-            }
+            return __activity.Complete(DomainResult<Site>.Failure(validationFailure));
         }
+        var entity = await _db.Accounts.Include(x => x.Hq).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        if (entity == null)
+        {
+            return __activity.Complete(DomainResult<Site>.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id")));
+        }
+        var result = entity.PlaceHq(city, region);
+        if (!result.IsSuccess)
+        {
+            return __activity.Complete(result);
+        }
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Account", id, ct).ConfigureAwait(false);
+        return __activity.Complete((failure == null ? result : DomainResult<Site>.Failure(failure)));
     }
 
     public async Task<DomainResult<Contact>> AddContactAsync(int id, string name, string email, CancellationToken ct = default)
     {
-        using (var __activity = PolyRuntimeTracing.StartAction("Crm", "Account", "AddContact"))
+        using var __activity = PolyRuntimeTracing.StartAction("Crm", "Account", "AddContact", ct);
+        var validationFailure = Account.__ValidateAddContact(name, email);
+        if (validationFailure != null)
         {
-            try
-            {
-                var validationFailure = Account.__ValidateAddContact(name, email);
-                if (validationFailure != null)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, DomainResult<Contact>.Failure(validationFailure));
-                }
-                var entity = await _db.Accounts.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
-                if (entity == null)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, DomainResult<Contact>.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id")));
-                }
-                var result = entity.AddContact(name, email);
-                if (!result.IsSuccess)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, result);
-                }
-                _db.Entry(entity).State = EntityState.Modified;
-                var failure = await CrmHandlerSupport.SaveAsync(_db, "Account", id, ct).ConfigureAwait(false);
-                return PolyRuntimeTracing.Complete(__activity, (failure == null ? result : DomainResult<Contact>.Failure(failure)));
-            }
-            catch (System.Exception __ex)
-            {
-                PolyRuntimeTracing.Complete(__activity, __ex);
-                throw;
-            }
+            return __activity.Complete(DomainResult<Contact>.Failure(validationFailure));
         }
+        var entity = await _db.Accounts.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        if (entity == null)
+        {
+            return __activity.Complete(DomainResult<Contact>.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id")));
+        }
+        var result = entity.AddContact(name, email);
+        if (!result.IsSuccess)
+        {
+            return __activity.Complete(result);
+        }
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Account", id, ct).ConfigureAwait(false);
+        return __activity.Complete((failure == null ? result : DomainResult<Contact>.Failure(failure)));
     }
 
     public async Task<DomainResult<Contact>> ConvertLeadAsync(int id, string? leadId, CancellationToken ct = default)
     {
-        using (var __activity = PolyRuntimeTracing.StartAction("Crm", "Account", "ConvertLead"))
+        using var __activity = PolyRuntimeTracing.StartAction("Crm", "Account", "ConvertLead", ct);
+        var validationFailure = Account.__ValidateConvertLead(leadId);
+        if (validationFailure != null)
         {
-            try
-            {
-                var validationFailure = Account.__ValidateConvertLead(leadId);
-                if (validationFailure != null)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, DomainResult<Contact>.Failure(validationFailure));
-                }
-                var lead = await _db.Leads.SingleOrDefaultAsync(x => x.Email == leadId, ct).ConfigureAwait(false);
-                if (lead == null)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, DomainResult<Contact>.Failure(DomainFailure.MissingTarget("Lead not found.", "Lead.email")));
-                }
-                var entity = await _db.Accounts.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
-                if (entity == null)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, DomainResult<Contact>.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id")));
-                }
-                var result = entity.ConvertLead(lead);
-                if (!result.IsSuccess)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, result);
-                }
-                _db.Entry(entity).State = EntityState.Modified;
-                var failure = await CrmHandlerSupport.SaveAsync(_db, "Account", id, ct).ConfigureAwait(false);
-                return PolyRuntimeTracing.Complete(__activity, (failure == null ? result : DomainResult<Contact>.Failure(failure)));
-            }
-            catch (System.Exception __ex)
-            {
-                PolyRuntimeTracing.Complete(__activity, __ex);
-                throw;
-            }
+            return __activity.Complete(DomainResult<Contact>.Failure(validationFailure));
         }
+        var lead = await _db.Leads.SingleOrDefaultAsync(x => x.Email == leadId, ct).ConfigureAwait(false);
+        if (lead == null)
+        {
+            return __activity.Complete(DomainResult<Contact>.Failure(DomainFailure.MissingTarget("Lead not found.", "Lead.email")));
+        }
+        var entity = await _db.Accounts.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        if (entity == null)
+        {
+            return __activity.Complete(DomainResult<Contact>.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id")));
+        }
+        var result = entity.ConvertLead(lead);
+        if (!result.IsSuccess)
+        {
+            return __activity.Complete(result);
+        }
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Account", id, ct).ConfigureAwait(false);
+        return __activity.Complete((failure == null ? result : DomainResult<Contact>.Failure(failure)));
     }
 
     public async Task<DomainResult<Opportunity>> OpenDealAsync(int id, string title, long amount, CancellationToken ct = default)
     {
-        using (var __activity = PolyRuntimeTracing.StartAction("Crm", "Account", "OpenDeal"))
+        using var __activity = PolyRuntimeTracing.StartAction("Crm", "Account", "OpenDeal", ct);
+        var validationFailure = Account.__ValidateOpenDeal(title);
+        if (validationFailure != null)
         {
-            try
-            {
-                var validationFailure = Account.__ValidateOpenDeal(title);
-                if (validationFailure != null)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, DomainResult<Opportunity>.Failure(validationFailure));
-                }
-                var entity = await _db.Accounts.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
-                if (entity == null)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, DomainResult<Opportunity>.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id")));
-                }
-                var result = entity.OpenDeal(title, amount);
-                if (!result.IsSuccess)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, result);
-                }
-                _db.Entry(entity).State = EntityState.Modified;
-                var failure = await CrmHandlerSupport.SaveAsync(_db, "Account", id, ct).ConfigureAwait(false);
-                return PolyRuntimeTracing.Complete(__activity, (failure == null ? result : DomainResult<Opportunity>.Failure(failure)));
-            }
-            catch (System.Exception __ex)
-            {
-                PolyRuntimeTracing.Complete(__activity, __ex);
-                throw;
-            }
+            return __activity.Complete(DomainResult<Opportunity>.Failure(validationFailure));
         }
+        var entity = await _db.Accounts.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        if (entity == null)
+        {
+            return __activity.Complete(DomainResult<Opportunity>.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id")));
+        }
+        var result = entity.OpenDeal(title, amount);
+        if (!result.IsSuccess)
+        {
+            return __activity.Complete(result);
+        }
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Account", id, ct).ConfigureAwait(false);
+        return __activity.Complete((failure == null ? result : DomainResult<Opportunity>.Failure(failure)));
     }
 
     public async Task<DomainResult> ArchiveAsync(int id, CancellationToken ct = default)
     {
-        using (var __activity = PolyRuntimeTracing.StartAction("Crm", "Account", "Archive"))
+        using var __activity = PolyRuntimeTracing.StartAction("Crm", "Account", "Archive", ct);
+        var entity = await _db.Accounts.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        if (entity == null)
         {
-            try
-            {
-                var entity = await _db.Accounts.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
-                if (entity == null)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, DomainResult.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id")));
-                }
-                var result = entity.Archive();
-                if (!result.IsSuccess)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, result);
-                }
-                _db.Entry(entity).State = EntityState.Modified;
-                var failure = await CrmHandlerSupport.SaveAsync(_db, "Account", id, ct).ConfigureAwait(false);
-                return PolyRuntimeTracing.Complete(__activity, (failure == null ? result : DomainResult.Failure(failure)));
-            }
-            catch (System.Exception __ex)
-            {
-                PolyRuntimeTracing.Complete(__activity, __ex);
-                throw;
-            }
+            return __activity.Complete(DomainResult.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id")));
         }
+        var result = entity.Archive();
+        if (!result.IsSuccess)
+        {
+            return __activity.Complete(result);
+        }
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Account", id, ct).ConfigureAwait(false);
+        return __activity.Complete((failure == null ? result : DomainResult.Failure(failure)));
     }
 
     public async Task<DomainResult<Ticket>> OpenTicketAsync(int id, string subject, CancellationToken ct = default)
     {
-        using (var __activity = PolyRuntimeTracing.StartAction("Crm", "Account", "OpenTicket"))
+        using var __activity = PolyRuntimeTracing.StartAction("Crm", "Account", "OpenTicket", ct);
+        var validationFailure = Account.__ValidateOpenTicket(subject);
+        if (validationFailure != null)
         {
-            try
-            {
-                var validationFailure = Account.__ValidateOpenTicket(subject);
-                if (validationFailure != null)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, DomainResult<Ticket>.Failure(validationFailure));
-                }
-                var entity = await _db.Accounts.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
-                if (entity == null)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, DomainResult<Ticket>.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id")));
-                }
-                var result = entity.OpenTicket(subject);
-                if (!result.IsSuccess)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, result);
-                }
-                _db.Entry(entity).State = EntityState.Modified;
-                var failure = await CrmHandlerSupport.SaveAsync(_db, "Account", id, ct).ConfigureAwait(false);
-                return PolyRuntimeTracing.Complete(__activity, (failure == null ? result : DomainResult<Ticket>.Failure(failure)));
-            }
-            catch (System.Exception __ex)
-            {
-                PolyRuntimeTracing.Complete(__activity, __ex);
-                throw;
-            }
+            return __activity.Complete(DomainResult<Ticket>.Failure(validationFailure));
         }
+        var entity = await _db.Accounts.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        if (entity == null)
+        {
+            return __activity.Complete(DomainResult<Ticket>.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id")));
+        }
+        var result = entity.OpenTicket(subject);
+        if (!result.IsSuccess)
+        {
+            return __activity.Complete(result);
+        }
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Account", id, ct).ConfigureAwait(false);
+        return __activity.Complete((failure == null ? result : DomainResult<Ticket>.Failure(failure)));
     }
 
     public async Task<DomainResult> RestoreAsync(int id, CancellationToken ct = default)
     {
-        using (var __activity = PolyRuntimeTracing.StartAction("Crm", "Account", "Restore"))
+        using var __activity = PolyRuntimeTracing.StartAction("Crm", "Account", "Restore", ct);
+        var entity = await _db.Accounts.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        if (entity == null)
         {
-            try
-            {
-                var entity = await _db.Accounts.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
-                if (entity == null)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, DomainResult.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id")));
-                }
-                var result = entity.Restore();
-                if (!result.IsSuccess)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, result);
-                }
-                _db.Entry(entity).State = EntityState.Modified;
-                var failure = await CrmHandlerSupport.SaveAsync(_db, "Account", id, ct).ConfigureAwait(false);
-                return PolyRuntimeTracing.Complete(__activity, (failure == null ? result : DomainResult.Failure(failure)));
-            }
-            catch (System.Exception __ex)
-            {
-                PolyRuntimeTracing.Complete(__activity, __ex);
-                throw;
-            }
+            return __activity.Complete(DomainResult.Failure(DomainFailure.MissingTarget("Account not found.", "Account.id")));
         }
+        var result = entity.Restore();
+        if (!result.IsSuccess)
+        {
+            return __activity.Complete(result);
+        }
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Account", id, ct).ConfigureAwait(false);
+        return __activity.Complete((failure == null ? result : DomainResult.Failure(failure)));
     }
 }
 
@@ -467,58 +347,38 @@ internal sealed class ContactActions
 
     public async Task<DomainResult> RetireAsync(string email, CancellationToken ct = default)
     {
-        using (var __activity = PolyRuntimeTracing.StartAction("Crm", "Contact", "Retire"))
+        using var __activity = PolyRuntimeTracing.StartAction("Crm", "Contact", "Retire", ct);
+        var entity = await _db.Contacts.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
+        if (entity == null)
         {
-            try
-            {
-                var entity = await _db.Contacts.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
-                if (entity == null)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, DomainResult.Failure(DomainFailure.MissingTarget("Contact not found.", "Contact.email")));
-                }
-                var result = entity.Retire();
-                if (!result.IsSuccess)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, result);
-                }
-                _db.Entry(entity).State = EntityState.Modified;
-                var failure = await CrmHandlerSupport.SaveAsync(_db, "Contact", email, ct).ConfigureAwait(false);
-                return PolyRuntimeTracing.Complete(__activity, (failure == null ? result : DomainResult.Failure(failure)));
-            }
-            catch (System.Exception __ex)
-            {
-                PolyRuntimeTracing.Complete(__activity, __ex);
-                throw;
-            }
+            return __activity.Complete(DomainResult.Failure(DomainFailure.MissingTarget("Contact not found.", "Contact.email")));
         }
+        var result = entity.Retire();
+        if (!result.IsSuccess)
+        {
+            return __activity.Complete(result);
+        }
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Contact", email, ct).ConfigureAwait(false);
+        return __activity.Complete((failure == null ? result : DomainResult.Failure(failure)));
     }
 
     public async Task<DomainResult> ReactivateAsync(string email, CancellationToken ct = default)
     {
-        using (var __activity = PolyRuntimeTracing.StartAction("Crm", "Contact", "Reactivate"))
+        using var __activity = PolyRuntimeTracing.StartAction("Crm", "Contact", "Reactivate", ct);
+        var entity = await _db.Contacts.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
+        if (entity == null)
         {
-            try
-            {
-                var entity = await _db.Contacts.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
-                if (entity == null)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, DomainResult.Failure(DomainFailure.MissingTarget("Contact not found.", "Contact.email")));
-                }
-                var result = entity.Reactivate();
-                if (!result.IsSuccess)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, result);
-                }
-                _db.Entry(entity).State = EntityState.Modified;
-                var failure = await CrmHandlerSupport.SaveAsync(_db, "Contact", email, ct).ConfigureAwait(false);
-                return PolyRuntimeTracing.Complete(__activity, (failure == null ? result : DomainResult.Failure(failure)));
-            }
-            catch (System.Exception __ex)
-            {
-                PolyRuntimeTracing.Complete(__activity, __ex);
-                throw;
-            }
+            return __activity.Complete(DomainResult.Failure(DomainFailure.MissingTarget("Contact not found.", "Contact.email")));
         }
+        var result = entity.Reactivate();
+        if (!result.IsSuccess)
+        {
+            return __activity.Complete(result);
+        }
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Contact", email, ct).ConfigureAwait(false);
+        return __activity.Complete((failure == null ? result : DomainResult.Failure(failure)));
     }
 }
 
@@ -533,265 +393,175 @@ internal sealed class OpportunityActions
 
     public async Task<DomainResult> CompleteOpenWorkAsync(int id, CancellationToken ct = default)
     {
-        using (var __activity = PolyRuntimeTracing.StartAction("Crm", "Opportunity", "CompleteOpenWork"))
+        using var __activity = PolyRuntimeTracing.StartAction("Crm", "Opportunity", "CompleteOpenWork", ct);
+        var entity = await _db.Opportunities.Include(x => x.Activities).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        if (entity == null)
         {
-            try
-            {
-                var entity = await _db.Opportunities.Include(x => x.Activities).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
-                if (entity == null)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, DomainResult.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id")));
-                }
-                var result = entity.CompleteOpenWork();
-                if (!result.IsSuccess)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, result);
-                }
-                _db.Entry(entity).State = EntityState.Modified;
-                var failure = await CrmHandlerSupport.SaveAsync(_db, "Opportunity", id, ct).ConfigureAwait(false);
-                return PolyRuntimeTracing.Complete(__activity, (failure == null ? result : DomainResult.Failure(failure)));
-            }
-            catch (System.Exception __ex)
-            {
-                PolyRuntimeTracing.Complete(__activity, __ex);
-                throw;
-            }
+            return __activity.Complete(DomainResult.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id")));
         }
+        var result = entity.CompleteOpenWork();
+        if (!result.IsSuccess)
+        {
+            return __activity.Complete(result);
+        }
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Opportunity", id, ct).ConfigureAwait(false);
+        return __activity.Complete((failure == null ? result : DomainResult.Failure(failure)));
     }
 
     public async Task<DomainResult> ProposeAsync(int id, CancellationToken ct = default)
     {
-        using (var __activity = PolyRuntimeTracing.StartAction("Crm", "Opportunity", "Propose"))
+        using var __activity = PolyRuntimeTracing.StartAction("Crm", "Opportunity", "Propose", ct);
+        var entity = await _db.Opportunities.Include(x => x.Account).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        if (entity == null)
         {
-            try
-            {
-                var entity = await _db.Opportunities.Include(x => x.Account).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
-                if (entity == null)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, DomainResult.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id")));
-                }
-                var result = entity.Propose();
-                if (!result.IsSuccess)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, result);
-                }
-                _db.Entry(entity).State = EntityState.Modified;
-                var failure = await CrmHandlerSupport.SaveAsync(_db, "Opportunity", id, ct).ConfigureAwait(false);
-                return PolyRuntimeTracing.Complete(__activity, (failure == null ? result : DomainResult.Failure(failure)));
-            }
-            catch (System.Exception __ex)
-            {
-                PolyRuntimeTracing.Complete(__activity, __ex);
-                throw;
-            }
+            return __activity.Complete(DomainResult.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id")));
         }
+        var result = entity.Propose();
+        if (!result.IsSuccess)
+        {
+            return __activity.Complete(result);
+        }
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Opportunity", id, ct).ConfigureAwait(false);
+        return __activity.Complete((failure == null ? result : DomainResult.Failure(failure)));
     }
 
     public async Task<DomainResult> LoseAsync(int id, CancellationToken ct = default)
     {
-        using (var __activity = PolyRuntimeTracing.StartAction("Crm", "Opportunity", "Lose"))
+        using var __activity = PolyRuntimeTracing.StartAction("Crm", "Opportunity", "Lose", ct);
+        var entity = await _db.Opportunities.Include(x => x.Account).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        if (entity == null)
         {
-            try
-            {
-                var entity = await _db.Opportunities.Include(x => x.Account).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
-                if (entity == null)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, DomainResult.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id")));
-                }
-                var result = entity.Lose();
-                if (!result.IsSuccess)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, result);
-                }
-                _db.Entry(entity).State = EntityState.Modified;
-                var failure = await CrmHandlerSupport.SaveAsync(_db, "Opportunity", id, ct).ConfigureAwait(false);
-                return PolyRuntimeTracing.Complete(__activity, (failure == null ? result : DomainResult.Failure(failure)));
-            }
-            catch (System.Exception __ex)
-            {
-                PolyRuntimeTracing.Complete(__activity, __ex);
-                throw;
-            }
+            return __activity.Complete(DomainResult.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id")));
         }
+        var result = entity.Lose();
+        if (!result.IsSuccess)
+        {
+            return __activity.Complete(result);
+        }
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Opportunity", id, ct).ConfigureAwait(false);
+        return __activity.Complete((failure == null ? result : DomainResult.Failure(failure)));
     }
 
     public async Task<DomainResult<Activity>> LogAsync(int id, string subject, CancellationToken ct = default)
     {
-        using (var __activity = PolyRuntimeTracing.StartAction("Crm", "Opportunity", "Log"))
+        using var __activity = PolyRuntimeTracing.StartAction("Crm", "Opportunity", "Log", ct);
+        var entity = await _db.Opportunities.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        if (entity == null)
         {
-            try
-            {
-                var entity = await _db.Opportunities.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
-                if (entity == null)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, DomainResult<Activity>.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id")));
-                }
-                var result = entity.Log(subject);
-                if (!result.IsSuccess)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, result);
-                }
-                _db.Entry(entity).State = EntityState.Modified;
-                var failure = await CrmHandlerSupport.SaveAsync(_db, "Opportunity", id, ct).ConfigureAwait(false);
-                return PolyRuntimeTracing.Complete(__activity, (failure == null ? result : DomainResult<Activity>.Failure(failure)));
-            }
-            catch (System.Exception __ex)
-            {
-                PolyRuntimeTracing.Complete(__activity, __ex);
-                throw;
-            }
+            return __activity.Complete(DomainResult<Activity>.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id")));
         }
+        var result = entity.Log(subject);
+        if (!result.IsSuccess)
+        {
+            return __activity.Complete(result);
+        }
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Opportunity", id, ct).ConfigureAwait(false);
+        return __activity.Complete((failure == null ? result : DomainResult<Activity>.Failure(failure)));
     }
 
     public async Task<DomainResult<Line>> AddLineAsync(int id, string? skuId, long qty, CancellationToken ct = default)
     {
-        using (var __activity = PolyRuntimeTracing.StartAction("Crm", "Opportunity", "AddLine"))
+        using var __activity = PolyRuntimeTracing.StartAction("Crm", "Opportunity", "AddLine", ct);
+        var sku = await _db.Products.SingleOrDefaultAsync(x => x.Sku == skuId, ct).ConfigureAwait(false);
+        if (sku == null)
         {
-            try
-            {
-                var sku = await _db.Products.SingleOrDefaultAsync(x => x.Sku == skuId, ct).ConfigureAwait(false);
-                if (sku == null)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, DomainResult<Line>.Failure(DomainFailure.MissingTarget("Product not found.", "Product.sku")));
-                }
-                var entity = await _db.Opportunities.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
-                if (entity == null)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, DomainResult<Line>.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id")));
-                }
-                var result = entity.AddLine(sku, qty);
-                if (!result.IsSuccess)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, result);
-                }
-                _db.Entry(entity).State = EntityState.Modified;
-                var failure = await CrmHandlerSupport.SaveAsync(_db, "Opportunity", id, ct).ConfigureAwait(false);
-                return PolyRuntimeTracing.Complete(__activity, (failure == null ? result : DomainResult<Line>.Failure(failure)));
-            }
-            catch (System.Exception __ex)
-            {
-                PolyRuntimeTracing.Complete(__activity, __ex);
-                throw;
-            }
+            return __activity.Complete(DomainResult<Line>.Failure(DomainFailure.MissingTarget("Product not found.", "Product.sku")));
         }
+        var entity = await _db.Opportunities.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        if (entity == null)
+        {
+            return __activity.Complete(DomainResult<Line>.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id")));
+        }
+        var result = entity.AddLine(sku, qty);
+        if (!result.IsSuccess)
+        {
+            return __activity.Complete(result);
+        }
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Opportunity", id, ct).ConfigureAwait(false);
+        return __activity.Complete((failure == null ? result : DomainResult<Line>.Failure(failure)));
     }
 
     public async Task<DomainResult<Quote>> QuoteDealAsync(int id, CancellationToken ct = default)
     {
-        using (var __activity = PolyRuntimeTracing.StartAction("Crm", "Opportunity", "QuoteDeal"))
+        using var __activity = PolyRuntimeTracing.StartAction("Crm", "Opportunity", "QuoteDeal", ct);
+        var entity = await _db.Opportunities.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        if (entity == null)
         {
-            try
-            {
-                var entity = await _db.Opportunities.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
-                if (entity == null)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, DomainResult<Quote>.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id")));
-                }
-                var result = entity.QuoteDeal();
-                if (!result.IsSuccess)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, result);
-                }
-                _db.Entry(entity).State = EntityState.Modified;
-                var failure = await CrmHandlerSupport.SaveAsync(_db, "Opportunity", id, ct).ConfigureAwait(false);
-                return PolyRuntimeTracing.Complete(__activity, (failure == null ? result : DomainResult<Quote>.Failure(failure)));
-            }
-            catch (System.Exception __ex)
-            {
-                PolyRuntimeTracing.Complete(__activity, __ex);
-                throw;
-            }
+            return __activity.Complete(DomainResult<Quote>.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id")));
         }
+        var result = entity.QuoteDeal();
+        if (!result.IsSuccess)
+        {
+            return __activity.Complete(result);
+        }
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Opportunity", id, ct).ConfigureAwait(false);
+        return __activity.Complete((failure == null ? result : DomainResult<Quote>.Failure(failure)));
     }
 
     public async Task<DomainResult> CommitAsync(int id, CancellationToken ct = default)
     {
-        using (var __activity = PolyRuntimeTracing.StartAction("Crm", "Opportunity", "Commit"))
+        using var __activity = PolyRuntimeTracing.StartAction("Crm", "Opportunity", "Commit", ct);
+        var loaded = await _db.Opportunities.Where(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id).Select(x => new CommitLoad(x, x.Lines.Any())).SingleOrDefaultAsync(ct).ConfigureAwait(false);
+        if (loaded == null)
         {
-            try
-            {
-                var loaded = await _db.Opportunities.Where(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id).Select(x => new CommitLoad(x, x.Lines.Any())).SingleOrDefaultAsync(ct).ConfigureAwait(false);
-                if (loaded == null)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, DomainResult.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id")));
-                }
-                var entity = loaded.Entity;
-                var result = entity.__CommitWithFacts(new OpportunityCommitFacts(loaded.AnyLines));
-                if (!result.IsSuccess)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, result);
-                }
-                _db.Entry(entity).State = EntityState.Modified;
-                var failure = await CrmHandlerSupport.SaveAsync(_db, "Opportunity", id, ct).ConfigureAwait(false);
-                return PolyRuntimeTracing.Complete(__activity, (failure == null ? result : DomainResult.Failure(failure)));
-            }
-            catch (System.Exception __ex)
-            {
-                PolyRuntimeTracing.Complete(__activity, __ex);
-                throw;
-            }
+            return __activity.Complete(DomainResult.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id")));
         }
+        var entity = loaded.Entity;
+        var result = entity.__CommitWithFacts(new OpportunityCommitFacts(loaded.AnyLines));
+        if (!result.IsSuccess)
+        {
+            return __activity.Complete(result);
+        }
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Opportunity", id, ct).ConfigureAwait(false);
+        return __activity.Complete((failure == null ? result : DomainResult.Failure(failure)));
     }
 
     public async Task<DomainResult> WinAsync(int id, CancellationToken ct = default)
     {
-        using (var __activity = PolyRuntimeTracing.StartAction("Crm", "Opportunity", "Win"))
+        using var __activity = PolyRuntimeTracing.StartAction("Crm", "Opportunity", "Win", ct);
+        var entity = await _db.Opportunities.Include(x => x.Account).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        if (entity == null)
         {
-            try
-            {
-                var entity = await _db.Opportunities.Include(x => x.Account).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
-                if (entity == null)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, DomainResult.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id")));
-                }
-                var result = entity.Win();
-                if (!result.IsSuccess)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, result);
-                }
-                _db.Entry(entity).State = EntityState.Modified;
-                var failure = await CrmHandlerSupport.SaveAsync(_db, "Opportunity", id, ct).ConfigureAwait(false);
-                return PolyRuntimeTracing.Complete(__activity, (failure == null ? result : DomainResult.Failure(failure)));
-            }
-            catch (System.Exception __ex)
-            {
-                PolyRuntimeTracing.Complete(__activity, __ex);
-                throw;
-            }
+            return __activity.Complete(DomainResult.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id")));
         }
+        var result = entity.Win();
+        if (!result.IsSuccess)
+        {
+            return __activity.Complete(result);
+        }
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Opportunity", id, ct).ConfigureAwait(false);
+        return __activity.Complete((failure == null ? result : DomainResult.Failure(failure)));
     }
 
     public async Task<DomainResult> CaptureAsync(int id, ChargeRequest request, CancellationToken ct = default)
     {
-        using (var __activity = PolyRuntimeTracing.StartAction("Crm", "Opportunity", "Capture"))
+        using var __activity = PolyRuntimeTracing.StartAction("Crm", "Opportunity", "Capture", ct);
+        var validationFailure = Opportunity.__ValidateCapture(request);
+        if (validationFailure != null)
         {
-            try
-            {
-                var validationFailure = Opportunity.__ValidateCapture(request);
-                if (validationFailure != null)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, DomainResult.Failure(validationFailure));
-                }
-                var entity = await _db.Opportunities.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
-                if (entity == null)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, DomainResult.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id")));
-                }
-                var result = entity.Capture(request);
-                if (!result.IsSuccess)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, result);
-                }
-                _db.Entry(entity).State = EntityState.Modified;
-                var failure = await CrmHandlerSupport.SaveAsync(_db, "Opportunity", id, ct).ConfigureAwait(false);
-                return PolyRuntimeTracing.Complete(__activity, (failure == null ? result : DomainResult.Failure(failure)));
-            }
-            catch (System.Exception __ex)
-            {
-                PolyRuntimeTracing.Complete(__activity, __ex);
-                throw;
-            }
+            return __activity.Complete(DomainResult.Failure(validationFailure));
         }
+        var entity = await _db.Opportunities.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        if (entity == null)
+        {
+            return __activity.Complete(DomainResult.Failure(DomainFailure.MissingTarget("Opportunity not found.", "Opportunity.id")));
+        }
+        var result = entity.Capture(request);
+        if (!result.IsSuccess)
+        {
+            return __activity.Complete(result);
+        }
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Opportunity", id, ct).ConfigureAwait(false);
+        return __activity.Complete((failure == null ? result : DomainResult.Failure(failure)));
     }
 
     private sealed record CommitLoad(Opportunity Entity, bool AnyLines);
@@ -828,58 +598,38 @@ internal sealed class ActivityActions
 
     public async Task<DomainResult> SnoozeAsync(int id, CancellationToken ct = default)
     {
-        using (var __activity = PolyRuntimeTracing.StartAction("Crm", "Activity", "Snooze"))
+        using var __activity = PolyRuntimeTracing.StartAction("Crm", "Activity", "Snooze", ct);
+        var entity = await _db.Activities.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        if (entity == null)
         {
-            try
-            {
-                var entity = await _db.Activities.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
-                if (entity == null)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, DomainResult.Failure(DomainFailure.MissingTarget("Activity not found.", "Activity.id")));
-                }
-                var result = entity.Snooze();
-                if (!result.IsSuccess)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, result);
-                }
-                _db.Entry(entity).State = EntityState.Modified;
-                var failure = await CrmHandlerSupport.SaveAsync(_db, "Activity", id, ct).ConfigureAwait(false);
-                return PolyRuntimeTracing.Complete(__activity, (failure == null ? result : DomainResult.Failure(failure)));
-            }
-            catch (System.Exception __ex)
-            {
-                PolyRuntimeTracing.Complete(__activity, __ex);
-                throw;
-            }
+            return __activity.Complete(DomainResult.Failure(DomainFailure.MissingTarget("Activity not found.", "Activity.id")));
         }
+        var result = entity.Snooze();
+        if (!result.IsSuccess)
+        {
+            return __activity.Complete(result);
+        }
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Activity", id, ct).ConfigureAwait(false);
+        return __activity.Complete((failure == null ? result : DomainResult.Failure(failure)));
     }
 
     public async Task<DomainResult> CompleteAsync(int id, CancellationToken ct = default)
     {
-        using (var __activity = PolyRuntimeTracing.StartAction("Crm", "Activity", "Complete"))
+        using var __activity = PolyRuntimeTracing.StartAction("Crm", "Activity", "Complete", ct);
+        var entity = await _db.Activities.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        if (entity == null)
         {
-            try
-            {
-                var entity = await _db.Activities.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
-                if (entity == null)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, DomainResult.Failure(DomainFailure.MissingTarget("Activity not found.", "Activity.id")));
-                }
-                var result = entity.Complete();
-                if (!result.IsSuccess)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, result);
-                }
-                _db.Entry(entity).State = EntityState.Modified;
-                var failure = await CrmHandlerSupport.SaveAsync(_db, "Activity", id, ct).ConfigureAwait(false);
-                return PolyRuntimeTracing.Complete(__activity, (failure == null ? result : DomainResult.Failure(failure)));
-            }
-            catch (System.Exception __ex)
-            {
-                PolyRuntimeTracing.Complete(__activity, __ex);
-                throw;
-            }
+            return __activity.Complete(DomainResult.Failure(DomainFailure.MissingTarget("Activity not found.", "Activity.id")));
         }
+        var result = entity.Complete();
+        if (!result.IsSuccess)
+        {
+            return __activity.Complete(result);
+        }
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Activity", id, ct).ConfigureAwait(false);
+        return __activity.Complete((failure == null ? result : DomainResult.Failure(failure)));
     }
 }
 
@@ -894,124 +644,84 @@ internal sealed class QuoteActions
 
     public async Task<DomainResult<QuoteLine>> AddLineAsync(int id, string? skuId, long qty, CancellationToken ct = default)
     {
-        using (var __activity = PolyRuntimeTracing.StartAction("Crm", "Quote", "AddLine"))
+        using var __activity = PolyRuntimeTracing.StartAction("Crm", "Quote", "AddLine", ct);
+        var validationFailure = Quote.__ValidateAddLine(skuId);
+        if (validationFailure != null)
         {
-            try
-            {
-                var validationFailure = Quote.__ValidateAddLine(skuId);
-                if (validationFailure != null)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, DomainResult<QuoteLine>.Failure(validationFailure));
-                }
-                var sku = await _db.Products.SingleOrDefaultAsync(x => x.Sku == skuId, ct).ConfigureAwait(false);
-                if (sku == null)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, DomainResult<QuoteLine>.Failure(DomainFailure.MissingTarget("Product not found.", "Product.sku")));
-                }
-                var entity = await _db.Quotes.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
-                if (entity == null)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, DomainResult<QuoteLine>.Failure(DomainFailure.MissingTarget("Quote not found.", "Quote.id")));
-                }
-                var result = entity.AddLine(sku, qty);
-                if (!result.IsSuccess)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, result);
-                }
-                _db.Entry(entity).State = EntityState.Modified;
-                var failure = await CrmHandlerSupport.SaveAsync(_db, "Quote", id, ct).ConfigureAwait(false);
-                return PolyRuntimeTracing.Complete(__activity, (failure == null ? result : DomainResult<QuoteLine>.Failure(failure)));
-            }
-            catch (System.Exception __ex)
-            {
-                PolyRuntimeTracing.Complete(__activity, __ex);
-                throw;
-            }
+            return __activity.Complete(DomainResult<QuoteLine>.Failure(validationFailure));
         }
+        var sku = await _db.Products.SingleOrDefaultAsync(x => x.Sku == skuId, ct).ConfigureAwait(false);
+        if (sku == null)
+        {
+            return __activity.Complete(DomainResult<QuoteLine>.Failure(DomainFailure.MissingTarget("Product not found.", "Product.sku")));
+        }
+        var entity = await _db.Quotes.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        if (entity == null)
+        {
+            return __activity.Complete(DomainResult<QuoteLine>.Failure(DomainFailure.MissingTarget("Quote not found.", "Quote.id")));
+        }
+        var result = entity.AddLine(sku, qty);
+        if (!result.IsSuccess)
+        {
+            return __activity.Complete(result);
+        }
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Quote", id, ct).ConfigureAwait(false);
+        return __activity.Complete((failure == null ? result : DomainResult<QuoteLine>.Failure(failure)));
     }
 
     public async Task<DomainResult> PresentAsync(int id, CancellationToken ct = default)
     {
-        using (var __activity = PolyRuntimeTracing.StartAction("Crm", "Quote", "Present"))
+        using var __activity = PolyRuntimeTracing.StartAction("Crm", "Quote", "Present", ct);
+        var entity = await _db.Quotes.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        if (entity == null)
         {
-            try
-            {
-                var entity = await _db.Quotes.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
-                if (entity == null)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, DomainResult.Failure(DomainFailure.MissingTarget("Quote not found.", "Quote.id")));
-                }
-                var result = entity.Present();
-                if (!result.IsSuccess)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, result);
-                }
-                _db.Entry(entity).State = EntityState.Modified;
-                var failure = await CrmHandlerSupport.SaveAsync(_db, "Quote", id, ct).ConfigureAwait(false);
-                return PolyRuntimeTracing.Complete(__activity, (failure == null ? result : DomainResult.Failure(failure)));
-            }
-            catch (System.Exception __ex)
-            {
-                PolyRuntimeTracing.Complete(__activity, __ex);
-                throw;
-            }
+            return __activity.Complete(DomainResult.Failure(DomainFailure.MissingTarget("Quote not found.", "Quote.id")));
         }
+        var result = entity.Present();
+        if (!result.IsSuccess)
+        {
+            return __activity.Complete(result);
+        }
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Quote", id, ct).ConfigureAwait(false);
+        return __activity.Complete((failure == null ? result : DomainResult.Failure(failure)));
     }
 
     public async Task<DomainResult> AcceptAsync(int id, CancellationToken ct = default)
     {
-        using (var __activity = PolyRuntimeTracing.StartAction("Crm", "Quote", "Accept"))
+        using var __activity = PolyRuntimeTracing.StartAction("Crm", "Quote", "Accept", ct);
+        var entity = await _db.Quotes.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        if (entity == null)
         {
-            try
-            {
-                var entity = await _db.Quotes.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
-                if (entity == null)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, DomainResult.Failure(DomainFailure.MissingTarget("Quote not found.", "Quote.id")));
-                }
-                var result = entity.Accept();
-                if (!result.IsSuccess)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, result);
-                }
-                _db.Entry(entity).State = EntityState.Modified;
-                var failure = await CrmHandlerSupport.SaveAsync(_db, "Quote", id, ct).ConfigureAwait(false);
-                return PolyRuntimeTracing.Complete(__activity, (failure == null ? result : DomainResult.Failure(failure)));
-            }
-            catch (System.Exception __ex)
-            {
-                PolyRuntimeTracing.Complete(__activity, __ex);
-                throw;
-            }
+            return __activity.Complete(DomainResult.Failure(DomainFailure.MissingTarget("Quote not found.", "Quote.id")));
         }
+        var result = entity.Accept();
+        if (!result.IsSuccess)
+        {
+            return __activity.Complete(result);
+        }
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Quote", id, ct).ConfigureAwait(false);
+        return __activity.Complete((failure == null ? result : DomainResult.Failure(failure)));
     }
 
     public async Task<DomainResult> RejectAsync(int id, CancellationToken ct = default)
     {
-        using (var __activity = PolyRuntimeTracing.StartAction("Crm", "Quote", "Reject"))
+        using var __activity = PolyRuntimeTracing.StartAction("Crm", "Quote", "Reject", ct);
+        var entity = await _db.Quotes.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        if (entity == null)
         {
-            try
-            {
-                var entity = await _db.Quotes.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
-                if (entity == null)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, DomainResult.Failure(DomainFailure.MissingTarget("Quote not found.", "Quote.id")));
-                }
-                var result = entity.Reject();
-                if (!result.IsSuccess)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, result);
-                }
-                _db.Entry(entity).State = EntityState.Modified;
-                var failure = await CrmHandlerSupport.SaveAsync(_db, "Quote", id, ct).ConfigureAwait(false);
-                return PolyRuntimeTracing.Complete(__activity, (failure == null ? result : DomainResult.Failure(failure)));
-            }
-            catch (System.Exception __ex)
-            {
-                PolyRuntimeTracing.Complete(__activity, __ex);
-                throw;
-            }
+            return __activity.Complete(DomainResult.Failure(DomainFailure.MissingTarget("Quote not found.", "Quote.id")));
         }
+        var result = entity.Reject();
+        if (!result.IsSuccess)
+        {
+            return __activity.Complete(result);
+        }
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Quote", id, ct).ConfigureAwait(false);
+        return __activity.Complete((failure == null ? result : DomainResult.Failure(failure)));
     }
 }
 
@@ -1026,91 +736,61 @@ internal sealed class CampaignActions
 
     public async Task<DomainResult<Campaign>> CreateAsync(string name, CancellationToken ct = default)
     {
-        using (var __activity = PolyRuntimeTracing.StartAction("Crm", "Campaign", "Create"))
+        using var __activity = PolyRuntimeTracing.StartAction("Crm", "Campaign", "Create", ct);
+        var result = Campaign.Create(name!);
+        if (!result.IsSuccess)
         {
-            try
-            {
-                var result = Campaign.Create(name!);
-                if (!result.IsSuccess)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, result);
-                }
-                _db.Campaigns.Add(result.Value);
-                var failure = await CrmHandlerSupport.SaveAsync(_db, "Campaign", result.Value, ct).ConfigureAwait(false);
-                return PolyRuntimeTracing.Complete(__activity, (failure == null ? result : DomainResult<Campaign>.Failure(failure)));
-            }
-            catch (System.Exception __ex)
-            {
-                PolyRuntimeTracing.Complete(__activity, __ex);
-                throw;
-            }
+            return __activity.Complete(result);
         }
+        _db.Campaigns.Add(result.Value);
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Campaign", result.Value, ct).ConfigureAwait(false);
+        return __activity.Complete((failure == null ? result : DomainResult<Campaign>.Failure(failure)));
     }
 
     public async Task<DomainResult<CampaignMember>> EnrollAsync(int id, string? whoId, CancellationToken ct = default)
     {
-        using (var __activity = PolyRuntimeTracing.StartAction("Crm", "Campaign", "Enroll"))
+        using var __activity = PolyRuntimeTracing.StartAction("Crm", "Campaign", "Enroll", ct);
+        var validationFailure = Campaign.__ValidateEnroll(whoId);
+        if (validationFailure != null)
         {
-            try
-            {
-                var validationFailure = Campaign.__ValidateEnroll(whoId);
-                if (validationFailure != null)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, DomainResult<CampaignMember>.Failure(validationFailure));
-                }
-                var who = await _db.Contacts.SingleOrDefaultAsync(x => x.Email == whoId, ct).ConfigureAwait(false);
-                if (who == null)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, DomainResult<CampaignMember>.Failure(DomainFailure.MissingTarget("Contact not found.", "Contact.email")));
-                }
-                var entity = await _db.Campaigns.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
-                if (entity == null)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, DomainResult<CampaignMember>.Failure(DomainFailure.MissingTarget("Campaign not found.", "Campaign.id")));
-                }
-                var result = entity.Enroll(who);
-                if (!result.IsSuccess)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, result);
-                }
-                _db.Entry(entity).State = EntityState.Modified;
-                var failure = await CrmHandlerSupport.SaveAsync(_db, "Campaign", id, ct).ConfigureAwait(false);
-                return PolyRuntimeTracing.Complete(__activity, (failure == null ? result : DomainResult<CampaignMember>.Failure(failure)));
-            }
-            catch (System.Exception __ex)
-            {
-                PolyRuntimeTracing.Complete(__activity, __ex);
-                throw;
-            }
+            return __activity.Complete(DomainResult<CampaignMember>.Failure(validationFailure));
         }
+        var who = await _db.Contacts.SingleOrDefaultAsync(x => x.Email == whoId, ct).ConfigureAwait(false);
+        if (who == null)
+        {
+            return __activity.Complete(DomainResult<CampaignMember>.Failure(DomainFailure.MissingTarget("Contact not found.", "Contact.email")));
+        }
+        var entity = await _db.Campaigns.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        if (entity == null)
+        {
+            return __activity.Complete(DomainResult<CampaignMember>.Failure(DomainFailure.MissingTarget("Campaign not found.", "Campaign.id")));
+        }
+        var result = entity.Enroll(who);
+        if (!result.IsSuccess)
+        {
+            return __activity.Complete(result);
+        }
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Campaign", id, ct).ConfigureAwait(false);
+        return __activity.Complete((failure == null ? result : DomainResult<CampaignMember>.Failure(failure)));
     }
 
     public async Task<DomainResult> EndAsync(int id, CancellationToken ct = default)
     {
-        using (var __activity = PolyRuntimeTracing.StartAction("Crm", "Campaign", "End"))
+        using var __activity = PolyRuntimeTracing.StartAction("Crm", "Campaign", "End", ct);
+        var entity = await _db.Campaigns.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        if (entity == null)
         {
-            try
-            {
-                var entity = await _db.Campaigns.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
-                if (entity == null)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, DomainResult.Failure(DomainFailure.MissingTarget("Campaign not found.", "Campaign.id")));
-                }
-                var result = entity.End();
-                if (!result.IsSuccess)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, result);
-                }
-                _db.Entry(entity).State = EntityState.Modified;
-                var failure = await CrmHandlerSupport.SaveAsync(_db, "Campaign", id, ct).ConfigureAwait(false);
-                return PolyRuntimeTracing.Complete(__activity, (failure == null ? result : DomainResult.Failure(failure)));
-            }
-            catch (System.Exception __ex)
-            {
-                PolyRuntimeTracing.Complete(__activity, __ex);
-                throw;
-            }
+            return __activity.Complete(DomainResult.Failure(DomainFailure.MissingTarget("Campaign not found.", "Campaign.id")));
         }
+        var result = entity.End();
+        if (!result.IsSuccess)
+        {
+            return __activity.Complete(result);
+        }
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Campaign", id, ct).ConfigureAwait(false);
+        return __activity.Complete((failure == null ? result : DomainResult.Failure(failure)));
     }
 }
 
@@ -1125,58 +805,38 @@ internal sealed class TicketActions
 
     public async Task<DomainResult> WorkAsync(int id, CancellationToken ct = default)
     {
-        using (var __activity = PolyRuntimeTracing.StartAction("Crm", "Ticket", "Work"))
+        using var __activity = PolyRuntimeTracing.StartAction("Crm", "Ticket", "Work", ct);
+        var entity = await _db.Tickets.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        if (entity == null)
         {
-            try
-            {
-                var entity = await _db.Tickets.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
-                if (entity == null)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, DomainResult.Failure(DomainFailure.MissingTarget("Ticket not found.", "Ticket.id")));
-                }
-                var result = entity.Work();
-                if (!result.IsSuccess)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, result);
-                }
-                _db.Entry(entity).State = EntityState.Modified;
-                var failure = await CrmHandlerSupport.SaveAsync(_db, "Ticket", id, ct).ConfigureAwait(false);
-                return PolyRuntimeTracing.Complete(__activity, (failure == null ? result : DomainResult.Failure(failure)));
-            }
-            catch (System.Exception __ex)
-            {
-                PolyRuntimeTracing.Complete(__activity, __ex);
-                throw;
-            }
+            return __activity.Complete(DomainResult.Failure(DomainFailure.MissingTarget("Ticket not found.", "Ticket.id")));
         }
+        var result = entity.Work();
+        if (!result.IsSuccess)
+        {
+            return __activity.Complete(result);
+        }
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Ticket", id, ct).ConfigureAwait(false);
+        return __activity.Complete((failure == null ? result : DomainResult.Failure(failure)));
     }
 
     public async Task<DomainResult> CloseAsync(int id, CancellationToken ct = default)
     {
-        using (var __activity = PolyRuntimeTracing.StartAction("Crm", "Ticket", "Close"))
+        using var __activity = PolyRuntimeTracing.StartAction("Crm", "Ticket", "Close", ct);
+        var entity = await _db.Tickets.Include(x => x.Account).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        if (entity == null)
         {
-            try
-            {
-                var entity = await _db.Tickets.Include(x => x.Account).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
-                if (entity == null)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, DomainResult.Failure(DomainFailure.MissingTarget("Ticket not found.", "Ticket.id")));
-                }
-                var result = entity.Close();
-                if (!result.IsSuccess)
-                {
-                    return PolyRuntimeTracing.Complete(__activity, result);
-                }
-                _db.Entry(entity).State = EntityState.Modified;
-                var failure = await CrmHandlerSupport.SaveAsync(_db, "Ticket", id, ct).ConfigureAwait(false);
-                return PolyRuntimeTracing.Complete(__activity, (failure == null ? result : DomainResult.Failure(failure)));
-            }
-            catch (System.Exception __ex)
-            {
-                PolyRuntimeTracing.Complete(__activity, __ex);
-                throw;
-            }
+            return __activity.Complete(DomainResult.Failure(DomainFailure.MissingTarget("Ticket not found.", "Ticket.id")));
         }
+        var result = entity.Close();
+        if (!result.IsSuccess)
+        {
+            return __activity.Complete(result);
+        }
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await CrmHandlerSupport.SaveAsync(_db, "Ticket", id, ct).ConfigureAwait(false);
+        return __activity.Complete((failure == null ? result : DomainResult.Failure(failure)));
     }
 }
 
@@ -1188,37 +848,13 @@ internal static class CrmHandlerSupport
 
     internal static async Task<DomainFailure?> SaveAsync(DbContext db, string entity, object? key, CancellationToken ct)
     {
-        using (var __activity = PolyRuntimeTracing.StartCommit("Crm", entity))
-        {
-            try
-            {
-                DomainFailure? __failure = await PolyRuntimeStorage.SaveAsync(db, entity, key, ct, UniqueColumns, UniqueIndexes).ConfigureAwait(false);
-                PolyRuntimeTracing.Complete(__activity, __failure);
-                return __failure;
-            }
-            catch (System.Exception __ex)
-            {
-                PolyRuntimeTracing.Complete(__activity, __ex);
-                throw;
-            }
-        }
+        using var __activity = PolyRuntimeTracing.StartCommit("Crm", entity, ct);
+        return __activity.Complete(await PolyRuntimeStorage.SaveAsync(db, entity, key, ct, UniqueColumns, UniqueIndexes).ConfigureAwait(false));
     }
 
     internal static DomainFailure? Save(DbContext db, string entity, object? key)
     {
-        using (var __activity = PolyRuntimeTracing.StartCommit("Crm", entity))
-        {
-            try
-            {
-                DomainFailure? __failure = PolyRuntimeStorage.Save(db, entity, key, UniqueColumns, UniqueIndexes);
-                PolyRuntimeTracing.Complete(__activity, __failure);
-                return __failure;
-            }
-            catch (System.Exception __ex)
-            {
-                PolyRuntimeTracing.Complete(__activity, __ex);
-                throw;
-            }
-        }
+        using var __activity = PolyRuntimeTracing.StartCommit("Crm", entity);
+        return __activity.Complete(PolyRuntimeStorage.Save(db, entity, key, UniqueColumns, UniqueIndexes));
     }
 }

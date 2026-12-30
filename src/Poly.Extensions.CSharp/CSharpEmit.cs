@@ -117,110 +117,125 @@ public static class CSharpEmit {
 
             public static System.Diagnostics.ActivitySource Source { get; } = new(SourceName);
 
-            public static System.Diagnostics.Activity? StartAction(string domain, string entity, string action) {
+            public static Scope StartAction(string domain, string entity, string action, System.Threading.CancellationToken ct = default) {
                 if (!Source.HasListeners())
-                    return null;
-                return Start(domain, entity, action, $"{entity}.{action}");
+                    return default;
+                return Start(domain, entity, action, $"{entity}.{action}", ct);
             }
 
-            public static System.Diagnostics.Activity? StartCommit(string domain, string entity) {
+            public static Scope StartCommit(string domain, string entity, System.Threading.CancellationToken ct = default) {
                 if (!Source.HasListeners())
-                    return null;
-                return Start(domain, entity, "commit", $"commit.{entity}");
+                    return default;
+                return Start(domain, entity, "commit", $"commit.{entity}", ct);
             }
 
-            public static System.Diagnostics.Activity? StartCrossDomainCall(string domain, string entity, string action) {
+            public static Scope StartCrossDomainCall(string domain, string entity, string action, System.Threading.CancellationToken ct = default) {
                 if (!Source.HasListeners())
-                    return null;
-                return Start(domain, entity, action, $"call.{domain}.{entity}.{action}");
+                    return default;
+                return Start(domain, entity, action, $"call.{domain}.{entity}.{action}", ct);
             }
 
-            public static System.Diagnostics.Activity? StartSubscription(string domain, string entity, string subscriptionId) {
+            public static Scope StartSubscription(string domain, string entity, string subscriptionId, System.Threading.CancellationToken ct = default) {
                 if (!Source.HasListeners())
-                    return null;
-                return Start(domain, entity, subscriptionId, $"subscription.{entity}.{subscriptionId}");
+                    return default;
+                return Start(domain, entity, subscriptionId, $"subscription.{entity}.{subscriptionId}", ct);
             }
 
-            public static System.Diagnostics.Activity? StartOutboxDrain(string domain, string entity, string subscriptionId) {
+            public static Scope StartOutboxDrain(string domain, string entity, string subscriptionId, System.Threading.CancellationToken ct = default) {
                 if (!Source.HasListeners())
-                    return null;
-                return Start(domain, entity, subscriptionId, "outbox.drain");
+                    return default;
+                return Start(domain, entity, subscriptionId, "outbox.drain", ct);
             }
 
-            private static System.Diagnostics.Activity? Start(string domain, string entity, string action, string name) {
+            private static Scope Start(string domain, string entity, string action, string name, System.Threading.CancellationToken ct) {
                 var activity = Source.StartActivity(name);
                 if (activity is null)
-                    return null;
+                    return default;
                 activity.SetTag("domain", domain);
                 activity.SetTag("entity", entity);
                 activity.SetTag("action", action);
-                return activity;
+                return new Scope(activity, ct);
             }
 
-            public static DomainResult Complete(System.Diagnostics.Activity? activity, DomainResult result) {
-                if (activity is null)
+            /// <summary>One active span and its cancellation token; disposing completes an unfinished span.</summary>
+            public readonly struct Scope : System.IDisposable
+            {
+                private readonly System.Diagnostics.Activity? _activity;
+                private readonly System.Threading.CancellationToken _ct;
+
+                public Scope(System.Diagnostics.Activity? activity, System.Threading.CancellationToken ct) {
+                    _activity = activity;
+                    _ct = ct;
+                }
+
+                public System.Diagnostics.Activity? Activity => _activity;
+
+                public DomainResult Complete(DomainResult result) {
+                    if (_activity is null)
+                        return result;
+                    if (result.IsSuccess) {
+                        _activity.SetTag("outcome", "success");
+                    } else {
+                        var outcome = result.Error!.Kind.ToString();
+                        _activity.SetTag("outcome", outcome);
+                        _activity.SetStatus(System.Diagnostics.ActivityStatusCode.Error, outcome);
+                    }
                     return result;
-                if (result.IsSuccess) {
-                    activity.SetTag("outcome", "success");
-                } else {
-                    var outcome = result.Error!.Kind.ToString();
-                    activity.SetTag("outcome", outcome);
-                    activity.SetStatus(System.Diagnostics.ActivityStatusCode.Error, outcome);
                 }
-                return result;
-            }
 
-            public static DomainResult<T> Complete<T>(System.Diagnostics.Activity? activity, DomainResult<T> result) {
-                if (activity is null)
+                public DomainResult<T> Complete<T>(DomainResult<T> result) {
+                    if (_activity is null)
+                        return result;
+                    if (result.IsSuccess) {
+                        _activity.SetTag("outcome", "success");
+                    } else {
+                        var outcome = result.Error!.Kind.ToString();
+                        _activity.SetTag("outcome", outcome);
+                        _activity.SetStatus(System.Diagnostics.ActivityStatusCode.Error, outcome);
+                    }
                     return result;
-                if (result.IsSuccess) {
-                    activity.SetTag("outcome", "success");
-                } else {
-                    var outcome = result.Error!.Kind.ToString();
-                    activity.SetTag("outcome", outcome);
-                    activity.SetStatus(System.Diagnostics.ActivityStatusCode.Error, outcome);
                 }
-                return result;
-            }
 
-            public static void Complete(System.Diagnostics.Activity? activity, DomainFailure? failure) {
-                if (activity is null)
-                    return;
-                if (failure is null) {
-                    activity.SetTag("outcome", "success");
-                } else {
-                    var outcome = failure.Kind.ToString();
-                    activity.SetTag("outcome", outcome);
-                    activity.SetStatus(System.Diagnostics.ActivityStatusCode.Error, outcome);
+                public DomainFailure? Complete(DomainFailure? failure) {
+                    if (_activity is null)
+                        return failure;
+                    if (failure is null) {
+                        _activity.SetTag("outcome", "success");
+                    } else {
+                        var outcome = failure.Kind.ToString();
+                        _activity.SetTag("outcome", outcome);
+                        _activity.SetStatus(System.Diagnostics.ActivityStatusCode.Error, outcome);
+                    }
+                    return failure;
                 }
-            }
 
-            public static void Complete(System.Diagnostics.Activity? activity, string? failureOutcome) {
-                if (activity is null)
-                    return;
-                if (failureOutcome is null) {
-                    activity.SetTag("outcome", "success");
-                } else {
-                    activity.SetTag("outcome", failureOutcome);
-                    activity.SetStatus(System.Diagnostics.ActivityStatusCode.Error, failureOutcome);
+                public void CompleteOutcome(string? failureOutcome) {
+                    if (_activity is null)
+                        return;
+                    if (failureOutcome is null) {
+                        _activity.SetTag("outcome", "success");
+                    } else {
+                        _activity.SetTag("outcome", failureOutcome);
+                        _activity.SetStatus(System.Diagnostics.ActivityStatusCode.Error, failureOutcome);
+                    }
                 }
-            }
 
-            /// <summary>Completes a span for an exception: cancellation records <c>outcome="canceled"</c>
-            /// without an Error status, any other exception records <c>outcome="exception"</c> with Error status;
-            /// both add an <c>exception</c> event carrying only <c>exception.type</c>.</summary>
-            public static void Complete(System.Diagnostics.Activity? activity, System.Exception exception) {
-                if (activity is null)
-                    return;
-                var typeName = exception.GetType().FullName ?? exception.GetType().Name;
-                if (exception is System.OperationCanceledException) {
-                    activity.SetTag("outcome", "canceled");
-                } else {
-                    activity.SetTag("outcome", "exception");
-                    activity.SetStatus(System.Diagnostics.ActivityStatusCode.Error, typeName);
+                /// <summary>Records an unfinished span: cancellation records <c>outcome="canceled"</c>
+                /// without an Error status; any other unhandled exception records <c>outcome="exception"</c>
+                /// with Error status and the fixed description <c>exception</c> (no user text).</summary>
+                public void Dispose() {
+                    if (_activity is null)
+                        return;
+                    if (_activity.GetTagItem("outcome") is null) {
+                        if (_ct.IsCancellationRequested) {
+                            _activity.SetTag("outcome", "canceled");
+                        } else {
+                            _activity.SetTag("outcome", "exception");
+                            _activity.SetStatus(System.Diagnostics.ActivityStatusCode.Error, "exception");
+                        }
+                    }
+                    _activity.Dispose();
                 }
-                activity.AddEvent(new System.Diagnostics.ActivityEvent("exception",
-                    tags: new System.Diagnostics.ActivityTagsCollection { { "exception.type", typeName } }));
             }
         }
         """;

@@ -738,7 +738,7 @@ public sealed partial class MinimalApiGenerator {
                         new Member(new NamedTypeReference("WorkspaceSubscriptionGroup", "Poly.Runtime"), "Enter"))),
                     new Block(nodes, locals)),
                 IsAsync: true),
-            TracingStartCall("StartSubscription", _domain.Name, entity.Name, entry.SubscriptionId));
+            TracingStartCall("StartSubscription", includeCancellation: true, _domain.Name, entity.Name, entry.SubscriptionId));
         if (executeUpdate is null) {
             method = method with {
                 Attributes = [

@@ -1,7 +1,6 @@
 using Poly.Extensions.CSharp;
-using Poly.Introspection;
-
 using Poly.Interpretation;
+using Poly.Introspection;
 namespace Poly.Tests.Interpretation;
 
 public class CSharpGeneratorTests {
@@ -592,6 +591,18 @@ public class CSharpGeneratorTests {
                        "{" + Environment.NewLine +
                        "    _ = 1;" + Environment.NewLine +
                        "}";
+        await Assert.That(result).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task Generate_UsingDeclaration_ProducesSingleLineWithoutBraces() {
+        var node = new UsingStatement(
+            new Assignment(new Variable("resource"), new Invoke(new Variable("Acquire"))),
+            new Block([new Invoke(new Member(new Variable("resource"), "Use"))]),
+            IsDeclaration: true);
+        var result = new CSharpGenerator().Generate(node);
+        var expected = "using var resource = Acquire();" + Environment.NewLine +
+                       "resource.Use();";
         await Assert.That(result).IsEqualTo(expected);
     }
 

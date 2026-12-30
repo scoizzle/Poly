@@ -127,23 +127,23 @@ public sealed class WorkspaceTracingCodegenTests {
         var integration = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceIntegration.cs").Text;
 
         await Assert.That(integration).Contains(
-            "using var __activity = PolyRuntimeTracing.StartCrossDomainCall(\"Billing\", \"Entitlement\", \"Bump\");");
+            "using var __activity = PolyRuntimeTracing.StartCrossDomainCall(\"Billing\", \"Entitlement\", \"Bump\", ct);");
         await Assert.That(integration).Contains(
-            "using var __activity = PolyRuntimeTracing.StartCrossDomainCall(\"Billing\", \"Entitlement\", \"Title\");");
+            "using var __activity = PolyRuntimeTracing.StartCrossDomainCall(\"Billing\", \"Entitlement\", \"Title\", ct);");
         await Assert.That(integration).Contains(
-            "using var __activity = PolyRuntimeTracing.StartCrossDomainCall(\"Billing\", \"Entitlement\", \"Positive\");");
+            "using var __activity = PolyRuntimeTracing.StartCrossDomainCall(\"Billing\", \"Entitlement\", \"Positive\", ct);");
         await Assert.That(integration).Contains(
-            "using var __activity = PolyRuntimeTracing.StartCrossDomainCall(\"Billing\", \"Entitlement\", \"OwnerActive\");");
+            "using var __activity = PolyRuntimeTracing.StartCrossDomainCall(\"Billing\", \"Entitlement\", \"OwnerActive\", ct);");
         await Assert.That(integration).Contains(
-            "return PolyRuntimeTracing.Complete(__activity, __cached!);");
+            "return __activity.Complete(__cached!);");
         await Assert.That(integration).Contains(
-            "return PolyRuntimeTracing.Complete(__activity, DomainResult<bool>.Success(row.Positive()));");
+            "return __activity.Complete(DomainResult<bool>.Success(row.Positive()));");
         await Assert.That(integration).Contains(
-            "return PolyRuntimeTracing.Complete(__activity, __result);");
+            "return __activity.Complete(__result);");
         await Assert.That(integration).Contains(
-            "return PolyRuntimeTracing.Complete(__activity, DomainResult<string>.Success(row.Title));");
-        await Assert.That(integration).Contains("catch (Exception __exception)");
-        await Assert.That(integration).Contains("PolyRuntimeTracing.Complete(__activity, __exception);");
+            "return __activity.Complete(DomainResult<string>.Success(row.Title));");
+        await Assert.That(integration).DoesNotContain("catch (Exception __exception)");
+        await Assert.That(integration).DoesNotContain("PolyRuntimeTracing.Complete(__activity");
 
         var diagnostics = ExportedCSharp.CompileWithWarningsAsErrors(
             "AccessAdapterTracingGenerated", GenerateFiles(compiled, plan));
@@ -162,13 +162,13 @@ public sealed class WorkspaceTracingCodegenTests {
         await Assert.That(integration).Contains(
             "using var __activity = PolyRuntimeTracing.StartOutboxDrain(\"Producer\", \"Run\", \"");
         await Assert.That(integration).Contains(
-            "if (__activity is not null)");
+            "if (__activity.Activity is not null)");
         await Assert.That(integration).Contains(
             "var __failedDelivery = deliveries.FirstOrDefault(delivery => !delivery.Succeeded);");
         await Assert.That(integration).Contains(
-            "PolyRuntimeTracing.Complete(__activity, __failedDelivery is null ? null : __failedDelivery.Failure?.Kind.ToString() ?? \"failure\");");
-        await Assert.That(integration).Contains("catch (Exception __exception)");
-        await Assert.That(integration).Contains("PolyRuntimeTracing.Complete(__activity, __exception);");
+            "__activity.CompleteOutcome(__failedDelivery is null ? null : __failedDelivery.Failure?.Kind.ToString() ?? \"failure\");");
+        await Assert.That(integration).DoesNotContain("catch (Exception __exception)");
+        await Assert.That(integration).DoesNotContain("PolyRuntimeTracing.Complete(__activity");
         await Assert.That(integration).Contains(
             "public async Task<IReadOnlyList<SubscriptionOutboxDelivery>> DrainAsync(IReadOnlySet<string> skipIdempotencyKeys, CancellationToken ct = default)");
 

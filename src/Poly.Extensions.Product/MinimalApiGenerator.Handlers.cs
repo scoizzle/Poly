@@ -117,15 +117,21 @@ public sealed partial class MinimalApiGenerator {
         ? new Invoke(new Member(returnType, "Success"))
         : new Invoke(new Member(returnType, "Success"), new NullForgiving(new Default()));
 
-    private static Node TracingStartCall(string method, params string[] arguments) =>
-        new Invoke(
-            new Member(new NamedTypeReference("PolyRuntimeTracing", "Poly.Runtime"), method),
-            [.. arguments.Select(argument => (Node)new Constant(argument))]);
+    private static Node TracingStartCall(string method, bool includeCancellation, params string[] arguments) {
+        var nodes = new List<Node>(arguments.Select(argument => (Node)new Constant(argument)));
+        if (includeCancellation)
+            nodes.Add(new Variable("ct"));
+        return new Invoke(new Member(new NamedTypeReference("PolyRuntimeTracing", "Poly.Runtime"), method), nodes.ToArray());
+    }
 
     private static MethodDefinitionNode WithTracing(MethodDefinitionNode method, Node startCall) {
-        var wrapped = WrapTracingBody(
-            method.Body ?? throw new InvalidOperationException($"Generated method '{method.Name}' has no body to trace."),
-            startCall);
+        var body = method.Body ?? throw new InvalidOperationException($"Generated method '{method.Name}' has no body to trace.");
+        var wrapped = new Block([
+            new UsingStatement(
+                new Assignment(new Variable("__activity"), startCall),
+                RewriteReturnsWithTracing(body),
+                IsDeclaration: true),
+        ]);
         EnsureReturnsWrapped(method.Name, wrapped);
         return method with { Body = wrapped };
     }
@@ -137,7 +143,7 @@ public sealed partial class MinimalApiGenerator {
             return;
         if (node is Return { Value: { } value } && !IsTracingComplete(value))
             throw new InvalidOperationException(
-                $"Generated method '{methodName}' has a Return not wrapped in PolyRuntimeTracing.Complete(__activity, ...).");
+                $"Generated method '{methodName}' has a Return not wrapped in __activity.Complete(...).");
         foreach (var child in node.Children)
             EnsureReturnsWrapped(methodName, child);
     }
@@ -146,38 +152,20 @@ public sealed partial class MinimalApiGenerator {
         node is Invoke {
             Delegate: Member {
                 MemberName: "Complete",
-                Value: NamedTypeReference { TypeName: "PolyRuntimeTracing", Namespace: "Poly.Runtime" },
+                Value: Variable { Name: "__activity" },
             },
-            Arguments.Length: >= 1,
-        } invoke
-        && invoke.Arguments[0] is Variable { Name: "__activity" };
+            Arguments.Length: 1,
+        };
 
-    private static Node WrapTracingBody(Node body, Node startCall, bool rewriteReturns = true) =>
-        new Block([
-            new UsingStatement(
-                new Assignment(new Variable("__activity"), startCall),
-                new TryCatchFinally(
-                    rewriteReturns ? RewriteReturnsWithTracing(body) : body,
-                    [new CatchClause(
-                        new NamedTypeReference("System.Exception"),
-                        "__ex",
-                        new Block([
-                            new Invoke(
-                                new Member(new NamedTypeReference("PolyRuntimeTracing", "Poly.Runtime"), "Complete"),
-                                [new Variable("__activity"), new Variable("__ex")]),
-                            new ThrowStatement(new Constant(null!)) { IsRethrow = true },
-                        ]))]))
-        ]);
-
-    /// <summary>Wraps every method-level return value in <c>PolyRuntimeTracing.Complete</c>, leaving
+    /// <summary>Wraps every method-level return value in <c>__activity.Complete</c>, leaving
     /// lambda bodies alone so shared-transaction lambdas keep their inner returns.</summary>
     private static Node RewriteReturnsWithTracing(Node node) => node switch {
         Lambda => node,
         Block block => new Block(block.Nodes.Select(RewriteReturnsWithTracing), block.Variables),
         Return { Value: { } value } ret => ret with {
             Value = new Invoke(
-                new Member(new NamedTypeReference("PolyRuntimeTracing", "Poly.Runtime"), "Complete"),
-                [new Variable("__activity"), RewriteReturnsWithTracing(value)]),
+                new Member(new Variable("__activity"), "Complete"),
+                [RewriteReturnsWithTracing(value)]),
         },
         IfStatement ifStatement => ifStatement with {
             ThenBranch = RewriteReturnsWithTracing(ifStatement.ThenBranch),
@@ -550,7 +538,7 @@ public sealed partial class MinimalApiGenerator {
                     parameters,
                     new Block([new Return(ConfiguredAwait(call))]),
                     IsAsync: true),
-                TracingStartCall("StartAction", _domain.Name, entity.Name, "Create"));
+                TracingStartCall("StartAction", includeCancellation: true, _domain.Name, entity.Name, "Create"));
         }
         return WithTracing(
             new MethodDefinitionNode(
@@ -559,7 +547,7 @@ public sealed partial class MinimalApiGenerator {
                 parameters,
                 CrossDomainReadScope(new Block(nodes, bodyLocals), CrossDomainPlan.MethodReadsCached(entity.Name, "Create")),
                 IsAsync: true),
-            TracingStartCall("StartAction", _domain.Name, entity.Name, "Create"));
+            TracingStartCall("StartAction", includeCancellation: true, _domain.Name, entity.Name, "Create"));
     }
 
     private string CreateHandlerMethodName(Entity entity) =>
@@ -816,7 +804,7 @@ public sealed partial class MinimalApiGenerator {
             }
             return WithTracing(
                 DefineHandler(CrossDomainReadScope(new Block(nodes, locals), readsCrossDomainCache)),
-                TracingStartCall("StartAction", _domain.Name, entity.Name, action.Name));
+                TracingStartCall("StartAction", includeCancellation: true, _domain.Name, entity.Name, action.Name));
         }
 
         var guardPlan = FindActionGuardPlan(entity, action);
@@ -2134,23 +2122,20 @@ public sealed partial class MinimalApiGenerator {
     }
 
     private Node SaveTracingBody(Node call, bool isAsync) {
-        var failure = new Variable("__failure") { DeclaredType = new OptionalTypeReference(new NamedTypeReference("DomainFailure", "Poly.Runtime")) };
         var value = isAsync ? ConfiguredAwait(call) : call;
-        var body = new Block(
-            [
-                new Assignment(failure, value),
-                new Invoke(
-                    new Member(new NamedTypeReference("PolyRuntimeTracing", "Poly.Runtime"), "Complete"),
-                    [new Variable("__activity"), failure]),
-                new Return(failure),
-            ],
-            [failure]);
-        return WrapTracingBody(
-            body,
-            new Invoke(
-                new Member(new NamedTypeReference("PolyRuntimeTracing", "Poly.Runtime"), "StartCommit"),
-                [new Constant(_domain.Name), new Variable("entity")]),
-            rewriteReturns: false);
+        var startArgs = new List<Node> { new Constant(_domain.Name), new Variable("entity") };
+        if (isAsync)
+            startArgs.Add(new Variable("ct"));
+        var startCall = new Invoke(
+            new Member(new NamedTypeReference("PolyRuntimeTracing", "Poly.Runtime"), "StartCommit"),
+            startArgs.ToArray());
+        var wrapped = new Invoke(new Member(new Variable("__activity"), "Complete"), [value]);
+        return new Block([
+            new UsingStatement(
+                new Assignment(new Variable("__activity"), startCall),
+                new Block([new Return(wrapped)]),
+                IsDeclaration: true),
+        ]);
     }
 
     private bool IsActionReadOnly(Entity entity, BehaviorAction action) =>

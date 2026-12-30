@@ -912,7 +912,7 @@ public sealed class GeneratedAppTracingIntegrationTests {
 
     [Test]
     [Timeout(600_000)]
-    public async Task ActionCancellation_EmitsCanceledOutcomeWithoutErrorStatusAndTypeOnlyEvent(CancellationToken cancellationToken) {
+    public async Task ActionCancellation_EmitsCanceledOutcomeWithoutErrorStatus(CancellationToken cancellationToken) {
         _ = cancellationToken;
         const string shop = """
             domain Shop
@@ -977,19 +977,14 @@ public sealed class GeneratedAppTracingIntegrationTests {
             ("domain", "Shop"), ("entity", "Item"), ("action", "Rename"), ("outcome", "canceled"));
         await Assert.That(action.Status).IsNotEqualTo(ActivityStatusCode.Error).Because(action.Dump());
         await Assert.That(action.StatusDescription).IsNull().Because(action.Dump());
-        var exceptionEvent = action.Events.SingleOrDefault(item => item.Name == "exception");
-        await Assert.That(exceptionEvent).IsNotNull().Because(action.Dump());
-        var eventTags = exceptionEvent!.Tags.ToList();
-        await Assert.That(eventTags.Count).IsEqualTo(1).Because(action.Dump());
-        await Assert.That(eventTags[0].Key).IsEqualTo("exception.type").Because(action.Dump());
-        await Assert.That(eventTags[0].Value).Contains("CanceledException").Because(action.Dump());
+        await Assert.That(action.Events.Any()).IsFalse().Because(action.Dump());
         foreach (var captured in activities)
             await AssertNoSecret(captured, CancelSecret);
     }
 
     [Test]
     [Timeout(600_000)]
-    public async Task ActionUnexpectedException_EmitsExceptionOutcomeWithErrorStatusAndTypeOnlyEvent(CancellationToken cancellationToken) {
+    public async Task ActionUnexpectedException_EmitsExceptionOutcomeWithErrorStatus(CancellationToken cancellationToken) {
         _ = cancellationToken;
         const string shop = """
             domain Shop
@@ -1051,15 +1046,8 @@ public sealed class GeneratedAppTracingIntegrationTests {
         await AssertTags(action,
             ("domain", "Shop"), ("entity", "Item"), ("action", "Rename"), ("outcome", "exception"));
         await Assert.That(action.Status).IsEqualTo(ActivityStatusCode.Error).Because(action.Dump());
-        await Assert.That(action.StatusDescription).IsEqualTo(typeof(ObjectDisposedException).FullName)
-            .Because(action.Dump());
-        var exceptionEvent = action.Events.SingleOrDefault(item => item.Name == "exception");
-        await Assert.That(exceptionEvent).IsNotNull().Because(action.Dump());
-        var eventTags = exceptionEvent!.Tags.ToList();
-        await Assert.That(eventTags.Count).IsEqualTo(1).Because(action.Dump());
-        await Assert.That(eventTags[0].Key).IsEqualTo("exception.type").Because(action.Dump());
-        await Assert.That(eventTags[0].Value).IsEqualTo(typeof(ObjectDisposedException).FullName)
-            .Because(action.Dump());
+        await Assert.That(action.StatusDescription).IsEqualTo("exception").Because(action.Dump());
+        await Assert.That(action.Events.Any()).IsFalse().Because(action.Dump());
         foreach (var captured in activities)
             await AssertNoSecret(captured, ExceptionSecret);
     }

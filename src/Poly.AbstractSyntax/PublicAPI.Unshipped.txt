@@ -979,11 +979,13 @@ Poly.AbstractSyntax.Nodes.UnionTypeReference.UnionTypeReference(System.Collectio
 Poly.AbstractSyntax.Nodes.UsingStatement
 Poly.AbstractSyntax.Nodes.UsingStatement.Body.get -> Poly.AbstractSyntax.Node!
 Poly.AbstractSyntax.Nodes.UsingStatement.Body.init -> void
-Poly.AbstractSyntax.Nodes.UsingStatement.Deconstruct(out Poly.AbstractSyntax.Node! Resource, out Poly.AbstractSyntax.Node! Body) -> void
+Poly.AbstractSyntax.Nodes.UsingStatement.Deconstruct(out Poly.AbstractSyntax.Node! Resource, out Poly.AbstractSyntax.Node! Body, out bool IsDeclaration) -> void
 Poly.AbstractSyntax.Nodes.UsingStatement.Equals(Poly.AbstractSyntax.Nodes.UsingStatement? other) -> bool
+Poly.AbstractSyntax.Nodes.UsingStatement.IsDeclaration.get -> bool
+Poly.AbstractSyntax.Nodes.UsingStatement.IsDeclaration.init -> void
 Poly.AbstractSyntax.Nodes.UsingStatement.Resource.get -> Poly.AbstractSyntax.Node!
 Poly.AbstractSyntax.Nodes.UsingStatement.Resource.init -> void
-Poly.AbstractSyntax.Nodes.UsingStatement.UsingStatement(Poly.AbstractSyntax.Node! Resource, Poly.AbstractSyntax.Node! Body) -> void
+Poly.AbstractSyntax.Nodes.UsingStatement.UsingStatement(Poly.AbstractSyntax.Node! Resource, Poly.AbstractSyntax.Node! Body, bool IsDeclaration = false) -> void
 Poly.AbstractSyntax.Nodes.Variable
 Poly.AbstractSyntax.Nodes.Variable.DeclaredType.get -> Poly.AbstractSyntax.Node?
 Poly.AbstractSyntax.Nodes.Variable.DeclaredType.init -> void

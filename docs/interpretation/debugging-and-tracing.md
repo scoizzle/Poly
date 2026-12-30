@@ -182,14 +182,17 @@ tracing.AddSource("Poly.Generated");
 | `subscription.{entity}.{subscriptionId}` | `StartSubscription` | `domain`, `entity`, `action={subscriptionId}` |
 | `outbox.drain` | `StartOutboxDrain` | `domain`, `entity`, `action={subscriptionId}` |
 
-`Complete` records `outcome` (`success` or the failure kind name) and sets
-`ActivityStatusCode.Error` on failures. An exception records `outcome="exception"`
-with an `exception` event carrying only `exception.type`; cancellation
-(`OperationCanceledException`, including `TaskCanceledException`) records
-`outcome="canceled"` and leaves the status unset while still adding that type-only
-`exception` event. Field values, entity IDs and user text are never tagged. Each `Start*` helper checks `Source.HasListeners()` first
-and returns `null`, so tracing costs nothing when no listener is attached.
-Activity parenting uses `Activity.Current` automatically.
+Each generated handler opens a span with a single `using var` declaration scope
+(`PolyRuntimeTracing.Scope`). The scope's `Complete` helpers record `outcome`
+(`success` or the failure kind name) and set `ActivityStatusCode.Error` on returned
+failures. Disposing a scope whose outcome was never set records an unhandled path:
+when the execution's `CancellationToken` is canceled it sets `outcome="canceled"`
+and leaves the status unset; any other unhandled exception sets
+`outcome="exception"` with `ActivityStatusCode.Error` and the fixed description
+`exception`. No exception detail or event is recorded. Field values, entity IDs and
+user text are never tagged. Each `Start*` helper checks `Source.HasListeners()` first
+and returns the default scope with no activity, so tracing allocates nothing when no
+listener is attached. Activity parenting uses `Activity.Current` automatically.
 
 ## Level 1: VmDebugger (Recommended for Interactive Use)
 

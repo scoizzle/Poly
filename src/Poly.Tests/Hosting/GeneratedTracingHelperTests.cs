@@ -46,8 +46,9 @@ public sealed class GeneratedTracingHelperTests {
         var starts = new[] { "StartAction", "StartCommit", "StartCrossDomainCall", "StartSubscription", "StartOutboxDrain" };
         await Assert.That(helper.Split("if (!Source.HasListeners())", StringSplitOptions.None).Length - 1)
             .IsEqualTo(starts.Length);
+        await Assert.That(helper).Contains("public readonly struct Scope");
         foreach (var method in starts) {
-            var signature = $" System.Diagnostics.Activity? {method}(";
+            var signature = $" Scope {method}(";
             var start = helper.IndexOf(signature, StringComparison.Ordinal);
             await Assert.That(start).IsGreaterThan(-1);
             var bodyStart = helper.IndexOf('{', start);
@@ -55,6 +56,8 @@ public sealed class GeneratedTracingHelperTests {
             var check = helper.IndexOf("if (!Source.HasListeners())", bodyStart, StringComparison.Ordinal);
             await Assert.That(check).IsGreaterThan(bodyStart);
             await Assert.That(check).IsLessThan(end);
+            await Assert.That(helper.IndexOf("return default;", bodyStart, StringComparison.Ordinal))
+                .IsGreaterThan(check).And.IsLessThan(end);
         }
     }
 
@@ -91,7 +94,13 @@ public sealed class GeneratedTracingHelperTests {
             var tracing = assembly.GetType("Poly.Runtime.PolyRuntimeTracing")!;
             await Assert.That(tracing.GetField("SourceName")!.GetRawConstantValue()).IsEqualTo("Poly.Generated");
             var startAction = tracing.GetMethod("StartAction", BindingFlags.Public | BindingFlags.Static)!;
-            await Assert.That(startAction.Invoke(null, ["Shop", "Order", "Place"])).IsNull();
+            var scopeType = tracing.GetNestedType("Scope", BindingFlags.Public)!;
+            var activityProperty = scopeType.GetProperty("Activity")!;
+            var dispose = scopeType.GetMethod("Dispose", BindingFlags.Public | BindingFlags.Instance)!;
+
+            var inactive = startAction.Invoke(null, ["Shop", "Order", "Place", CancellationToken.None]);
+            await Assert.That(inactive).IsNotNull();
+            await Assert.That(activityProperty.GetValue(inactive)).IsNull();
 
             using var listener = new ActivityListener {
                 ShouldListenTo = static source => source.Name == "Poly.Generated",
@@ -100,7 +109,8 @@ public sealed class GeneratedTracingHelperTests {
             };
             ActivitySource.AddActivityListener(listener);
 
-            var activity = (Activity?)startAction.Invoke(null, ["Shop", "Order", "Place"]);
+            var scope = startAction.Invoke(null, ["Shop", "Order", "Place", CancellationToken.None]);
+            var activity = (Activity?)activityProperty.GetValue(scope);
             await Assert.That(activity).IsNotNull();
             await Assert.That(activity!.DisplayName).IsEqualTo("Order.Place");
             await Assert.That(activity.GetTagItem("domain")).IsEqualTo("Shop");
@@ -109,65 +119,59 @@ public sealed class GeneratedTracingHelperTests {
 
             var resultType = assembly.GetType("Poly.Runtime.DomainResult")!;
             var failureType = assembly.GetType("Poly.Runtime.DomainFailure")!;
-            var completeResult = tracing.GetMethods(BindingFlags.Public | BindingFlags.Static)
+            var completeResult = scopeType.GetMethods(BindingFlags.Public | BindingFlags.Instance)
                 .Single(method => method.Name == "Complete"
-                    && method.GetParameters()[1].ParameterType == resultType);
+                    && method.GetParameters()[0].ParameterType == resultType);
             var success = resultType.GetMethod("Success", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, null);
-            await Assert.That(completeResult.Invoke(null, [activity, success])).IsSameReferenceAs(success);
+            await Assert.That(completeResult.Invoke(scope, [success])).IsSameReferenceAs(success);
             await Assert.That(activity.GetTagItem("outcome")).IsEqualTo("success");
             await Assert.That(activity.Status).IsNotEqualTo(ActivityStatusCode.Error);
-            activity.Dispose();
+            dispose.Invoke(scope, null);
 
-            var failed = (Activity?)startAction.Invoke(null, ["Shop", "Order", "Place"]);
+            var failedScope = startAction.Invoke(null, ["Shop", "Order", "Place", CancellationToken.None]);
+            var failed = (Activity?)activityProperty.GetValue(failedScope);
             var failure = failureType.GetMethod("Constraint", BindingFlags.Public | BindingFlags.Static)!
                 .Invoke(null, ["secret user text", null, null]);
             var failureResult = resultType.GetMethod("Failure", BindingFlags.Public | BindingFlags.Static,
                 [failureType])!.Invoke(null, [failure]);
-            completeResult.Invoke(null, [failed, failureResult]);
+            completeResult.Invoke(failedScope, [failureResult]);
             await Assert.That(failed!.GetTagItem("outcome")).IsEqualTo("Constraint");
             await Assert.That(failed.Status).IsEqualTo(ActivityStatusCode.Error);
             await Assert.That(failed.StatusDescription).IsNotEqualTo("secret user text");
-            failed.Dispose();
+            dispose.Invoke(failedScope, null);
 
-            var exceptionActivity = (Activity?)startAction.Invoke(null, ["Shop", "Order", "Fail"]);
-            var completeException = tracing.GetMethods(BindingFlags.Public | BindingFlags.Static)
+            var saveScope = startAction.Invoke(null, ["Shop", "Order", "Save", CancellationToken.None]);
+            var saveActivity = (Activity?)activityProperty.GetValue(saveScope);
+            var completeFailure = scopeType.GetMethods(BindingFlags.Public | BindingFlags.Instance)
                 .Single(method => method.Name == "Complete"
-                    && method.GetParameters()[1].ParameterType == typeof(Exception));
-            completeException.Invoke(null, [exceptionActivity, new InvalidOperationException("secret user text")]);
+                    && method.GetParameters()[0].ParameterType == failureType);
+            await Assert.That(completeFailure.Invoke(saveScope, [null])).IsNull();
+            await Assert.That(saveActivity!.GetTagItem("outcome")).IsEqualTo("success");
+            dispose.Invoke(saveScope, null);
+
+            var failedSaveScope = startAction.Invoke(null, ["Shop", "Order", "Save", CancellationToken.None]);
+            var failedSaveActivity = (Activity?)activityProperty.GetValue(failedSaveScope);
+            await Assert.That(completeFailure.Invoke(failedSaveScope, [failure])).IsSameReferenceAs(failure);
+            await Assert.That(failedSaveActivity!.GetTagItem("outcome")).IsEqualTo("Constraint");
+            await Assert.That(failedSaveActivity.Status).IsEqualTo(ActivityStatusCode.Error);
+            dispose.Invoke(failedSaveScope, null);
+
+            var exceptionScope = startAction.Invoke(null, ["Shop", "Order", "Fail", CancellationToken.None]);
+            var exceptionActivity = (Activity?)activityProperty.GetValue(exceptionScope);
+            dispose.Invoke(exceptionScope, null);
             await Assert.That(exceptionActivity!.GetTagItem("outcome")).IsEqualTo("exception");
             await Assert.That(exceptionActivity.Status).IsEqualTo(ActivityStatusCode.Error);
-            await Assert.That(exceptionActivity.StatusDescription).IsEqualTo(typeof(InvalidOperationException).FullName);
-            var exceptionEvent = exceptionActivity.Events.Single();
-            await Assert.That(exceptionEvent.Name).IsEqualTo("exception");
-            var tags = exceptionEvent.Tags.ToList();
-            await Assert.That(tags.Count).IsEqualTo(1);
-            await Assert.That(tags[0].Key).IsEqualTo("exception.type");
-            await Assert.That(tags[0].Value).IsEqualTo(typeof(InvalidOperationException).FullName);
-            exceptionActivity.Dispose();
+            await Assert.That(exceptionActivity.StatusDescription).IsEqualTo("exception");
+            await Assert.That(exceptionActivity.Events.Any()).IsFalse();
 
-            var canceledActivity = (Activity?)startAction.Invoke(null, ["Shop", "Order", "Cancel"]);
-            completeException.Invoke(null, [canceledActivity, new OperationCanceledException("secret user text")]);
+            var canceledScope = startAction.Invoke(null,
+                ["Shop", "Order", "Cancel", new CancellationToken(canceled: true)]);
+            var canceledActivity = (Activity?)activityProperty.GetValue(canceledScope);
+            dispose.Invoke(canceledScope, null);
             await Assert.That(canceledActivity!.GetTagItem("outcome")).IsEqualTo("canceled");
             await Assert.That(canceledActivity.Status).IsNotEqualTo(ActivityStatusCode.Error);
             await Assert.That(canceledActivity.StatusDescription).IsNull();
-            var canceledEvent = canceledActivity.Events.Single();
-            await Assert.That(canceledEvent.Name).IsEqualTo("exception");
-            var canceledTags = canceledEvent.Tags.ToList();
-            await Assert.That(canceledTags.Count).IsEqualTo(1);
-            await Assert.That(canceledTags[0].Key).IsEqualTo("exception.type");
-            await Assert.That(canceledTags[0].Value).IsEqualTo(typeof(OperationCanceledException).FullName);
-            canceledActivity.Dispose();
-
-            var taskCanceledActivity = (Activity?)startAction.Invoke(null, ["Shop", "Order", "TaskCancel"]);
-            completeException.Invoke(null, [taskCanceledActivity, new TaskCanceledException("secret user text")]);
-            await Assert.That(taskCanceledActivity!.GetTagItem("outcome")).IsEqualTo("canceled");
-            await Assert.That(taskCanceledActivity.Status).IsNotEqualTo(ActivityStatusCode.Error);
-            var taskCanceledEvent = taskCanceledActivity.Events.Single();
-            var taskCanceledTags = taskCanceledEvent.Tags.ToList();
-            await Assert.That(taskCanceledTags.Count).IsEqualTo(1);
-            await Assert.That(taskCanceledTags[0].Key).IsEqualTo("exception.type");
-            await Assert.That(taskCanceledTags[0].Value).IsEqualTo(typeof(TaskCanceledException).FullName);
-            taskCanceledActivity.Dispose();
+            await Assert.That(canceledActivity.Events.Any()).IsFalse();
         }
         finally {
             RoslynReferences.Unload(assembly);

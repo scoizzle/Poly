@@ -39,9 +39,9 @@ using (var scope = app.Services.CreateScope())
     }
 }
 
-app.MapGet("/api/items", async (TDbCtx db) => await db.Items.AsNoTracking().Select(__row => new ItemReadDto(__row.Sku, __row.Name)).ToListAsync().ConfigureAwait(false));
+app.MapGet("/api/items", async (TDbCtx db) => await db.Items.AsNoTracking().Select(row => new ItemReadDto(row.Sku, row.Name)).ToListAsync().ConfigureAwait(false));
 
-app.MapGet("/api/items/{sku}", async (string sku, TDbCtx db) => (await db.Items.AsNoTracking().Where(__row => __row.Sku == sku).Select(__row => new ItemReadDto(__row.Sku, __row.Name)).FirstOrDefaultAsync().ConfigureAwait(false) is ItemReadDto item ? Results.Ok(item) : StatusProblem(404, "Not Found")));
+app.MapGet("/api/items/{sku}", async (string sku, TDbCtx db) => (await db.Items.AsNoTracking().Where(row => row.Sku == sku).Select(row => new ItemReadDto(row.Sku, row.Name)).FirstOrDefaultAsync().ConfigureAwait(false) is ItemReadDto item ? Results.Ok(item) : StatusProblem(404, "Not Found")));
 
 app.MapPost("/api/items", async (ItemDto dto, TDbCtx db, ItemActions actions) => {
     if (dto.Sku != null && dto.Sku.Contains("/"))
@@ -126,10 +126,10 @@ app.Run();
 
 internal class ItemReadDto
 {
-    public ItemReadDto(string v0, string v1)
+    public ItemReadDto(string sku, string name)
     {
-        this.Sku = v0;
-        this.Name = v1;
+        this.Sku = sku;
+        this.Name = name;
     }
     public string Sku { get; }
     public string Name { get; }

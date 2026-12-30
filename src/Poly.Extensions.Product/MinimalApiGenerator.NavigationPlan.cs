@@ -107,27 +107,28 @@ public sealed partial class MinimalApiGenerator {
 
     private Node CorrelatedCollectionQuery(
         Entity owner, Relationship navigation, Entity target, Node ownerRow, Node db, int depth,
-        IReadOnlyList<Entity> ancestors) {
+        IReadOnlyList<Entity> ancestors, ISet<string> taken, string rowName) {
         var (foreignKey, principalKey, clrType, _) = NavigationKeyInfo(owner, navigation, target);
-        var childRow = new Variable($"__c{_readDtoProjectionLambda++}");
+        var childName = UniqueReadDtoName(DomainTypeMapping.ToCamelCase(target.Name), taken);
+        var childRow = new Variable(childName);
         var predicate = new Equal(
             EfProperty(clrType, childRow, foreignKey),
             EfProperty(clrType, ownerRow, principalKey));
         Node query = new Member(db, Pluralizer.Pluralize(target.Name));
         query = new Invoke(new Member(query, "Where"),
             new Lambda([new Parameter(childRow.Name)], predicate));
-        var childDto = new NamedTypeReference(ReadDtoTypeName(target));
         query = new Invoke(new Member(query, "Select"),
             new Lambda([new Parameter(childRow.Name)],
-                ReadDtoProjection(target, childRow, depth + 1, [.. ancestors, owner], db)));
+                ReadDtoProjection(target, childRow, depth + 1, [.. ancestors, owner], db, taken: taken, rowName: childName)));
         return new Invoke(new Member(query, "ToList"));
     }
 
     private Node CorrelatedReferenceQuery(
         Entity owner, Relationship navigation, Entity target, Node ownerRow, Node db, int depth,
-        IReadOnlyList<Entity> ancestors, bool required) {
+        IReadOnlyList<Entity> ancestors, bool required, ISet<string> taken, string rowName) {
         var (foreignKey, principalKey, clrType, ownerIsPrincipal) = NavigationKeyInfo(owner, navigation, target);
-        var principalRow = new Variable($"__p{_readDtoProjectionLambda++}");
+        var principalName = UniqueReadDtoName(DomainTypeMapping.ToCamelCase(target.Name), taken);
+        var principalRow = new Variable(principalName);
         var predicate = ownerIsPrincipal
             ? new Equal(
                 EfProperty(clrType, principalRow, foreignKey),
@@ -140,15 +141,15 @@ public sealed partial class MinimalApiGenerator {
             new Lambda([new Parameter(principalRow.Name)], predicate));
         query = new Invoke(new Member(query, "Select"),
             new Lambda([new Parameter(principalRow.Name)],
-                ReadDtoProjection(target, principalRow, depth + 1, [.. ancestors, owner], db)));
+                ReadDtoProjection(target, principalRow, depth + 1, [.. ancestors, owner], db, taken: taken, rowName: principalName)));
         Node first = new Invoke(new Member(query, "FirstOrDefault"));
         return required ? new NullForgiving(first) : first;
     }
 
     private Node ChildQueryFromParent(
-        Entity parentEntity, Relationship parentNavigation, Entity childEntity, Node parentRow, Node db) {
+        Entity parentEntity, Relationship parentNavigation, Entity childEntity, Node parentRow, Node db, string rowName) {
         var (foreignKey, principalKey, clrType, ownerIsPrincipal) = NavigationKeyInfo(parentEntity, parentNavigation, childEntity);
-        var childRow = new Variable("__row");
+        var childRow = new Variable(rowName);
         var predicate = ownerIsPrincipal
             ? new Equal(
                 EfProperty(clrType, childRow, foreignKey),
@@ -172,9 +173,9 @@ public sealed partial class MinimalApiGenerator {
     }
 
     private Node SingularChildQueryFromParent(
-        Entity parentEntity, Relationship parentNavigation, Entity childEntity, Node parentRow, Node db) {
+        Entity parentEntity, Relationship parentNavigation, Entity childEntity, Node parentRow, Node db, string rowName) {
         var (foreignKey, principalKey, clrType, ownerIsPrincipal) = NavigationKeyInfo(parentEntity, parentNavigation, childEntity);
-        var childRow = new Variable("__row");
+        var childRow = new Variable(rowName);
         var predicate = ownerIsPrincipal
             ? new Equal(
                 EfProperty(clrType, childRow, foreignKey),
@@ -197,8 +198,9 @@ public sealed partial class MinimalApiGenerator {
         var (foreignKey, principalKey, clrType, _) = NavigationKeyInfo(parentEntity, parentNavigation, childEntity);
         var parentStore = GetStorageEntity(parentEntity);
         var childStore = GetStorageEntity(childEntity);
-        var parentRow = new Variable("__mp");
-        var childRow = new Variable("__mc");
+        var taken = new HashSet<string>(StringComparer.Ordinal) { "db", parentKeyParam, childKeyParam };
+        var parentRow = new Variable(UniqueReadDtoName("parent", taken));
+        var childRow = new Variable(UniqueReadDtoName("child", taken));
         var parentPredicate = RouteKeyPredicate(parentEntity, parentStore, RouteKeyFor(parentStore),
             parentRow, new Variable(parentKeyParam));
         var childPredicate = RouteKeyPredicate(childEntity, childStore, RouteKeyFor(childStore),

@@ -167,8 +167,8 @@ public partial class MinimalApiGeneratorTests {
 
         var program = result.Files!.Single(f => f.FileName == "Program.cs").Source;
         await Assert.That(program).Contains("class RecordReadDto");
-        await Assert.That(program).Contains("db.Records.AsNoTracking().Select(__row => new RecordReadDto(");
-        await Assert.That(program).Contains("db.Records.AsNoTracking().Where(__row => __row.Id == id).Select(__row => new RecordReadDto(");
+        await Assert.That(program).Contains("db.Records.AsNoTracking().Select(row => new RecordReadDto(");
+        await Assert.That(program).Contains("db.Records.AsNoTracking().Where(row => row.Id == id).Select(row => new RecordReadDto(");
         await Assert.That(program).DoesNotContain("db.Records.ToListAsync()");
         await Assert.That(program).DoesNotContain("db.Entry(");
     }
@@ -260,8 +260,8 @@ public partial class MinimalApiGeneratorTests {
         var names = dto.Properties!.Select(property => property.Name).ToList();
         await Assert.That(string.Join(",", names)).IsEqualTo("Id,Label");
         var program = unit.Render();
-        await Assert.That(program).Contains("new OrderReadDto(__row.Id, __row.Label)");
-        await Assert.That(program).DoesNotContain("__row.Price");
+        await Assert.That(program).Contains("new OrderReadDto(row.Id, row.Label)");
+        await Assert.That(program).DoesNotContain("row.Price");
     }
 
     [Test]
@@ -299,10 +299,10 @@ public partial class MinimalApiGeneratorTests {
         var list = MethodSource(program, "app.MapGet(\"/api/tickets\"", "\n\n");
         foreach (var handler in new[] { detail, list }) {
             await Assert.That(handler).Contains("new TicketReadDto(");
-            await Assert.That(handler).Contains("__row.CurrentStage");
+            await Assert.That(handler).Contains("row.CurrentStage");
             // The dropped Notes navigation is still projected by foreign key in one query.
             await Assert.That(handler).Contains("db.Notes.Where(");
-            await Assert.That(handler).Contains("new NoteReadDto(__c");
+            await Assert.That(handler).Contains("new NoteReadDto(note.");
             await Assert.That(handler).Contains(".CurrentStage");
         }
     }

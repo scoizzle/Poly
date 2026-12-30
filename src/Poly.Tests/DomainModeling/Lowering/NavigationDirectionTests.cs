@@ -158,10 +158,10 @@ public sealed class NavigationDirectionTests {
         var program = result.Files!.Single(file => file.FileName == "Program.cs").Source;
         await Assert.That(program).Contains("db.Children.Where(");
         await Assert.That(program).Contains("Microsoft.EntityFrameworkCore.EF.Property<int>");
-        await Assert.That(program).DoesNotContain("__row.Children");
+        await Assert.That(program).DoesNotContain("row.Children");
         // The dropped Owner reference is projected through the join's anonymous scope (alias Owner),
         // not by reading a navigation member from the Child row itself.
-        await Assert.That(program).DoesNotContain("__row.Current.Owner");
+        await Assert.That(program).DoesNotContain("row.Current.Owner");
 
         var ownerObject = GeneratedEntity.Create(model, "Owner", ("Id", "own_1"), ("Name", "p"));
         model.Db.Add(ownerObject);
@@ -381,7 +381,7 @@ public sealed class NavigationDirectionTests {
         await Assert.That(program).Contains("class ChildReadDto");
         await Assert.That(program).Contains("IReadOnlyList<ChildReadDto> Children");
         await Assert.That(program).Contains("ParentReadDto Parent");
-        await Assert.That(program).Contains("db.Parents.AsNoTracking().Select(__row => new ParentReadDto(");
+        await Assert.That(program).Contains("db.Parents.AsNoTracking().Select(row => new ParentReadDto(");
         await Assert.That(program).DoesNotContain("Include(");
         await Assert.That(program).DoesNotContain("db.Parents.ToListAsync()");
 
@@ -546,7 +546,7 @@ public sealed class NavigationDirectionTests {
         await Assert.That(program).Contains("IReadOnlyList<ChildReadDto> Children");
         await Assert.That(program).Contains("db.Children.Where(");
         await Assert.That(program).Contains("Microsoft.EntityFrameworkCore.EF.Property<int>");
-        await Assert.That(program).DoesNotContain("__row.Children");
+        await Assert.That(program).DoesNotContain("row.Children");
         await Assert.That(program).DoesNotContain("Include(");
     }
 

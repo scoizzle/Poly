@@ -39,6 +39,9 @@ public sealed class PackOracleBootOptions {
     /// <summary>Passes <c>--SeedDemoData true</c>, the generated host's opt-in to writing one sample row per
     /// entity (#595). Off by default, as the host is.</summary>
     public bool SeedDemoData { get; init; }
+
+    /// <summary>Test only: logs EF Core commands at Information so a test can read the SQL the host ran.</summary>
+    public bool LogSql { get; init; }
 }
 
 /// <summary>A boot that did not reach a listening host. The child, if one started, is already dead.</summary>
@@ -124,6 +127,9 @@ public sealed class PackOracle : IAsyncDisposable {
 
     /// <summary>The tail of the child's stderr (200 lines or 32 KB), streamed for the child's whole life.</summary>
     public string ErrorTail => _stderr.Tail();
+
+    /// <summary>The tail of the child's stdout (200 lines or 32 KB), streamed for the child's whole life.</summary>
+    public string StandardOutput => _stdout.Tail();
 
     public int ChildPid { get; }
 
@@ -317,6 +323,8 @@ public sealed class PackOracle : IAsyncDisposable {
         info.Environment["ASPNETCORE_ENVIRONMENT"] = "Production";
         info.Environment["Logging__LogLevel__Default"] = "Warning";
         info.Environment["Logging__LogLevel__Microsoft.Hosting.Lifetime"] = "Information";
+        if (options.LogSql)
+            info.Environment["Logging__LogLevel__Microsoft.EntityFrameworkCore.Database.Command"] = "Information";
         info.Environment["DOTNET_gcServer"] = "0";
         info.Environment["DOTNET_GCHeapHardLimit"] = "0x40000000";
         info.Environment["DOTNET_STARTUP_HOOKS"] = hook;

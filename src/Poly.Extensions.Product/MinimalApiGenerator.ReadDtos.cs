@@ -17,8 +17,6 @@ namespace Poly.Extensions.Product;
 // tracked entities and their navigations; one read DTO per entity preserves the serialized
 // property names, types, nullability and one-level navigation shape of the entity it replaces.
 public sealed partial class MinimalApiGenerator {
-    private int _readDtoProjectionLambda;
-
     internal static string ReadDtoTypeName(Entity entity) => $"{entity.Name}ReadDto";
 
     /// <summary>Appends one read DTO per entity to the host unit's DTO types.</summary>
@@ -41,26 +39,28 @@ public sealed partial class MinimalApiGenerator {
             var presenceParams = new List<Parameter>();
             var presenceAssignments = new List<Node>();
             var dtoProperties = new List<PropertyDefinitionNode>();
-            for (var i = 0; i < properties.Count; i++) {
-                var (name, type) = properties[i];
-                var paramName = $"v{i}";
+            var constructorNames = new HashSet<string>(StringComparer.Ordinal);
+            var presenceNames = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var (name, type) in properties) {
+                var paramName = UniqueReadDtoName(DomainTypeMapping.ToCamelCase(name), constructorNames);
                 constructorParams.Add(new Parameter(paramName, type));
                 assignments.Add(new Assignment(new Member(new ThisReference(), name), new Variable(paramName)));
                 if (collectionTargets.TryGetValue(name, out var target)) {
-                    presenceParams.Add(new Parameter(paramName, ClrTypeNode("bool")));
+                    var flagName = UniqueReadDtoName("has" + name, presenceNames);
+                    presenceParams.Add(new Parameter(flagName, ClrTypeNode("bool")));
                     var nullElement = new TypeCast(
                         new NullForgiving(new Constant(null!)),
                         new NamedTypeReference(ReadDtoTypeName(target)));
                     var present = new CollectionExpression([new CollectionElement(nullElement)]);
                     var absent = new CollectionExpression([]);
-                    presenceAssignments.Add(new IfStatement(
-                        new Variable(paramName),
-                        new Block([new Assignment(new Member(new ThisReference(), name), present)]),
-                        new Block([new Assignment(new Member(new ThisReference(), name), absent)])));
+                    presenceAssignments.Add(new Assignment(
+                        new Member(new ThisReference(), name),
+                        new Conditional(new Variable(flagName), present, absent)));
                 }
                 else {
-                    presenceParams.Add(new Parameter(paramName, type));
-                    presenceAssignments.Add(new Assignment(new Member(new ThisReference(), name), new Variable(paramName)));
+                    var presenceName = UniqueReadDtoName(DomainTypeMapping.ToCamelCase(name), presenceNames);
+                    presenceParams.Add(new Parameter(presenceName, type));
+                    presenceAssignments.Add(new Assignment(new Member(new ThisReference(), name), new Variable(presenceName)));
                 }
                 dtoProperties.Add(new PropertyDefinitionNode(
                     name,
@@ -147,14 +147,16 @@ public sealed partial class MinimalApiGenerator {
 
     /// <summary>The EF projection expression <c>new {Entity}ReadDto(...)</c> for one row.</summary>
     private Node ReadDtoProjection(Entity entity, Node row, int depth, IReadOnlyList<Entity> ancestors, Node db,
-        IReadOnlyDictionary<string, Node>? navigationOverrides = null) {
+        IReadOnlyDictionary<string, Node>? navigationOverrides = null,
+        ISet<string>? taken = null, string rowName = "row") {
         var dto = new NamedTypeReference(ReadDtoTypeName(entity));
-        var args = ReadDtoProjectionArguments(entity, row, depth, ancestors, db, navigationOverrides);
+        var names = taken ?? new HashSet<string>(StringComparer.Ordinal) { rowName, "db" };
+        var args = ReadDtoProjectionArguments(entity, row, depth, ancestors, db, navigationOverrides, names, rowName);
         return new New(dto, [.. args]);
     }
 
     private List<Node> ReadDtoProjectionArguments(Entity entity, Node row, int depth, IReadOnlyList<Entity> ancestors, Node db,
-        IReadOnlyDictionary<string, Node>? navigationOverrides = null) {
+        IReadOnlyDictionary<string, Node>? navigationOverrides, ISet<string> taken, string rowName) {
         var args = new List<Node>();
         foreach (var property in GetEffectiveProperties(entity)) {
             if (!IsPublicReadDtoProperty(entity, property))
@@ -173,36 +175,38 @@ public sealed partial class MinimalApiGenerator {
             if (depth == 0) {
                 if (!publicNavigation) {
                     if (isCollection) {
-                        args.Add(CorrelatedCollectionQuery(entity, navigation, target, row, db, depth, ancestors));
+                        args.Add(CorrelatedCollectionQuery(entity, navigation, target, row, db, depth, ancestors, taken, rowName));
                     }
                     else if (navigationOverrides?.TryGetValue(navigation.Name, out var joined) == true) {
-                        var projected = ReadDtoProjection(target, joined, 1, [.. ancestors, entity], db);
+                        var projected = ReadDtoProjection(target, joined, 1, [.. ancestors, entity], db, taken: taken, rowName: rowName);
                         args.Add(navigation.IsRequiredToOne()
                             ? projected
                             : new Conditional(new Equal(joined, new Constant(null!)), new Constant(null!), projected));
                     }
                     else {
-                        args.Add(CorrelatedReferenceQuery(entity, navigation, target, row, db, depth, ancestors, navigation.IsRequiredToOne()));
+                        args.Add(CorrelatedReferenceQuery(entity, navigation, target, row, db, depth, ancestors,
+                            navigation.IsRequiredToOne(), taken, rowName));
                     }
                     continue;
                 }
                 if (isCollection) {
-                    var param = new Parameter($"__e{_readDtoProjectionLambda++}");
-                    var itemRow = new Variable(param.Name);
-                    var child = ReadDtoProjection(target, itemRow, 1, [.. ancestors, entity], db);
+                    var childName = UniqueReadDtoName(DomainTypeMapping.ToCamelCase(target.Name), taken);
+                    var param = new Parameter(childName);
+                    var itemRow = new Variable(childName);
+                    var child = ReadDtoProjection(target, itemRow, 1, [.. ancestors, entity], db, taken: taken, rowName: childName);
                     var selected = new Invoke(
                         new Member(navigationExpression, "Select"),
                         new Lambda([param], child));
                     args.Add(new Invoke(new Member(selected, "ToList")));
                 }
                 else if (navigation.IsRequiredToOne()) {
-                    args.Add(ReadDtoProjection(target, navigationExpression, 1, [.. ancestors, entity], db));
+                    args.Add(ReadDtoProjection(target, navigationExpression, 1, [.. ancestors, entity], db, taken: taken, rowName: rowName));
                 }
                 else {
                     var present = new Conditional(
                         new Equal(navigationExpression, new Constant(null!)),
                         new Constant(null!),
-                        ReadDtoProjection(target, navigationExpression, 1, [.. ancestors, entity], db));
+                        ReadDtoProjection(target, navigationExpression, 1, [.. ancestors, entity], db, taken: taken, rowName: rowName));
                     args.Add(present);
                 }
             }
@@ -238,19 +242,22 @@ public sealed partial class MinimalApiGenerator {
         Node source,
         Node rowPredicate,
         IReadOnlyList<Entity>? ancestors = null,
-        Node? db = null) {
+        Node? db = null,
+        string rowName = "row",
+        IEnumerable<string>? reservedNames = null) {
         var database = db ?? new Variable("db");
+        var taken = ReadDtoTakenNames(rowName, reservedNames);
         Node query = new Invoke(new Member(source, "AsNoTracking"));
         query = new Invoke(new Member(query, "Where"),
-            new Lambda([new Parameter("__row")], rowPredicate));
-        var (joined, rowPath, navigationPaths) = ApplyReadDtoReferenceJoins(entity, query, database);
-        var row = ReadDtoPath("__row", rowPath);
+            new Lambda([new Parameter(rowName)], rowPredicate));
+        var (joined, rowPath, navigationPaths) = ApplyReadDtoReferenceJoins(entity, query, database, taken, rowName);
+        var row = ReadDtoPath(rowName, rowPath);
         var overrides = navigationPaths.ToDictionary(
             pair => pair.Key,
-            pair => ReadDtoPath("__row", pair.Value));
+            pair => ReadDtoPath(rowName, pair.Value));
         joined = new Invoke(new Member(joined, "Select"),
-            new Lambda([new Parameter("__row")],
-                ReadDtoProjection(entity, row, 0, ancestors ?? [], database, overrides)));
+            new Lambda([new Parameter(rowName)],
+                ReadDtoProjection(entity, row, 0, ancestors ?? [], database, overrides, taken, rowName)));
         return ConfiguredAwait(new Invoke(new Member(joined, "FirstOrDefaultAsync")));
     }
 
@@ -259,21 +266,52 @@ public sealed partial class MinimalApiGenerator {
         Node source,
         Node? rowPredicate = null,
         IReadOnlyList<Entity>? ancestors = null,
-        Node? db = null) {
+        Node? db = null,
+        string rowName = "row",
+        IEnumerable<string>? reservedNames = null) {
         var database = db ?? new Variable("db");
+        var taken = ReadDtoTakenNames(rowName, reservedNames);
         Node query = new Invoke(new Member(source, "AsNoTracking"));
         if (rowPredicate is not null)
             query = new Invoke(new Member(query, "Where"),
-                new Lambda([new Parameter("__row")], rowPredicate));
-        var (joined, rowPath, navigationPaths) = ApplyReadDtoReferenceJoins(entity, query, database);
-        var row = ReadDtoPath("__row", rowPath);
+                new Lambda([new Parameter(rowName)], rowPredicate));
+        var (joined, rowPath, navigationPaths) = ApplyReadDtoReferenceJoins(entity, query, database, taken, rowName);
+        var row = ReadDtoPath(rowName, rowPath);
         var overrides = navigationPaths.ToDictionary(
             pair => pair.Key,
-            pair => ReadDtoPath("__row", pair.Value));
+            pair => ReadDtoPath(rowName, pair.Value));
         joined = new Invoke(new Member(joined, "Select"),
-            new Lambda([new Parameter("__row")],
-                ReadDtoProjection(entity, row, 0, ancestors ?? [], database, overrides)));
+            new Lambda([new Parameter(rowName)],
+                ReadDtoProjection(entity, row, 0, ancestors ?? [], database, overrides, taken, rowName)));
         return ConfiguredAwait(new Invoke(new Member(joined, "ToListAsync")));
+    }
+
+    /// <summary>The lambda parameter name for a row, kept clear of the route's own parameters.</summary>
+    private static string ReadDtoRowName(params string[] reservedNames) {
+        var reserved = new HashSet<string>(reservedNames, StringComparer.Ordinal) { "db" };
+        if (reserved.Add("row"))
+            return "row";
+        var candidate = "entityRow";
+        var suffix = 2;
+        while (!reserved.Add(candidate))
+            candidate = "entityRow" + suffix++;
+        return candidate;
+    }
+
+    private static HashSet<string> ReadDtoTakenNames(string rowName, IEnumerable<string>? reservedNames) {
+        var taken = new HashSet<string>(reservedNames ?? [], StringComparer.Ordinal) { "db", rowName };
+        return taken;
+    }
+
+    private static string UniqueReadDtoName(string preferred, ISet<string> taken) {
+        var name = preferred;
+        if (!taken.Add(name)) {
+            var suffix = 2;
+            do {
+                name = preferred + suffix++;
+            } while (!taken.Add(name));
+        }
+        return name;
     }
 
     /// <summary>True when a read DTO exposes a to-one navigation the model drops; its query
@@ -292,7 +330,7 @@ public sealed partial class MinimalApiGenerator {
     /// correlated object projection, which SQLite translates as a window over the whole target table.
     /// </summary>
     private (Node Query, IReadOnlyList<string> RowPath, IReadOnlyDictionary<string, IReadOnlyList<string>> NavigationPaths)
-        ApplyReadDtoReferenceJoins(Entity entity, Node query, Node db) {
+        ApplyReadDtoReferenceJoins(Entity entity, Node query, Node db, ISet<string> taken, string rowName) {
         var dropped = entity.Navigations
             .Where(navigation =>
                 navigation.Cardinality is not (RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany)
@@ -308,28 +346,29 @@ public sealed partial class MinimalApiGenerator {
         const string currentMember = "Current";
         var rowPath = new List<string>();
         var navigationPaths = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-        for (var i = 0; i < dropped.Count; i++) {
-            var (navigation, target) = (dropped[i].Navigation, dropped[i].Target!);
+        foreach (var item in dropped) {
+            var (navigation, target) = (item.Navigation, item.Target!);
             var (foreignKey, principalKey, clrType, ownerIsPrincipal) = NavigationKeyInfo(entity, navigation, target);
             var innerSet = new Member(db, Pluralizer.Pluralize(target.Name));
-            var leftParameter = new Parameter($"__l{i}");
+            var navigationMember = DomainTypeMapping.ToPascalCase(navigation.Name);
+            if (string.Equals(navigationMember, currentMember, StringComparison.Ordinal))
+                navigationMember = "Target";
+            var rightName = UniqueReadDtoName(DomainTypeMapping.ToCamelCase(navigationMember), taken);
+            var leftParameter = new Parameter(rowName);
             var leftRow = ReadDtoPath(leftParameter.Name, rowPath);
             var outerKey = ownerIsPrincipal
                 ? EfProperty(clrType, leftRow, principalKey)
                 : EfProperty(clrType, leftRow, foreignKey);
-            var innerParameter = new Parameter($"__p{i}");
+            var innerParameter = new Parameter(rightName);
             var innerKey = ownerIsPrincipal
                 ? EfProperty(clrType, new Variable(innerParameter.Name), foreignKey)
                 : EfProperty(clrType, new Variable(innerParameter.Name), principalKey);
             var outerLambda = new Lambda([leftParameter], outerKey);
             var innerLambda = new Lambda([innerParameter], innerKey);
-            var navigationMember = DomainTypeMapping.ToPascalCase(navigation.Name);
-            if (string.Equals(navigationMember, currentMember, StringComparison.Ordinal))
-                navigationMember = "Target";
 
             if (navigation.IsRequiredToOne()) {
-                var leftResult = new Parameter($"__l{i}");
-                var rightResult = new Parameter($"__p{i}");
+                var leftResult = new Parameter(rowName);
+                var rightResult = new Parameter(rightName);
                 var pair = new AnonymousObjectCreation([
                     new AnonymousObjectMember(currentMember, new Variable(leftResult.Name)),
                     new AnonymousObjectMember(navigationMember, new Variable(rightResult.Name)),
@@ -338,19 +377,20 @@ public sealed partial class MinimalApiGenerator {
                     new Lambda([leftResult, rightResult], pair));
             }
             else {
-                var pairParameter = new Parameter($"__l{i}");
-                var rightsParameter = new Parameter($"__r{i}");
+                var pairParameter = new Parameter(rowName);
+                var rightsName = UniqueReadDtoName(Pluralizer.Pluralize(rightName), taken);
+                var rightsParameter = new Parameter(rightsName);
                 var groupPair = new AnonymousObjectCreation([
                     new AnonymousObjectMember(currentMember, new Variable(pairParameter.Name)),
                     new AnonymousObjectMember(navigationMember, new Variable(rightsParameter.Name)),
                 ]);
                 query = new Invoke(new Member(query, "GroupJoin"), innerSet, outerLambda, innerLambda,
                     new Lambda([pairParameter, rightsParameter], groupPair));
-                var collectionParameter = new Parameter($"__g{i}");
+                var collectionParameter = new Parameter(UniqueReadDtoName("pair", taken));
                 var defaultIfEmpty = new Invoke(
                     new Member(new Member(new Variable(collectionParameter.Name), navigationMember), "DefaultIfEmpty"));
-                var leftResult = new Parameter($"__h{i}");
-                var rightResult = new Parameter($"__p{i}");
+                var leftResult = new Parameter(rowName);
+                var rightResult = new Parameter(rightName);
                 var pair = new AnonymousObjectCreation([
                     new AnonymousObjectMember(currentMember, new Member(new Variable(leftResult.Name), currentMember)),
                     new AnonymousObjectMember(navigationMember, new Variable(rightResult.Name)),

@@ -90,7 +90,8 @@ public sealed partial class MinimalApiGenerator {
                             new Member(new Member(new Variable("db"), Pluralizer.Pluralize(pEntity.Name)), "Where"),
                             new Lambda([new Parameter(parentRow.Name)], parentPredicate));
                         var childSource = SingularChildQueryFromParent(pEntity, parentRelationship, entity,
-                            parentRow, new Variable("db"));
+                            parentRow, new Variable("db"),
+                            ReadDtoRowName(pKeyName, childKeyParam, "dto", "db", parentRow.Name));
                         childQuery = new Invoke(
                             new Member(childQuery, "SelectMany"),
                             new Lambda([new Parameter(parentRow.Name)], childSource));

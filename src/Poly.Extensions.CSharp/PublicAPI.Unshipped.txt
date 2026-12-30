@@ -233,3 +233,4 @@ Poly.Extensions.CSharp.CrossDomainAccessPlan.HasCrossDomainCalls.get -> bool
 Poly.Extensions.CSharp.CrossDomainAccessPlan.ReferencedMembers.get -> System.Collections.Generic.IReadOnlySet<Poly.Extensions.CSharp.CrossDomainAccessPlan.AccessMemberReference!>!
 static Poly.Extensions.CSharp.CrossDomainAccessPlan.AsyncName(string! methodName) -> string!
 static Poly.Extensions.CSharp.CrossDomainAccessPlan.Create(Poly.DomainModeling.Ontology.Domain! domain, System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.TypeDefinitionNode!>! moduleTypes, System.Collections.Generic.IReadOnlySet<string!>! asyncSubscriptionInterfaces, Poly.AbstractSyntax.Analysis.AnalysisResult! moduleAnalysis) -> Poly.Extensions.CSharp.CrossDomainAccessPlan!
+Poly.Extensions.CSharp.CSharpTokenKind.QuestionLBracket = 120 -> Poly.Extensions.CSharp.CSharpTokenKind

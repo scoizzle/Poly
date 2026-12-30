@@ -117,16 +117,16 @@ public partial class MinimalApiGeneratorTests {
         await Assert.That(detail).Contains("new OrderReadDto(");
         // The unread Lines collection is dropped from the entity but projected by its FK.
         await Assert.That(detail).Contains("db.Lines.Where(");
-        await Assert.That(detail).Contains("new LineReadDto(__c1.Qty)");
-        await Assert.That(detail).DoesNotContain("__row.Lines");
+        await Assert.That(detail).Contains("new LineReadDto(line.Qty)");
+        await Assert.That(detail).DoesNotContain("row.Lines");
         await Assert.That(detail).Contains("new NoteReadDto(");
         await Assert.That(detail.Contains("LoadAsync")).IsFalse();
 
         await Assert.That(list).Contains("AsNoTracking()");
         await Assert.That(list).Contains("new OrderReadDto(");
         await Assert.That(list).Contains("db.Lines.Where(");
-        await Assert.That(list).Contains("new LineReadDto(__c1.Qty)");
-        await Assert.That(list).DoesNotContain("__row.Lines");
+        await Assert.That(list).Contains("new LineReadDto(line.Qty)");
+        await Assert.That(list).DoesNotContain("row.Lines");
         await Assert.That(list).Contains("new NoteReadDto(");
         await Assert.That(list.Contains("LoadAsync")).IsFalse();
 
@@ -539,7 +539,7 @@ public partial class MinimalApiGeneratorTests {
         var rendered = Render(d);
         await Assert.That(rendered).DoesNotContain("Reference(");
         await Assert.That(rendered).DoesNotContain("Collection(e => e.Schedule)");
-        await Assert.That(rendered).Contains("db.Schedules.Where(__row => Microsoft.EntityFrameworkCore.EF.Property<int>(__row, \"DoctorId\")");
+        await Assert.That(rendered).Contains("db.Schedules.Where(row => Microsoft.EntityFrameworkCore.EF.Property<int>(row, \"DoctorId\")");
         var route = HandlerOf(rendered, "MapPost", "/api/doctors/{name}/schedule/open");
         await Assert.That(route).DoesNotContain("Reference(");
         await Assert.That(route).Contains("EF.Property<int>");
@@ -713,8 +713,8 @@ public partial class MinimalApiGeneratorTests {
         await Assert.That(rendered).Contains("FindAsync(id)");
         await Assert.That(rendered.Contains("FindAsync(isbn)")).IsFalse();
         await Assert.That(rendered.Contains("FindAsync(email)")).IsFalse();
-        await Assert.That(rendered).Contains("__row.Isbn == isbn");
-        await Assert.That(rendered).Contains("__row.Email == email");
+        await Assert.That(rendered).Contains("row.Isbn == isbn");
+        await Assert.That(rendered).Contains("row.Email == email");
     }
 
     [Test]
@@ -733,7 +733,7 @@ public partial class MinimalApiGeneratorTests {
             """);
         var rendered = Render(d);
         await Assert.That(rendered).Contains("\"/api/patrons/{email}/fines/{code}\"");
-        await Assert.That(rendered).Contains("__row.Code == code");
+        await Assert.That(rendered).Contains("row.Code == code");
         await Assert.That(rendered.Contains("Fines.FirstOrDefault()")).IsFalse();
     }
 
